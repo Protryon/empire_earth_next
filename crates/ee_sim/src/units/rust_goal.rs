@@ -964,7 +964,7 @@ const ACTION_FIND_NEW_STORAGE: u32 = 4007;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum StorageAction {
-    Clear(u64),
+    Clear(crate::ids::GroupId),
     Search(u64, bool),
 }
 
@@ -1001,8 +1001,9 @@ impl StorageAction {
     fn after_release(world: &crate::World, u: &crate::world::UnitView, command: u32) -> Self {
         if matches!(command, ACTION_FIND_STORAGE | ACTION_FIND_NEW_STORAGE) && !player_human_in(world, u) {
             if let Some(cp) = u.player_in(world).and_then(|p| world.player_by_handle(p.computer_player_handle())) {
-                let group = cp.objects.mActiveGroup.raw() as u64;
-                if group != 0 && world.groups().get_raw(group).is_some_and(|g| !g.units.is_empty()) {
+                if let Some(group) =
+                    cp.objects.mActiveGroup.filter(|&id| world.groups().get(id).is_some_and(|g| !g.units.is_empty()))
+                {
                     return Self::Clear(group);
                 }
             }
@@ -1513,9 +1514,12 @@ impl UnloadHost for OpHost<'_> {
     fn can_unload_at(&mut self, unit: u64, tile: (i32, i32), sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         return match self.transport_class(unit, sim_world) {
-            Some(class) => {
-                super::ucn_noted::ee_units_ucn_can_unload_at(self.owner, class, unit, tile.0, tile.1, sim_world)
-            }
+            Some(class) => super::ucn_noted::can_unload_at(
+                self.owner,
+                crate::units::unit_queries::UnitQueries { class, unit },
+                tile.into(),
+                sim_world,
+            ),
             None => super::uc_rest::tile_free(
                 &mut super::uc_body::game::Game::for_owner(self.owner),
                 tile.0 as u32,
@@ -1532,16 +1536,13 @@ impl UnloadHost for OpHost<'_> {
     fn find_unload_tiles(&mut self, unit: u64, tiles: &mut [(i32, i32); 4], sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
-            let [destination, mut unload, mut first, mut stop] = tiles.map(<[i32; 2]>::from);
+            let [destination, unload, first, stop] = tiles.map(<[i32; 2]>::from);
             let class = super::cu_fwd_view::class_for(self.owner, unit, sim_world);
-            super::ucn_noted::ee_units_ucn_unload_tiles(
+            let [unload, first, stop] = super::ucn_noted::unload_tiles(
                 self.owner,
-                class,
-                unit,
+                crate::units::unit_queries::UnitQueries { class, unit },
                 destination,
-                &mut unload,
-                &mut first,
-                &mut stop,
+                [unload, first, stop],
                 sim_world,
             );
             *tiles = [destination, unload, first, stop].map(Into::into);
@@ -1551,14 +1552,11 @@ impl UnloadHost for OpHost<'_> {
     }
     fn can_unload_near(&mut self, carrier: Carrier, tiles: &mut [(i32, i32); 3], sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
-        return super::ucn_noted::ee_units_ucn_can_unload_near(
+        return super::ucn_noted::can_unload_near(
             self.owner,
-            carrier.class,
-            carrier.unit,
+            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
             carrier.first,
-            tiles[0].into(),
-            tiles[1].into(),
-            tiles[2].into(),
+            tiles.map(Into::into),
             sim_world,
         );
         #[cfg(test)]
@@ -1578,7 +1576,11 @@ impl UnloadHost for OpHost<'_> {
     }
     fn fire_cargo(&mut self, carrier: Carrier, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        super::ucn_noted::ee_units_ucn_fire_shot(self.owner, carrier.class, carrier.unit, sim_world);
+        super::ucn_noted::fire_shot(
+            self.owner,
+            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
+            sim_world,
+        );
         #[cfg(test)]
         let _ = carrier;
     }
@@ -1669,7 +1671,12 @@ impl LoadHost for OpHost<'_> {
     fn can_load(&mut self, container: u64, unit: u64, sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
         return self.transport_class(container, sim_world).is_some_and(|class| {
-            super::ucn_noted::ee_units_ucn_can_load(self.owner, class, container, unit, sim_world)
+            super::ucn_noted::can_load(
+                self.owner,
+                crate::units::unit_queries::UnitQueries { class, unit: container },
+                unit,
+                sim_world,
+            )
         });
         #[cfg(test)]
         {
@@ -1687,7 +1694,7 @@ impl LoadHost for OpHost<'_> {
     ) {
         #[cfg(not(test))]
         {
-            super::ucn_noted::ee_units_ucn_boarding_location(self.owner, unit, container, &location, out, sim_world);
+            *out = super::ucn_noted::boarding_location(self.owner, unit, container, location, *out, sim_world);
         }
         #[cfg(test)]
         let _ = (unit, container, location, out);
@@ -1722,14 +1729,11 @@ impl LoadHost for OpHost<'_> {
                 sim_world,
             )
             .unwrap_or_default();
-            let [mut transport, mut passenger] = tiles.map(<[i32; 2]>::from);
-            super::ucn_noted::ee_units_ucn_rendezvous_tiles(
+            let [transport, passenger] = super::ucn_noted::rendezvous_tiles(
                 self.owner,
-                class,
+                crate::units::unit_queries::UnitQueries { class, unit: container },
                 units,
-                container,
-                &mut transport,
-                &mut passenger,
+                tiles.map(Into::into),
                 sim_world,
             );
             *tiles = [transport.into(), passenger.into()];
@@ -2943,11 +2947,10 @@ mod work_site_tests {
         use goal_obj::GoalMutation;
         for (kind, expected) in [(2017, 1), (2012, 1), (0, 6)] {
             let mut world = crate::World::new();
-            let command = Box::new(crate::units::script::Action::new(kind));
             let mut caster = Box::new(crate::world::Unit::new(true));
             caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             caster.complex.mCurrentPhysicsAction = 6;
-            caster.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+            caster.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, kind));
             let (key, unit) = world.units_mut().insert(caster, true);
             let action = BeginCastStep { unit, goal: 0 }.prepare_in(&mut world);
             assert_eq!(action.is_some(), kind != 0);
@@ -3000,23 +3003,22 @@ mod work_site_tests {
     #[test]
     fn storage_clears_only_nonempty_ai_groups_then_uses_the_current_order() {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
-        use crate::units::player_objects::{ComputerPlayerHandle, SelectedGroupHandle};
+        use crate::units::player_objects::ComputerPlayerHandle;
         let mut world = crate::World::new();
         let owner = crate::ids::PlayerId::new(1).unwrap();
         let cp_id = crate::ids::PlayerId::new(2).unwrap();
         let group = world.groups_mut().alloc(Default::default());
         let mut cp = Box::new(crate::world::Player::new());
-        cp.objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
         player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.as_handle() as usize);
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
-        let command = Box::new(crate::units::script::Action::new(ACTION_FIND_NEW_STORAGE));
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mPlayer = Some(owner);
-        worker.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+        worker.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, ACTION_FIND_NEW_STORAGE));
         let (_, unit) = world.units_mut().insert(worker, true);
         let next = |world: &crate::World, command| StorageRequest::Released { command }.resolve(world, unit);
         assert_eq!(StorageRequest::Worker { any: false }.resolve(&world, unit), StorageAction::Search(0, false));
@@ -3026,7 +3028,7 @@ mod work_site_tests {
         );
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(0, true));
         world.groups_mut().get_mut(group).unwrap().units.push(unit);
-        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group.to_raw()));
+        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group));
         // A group callback may reselect units. Never clear the group twice.
         assert_eq!(StorageRequest::Cleared.resolve(&world, unit), StorageAction::Search(0, true));
         assert_eq!(next(&world, 0), StorageAction::Search(0, true));
@@ -3040,8 +3042,7 @@ mod work_site_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mAnimation = 8;
-        let command = Box::new(crate::units::script::Action::new(12011));
-        unit.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+        unit.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, 12011));
         let goal = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0).to_raw();
         world.goals_mut().set_kind_state(
             goal,

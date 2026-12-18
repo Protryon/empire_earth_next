@@ -8,7 +8,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
-use crate::units::group_obj::EeUnitsGroup;
+use crate::ids::GroupId;
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
@@ -27,7 +27,7 @@ pub struct EeScenarioRunState {
     pub mCreateLocation: Ge2DPoint,
     pub mCreateTransform: GeTransformation,
     /// Active group for the current task.
-    pub mGroup: *mut EeUnitsGroup,
+    pub mGroup: Option<GroupId>,
     /// The calamity's class.
     pub mCalamity: u64,
     /// The load goal may be reused from the target unit.
@@ -51,6 +51,10 @@ pub struct EeScenarioRunLists {
 }
 
 impl EeScenarioRunState {
+    pub(super) fn task_group(&self) -> GroupId {
+        self.mGroup.expect("group created for task")
+    }
+
     /// The run's lists, made at their first use.
     pub fn lists(&mut self) -> &mut EeScenarioRunLists {
         self.lists.get_or_insert_with(Box::default)
@@ -74,7 +78,7 @@ impl Default for EeScenarioRunState {
             mGround: i,
             mCreateLocation: Ge2DPoint::default(),
             mCreateTransform: i,
-            mGroup: std::ptr::null_mut(),
+            mGroup: None,
             mCalamity: 0,
             mGoal: 0,
             mGroupGoal: 0,

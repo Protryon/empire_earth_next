@@ -1,7 +1,5 @@
-//! The load and save screens' host over the C++ calls (`save_load.rs`; `UI Events/EEScreens.cpp`), their state and
-//! their control-event tables.
-// `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
-#![allow(clippy::unnecessary_cast)]
+//! Save and load forms on the iced navigation stack. The host hands a pending
+//! save to the network or local action queue and forwards control events.
 
 use std::sync::Mutex;
 
@@ -9,6 +7,7 @@ use crate::iced_ui::nav::FileSource;
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::Form;
 use crate::menu::save_load::*;
+use crate::ui_host::{game_calls, game_cpp::Ffi};
 
 /// The screens' state (the UI thread's; locked only around its own reads and writes).
 static SAVE_LOAD: Mutex<SaveLoad> = Mutex::new(SaveLoad { saved: false });
@@ -25,7 +24,7 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
 /// The load screen's Cancel (`EEUIECancel`, made by the form's factory: `EE_SCREENS_CPP_CANCEL_LOAD`): the form the
 /// load was made for opened, the scenario editor's before the game screen, else the main game form's.
 fn cancel_load(sim_world: &ee_sim::World) {
-    use crate::ui_host::game_cpp::{Cpp, Ffi};
+    use crate::ui_host::game_cpp::Cpp;
     let c = &mut Ffi;
     let back = if c.game_screen_active(sim_world) {
         crate::ui_runtime::ui_objects::main_game_form()
@@ -86,6 +85,22 @@ pub(crate) fn delete_answered(target: crate::iced_ui::nav::DeleteFile) {
 }
 
 impl SaveLoadHost for Form {
+    fn pause_server(&mut self) {
+        game_calls::pause_server(&mut Ffi);
+    }
+    fn send_save_request(&mut self, world: &mut ee_sim::World) {
+        game_calls::save_send(&mut Ffi, world);
+    }
+    fn post_save_action(&mut self, world: &mut ee_sim::World) {
+        game_calls::save_post(&mut Ffi, world);
+    }
+    fn open_saved_main_form(&mut self, world: &mut ee_sim::World) {
+        game_calls::open_saved_main_form(&mut Ffi, world);
+    }
+    fn post_event(&mut self, event: u32, _world: &mut ee_sim::World) {
+        game_calls::post_event(&mut Ffi, event);
+    }
+
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::open_form(id, world);
     }

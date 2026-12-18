@@ -444,7 +444,7 @@ pub(crate) fn place_entry(
     match placed.0 {
         PlacementCall::Tiles { unit, dot, region } => {
             if let Some(dot) = dot {
-                dot.apply(Movement::Show);
+                dot.apply(Movement::Show, sim_world);
             }
             if let Some(class) = region {
                 game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place, sim_world);

@@ -42,9 +42,12 @@ use crate::menu::save_load::{
 };
 use crate::menu::settings_form::{
     EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT,
-    EE_SCREENS_OP_RAND, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_SRAND_TIME, EE_SCREENS_OP_TRIGGER_HERE,
-    EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT, EE_SCREENS_TEXT_LIST_DATA,
+    EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_TRIGGER_HERE, EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT,
+    EE_SCREENS_TEXT_LIST_DATA,
 };
+
+#[cfg(test)]
+use crate::menu::settings_form::{EE_SCREENS_OP_RAND, EE_SCREENS_OP_SRAND_TIME};
 
 // ---- the events (EEScreenEvent::mEvent): form 26's, form 4's lobby screens, the boot question's answers
 
@@ -85,6 +88,8 @@ pub const EE_SCREENS_LE_ACTIVATE_SINGLE: u32 = 0x1a25;
 /// The boot question's answers (no event object: the host's callbacks, the slot's copy held by the host).
 pub const EE_SCREENS_LE_BOOT_YES: u32 = 0x1a26;
 pub const EE_SCREENS_LE_BOOT_NO: u32 = 0x1a27;
+/// The lobby has no form object, so the session posts this event to open it.
+pub(crate) const EE_SCREENS_LE_OPEN_FORM: u32 = 0x1a28;
 
 pub fn is_lobby_event(event: u32) -> bool {
     matches!(event,
@@ -94,36 +99,41 @@ pub fn is_lobby_event(event: u32) -> bool {
     )
 }
 
-// ---- the host's ops (ee_screenscpp_call on the named form; the shared ones are the earlier rounds')
-
-/// (kind: [`LE_READ_LOCK`] ..) the lobby options' lock.
-pub const EE_SCREENS_GAME_LE_LOCK: u32 = 0x1c0;
+// Remaining control and game-view operations.
 pub const EE_SCREENS_GAME_LE_IS_CLIENT: u32 = 0x1c1; // -> gCommunications->IsClient()
-pub const EE_SCREENS_GAME_LE_PLAYER_INFO: u32 = 0x1c2; // (field, slot, value) EEMPlayerInformation sent
-pub const EE_SCREENS_GAME_LE_SEND_OPTION: u32 = 0x1c3; // (option, value) EEMGameOptions(option, value, "") sent
-pub const EE_SCREENS_GAME_LE_SET_OPTION: u32 = 0x1c4; // (option, value) the lobby options' field (0: the load type)
-pub const EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS: u32 = 0x1c5; // (level) gDifficultyLevel and gDifficultyLevel2
 pub const EE_SCREENS_OP_LE_COMBO_DELETE_LINE: u32 = 0x1c6; // (control, line) a combo box's DeleteLine
 pub const EE_SCREENS_OP_LE_COMBO_LINES: u32 = 0x1c7; // (control) -> a combo box's list's GetLineCount
 pub const EE_SCREENS_OP_LE_TYPE_SELECT: u32 = 0x1c8; // (control, select, line) the line without the change event
 pub const EE_SCREENS_OP_LE_HAS_TRIGGER: u32 = 0x1c9; // (control, trigger) -> GetTriggerEvent != NULL
 pub const EE_SCREENS_OP_LE_FORM_VISIBLE: u32 = 0x1d0; // (form) -> the manager's IsFormVisible
-pub const EE_SCREENS_GAME_LE_DISCONNECT: u32 = 0x1d5; // NEMClientDisconnectionNotification(false) sent
-pub const EE_SCREENS_GAME_LE_REMOVE_HOST: u32 = 0x1d6; // EEARemovePlayer(0xfe) posted
-pub const EE_SCREENS_GAME_LE_LOBBY_REJOIN: u32 = 0x1d7; // -> the lobby's room rejoined (true without a lobby)
-pub const EE_SCREENS_GAME_LE_START_SERVER: u32 = 0x1d9; // (humans, players) the server closed for the start
-pub const EE_SCREENS_GAME_LE_START_LOADING: u32 = 0x1da; // (humans, seed) EEMStartLoading sent
-pub const EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS: u32 = 0x1db; // the preferences' SetLastGameOptions(gGameOptions)
-pub const EE_SCREENS_GAME_LE_FULL_PLAYER: u32 = 0x1dd; // (slot) EEMFullPlayerInformation of the slot sent
-pub const EE_SCREENS_GAME_LE_RULE: u32 = 0x1df; // (which: LE_RULE_*, argument) -> a value of the rules' tables
-pub const EE_SCREENS_GAME_LE_FIND_GENERATOR: u32 = 0x1e0; // (source) -> its map type's generator's line, bit 31: none
-pub const EE_SCREENS_GAME_LE_BOOT_FREE: u32 = 0x1e1; // the boot question's slot copy freed
-pub const EE_SCREENS_GAME_LE_BOOT_REFUSE: u32 = 0x1e2; // (type) the lobby game's counts and the server's RefuseClient(copy)
-pub const EE_SCREENS_GAME_LE_XFER: u32 = 0x1e3; // (slot, old id) the old transfer aborted, the header's file sent -> id
 pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's mNumPlayers
-pub const EE_SCREENS_GAME_LE_APPLY_SAVED: u32 = 0x1e5; // the loaded header's options applied, EEMFullGameOptions sent
-/// The lobby options copied (their assignment checks each value) with load type 0, and back.
-pub const EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS: u32 = 0x1e6;
+
+// Historical values used only by the reference traces.
+#[cfg(test)]
+mod recorded_calls {
+    pub const EE_SCREENS_GAME_LE_LOCK: u32 = 0x1c0;
+    pub const EE_SCREENS_GAME_LE_PLAYER_INFO: u32 = 0x1c2;
+    pub const EE_SCREENS_GAME_LE_SEND_OPTION: u32 = 0x1c3;
+    pub const EE_SCREENS_GAME_LE_SET_OPTION: u32 = 0x1c4;
+    pub const EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS: u32 = 0x1c5;
+    pub const EE_SCREENS_GAME_LE_DISCONNECT: u32 = 0x1d5;
+    pub const EE_SCREENS_GAME_LE_REMOVE_HOST: u32 = 0x1d6;
+    pub const EE_SCREENS_GAME_LE_LOBBY_REJOIN: u32 = 0x1d7;
+    pub const EE_SCREENS_GAME_LE_START_SERVER: u32 = 0x1d9;
+    pub const EE_SCREENS_GAME_LE_START_LOADING: u32 = 0x1da;
+    pub const EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS: u32 = 0x1db;
+    pub const EE_SCREENS_GAME_LE_FULL_PLAYER: u32 = 0x1dd;
+    pub const EE_SCREENS_GAME_LE_RULE: u32 = 0x1df;
+    pub const EE_SCREENS_GAME_LE_FIND_GENERATOR: u32 = 0x1e0;
+    pub const EE_SCREENS_GAME_LE_BOOT_FREE: u32 = 0x1e1;
+    pub const EE_SCREENS_GAME_LE_BOOT_REFUSE: u32 = 0x1e2;
+    pub const EE_SCREENS_GAME_LE_XFER: u32 = 0x1e3;
+    pub const EE_SCREENS_GAME_LE_APPLY_SAVED: u32 = 0x1e5;
+    pub const EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS: u32 = 0x1e6;
+}
+#[cfg(test)]
+pub use recorded_calls::*;
+
 /// Texts (ee_screenscpp_text / _put_text).
 pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' mMapType; put: the lobby's
 pub const EE_SCREENS_TEXT_LE_SEND_MAP_TYPE: u32 = 0x61; // put (line): EEMGameOptions(2, line, name) sent
@@ -152,7 +162,7 @@ pub const EE_SCREENS_LE_SOURCE_BOOT: u32 = 1;
 pub const EE_SCREENS_LE_SOURCE_HEADER: u32 = 2;
 /// The game type's copy of the options (random map: shown as the copy, which keeps a loaded game's map type).
 pub const EE_SCREENS_LE_SOURCE_COPY: u32 = 3;
-/// [`EE_SCREENS_GAME_LE_RULE`]'s tables.
+/// Rule tables queried by [`LobbyCall::Rule`].
 pub const EE_SCREENS_LE_RULE_UNIT_MINIMUM: u32 = 1;
 pub const EE_SCREENS_LE_RULE_UNIT_MAXIMUM: u32 = 2;
 pub const EE_SCREENS_LE_RULE_UNIT_STEP: u32 = 3;
@@ -386,8 +396,8 @@ impl Default for LobbyForm {
     }
 }
 
-/// Requests from the lobby controller. The shared menu host and the
-/// original trace adapter encode these as their existing four-word calls.
+/// Requests from the lobby controller. Game operations carry their parameters
+/// directly to the game host. The form adapter encodes only controls and reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyCall {
     Show { control: u32, mode: u32 },
@@ -435,8 +445,9 @@ pub enum LobbyCall {
 }
 
 impl LobbyCall {
-    pub(crate) fn host_fields(self) -> (u32, [u32; 4]) {
-        match self {
+    /// Only operations still served by Form::op have a live numeric representation.
+    pub(crate) fn form_fields(self) -> Option<(u32, [u32; 4])> {
+        Some(match self {
             Self::Show { control, mode } => (EE_SCREENS_OP_SHOW, [control, mode, 0, 0]),
             Self::ComboSelect { control, line } => (EE_SCREENS_OP_COMBO_SELECT, [control, line, 0, 0]),
             Self::TriggerHere { control, trigger, event } => {
@@ -445,10 +456,7 @@ impl LobbyCall {
             Self::Trigger { form, control, trigger, event } => {
                 (EE_SCREENS_OP_TRIGGER, [form, control, trigger.trigger(), event])
             }
-            Self::Lock(value) => (EE_SCREENS_GAME_LE_LOCK, [value, 0, 0, 0]),
-            Self::Rule { table, index } => (EE_SCREENS_GAME_LE_RULE, [table, index, 0, 0]),
             Self::IsServer => (EE_SCREENS_GAME_IS_SERVER, [0, 0, 0, 0]),
-            Self::PlayerInfo { field, slot, value } => (EE_SCREENS_GAME_LE_PLAYER_INFO, [field, slot, value, 0]),
             Self::FormVisible(value) => (EE_SCREENS_OP_LE_FORM_VISIBLE, [value, 0, 0, 0]),
             Self::SetCheckbox { control, checked } => (EE_SCREENS_OP_SET_CHECKBOX, [control, u32::from(checked), 0, 0]),
             Self::HasTrigger { control, trigger } => (EE_SCREENS_OP_LE_HAS_TRIGGER, [control, trigger.trigger(), 0, 0]),
@@ -458,18 +466,32 @@ impl LobbyCall {
             }
             Self::ComboLines(value) => (EE_SCREENS_OP_LE_COMBO_LINES, [value, 0, 0, 0]),
             Self::CurrentFormIs(value) => (EE_SCREENS_OP_CURRENT_FORM_IS, [value, 0, 0, 0]),
-            Self::FindGenerator(value) => (EE_SCREENS_GAME_LE_FIND_GENERATOR, [value, 0, 0, 0]),
             Self::Checkbox(value) => (EE_SCREENS_OP_CHECKBOX, [value, 0, 0, 0]),
             Self::RemoveFirstLine(value) => (EE_SCREENS_OP_LE_COMBO_DELETE_LINE, [value, 0, 0, 0]),
             Self::FormListSelected { list_form, control } => {
                 (EE_SCREENS_OP_FORM_LIST_SELECTED, [list_form, control, 0, 0])
             }
-            Self::Xfer { slot, transfer } => (EE_SCREENS_GAME_LE_XFER, [slot, transfer, 0, 0]),
-            Self::SetOption { option, value } => (EE_SCREENS_GAME_LE_SET_OPTION, [option, value, 0, 0]),
             Self::OpenEvent { form, event } => (EE_SCREENS_OP_OPEN_EVENT, [form, event, 0, 0]),
             Self::Pop => (EE_SCREENS_OP_POP, [0, 0, 0, 0]),
-            Self::ApplySaved => (EE_SCREENS_GAME_LE_APPLY_SAVED, [0, 0, 0, 0]),
             Self::HeaderPlayers => (EE_SCREENS_GAME_LE_HEADER_PLAYERS, [0, 0, 0, 0]),
+            Self::IsClient => (EE_SCREENS_GAME_LE_IS_CLIENT, [0, 0, 0, 0]),
+            Self::EntityIndex => (EE_SCREENS_OP_ENTITY_INDEX, [0, 0, 0, 0]),
+            Self::Push(value) => (EE_SCREENS_OP_PUSH, [value, 0, 0, 0]),
+            _ => return None,
+        })
+    }
+
+    /// The original recording includes game operations and boot answers too.
+    #[cfg(test)]
+    pub(crate) fn host_fields(self) -> (u32, [u32; 4]) {
+        match self {
+            Self::Lock(value) => (EE_SCREENS_GAME_LE_LOCK, [value, 0, 0, 0]),
+            Self::Rule { table, index } => (EE_SCREENS_GAME_LE_RULE, [table, index, 0, 0]),
+            Self::PlayerInfo { field, slot, value } => (EE_SCREENS_GAME_LE_PLAYER_INFO, [field, slot, value, 0]),
+            Self::FindGenerator(value) => (EE_SCREENS_GAME_LE_FIND_GENERATOR, [value, 0, 0, 0]),
+            Self::Xfer { slot, transfer } => (EE_SCREENS_GAME_LE_XFER, [slot, transfer, 0, 0]),
+            Self::SetOption { option, value } => (EE_SCREENS_GAME_LE_SET_OPTION, [option, value, 0, 0]),
+            Self::ApplySaved => (EE_SCREENS_GAME_LE_APPLY_SAVED, [0, 0, 0, 0]),
             Self::FullPlayer(value) => (EE_SCREENS_GAME_LE_FULL_PLAYER, [value, 0, 0, 0]),
             Self::DifficultyLevels(value) => (EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS, [value, 0, 0, 0]),
             Self::SendOption { option, value } => (EE_SCREENS_GAME_LE_SEND_OPTION, [option, value, 0, 0]),
@@ -481,12 +503,10 @@ impl LobbyCall {
             Self::StartLoading { humans, seed } => (EE_SCREENS_GAME_LE_START_LOADING, [humans, seed, 0, 0]),
             Self::SaveLastOptions => (EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, [0, 0, 0, 0]),
             Self::LobbyRejoin => (EE_SCREENS_GAME_LE_LOBBY_REJOIN, [0, 0, 0, 0]),
-            Self::IsClient => (EE_SCREENS_GAME_LE_IS_CLIENT, [0, 0, 0, 0]),
             Self::Disconnect => (EE_SCREENS_GAME_LE_DISCONNECT, [0, 0, 0, 0]),
             Self::RemoveHost => (EE_SCREENS_GAME_LE_REMOVE_HOST, [0, 0, 0, 0]),
-            Self::EntityIndex => (EE_SCREENS_OP_ENTITY_INDEX, [0, 0, 0, 0]),
-            Self::Push(value) => (EE_SCREENS_OP_PUSH, [value, 0, 0, 0]),
             Self::RandomMapOptions => (EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, [0, 0, 0, 0]),
+            _ => self.form_fields().expect("recorded form operation"),
         }
     }
 }

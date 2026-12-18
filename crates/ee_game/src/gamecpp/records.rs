@@ -449,11 +449,6 @@ pub fn complex_of(u: P, sim_world: &ee_sim::World) -> P {
     complex_of_in(u, sim_world)
 }
 
-/// `u->mComplexUnit` as an opaque pointer (`null` when `u == 0` or not a complex unit).
-pub fn complex_ptr(u: P, sim_world: &ee_sim::World) -> *mut core::ffi::c_void {
-    core::ptr::with_exposed_provenance_mut(complex_of(u, sim_world))
-}
-
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
 /// also identify a dying unit still held by the caller.
 pub(crate) enum UnitKey {
@@ -685,22 +680,6 @@ pub fn town<'a>(t: P) -> &'a EeTownFields {
     &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
 }
 
-/// Run `f` with a live physics object, by shared reference.
-pub fn with_physics<R>(physics: P, f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
-    assert_ne!(physics, 0, "a live physics");
-    // SAFETY: `physics` is the address `new_physics` published (`gPhysics`, or the worker's parameter): a boxed
-    // `EePhysicsObject` freed only by `destroy`, after its thread has stopped and the global is cleared. Only shared
-    // references to it are ever made, and every member the UI and the worker change is an atomic or behind a lock
-    // (`Plain`, `Slot`, `Mutex`), so this borrow, nested or on two threads at once, aliases no `&mut`; it cannot
-    // outlive `f`.
-    f(unsafe { &*core::ptr::with_exposed_provenance::<crate::physics::EePhysicsObject>(physics) })
-}
-
-/// [`with_physics`] on `gPhysics`.
-pub fn with_g_physics<R>(f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
-    with_physics(super::globals::get!(gPhysics) as P, f)
-}
-
 /// Driver, UI and log fields from one read. These callers can run during
 /// setup or shutdown, when a worker exists but its clock is unpublished.
 #[derive(Clone, Copy)]
@@ -723,11 +702,6 @@ impl PhysicsStatus {
             game_clock: saved.mGameClock,
         }
     }
-}
-
-pub(crate) fn physics_status() -> Option<PhysicsStatus> {
-    let handle = super::globals::get!(gPhysics) as P;
-    (handle != 0).then(|| with_physics(handle, |o| PhysicsStatus::sample(&o.shared.clock)))
 }
 
 /// Access the current HUD only for the duration of the field operation.

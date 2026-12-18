@@ -996,7 +996,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                 levels: [0; 5],
             }
         }
-        fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
+        fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
             unreachable!("records == 0")
         }
         fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
@@ -1079,19 +1079,22 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl crate::menu::chat::ChatHost for RealStringHost {
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+        fn call(&mut self, _op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        fn text(&mut self, _which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
     }
 
     impl crate::menu::diplomacy::DiplomacyHost for RealStringHost {
+        fn shift_down(&mut self) -> bool {
+            false
+        }
         fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
@@ -1120,6 +1123,15 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl crate::menu::main_game_options::OptionsHost for RealStringHost {
+        fn pause(&mut self) {}
+        fn return_to_editor(&mut self) {}
+        fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+        fn request_pause(&mut self) {}
+        fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
+        fn show_briefing(&mut self, _: &mut ee_sim::World) {}
+        fn exit_game(&mut self, _: &mut ee_sim::World) {}
+        fn post_event(&mut self, _: u32) {}
+
         fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
             // Return 1 for paused/editor-test queries so pause_menu resolves IDS_UNPAUSE / IDS_RETURN_TO_EDITOR.
             if op == crate::menu::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSED
@@ -1258,9 +1270,8 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn question(&mut self, _text: &[u8], _sim_world: &mut ee_sim::World) {}
         fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
-        fn call(&mut self, _op: u32, _sim_world: &mut ee_sim::World) {}
-        fn call_with(&mut self, _op: u32, _a: u32, _b: u32, _sim_world: &mut ee_sim::World) -> u32 {
-            0
+        fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+            false
         }
         fn settings(&mut self, _defaults: bool) -> crate::menu::settings_form::EeScreensSettingsRecord {
             crate::menu::settings_form::EeScreensSettingsRecord::default()

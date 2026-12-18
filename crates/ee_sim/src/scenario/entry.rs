@@ -91,7 +91,7 @@ pub fn captured<R: Copy>(
 
 /// Read the manager alongside its store without re-entering global World access.
 pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
-    let view = crate::world::view::WorldView::from_world(world)?;
+    let view = crate::world::view::WorldView::header_of(world)?;
     crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
 }
 
@@ -203,7 +203,7 @@ pub mod game {
         fn unselect(&mut self, index: u32, sim_world: &mut crate::World) {
             crate::units::player_body::unselect_all_units(
                 &mut crate::units::group_host::GameGroups::for_owner(self.scene.owner()),
-                self.world().player(index as usize).map(|p| p.handle()).unwrap_or(0),
+                self.world().player_handle(index as usize).unwrap_or(0),
                 sim_world,
             );
         }
@@ -603,7 +603,7 @@ pub mod game {
         use crate::scenario::player::{Plan, SetAttribute};
         let SetAttribute { attribute, mode, amount } = request;
         let seed = scene.capturing().then(|| scene.seed());
-        let mut run = || match request.plan(scene.view, player) {
+        let mut run = || match request.plan(sim_world, scene.view, player) {
             Plan::Skip => {}
             Plan::RandomResource => {
                 let attribute = scene.draw(2, 6) as u32;

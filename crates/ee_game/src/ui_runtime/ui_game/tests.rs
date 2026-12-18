@@ -130,6 +130,10 @@ struct Replay {
 }
 
 impl UiHost for Replay {
+    fn only_gaia_recorded(&mut self, world: &mut ee_sim::World) -> bool {
+        self.op(68, 0, 0, 0, world) != 0
+    }
+
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         let (line, at) = (self.line, self.at);
         let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {op}"));
@@ -275,12 +279,10 @@ fn golden_ui_members() {
 #[test]
 fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
     let sim_world = &mut ee_sim::World::new();
-    for one in [false, true] {
-        let mut h = Log {
-            ops: Vec::new(),
-            queue: Default::default(),
-            answer: move |op, _, _, _| i64::from(op == EE_SCREENS_UG_OP_ONE_RECORD && one),
-        };
+    for records in [0, 1, 2] {
+        std::sync::Arc::make_mut(&mut sim_world.stats_history).records.resize(records, Default::default());
+        let one = records == 1;
+        let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
         cancel_game(&mut h, sim_world);
         assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_FORM || o.0 == EE_SCREENS_UG_OP_SWAP));
         assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_SWAP_ID, 25, 0)), !one);

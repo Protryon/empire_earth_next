@@ -25,18 +25,17 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         EE_SCREENS_UG_OP_SIGHT_ON => c.ug_sight_on(sim_world),
         EE_SCREENS_UG_OP_RESTART_UNITS => c.ug_restart_units(sim_world, world_cell),
         EE_SCREENS_UG_OP_RESIZE_GAME => c.ug_resize_game(ui, a != 0, b != 0, sim_world),
-        EE_SCREENS_UG_OP_PHYSICS_POST => c.ug_physics_post(a as u64),
+        EE_SCREENS_UG_OP_PHYSICS_POST => c.ug_physics_post(a as u64, world_cell),
         EE_SCREENS_UG_OP_MUSIC => c.ug_music(),
-        EE_SCREENS_UG_OP_PREPARE_SAVE => c.ug_prepare_save(sim_world),
+        EE_SCREENS_UG_OP_PREPARE_SAVE => c.ug_prepare_save(sim_world, world_cell),
         EE_SCREENS_UG_OP_SAVE_SCENARIO => return c.ug_save_scenario(sim_world),
         EE_SCREENS_UG_OP_SAVE_ERROR => c.ug_save_error(),
-        EE_SCREENS_UG_OP_TIMER_RUNNING => return c.ug_timer_running() as i64,
+        EE_SCREENS_UG_OP_TIMER_RUNNING => return c.ug_timer_running(world_cell) as i64,
         EE_SCREENS_UG_OP_STOP_SOUNDS => c.ug_stop_sounds(),
         EE_SCREENS_UG_OP_OPTIONS_DEFAULTS => c.ug_options_defaults(sim_world),
         EE_SCREENS_UG_OP_SIM_RUN => return c.ug_sim_run() as i64,
         EE_SCREENS_UG_OP_SCREEN_INACTIVE => c.ug_screen_active(false, sim_world),
         EE_SCREENS_UG_OP_RESIZE_MENU => c.ug_resize_menu(ui, a != 0, b != 0, sim_world),
-        EE_SCREENS_UG_OP_ONE_RECORD => return c.ug_one_record() as i64,
         EE_SCREENS_UG_OP_SERVER_LOST => {
             return (c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading()) as i64
         }

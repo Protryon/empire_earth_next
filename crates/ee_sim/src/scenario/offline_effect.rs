@@ -660,7 +660,10 @@ impl TimedEffect {
                 world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
                 let Some((index, player)) = world
                     .players()
-                    .find(|(slot, player)| slot.index() >= entrance.next_slot && player.objects.mActiveGroup.raw() != 0)
+                    .find(|(slot, player)| {
+                        slot.index() >= entrance.next_slot
+                            && player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw) != 0
+                    })
                     .map(|(slot, player)| (slot.index(), player.as_handle()))
                 else {
                     break;
@@ -886,8 +889,8 @@ impl TimedEffect {
                     // A player with no installed selection groups and no
                     // viewed unit is already clear. Partial pairs are invalid.
                     for (_, p) in world.players().filter(|(slot, _)| slot.index() != 0) {
-                        let active = p.objects.mActiveGroup.raw() as u64;
-                        let selected = p.objects.mSelectedGroup.raw() as u64;
+                        let active = p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
+                        let selected = p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
                         if active == 0 && selected == 0 && p.objects.mViewedUnit.raw() == 0 {
                             continue;
                         }

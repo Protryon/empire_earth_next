@@ -34,16 +34,6 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
     }
 }
 
-/// `EECPNextSetAI`: the computer player's AI id (its state made when missing).
-pub fn set_ai(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    cp: *mut c_void,
-    ai: &[u8],
-    sim_world: &mut ee_sim::World,
-) {
-    next_state_set_ai(owner, ee_sim::ai::CpHandle::from_ptr(cp), ai, sim_world);
-}
-
 /// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
 /// idle, ee_ai_next_prepare logs it).
 pub fn engine_set(
@@ -53,7 +43,7 @@ pub fn engine_set(
     sim_world: &mut ee_sim::World,
 ) {
     let ai = entry_by_choice(choice).map_or(b"none".as_slice(), |e| e.id.as_slice());
-    set_ai(owner, cp, ai, sim_world);
+    next_state_set_ai(owner, ee_sim::ai::CpHandle::from_ptr(cp), ai, sim_world);
 }
 
 /// A computer player's AI for a scenario, a campaign or the editor's test: the seat starts its new AI with no state

@@ -11,7 +11,7 @@
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::UnitKey;
 use crate::world::unit_class::{UnitClass, UnitClassTable};
-use crate::world::{RecordRead, UnitView, WorldRead, WorldView};
+use crate::world::WorldView;
 
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
 /// Do not call a host function or reacquire the world inside `f`.
@@ -36,12 +36,6 @@ pub(crate) fn complex_handle_in(w: &crate::World, handle: u64) -> u64 {
         return 0;
     }
     UnitKey::ComplexOf(handle).resolve(w).map_or(0, |(_, u)| u.as_handle())
-}
-
-/// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
-#[inline]
-pub fn unit_view_in<'t>(t: &'t RecordRead<'t>, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {
-    UnitView::of_handle_in(t, w, handle)
 }
 
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
@@ -171,36 +165,6 @@ pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>)
     pos.and_then(|p| w.map()?.tile_at_pos(p)).map_or(0, crate::world::map::Tile::as_handle)
 }
 
-/// Read only the map published as `gWorld.mMap`. Random map generation can
-/// already have an installed terrain while the live map is still absent.
-pub(super) fn published_map<'t>(token: &'t WorldRead<'_>) -> Option<crate::world::MapView<'t>> {
-    token.view()?.map()
-}
-
-/// Safe view of a live player handle (returns `None` when `player == 0`).
-pub(crate) fn player_view<'t>(t: &'t RecordRead<'t>, player: u64) -> Option<crate::world::PlayerView<'t>> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live player
-    {
-        crate::world::PlayerView::of(t, player)
-    }
-}
-
-/// Safe view of a live class handle (returns `None` when `class_obj == 0`).
-pub(crate) fn class_view<'t>(t: &'t RecordRead<'t>, class_obj: u64) -> Option<crate::world::view::ClassView<'t>> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live class
-    {
-        crate::world::view::ClassView::of(t, class_obj)
-    }
-}
-
-/// Safe view of a live stats handle (returns `None` when `stats == 0`).
-pub(crate) fn stats_view<'t>(t: &'t RecordRead<'t>, stats: u64) -> Option<crate::world::view::StatsView<'t>> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live stats object
-    {
-        crate::world::view::StatsView::of(t, stats)
-    }
-}
-
 /// Raw handles can refer to an editor map. Coordinate queries use the order
 /// map, with a published RTS header taking precedence over standalone terrain.
 /// A unit's stored tile uses the active map.
@@ -237,16 +201,6 @@ impl TileSource {
         let tile = self.in_world(world)?;
         Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect())
     }
-}
-
-/// Runs `f` on a live `ClassView` (returns `None` when `class_obj == 0`).
-pub(crate) fn with_class<R>(class_obj: u64, f: impl FnOnce(crate::world::view::ClassView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| class_view(t, class_obj).map(f))
-}
-
-/// Runs `f` on a live `StatsView` (returns `None` when `stats == 0`).
-pub(crate) fn with_stats<R>(stats: u64, f: impl FnOnce(crate::world::view::StatsView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| stats_view(t, stats).map(f))
 }
 
 /// The last installed map can differ from the game's RTS map in the editor.

@@ -5,6 +5,7 @@
 
 use crate::editor::editor_calls as calls;
 use crate::editor::editor_sefmx::*;
+use crate::editor::editor_tscreen::TriggerCommand;
 
 // ---- the editor events' statements (`ee_screenscpp_sex`; p0 the object, p1 the form)
 /// `gWorld.mScenarioManager->mShowDebugIDs`, set to i0 != 0.
@@ -74,7 +75,7 @@ fn tab_of(form: usize, tab: u32) -> usize {
 pub(crate) fn choose_trigger_entry(form: usize, row: u32, sim_world: &mut ee_sim::World) {
     let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
-        calls::sets_call(tab, crate::editor::editor_tscreen_ffi::EE_SCREENS_SETS_CHOOSE_ENTRY, row, sim_world);
+        calls::send_trigger(tab, TriggerCommand::ChooseEntry(row), sim_world);
     }
 }
 
@@ -83,7 +84,7 @@ pub(crate) fn choose_trigger_entry(form: usize, row: u32, sim_world: &mut ee_sim
 pub(crate) fn show_trigger_tab(form: usize, id: u32, sim_world: &mut ee_sim::World) {
     let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
-        calls::sets_call(tab, calls::EE_SCREENS_SETS_SHOW_TAB, id, sim_world);
+        calls::send_trigger(tab, TriggerCommand::ShowTab(id), sim_world);
     }
 }
 
@@ -104,7 +105,7 @@ pub(crate) fn statement_action(
 fn refresh_trigger_screen(form: usize, sim_world: &mut ee_sim::World) {
     let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
-        calls::sets_call(tab, crate::editor::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN, 0, sim_world);
+        calls::send_trigger(tab, TriggerCommand::RefreshScreen, sim_world);
     }
 }
 
@@ -346,16 +347,16 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, sim_world:
         match op {
             EE_SCREENS_SE_OP_TAB => {
                 let what = match a {
-                    EE_SCREENS_SE_TAB_SELECT_ENTRY => EE_SCREENS_SETS_SELECT_ENTRY,
-                    EE_SCREENS_SE_TAB_NEW_ENTRY => EE_SCREENS_SETS_NEW_ENTRY,
-                    EE_SCREENS_SE_TAB_DUPLICATE_ENTRY => EE_SCREENS_SETS_DUPLICATE_ENTRY,
-                    EE_SCREENS_SE_TAB_DELETE_ENTRY => EE_SCREENS_SETS_DELETE_ENTRY,
-                    EE_SCREENS_SE_TAB_INC_PRIORITY => EE_SCREENS_SETS_INC_PRIORITY,
-                    EE_SCREENS_SE_TAB_DEC_PRIORITY => EE_SCREENS_SETS_DEC_PRIORITY,
-                    EE_SCREENS_SE_TAB_ALPHA_SORT => EE_SCREENS_SETS_ALPHA_SORT,
-                    _ => EE_SCREENS_SETS_SELECT_NAME,
+                    EE_SCREENS_SE_TAB_SELECT_ENTRY => TriggerCommand::SelectEntry,
+                    EE_SCREENS_SE_TAB_NEW_ENTRY => TriggerCommand::NewEntry,
+                    EE_SCREENS_SE_TAB_DUPLICATE_ENTRY => TriggerCommand::DuplicateEntry,
+                    EE_SCREENS_SE_TAB_DELETE_ENTRY => TriggerCommand::DeleteEntry,
+                    EE_SCREENS_SE_TAB_INC_PRIORITY => TriggerCommand::IncPriority,
+                    EE_SCREENS_SE_TAB_DEC_PRIORITY => TriggerCommand::DecPriority,
+                    EE_SCREENS_SE_TAB_ALPHA_SORT => TriggerCommand::AlphaSort,
+                    _ => TriggerCommand::SelectName,
                 };
-                sets_call(triggers(), what, 0, sim_world);
+                send_trigger(triggers(), what, sim_world);
                 0
             }
             EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS => {

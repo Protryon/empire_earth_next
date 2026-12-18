@@ -168,7 +168,7 @@ pub(crate) mod live {
     use std::sync::Mutex;
 
     fn area(action: &PaintActionOwner, [l, t, r, b]: [i32; 4], sim_world: &mut ee_sim::World) -> bool {
-        crate::editor::editor_actions_ffi::ee_screens_sea_paint_set_area(&action.paint, l, t, r, b, sim_world) != 0
+        action.paint.queue_area([l, t, r, b], sim_world)
     }
     fn post(action: &PaintActionOwner, _sim_world: &mut ee_sim::World) {
         crate::commands::runtime::post(action.owner.handle())

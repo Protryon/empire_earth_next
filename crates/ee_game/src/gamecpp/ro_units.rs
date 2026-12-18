@@ -39,7 +39,7 @@ impl Opacity<'_> {
         let handle =
             super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
                 .expect("a unit");
-        let object = crate::gamecpp::gameops_direct::un_get_model(handle as P, &[], &[], sim_world) as usize;
+        let object = crate::gamecpp::gameops_direct::unit_model_in(handle as P, sim_world);
         ee_render::gfx::effect_reads::Gobj::of(&self.owner.shared().graphics, object)
             .as_ref()
             .and_then(|g| g.model(index as usize))

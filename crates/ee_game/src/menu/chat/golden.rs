@@ -11,7 +11,6 @@
 use std::collections::VecDeque;
 
 use super::*;
-use crate::menu::menus::EE_SCREENS_TEXT_EDIT;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_chat.txt");
 
@@ -74,100 +73,94 @@ impl World {
 const RADIO_ORDER: [u32; 4] = [3, 2, 4, 5]; // all, ally, enemy, custom (the driver's kRadios)
 
 impl ChatHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
-            EE_SCREENS_GAME_CH_CHAT_TYPE => self.line(format!("  local 161 255 {a}")),
-            EE_SCREENS_OP_CH_SEND_KEYS => {
+            ChatOp::Recipient(a) => self.line(format!("  local 161 255 {a}")),
+            ChatOp::BindSend(a) => {
                 self.line(format!("  trigger 1 1009 {}", event_name(a)));
                 self.keep("trigger 1 1009".into(), 18, a);
                 self.line(format!("  hotkeyobject 18 28 0 0 0 {} 0", event_name(a)));
                 self.keep("hotkey 28 object".into(), 18, a);
             }
-            EE_SCREENS_OP_CH_HOT_KEY => {
+            ChatOp::Hotkey(a, b, c) => {
                 self.line(format!("  hotkey 18 {a} {b} 32767 32767 {} null null null 0 0", event_name(c)));
                 self.keep(format!("hotkey {a} {b}"), 18, c);
             }
-            crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER => return self.player as u32,
-            EE_SCREENS_GAME_CH_OBSERVER => return self.observer as u32,
-            EE_SCREENS_GAME_CH_PLAYER_TYPE => return self.chat_type,
-            EE_SCREENS_OP_CHECK_RADIO => {
+            ChatOp::HasPlayer => return self.player as u32,
+            ChatOp::Observer => return self.observer as u32,
+            ChatOp::PlayerType => return self.chat_type,
+            ChatOp::Check(a) => {
                 self.line(format!("  check {a}"));
                 for r in RADIO_ORDER {
                     self.radios[r as usize] = r == a;
                 }
             }
-            EE_SCREENS_OP_RADIO => return self.radios[a as usize] as u32,
-            EE_SCREENS_OP_SHOW => self.line(format!("  mode {a} {b}")),
-            EE_SCREENS_OP_CH_TABBED_TO => self.line(format!("  tabbedto {a}")),
-            EE_SCREENS_OP_TRIGGER_HERE => {
+            ChatOp::Checked(a) => return self.radios[a as usize] as u32,
+            ChatOp::Display(a, b) => self.line(format!("  mode {a} {b}")),
+            ChatOp::Focus(a) => self.line(format!("  tabbedto {a}")),
+            ChatOp::OnTrigger(a, b, c) => {
                 self.line(format!("  trigger {a} {b} {}", event_name(c)));
                 self.keep(format!("trigger {a} {b}"), 18, c);
             }
-            EE_SCREENS_OP_CH_KEYBOARD_EVENT => {
+            ChatOp::BindFocus(a) => {
                 self.line(format!("  keyboardevent 18 {}", event_name(a)));
                 self.keep("keyboard".into(), 18, a);
             }
-            EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => {
+            ChatOp::ClearHotkeys => {
                 self.line("  removehotkeys 18".into());
                 self.stored.retain(|s| !(s.0.starts_with("hotkey") && s.1 == 18));
             }
-            EE_SCREENS_OP_CH_MOUSE_INSIDE => {
+            ChatOp::MouseInside => {
                 self.line(format!("  contains -> {}", self.inside as i32));
                 return self.inside as u32;
             }
-            EE_SCREENS_GAME_CH_CLOSE => {
+            ChatOp::CloseInput => {
                 self.line(format!("  closeform 11 -> {}", self.close));
                 return self.close as u32;
             }
-            EE_SCREENS_GAME_CH_CHEATS => return self.cheats as u32,
-            EE_SCREENS_OP_CH_KEYBOARD_CAPTURED => return self.captured as u32,
-            EE_SCREENS_OP_CH_TAB_STOP => self.line(format!("  tabstop 18 {a}")),
-            EE_SCREENS_GAME_PAUSE => self.line("  worldpause".into()),
-            EE_SCREENS_OP_CL_BEGIN => {
+            ChatOp::Cheats => return self.cheats as u32,
+            ChatOp::KeyboardCaptured => return self.captured as u32,
+            ChatOp::TabStop(a) => self.line(format!("  tabstop 18 {a}")),
+            ChatOp::Pause => self.line("  worldpause".into()),
+            ChatOp::StartLog => {
                 self.line("  deletearray 401".into());
                 self.lines = 0;
                 self.align = 0;
             }
-            EE_SCREENS_GAME_CL_COUNT => return self.entries.len() as u32,
-            EE_SCREENS_OP_CL_CENTER => self.align = 1,
-            EE_SCREENS_OP_CL_END => self.line(format!("  startline {}", self.lines as i64 - 1)),
-            EE_SCREENS_GAME_CL_UNPAUSE => self.line("  worldunpause".into()),
-            EE_SCREENS_OP_POP => self.line("  pop".into()),
-            EE_SCREENS_OP_POST_EVENT => {
+            ChatOp::LogCount => return self.entries.len() as u32,
+            ChatOp::CenterLog => self.align = 1,
+            ChatOp::ScrollToEnd => self.line(format!("  startline {}", self.lines as i64 - 1)),
+            ChatOp::Unpause => self.line("  worldunpause".into()),
+            ChatOp::Pop => self.line("  pop".into()),
+            ChatOp::Post(a) => {
                 self.line(format!("  postevent {} 999", event_name(a)));
                 self.posted.push_back(a);
             }
-            _ => panic!("op {op:#x}"),
         }
         0
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
-            EE_SCREENS_TEXT_EDIT => {
-                assert_eq!(arg, 1);
-                self.edit.clone()
-            }
-            EE_SCREENS_TEXT_CL_NAME => self.entries[arg as usize].0.clone(),
-            EE_SCREENS_TEXT_CL_TEXT => self.entries[arg as usize].1.clone(),
-            EE_SCREENS_TEXT_CL_PLAYER => self.name.clone(),
-            _ => panic!("text {which:#x}"),
+            ChatText::Input => self.edit.clone(),
+            ChatText::Sender(arg) => self.entries[arg as usize].0.clone(),
+            ChatText::Message(arg) => self.entries[arg as usize].1.clone(),
+            ChatText::Player => self.name.clone(),
         }
     }
-    fn put_text(&mut self, which: u32, _arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
+    fn put_text(&mut self, which: crate::menu::chat::ChatOutput, text: &[u8], _sim_world: &mut ee_sim::World) {
         let t = String::from_utf8_lossy(text).into_owned();
         match which {
-            EE_SCREENS_TEXT_CH_CHEAT => {
+            ChatOutput::Cheat => {
                 self.line(format!("  parsecheat '{t}'"));
                 if self.code.0 != 0 {
                     self.line(format!("  local 133 255 {} {}", self.code.0, self.code.1));
                 }
             }
-            EE_SCREENS_TEXT_CH_CHAT => self.line(format!("  local 125 255 '{t}'")),
-            EE_SCREENS_TEXT_CL_APPEND => {
+            ChatOutput::Chat => self.line(format!("  local 125 255 '{t}'")),
+            ChatOutput::Log => {
                 self.line(format!("  append 401 '{t}' align {}", self.align));
                 self.lines += 1;
             }
-            _ => panic!("put {which:#x}"),
         }
     }
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {

@@ -67,7 +67,7 @@ fn unload_point(world: &World, goal: u64) -> [f32; 3] {
 /// Only used while planning a command. Outputs carry neither group nor goal handles.
 #[derive(Clone, Copy)]
 pub(crate) struct MarkerOrder {
-    pub group: u64,
+    pub group: crate::ids::GroupId,
     pub target: u64,
     pub player_id: u32,
     pub command: i32,
@@ -85,7 +85,7 @@ impl MarkerOrder {
         let Self { group, target, player_id, command, queue } = self;
         use MarkerPlacement::*;
         let mut out = Vec::new();
-        let Some(members) = world.groups().get_raw(group) else { return out };
+        let Some(members) = world.groups().get(group) else { return out };
         if members.formation == 0 || members.units.is_empty() {
             return out;
         }
@@ -187,7 +187,7 @@ mod tests {
     use crate::units::location::EeUnitsLocationGoal;
     use crate::world::{outputs::Output, Group};
 
-    fn fixture() -> (World, u64, UnitId, u64, u64) {
+    fn fixture() -> (World, crate::ids::GroupId, UnitId, u64, u64) {
         let mut world = World::new();
         let goal = world.goals_mut().alloc(Kind::kGoalLocation as u8, false, 5).to_raw();
         world.goals_mut().set_kind_state(
@@ -201,7 +201,19 @@ mod tests {
         let (id, handle) = world.units_mut().insert(unit, false);
         let formation = crate::formations::units::formation_new_in(&mut world, 0);
         let group = world.groups_mut().alloc(Group { formation, units: vec![handle], ..Default::default() });
-        (world, group.to_raw(), id, handle, goal)
+        (world, group, id, handle, goal)
+    }
+
+    #[test]
+    fn marker_order_cannot_follow_a_reused_group_slot() {
+        let (mut world, stale, _, _, _) = fixture();
+        let group = world.groups_mut().remove(stale).unwrap();
+        let current = world.groups_mut().alloc(group);
+        assert_eq!(stale.index(), current.index());
+        assert_ne!(stale.gen(), current.gen());
+        let markers = |group| MarkerOrder { group, target: 0, player_id: 4, command: 0xba, queue: 1 }.collect(&world);
+        assert!(markers(stale).is_empty());
+        assert_eq!(markers(current).len(), 1);
     }
 
     #[test]
@@ -217,7 +229,7 @@ mod tests {
         assert_eq!(world.goals().counter(), count);
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(1), Some(&before));
         assert_eq!(visual_location_in(&world, goal), [1., 2., 3.]);
-        world.groups_mut().remove_raw(group);
+        world.groups_mut().remove(group);
         world.goals_mut().remove_raw(goal);
         world.units_mut().remove(id);
         assert_eq!(
@@ -244,7 +256,7 @@ mod tests {
     #[test]
     fn unload_markers_keep_formation_filter_and_limit() {
         let (mut world, group, id, handle, _) = fixture();
-        world.groups_mut().get_raw_mut(group).unwrap().units = vec![handle; 12];
+        world.groups_mut().get_mut(group).unwrap().units = vec![handle; 12];
         assert_eq!(
             MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }.collect(&world),
             vec![

@@ -531,8 +531,7 @@ mod links_tests {
 
     #[test]
     fn the_records_ids_follow_the_constructors_order() {
-        // SAFETY: the record is plain numbers and bytes: all zero is a value
-        let mut r: ee_data::tables::DbUnitClass = unsafe { std::mem::zeroed() };
+        let mut r: ee_data::tables::DbUnitClass = Default::default();
         r.mHealEffect = 3;
         r.mUnusedFireTrailEffect = 4;
         r.mAttachedEffect = 11;

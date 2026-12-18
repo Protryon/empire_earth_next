@@ -11,8 +11,8 @@
 
 use crate::units::group::{in_formation_slot, world_unit};
 use crate::units::host::{
-    EeGoalSpec, GroupGoal, GroupStart, Host, HostRef, LoadCarrier, EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES,
-    EE_UNITS_LOAD_TRANSPORT, EE_UNIT_ID_NONE,
+    EeGoalSpec, GroupGoal, GroupRef, GroupStart, Host, LoadCarrier, LoadGoalRef, PlayerRef, EE_UNITS_LOAD_CAN_GARRISON,
+    EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT, EE_UNIT_ID_NONE,
 };
 use crate::units::rally::selected;
 
@@ -22,12 +22,10 @@ pub const GOAL_LOAD_GARRISON: u8 = 12;
 /// `kActionPrepareToMove`, `kActionPickedUpLoadableUnits` (ee/EEUnitAction.h)
 const ACTION_PREPARE_TO_MOVE: i32 = 8000;
 const ACTION_PICKED_UP_LOADABLE_UNITS: i32 = 12003;
-/// the event "cannot garrison there"
-const EVENT_GARRISON_INVALID: i32 = 0x7c3a;
 
 /// The sender's selection as ids; None when there is none or its first unit is none (`GetFirstUnit() == NULL`).
-fn selection_ids(host: &mut impl Host, selection: HostRef, sim_world: &mut crate::World) -> Option<Vec<u32>> {
-    if selection.0.is_null() {
+fn selection_ids(host: &mut impl Host, selection: GroupRef, sim_world: &mut crate::World) -> Option<Vec<u32>> {
+    if selection.is_missing() {
         return None;
     }
     let mut ids = Vec::new();
@@ -50,7 +48,7 @@ fn sorted(units: &mut Vec<u32>) {
 
 /// Each boarding unit takes a clone of the load goal and prepares to move (`SetGoal(goal->Clone(), 0, 0)`,
 /// `StartAction(kActionPrepareToMove)`, `ActionChanged`).
-fn board(host: &mut impl Host, goal: HostRef, units: &[u32], sim_world: &mut crate::World) {
+fn board(host: &mut impl Host, goal: LoadGoalRef, units: &[u32], sim_world: &mut crate::World) {
     for &unit in units {
         if let Some(clone) = host.load_goal_clone(goal, sim_world) {
             host.unit_set_goal(unit, clone, sim_world);
@@ -64,7 +62,7 @@ fn board(host: &mut impl Host, goal: HostRef, units: &[u32], sim_world: &mut cra
 /// false, 0)`, unqueued), prepares to move, goes to the player's pending groups and plans; else it is released.
 fn send_rejected(
     host: &mut impl Host,
-    player: HostRef,
+    player: PlayerRef,
     rejected: &[u32],
     x: f32,
     y: f32,
@@ -106,8 +104,8 @@ fn send_rejected(
 /// sender hears "cannot garrison there" at the garrison's tile. The units that cannot garrison move to its tile.
 pub fn load_garrison(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     garrison_id: u32,
     sim_world: &mut crate::World,
 ) {
@@ -135,7 +133,7 @@ pub fn load_garrison(
         }
     }
     if !units.is_empty() {
-        let goal = if !old.0.is_null() {
+        let goal = if !old.is_missing() {
             host.load_goal_add_units(old, &units, sim_world);
             old
         } else {
@@ -155,7 +153,12 @@ pub fn load_garrison(
         if host.load_goal_fields(goal, sim_world).0 {
             board(host, goal, &units, sim_world);
         } else {
-            host.player_event(player, target.tile_x, target.tile_y, EVENT_GARRISON_INVALID, sim_world);
+            host.order_warning(
+                player,
+                [target.tile_x, target.tile_y],
+                crate::units::host::OrderWarning::Garrison,
+                sim_world,
+            );
         }
     }
     if !rejected.is_empty() {
@@ -172,8 +175,8 @@ pub fn load_garrison(
 /// hears the transport's acknowledgement.
 pub fn load_transport(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     transport_id: u32,
     passenger_id: i32,
     sim_world: &mut crate::World,
@@ -208,7 +211,7 @@ pub fn load_transport(
     let mut rejected = Vec::new();
     host.transport_filter(transport, &mut units, &mut rejected, sim_world);
     let (x, y) = if !units.is_empty() {
-        let goal = if !old.0.is_null() {
+        let goal = if !old.is_missing() {
             host.load_goal_add_units(old, &units, sim_world);
             old
         } else {
@@ -239,7 +242,6 @@ mod tests {
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::store::EeUnitRecord;
-    use std::ffi::c_void;
 
     const P: usize = 0x500;
     const S: usize = 0x10;
@@ -248,8 +250,8 @@ mod tests {
     const B: u32 = 0x0100_0003;
     const C: u32 = 0x0100_0004;
 
-    fn r(a: usize) -> HostRef {
-        HostRef(a as *mut c_void)
+    fn r<T: From<usize>>(raw: usize) -> T {
+        raw.into()
     }
 
     fn unit(id: u32, domains: u8) -> EeUnitRecord {
@@ -329,7 +331,7 @@ mod tests {
         h.new_load = (false, 0, 0);
         load_garrison(&mut h, r(P), r(S), CARRIER, sim_world);
         assert!(!h.calls.iter().any(|c| matches!(c, Call::TakeLoadGoal(..))));
-        assert!(h.calls.contains(&Call::Event(r(P), 10, 20, EVENT_GARRISON_INVALID)));
+        assert!(h.calls.contains(&Call::Event(r(P), 10, 20, 0x7c3a)));
         assert!(started(&h).is_empty());
         // a stationary garrison has picked up its units
         let mut h = host(0);

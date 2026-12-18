@@ -1,7 +1,7 @@
 //! Recorded statement streams of the composed host cases (`editor_seax.rs`).
 
 use super::*;
-use crate::editor::editor_actions::{EE_SCREENS_SEA_TILE, EE_SCREENS_SEU_SELECT};
+use crate::editor::editor_actions::EE_SCREENS_SEU_SELECT;
 use crate::editor::editor_elevation::ElevationTool;
 use crate::editor::editor_whole::EE_SCREENS_SEW_OP_POST;
 
@@ -150,24 +150,14 @@ fn sea_point_terrain_and_plant() {
         EE_SCREENS_SEAX_PLANT_CAN_PLACE => 0,
         _ => 0,
     });
-    let (mut i, mut f) = ([0i32; 6], [0f32; 5]);
-    // an invalid point reads no height
-    i[0] = 0;
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_POINT, &mut i, &mut f, sim_world), Some(0));
+    assert_eq!(point_height(&mut h, [0, 0], sim_world), None);
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_MESH_VALID_POINT]);
-    i[0] = 1;
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_POINT, &mut i, &mut f, sim_world), Some(1));
-    assert_eq!(f[0], 2.5);
+    assert_eq!(point_height(&mut h, [1, 0], sim_world), Some(2.5));
     h.calls.clear();
-    i = [7, 0, 0, 0, 0, 0];
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_TERRAIN, &mut i, &mut f, sim_world), Some(30));
-    assert_eq!(&i[..3], &[7, 1, 4]);
+    assert_eq!(ambient(&mut h, 7, sim_world), AmbientUnits { chance: 30, classes: 4, only: true });
     h.calls.clear();
-    // a refused place makes nothing
-    i = [5, 6, 7, 0, 0, 0];
-    sea(&mut h, EE_SCREENS_SEA_PLANT, &mut i, &mut f, sim_world);
+    plant(&mut h, 5, [6, 7], sim_world);
     assert_eq!(h.calls, [(EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, [5, 6, 7, 0, 0])]);
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_TILE, &mut i, &mut f, sim_world), None);
 }
 
 #[test]
@@ -187,14 +177,18 @@ fn sea_elevation_mode_and_raise_through_the_longs() {
         EE_SCREENS_SEAX_LONG_GET => longs[a.i[0] as usize] as isize,
         _ => 0,
     });
-    let (mut i, mut f) = ([10, 20, 30, 40, 1, 0], [1.0, 2.0, 3.0, 4.0, 0.0]);
-    for (mode, tool) in ElevationTool::ALL.into_iter().enumerate() {
+    for tool in ElevationTool::ALL {
         h.tool = tool;
-        assert_eq!(sea(&mut h, EE_SCREENS_SEA_ELEVATION_MODE, &mut i, &mut f, sim_world), Some(mode as i32));
+        assert_eq!(h.elevation_tool(), tool);
     }
     assert!(h.calls.is_empty());
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_RAISE, &mut i, &mut f, sim_world), Some(0));
-    assert_eq!(&i[..4], &[9, 21, 28, 42]);
+    let result = raise(
+        &mut h,
+        SeaRect { left: 10, right: 20, top: 30, bottom: 40 },
+        ElevationChange { raise: true, height: 1., plateau: 2., slope: 3., roughness: 4. },
+        sim_world,
+    );
+    assert_eq!(result, SeaRect { left: 9, right: 21, top: 28, bottom: 42 });
 }
 
 #[test]

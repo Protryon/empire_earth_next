@@ -375,8 +375,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             assert_eq!(player.saved.mCivilizationLocked, state.saved.mCivilizationLocked);
             assert_eq!(player.saved.mCivUpgradesPurchased, state.saved.mCivUpgradesPurchased);
             assert_eq!(player.fields.mQueued, state.queued);
-            assert_ne!(player.objects.mSelectedGroup.raw(), 0);
-            assert_ne!(player.objects.mActiveGroup.raw(), 0);
+            assert_ne!(player.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
+            assert_ne!(player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
             let tree = setup.research(id).unwrap();
             let research = state.research.as_ref().unwrap();
             assert_eq!(tree.mPlayerIndex, i32::from(id.raw()));
@@ -412,7 +412,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             if let Some(ai) = controller {
                 let player = linked.player(state.staged.player.player).unwrap();
                 let objects = &player.computer().unwrap().objects;
-                assert_eq!(objects.mNextState.is_null(), ai.engine.is_none() && ai.strategy.is_none());
+                assert_eq!(objects.has_strategy(), ai.engine.is_some() || ai.strategy.is_some());
                 assert_eq!(objects.mUnitsState.is_some(), ai.units.is_some());
                 let fields = &player.computer().unwrap().fields;
                 assert_eq!(fields.mNextAttackTime, ai.fields.mNextAttackTime.wrapping_add(now));

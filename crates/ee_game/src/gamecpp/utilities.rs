@@ -13,7 +13,7 @@ use std::ffi::{c_void, CStr};
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
-use super::{ptr, P};
+use super::P;
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -222,7 +222,7 @@ pub fn enumerate_display_devices(graphics: &ee_render::renderer::system::Graphic
 
 /// The volume, pan and pitch of a sound at a location (falloff 4).
 fn parameters(sound: P, location: &Ge3DPoint, sim_world: &ee_sim::World) -> [f32; 3] {
-    let volume = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
+    let volume = crate::gamecpp::gameops_direct::so_volume(sound);
     super::compute_sound(volume, [location.x, location.y, location.z], sim_world)
 }
 
@@ -239,7 +239,7 @@ pub fn play_animation_sound(
 ) -> P {
     let mut result = node;
     if node != 0 {
-        crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
+        ee_audio::sound::objects::node_reference(node);
     }
     let anim = animation as usize;
     // the manager and the node (`None` without either: the C++ answered the defaults)
@@ -277,9 +277,9 @@ pub fn play_animation_sound(
                 return result;
             }
             if node != 0 {
-                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
+                ee_audio::sound::objects::node_dereference(node);
             }
-            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, [v, pan, pitch]);
         } else {
             let finish = !node_looping();
             if let Some((m, n)) = playing {
@@ -287,10 +287,10 @@ pub fn play_animation_sound(
             }
             // the reference taken above dropped, as the same-sample branch does
             if node != 0 {
-                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
+                ee_audio::sound::objects::node_dereference(node);
             }
             let [v, pan, pitch] = parameters(sound, loc, sim_world);
-            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, [v, pan, pitch]);
         }
     } else if node != 0 {
         let sample = node_sample();
@@ -337,16 +337,12 @@ pub fn make_click_effect(
         graphic
     } else {
         let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
-        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[], sim_world) as usize != 0 {
-            crate::gamecpp::gameops_direct::un_position(
-                crate::gamecpp::records::complex_of_in(u, sim_world),
-                &[ptr(&mut at)],
-                &[],
-                sim_world,
-            );
+        let target = if crate::gamecpp::gameops_direct::has_tile_node(u, sim_world) {
+            crate::gamecpp::records::complex_of_in(u, sim_world)
         } else {
-            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[], sim_world);
-        }
+            u
+        };
+        at = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
         graphic
     };
     let made = super::fx_world::create(
@@ -390,10 +386,14 @@ pub(super) fn point_tile_xy_on(
     y: &mut i32,
     flag: bool,
 ) -> bool {
-    let picked = super::map_more::ee_gamecpp_mx_pick_tile(map as *mut c_void, screen, x, y, flag);
-    let found = !picked.is_null();
-    *tile = if found { picked } else { super::map::ee_gamecpp_map_tile_at(map as *mut c_void, screen, x, y) };
-    found
+    let (hit, position) = super::map_more::pick_tile(map, *screen, flag);
+    let (selected, tx, ty) = match position {
+        Some((x, y)) if hit != 0 => (hit, x, y),
+        _ => super::map::closest_tile(map, *screen),
+    };
+    (*x, *y) = (tx, ty);
+    *tile = core::ptr::with_exposed_provenance_mut(selected);
+    hit != 0
 }
 
 /// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
@@ -415,13 +415,14 @@ pub(super) fn point_unit_or_tile_on(
     out: &mut Ge3DPoint,
     flag: bool,
 ) -> bool {
-    let at = super::map_more::ee_gamecpp_mx_location_at(map as *mut c_void, screen, out, flag);
-    if !at.is_null() {
-        *tile = at;
+    let (hit, point) = super::map_more::location_at(map, *screen, flag);
+    if let Some(point) = point.filter(|_| hit != 0) {
+        *tile = core::ptr::with_exposed_provenance_mut(hit);
+        *out = point;
         return true;
     }
-    let (mut x, mut y): (i32, i32) = (0, 0);
-    *tile = super::map::ee_gamecpp_map_tile_at(map as *mut c_void, screen, &mut x, &mut y);
+    let (closest, x, y) = super::map::closest_tile(map, *screen);
+    *tile = core::ptr::with_exposed_provenance_mut(closest);
     let px = x as f32 + 0.5;
     let py = y as f32 + 0.5;
     let pz = crate::rts::map::terrain(map).mesh_z(px, py);

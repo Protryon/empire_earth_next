@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use crate::ui_runtime::world_stack;
 use ee_base::ts::{Event, SCHEDULER};
 
-use crate::ui_runtime::ui_objects::{self, ui_post, EeScreensUserInterfaceFields, UI};
+use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UiSignal, UI};
 
 pub fn ee_screens_ui_construct(
     owner: &'static crate::sim_world::WorldCell,
@@ -44,7 +44,8 @@ pub fn ee_screens_ui_resume_graphics() {
 /// Editor tools post the form identity. Resolve its inline civilization only
 /// at dispatch, once the UI has checked that the same form is still open.
 pub(crate) fn post_editor_civ_builder(form: usize) -> i32 {
-    ui_post(0x420, core::ptr::with_exposed_provenance_mut(form), core::ptr::without_provenance_mut(1))
+    ui_objects::UiSignal::CivilizationBuilder { source: form, editor: true }.post();
+    0
 }
 
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread (0x40a); in a game of
@@ -59,12 +60,7 @@ pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fract
             values: vec![long(rec.mLocalPlayer.load(Ordering::Acquire) as i64), long(percent as i64)],
         });
     }
-    rec.post(
-        ui_objects::EE_SCREENS_UI_POST_LOAD_PERCENT,
-        core::ptr::with_exposed_provenance_mut::<c_void>(percent as usize),
-        core::ptr::null_mut(),
-        true,
-    );
+    UiSignal::LoadPercent(percent).post_to(rec);
 }
 
 /// `EEUIManager`'s constructor's stores (`EE_SCREENS_UM_OP_FORMS`), on the registered record.
@@ -121,6 +117,22 @@ pub(crate) fn ui_message(
     let game = &mut GameHost(owner);
 
     Some(match op {
+        EE_SCREENS_UI_OP_SHOW_INFORMATION => {
+            let key = a as usize;
+            if let Some(dialog) = owner.queued_dialog(key) {
+                crate::ui_host::ui15a_direct::uim_show_information(
+                    ui_objects::main_game_form().expose_provenance(),
+                    key,
+                    dialog,
+                    sim_world,
+                );
+            }
+            0
+        }
+        EE_SCREENS_UI_OP_DELETE_DIALOG => {
+            owner.release_dialog(a as usize);
+            0
+        }
         EE_SCREENS_UI_OP_PROCESS_EVENT => {
             if let Some(event) = UI.matching(ui.cast()).and_then(|rec| rec.take_event(a as usize)) {
                 event.process(0, b as usize, sim_world);
@@ -164,8 +176,9 @@ pub(crate) fn ui_message(
             0
         }
         EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
-            // the file `post_load_saved_game` queued with the message
-            load_saved_game(game, crate::ui_host::ui15a_direct::take_posted_load(), sim_world);
+            if let Some(file) = owner.take_saved_game() {
+                load_saved_game(game, ee_base::fs::FileHandle::own(file), sim_world);
+            }
             0
         }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {
@@ -242,7 +255,7 @@ pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_EV_QUITTING => ui_objects::ui().is_some_and(|u| u.mIsQuitting.load(Ordering::Acquire)) as i64,
         EE_SCREENS_UI_EV_POST_QUIT => {
             if let Some(u) = ui_objects::ui() {
-                u.post(0x12, core::ptr::null_mut(), core::ptr::null_mut(), false);
+                UiSignal::ThreadQuit.post_to(&u);
             }
             0
         }
@@ -254,62 +267,64 @@ pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
     })
 }
 
-/// `gUserInterface`'s post of `message` with no parameters, when there is the UI object.
-pub(crate) fn post_if_ui(message: u32) {
-    ui_post(message, core::ptr::null_mut(), core::ptr::null_mut());
-}
-
 /// Model-backed screens enqueue a request before waking the UI. World forms
 /// still use the form registry. Switching replaces the current screen.
 pub(crate) fn switch_to(id: u32) {
     if crate::iced_ui::request_screen(id, false) {
-        post_if_ui(crate::ui_runtime::ui_thread::EE_SCREENS_UI_MSG_SCREEN_REQUEST);
+        UiSignal::ScreenRequest.post();
     } else {
-        ui_post(0x414, world_stack::form_by_id(id), core::ptr::null_mut());
+        UiSignal::PushForm(world_stack::form_by_id(id).expose_provenance()).post();
     }
 }
 
 /// Opening the lobby must also reset its model and run its open event.
-pub(crate) fn open_form(id: u32, world: &mut ee_sim::World) -> u32 {
-    let null = core::ptr::null_mut();
+pub(crate) fn open_form(id: u32, _world: &mut ee_sim::World) -> u32 {
     if id == crate::lobby::lobby_form::LE_FORM_LOBBY {
-        crate::lobby::lobby_form_ffi::post_open(world);
+        crate::lobby::lobby_form_ffi::post_open();
         0
     } else if crate::iced_ui::request_screen(id, true) {
-        ui_post(crate::ui_runtime::ui_thread::EE_SCREENS_UI_MSG_SCREEN_REQUEST, null, null) as u32
+        UiSignal::ScreenRequest.post();
+        0
     } else {
-        ui_post(0x40d, world_stack::form_by_id(id), null) as u32
+        UiSignal::OpenForm(world_stack::form_by_id(id).expose_provenance()).post();
+        0
     }
 }
 
 pub(crate) fn close_form() -> u32 {
-    ui_post(0x419, core::ptr::null_mut(), core::ptr::null_mut()) as u32
+    UiSignal::CloseForm(0).post();
+    0
 }
 
 pub(crate) fn open_main_game() {
-    ui_post(0x40d, ui_objects::main_game_form(), core::ptr::null_mut());
+    UiSignal::OpenForm(ui_objects::main_game_form().expose_provenance()).post();
 }
 
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::hud::main_game::*;
     use crate::menu::{chat::*, main_game_options::*, save_load::*, scenario_screens::*};
     use crate::menu::{settings_form::*, splash::*};
-    let null = core::ptr::null_mut();
     Some(match op {
-        EE_SCREENS_GAME_CH_CLOSE => ui_post(0x419, ui_objects::main_game_form(), null) as u32,
+        EE_SCREENS_GAME_CH_CLOSE => {
+            UiSignal::CloseForm(ui_objects::main_game_form().expose_provenance()).post();
+            0
+        }
         EE_SCREENS_OP_DISPLAY_CHANGED => {
-            ui_post(0x429, null, null);
+            UiSignal::DisplayChanged.post();
             0
         }
         EE_SCREENS_GAME_CHANGE_RASTERIZER => {
-            ui_post(0x41e, a as i32 as isize as *mut c_void, b as i32 as isize as *mut c_void);
+            UiSignal::ChangeRasterizer(a as i32, b as i32).post();
             0
         }
         EE_SCREENS_GAME_GO_RESTART => {
-            ui_post(0x428, null, null);
+            UiSignal::Restart.post();
             0
         }
-        EE_SCREENS_GAME_MG_CIV_BUILDER => ui_post(0x41f, null, null) as u32,
+        EE_SCREENS_GAME_MG_CIV_BUILDER => {
+            UiSignal::GameCivilizationBuilder.post();
+            0
+        }
         // (the main game form's empty FnE123D)
         EE_SCREENS_GAME_MG_REFRESH_FORM => 0,
         EE_SCREENS_OP_SLEEP => {

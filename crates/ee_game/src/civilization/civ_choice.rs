@@ -19,6 +19,7 @@ use crate::civilization::civ_whole::CbHost;
 
 use crate::menu::main_game_options::EE_SCREENS_OP_GO_HOT_KEY;
 use crate::menu::menus::{EE_SCREENS_OP_POP, EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_MESSAGE};
+#[cfg(test)]
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 use crate::menu::scenario_screens::EE_SCREENS_OP_TAB_STOP;
 #[cfg(test)]
@@ -56,6 +57,7 @@ pub const EE_SCREENS_GAME_PDCS_FILL: u32 = 0x2be;
 /// (control) -> the event's form's list has a selection (`GetHasSelection`).
 pub const EE_SCREENS_OP_PDCS_HAS_SELECTION: u32 = 0x2bf;
 /// `gWorld.PauseGame()`.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PDCS_PAUSE: u32 = 0x2c0;
 /// -> the number of civilizations (`gCivilizationManager.GetCivilizations`, kept for the texts).
 pub const EE_SCREENS_GAME_PDCS_CIVS: u32 = 0x2c1;
@@ -73,6 +75,7 @@ pub const EE_SCREENS_OP_PDCS_HIDE_LABEL: u32 = 0x2c6;
 pub const EE_SCREENS_OP_PDCS_RESET: u32 = 0x2c7;
 /// The kept load's civilization requested for the current player (`EEMCivUpgradesRequested`: to the server in a
 /// multiplayer session, else executed at once).
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PDCS_REQUEST: u32 = 0x2c8;
 /// Texts in: the form's civilization list's selected line (missing without a selection); civilization `i`'s name (its
 /// string) and file.
@@ -152,6 +155,9 @@ impl PostedLoads {
 
 /// The calls of the civilization choice form.
 pub trait CivChoiceHost {
+    fn request(&mut self, sim_world: &mut ee_sim::World);
+    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World);
+    fn pause(&mut self, sim_world: &mut ee_sim::World);
     fn close_screen(&mut self);
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
@@ -218,7 +224,7 @@ fn open<H: CivChoiceHost + ?Sized>(h: &mut H, state: &mut PostedLoads, sim_world
     if op(h, EE_SCREENS_OP_PDCS_HAS_SELECTION, PDCS_CIVS, sim_world) != 0 {
         select(h, state, sim_world);
     }
-    op(h, EE_SCREENS_GAME_PDCS_PAUSE, 0, sim_world);
+    h.pause(sim_world);
 }
 
 /// `EEUIEPDCSSelectCiv`: the statistics cleared; for a selected civilization with a file, "Please wait" shown and its
@@ -230,7 +236,7 @@ fn select<H: CivChoiceHost + ?Sized>(h: &mut H, state: &mut PostedLoads, sim_wor
     let wait = string(h, PDCS_IDS_PLEASE_WAIT);
     h.put_text(EE_SCREENS_TEXT_LABEL, PDCS_LABEL, &wait, sim_world);
     h.call(EE_SCREENS_OP_SHOW, PDCS_LABEL, PDCS_SHOWN, 0, 0, sim_world);
-    op(h, EE_SCREENS_OP_POST_EVENT, code, sim_world);
+    h.post(code, sim_world);
 }
 
 /// `EEUIEPDCSLoadCiv`: the posted civilization's file loaded: its upgrades in the statistics and the label hidden, or
@@ -254,7 +260,7 @@ fn ok<H: CivChoiceHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let message = match selected_file(h, sim_world) {
         Some(file) => {
             if h.put_text(EE_SCREENS_TEXT_PDCS_LOAD, 0, &file, sim_world) == 0 {
-                op(h, EE_SCREENS_GAME_PDCS_REQUEST, 0, sim_world);
+                h.request(sim_world);
                 h.close_screen();
                 return;
             }
@@ -367,6 +373,15 @@ impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> FormHost<'_, G, C> {
 }
 
 impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for FormHost<'_, G, C> {
+    fn pause(&mut self, sim_world: &mut ee_sim::World) {
+        self.game.pause(sim_world);
+    }
+    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World) {
+        self.game.post(event, sim_world);
+    }
+    fn request(&mut self, sim_world: &mut ee_sim::World) {
+        self.game.request(sim_world);
+    }
     fn close_screen(&mut self) {
         self.game.close();
     }
@@ -424,19 +439,7 @@ impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for Fo
                 0
             }
             // the game's
-            EE_SCREENS_GAME_PDCS_PAUSE => {
-                self.game.pause(sim_world);
-                0
-            }
             EE_SCREENS_GAME_PDCS_CIVS => self.game.civilizations(self.cb),
-            EE_SCREENS_OP_POST_EVENT => {
-                self.game.post(a, sim_world);
-                0
-            }
-            EE_SCREENS_GAME_PDCS_REQUEST => {
-                self.game.request(sim_world);
-                0
-            }
             EE_SCREENS_OP_POP => {
                 self.game.pop(sim_world);
                 0

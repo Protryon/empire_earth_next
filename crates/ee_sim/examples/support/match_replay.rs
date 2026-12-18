@@ -346,8 +346,8 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
 fn check_selection(world: &ee_sim::World, tick: u32) {
     use ee_sim::formations::units::formation_fields_in;
     let player = &world.player(WORKER.player().unwrap()).unwrap().objects;
-    let active = world.groups().get_raw(player.mActiveGroup.raw() as u64).unwrap();
-    let hotkey = player.mGroups[3].raw() as u64;
+    let active = world.groups().get_raw(player.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
+    let hotkey = player.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
     let saved = world.groups().get_raw(hotkey).unwrap();
     let worker = world.units().get_by_saved(WORKER).unwrap().as_handle();
     if tick >= 9 {
@@ -666,7 +666,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     let (player, group) = replay.driver.store.inspect(|world| {
         let seat = world.player(WORKER.player().unwrap()).unwrap();
         assert!(!world.map().unwrap().terrain.is_valid_tile(9, 9));
-        (seat.as_handle(), seat.objects.mActiveGroup.raw() as u64)
+        (seat.as_handle(), seat.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
     });
     for (x, y) in [(9.5, 9.5), (-0.1, 5.5), (f32::NAN, 6.), (5.5, f32::INFINITY)] {
         ee_sim::units::ffi::unit_order(
@@ -794,7 +794,12 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let p = &world.player(WORKER.player().unwrap()).unwrap().objects;
-            assert!(world.groups().get_raw(p.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+            assert!(world
+                .groups()
+                .get_raw(p.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+                .unwrap()
+                .units
+                .is_empty());
             assert_eq!(world.units().get_by_saved(WORKER).unwrap().unit.mHitPoints, 50);
         });
     }

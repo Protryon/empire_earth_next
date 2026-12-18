@@ -4,7 +4,7 @@
 //! reaches it), then one record: the history's fields (but the start time, a wall clock), every record (scores,
 //! colour, name and suffix, slot, result, end time, team, resources, flags, statistics), every player's resources
 //! and statistics after it (the top-ups of the computers' gathered totals) and the physics random seed. The
-//! history and its records are stats_history.rs's; the players' C++ members are one-statement cases of
+//! history belongs to the simulation world; the players' C++ members are one-statement cases of
 //! EEGameLog.cpp's `EECore11OpB` ([`super::EeGameCpp`]'s `Ew` ops); the statistics' series are ee_sim units
 //! player_stats.rs's.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
@@ -41,21 +41,12 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
-pub fn ee_gamecpp_capture_statistics_sweep(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
-) {
+pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim_world: &mut ee_sim::World) {
     if !shared.recording.active() || crate::gamecpp::records::world_rts(&sim_world.shared).mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(
-        owner,
-        super::records::world_handle(&sim_world.shared),
-        &shared.random,
-        sim_world,
-    );
-    let history = super::stats_history::with(|s| s.clone());
+    super::world_stats::record_statistics(super::records::world_handle(&sim_world.shared), sim_world);
+    let history = &sim_world.stats_history;
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
     // (not mStartTime: the wall clock at the game's start)

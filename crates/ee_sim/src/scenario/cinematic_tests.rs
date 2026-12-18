@@ -304,7 +304,10 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     world.set_player(slot, Box::new(Player::new()));
     world.initialize_player_groups(slot);
     let links = &world.player(slot).unwrap().objects;
-    let (active, selected) = (links.mActiveGroup.raw() as u64, links.mSelectedGroup.raw() as u64);
+    let (active, selected) = (
+        links.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw),
+        links.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw),
+    );
     let (old, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     world.groups_mut().get_raw_mut(selected).unwrap().units.push(handle);
     let mut pending = None;
@@ -324,6 +327,6 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     assert!(pending.is_none());
     assert_eq!(world.groups().get_raw(selected).unwrap().units, [member]);
     assert_eq!(world.units().holders(added), Some(2));
-    let next = world.player(slot).unwrap().objects.mSelectedGroup.raw() as u64;
+    let next = world.player(slot).unwrap().objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
     assert!(world.groups().get_raw(next).unwrap().units.is_empty());
 }

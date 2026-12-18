@@ -18,10 +18,10 @@ impl EventEffects for EeScenarioEvGame<'_> {
         self.scene.view.map_or(self.native_restore, |w| w.loading_saved_game())
     }
     fn published_player(&self, index: i32) -> Option<u64> {
-        Some(self.scene.view?.player(index as usize).map_or(0, |p| p.handle()))
+        Some(self.scene.view?.player_handle(index as usize).unwrap_or(0))
     }
     fn current_player(&mut self) -> u64 {
-        self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
+        self.scene.view.and_then(|v| v.current_player_handle()).unwrap_or(0)
     }
     fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32 {
         target.tree.walk_in(self.scene.owner()).research_node_now(target.technology, sim_world)

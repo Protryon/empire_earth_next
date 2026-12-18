@@ -6,6 +6,33 @@
 
 use crate::editor::editor_form::SharedEditorModel;
 
+/// Shared by the tab group, editor controls and script runner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum TriggerCommand {
+    AlphaSort,
+    SelectEntry,
+    Leave,
+    Update,
+    DecPriority,
+    DeleteEntry,
+    DuplicateEntry,
+    ShowTab(u32),
+    StoreEntry,
+    Disable,
+    ShowText(bool),
+    ShowAlphaSort(bool),
+    ShowSelection,
+    IncPriority,
+    NewEntry,
+    Enter,
+    SelectName,
+    Enable,
+    UpdateKeys,
+    MouseMove([f32; 2]),
+    RefreshScreen,
+    ChooseEntry(u32),
+}
+
 // ---- the trigger tab's host ops (`ee_screenscpp_sets`)
 
 /// The current sub-screen i0: its member i1 (`EE_SCREENS_SETS_SCREEN_*`; `MouseMove` at f0, f1).

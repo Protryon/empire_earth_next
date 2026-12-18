@@ -5,8 +5,8 @@ use crate::iced_ui::{nav, ScreenId};
 use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
 use crate::menu::post_game::{
     dispatch_model, event_for_control, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
-    EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_SEND,
-    EE_SCREENS_TEXT_PGS_SERVER,
+    EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN,
+    EE_SCREENS_TEXT_PGS_SEND, EE_SCREENS_TEXT_PGS_SERVER,
 };
 use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
@@ -89,11 +89,11 @@ impl PostGameHost for FakePostGameHost {
         self.history
     }
 
-    fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint> {
+    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint] {
         assert!(record > 0 && record < self.history.records);
         assert!(matches!(index, 3 | 4 | 12..=14));
         self.series_reads.push((record, index));
-        self.points.get(&(record, index)).cloned().unwrap_or_default()
+        self.points.get(&(record, index)).map_or(&[], Vec::as_slice)
     }
 
     fn record(&mut self, index: u32) -> EeScreensPgsRecord {

@@ -2370,7 +2370,9 @@ impl CommandChange {
                                 return;
                             }
                         }
-                        CommandPause::Camouflage(dot) => dot.apply(crate::app::minimap::live::Movement::Show),
+                        CommandPause::Camouflage(dot) => {
+                            dot.apply(crate::app::minimap::live::Movement::Show, sim_world)
+                        }
                     }
                     source = StepUnit::Handle(actor);
                 }

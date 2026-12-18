@@ -271,6 +271,8 @@ struct ActionReads<'a> {
     original_id: u32,
     #[cfg(test)]
     record: Option<EeUnitRecord>,
+    #[cfg(test)]
+    stats: Option<crate::units::stats::EeUnitStatsRecord>,
 }
 
 impl ActionReads<'_> {
@@ -440,16 +442,11 @@ impl ActionReads<'_> {
         self.read_fire_over_walls()
     }
     fn read_fire_over_walls(&mut self) -> bool {
-        self.record
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
-            .map_or_else(|| self.host.fire_over_walls(), |s| s.can_fire_over_walls != 0)
+        self.stats.map_or_else(|| self.host.fire_over_walls(), |s| s.can_fire_over_walls != 0)
     }
     fn mining_timer(&mut self, sim_world: &mut crate::World) -> Option<i32> {
-        (self.command(sim_world) == ACTION_GATHER_RESOURCE).then(|| {
-            self.record
-                .and_then(|r| crate::units::stats::stats_of(r.stats))
-                .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
-        })
+        (self.command(sim_world) == ACTION_GATHER_RESOURCE)
+            .then(|| self.stats.map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32))
     }
     fn command(&mut self, _sim_world: &mut crate::World) -> u32 {
         self.record.map_or_else(|| self.host.command(), |r| r.command as u32)
@@ -1238,6 +1235,8 @@ impl ActionSequence {
             #[cfg(not(test))]
             original_id,
             #[cfg(test)]
+            stats: record.and_then(|r| crate::units::stats::stats_of(sim_world, r.stats)),
+            #[cfg(test)]
             record,
         };
         let u = &mut reads;
@@ -1812,7 +1811,7 @@ mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mCanFireOverWalls = true;
         stats.fields.mGatherTimes[2] = 1234;
-        let object = std::ptr::from_ref(&*stats) as u64;
+        let object = sim_world.register_upgrade(stats);
         let record = EeUnitRecord {
             command: i64::from(ACTION_GATHER_RESOURCE),
             goal_kind: -1,
@@ -1830,7 +1829,7 @@ mod tests {
         let idle = EeUnitRecord { command: i64::from(ACTION_IDLE), ..record };
         ActionSequence::Base.run(&mut m, Some(idle), sim_world);
         assert!(m.log.contains(&(ActionNote::SetAnimation, 7, 0)));
-        drop(stats);
+        sim_world.remove_upgrade(object);
     }
 
     #[test]

@@ -541,7 +541,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
                 CopyPhase::Scaled
             }
             CopyCall::Camouflage(dot) => {
-                dot.apply(crate::app::minimap::live::Movement::Show);
+                dot.apply(crate::app::minimap::live::Movement::Show, sim_world);
                 CopyPhase::Movement
             }
             CopyCall::Passengers(owners) => {

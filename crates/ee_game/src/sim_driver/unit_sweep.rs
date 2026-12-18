@@ -108,7 +108,7 @@ fn find_spot(
     sim_world: &ee_sim::World,
 ) -> Option<(i64, i64)> {
     // Re-read the published map after every placement callback.
-    let map = world.map()?;
+    let map = world.in_arena(sim_world).map()?;
     ring_tiles(cx, cy, 40).into_iter().find(|&(x, y)| {
         x >= 0
             && y >= 0
@@ -122,17 +122,18 @@ fn make_producers(
     owner: &dyn GameWorld,
     world: WorldView<'_>,
     producers: &mut [u32; 5],
-    player: PlayerView<'_>,
+    player: u64,
     sim_world: &mut ee_sim::World,
 ) -> u64 {
     // The anchor is chosen once. A placement may change its position or
     // remove it, so revalidate it before planning another producer.
     let mut pending = ProducerPlans::default();
     loop {
-        let plan = pending.next(sim_world, player, producers);
+        let Some(view) = PlayerView::from_world_handle(sim_world, player) else { break };
+        let plan = pending.next(sim_world, view, producers);
         let Some((i, ty, class, origin)) = plan else { break };
-        let Some((x, y)) = find_spot(owner, world, player.handle(), ty, origin, sim_world) else { continue };
-        let id = create(h, owner, class, player.handle(), (x, y), sim_world);
+        let Some((x, y)) = find_spot(owner, world, player, ty, origin, sim_world) else { continue };
+        let id = create(h, owner, class, player, (x, y), sim_world);
         if id != 0 {
             producers[i] = id as u32;
         }
@@ -174,7 +175,7 @@ impl UnitSweep {
         }
         let mut anchors = vec![0u64; n];
         for (p, a) in anchors.iter_mut().enumerate().skip(1) {
-            let Some(player) = world.player(p) else { continue };
+            let Some(player) = world.player_handle(p) else { continue };
             *a = make_producers(h, owner, world, &mut producers[p], player, sim_world);
         }
         let (mut made, mut failed) = (0, 0);
@@ -183,7 +184,7 @@ impl UnitSweep {
             if anchors[p] == 0 {
                 continue;
             }
-            let Some(player) = world.player(p) else { continue };
+            let Some(player) = world.player_handle(p) else { continue };
             let mut q = p;
             loop {
                 q = if q + 1 < n { q + 1 } else { 1 };
@@ -207,7 +208,8 @@ impl UnitSweep {
                         let end = *class_count.get_or_insert_with(|| w.class_count());
                         Orders::start(w, (p + usize::from(odd_sweep)) & 1, end, &producers[q], town)
                     });
-                    cursor.next(w, player, anchors[p], &producers[p], pending.take(), &mut failed)
+                    let Some(view) = PlayerView::from_world_handle(w, player) else { break };
+                    cursor.next(w, view, anchors[p], &producers[p], pending.take(), &mut failed)
                 };
                 match step {
                     None => break,

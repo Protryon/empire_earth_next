@@ -75,13 +75,10 @@ struct TraceOutput {
 
 #[cfg(not(test))]
 impl TraceSample {
-    pub(super) fn capture(player: CpHandle) -> Self {
-        crate::world::RecordRead::scope(|records| {
-            let player = crate::units::rec::player_view(records, player.0);
-            let publication = crate::world::view::WorldPublication::for_player(player);
-            let time = publication.read().view().map_or(0, |w| w.game_time() as u32);
-            Self::from_player(time, player)
-        })
+    pub(super) fn capture(world: &crate::World, player: CpHandle) -> Self {
+        let player = PlayerView::from_world_handle(world, player.0);
+        let time = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+        Self::from_player(time, player)
     }
 
     pub(crate) fn from_player(time: u32, player: Option<PlayerView<'_>>) -> Self {
@@ -114,8 +111,14 @@ impl TraceSample {
 
 /// `EECPTraceOut(player, event, "%s", text)`: the line of the computer player `player` (its `EEPlayer*`).
 #[cfg(not(test))]
-pub(crate) fn trace_out(player: CpHandle, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
-    TraceSample::capture(player).write(manager, event, text)
+pub(crate) fn trace_out(
+    world: &crate::World,
+    player: CpHandle,
+    manager: Option<&str>,
+    event: &[u8],
+    text: &[u8],
+) -> bool {
+    TraceSample::capture(world, player).write(manager, event, text)
 }
 
 #[cfg(test)]

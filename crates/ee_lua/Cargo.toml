@@ -1,0 +1,10 @@
+[package]
+name = "ee_lua"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bumpalo = "3"
+libc = "0.2"
+mlua-sys = { version = "0.13", default-features = false, features = ["lua55", "vendored"] }

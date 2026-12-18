@@ -1,19 +1,15 @@
-//! The in-game options menu (form 28) whole: the original `EEUIEMainGameOptionsEvents.cpp` (its 15 event classes and
-//! the four question answers) over a host ([`OptionsHost`]) whose methods are each one toolkit or game call
-//! (`UI Events/EEScreens.cpp`). The one state here is the Play Scenario button's posted flag: the original's event
-//! object (made anew when an opening hooks the button up) posted itself on its first press and loaded on its later runs.
+//! In-game options events and confirmation answers for form 28.
+//! Each opening resets the Play Scenario button. The first press posts a
+//! follow-up event. That event and later presses enter the scenario picker.
 
 use std::sync::Mutex;
 
 use crate::menu::menus::{EE_SCREENS_OP_CLOSE_EVENT, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_SHOW};
 use crate::menu::save_load::{
     EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
-    EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SL_LOAD_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_GAME,
-    EE_SCREENS_SL_SAVE_SCREEN_SCENARIO,
+    EE_SCREENS_SL_LOAD_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO,
 };
-use crate::menu::settings_form::{
-    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_GAME_PAUSE, EE_SCREENS_GS_IN_GAME_OPEN, EE_SCREENS_OP_TRIGGER_HERE,
-};
+use crate::menu::settings_form::{EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_GS_IN_GAME_OPEN, EE_SCREENS_OP_TRIGGER_HERE};
 
 // ---- the events (EEScreenEvent::mEvent): form 28's, the main game form's briefing, the questions' answers
 
@@ -46,17 +42,23 @@ pub fn is_options_event(event: u32) -> bool {
     (EE_SCREENS_GO_RETURN_TO_GAME..=EE_SCREENS_GO_LOAD_SCENARIO_POSTED).contains(&event)
 }
 
-// ---- the host's ops (ee_screenscpp_call on the event's form; the shared ones are the earlier rounds')
+// Toolkit and game-view IDs. Retired game effects keep their numbers only for replay.
 
 pub const EE_SCREENS_GAME_GO_RESIGN: u32 = 0x200; // EEMResign to the local input
 pub const EE_SCREENS_GAME_GO_RESTART: u32 = 0x201; // PostRestartGame
+#[cfg(test)]
 pub const EE_SCREENS_GAME_GO_TO_EDITOR: u32 = 0x202; // the physics' 0x402, PostEnterScenarioEditor, PostPauseInformation
+#[cfg(test)]
 pub const EE_SCREENS_GAME_GO_USER_PAUSE: u32 = 0x203; // PostAction(new EEAUserPauseGame)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_GO_REQUEST_PAUSE: u32 = 0x204; // NEMClientRequestPause to the local input
 pub const EE_SCREENS_GAME_GO_FORM_EXISTS: u32 = 0x205; // (form) -> the manager has the form
+#[cfg(test)]
 pub const EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD: u32 = 0x206; // the scenario load form swapped in, the game paused
+#[cfg(test)]
 pub const EE_SCREENS_GAME_GO_BRIEFING: u32 = 0x207; // EEDisplayScenarioIntro
 pub const EE_SCREENS_GAME_GO_CANNOT_EXIT: u32 = 0x208; // -> the host migrating, or a playback session
+#[cfg(test)]
 pub const EE_SCREENS_GAME_GO_EXIT: u32 = 0x209; // EEExitGame
 pub const EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF: u32 = 0x20a; // the main game form's options button stops blinking
 pub const EE_SCREENS_GAME_GO_USER_PAUSED: u32 = 0x20b; // -> gWorld.mUserPaused
@@ -116,6 +118,15 @@ impl Default for MainGameOptions {
 
 /// The toolkit's and the game's calls of the menu, on the event's form (none for a posted event or an answer).
 pub trait OptionsHost {
+    fn pause(&mut self);
+    fn return_to_editor(&mut self);
+    fn toggle_user_pause(&mut self, world: &mut ee_sim::World);
+    fn request_pause(&mut self);
+    fn open_scenario_load(&mut self, world: &mut ee_sim::World);
+    fn show_briefing(&mut self, world: &mut ee_sim::World);
+    fn exit_game(&mut self, world: &mut ee_sim::World);
+    fn post_event(&mut self, event: u32);
+
     #[cfg(not(test))]
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> u32;
     #[cfg(test)]
@@ -129,7 +140,7 @@ pub trait OptionsHost {
         self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, world)
     }
 
-    /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
+    /// Toolkit controls, navigation and game-view queries.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text into the game.
     fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World);
@@ -152,7 +163,7 @@ fn button_up<H: OptionsHost + ?Sized>(h: &mut H, control: u32, event: u32, sim_w
 /// button's event; Save for the host only, restart and the loads in single player only, Exit or Return to Editor,
 /// Resign hidden for an observer or a scenario.
 fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &Mutex<MainGameOptions>, sim_world: &mut ee_sim::World) {
-    op(h, EE_SCREENS_GAME_PAUSE, 0, sim_world);
+    h.pause();
     op(h, EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF, 0, sim_world);
     if op(h, EE_SCREENS_GAME_GO_USER_PAUSED, 0, sim_world) != 0 {
         let text = h.string(GO_IDS_UNPAUSE, sim_world);
@@ -208,7 +219,7 @@ fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wor
         && op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0, sim_world) > 0
         && op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, sim_world) == 0;
     if single_host && op(h, EE_SCREENS_GAME_GO_FORM_EXISTS, GO_FORM_INTRO, sim_world) != 0 {
-        op(h, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, sim_world);
+        h.open_scenario_load(sim_world);
     }
 }
 
@@ -243,23 +254,23 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         EE_SCREENS_GO_RETURN_TO_EDITOR => ask(h, GO_IDS_TO_EDITOR, EE_SCREENS_GO_RETURN_TO_EDITOR_YES, sim_world),
         EE_SCREENS_GO_RETURN_TO_EDITOR_YES => {
             if single_host(h, sim_world) {
-                op(h, EE_SCREENS_GAME_GO_TO_EDITOR, 0, sim_world);
+                h.return_to_editor();
             }
         }
         EE_SCREENS_GO_LOAD_SAVED_GAME => {
-            op(h, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SL_LOAD_SCREEN_GAME, sim_world);
+            h.post_event(EE_SCREENS_SL_LOAD_SCREEN_GAME);
         }
         EE_SCREENS_GO_SAVE_GAME => {
             let editor = op(h, EE_SCREENS_GAME_IN_EDITOR, 0, sim_world) != 0;
             let screen = if editor { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
-            op(h, EE_SCREENS_OP_POST_EVENT, screen, sim_world);
+            h.post_event(screen);
         }
         EE_SCREENS_GO_PAUSE => {
             if op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0, sim_world) > 0 {
                 if op(h, EE_SCREENS_GAME_IS_SERVER, 0, sim_world) != 0 {
-                    op(h, EE_SCREENS_GAME_GO_USER_PAUSE, 0, sim_world);
+                    h.toggle_user_pause(sim_world);
                 } else {
-                    op(h, EE_SCREENS_GAME_GO_REQUEST_PAUSE, 0, sim_world);
+                    h.request_pause();
                 }
             }
             result = h.close_screen(sim_world) as i32;
@@ -271,14 +282,14 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
             // the first press posts the event again; its later runs load (a single player host's)
             let posted = std::mem::replace(&mut s.lock().unwrap().posted, true);
             if !posted {
-                op(h, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_GO_LOAD_SCENARIO_POSTED, sim_world);
+                h.post_event(EE_SCREENS_GO_LOAD_SCENARIO_POSTED);
             } else {
                 load_scenario(h, sim_world);
             }
         }
         EE_SCREENS_GO_LOAD_SCENARIO_POSTED => load_scenario(h, sim_world),
         EE_SCREENS_GO_BRIEFING | EE_SCREENS_GO_DISPLAY_INTRO => {
-            op(h, EE_SCREENS_GAME_GO_BRIEFING, 0, sim_world);
+            h.show_briefing(sim_world);
         }
         EE_SCREENS_GO_SETTINGS => {
             h.call(EE_SCREENS_OP_OPEN_EVENT, GO_FORM_SETTINGS, EE_SCREENS_GS_IN_GAME_OPEN, 0, sim_world);
@@ -287,7 +298,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         EE_SCREENS_GO_EXIT => ask(h, GO_IDS_QUIT, EE_SCREENS_GO_EXIT_YES, sim_world),
         EE_SCREENS_GO_EXIT_YES => {
             if op(h, EE_SCREENS_GAME_GO_CANNOT_EXIT, 0, sim_world) == 0 {
-                op(h, EE_SCREENS_GAME_GO_EXIT, 0, sim_world);
+                h.exit_game(sim_world);
             } else {
                 let text = h.string(GO_IDS_CANNOT_EXIT, sim_world);
                 h.put_text(crate::menu::menus::EE_SCREENS_TEXT_MESSAGE, 1, &text, sim_world);

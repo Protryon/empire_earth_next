@@ -832,7 +832,7 @@ impl FillHost for GameFill<'_> {
     fn group_contains(&mut self, player: u64, unit: UnitId) -> bool {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
-        let g = p.objects.mSelectedGroup.raw() as u64;
+        let g = p.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
         self.0.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&complex))
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
@@ -987,7 +987,7 @@ fn fill_live(
             super::ambient_io::game_count_unit(complex, sim_world);
         }
     }
-    let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[], sim_world) as usize;
+    let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
     let Some(graphic) = Gobj::of(&owner.shared().graphics, source) else { return };
     if candidate.tree {
         fill_object_at(out).object = source as u64;
@@ -1357,7 +1357,7 @@ impl DrawnHost for DrawnAsk<'_> {
         let t = placed(camera_yaw(), x, y, z);
         let model = ee_render::gfx::effect_reads::Gobj::of(
             &self.owner.shared().graphics,
-            crate::gamecpp::gameops_direct::un_get_model(self.unit, &[], &[], sim_world) as usize,
+            crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world),
         )
         .and_then(|g| g.model(0));
         model_in_view(self.owner, model, &t, self.scale)
@@ -1514,11 +1514,8 @@ pub fn fill_render_lists(
     let direction = camera_direction(sim_world);
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
-        let ticks = if super::globals::get!(gB529065) {
-            None
-        } else {
-            Some((crate::gamecpp::records::with_g_physics(|o| o.rts.mTicksRun.get()) as i64) as u32)
-        };
+        let ticks =
+            if super::globals::get!(gB529065) { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
         let mut counter = FRAME_COUNTER.lock().unwrap();
         *counter = ticks.unwrap_or(*counter).wrapping_add(1);
         info.frame = *counter;

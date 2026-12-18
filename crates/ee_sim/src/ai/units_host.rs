@@ -69,15 +69,15 @@ pub(super) fn wall_line(
 /// base, the terrain it crosses, the garrison, the stance.
 pub(super) fn facts(
     state: StateRef,
-    seat: &Seat<'_>,
+    seat: &CommandSeat<'_>,
     gaia: u64,
     own_id: Option<i32>,
-    u: &UnitView<'_>,
+    handle: u64,
     f: &mut EeAiUnitsFacts,
     sim_world: &mut crate::World,
 ) -> Option<i32> {
     f.reset();
-    let g = u.goal_handle();
+    let g = UnitView::from_world_handle(sim_world, handle)?.goal_handle();
     // A goal can run its own unit logic. Finish the entire goal query
     // before the caller resumes pushing fields onto the Lua stack.
     let command = (g != 0).then(|| state.command());
@@ -91,6 +91,7 @@ pub(super) fn facts(
     }
     state.read_in(
         |w, st| {
+            let u = UnitView::from_world_handle(w, handle)?;
             let goal = crate::units::goal_calls::WorkerTarget::read(w, g);
             if let Some(waiting) = goal.gather_waiting {
                 let r = u.resource_type() as i32 - 2;
@@ -154,7 +155,7 @@ pub(super) fn tuning(
     // Never fill missing published fields from a staged match. In replay
     // both the match options and the per-seat lobby settings are required.
     let (options, difficulty, map) = if let Some(view) = view {
-        (*view.game_options().get(), view.lobby_options().get().mDifficulty, view.map().map(|m| m.as_map()))
+        (*view.game_options().get(), view.lobby_options().get().mDifficulty, view.in_arena(w).map().map(|m| m.as_map()))
     } else {
         (w.standalone_options?, w.population_rules?.lobby_difficulty, w.map())
     };

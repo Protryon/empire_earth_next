@@ -1,119 +1,126 @@
 //! The HUD improvement host reads the live selection and owns its tooltip and refusal text.
 
-use crate::hud::upgrade::{self, UpgradeHost};
+use crate::hud::upgrade::{self, Change, Unit, UpgradeHost};
 use crate::iced_ui::hud_model::Improvement;
+use crate::ui_host::{ui14a_direct, ui15a_direct};
+use crate::ui_runtime::uit_direct;
 use ee_base::ustring::UWideString;
 
 struct Call<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
     improvement: &'a mut Improvement,
     reason: UWideString,
-    text: String,
+    world: &'a mut ee_sim::World,
     help: String,
 }
 
-impl UpgradeHost for Call<'_> {
-    fn append_help(&mut self, text: &str) {
-        self.help.push_str(text);
+impl Call<'_> {
+    fn selected(&self) -> Unit {
+        Unit(crate::hud::hud_views::selected_icon(0, self.world).0 as usize)
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64 {
-        use crate::hud::upgrade::*;
-        if let Some(r) = crate::hud::hud_views::upgrade(op, sim_world) {
-            return r;
+    fn resource(&mut self, id: i64) {
+        self.help.push_str(&String::from_utf8_lossy(crate::hud::hud_direct::resource_string(id).unwrap_or_default()));
+    }
+}
+
+impl UpgradeHost for Call<'_> {
+    fn attribute(&mut self) -> i32 {
+        self.improvement.attribute
+    }
+    fn selection(&mut self) -> Option<Unit> {
+        let unit = self.selected();
+        (unit.0 != 0).then_some(unit)
+    }
+    fn has_selection(&mut self) -> bool {
+        crate::hud::hud_views::icon_count(self.world) > 0
+    }
+    fn help_unit(&mut self) -> Unit {
+        self.selected()
+    }
+    fn allowed(&mut self) -> bool {
+        crate::ui_runtime::uit_world::improvements_allowed(self.world)
+    }
+    fn can_buy(&mut self, unit: Unit) -> bool {
+        ui14a_direct::can_buy_improvement(
+            unit.0 as i64,
+            self.improvement.attribute.into(),
+            &mut self.reason,
+            self.world,
+        ) != 0
+    }
+    fn maxed(&mut self, unit: Unit) -> bool {
+        ui14a_direct::improvement_maxed(unit.0 as i64, self.improvement.attribute.into(), self.world) != 0
+    }
+    fn step(&mut self, unit: Unit) -> f32 {
+        uit_direct::improvement_step(unit.0, self.improvement.attribute.into(), self.world)
+    }
+    fn level(&mut self, unit: Unit) -> i32 {
+        ui14a_direct::improvement_level(unit.0 as i64, self.improvement.attribute.into(), self.world) as i32
+    }
+    fn name(&mut self, unit: Unit) {
+        let name =
+            ui15a_direct::improvement_name(unit.0 as i64, self.improvement.attribute, self.world).unwrap_or_default();
+        self.help.push_str(String::from_utf8_lossy(&name).trim_end_matches('\0'));
+    }
+    fn gain(&mut self, unit: Unit, level: i32) {
+        self.help.push_str(&ui15a_direct::improvement_gain(
+            crate::gamecpp::records::UnitKey::Handle(unit.0),
+            level,
+            self.improvement.attribute,
+            self.world,
+        ));
+    }
+    fn cost(&mut self, unit: Unit, level: i32) {
+        self.help.push_str(": ");
+        let node = crate::hud::upgrade_calls::node(&mut crate::ui_host::game_cpp::Ffi, unit.0, self.world);
+        if node == 0 {
+            self.help.push_str(upgrade::NO_TECHNOLOGY_NODE);
+            return;
         }
-        let Self { improvement, reason, text, help, owner } = self;
-        let attribute = i64::from(improvement.attribute);
-        match op {
-            EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_EDITOR => 0,
-            EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_ATTRIBUTE => attribute,
-            EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_LAST_MESSAGE => i64::from(improvement.last_message),
-            EE_SCREENS_UP_OP_SET_FIELD if a == EE_SCREENS_UP_FIELD_LAST_MESSAGE => {
-                improvement.last_message = b as u32;
-                0
-            }
-            EE_SCREENS_UP_OP_ALLOWED => crate::ui_runtime::uit_world::upx_allowed(0, 0, 0, sim_world),
-            EE_SCREENS_UP_OP_CAN_BUY => {
-                // The economy call borrows a UWideString for the refusal reason.
-                crate::ui_host::ui14a_direct::can_buy_improvement(a, attribute, reason, sim_world)
-            }
-            EE_SCREENS_UP_OP_MAXED => crate::ui_host::ui14a_direct::improvement_maxed(a, attribute, sim_world),
-            EE_SCREENS_UP_OP_STEP => {
-                crate::ui_runtime::uit_direct::improvement_step(a as usize, attribute, sim_world).to_bits() as i64
-            }
-            EE_SCREENS_UP_OP_SOUND => {
-                crate::ui_runtime::uit_sound::up_sound((a == 1) as u32);
-                0
-            }
-            EE_SCREENS_UP_OP_UPGRADE => {
-                crate::ui_host::ui15a_direct::begin_improvement(
-                    owner.expect("improvement click session"),
-                    a,
-                    improvement.attribute,
-                    b != 0,
-                    true,
-                    sim_world,
-                );
-                0
-            }
-            EE_SCREENS_UP_OP_OUT_LENGTH => i64::from(reason.length()),
-            EE_SCREENS_UP_OP_REFUSAL_INTERVAL => crate::ui_runtime::uit_lobby::upx_refusal_interval(0, 0, 0),
-            EE_SCREENS_UP_OP_TIME => ee_base::time::current_time() as i64,
-            EE_SCREENS_UP_OP_CHAT => {
-                crate::ui_host::tk_direct::chat_line(reason.bytes());
-                0
-            }
-            // Hover help is refreshed from the active selection at snapshot time.
-            EE_SCREENS_UP_OP_UPDATE_HELP | EE_SCREENS_UP_OP_BASE_HELP => 0,
-            EE_SCREENS_UP_OP_LEVEL => crate::ui_host::ui14a_direct::improvement_level(a, attribute, sim_world),
-            EE_SCREENS_UP_OP_NODE => {
-                crate::hud::upgrade_calls::node(&mut crate::ui_host::game_cpp::Ffi, a as usize, sim_world)
-            }
-            EE_SCREENS_UP_OP_COST_FACTOR => {
-                crate::ui_runtime::uit_direct::improvement_cost_factor(a as usize, attribute, sim_world).to_bits()
-                    as i64
-            }
-            EE_SCREENS_UP_OP_TEXT_COST => {
-                crate::ui_host::ui14a_direct::improvement_cost(
-                    a as usize,
-                    b as usize,
-                    f32::from_bits(c as u32),
-                    reason,
-                    sim_world,
-                );
-                *text = String::from_utf8_lossy(reason.bytes()).into_owned();
-                0
-            }
-            EE_SCREENS_UP_OP_TEXT_NAME => {
-                let name = crate::ui_host::ui15a_direct::improvement_name(a, improvement.attribute, sim_world)
-                    .unwrap_or_default();
-                *text = String::from_utf8_lossy(&name).trim_end_matches('\0').into();
-                0
-            }
-            EE_SCREENS_UP_OP_TEXT_GAIN => {
-                *text = crate::ui_host::ui15a_direct::improvement_gain(
-                    crate::gamecpp::records::UnitKey::Handle(a as usize),
-                    b as i32,
-                    improvement.attribute,
-                    sim_world,
-                );
-                0
-            }
-            EE_SCREENS_UP_OP_TEXT_STRING => {
-                *text = String::from_utf8_lossy(crate::hud::hud_direct::resource_string(a).unwrap_or_default())
-                    .into_owned();
-                0
-            }
-            EE_SCREENS_UP_OP_OUT_APPEND => {
-                help.push_str(text);
-                0
-            }
-            EE_SCREENS_UP_OP_OUT_SET => {
-                help.clone_from(text);
-                0
-            }
-            _ => unreachable!("unexpected improvement input op {op}"),
-        }
+        let scale =
+            uit_direct::improvement_cost_factor(unit.0, self.improvement.attribute.into(), self.world) * level as f32;
+        ui14a_direct::improvement_cost(node, unit.0, scale, &mut self.reason, self.world);
+        self.help.push_str(&String::from_utf8_lossy(self.reason.bytes()));
+    }
+    fn at_maximum(&mut self) {
+        self.help.push(' ');
+        self.resource(30020);
+    }
+    fn disallowed(&mut self) {
+        self.help.clear();
+        self.resource(30022);
+    }
+    fn play_feedback(&mut self, accepted: bool) {
+        crate::ui_runtime::uit_sound::up_sound(u32::from(accepted));
+    }
+    fn apply(&mut self, unit: Unit, change: Change) {
+        ui15a_direct::begin_improvement(
+            self.owner.expect("improvement click session"),
+            unit.0 as i64,
+            self.improvement.attribute,
+            matches!(change, Change::Buy),
+            true,
+            self.world,
+        );
+    }
+    fn has_reason(&mut self) -> bool {
+        self.reason.length() > 0
+    }
+    fn interval(&mut self) -> u32 {
+        crate::ui_runtime::uit_lobby::refusal_interval()
+    }
+    fn last_message(&mut self) -> u32 {
+        self.improvement.last_message
+    }
+    fn now(&mut self) -> u32 {
+        ee_base::time::current_time() as u32
+    }
+    fn post_reason(&mut self) {
+        crate::ui_host::tk_direct::chat_line(self.reason.bytes());
+    }
+    fn remember_message(&mut self, now: u32) {
+        self.improvement.last_message = now;
     }
 }
 
@@ -129,11 +136,10 @@ pub(crate) fn dispatch_hud(
             owner: Some(owner),
             improvement,
             reason: UWideString::new(),
-            text: String::new(),
+            world: sim_world,
             help: String::new(),
         },
         right_button,
-        sim_world,
     );
 }
 
@@ -143,10 +149,10 @@ pub(crate) fn hud_help(mut improvement: Improvement, sim_world: &mut ee_sim::Wor
         owner: None,
         improvement: &mut improvement,
         reason: UWideString::new(),
-        text: String::new(),
+        world: sim_world,
         help: String::new(),
     };
-    if !upgrade::help(&mut host, sim_world) {
+    if !upgrade::help(&mut host) {
         return None;
     }
     (!host.help.is_empty()).then(|| core::mem::take(&mut host.help))

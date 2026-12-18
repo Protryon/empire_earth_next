@@ -96,7 +96,18 @@ impl ClockObservation {
     /// Effects can be constructed during loading before the header goes
     /// live. Only the timing fields are copied, with no clock handle.
     pub fn effect_tick(&self) -> Option<crate::world::effect_store::EffectTick> {
-        Some(self.0.upgrade()?.saved().into())
+        Some(self.0.upgrade()?.effect_tick())
+    }
+}
+
+/// Native worker timer interval, saved separately from simulation time.
+/// Keeping the original floating-point bits avoids rounding to whole milliseconds.
+#[derive(Debug)]
+struct TimerSeconds(AtomicU32);
+
+impl Default for TimerSeconds {
+    fn default() -> Self {
+        Self(AtomicU32::new(1.0f32.to_bits()))
     }
 }
 
@@ -105,6 +116,7 @@ impl ClockObservation {
 /// worker has drained its messages, including the final shutdown tick.
 #[derive(Debug, Default)]
 pub struct SessionClock {
+    timer_seconds: TimerSeconds,
     // Milliseconds supplied by the game for UI sound throttling and media retirement.
     // This is not physics time and does not enter the save record.
     presentation_ms: AtomicU32,
@@ -163,6 +175,22 @@ impl ClockState {
 }
 
 impl SessionClock {
+    /// Wall-clock seconds between timer callbacks. The simulation can
+    /// change its multiplier independently of the host timer.
+    pub fn timer_seconds(&self) -> f32 {
+        f32::from_bits(self.timer_seconds.0.load(Ordering::Relaxed))
+    }
+
+    pub fn set_timer_seconds(&self, seconds: f32) {
+        self.timer_seconds.0.store(seconds.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Both effect creation and admitted updates sample their original
+    /// session, even if another worker has since started a game.
+    pub(super) fn effect_tick(&self) -> crate::world::effect_store::EffectTick {
+        crate::world::effect_store::EffectTick { speed: self.timer_seconds(), ..self.saved().into() }
+    }
+
     pub(crate) fn with_step_observer(step: &CaptureStep) -> Self {
         Self { capture_step: step.0.clone(), ..Self::default() }
     }
@@ -757,6 +785,23 @@ mod tests {
         assert!(world.finish_physics_tick(10));
         assert!(!world.finish_physics_tick(11));
         assert_eq!(other.shared.clock.saved(), Default::default());
+    }
+
+    #[test]
+    fn effect_timer_follows_only_its_session_and_does_not_retain_it() {
+        let original = Arc::new(SessionClock::default());
+        let observation = ClockObservation::new(&original);
+        let replacement = SessionClock::default();
+        assert_eq!(original.timer_seconds(), 1.0);
+        original.set_timer_seconds(1.0 / 60.0);
+        let admitted = original.effect_tick();
+        original.set_timer_seconds(0.25);
+        replacement.set_timer_seconds(0.125);
+        assert_eq!(admitted.speed, 1.0 / 60.0);
+        assert_eq!(observation.effect_tick().unwrap().speed, 0.25);
+        assert_eq!(replacement.effect_tick().speed, 0.125);
+        drop(original);
+        assert!(observation.effect_tick().is_none());
     }
 
     #[test]

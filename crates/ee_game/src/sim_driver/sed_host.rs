@@ -11,8 +11,6 @@ use std::ffi::{CStr, CString};
 pub enum EeSimDriverSed {
     // Preserve fixture operation numbers after retiring form, selection and load thread queries.
     TriggerStoring = 10,
-    // The editor owns the placement records directly. Keep the remaining op numbers stable.
-    SeaNew = 100,
     PostAction = 103,
     ClickNew,
     TsClickNew,
@@ -103,14 +101,13 @@ use EeSimDriverSed as O;
 /// The condition form reserves this index for the model-owned hour slider.
 pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
 
-// the editor's Rust objects (ee_screens; their declarations with plain pointers)
-pub use screens_sys::*;
+pub(super) use live::*;
 
-/// Direct Rust wrappers into the game controllers and `crate::rts::world` (replaces the old `extern "C"` block).
-#[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-mod screens_sys {
-    use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
-
+/// Access to the running UI. The unit-test driver only parses script commands.
+#[cfg_attr(test, allow(unused_variables))]
+mod live {
+    #[cfg(not(test))]
+    use crate::editor::editor_groups_ffi as groups;
     macro_rules! fwd {
         ($body:expr) => {{
             #[cfg(not(test))]
@@ -119,299 +116,128 @@ mod screens_sys {
             }
             #[cfg(test)]
             {
-                unreachable!("screens_sys is not called in unit tests")
+                unreachable!("editor commands need a running UI")
             }
         }};
     }
 
-    pub fn ee_screens_segr_tab(g: usize) -> usize {
-        let _ = g;
-        fwd!(crate::editor::editor_groups_ffi::initialized(g))
+    #[cfg(not(test))]
+    fn triggers() -> Option<std::sync::Arc<crate::editor::editor_tscreen_ffi::TriggerPages>> {
+        groups::trigger_tab(tab_group(4))
     }
-    pub fn ee_screens_segr_parts(g: usize) -> usize {
-        let _ = g;
-        fwd!(crate::editor::editor_groups_ffi::unit_parts(g))
+
+    pub(crate) fn sub_selection(page: u32) -> (i32, bool) {
+        fwd!(triggers().and_then(|tab| tab.sub(page)).unwrap_or_default())
     }
-    pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        let _ = (g, slot, x, y);
-        fwd!(crate::editor::editor_groups_ffi::dispatch(g, slot, x, y, sim_world))
+
+    pub(crate) fn trigger_call(command: crate::editor::editor_tscreen::TriggerCommand, world: &mut ee_sim::World) {
+        crate::editor::editor_calls::send_trigger(tab_group(4), command, world)
     }
-    pub fn ee_screens_sets_call(
-        tab: usize,
-        what: u32,
-        a: u32,
-        x: f32,
-        y: f32,
-        p: usize,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let _ = (tab, what, a, x, y, p);
-        fwd!({
-            if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(tab) {
-                tab.call(what, a, x, y, sim_world);
-            }
+
+    pub(crate) fn trigger_edit(page: u32, what: u32, arg: u32, world: &mut ee_sim::World) {
+        fwd!(if let Some(tab) = triggers() {
+            tab.sub_op(page, what, arg, 0, world);
         })
     }
-    pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: &mut i32, has: &mut bool) {
-        let _ = (tab, k, &selection, &has);
-        fwd!({
-            if let Some(state) = crate::editor::editor_groups_ffi::trigger_tab(tab).and_then(|tab| tab.sub(k)) {
-                (*selection, *has) = state;
-            }
+
+    pub(crate) fn refresh_trigger_page(page: u32, world: &mut ee_sim::World) {
+        fwd!(if let Some(tab) = triggers() {
+            tab.sub_call(page, crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0, world);
         })
     }
-    pub fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
-        let _ = (tab, k, what, a, b);
-        fwd!(crate::editor::editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b, sim_world)))
+
+    pub(crate) fn unit_tab() -> Option<std::sync::Arc<crate::editor::editor_unit::UnitTab>> {
+        fwd!(groups::unit_tab(tab_group(3)))
     }
-    pub fn ee_screens_sets_sub_call(tab: usize, k: u32, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        let _ = (tab, k, slot, x, y);
-        fwd!({
-            if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(tab) {
-                tab.sub_call(k, slot, x, y, sim_world);
-            }
-        })
+
+    pub(crate) fn unit_angle(tab: &crate::editor::editor_unit::UnitTab) -> f32 {
+        fwd!(crate::editor::editor_form_ffi::unit_rotation(tab.form).yaw())
     }
-    pub fn ee_screens_seun_call(
-        tab: usize,
-        what: u32,
-        a: i32,
-        x: f32,
-        y: f32,
-        p: usize,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let _ = (tab, what, a, x, y, p);
-        fwd!({
-            use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
-            if let Some(event) = UnitEvent::decode(what, a != 0, [x, y], p) {
-                send_unit_event(tab, event, sim_world);
-            }
-        })
-    }
-    pub fn ee_screens_seun_get(tab: usize, what: u32) -> i32 {
-        let _ = (tab, what);
-        fwd!(crate::editor::editor_unit_ffi::ee_screens_seun_get(tab, what))
-    }
-    pub fn ee_screens_seun_angle(tab: usize) -> f32 {
-        let _ = tab;
-        fwd!(crate::editor::editor_unit_ffi::ee_screens_seun_angle(tab))
-    }
-    pub fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32) {
-        let _ = (tab, unit);
-        fwd!(crate::editor::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab, unit))
-    }
+
     pub fn terrain_paint() -> crate::editor::editor_terrain::PaintAction {
         fwd!(crate::editor::editor_terrain_ffi::active_tab()
             .map_or(crate::editor::editor_terrain::PaintAction::None, |t| t.begin_paint()))
     }
 
-    pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
-        let _ = (tab, what, k);
-        fwd!(crate::editor::editor_groups_ffi::terrain_tab(tab)
-            .map_or(0, |t| crate::editor::editor_terrain_ffi::ee_screens_setn_get(&t, what, k)))
-    }
     #[cfg(not(test))]
-    fn sew_ref(action: usize) -> Option<crate::editor::editor_whole::SewActionRef> {
+    pub(crate) fn action_ref(action: usize) -> Option<crate::editor::editor_whole::SewActionRef> {
         if action == 0 {
             return None;
         }
         crate::gamecpp::game_actions_cpp_host::with_fields(action, |fields| fields.mAction.clone()).flatten()
     }
-    pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32, sim_world: &mut ee_sim::World) {
-        let _ = (action, x, y);
-        fwd!(if let Some(a) = sew_ref(action) {
-            crate::editor::editor_whole_ffi::ee_screens_sew_area_corner(&a, x, y, sim_world);
-        })
-    }
-    pub fn ee_screens_sew_place_push(action: usize, player: i32, unit_type: i32, t: &[[f32; 4]; 4], animation: i32) {
-        let _ = (action, player, unit_type, t, animation);
-        fwd!(if let Some(a) = sew_ref(action) {
-            crate::editor::editor_whole_ffi::ee_screens_sew_place_push(&a, player, unit_type, t, animation);
-        })
-    }
-    pub fn ee_screens_sew_rotate(action: usize, yaw: f32, sim_world: &mut ee_sim::World) {
-        let _ = (action, yaw);
-        fwd!(if let Some(a) = sew_ref(action) {
-            crate::editor::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw, sim_world);
-        })
-    }
-    pub(crate) fn ee_screens_sew_pick_up(
-        action: usize,
-        id: u32,
-        session: crate::gamecpp::ghost_preview::PlacementOwner,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let _ = (action, id, &session);
-        fwd!(if let Some(a) = sew_ref(action) {
-            crate::editor::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session, sim_world);
-        })
-    }
-    pub(crate) fn ee_screens_sew_put_down(
-        action: usize,
-        session: crate::gamecpp::ghost_preview::PlacementOwner,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let _ = session;
-        let _ = action;
-        fwd!(if let Some(a) = sew_ref(action) {
-            crate::editor::editor_whole_ffi::ee_screens_sew_put_down(&a, session, sim_world);
-        })
-    }
-    pub fn ee_screens_sew_wall(
-        action: usize,
-        x0: f32,
-        y0: f32,
-        x1: f32,
-        y1: f32,
-        player: i32,
-        technology: i32,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let _ = (action, x0, y0, x1, y1, player, technology);
-        fwd!(if let Some(a) = sew_ref(action) {
-            crate::editor::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology, sim_world);
-        })
-    }
-    pub(crate) fn ee_screens_sew_gate(
-        action: usize,
-        x: i32,
-        y: i32,
-        player: i32,
-        technology: i32,
-        direction: i32,
-        session: crate::gamecpp::ghost_preview::PlacementOwner,
-        sim_world: &mut ee_sim::World,
-    ) -> u8 {
-        let _ = session;
-        let _ = (action, x, y, player, technology, direction);
-        fwd!(sew_ref(action).map_or(0, |a| {
-            crate::editor::editor_whole_ffi::ee_screens_sew_gate(
-                &a, x, y, player, technology, direction, session, sim_world,
-            )
-        }))
-    }
-    pub(crate) fn ee_screens_sew_place_unit(
-        action: usize,
-        player: i32,
-        session: crate::gamecpp::ghost_preview::PlacementOwner,
-        sim_world: &mut ee_sim::World,
-    ) -> u8 {
-        let _ = session;
-        let _ = (action, player);
-        fwd!(sew_ref(action)
-            .map_or(0, |a| crate::editor::editor_whole_ffi::ee_screens_sew_place_unit(&a, player, session, sim_world)))
-    }
-    pub fn ee_screens_sew_cancel(action: usize, sim_world: &mut ee_sim::World) {
-        let _ = action;
-        fwd!(if let Some(a) = sew_ref(action) {
-            crate::editor::editor_whole_ffi::ee_screens_sew_cancel(&a, sim_world);
-        })
-    }
-    pub fn ee_screens_cb_civilization_query(what: u32, index: u32, sim_world: &mut ee_sim::World) -> i64 {
-        let _ = (what, index);
-        fwd!(crate::civilization::civ_whole_ffi::ee_screens_cb_civilization_query(what, index, sim_world))
-    }
-    pub fn ee_screens_cb_civilization_name(out: &mut [u8]) -> usize {
-        let _ = &out;
-        fwd!(crate::civilization::civ_whole_ffi::ee_screens_cb_civilization_name(out))
-    }
-    pub fn ee_screens_cb_last_file(out: &mut [u8]) -> usize {
-        let _ = &out;
-        fwd!(crate::civilization::civ_whole_ffi::ee_screens_cb_last_file(out))
-    }
     pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::editor::editor_terrain::TerrainTab>> {
         fwd!(crate::editor::editor_terrain_ffi::active_tab())
     }
     pub(crate) fn pick_terrain(row: u32, colour: bool, sim_world: &mut ee_sim::World) {
-        let _ = (row, colour);
         fwd!(crate::editor::editor_terrain_ffi::pick_terrain(row, colour, sim_world))
     }
     pub(crate) fn terrain_mode(mode: crate::editor::editor_terrain::TerrainPaintMode) {
-        let _ = mode;
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.terrain.mode = mode))
     }
     pub(crate) fn edit_map(id: u32, value: String) {
-        let _ = &(id, &value);
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(id, value)))
     }
     pub(crate) fn pick_map(id: u32, row: usize) {
-        let _ = (id, row);
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(id, row)))
     }
     pub(crate) fn select_map_mode(mode: crate::editor::editor_map::MapMode) {
-        let _ = mode;
         fwd!(crate::editor::editor_form_ffi::select_map_mode(super::editor(), mode))
     }
     pub(crate) fn select_elevation_file(name: &str) -> bool {
-        let _ = name;
         fwd!(crate::editor::editor_map_ffi::select_elevation_file(name))
     }
     pub(crate) fn create_map(sim_world: &mut ee_sim::World) {
         fwd!(crate::editor::editor_map_ffi::create_from_model(sim_world))
     }
     pub(crate) fn select_elevation_tool(tool: crate::editor::editor_elevation::ElevationTool) {
-        let _ = tool;
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.elevation.select(tool)))
     }
     pub(crate) fn set_elevation(tool: crate::editor::editor_elevation::ElevationTool, value: i32) {
-        let _ = (tool, value);
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
     pub(crate) fn select_object_mode(mode: crate::editor::editor_object::ObjectMode, sim_world: &mut ee_sim::World) {
-        let _ = mode;
         fwd!(crate::editor::scenario_editor_ffi::select_object_mode(super::editor(), mode, sim_world))
     }
     pub(crate) fn select_tech_filter(filter: crate::editor::editor_players::TechFilter, sim_world: &mut ee_sim::World) {
-        let _ = filter;
         fwd!(crate::editor::editor_form_ffi::select_tech_filter(super::editor(), filter, sim_world))
     }
     pub(crate) fn copy_first_player_to_all(sim_world: &mut ee_sim::World) {
         fwd!(crate::ui_host::ui15a_direct::copy_first_player_to_all(sim_world))
     }
     pub(crate) fn move_technology(arrow: crate::editor::editor_players::TechArrow, sim_world: &mut ee_sim::World) {
-        let _ = arrow;
         fwd!(crate::ui_host::ui15a_direct::move_technology(super::editor(), arrow, sim_world))
     }
     pub(crate) fn pick_civ(row: usize, index: u32) {
-        let _ = (row, index);
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_civs[row].select(index)))
     }
     pub(crate) fn pick_engine(row: usize, index: u32) {
-        let _ = (row, index);
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row].select(index)))
     }
     pub(crate) fn pick_epoch(field: crate::editor::editor_players::epochs::EpochField, index: u32) {
-        let _ = (field, index);
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| field
             .select(&mut m.player_epochs, index)))
     }
 
     pub(crate) fn choose_player(line: usize, sim_world: &mut ee_sim::World) {
-        let _ = line;
         fwd!(crate::editor::editor_form_ffi::choose_player(line, sim_world))
     }
 
     pub(crate) fn toggle_diplomacy(control: u32) {
-        let _ = control;
         fwd!(crate::editor::editor_form_ffi::toggle_diplomacy(super::editor(), control))
     }
 
     pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
-        let _ = line;
         fwd!(crate::ui_host::ui15a_direct::choose_player_count(line, sim_world))
     }
     pub(crate) fn select_player_page(page: crate::editor::editor_players::PlayerPage, sim_world: &mut ee_sim::World) {
-        let _ = page;
         fwd!(crate::ui_host::ui15a_direct::select_player_page(page, sim_world))
     }
     pub(crate) fn select_unit_filter(filter: crate::editor::editor_unit::UnitFilter, sim_world: &mut ee_sim::World) {
-        let _ = filter;
         fwd!(crate::editor::editor_form_ffi::select_unit_filter(super::editor(), filter, sim_world))
     }
     // The script can check a palette radio and fire its refresh event in separate steps.
     pub(crate) fn check_palette(palette: crate::editor::editor_unit::UnitPalette) {
-        let _ = palette;
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.unit_palette = palette))
     }
     pub(crate) fn fire_palette(sim_world: &mut ee_sim::World) {
@@ -423,11 +249,9 @@ mod screens_sys {
     }
 
     pub(crate) fn select_brush(size: u32) {
-        let _ = size;
         fwd!(crate::editor::editor_form_ffi::update_brush(|brush| brush.size = size))
     }
     pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
-        let _ = (at, centered);
         fwd!(crate::editor::editor_form_ffi::update_brush(|brush| brush.highlight(at[0], at[1], centered)))
     }
     pub(crate) fn editor_snapshot() -> crate::editor::editor_form::EditorModel {
@@ -435,7 +259,6 @@ mod screens_sys {
     }
 
     pub fn tab_group(group: u32) -> usize {
-        let _ = group;
         fwd!(crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + group))
     }
 
@@ -462,44 +285,13 @@ mod screens_sys {
     }
 
     pub(crate) fn form_call(command: crate::editor::editor_form::FormCommand, sim_world: &mut ee_sim::World) {
-        #[cfg(test)]
-        let _ = (command, sim_world);
         fwd!(crate::editor::editor_form_ffi::run_form_command(command, sim_world))
     }
     pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> i32 {
-        #[cfg(test)]
-        let _ = sim_world;
         fwd!(crate::editor::editor_form_ffi::deliver(
             crate::editor::editor_events::EditorEvent::SaveTriggers,
             sim_world
         ))
-    }
-    pub fn ee_screens_wall_build(
-        owner: &'static crate::sim_world::WorldCell,
-        wall: &Placement<EeScreensBuildWallFields>,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let _ = wall;
-        fwd!(crate::input::placement_ffi::ee_screens_wall_build(owner, wall, sim_world))
-    }
-    pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_world: &mut ee_sim::World) {
-        let _ = wall;
-        fwd!(crate::input::placement_ffi::ee_screens_wall_cancel(wall, sim_world))
-    }
-    pub fn ee_screens_gate_build(
-        owner: &'static crate::sim_world::WorldCell,
-        gate: &Placement<EeScreensBuildGateFields>,
-        x: f32,
-        y: f32,
-        direction: i32,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let _ = (gate, x, y, direction);
-        fwd!(crate::input::placement_ffi::ee_screens_gate_build(owner, gate, x, y, direction, sim_world))
-    }
-    pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_world: &mut ee_sim::World) {
-        let _ = gate;
-        fwd!(crate::input::placement_ffi::ee_screens_gate_cancel(gate, sim_world))
     }
 }
 
@@ -780,18 +572,6 @@ pub fn hs(owner: &'static crate::sim_world::WorldCell, op: O, p: usize, s: &str,
     call(owner, op, p, &[], &[], Some(s.as_bytes()), sim_world)
 }
 
-/// An operation with integer arguments and a text.
-pub fn hsa(
-    owner: &'static crate::sim_world::WorldCell,
-    op: O,
-    p: usize,
-    a: &[i64],
-    s: &str,
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    call(owner, op, p, a, &[], Some(s.as_bytes()), sim_world)
-}
-
 /// A text the object holds (its bytes).
 pub fn htb_s(
     owner: &'static crate::sim_world::WorldCell,
@@ -844,19 +624,6 @@ pub fn editor() -> usize {
     gc::editor_form()
 }
 
-/// A tab's Rust object (`GetTab`).
-pub fn tab(g: u32) -> usize {
-    // SAFETY: the group's Rust object
-    ee_screens_segr_tab(tab_group(g))
-}
-
-/// kEditorTabTriggers, kEditorTabUnits, kEditorTabPlayers.
-pub fn trigger_tab() -> usize {
-    tab(4)
-}
-pub fn unit_tab() -> usize {
-    tab(3)
-}
 pub(crate) fn tech_filter(word: &str) -> Option<crate::editor::editor_players::TechFilter> {
     use crate::editor::editor_players::TechFilter;
     use ee_render::gx::cformat::strtoul_0;
@@ -1048,47 +815,7 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::Brush
     }
 }
 
-/// `TriggerCall`.
-pub fn trigger_call(what: u32, a: u32, sim_world: &mut ee_sim::World) {
-    ee_screens_sets_call(trigger_tab(), what, a, 0.0, 0.0, 0, sim_world)
-}
-
-/// `TriggerSubOp`.
-pub fn trigger_sub_op(k: u32, what: u32, sim_world: &mut ee_sim::World) -> u32 {
-    ee_screens_sets_sub_op(trigger_tab(), k, what, 0, 0, sim_world)
-}
-
-/// `TriggerSubSlot`.
-pub fn trigger_sub_slot(k: u32, slot: i32, sim_world: &mut ee_sim::World) {
-    ee_screens_sets_sub_call(trigger_tab(), k, slot, 0.0, 0.0, sim_world)
-}
-
-/// `UnitCall`.
-pub fn unit_call(what: u32, sim_world: &mut ee_sim::World) {
-    ee_screens_seun_call(unit_tab(), what, 0, 0.0, 0.0, 0, sim_world)
-}
-
 // ------------------------------------------------------------------------------------------------ the actions
-
-/// `new EESEARust(kind, object, a...)` (an EEAction*).
-pub fn sea_new(
-    owner: &'static crate::sim_world::WorldCell,
-    kind: u32,
-    object: usize,
-    a: &[i32],
-    sim_world: &mut ee_sim::World,
-) -> usize {
-    let mut v = [kind as i64, 0, 0, 0, 0];
-    for (k, x) in a.iter().enumerate() {
-        v[k + 1] = *x as i64;
-    }
-    h(owner, O::SeaNew, object, &v, sim_world) as usize
-}
-
-/// An EESEARust action handle (passed to `ee_screens_sew_*` which reads its typed `mAction`).
-pub fn sea_action(action: usize) -> usize {
-    action
-}
 
 /// `gUserInterface->PostAction`.
 pub fn post_action(owner: &'static crate::sim_world::WorldCell, action: usize, sim_world: &mut ee_sim::World) {

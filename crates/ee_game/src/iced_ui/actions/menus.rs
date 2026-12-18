@@ -50,7 +50,7 @@ impl MenuAction {
                 | MenuAction::ListSelect { form: save_game::FORM_SAVE_GAME, .. }
                 | MenuAction::Press(_)
                 | MenuAction::ScenarioIntroEvent(_)
-                | MenuAction::CustomCampaign(custom_campaign::Action::Event(_))
+                | MenuAction::CustomCampaign(custom_campaign::Action::Accept | custom_campaign::Action::Cancel)
                 | MenuAction::CampaignScenario(campaign_scenario::Action::Event(_))
                 | MenuAction::ModalDialog(modal_dialog::Action::TriggerButton(_))
         )

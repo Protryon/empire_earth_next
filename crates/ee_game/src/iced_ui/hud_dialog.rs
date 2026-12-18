@@ -13,7 +13,23 @@ pub struct Frame {
 pub(crate) struct Dialog {
     pub(crate) frame: Frame,
     timer: Option<Timer>,
-    key: Option<usize>,
+    completion: Option<Completion>,
+}
+
+type Worker = std::sync::Weak<crate::physics::EePhysicsObject>;
+
+#[derive(Clone, Debug)]
+struct Completion {
+    key: usize,
+    worker: Worker,
+}
+
+impl Eq for Completion {}
+
+impl PartialEq for Completion {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.worker.ptr_eq(&other.worker)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,9 +50,9 @@ struct Layout {
 }
 
 impl Dialog {
-    fn select(&mut self, key: usize) {
+    fn select(&mut self, key: usize, worker: Worker) {
         self.timer = None;
-        self.key = Some(key);
+        self.completion = Some(Completion { key, worker });
     }
 
     fn begin(&mut self, now: u64, lines: Vec<String>, layout: Layout, delays: (u32, u32)) {
@@ -132,19 +148,19 @@ pub(crate) fn set_paused(pause: bool) {
 /// Bind the UI queue entry before the form can dismiss it, even when its
 /// layout has no scrolling control. Replacing it cancels the old timer.
 #[cfg(not(test))]
-pub(crate) fn select(key: usize) {
-    mailbox(|m| m.hud.dialog.select(key));
+pub(crate) fn select(key: usize, worker: Worker) {
+    mailbox(|m| m.hud.dialog.select(key, worker));
 }
 
 #[cfg(not(test))]
 pub(crate) fn dismiss() -> u32 {
-    finish(mailbox(|m| m.hud.dialog.key))
+    finish(mailbox(|m| m.hud.dialog.completion.clone()))
 }
 
 pub(crate) fn stop() {
     finish(mailbox(|m| {
         let dialog = &mut m.hud.dialog;
-        dialog.stop().then_some(dialog.key).flatten()
+        dialog.stop().then(|| dialog.completion.clone()).flatten()
     }));
 }
 
@@ -152,19 +168,21 @@ pub(crate) fn stop() {
 pub(crate) fn pump() {
     finish(mailbox(|m| {
         let dialog = &mut m.hud.dialog;
-        dialog.advance(now_ms()).then_some(dialog.key).flatten()
+        dialog.advance(now_ms()).then(|| dialog.completion.clone()).flatten()
     }));
 }
 
 /// Capture identity with the timer and release the mailbox before posting.
-fn finish(key: Option<usize>) -> u32 {
+fn finish(completion: Option<Completion>) -> u32 {
     #[cfg(not(test))]
     {
-        key.map_or(0, crate::physics::post_dialog_completion)
+        let Some(Completion { key, worker }) = completion else { return 0 };
+        let Some(worker) = worker.upgrade() else { return 0 };
+        crate::physics::Physics::from_worker(worker).post_dialog_completion(key)
     }
     #[cfg(test)]
     {
-        let _ = key;
+        let _ = completion;
         0
     }
 }
@@ -207,12 +225,16 @@ mod tests {
     #[test]
     fn a_replacement_without_scrolling_cannot_inherit_the_previous_timer() {
         let mut d = Dialog::default();
-        d.select(8);
+        let worker = std::sync::Arc::<crate::physics::EePhysicsObject>::default();
+        d.select(8, std::sync::Arc::downgrade(&worker));
         d.begin(0, vec![], PAGE, (100, 0));
-        let dismissal = d.key;
-        d.select(9);
-        assert_eq!(dismissal, Some(8));
-        assert_eq!(d.key, Some(9));
+        let dismissal = d.completion.clone().unwrap();
+        d.select(9, Worker::new());
+        assert_eq!(dismissal.key, 8);
+        assert_eq!(d.completion.as_ref().unwrap().key, 9);
+        assert!(std::sync::Arc::ptr_eq(&dismissal.worker.upgrade().unwrap(), &worker));
+        drop(worker);
+        assert!(dismissal.worker.upgrade().is_none());
         assert!(!d.advance(200));
         assert!(!d.stop());
     }

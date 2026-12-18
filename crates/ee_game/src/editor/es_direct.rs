@@ -6,7 +6,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
+use crate::ui_host::game_cpp::{IntroFlag, PlayerInformation};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::FileHandle;
@@ -20,10 +20,7 @@ use ee_base::fs::ResultCode as _;
 
 // ---- the helpers
 
-/// `gUserInterface->Post(message, p1, p2)`.
-fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
-    crate::ui_runtime::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void)
-}
+use crate::ui_runtime::ui_objects::UiSignal;
 
 // ---- the lobby options' lock (`gWorld.mLobbyOptions.mLock` / `gWorld.GetLobbyOptions().mLock`)
 
@@ -180,7 +177,7 @@ pub fn gv_saved_main_form() -> bool {
 
 /// `gUserInterface->OpenForm(gSavedMainGameForm)`.
 pub fn rc_open_saved_main_form() {
-    ui_post(0x40d, SAVED_MAIN_FORM.load(Ordering::Relaxed), 0);
+    UiSignal::OpenForm(SAVED_MAIN_FORM.load(Ordering::Relaxed)).post();
 }
 
 // The recorded EE1 menu calls have no service in AoC.
@@ -213,7 +210,7 @@ pub fn window_set_fullscreen(window: usize, full: i32) {
 }
 
 /// Requests a logical client size.
-pub fn window_set_size(window: usize, width: i32, height: i32) {
+pub fn window_set_size(window: usize, [width, height]: [i32; 2]) {
     if let Some(window) = GameWindow::from_raw(window) {
         window.set_size(width, height);
     }
@@ -238,7 +235,7 @@ pub fn post_event(event: usize) {
 
 /// `gUserInterface->PostPauseInformation(paused)`.
 pub fn post_pause_information(paused: bool) {
-    ui_post(0x427, paused as usize, 0);
+    UiSignal::PauseInformation(paused).post();
 }
 
 /// `gUserInterface->SwitchToForm(GetFormByID(id))`, by the form's id (a model-backed screen goes to the screen
@@ -277,9 +274,8 @@ pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
 
 // ---- other Rust calls
 
-/// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
-pub fn physics_post(message: u32) {
-    crate::physics::ee_physics_post(get!(gPhysics), message);
+pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::msg_direct::physics_post(owner, message);
 }
 
 pub fn rc_mip_filter(mode: u32) {
@@ -374,12 +370,12 @@ pub fn server_dynamic() -> usize {
 
 /// `server->GetIsGamePaused()`.
 pub fn server_paused(server: usize) -> bool {
-    net::net(server as *const c_void).get(EeNetCommsField::IsGamePaused) != 0
+    crate::gamecpp::session_objs::handles(server).get(EeNetCommsField::IsGamePaused) != 0
 }
 
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
-    if let Some(s) = net::net(server as *const c_void).server {
+    if let Some(s) = crate::gamecpp::session_objs::handles(server).server {
         crate::gamecpp::net::pause_game(s, true);
     }
 }
@@ -457,14 +453,12 @@ pub fn uh_intro_set_in_game(value: bool) {
     with_intro(|r| r.mIsInGame = value)
 }
 
-/// `(&->mIsInGame)[which] = value`: mIsInGame, mIsLoadingFromGame, mIsCampaign, mScrollBriefingToEnd.
-pub fn intro_set_flag(which: u32, value: bool) {
-    with_intro(|r| match which {
-        0 => r.mIsInGame = value,
-        1 => r.mIsLoadingFromGame = value,
-        2 => r.mIsCampaign = value,
-        3 => r.mScrollBriefingToEnd = value,
-        _ => {}
+pub(crate) fn intro_set_flag(flag: IntroFlag, value: bool) {
+    with_intro(|r| match flag {
+        IntroFlag::InGame => r.mIsInGame = value,
+        IntroFlag::LoadingFromGame => r.mIsLoadingFromGame = value,
+        IntroFlag::Campaign => r.mIsCampaign = value,
+        IntroFlag::ScrollToEnd => r.mScrollBriefingToEnd = value,
     })
 }
 
@@ -507,7 +501,8 @@ pub fn tp_mg_chat_log(text: crate::ui_host::game_cpp::EeScreensShimText) {
 
 /// `gUserInterface->PostEnterScenarioEditor(gUIManager->GetInScenarioEditor())`.
 pub fn post_enter_scenario_editor() -> i32 {
-    ui_post(0x411, crate::ui_runtime::ui_objects::in_scenario_editor() as usize, 0) as i32
+    UiSignal::EnterEditor { already_open: crate::ui_runtime::ui_objects::in_scenario_editor() }.post();
+    0
 }
 
 // ---- the lobby options' strings (UWideString handles: str_direct's record calls)
@@ -935,7 +930,7 @@ pub fn gt_map_type(options: usize, out: EeScreensShimOut) {
 // ---- the display devices (LLE/UI round 11: the list is Rust's, gamecpp utilities.rs `display_list`; the C++
 // vector `gDisplayRasterizers` and its shims are gone)
 
-use crate::gamecpp::utilities::{display_list, DisplayMode};
+use crate::gamecpp::utilities::display_list;
 
 /// `EEShimOut(out, text)` of bytes.
 fn shim_out(o: EeScreensShimOut, text: &[u8]) {
@@ -950,11 +945,6 @@ fn rasterizers() -> usize {
 /// Screen `s` of rasterizer `r`'s screen count (0 past the end).
 fn screens_of(r: usize) -> usize {
     display_list(|d| d.get(r).map_or(0, |z| z.screens.len()))
-}
-
-/// A listed mode's value (0 past the end).
-fn mode_of(r: usize, s: usize, m: usize, f: impl FnOnce(&DisplayMode) -> u64) -> u64 {
-    display_list(|d| d.get(r).and_then(|z| z.screens.get(s)).and_then(|c| c.modes.get(m)).map_or(0, f))
 }
 
 /// `gDisplayRasterizers.size()`.
@@ -1000,66 +990,6 @@ pub fn rc_display_rasterizers() -> u32 {
 
 pub fn rc_display_screens(rasterizer: u32) -> u32 {
     display_screen_count(rasterizer)
-}
-
-pub fn disp_rasterizer_count() -> usize {
-    rasterizers()
-}
-
-/// `gDisplayRasterizers[r].mIndex`.
-pub fn disp_rasterizer_index(r: usize) -> u64 {
-    display_list(|d| d.get(r).map_or(0, |z| z.index as u64))
-}
-
-pub fn disp_screen_count(r: usize) -> usize {
-    screens_of(r)
-}
-
-/// `gDisplayRasterizers[r].mScreens[s].mIndex`.
-pub fn disp_screen_index(r: usize, s: usize) -> u64 {
-    display_list(|d| d.get(r).and_then(|z| z.screens.get(s)).map_or(0, |c| c.index as u64))
-}
-
-/// `gDisplayRasterizers[r].mScreens[s].mModes.size()`.
-pub fn disp_mode_count(r: usize, s: usize) -> usize {
-    display_list(|d| d.get(r).and_then(|z| z.screens.get(s)).map_or(0, |c| c.modes.len()))
-}
-
-pub fn disp_mode_width(r: usize, s: usize, m: usize) -> u64 {
-    mode_of(r, s, m, |x| x.mode.width as u64)
-}
-
-pub fn disp_mode_height(r: usize, s: usize, m: usize) -> u64 {
-    mode_of(r, s, m, |x| x.mode.height as u64)
-}
-
-pub fn disp_mode_refresh(r: usize, s: usize, m: usize) -> u64 {
-    mode_of(r, s, m, |x| x.mode.refresh_rate as u64)
-}
-
-pub fn disp_mode_bits(r: usize, s: usize, m: usize) -> u64 {
-    mode_of(r, s, m, |x| x.mode.bit_count as u64)
-}
-
-/// `gRasterizer->GetScreen(screen)->GetCurrentMode()`.
-fn current_mode(screen: u32) -> ee_render::dx7::screen::VideoMode {
-    crate::gamecpp::app_direct_ops::screen_mode(screen, None)
-}
-
-pub fn disp_current_width(screen: u32) -> u64 {
-    current_mode(screen).mWidth as u64
-}
-
-pub fn disp_current_height(screen: u32) -> u64 {
-    current_mode(screen).mHeight as u64
-}
-
-pub fn disp_current_refresh(screen: u32) -> u64 {
-    current_mode(screen).mRefreshRate as u64
-}
-
-pub fn disp_current_bits(screen: u32) -> u64 {
-    current_mode(screen).mBitCount as u64
 }
 
 // ---- hot keys
@@ -1379,9 +1309,8 @@ fn now() -> V<'static> {
     V::integer(i64::from(ee_base::time::current_time()))
 }
 
-/// `gPhysics->mGameTime`.
-fn game_time_value() -> V<'static> {
-    V::integer(records::physics_status().map_or(0, |status| i64::from(status.game_ms)))
+fn game_time_value(world: &ee_sim::World) -> V<'static> {
+    V::integer(i64::from(records::PhysicsStatus::sample(&world.shared.clock).game_ms))
 }
 
 /// A `(long)` of a 64-bit argument (32 bits on Windows).
@@ -1393,20 +1322,20 @@ pub fn send_scenario_start_loading() {
     send_record(M::kMessageStartLoading, &[V::integer(1), now()]);
 }
 
-pub fn send_cheat(code: i64, parameter: i64) {
-    send_record(M::kMessageCheatCode, &[long(code), long(parameter)]);
+pub fn send_cheat(code: std::num::NonZeroI32, parameter: i32) {
+    send_record(M::kMessageCheatCode, &[long(i64::from(code.get())), long(i64::from(parameter))]);
 }
 
-pub fn send_enter_shift() {
-    send_record(M::kMessageEnterShiftMode, &[game_time_value()]);
+pub fn send_enter_shift(world: &ee_sim::World) {
+    send_record(M::kMessageEnterShiftMode, &[game_time_value(world)]);
 }
 
-pub fn send_exit_shift() {
-    send_record(M::kMessageExitShiftMode, &[game_time_value()]);
+pub fn send_exit_shift(world: &ee_sim::World) {
+    send_record(M::kMessageExitShiftMode, &[game_time_value(world)]);
 }
 
-pub fn send_change_formation(kind: i32) {
-    send_record(M::kMessageChangeFormation, &[long(i64::from(kind)), V::integer(1)]);
+pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {
+    send_record(M::kMessageChangeFormation, &[long(i64::from(formation.kind())), V::integer(1)]);
 }
 
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
@@ -1438,8 +1367,8 @@ pub fn tp_save_message(text: EeScreensShimText) {
     crate::menu::question_answers_ffi::SAVE.set(crate::menu::dialog::request::PendingSave::Message(m));
 }
 
-pub fn sc_send_player_information(a: u32, b: u32, value: i32) {
-    let values = [long(i64::from(value)), long(i64::from(a)), V::float(0.0), long(i64::from(b))];
+pub(crate) fn sc_send_player_information(PlayerInformation { field, slot, value }: PlayerInformation) {
+    let values = [long(i64::from(value)), long(i64::from(field)), V::float(0.0), long(i64::from(slot))];
     send_guaranteed(M::kMessagePlayerInformation, &values);
 }
 
@@ -1466,19 +1395,19 @@ pub fn tp_ui_manager() -> usize {
 }
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
-fn pgs_campaign_is(name: *mut c_void) -> bool {
-    let global = wstr::bytes(name as usize);
+fn pgs_campaign_is<const N: usize>(name: &gobj::Storage<N>) -> bool {
+    let global = wstr::bytes(name.as_ptr() as usize);
     ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), &global) == 0
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
 pub fn pgs_campaign_is_demo() -> bool {
-    pgs_campaign_is(gobj::gCampaignEEDemo.as_mut_ptr().cast())
+    pgs_campaign_is(&gobj::gCampaignEEDemo)
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
 pub fn pgs_campaign_is_learning() -> bool {
-    pgs_campaign_is(gobj::gCampaignEELearning.as_mut_ptr().cast())
+    pgs_campaign_is(&gobj::gCampaignEELearning)
 }
 
 // ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)
@@ -1598,10 +1527,10 @@ pub fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::Lobb
     crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
 }
 
-/// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
+/// `validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
 pub fn validate_save_game(spec: FileHandle, sim_world: &ee_sim::World) -> bool {
     let message = str_direct::scratch_handle(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec, message as *mut c_void, sim_world)
+    crate::gamecpp::persist_save::validate(spec, message as usize, sim_world)
 }
 
 /// Dump media usage for the supplied world.
@@ -1611,7 +1540,7 @@ pub fn world_dump_media(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(world_cell, spec, leaks, sim_world);
+    crate::gamecpp::world::dump_media(world_cell, spec, leaks, sim_world);
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
@@ -1738,25 +1667,25 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
-fn set_debug_sound(sound: *mut c_void) {
-    slots::DEBUG_SOUND.set(sound as usize)
+fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+    slots::DEBUG_SOUND.set(sound.raw())
 }
 
 pub fn sc_dsu_sound1(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[0].as_ptr().cast())
+    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[0])
 }
 pub fn sc_dsu_sound2(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[1].as_ptr().cast())
+    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[1])
 }
 pub fn sc_dsu_sound3(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mCreationSound.as_ptr().cast())
+    set_debug_sound(dsu_class(sim_world).mCreationSound)
 }
 pub fn sc_dsu_sound4(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mDeathSound.as_ptr().cast())
+    set_debug_sound(dsu_class(sim_world).mDeathSound)
 }
 pub fn sc_dsu_sound5(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mSelectionSounds[0].as_ptr().cast())
+    set_debug_sound(dsu_class(sim_world).mSelectionSounds[0])
 }
 pub fn sc_dsu_sound6(sim_world: &ee_sim::World) {
-    set_debug_sound(dsu_class(sim_world).mSelectionSounds[1].as_ptr().cast())
+    set_debug_sound(dsu_class(sim_world).mSelectionSounds[1])
 }

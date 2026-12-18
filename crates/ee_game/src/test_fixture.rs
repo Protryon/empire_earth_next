@@ -71,7 +71,7 @@ pub fn fixture_direct(
             let cur = crate::gamecpp::map::local_player(sim_world);
             if cur != 0 {
                 let slot = crate::lle::nemsg::originating_slot(c.h as usize);
-                let by_slot = gc::world::ee_gamecpp_world_player_by_slot(slot, sim_world);
+                let by_slot = gc::world::player_by_slot(slot, sim_world);
                 i64::from(by_slot == cur)
             } else {
                 0
@@ -141,22 +141,13 @@ pub fn fixture_direct(
             let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
                 return 0;
             };
-            ee_sim::units::player_lists::active_group(world, player.handle()).raw() as i64
+            ee_sim::units::player_lists::active_group(world, player.handle()).map_or(0, |group| group.to_raw() as i64)
         })(sim_world),
-        Op::FxGroupUnitCount => {
-            if c.h == 0 {
-                0
-            } else {
-                i64::from(gc::message::group_len(owner, c.h as usize, sim_world))
-            }
-        }
-        Op::FxGroupUnit => {
-            if c.h == 0 {
-                0
-            } else {
-                gc::message::group_unit(owner, c.h as usize, i[0] as i32, sim_world) as i64
-            }
-        }
+        Op::FxGroupUnitCount => ee_sim::ids::GroupId::from_raw(c.h)
+            .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
+        Op::FxGroupUnit => ee_sim::ids::GroupId::from_raw(c.h)
+            .and_then(|group| ee_sim::units::group_obj::members(sim_world, group).get(i[0] as i32 as usize))
+            .map_or(0, |&unit| unit as i64),
         Op::FxNearestTown => {
             if c.h == 0 {
                 0
@@ -557,13 +548,6 @@ pub fn sed_direct(
                 rec::player_saved(p, sim_world).mEnemies[a[0] as usize] as i32 as i64
             }
         }
-        #[cfg(not(test))]
-        O::SeaNew => gc::editor_actions_host::sea_new(
-            a[0] as u32,
-            p,
-            [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32],
-            sim_world,
-        ) as i64,
         #[cfg(not(test))]
         O::ClickNew => {
             crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::EditorClick) as i64

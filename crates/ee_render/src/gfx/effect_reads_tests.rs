@@ -22,7 +22,7 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
 }
 use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::golden_fill_replay::{FClass, FCommand, FPlayer, FStats};
+use crate::gfx::golden_fill_replay::{FClass, FStats};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
@@ -43,10 +43,6 @@ pub(crate) fn register() {
                 as u64,
         });
     });
-}
-
-fn addr<T>(b: &T) -> usize {
-    std::ptr::from_ref(b) as usize
 }
 
 thread_local! {
@@ -85,10 +81,7 @@ struct World<'a> {
     token: ee_sim::world::WorldRead<'a>,
     unit_ids: Vec<ee_sim::ids::UnitId>,
     unit_handles: Vec<u64>,
-    _class: Box<FClass>,
-    _stats: Box<FStats>,
-    _player: Box<FPlayer>,
-    _command: Box<FCommand>,
+    stats: Option<ee_sim::ids::StatsHandle>,
     graphic: usize,
     saved_table: GraphicTable,
     effect: TestEffect,
@@ -138,9 +131,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let mut stats = FStats::new(None);
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
-    let mut player = Box::new(FPlayer::default());
-    player.head.rts.mPlayerID = 3;
-    let command = Box::new(FCommand::new(6003));
     let mut graphic = FGobj { mDefaultPoint: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 }, ..Default::default() };
     graphic.fields.mStartFrames[13] = 4;
     graphic.fields.mFrameTimes[13] = 50;
@@ -187,7 +177,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let mut u1 = Box::new(Unit::new(false));
     for u in [&mut u0, &mut u1] {
         u.unit.mUnitClass = Some(class_id);
-        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
+
         u.rts.mPlayer = Some(player_id);
         u.unit.mHitPoints = 40;
         u.rts.mObjectKind.mValue = 1;
@@ -197,19 +187,20 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     u0.physical_model.scale = 0.5;
     u0.physical_model.frame = 7;
     u0.complex.mAnimation = 2;
-    u0.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&*command));
+
     u1.rts.mTileX = 4;
     u1.rts.mTileY = 6;
-    let (id0, h0, id1, h1) = owner.update(|w| {
+    let (id0, h0, id1, h1, stats) = owner.update(|w| {
         w.set_player(player_id, sim_player);
-        let mut c = FClass::new();
-        c.fields.mTileSize = 2;
-        c.fields.mIsLandBuildingClass = true;
-        w.unit_classes_mut().insert(class_id, c);
+        w.unit_classes_mut().insert(class_id, class);
+        let stats = ee_sim::ids::StatsHandle::from_raw(w.register_upgrade(stats) as usize);
+        u0.unit.mStats = stats;
+        u1.unit.mStats = stats;
+        u0.complex.mCommand = Some(ee_sim::units::script::fixture_command(w, 6003));
         let (id0, h0) = w.units_mut().insert(u0, true);
         w.units_mut().get_mut(id0).unwrap().unit.mComplexUnit = Some(id0);
         let (id1, h1) = w.units_mut().insert(u1, true);
-        (id0, h0, id1, h1)
+        (id0, h0, id1, h1, stats)
     });
     let unit_ids = vec![id0, id1];
     let unit_handles = vec![h0, h1];
@@ -222,10 +213,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         token: ee_sim::world::WorldRead::unpublished_for(owner),
         unit_ids,
         unit_handles,
-        _class: class,
-        _stats: stats,
-        _player: player,
-        _command: command,
+        stats,
         graphic,
         effect,
         saved_table,
@@ -516,7 +504,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let (id, target) = w.owner.update(|world| {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = 2;
-        unit.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*w._stats));
+        unit.unit.mStats = w.stats;
         unit.physical_model.location.m = moved(13.0, 24.0, 1.0);
         let (id, handle) = world.units_mut().insert(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);

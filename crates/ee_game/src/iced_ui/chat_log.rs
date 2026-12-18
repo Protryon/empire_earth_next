@@ -203,7 +203,7 @@ impl ChatLogDialog {
         let log_content: Element<'_, Message, R> =
             match self.fonts.control(fonts.of(FORM_CHAT_LOG, CTL_LOG), lr, LOG_BORDER, size.height, designed_height) {
                 Some(font) if self.texts.lines.is_empty() && !self.texts.empty_message.is_empty() => {
-                    // `menu::chat::open_log` centers `[No chat messages]` horizontally (`EE_SCREENS_OP_CL_CENTER`).
+                    // `menu::chat::open_log` centers `[No chat messages]` horizontally.
                     let inset = 1.0;
                     let text_w = font.measure(&self.texts.empty_message) as f32;
                     let avail_w = (inner.width - 1.0 - 2.0 * inset).max(0.0);

@@ -114,8 +114,15 @@ fn the_form() {
     run(&mut f, EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_SELECT, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "mf_current_group(form)\nmf_current_group(form)\nmf_current_group(form)\npanel_group(form, 1, 1)\nmf_current_group(form)\npanel_group(form, 1, 2)"
+        "mf_current_group(form)\nmf_current_group(form)\nmf_current_group(form)\nrefresh_statistics()\nmf_current_group(form)\nselect_statistics()"
     );
+    for kind in 2..=5 {
+        let mut f = Fake::default();
+        f.answer("mf_current_group", &[kind, kind]);
+        run(&mut f, EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_REFRESH, 0, sim_world);
+        run(&mut f, EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_SELECT, 0, sim_world);
+        assert_eq!(f.calls(), "mf_current_group(form)\nmf_current_group(form)");
+    }
     let mut f = Fake::default();
     f.answer("mf_info_has_button", &[0, 1]);
     assert_eq!(run(&mut f, EE_SCREENS_MF_OP_INFO_HAS_BUTTON, 0, 0, sim_world).0, Some(0));

@@ -10,7 +10,7 @@ use crate::World;
 use std::ops::ControlFlow;
 
 fn saved_unit(world: &World, saved: u32) -> Option<UnitId> {
-    if let Some(header) = crate::world::WorldView::from_world(world) {
+    if let Some(header) = crate::world::WorldView::header_of(world) {
         world.units().id_of_handle(uu_cases::world_unit_in_view(world, header, saved))
     } else {
         world.units().id_by_saved(crate::ids::SavedUnitId::new(saved))

@@ -18,33 +18,31 @@ pub(crate) fn ui_post_event(event: P) {
     crate::ui_runtime::ui_objects::ui_post_event(event);
 }
 
-fn post(message: u32, p1: usize, p2: usize) {
-    crate::ui_runtime::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void);
-}
+use crate::ui_runtime::ui_objects::UiSignal;
 
 /// `gUserInterface->SetLagStatus(lag, status)` (0x442: the lag, status 1).
 pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
-    post(0x442, lag as usize, (status == 1) as usize);
+    UiSignal::LagStatus { lag, active: status == 1 }.post();
 }
 
 /// `gUserInterface->SetLoadPercent(player, percent)` (0x443).
 pub(crate) fn ui_set_load_percent(player: i32, percent: u32) {
-    post(0x443, player as i32 as isize as usize, percent as usize);
+    UiSignal::PlayerLoadPercent { player, percent }.post();
 }
 
 /// `gUserInterface->PostLobbyUpdateGameOptions()` (0x437).
 pub(crate) fn ui_lobby_update_options() {
-    post(0x437, 0, 0);
+    UiSignal::LobbyOptions.post();
 }
 
 /// `gUserInterface->PostLobbyUpdatePlayer(x, y)` (0x436).
 pub(crate) fn ui_lobby_update_player(x: i64, y: i64) {
-    post(0x436, x as i32 as isize as usize, y as i32 as isize as usize);
+    UiSignal::LobbyPlayer(x as i32, y as i32).post();
 }
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).
 pub(crate) fn ui_close_form() {
-    post(0x419, 0, 0);
+    UiSignal::CloseForm(0).post();
 }
 
 /// `gUserInterface->UpdateJITManufacturing()` (0x416).
@@ -87,7 +85,11 @@ pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
 /// `gUIManager->GetMainGameForm()->SetUIState(state)`.
 pub(crate) fn main_form_set_ui_state(state: i64, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::hud::main_form_ffi::set_ui_state_of(crate::ui_runtime::ui_objects::main_game_form(), state, sim_world);
+    crate::hud::main_form_ffi::set_ui_state_of(
+        crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+        state,
+        sim_world,
+    );
     #[cfg(test)]
     let _ = state;
 }
@@ -165,31 +167,25 @@ pub(crate) fn fast_selection_lock(enter: bool) {
 
 // ---- the threads (the physics', the graphics', the data preloading's)
 
-/// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
-pub(crate) fn physics_post(message: u32) {
-    if let Some(thread) = records::with_g_physics(|o| o.rts.mThread.get()) {
+pub(crate) fn physics_post(owner: &crate::sim_world::WorldCell, message: u32) {
+    if let Some(thread) = owner.physics().worker().rts.mThread.get() {
         thread.post(message, 0, 0, true);
     }
 }
 
-/// `gPhysics->SetSlowPlayback(slow)`: stored, then the speed set again.
 pub(crate) fn physics_set_slow_playback(
+    owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     slow: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let physics = get!(gPhysics) as usize;
-    if physics == 0 {
-        return;
-    }
-    let admitted = records::with_physics(physics, |worker| {
-        admit_playback(worker, session, slow).then(|| (worker.owner, worker.rts.mSpeed.get()))
-    });
-    if let Some((owner, interval)) = admitted {
+    let Some(physics) = owner.try_physics() else { return };
+    let worker = physics.worker();
+    if admit_playback(worker, session, slow) {
         #[cfg(not(test))]
-        crate::physics::set_frame_rate(physics, owner, session, interval, sim_world);
+        crate::physics::set_frame_rate(worker, owner, session, session.clock.timer_seconds(), sim_world);
         #[cfg(test)]
-        let _ = (owner, interval);
+        let _ = sim_world;
     }
 }
 

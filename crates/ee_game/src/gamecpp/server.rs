@@ -4,7 +4,6 @@
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use ee_base::fs::FileHandle;
-use std::ffi::c_void;
 
 use ee_sim::netmsg::session::*;
 
@@ -45,9 +44,9 @@ fn display(text: i64, cancel: bool, flag: bool) {
 }
 
 /// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
-fn set_header_versions(header: P) {
+fn set_header_versions(header: &super::persist_parts::Header) {
     let (major, minor) = (super::global_objects::kSaveGameMajorVersion, super::global_objects::kSaveGameMinorVersion);
-    super::persist_parts::edit_header(header, |f| {
+    header.edit(|f| {
         f.mMajorVersion = major;
         f.mMinorVersion = minor;
     });
@@ -57,11 +56,11 @@ fn set_header_versions(header: P) {
 fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64, sim_world: &ee_sim::World) {
     if let Some(file) = sd::open_lobby_game_file(load_type == 2, sim_world) {
         let header = super::persist_parts::Header::new(sim_world);
-        set_header_versions(header.0);
-        let loaded = super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file, sim_world) == 0;
+        set_header_versions(&header);
+        let loaded = super::persist_parts::load_header_file(&header, file, sim_world) == 0;
         if loaded && !crate::gamecpp::records::lobby_options(&sim_world.shared).mIsMultiplayer {
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
-            let checksum = super::persist_parts::with_header(header.0, |f| f.mChecksum);
+            let checksum = header.read(|f| f.mChecksum);
             if let Some(s) = n(f).server {
                 // (nothing waits on the transfer's id; a slot that takes none gets no file)
                 s.xfer_file_to_client(file, checksum, send_to).ok();
@@ -113,9 +112,9 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32, sim_world: &ee_sim::W
     let ok = if sd::file_open(file, 1) {
         sd::file_close(file);
         let header = super::persist_parts::Header::new(sim_world);
-        set_header_versions(header.0);
-        super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file, sim_world);
-        if super::persist_parts::with_header(header.0, |f| f.mChecksum) == size {
+        set_header_versions(&header);
+        super::persist_parts::load_header_file(&header, file, sim_world);
+        if header.read(|f| f.mChecksum) == size {
             false
         } else {
             sd::file_delete_on_disk(file);
@@ -187,7 +186,14 @@ impl SessHost for session_objs::Frame {
             Lock::Removal => SessionLock::Attempt,
             Lock::FastSelection => SessionLock::Fast,
             Lock::PhysicsQueue => {
-                let sec = super::records::with_g_physics(|o| o.rts.mServerMessageQueueLock.get())
+                let sec = self
+                    .owner()
+                    .expect("live session owner")
+                    .physics()
+                    .worker()
+                    .rts
+                    .mServerMessageQueueLock
+                    .get()
                     .expect("live server queue lock");
                 if on {
                     sec.enter();
@@ -400,7 +406,10 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn queue(&mut self, m: u64) {
-        crate::rts::physics::server_queue_push(super::globals::get!(gPhysics) as usize, m as usize);
+        crate::rts::physics::server_queue_push(
+            self.owner().expect("live session owner").physics().worker(),
+            m as usize,
+        );
     }
     fn log_response(&mut self, m: u64) {
         if let Some(s) = n(self).server {
@@ -625,8 +634,10 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn start_physics(&mut self, sim_world: &mut ee_sim::World) {
-        super::msg_direct::physics_post(0x404);
-        while !crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
+        let owner = self.owner().expect("live session owner");
+        let physics = owner.physics();
+        super::msg_direct::physics_post(owner, 0x404);
+        while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }
         super::msg_direct::main_form_set_ui_state(0, sim_world);

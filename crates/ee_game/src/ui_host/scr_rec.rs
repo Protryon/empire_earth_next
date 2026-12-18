@@ -15,7 +15,6 @@
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::gamecpp::{global_objects, records};
 use crate::menu::form_managers::with_sci_fields;
-use crate::ui_runtime::uit_direct::sbt_game_resources;
 use ee_base::fs::FileHandle;
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
@@ -105,13 +104,6 @@ pub(crate) fn lo_cheat_codes(o: usize) -> bool {
 }
 pub(crate) fn lo_victory(o: usize) -> bool {
     with_opt(o, false, |o| o.mVictory)
-}
-
-/// `(uint32_t)EEGetResourceLevel(gWorld.mGameOptions.mResources)->mAmounts[index]` (0 for no level or an index
-/// past the five).
-pub(crate) fn pgs_level(index: u32, sim_world: &ee_sim::World) -> u32 {
-    let level = sbt_game_resources(sim_world) as i32 as isize as usize;
-    crate::gamecpp::app_direct::resource_level_amount(level, index as usize) as u32
 }
 
 // ---- the game options' players (`GOP(p)`)
@@ -332,20 +324,20 @@ pub(crate) fn sci_find_file(m: usize, name: crate::ui_host::game_cpp::EeScreensS
 /// `header->SetMajorVersion(kSaveGameMajorVersion)`.
 #[cfg(not(test))]
 pub(crate) fn header_set_major(header: usize) {
-    crate::gamecpp::persist_parts::edit_header(header, |f| f.mMajorVersion = global_objects::kSaveGameMajorVersion);
+    super::fs_direct::with_header(header, |h| h.edit(|f| f.mMajorVersion = global_objects::kSaveGameMajorVersion));
 }
 
 /// `header->SetMinorVersion(kSaveGameMinorVersion)`.
 #[cfg(not(test))]
 pub(crate) fn header_set_minor(header: usize) {
-    crate::gamecpp::persist_parts::edit_header(header, |f| f.mMinorVersion = global_objects::kSaveGameMinorVersion);
+    super::fs_direct::with_header(header, |h| h.edit(|f| f.mMinorVersion = global_objects::kSaveGameMinorVersion));
 }
 
 /// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers`.
 #[cfg(not(test))]
 pub(crate) fn gv_header_players() -> u32 {
     let h = crate::editor::es_direct::lobby_header();
-    crate::gamecpp::persist_parts::with_header(h, |f| f.mNumPlayers)
+    super::fs_direct::with_header(h, |h| h.read(|f| f.mNumPlayers))
 }
 
 #[test]

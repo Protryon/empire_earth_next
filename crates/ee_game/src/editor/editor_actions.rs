@@ -1,10 +1,5 @@
-//! The scenario editor's actions (`Scenario Editor Actions/EESEA*.cpp`): what each one does to the world, over a
-//! narrow world-edit host ([`SeaHost`]: a tile's existence, a mesh point's height, a terrain rectangle painted, an
-//! area raised, the units on a tile, a unit removed, the cliffs and the minimap). The C++ action classes stay the
-//! objects the editor's tabs create and post (`EEAction`s in the UI thread's queue, `actions.rs`); their queued areas
-//! are a Rust record ([`SePaint`]) behind each, created and freed with it. The actions run under the UI copy lock
-//! and the world's write lock (the queue's), on the UI thread.
-//!
+//! Scenario editor gestures queue paint records on the UI thread.
+//! The action drains its pending rectangles under the world writer.
 //! The paint actions (group 1):
 //! - the terrain paint (`EESEAPaintTerrain`): each queued area painted with the terrain and its texture (unless the
 //!   terrain only scatters ambient units), its ambient units scattered at random by the terrain's chance (the random
@@ -23,41 +18,24 @@ use std::collections::VecDeque;
 use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
 
-// ---- the host's ops (`ee_screenscpp_sea`: `i` up to 6 integers, `f` up to 5 floats, in and out)
+use crate::editor::editor_elevation::ElevationTool;
 
-/// The camera's follow flags cleared (`gB529066`, `gCameraFollowing`, `gB529068`), as every paint does first.
-pub const EE_SCREENS_SEA_STOP_FOLLOW: u32 = 1;
-/// -> whether the tile (i0, i1) is on the map (`EEMap::GetTile` not NULL).
-pub const EE_SCREENS_SEA_TILE: u32 = 2;
-/// -> whether the mesh point (i0, i1) is valid (unsigned coordinates, as `GetIsValidPoint`); f0 its height.
-pub const EE_SCREENS_SEA_POINT: u32 = 3;
-/// `EEMap::PaintTerrainRect(left i0, right i1, top i2, bottom i3, terrain i4, texture i5)`.
-pub const EE_SCREENS_SEA_PAINT_RECT: u32 = 4;
-/// `EEMap::UpdateCliffs(left i0, right i1, bottom i2, top i3)`.
-pub const EE_SCREENS_SEA_UPDATE_CLIFFS: u32 = 5;
-/// `gMiniMap->RedrawRect(i0, i1, i2, i3)`.
-pub const EE_SCREENS_SEA_MINIMAP_RECT: u32 = 6;
-/// `gMiniMap->Refresh()`.
-pub const EE_SCREENS_SEA_MINIMAP_REFRESH: u32 = 7;
-/// The terrain i0's table entry: -> its ambient unit chance; i1 = ambients only, i2 = its unit class count.
-pub const EE_SCREENS_SEA_TERRAIN: u32 = 8;
-/// -> the terrain i0's ambient unit class i1 (`EETerrainTable::GetUnitClass`).
-pub const EE_SCREENS_SEA_TERRAIN_CLASS: u32 = 9;
-/// `TMGetTime()` (the ambient units' seed).
-pub const EE_SCREENS_SEA_TIME: u32 = 10;
-/// An ambient unit of class i0 on the tile (i1, i2) for the world player, when `EECanPlaceOnTile` allows it.
-pub const EE_SCREENS_SEA_PLANT: u32 = 11;
-/// -> the elevation tab's checked radio: 0 raise (a plateau), 1 hills, 2 level ground.
-pub const EE_SCREENS_SEA_ELEVATION_MODE: u32 = 12;
-/// `EEMap::Raise(&i0, &i1, &i2, &i3, f0, f1, f2, f3, i4 != 0)` (left, right, top, bottom; the area comes back as
-/// Raise left it).
-pub const EE_SCREENS_SEA_RAISE: u32 = 13;
-/// `EEMap::RemoveFlatCliffs(left i0, right i1, bottom i2, top i3)`.
-pub const EE_SCREENS_SEA_REMOVE_FLAT_CLIFFS: u32 = 14;
-/// The elevation tab's paint control stores its mouse tile (`EEUIFSEPaint::StoreMouseTile`).
-pub const EE_SCREENS_SEA_STORE_MOUSE_TILE: u32 = 15;
-/// `gEffectManager->ElevationChanged(left i0, top i1, right i2, bottom i3)`.
-pub const EE_SCREENS_SEA_ELEVATION_CHANGED: u32 = 16;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientUnits {
+    pub chance: i32,
+    pub classes: i32,
+    pub only: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElevationChange {
+    pub raise: bool,
+    pub height: f32,
+    pub plateau: f32,
+    pub slope: f32,
+    pub roughness: f32,
+}
+
 /// The height of one elevation level (0x445618, once EEUIFSEPaintElevation.cpp's `kSEPELevelHeight`).
 const EE_SCREENS_SEA_LEVEL_HEIGHT: f32 = 0.204_124_14;
 
@@ -70,20 +48,28 @@ const SEA_SLOPE_STEEP: f32 = 1.632_993_1;
 
 /// The world-edit host.
 pub trait SeaHost {
-    /// One op of the `EE_SCREENS_SEA_*` list.
-    fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5], sim_world: &mut ee_sim::World) -> i32;
+    fn has_tile(&self, tile: [i32; 2], world: &ee_sim::World) -> bool;
+    fn point_height(&mut self, point: [i32; 2], world: &mut ee_sim::World) -> Option<f32>;
+    fn ambient(&mut self, terrain: i32, world: &mut ee_sim::World) -> AmbientUnits;
+    fn ambient_class(&self, terrain: i32, index: i32) -> i32;
+    fn seed(&self) -> u32;
+    fn elevation_tool(&self) -> ElevationTool;
+    fn raise(&mut self, area: SeaRect, change: ElevationChange, world: &mut ee_sim::World) -> SeaRect;
+    fn stop_follow(&mut self, world: &mut ee_sim::World);
+    fn paint(&mut self, area: SeaRect, terrain: i32, texture: i32, world: &mut ee_sim::World);
+    fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut ee_sim::World);
+    fn cliffs(&mut self, area: SeaRect, world: &mut ee_sim::World);
+    fn remove_flat(&mut self, area: SeaRect, world: &mut ee_sim::World);
+    fn redraw(&mut self, area: SeaRect, world: &mut ee_sim::World);
+    fn refresh(&mut self, world: &mut ee_sim::World);
+    fn store_tile(&mut self, world: &mut ee_sim::World);
+    fn elevation_changed(&mut self, area: SeaRect, world: &mut ee_sim::World);
     /// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path
     /// point: in the tile's list order.
     fn tile_units(&mut self, x: i32, y: i32, sim_world: &mut ee_sim::World) -> Vec<(usize, bool)>;
     /// A unit removed as the bulldozer removes it (a resource emptied first, killed, taken from its player) and its
     /// reference released.
     fn remove_unit(&mut self, unit: usize, sim_world: &mut ee_sim::World);
-}
-
-fn call<H: SeaHost + ?Sized>(h: &mut H, op: u32, ints: &[i32], sim_world: &mut ee_sim::World) -> i32 {
-    let mut i = [0; 6];
-    i[..ints.len()].copy_from_slice(ints);
-    h.op(op, &mut i, &mut [0.0; 5], sim_world)
 }
 
 /// An area in tiles (top >= bottom: the loops count y down).
@@ -106,22 +92,16 @@ pub enum SePaintKind {
     Bulldozer,
 }
 
-/// The paint kinds of `ee_screens_sea_paint_new` (`kSEAPaint*` in `ee/EESEAPaint.h`).
-pub const EE_SCREENS_SEA_PAINT_TERRAIN: u32 = 0;
-pub const EE_SCREENS_SEA_PAINT_ELEVATION: u32 = 1;
-pub const EE_SCREENS_SEA_PAINT_BULLDOZER: u32 = 2;
-
-impl SePaintKind {
-    /// The kind of a code (a and b: the terrain and its texture, or the level); an unknown code is the bulldozer.
-    pub fn from_code(code: u32, a: i32, b: i32) -> Self {
-        match code {
-            EE_SCREENS_SEA_PAINT_TERRAIN => SePaintKind::Terrain { terrain: a, texture: b },
-            EE_SCREENS_SEA_PAINT_ELEVATION => SePaintKind::Elevation { level: a as i8 },
-            _ => SePaintKind::Bulldozer,
+impl SeaRect {
+    fn cliff_bounds(self) -> Self {
+        Self {
+            left: self.left.wrapping_sub(2),
+            right: self.right.wrapping_add(3),
+            bottom: self.bottom.wrapping_sub(2),
+            top: self.top.wrapping_add(3),
         }
     }
 }
-
 /// Typed shared reference to a paint action's record (`game_actions.rs`).
 #[derive(Clone)]
 pub struct PaintRef(std::sync::Arc<std::sync::Mutex<Option<SePaint>>>);
@@ -174,23 +154,15 @@ impl SePaint {
     }
 
     /// `SetArea`: queues the area when it changes anything; whether it queued.
-    pub fn set_area<H: SeaHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
-        let rect = SeaRect { left, top, right, bottom };
+    pub fn set_area<H: SeaHost + ?Sized>(&mut self, h: &mut H, rect: SeaRect, sim_world: &mut ee_sim::World) -> bool {
+        let SeaRect { left, top, right, bottom } = rect;
         let changed = match self.kind {
             // any of its tiles on the map
             SePaintKind::Terrain { .. } => {
                 let mut any = false;
                 for y in (bottom..=top).rev() {
                     for x in left..=right {
-                        if call(h, EE_SCREENS_SEA_TILE, &[x, y], sim_world) != 0 {
+                        if h.has_tile([x, y], sim_world) {
                             any = true;
                         }
                     }
@@ -199,13 +171,11 @@ impl SePaint {
             }
             // a point not yet at the level's height
             SePaintKind::Elevation { level } => {
-                let height = elevation_height(h, level, sim_world);
+                let height = elevation_height(h, level);
                 let mut any = false;
                 for y in (bottom..=top.wrapping_add(1)).rev() {
                     for x in left..=right.wrapping_add(1) {
-                        let mut i = [x, y, 0, 0, 0, 0];
-                        let mut f = [0.0; 5];
-                        if h.op(EE_SCREENS_SEA_POINT, &mut i, &mut f, sim_world) != 0 && f[0] != height {
+                        if h.point_height([x, y], sim_world).is_some_and(|z| z != height) {
                             any = true;
                         }
                     }
@@ -236,70 +206,49 @@ impl SePaint {
         texture: i32,
         sim_world: &mut ee_sim::World,
     ) {
-        let mut info = [terrain, 0, 0, 0, 0, 0];
-        h.op(EE_SCREENS_SEA_TERRAIN, &mut info, &mut [0.0; 5], sim_world);
-        let ambients_only = info[1] != 0;
-        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[], sim_world);
+        let ambients_only = h.ambient(terrain, sim_world).only;
+        h.stop_follow(sim_world);
         while let Some(r) = self.pending.pop_back() {
             if !ambients_only {
-                call(h, EE_SCREENS_SEA_PAINT_RECT, &[r.left, r.right, r.top, r.bottom, terrain, texture], sim_world);
+                h.paint(r, terrain, texture, sim_world);
             }
             plant_terrain_units(h, terrain, r, sim_world);
-            call(
-                h,
-                EE_SCREENS_SEA_UPDATE_CLIFFS,
-                &[r.left.wrapping_sub(2), r.right.wrapping_add(3), r.bottom.wrapping_sub(2), r.top.wrapping_add(3)],
-                sim_world,
-            );
-            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[r.left, r.right, r.top, r.bottom], sim_world);
+            h.cliffs(r.cliff_bounds(), sim_world);
+            h.redraw(r, sim_world);
         }
-        call(h, EE_SCREENS_SEA_MINIMAP_REFRESH, &[], sim_world);
+        h.refresh(sim_world);
     }
 
     fn run_elevation<H: SeaHost + ?Sized>(&mut self, h: &mut H, level: i8, sim_world: &mut ee_sim::World) {
-        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[], sim_world);
-        let (height, raise, slope, plateau, roughness) = match call(h, EE_SCREENS_SEA_ELEVATION_MODE, &[], sim_world) {
-            0 => (f32::from(level) * level_height(h), true, SEA_SLOPE_GENTLE, 0.0f32, 1.0f32),
-            1 => {
+        h.stop_follow(sim_world);
+        let (height, raise, slope, plateau, roughness) = match h.elevation_tool() {
+            ElevationTool::Hills => {
+                (f32::from(level) * EE_SCREENS_SEA_LEVEL_HEIGHT, true, SEA_SLOPE_GENTLE, 0.0f32, 1.0f32)
+            }
+            ElevationTool::Cliffs => {
                 let height = f32::from(level) * SEA_HILL_HEIGHT;
                 (height, true, SEA_SLOPE_STEEP, 0.0, if height < SEA_HILL_LIMIT { 0.4 } else { 0.26 })
             }
-            _ => (0.0, false, SEA_SLOPE_STEEP, SEA_SLOPE_GENTLE, 1.0),
+            ElevationTool::CliffPaths => (0.0, false, SEA_SLOPE_STEEP, SEA_SLOPE_GENTLE, 1.0),
         };
         let mut region = SeaRect::default();
         while let Some(r) = self.pending.pop_back() {
-            region = r;
             self.painted.push(r);
-            let mut i = [region.left, region.right, region.top, region.bottom, i32::from(raise), 0];
-            let mut f = [height, plateau, slope, roughness, 0.0];
-            h.op(EE_SCREENS_SEA_RAISE, &mut i, &mut f, sim_world);
-            region = SeaRect { left: i[0], right: i[1], top: i[2], bottom: i[3] };
-            call(
-                h,
-                EE_SCREENS_SEA_REMOVE_FLAT_CLIFFS,
-                &[region.left, region.right.wrapping_add(1), region.bottom, region.top.wrapping_add(1)],
+            region = h.raise(r, ElevationChange { raise, height, plateau, slope, roughness }, sim_world);
+            h.remove_flat(
+                SeaRect { right: region.right.wrapping_add(1), top: region.top.wrapping_add(1), ..region },
                 sim_world,
             );
-            call(
-                h,
-                EE_SCREENS_SEA_UPDATE_CLIFFS,
-                &[
-                    region.left.wrapping_sub(2),
-                    region.right.wrapping_add(3),
-                    region.bottom.wrapping_sub(2),
-                    region.top.wrapping_add(3),
-                ],
-                sim_world,
-            );
-            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[region.left, region.right, region.top, region.bottom], sim_world);
+            h.cliffs(region.cliff_bounds(), sim_world);
+            h.redraw(region, sim_world);
         }
-        call(h, EE_SCREENS_SEA_STORE_MOUSE_TILE, &[], sim_world);
-        call(h, EE_SCREENS_SEA_ELEVATION_CHANGED, &[region.left, region.top, region.right, region.bottom], sim_world);
-        call(h, EE_SCREENS_SEA_MINIMAP_REFRESH, &[], sim_world);
+        h.store_tile(sim_world);
+        h.elevation_changed(region, sim_world);
+        h.refresh(sim_world);
     }
 
     fn run_bulldozer<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
-        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[], sim_world);
+        h.stop_follow(sim_world);
         while let Some(r) = self.pending.pop_back() {
             let mut units = Vec::new();
             for y in (r.bottom..=r.top).rev() {
@@ -308,7 +257,7 @@ impl SePaint {
                 }
             }
             remove_in_order(h, units, sim_world);
-            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[r.left, r.right, r.top, r.bottom], sim_world);
+            h.redraw(r, sim_world);
         }
     }
 }
@@ -322,37 +271,30 @@ pub fn remove_in_order<H: SeaHost + ?Sized>(h: &mut H, mut units: Vec<(usize, bo
     }
 }
 
-fn level_height<H: SeaHost + ?Sized>(_: &mut H) -> f32 {
-    EE_SCREENS_SEA_LEVEL_HEIGHT
-}
-
-/// The height an elevation paint of `level` gives in the tab's mode (`SetArea`'s test).
-fn elevation_height<H: SeaHost + ?Sized>(h: &mut H, level: i8, sim_world: &mut ee_sim::World) -> f32 {
-    match call(h, EE_SCREENS_SEA_ELEVATION_MODE, &[], sim_world) {
-        0 => f32::from(level) * level_height(h),
-        1 => f32::from(level) * SEA_HILL_HEIGHT,
-        _ => 0.0,
+fn elevation_height<H: SeaHost + ?Sized>(h: &H, level: i8) -> f32 {
+    match h.elevation_tool() {
+        ElevationTool::Hills => f32::from(level) * EE_SCREENS_SEA_LEVEL_HEIGHT,
+        ElevationTool::Cliffs => f32::from(level) * SEA_HILL_HEIGHT,
+        ElevationTool::CliffPaths => 0.,
     }
 }
 
 /// `PlantTerrainUnits`: the terrain's ambient units over the area's tiles, one draw (1..100 against the chance) per
 /// tile on the map and one more for the class when it hits; the random seeded from the clock.
 pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: SeaRect, sim_world: &mut ee_sim::World) {
-    let mut info = [terrain, 0, 0, 0, 0, 0];
-    let chance = h.op(EE_SCREENS_SEA_TERRAIN, &mut info, &mut [0.0; 5], sim_world);
+    let AmbientUnits { chance, classes, .. } = h.ambient(terrain, sim_world);
     if chance <= 0 {
         return;
     }
-    let classes = info[2];
-    let mut random = URandom { seed: call(h, EE_SCREENS_SEA_TIME, &[], sim_world) as u32 };
+    let mut random = URandom { seed: h.seed() };
     for y in (r.bottom..=r.top).rev() {
         for x in r.left..=r.right {
-            if call(h, EE_SCREENS_SEA_TILE, &[x, y], sim_world) == 0 || random.generate_int(1, 100) >= chance {
+            if !h.has_tile([x, y], sim_world) || random.generate_int(1, 100) >= chance {
                 continue;
             }
             let index = random.generate_int(0, classes.wrapping_sub(1));
-            let class = call(h, EE_SCREENS_SEA_TERRAIN_CLASS, &[terrain, index], sim_world);
-            call(h, EE_SCREENS_SEA_PLANT, &[class, x, y], sim_world);
+            let class = h.ambient_class(terrain, index);
+            h.plant(class, [x, y], sim_world);
         }
     }
 }
@@ -723,34 +665,58 @@ mod tests {
     }
 
     impl SeaHost for Rec {
-        fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5], _sim_world: &mut ee_sim::World) -> i32 {
-            match op {
-                EE_SCREENS_SEA_TILE => i32::from(on_map(i[0], i[1])),
-                EE_SCREENS_SEA_POINT => {
-                    if i[0] < 0 || i[1] < 0 || !on_map(i[0], i[1]) {
-                        return 0;
-                    }
-                    f[0] = *self.heights.get(&(i[0], i[1])).unwrap_or(&0.0);
-                    1
-                }
-                EE_SCREENS_SEA_TERRAIN => {
-                    i[1] = i32::from(self.ambients_only);
-                    i[2] = 3;
-                    self.chance
-                }
-                EE_SCREENS_SEA_TERRAIN_CLASS => 100 + i[1],
-                EE_SCREENS_SEA_TIME => self.time,
-                EE_SCREENS_SEA_ELEVATION_MODE => self.mode,
-                EE_SCREENS_SEA_RAISE => {
-                    self.log.push(format!("raise {:?} {:?}", &i[..5], &f[..4]));
-                    i[0] -= 1; // Raise may widen the area
-                    0
-                }
-                _ => {
-                    self.log.push(format!("op {op} {:?}", &i[..]));
-                    0
-                }
-            }
+        fn has_tile(&self, [x, y]: [i32; 2], _: &ee_sim::World) -> bool {
+            on_map(x, y)
+        }
+        fn point_height(&mut self, [x, y]: [i32; 2], _: &mut ee_sim::World) -> Option<f32> {
+            (x >= 0 && y >= 0 && on_map(x, y)).then(|| *self.heights.get(&(x, y)).unwrap_or(&0.))
+        }
+        fn ambient(&mut self, _: i32, _: &mut ee_sim::World) -> AmbientUnits {
+            AmbientUnits { chance: self.chance, only: self.ambients_only, classes: 3 }
+        }
+        fn ambient_class(&self, _: i32, index: i32) -> i32 {
+            100 + index
+        }
+        fn seed(&self) -> u32 {
+            self.time as u32
+        }
+        fn elevation_tool(&self) -> ElevationTool {
+            ElevationTool::ALL[self.mode as usize]
+        }
+        fn raise(&mut self, r: SeaRect, c: ElevationChange, _: &mut ee_sim::World) -> SeaRect {
+            self.log.push(format!(
+                "raise {:?} {:?}",
+                [r.left, r.right, r.top, r.bottom, i32::from(c.raise)],
+                [c.height, c.plateau, c.slope, c.roughness]
+            ));
+            SeaRect { left: r.left - 1, ..r }
+        }
+        fn stop_follow(&mut self, _: &mut ee_sim::World) {
+            self.log.push("stop".into());
+        }
+        fn paint(&mut self, r: SeaRect, t: i32, x: i32, _: &mut ee_sim::World) {
+            self.log.push(format!("paint {:?}", [r.left, r.right, r.top, r.bottom, t, x]));
+        }
+        fn plant(&mut self, class: i32, [x, y]: [i32; 2], _: &mut ee_sim::World) {
+            self.log.push(format!("plant {:?}", [class, x, y]));
+        }
+        fn cliffs(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+            self.log.push(format!("cliffs {:?}", [r.left, r.right, r.bottom, r.top]));
+        }
+        fn remove_flat(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+            self.log.push(format!("flat {:?}", [r.left, r.right, r.bottom, r.top]));
+        }
+        fn redraw(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+            self.log.push(format!("redraw {:?}", [r.left, r.right, r.top, r.bottom]));
+        }
+        fn refresh(&mut self, _: &mut ee_sim::World) {
+            self.log.push("refresh".into());
+        }
+        fn store_tile(&mut self, _: &mut ee_sim::World) {
+            self.log.push("store".into());
+        }
+        fn elevation_changed(&mut self, r: SeaRect, _: &mut ee_sim::World) {
+            self.log.push(format!("changed {:?}", [r.left, r.top, r.right, r.bottom]));
         }
         fn tile_units(&mut self, x: i32, y: i32, _sim_world: &mut ee_sim::World) -> Vec<(usize, bool)> {
             self.units.get(&(x, y)).cloned().unwrap_or_default()
@@ -765,8 +731,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-        assert!(!p.set_area(&mut h, 30, 2, 32, 0, sim_world));
-        assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
+        assert!(!p.set_area(&mut h, SeaRect { left: 30, top: 2, right: 32, bottom: 0 }, sim_world));
+        assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         assert_eq!(p.pending.len(), 1);
     }
 
@@ -775,20 +741,20 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-        p.set_area(&mut h, 5, 6, 6, 5, sim_world);
-        p.set_area(&mut h, 8, 9, 9, 8, sim_world);
+        p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
+        p.set_area(&mut h, SeaRect { left: 8, top: 9, right: 9, bottom: 8 }, sim_world);
         p.run(&mut h, sim_world);
         assert_eq!(
             h.log,
             [
-                "op 1 [0, 0, 0, 0, 0, 0]",
-                "op 4 [8, 9, 9, 8, 3, 7]",
-                "op 5 [6, 12, 6, 12, 0, 0]",
-                "op 6 [8, 9, 9, 8, 0, 0]",
-                "op 4 [5, 6, 6, 5, 3, 7]",
-                "op 5 [3, 9, 3, 9, 0, 0]",
-                "op 6 [5, 6, 6, 5, 0, 0]",
-                "op 7 [0, 0, 0, 0, 0, 0]",
+                "stop",
+                "paint [8, 9, 9, 8, 3, 7]",
+                "cliffs [6, 12, 6, 12]",
+                "redraw [8, 9, 9, 8]",
+                "paint [5, 6, 6, 5, 3, 7]",
+                "cliffs [3, 9, 3, 9]",
+                "redraw [5, 6, 6, 5]",
+                "refresh",
             ]
         );
         assert!(p.pending.is_empty());
@@ -799,17 +765,17 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec { chance: 100, ambients_only: true, time: 5000, ..Rec::default() };
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 41, texture: 2 });
-        p.set_area(&mut h, 5, 6, 6, 5, sim_world);
+        p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
         p.run(&mut h, sim_world);
         // no paint; four tiles on the map, every draw under 100 hits: one plant each, in y-down, x-up order
-        let plants: Vec<&String> = h.log.iter().filter(|l| l.starts_with("op 11")).collect();
+        let plants: Vec<&String> = h.log.iter().filter(|l| l.starts_with("plant")).collect();
         assert_eq!(plants.len(), 4);
-        assert!(!h.log.iter().any(|l| l.starts_with("op 4 ")));
+        assert!(!h.log.iter().any(|l| l.starts_with("paint ")));
         let mut r = URandom { seed: 5000 };
         let mut want = Vec::new();
         for (x, y) in [(5, 6), (6, 6), (5, 5), (6, 5)] {
             assert!(r.generate_int(1, 100) < 100);
-            want.push(format!("op 11 [{}, {x}, {y}, 0, 0, 0]", 100 + r.generate_int(0, 2)));
+            want.push(format!("plant [{}, {x}, {y}]", 100 + r.generate_int(0, 2)));
         }
         assert_eq!(plants, want.iter().collect::<Vec<_>>());
     }
@@ -828,9 +794,9 @@ mod tests {
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 0 });
         h.mode = 2; // level ground: height 0 everywhere already
-        assert!(!p.set_area(&mut h, 5, 6, 6, 5, sim_world));
+        assert!(!p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         h.heights.insert((7, 7), 0.5); // right + 1, top + 1
-        assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
+        assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
     }
 
     #[test]
@@ -845,15 +811,15 @@ mod tests {
             let mut h = Rec { mode, ..Rec::default() };
             h.heights.insert((5, 5), 9.0);
             let mut p = SePaint::new(SePaintKind::Elevation { level });
-            assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
+            assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
             p.run(&mut h, sim_world);
             assert_eq!(h.log[1], want, "mode {mode} level {level}");
             // the area as Raise left it (left - 1) goes on to the cliffs, the minimap and the effects
-            assert_eq!(h.log[2], "op 14 [4, 7, 5, 7, 0, 0]");
-            assert_eq!(h.log[3], "op 5 [2, 9, 3, 9, 0, 0]");
-            assert_eq!(h.log[4], "op 6 [4, 6, 6, 5, 0, 0]");
-            assert_eq!(h.log[5], "op 15 [0, 0, 0, 0, 0, 0]");
-            assert_eq!(h.log[6], "op 16 [4, 6, 6, 5, 0, 0]");
+            assert_eq!(h.log[2], "flat [4, 7, 5, 7]");
+            assert_eq!(h.log[3], "cliffs [2, 9, 3, 9]");
+            assert_eq!(h.log[4], "redraw [4, 6, 6, 5]");
+            assert_eq!(h.log[5], "store");
+            assert_eq!(h.log[6], "changed [4, 6, 6, 5]");
             assert_eq!(p.painted.len(), 1);
         }
     }
@@ -864,7 +830,7 @@ mod tests {
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 1 });
         p.run(&mut h, sim_world);
-        assert_eq!(h.log[1..], ["op 15 [0, 0, 0, 0, 0, 0]", "op 16 [0, 0, 0, 0, 0, 0]", "op 7 [0, 0, 0, 0, 0, 0]"]);
+        assert_eq!(h.log[1..], ["store", "changed [0, 0, 0, 0]", "refresh"]);
     }
 
     #[test]
@@ -874,22 +840,17 @@ mod tests {
         h.units.insert((5, 6), vec![(1, false), (2, true)]);
         h.units.insert((6, 5), vec![(3, true), (4, false)]);
         let mut p = SePaint::new(SePaintKind::Bulldozer);
-        assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
+        assert!(p.set_area(&mut h, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world));
         p.run(&mut h, sim_world);
-        assert_eq!(
-            h.log,
-            ["op 1 [0, 0, 0, 0, 0, 0]", "remove 2", "remove 3", "remove 1", "remove 4", "op 6 [5, 6, 6, 5, 0, 0]",]
-        );
+        assert_eq!(h.log, ["stop", "remove 2", "remove 3", "remove 1", "remove 4", "redraw [5, 6, 6, 5]",]);
     }
 
     #[test]
-    fn kinds_from_codes() {
-        assert_eq!(
-            SePaintKind::from_code(EE_SCREENS_SEA_PAINT_TERRAIN, 3, 7),
-            SePaintKind::Terrain { terrain: 3, texture: 7 }
-        );
-        assert_eq!(SePaintKind::from_code(EE_SCREENS_SEA_PAINT_ELEVATION, -2, 0), SePaintKind::Elevation { level: -2 });
-        assert_eq!(SePaintKind::from_code(EE_SCREENS_SEA_PAINT_BULLDOZER, 0, 0), SePaintKind::Bulldozer);
+    fn cleared_paint_cannot_queue_more_tiles() {
+        let paint = PaintRef::new(SePaintKind::Bulldozer);
+        let handle = paint.clone();
+        paint.clear();
+        assert!(handle.with(|_| ()).is_none());
     }
 
     #[test]

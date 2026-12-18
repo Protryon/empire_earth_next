@@ -1,7 +1,7 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ptr::{addr_of, null_mut};
+use core::ptr::addr_of;
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -12,7 +12,7 @@ use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{player_at, rts};
-use crate::gamecpp::{wstr, P};
+use crate::gamecpp::wstr;
 
 pub(crate) fn camera_move_to(
     unit_a: usize,
@@ -172,12 +172,15 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
             graphics_post(if enabled { 0x508 } else { 0x509 }, duration_ms as usize)
         }
         CinematicCue::CloseMainForm => {
-            crate::ui_runtime::ui_objects::ui_post(0x419, crate::ui_runtime::ui_objects::main_game_form(), null_mut());
+            crate::ui_runtime::ui_objects::UiSignal::CloseForm(
+                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+            )
+            .post();
         }
         CinematicCue::EnterControls | CinematicCue::RestoreControls => {
             let entering = matches!(cue, CinematicCue::EnterControls);
             crate::hud::main_form_ffi::set_ui_state_of(
-                crate::ui_runtime::ui_objects::main_game_form(),
+                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
                 if entering { 0x11 } else { 0 },
                 sim_world,
             );
@@ -307,7 +310,7 @@ pub(crate) fn update_manager(
 ) -> ee_sim::units::game_over::VictoryCheck {
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
-    let prefix = sound_prefix(view);
+    let prefix = sound_prefix(view, shared);
     let mut round = entry::begin_round(
         manager,
         difficulty,
@@ -317,7 +320,7 @@ pub(crate) fn update_manager(
         view.game_speed(),
         shared.clock.saved().mTickSeconds,
     )
-    .with_physics(scenario_physics())
+    .with_physics(scenario_physics(owner))
     .with_sound_prefix(&prefix);
     loop {
         match round.run(sim_world) {
@@ -349,15 +352,15 @@ pub(crate) fn release_media(
     }
 }
 
-pub(crate) fn scenario_physics() -> ee_sim::scenario::entry::ScenarioPhysics {
-    let physics = g::get!(gPhysics) as P;
-    if physics == 0 {
+fn scenario_physics(owner: &crate::sim_world::WorldCell) -> ee_sim::scenario::entry::ScenarioPhysics {
+    let Some(physics) = owner.try_physics() else {
         return Default::default();
+    };
+    let worker = physics.worker();
+    ee_sim::scenario::entry::ScenarioPhysics {
+        ticks_per_second: worker.rts.mTicksPerSecond.get(),
+        processed: worker.members.mInputMessagesProcessed.get() as u32,
     }
-    super::records::with_physics(physics, |o| ee_sim::scenario::entry::ScenarioPhysics {
-        ticks_per_second: o.rts.mTicksPerSecond.get(),
-        processed: o.members.mInputMessagesProcessed.get() as u32,
-    })
 }
 
 pub(crate) fn prepare_and_apply_pending(
@@ -367,9 +370,9 @@ pub(crate) fn prepare_and_apply_pending(
     prepare: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let prefix = sound_prefix(view);
+    let prefix = sound_prefix(view, shared);
     let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared)
-        .with_physics(scenario_physics())
+        .with_physics(scenario_physics(owner))
         .with_sound_prefix(&prefix);
     if prepare {
         release_media(owner, startup.prepare_media(), sim_world);
@@ -383,8 +386,8 @@ pub(crate) fn prepare_and_apply_pending(
 }
 
 /// Select the campaign prefix from the same publication as this round.
-fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
-    let opts = view.game_options_handle() as usize;
+fn sound_prefix(view: ee_sim::world::WorldView<'_>, shared: &ee_sim::world::game_hooks::SharedWorld) -> Vec<u8> {
+    let opts = super::records::world_options_ptr(super::records::world_handle(shared));
     if view.game_options().get().mCampaignChecksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
         wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
     } else {

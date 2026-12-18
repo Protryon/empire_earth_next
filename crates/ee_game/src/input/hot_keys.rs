@@ -116,7 +116,8 @@ pub fn selection_event(unit_type: i32, idle_workers: bool, idle_military: bool, 
         | (unit_type as u32 & 0xffff)
 }
 
-// Still used by the diplomacy tribute controls.
+// Retained for the recorded screen operation trace.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_HK_SHIFT: u32 = 0x265;
 
 /// A unit of the current player's list as the hot keys see it. The unit's own fields (`unit_type`, `category`,

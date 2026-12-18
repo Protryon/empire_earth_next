@@ -11,8 +11,6 @@ use std::sync::{Arc, Mutex};
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
 use ee_base::util::fp;
 
-use crate::gamecpp::globals;
-
 use ee_sim::world::preload::Worker;
 
 #[derive(Clone, Copy)]
@@ -74,7 +72,7 @@ fn player_media(
 
 /// `EEDataPreLoading::LoadGameErrorDone`: tells the user interface that loading the game failed once the error box is closed.
 fn load_game_error_done(_: &[u8]) {
-    crate::ui_runtime::ui_objects::ui_post(0x430, null_mut(), null_mut());
+    crate::ui_runtime::ui_objects::UiSignal::LoadErrorDismissed.post();
 }
 
 /// `kThreadMessageQuit` and the pre-loader's messages.
@@ -175,9 +173,7 @@ fn load_game(
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.0);
     crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_GLOBAL_MEDIA);
     if !skip_game_media {
-        crate::gamecpp::with_world_read_lock(|| {
-            crate::gamecpp::startup::ee_gamecpp_startup_load_media(&owner.graphics())
-        });
+        crate::gamecpp::with_world_read_lock(|| crate::gamecpp::startup::load_media(&owner.graphics()));
     }
     let scope = crate::sim_world::WorldScope::write_guard();
     let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;
@@ -185,19 +181,12 @@ fn load_game(
     if saved {
         crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = true);
     }
-    let state = crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast();
-    let created = owner.command(|sim_world| {
-        crate::gamecpp::state::ee_gamecpp_state_create(
-            owner,
-            state,
-            options.0 as *mut c_void,
-            error.0 as *mut c_void,
-            sim_world,
-        )
-    });
+    let state = crate::gamecpp::state::StagedGame::current();
+    let created = owner.command(|sim_world| crate::gamecpp::state::create(owner, state, options.0, error.0, sim_world));
     drop(scope);
-    if let Some(start) = created {
-        if matches!(start, crate::gamecpp::state::Start::New)
+    let launched = created.is_some();
+    if let Some(launch) = created {
+        if matches!(launch.start, crate::gamecpp::state::Start::New)
             && crate::gamecpp::records::options(options.0).mLoadType == 3
         {
             crate::gamecpp::state::set_default_scenario(&owner.shared());
@@ -209,29 +198,20 @@ fn load_game(
             crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
             let _scope = crate::sim_world::WorldScope::write_guard();
             owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
-            crate::physics::ee_physics_clear_server_messages(globals::get!(gPhysics));
+            owner.physics().clear_server_messages();
         }
         crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
         crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
-        owner.command(|sim_world| {
-            crate::gamecpp::world::ee_gamecpp_world_start_game(
-                owner,
-                owner.shared().host_world_ptr().cast(),
-                crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast(),
-                start,
-                true,
-                sim_world,
-            )
-        });
+        owner.command(|sim_world| crate::gamecpp::world::start_game(owner, state, launch, sim_world));
         crate::ui_runtime::ui_objects::ui_resume_graphics();
     }
     let scope = crate::sim_world::WorldScope::write_guard();
-    crate::gamecpp::state::ee_gamecpp_state_reset(state);
+    crate::gamecpp::state::reset(state);
     if saved {
         crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = false);
     }
     drop(scope);
-    if created.is_some() {
+    if launched {
         let net = crate::gamecpp::net::global();
         if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
@@ -350,7 +330,7 @@ pub fn ee_preload_construct(
     priority: ee_base::ts::ThreadPriority,
     _sim_world: &mut ee_sim::World,
 ) -> *mut c_void {
-    let verify = |ok: bool, line: i64| crate::gamecpp::gameops_direct::verify(0, &[i64::from(ok), line], &[]);
+    use crate::gamecpp::gameops_direct::verify;
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     ee_preload_reset();
     let loader = shared.preload.start(|| {

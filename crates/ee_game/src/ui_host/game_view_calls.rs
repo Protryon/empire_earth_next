@@ -129,12 +129,12 @@ pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32, sim_world: &ee_sim::
                 }
             }
             EE_SCREENS_VIEW_TEXTS_WORLD => {
-                c.gt_world_campaign_name(&mut out);
+                out.extend_from_slice(&sim_world.stats_history.campaign_name);
                 out.push(0);
             }
             EE_SCREENS_VIEW_TEXTS_RECORD => {
-                if arg < c.gt_record_count() {
-                    c.gt_record_name(arg, &mut out);
+                if let Some(record) = sim_world.stats_history.records.get(arg as usize) {
+                    out.extend_from_slice(&record.name);
                     out.push(0);
                 }
             }
@@ -198,8 +198,12 @@ mod tests {
         assert!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_PLAYER, 3, sim_world).is_empty());
         assert_eq!(f.calls(), "gt_player(3)");
         let mut f = Fake::default();
-        f.answer("gt_record_count", &[2]).text("gt_record_name", b"r");
+        let history = std::sync::Arc::make_mut(&mut sim_world.stats_history);
+        history.records.resize(2, Default::default());
+        history.records[1].name = b"r".to_vec();
         assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_RECORD, 1, sim_world), b"r\0");
+        assert!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_RECORD, 2, sim_world).is_empty());
+        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_WORLD, 0, sim_world), b"\0");
         assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_SETTINGS, 0, sim_world).len(), 19);
     }
 }

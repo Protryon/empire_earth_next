@@ -2066,8 +2066,6 @@ mod tests {
             }
         }
         const CONTINENT: u64 = 0xc201;
-        let action = Box::new(crate::units::script::Action::new(11002));
-        let action_addr = std::ptr::from_ref(action.as_ref()).addr();
         let make_world = |target: TilePoint| {
             let cell = Owner(std::sync::Mutex::new(World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
@@ -2102,7 +2100,7 @@ mod tests {
                 u.rts.mTileY = 3;
                 u.unit.mUnitClass = Some(cid);
                 u.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
-                u.complex.mCommand = crate::ids::ActionHandle::from_raw(action_addr);
+                u.complex.mCommand = Some(crate::units::script::fixture_command(w, 11002));
                 let (uid, uh) = w.units_mut().insert(u, true);
                 w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
                 (goal, uh)
@@ -2126,7 +2124,6 @@ mod tests {
         second.update(|sim_world| invoke_io_in(second, goal_b, GoalAction::ExploreTile, (0, 0), &mut io_b, sim_world));
         assert_eq!((io_a.i[0], io_a.i[1]), (19, 23));
         assert_eq!((io_b.i[0], io_b.i[1]), (61, 67));
-        drop(action);
     }
 
     #[test]

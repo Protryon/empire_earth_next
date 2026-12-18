@@ -159,13 +159,28 @@ fn add_archive(archive: P, file: FileHandle, sim_world: &mut ee_sim::World) {
     super::archive_set(archive, file);
     #[cfg(not(test))]
     crate::ui_host::fs_direct::data_add_archive(archive, sim_world);
-    super::startup::ee_gamecpp_startup_set_data_paths();
+    super::startup::set_data_paths();
+}
+
+/// The staging record shared by game creation, file restoration and world startup.
+/// Access remains serialized by the world and game-state locks.
+#[derive(Clone, Copy)]
+pub(crate) struct StagedGame(P);
+
+impl StagedGame {
+    pub(crate) fn current() -> Self {
+        Self(super::global_objects::state())
+    }
+
+    pub(super) fn address(self) -> P {
+        self.0
+    }
 }
 
 /// EEGameState::Init: the settings' defaults (normal speed and zoom, no map, managers, teams or loaded players, a
 /// fresh checksum).
-pub fn ee_gamecpp_state_init(st: *mut c_void) {
-    let st = st as P;
+pub(crate) fn initialize(state: StagedGame) {
+    let st = state.address();
     crate::gamecpp::records::edit_state(st, |t| {
         if t.mLock.is_null() {
             // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
@@ -196,7 +211,6 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
         t.mTownIDCounter = 0;
         t.mHerdIDCounter = 0;
     });
-    super::teams::state_clear();
     lists(|l| l.loaded.clear());
     super::records::edit_state_checksum(st, |c| {
         c.clear();
@@ -205,8 +219,8 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
 }
 
 /// EEGameState::Reset: the map, the managers and the player list forgotten (not deleted).
-pub fn ee_gamecpp_state_reset(st: *mut c_void) {
-    let st = st as P;
+pub(crate) fn reset(state: StagedGame) {
+    let st = state.address();
     crate::gamecpp::records::edit_state(st, |t| {
         t.mMap = core::ptr::null_mut();
         t.mScenarioManager = core::ptr::null_mut();
@@ -219,8 +233,8 @@ pub fn ee_gamecpp_state_reset(st: *mut c_void) {
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
-pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_void, sim_world: &mut ee_sim::World) {
-    let st = st as P;
+pub(crate) fn clear(owner: &crate::sim_world::WorldCell, state: StagedGame, sim_world: &mut ee_sim::World) {
+    let st = state.address();
     super::app_direct_ops::st_delete_map(owner, crate::gamecpp::records::state_record(st).mMap as P, sim_world);
     {
         let value = core::ptr::null_mut();
@@ -259,8 +273,8 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
         i += 1;
     }
     lists(|l| l.players.clear());
-    ee_gamecpp_state_init(st as *mut c_void);
-    ee_gamecpp_state_reset(st as *mut c_void);
+    initialize(state);
+    reset(state);
 }
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
@@ -301,10 +315,10 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
 }
 
 /// EEGameState::SetCalamityHelper: the old helper reset and deleted (unless it is the new one).
-pub fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void) {
-    let st = st as P;
+pub(crate) fn set_calamity_helper(state: StagedGame, helper: P) {
+    let st = state.address();
     let old = crate::gamecpp::records::state_record(st).mCalamityHelper as P;
-    if helper as usize == old {
+    if helper == old {
         return;
     }
     super::persist_parts::delete_calamities(old);
@@ -312,13 +326,13 @@ pub fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
-pub fn ee_gamecpp_state_set_environment(
+pub(crate) fn set_environment(
     owner: &crate::sim_world::WorldCell,
-    st: *mut c_void,
-    manager: *mut c_void,
+    state: StagedGame,
+    manager: P,
     sim_world: &mut ee_sim::World,
 ) {
-    let st = st as P;
+    let st = state.address();
     super::delete_environment(owner, crate::gamecpp::records::state_record(st).mEnvironmentManager as P, sim_world);
     crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = manager as *mut _);
 }
@@ -337,13 +351,14 @@ fn find_archived_scenario(opt: P, file: &mut FileHandle, sim_world: &mut ee_sim:
 /// The saved game, scenario or campaign scenario of the options loaded (`inOptions.mLoadType` 1, 2, 4).
 fn create_loaded(
     owner: &'static crate::sim_world::WorldCell,
-    st: P,
+    state: StagedGame,
     opt: P,
     err: P,
     file: &mut FileHandle,
     l: &Locals,
     sim_world: &mut ee_sim::World,
-) -> Option<ee_sim::save_versions::LoadSource> {
+) -> Option<Launch> {
+    let st = state.address();
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
     crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
     super::set_volume_startup(*file);
@@ -380,20 +395,18 @@ fn create_loaded(
         super::set_directory_startup(*file, b"data\\Scenarios\\");
         spec_set_file_w(*file, map_type);
     }
-    let mut source = None;
+    let mut launch = None;
     if !file.is_null() && super::db_text::file_open_read(*file).is_ok() {
-        if super::persist_save::ee_gamecpp_ps_validate(*file, err as *mut c_void, sim_world) {
-            // (EEGameStateLoader(&gGameState).Load(*file))
-            let game_state = super::global_objects::gGameState.as_mut_ptr().cast::<c_void>();
-            source = super::persist_save::ee_gamecpp_loader_load(game_state, *file, sim_world, owner);
-            if source.is_none() {
+        if super::persist_save::validate(*file, err, sim_world) {
+            launch = super::persist_save::load_state(state, *file, sim_world, owner);
+            if launch.is_none() {
                 res_string_verify(err, (KEESL_SAVE_GAME_INVALID, 759));
             }
         }
     } else {
         res_string_verify(err, (KEE_COULDNT_OPEN_FILE, 765));
     }
-    let source = source?;
+    let launch = launch?;
     let mine = crate::gamecpp::records::state_options_ptr(st);
     if crate::gamecpp::records::options(opt).mLoadType == 2 {
         if wstr::len(mine + gobj::OPT_CAMPAIGN_NAME) > 0 && crate::gamecpp::records::options(mine).mCampaignChecksum > 0
@@ -471,7 +484,7 @@ fn create_loaded(
             copy_slot(opt_slot(mine, i), l.other.0);
         }
     }
-    Some(source)
+    Some(launch)
 }
 
 /// The game players (by index) of a scenario's `people` humans and observers, in slot order, as `EEGameState::Create`
@@ -681,9 +694,14 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     };
     let (width, height) = super::options::map_dimensions_of(opt);
     let terrain = super::globals::get!(gDefaultTerrain);
-    let (map, session) = super::map_more::map_new(owner, width, height, player_count(st), terrain, sim_world);
+    let (map, session) = super::map_more::map_new(
+        owner,
+        ee_sim::units::map_save::GridHeader { width, height, players: player_count(st) },
+        terrain,
+        sim_world,
+    );
     {
-        let value = map.cast();
+        let value = core::ptr::with_exposed_provenance_mut(map);
         crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
     };
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
@@ -694,7 +712,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     };
     let environment = session.environment.clone();
     {
-        let value = super::persistent::new_effect_manager(owner, session).cast();
+        let value = Box::into_raw(super::persistent::new_effect_manager(owner, &session)).cast();
         crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = value)
     };
     {
@@ -826,16 +844,23 @@ pub(crate) enum Start {
     Loaded(ee_sim::save_versions::LoadSource),
 }
 
+/// State that must survive the interval between a successful load and the
+/// receiving world's startup, including teardown of the previous game.
+pub(crate) struct Launch {
+    pub(crate) start: Start,
+    pub(crate) teams: ee_sim::app::teams::Teams,
+}
+
 /// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
 /// the players, teams, managers and random map of a new game made. Keep the source on success.
-pub(crate) fn ee_gamecpp_state_create(
+pub(crate) fn create(
     owner: &'static crate::sim_world::WorldCell,
-    st: *mut c_void,
-    opt: *mut c_void,
-    err: *mut c_void,
+    state: StagedGame,
+    opt: P,
+    err: P,
     sim_world: &mut ee_sim::World,
-) -> Option<Start> {
-    let (st, opt, err) = (st as P, opt as P, err as P);
+) -> Option<Launch> {
+    let st = state.address();
     let l = Locals {
         slot: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
         other: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
@@ -846,8 +871,8 @@ pub(crate) fn ee_gamecpp_state_create(
         campaign: super::OwnedPtr::new(super::campaign_new(), super::campaign_delete),
     };
     let mut file = super::file_spec_new();
-    ee_gamecpp_state_init(st as *mut c_void);
-    if crate::gamecpp::globals::have!(gPhysics) {
+    initialize(state);
+    if owner.try_physics().is_some() {
         ({
             let world = &mut *sim_world;
             world.units_mut().set_pool_size(500, 40)
@@ -858,10 +883,10 @@ pub(crate) fn ee_gamecpp_state_create(
     }
     let load_type = crate::gamecpp::records::options(opt).mLoadType;
     let result = if load_type != 0 && load_type != 3 && load_type != 5 {
-        create_loaded(owner, st, opt, err, &mut file, &l, sim_world).map(Start::Loaded)
+        create_loaded(owner, state, opt, err, &mut file, &l, sim_world)
     } else {
         create_new(owner, st, opt, &l, sim_world);
-        Some(Start::New)
+        Some(Launch { start: Start::New, teams: Vec::new() })
     };
     super::file_spec_delete(file);
     drop(l);

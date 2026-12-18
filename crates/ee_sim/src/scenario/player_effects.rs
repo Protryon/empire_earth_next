@@ -5,7 +5,7 @@ use crate::world::WorldView;
 
 pub trait PlayerEffects {
     fn current_player(&mut self) -> i32;
-    fn player_observer(&mut self, player: i32) -> bool;
+    fn player_observer(&mut self, player: i32, sim_world: &crate::World) -> bool;
     fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World);
     fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World);
     fn set_stance(&mut self, players: [i32; 2], stance: u32, sim_world: &mut crate::World);
@@ -91,7 +91,7 @@ fn finish_player(won: bool, commit: impl FnOnce(i32) -> Option<u64>, notify: imp
 
 fn is_current(view: WorldView<'_>, player: i32) -> bool {
     // The old comparison is by identity, including when both slots are empty.
-    view.player(player as u32 as usize).map(|p| p.handle()) == view.current_player().map(|p| p.handle())
+    view.player_handle(player as u32 as usize) == view.current_player_handle()
 }
 
 /// Rotate the original light vectors in order, retaining the game's
@@ -130,7 +130,7 @@ fn daylight_requires_the_original_scene_and_the_published_clock() {
     let session = world.shared.clone();
     let header = crate::world::view_tests::FakeWorld::default();
     let records = WorldView::fixture(&header).fixture_records().records;
-    let retained = WorldRead::records_only(&PublishedWorld::new(records, &session));
+    let retained = WorldRead::records_only(&PublishedWorld::new(records.clone(), &session));
     let replacement = WorldRead::records_only(&PublishedWorld::new(records, &other.shared));
     ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, true);
     assert!(!session.clock.saved().mTimeOfDayRuns);
@@ -178,10 +178,10 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         self.scene.view.map_or(0, |view| view.fields().get().mCurrentPlayer)
     }
 
-    fn player_observer(&mut self, player: i32) -> bool {
+    fn player_observer(&mut self, player: i32, sim_world: &crate::World) -> bool {
         self.scene
             .view
-            .and_then(|view| view.player(player as u32 as usize))
+            .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
             .is_some_and(|p| p.rts().get().mObserverMode)
     }
 
@@ -204,7 +204,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         );
         if let Some(handle) = departure {
             super::cinematic::end_cinematic(&mut self.scene.round(), sim_world);
-            if self.scene.view.and_then(|view| view.current_player()).is_some_and(|p| p.handle() == handle) {
+            if self.scene.view.and_then(|view| view.current_player_handle()) == Some(handle) {
                 use crate::world::outputs::{MediaRequest, ScenarioNotice};
                 MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).submit(self.scene.owner(), sim_world);
             }
@@ -215,7 +215,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         let computer = self
             .scene
             .view
-            .and_then(|view| view.player(player as u32 as usize))
+            .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
             .map_or(0, |p| p.computer_player_handle());
         self.scene.edit(|mut edit| edit.activate_computer(computer, active), sim_world);
     }
@@ -232,7 +232,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
             let (players, map) = self
                 .scene
                 .view
-                .map(|view| (ids.map(|id| view.player(id as usize).map_or(0, |p| p.handle())), view.map().is_some()))
+                .map(|view| (ids.map(|id| view.player_handle(id as usize).unwrap_or(0)), view.map_handle().is_some()))
                 .unwrap_or_default();
             crate::units::player_diplomacy::WorldStance { ids, players, stance, map }
         };
@@ -306,7 +306,7 @@ impl<T: super::host::Host> PlayerEffects for T {
     fn current_player(&mut self) -> i32 {
         self.record(Trace::CurrentPlayer, &[]) as i32
     }
-    fn player_observer(&mut self, player: i32) -> bool {
+    fn player_observer(&mut self, player: i32, _world: &crate::World) -> bool {
         self.record(Trace::PlayerObserver, &[i64::from(player)]) != 0
     }
     fn player_result(&mut self, player: i32, won: bool, _sim_world: &mut crate::World) {

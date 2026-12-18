@@ -35,10 +35,6 @@ struct Header {
     lobby: EeAppOptionsFields,
 }
 
-fn address<T>(value: &T) -> usize {
-    std::ptr::from_ref(value).expose_provenance()
-}
-
 fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     session_with_micro(header, None, false)
 }
@@ -280,13 +276,7 @@ fn session_with_module(
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
         let publication = PublishedWorld::new(
-            WorldRecords {
-                object: address(header),
-                rts: address(&header.rts),
-                fields: address(&header.fields),
-                game_options: address(&header.options),
-                lobby_options: address(&header.lobby),
-            },
+            WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
             &world.shared,
         );
         GameSession::publish(&mut world, publication.clone());
@@ -493,7 +483,8 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
             3000 => supplied[0].sees_all = true,
             4000 => store.update(World::note_tick),
             5000 => {
-                publication.records.lobby_options = address(&header.options);
+                publication.records =
+                    WorldRecords::standalone(header.rts, header.fields, header.options, header.options);
                 store.update(|world| GameSession::publish(world, publication.clone()));
             }
             _ => {}
@@ -605,7 +596,8 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
     "#;
     for published in [false, true] {
         let mut header = Box::<Header>::default();
-        let (store, player, _) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
+        let (store, player, publication) =
+            session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         let slots = [1, 2, 3].map(|slot| PlayerId::new(slot).unwrap());
         store.update(|world| {
             world.player_mut(slots[0]).unwrap().saved.mResourceCaps[2] = 20;
@@ -624,6 +616,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 if published {
                     header.rts.mNumPlayers = 4;
                     header.rts.mPlayers[id.index()] = std::ptr::from_mut(p.as_mut()).cast();
+                    publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
                 }
                 world.set_player(*id, p);
                 world.initialize_player_groups(*id);
@@ -662,7 +655,7 @@ fn diplomacy_with_a_population_wonder_requires_match_rules_or_a_live_header() {
 
 fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>) {
     let mut header = Box::<Header>::default();
-    let (store, player, _) = session(published.then_some(header.as_mut()));
+    let (store, player, publication) = session(published.then_some(header.as_mut()));
     let sender = PlayerId::new(1).unwrap();
     let receiver = PlayerId::new(3).unwrap();
     let target = store.update(|world| {
@@ -687,6 +680,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
             header.rts.mNumPlayers = 4;
             header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).cast();
+            publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
         }
         world.set_player(receiver, p);
         world.initialize_player_groups(receiver);
@@ -1720,7 +1714,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if reason == "none" {
                 let group = *groups.next().expect("worker order");
-                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (resource, 0));
             }
@@ -1971,7 +1965,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
             }
             let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             let group = *groups.pending.iter().chain(&groups.running).next().expect("group order");
-            assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+            assert_eq!(world.groups().get(group).unwrap().units, [worker]);
             let goal = group_obj::goal_of(world, group);
             match world.goals().kind_state(goal).unwrap() {
                 GoalKind::Heal(heal) if width == 30 => assert_eq!(heal.target, target),
@@ -2530,7 +2524,7 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if built {
                 let group = *groups.next().expect("dropoff order");
-                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (0, granary));
             }
@@ -2740,10 +2734,15 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let group_id = store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(p.rts.mSlot, 8);
-        assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+        assert!(world
+            .groups()
+            .get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+            .unwrap()
+            .units
+            .is_empty());
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running.len(), 1);
-        let group = world.groups().get_raw(groups.running[0]).unwrap();
+        let group = world.groups().get(groups.running[0]).unwrap();
         assert_eq!(group.units, [worker]);
         use ee_sim::units::group_obj::GroupRecords;
         assert_eq!(world.path_member(0x0100_0001), Some(worker));
@@ -2761,12 +2760,12 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     });
     for tick in 2..=4 {
         play(&store, tick, &mut replies);
-        if store.inspect(|world| world.groups().get_raw(group_id).unwrap().requests.is_empty()) {
+        if store.inspect(|world| world.groups().get(group_id).unwrap().requests.is_empty()) {
             break;
         }
     }
     store.inspect(|world| {
-        let group = world.groups().get_raw(group_id).unwrap();
+        let group = world.groups().get(group_id).unwrap();
         assert!(group.requests.is_empty());
         let unit = world.units().get_by_handle(worker).unwrap();
         let queue = unit.owned_goal_queue(0).unwrap();
@@ -2810,12 +2809,17 @@ fn check_wall_order(funded: bool) {
     store.inspect(|world| {
         let p = world.player(me).unwrap();
         assert_eq!(p.rts.mSlot, 8);
-        assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+        assert!(world
+            .groups()
+            .get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+            .unwrap()
+            .units
+            .is_empty());
         // The active phase promotes the pending group before the tick returns.
         let groups = p.group_lists.as_ref().unwrap();
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
-        let wall = world.groups().get_raw(groups.running[0]).unwrap();
+        let wall = world.groups().get(groups.running[0]).unwrap();
         assert_eq!(wall.units, [worker]);
         assert_eq!(wall.player, player);
         let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)));
@@ -3075,7 +3079,7 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
             store.inspect(|world| {
                 let owner = world.player(slot).unwrap();
                 assert_eq!(owner.rts.mSlot, 8);
-                let group = owner.objects.mActiveGroup.raw() as u64;
+                let group = owner.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
                 assert!(world.groups().get_raw(group).unwrap().units.is_empty());
                 assert_eq!(world.units().holders(gate), Some(1));
                 assert_eq!(world.units().get(gate).unwrap().complex.mIsLocked, tick == 1);
@@ -3180,7 +3184,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         let mut header = Box::<Header>::default();
         header.fields.mVictoryEnabled = true;
         header.fields.mNumberOfWondersToWin = 5;
-        let (store, player, _) = session(published.then_some(header.as_mut()));
+        let (store, player, publication) = session(published.then_some(header.as_mut()));
         let manager = store.update(|world| {
             world.standalone_options =
                 Some(EeAppOptionsFields { mVictory: true, mWondersForVictory: 4, ..Default::default() });
@@ -3233,6 +3237,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             if published {
                 header.rts.mNumPlayers = 5;
                 header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).cast();
+                publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
             }
             world.set_player(slot, owner);
             world.initialize_player_groups(slot);
@@ -3374,8 +3379,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         world.set_player(slot, player);
         world.initialize_player_groups(slot);
         let player = world.player(slot).unwrap();
-        let active = player.objects.mActiveGroup.raw() as u64;
-        let saved = player.objects.mGroups[2].raw() as u64;
+        let active = player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
+        let saved = player.objects.mGroups[2].map_or(0, ee_sim::ids::GroupId::to_raw);
         world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
         let store = WorldStore::new(world);
         let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));

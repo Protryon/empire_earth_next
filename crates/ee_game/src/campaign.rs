@@ -8,7 +8,7 @@ use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, FileHandle};
 use ee_base::ustring::UString;
 use std::collections::BTreeMap;
-use std::ffi::{c_void, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 
 use crate::gamecpp::wstr::WStr;
@@ -978,14 +978,11 @@ fn list_scenario_media(
     let mut result = false;
     let mut media_failed = false;
     if let Some(spec) = find_data(file, sim_world) {
-        let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new(sim_world) as usize;
-        let loaded =
-            crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec, sim_world);
+        let header = crate::gamecpp::persist_parts::Header::new(sim_world);
+        let loaded = crate::gamecpp::persist_parts::load_header_file(&header, spec, sim_world);
         if loaded == ERROR_OK {
             // Copy just the sound and map names, releasing the header before looking up files.
-            let names = crate::gamecpp::persist_parts::hdr_media(header, |src| {
-                [src[4].bytes().to_vec(), src[6].bytes().to_vec()]
-            });
+            let names = header.media(|src| [src[4].bytes().to_vec(), src[6].bytes().to_vec()]);
             let prefix = prefixed.then(|| text(O::ScenarioPrefix, 0, sim_world));
             match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
                 Ok(media) => {
@@ -1007,7 +1004,7 @@ fn list_scenario_media(
                 media_failed = true;
             }
         }
-        crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void);
+        drop(header);
         spec.free();
     }
     if !result {

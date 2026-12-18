@@ -41,7 +41,7 @@ pub const EE_SCREENS_UG_OP_MINI_MAP: u32 = 13;
 pub const EE_SCREENS_UG_OP_GAME_VIEW: u32 = 14;
 /// `gAmbientSoundManager.SetEnabled(the ambient sounds setting)`, `Restart()`.
 pub const EE_SCREENS_UG_OP_AMBIENT: u32 = 15;
-/// `gPhysics->mThread->Post(a, NULL, NULL, true)`.
+/// Send a control message to the session worker.
 pub const EE_SCREENS_UG_OP_PHYSICS_POST: u32 = 16;
 /// `gMusicManager->Start()`.
 pub const EE_SCREENS_UG_OP_MUSIC: u32 = 17;
@@ -59,7 +59,7 @@ pub const EE_SCREENS_UG_OP_MAX_PLAYERS: u32 = 22;
 pub const EE_SCREENS_UG_OP_COLLECT_COMPUTERS: u32 = 23;
 /// The saved game header's `LoadFromFile(*file a)` (the save version's) == `kErrorOK`.
 pub const EE_SCREENS_UG_OP_LOAD_HEADER: u32 = 24;
-/// `gPhysics->mTimerRunning`.
+/// Is the session timer still running?
 pub const EE_SCREENS_UG_OP_TIMER_RUNNING: u32 = 25;
 /// `PlatSleep(a)`.
 pub const EE_SCREENS_UG_OP_SLEEP: u32 = 26;
@@ -372,7 +372,7 @@ pub const EE_SCREENS_UG_OP_ACTIONS_CLEAR: u32 = 58;
 pub const EE_SCREENS_UG_OP_WAIT_PRELOAD: u32 = 59;
 /// `gWorld.Clear()`.
 pub const EE_SCREENS_UG_OP_WORLD_CLEAR: u32 = 60;
-/// a 0: `gPhysics->PostInit()`; a 1: `gPhysics->RunOwedTicks()`, `Init()`.
+/// A zero posts initialization. A one drains pending ticks and initializes immediately.
 pub const EE_SCREENS_UG_OP_PHYSICS_INIT: u32 = 61;
 /// `gGameScreenActive = false`.
 pub const EE_SCREENS_UG_OP_SCREEN_INACTIVE: u32 = 62;
@@ -386,8 +386,6 @@ pub const EE_SCREENS_UG_OP_POP: u32 = 65;
 pub const EE_SCREENS_UG_OP_SWAP: u32 = 66;
 /// `gUIManager->GetFormByID(a)` (a `UIForm*`).
 pub const EE_SCREENS_UG_OP_FORM: u32 = 67;
-/// `gWorld.mStatistics.GetRecords().size() == 1`.
-pub const EE_SCREENS_UG_OP_ONE_RECORD: u32 = 68;
 /// `gUIManager->Push(form a)`.
 pub const EE_SCREENS_UG_OP_PUSH: u32 = 69;
 /// The communications are a client's that lost its server after the loading.
@@ -514,7 +512,7 @@ fn clear_map(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &
         }
         match back {
             Back::PostGame => {
-                if op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0, sim_world) != 0 {
+                if h.only_gaia_recorded(sim_world) {
                     op(h, EE_SCREENS_UG_OP_POP, 0, sim_world);
                 } else {
                     op(h, EE_SCREENS_UG_OP_SWAP_ID, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY, sim_world);
@@ -525,7 +523,7 @@ fn clear_map(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &
             }
             Back::Form(form) => {
                 if form == op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY, sim_world)
-                    && op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0, sim_world) != 0
+                    && h.only_gaia_recorded(sim_world)
                 {
                     op(h, EE_SCREENS_UG_OP_POP, 0, sim_world);
                 } else {

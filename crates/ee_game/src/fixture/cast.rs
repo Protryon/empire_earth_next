@@ -14,7 +14,7 @@ use super::host::{self, Call, EeFixtureOp as Op};
 
 /// The local player's first living unit, the caster.
 fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<usize> {
-    let p = world.current_player()?;
+    let p = world.in_arena(sim_world).current_player()?;
     let mut first = None;
     visit_player_units_in(
         &p,
@@ -36,10 +36,10 @@ fn target(
     y: i64,
     sim_world: &ee_sim::World,
 ) -> Option<u32> {
-    let current = world.current_player().map(|p| p.handle());
+    let current = world.current_player_handle();
     let mut best: Option<(u32, i64)> = None;
     for k in 1..world.num_players() as usize {
-        let Some(p) = world.player(k) else { continue };
+        let Some(p) = world.in_arena(sim_world).player(k) else { continue };
         if Some(p.handle()) == current {
             continue;
         }
@@ -78,14 +78,14 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
             if i64::from(class.kind as u32) != class_enum {
                 continue;
             }
-            let Some(caster) = caster(owner, &world, sim_world).filter(|_| world.map().is_some()) else {
+            let Some(caster) = caster(owner, &world, sim_world).filter(|_| world.map_handle().is_some()) else {
                 result = "no-caster";
                 break;
             };
             let camera = Call::new(Op::Camera).run(owner, sim_world);
             x = camera.f(0) as i32 as i64 + offset;
             y = camera.f(1) as i32 as i64;
-            let player = world.current_player().map_or(0, |p| p.id());
+            let player = world.in_arena(sim_world).current_player().map_or(0, |p| p.id());
             let destination = match target_kind(class.kind) {
                 EE_CALAMITY_TARGET_UNIT => target(owner, &world, x, y, sim_world).map(CastTarget::Unit),
                 EE_CALAMITY_TARGET_LOCATION => Some(CastTarget::Location(x as i32, y as i32)),

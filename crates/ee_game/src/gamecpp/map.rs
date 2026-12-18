@@ -10,8 +10,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_render::gfx::effect_obj::EffectRegions;
@@ -293,11 +291,11 @@ pub fn map_create_map(
 ) {
     rts_create(owner, m, width, height, players, true, sim_world);
     make_regions(m);
-    ee_gamecpp_map_edit(owner, m, 1, [0; 6]);
+    app_map::fill_base_terrain(&mut MapIoHost { owner, map: m }, &dims(m));
 }
 
 /// The 3D line through a screen point from the near to the far clipping plane (EEMap::GetScreenLine).
-fn screen_line(at: Ge2DPoint) -> Ge3DLine {
+pub(crate) fn screen_line(at: Ge2DPoint) -> Ge3DLine {
     let scale = 1.0 / super::rast::game_viewport().half_width;
     let xc = super::rast::game_viewport().x_center;
     let yc = super::rast::game_viewport().y_center;
@@ -316,47 +314,36 @@ fn screen_line(at: Ge2DPoint) -> Ge3DLine {
     Ge3DLine { start: near, direction: GeVector::new(far.x - near.x, far.y - near.y, far.z - near.z) }
 }
 
-/// EEMap::GetScreenLine.
-pub fn ee_gamecpp_map_screen_line(at: *const Ge2DPoint, out: *mut Ge3DLine) {
-    // SAFETY: the caller's point and line
-    *super::records::at_head_mut(out as usize, 0) =
-        screen_line(*super::records::at_head_mut::<Ge2DPoint>(at as usize, 0));
-}
-
-/// EEMap::GetTileAt: the tile under a screen point and its coordinates (in orthographic view, where the ray meets z 0).
-pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i32, y: *mut i32) -> *mut c_void {
-    let m = map as P;
-    // SAFETY: `at`, `x`, and `y` are valid caller pointers
-    let line = screen_line(*super::records::ref_of(at));
+/// Closest tile on the screen ray, including coordinates outside the grid.
+pub(crate) fn closest_tile(m: P, at: Ge2DPoint) -> (P, i32, i32) {
+    let line = screen_line(at);
     let (tx, ty) = if super::global_objects::with_settings(|p| p.mB5D6) {
         let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
         crate::rts::map::terrain(m).closest_tile_to_point(point)
     } else {
         crate::rts::map::terrain(m).closest_tile_to_line(&line)
     };
-    *super::records::ref_mut(x) = tx;
-    *super::records::ref_mut(y) = ty;
-    super::map::map_tile(m, tx as i64, ty as i64) as *mut c_void
+    (map_tile(m, tx.into(), ty.into()), tx, ty)
 }
 
 /// Prepare the same published map used for visibility, then remove players
 /// from the doppelganger manager in slot order within the original capture.
-pub fn prepare_save(sim_world: &mut ee_sim::World) {
+pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     use ee_sim::app::sight_capture::Sight;
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let world = scope.view().expect("save world");
         ee_sim::app::sight_capture::whole(
             scope.token(),
-            ee_sim::app::sight_capture::map_recording(Some(world)).as_deref(),
+            ee_sim::app::sight_capture::map_recording(Some(world.in_arena(sim_world))).as_deref(),
             Sight::PrepareSave,
             0,
-            || {
-                let owner = scope.owner.expect("published save world");
+            sim_world,
+            |sim_world| {
                 ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token(), sim_world);
-                for i in 1..world.map().expect("save map").player_count() as usize {
+                for i in 1..world.in_arena(sim_world).map().expect("save map").player_count() as usize {
                     let sweep = {
                         let arena = &*sim_world;
-                        let player = world.player(i).map_or(0, |p| p.handle());
+                        let player = world.player_handle(i).unwrap_or(0);
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
                     };
                     sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);
@@ -568,7 +555,7 @@ pub fn map_save_set_default(
 pub fn map_save_finish(owner: &crate::sim_world::WorldCell, m: P) -> i32 {
     make_regions(m);
     let size = rts(m).mSize as i64;
-    super::map_more::ee_gamecpp_mx_update_cliffs(owner, m as *mut c_void, 0, size as i32, 0, size as i32);
+    super::map_more::update_cliffs(owner, m, [0, size as i32, 0, size as i32]);
     0
 }
 
@@ -579,7 +566,7 @@ fn terrain_type_color_set(color_type: i32) -> i64 {
 }
 
 /// Direct Rust [`MapHost`] implementation for `EEMap`.
-struct MapIoHost<'a> {
+pub(super) struct MapIoHost<'a> {
     owner: &'a crate::sim_world::WorldCell,
     map: P,
 }
@@ -646,20 +633,9 @@ impl MapHost for MapIoHost<'_> {
     }
 }
 
-/// One of the map's edits (0 the water, 1 the base terrain's fill, 2 the cliffs, 3 the flat cliffs, 4 a tile's
-/// paint, 5 a rectangle's, 6 cliff color sets).
-pub fn ee_gamecpp_map_edit(owner: &crate::sim_world::WorldCell, m: P, what: u32, [a, b, c, d, e, f]: [i32; 6]) {
-    let dm = dims(m);
-    let mut host = MapIoHost { owner, map: m };
-    match what {
-        0 => app_map::update_water(&mut host, &dm, a, b),
-        1 => app_map::fill_base_terrain(&mut host, &dm),
-        2 => app_map::update_cliffs(&mut host, &dm, a, b, c, d),
-        3 => app_map::remove_flat_cliffs(&mut host, &dm, a as u32, b as u32, c as u32, d as u32),
-        4 => app_map::paint_terrain(&mut host, &dm, a, b, c),
-        5 => app_map::paint_terrain_rect(&mut host, &dm, a, b, c, d, e, f),
-        _ => app_map::set_cliff_color_sets(&mut host, &dm, a, b, c, d, e),
-    }
+/// Bind a terrain operation to the dimensions of its own map.
+pub(super) fn edit(owner: &crate::sim_world::WorldCell, map: P, apply: impl FnOnce(&mut MapIoHost<'_>, &EeAppMapDims)) {
+    apply(&mut MapIoHost { owner, map }, &dims(map))
 }
 
 #[cfg(test)]

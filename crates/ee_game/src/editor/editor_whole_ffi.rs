@@ -1,7 +1,4 @@
-//! `extern "C"` for the scenario editor's actions whole in Rust (`editor_whole.rs`): the record an `EESEARust`
-//! (`ee/EESEARust.h`) holds, made, begun, run and freed by it, and the calls of the actions' users (the rotation,
-//! the trigger area's corner, the wall and gate placements). The host is `ee_screenscpp_sew` (`Scenario Editor
-//! Actions/EESEARust.cpp`), its sequences composed in `editor_seax.rs`.
+//! Live world and placement callbacks for shared scenario editor actions.
 
 use ee_base::math::types::GeTransformation;
 
@@ -135,134 +132,64 @@ impl SewHost for Host<'_> {
     }
 }
 
-/// The action of `kind` (`EE_SCREENS_SEW_*`) for the `EESEARust` `owner`, with its object and arguments; `None` for
-/// an unknown kind.
-pub fn ee_screens_sew_new(
-    owner: usize,
-    kind: u32,
-    object: usize,
-    a: i32,
-    b: i32,
-    c: i32,
-    d: i32,
-    sim_world: &mut ee_sim::World,
-) -> Option<SewActionRef> {
-    SewAction::new(&mut Host::default(), owner, kind, object, a, b, c, d, sim_world).map(SewActionRef::from_action)
-}
+use crate::editor::editor_whole::SewKind;
+use crate::gamecpp::ghost_preview::PlacementOwner;
 
-/// After the `EESEARust` holds it: the kinds made posted post.
-pub fn ee_screens_sew_begin(action: &SewActionRef, sim_world: &mut ee_sim::World) {
-    action.with(|a| a.begin(&mut Host::default(), sim_world));
-}
-
-/// `Virtual4`.
-pub fn ee_screens_sew_run(action: &SewActionRef, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    action.with(|a| a.run(&mut Host(action.placement(), Some(owner)), sim_world));
-}
-
-/// The `EESEARust`'s destructor.
-pub fn ee_screens_sew_free(action: &SewActionRef, sim_world: &mut ee_sim::World) {
-    if let Some(action) = action.take() {
-        action.free(&mut Host::default(), sim_world);
+impl SewActionRef {
+    pub(crate) fn new(owner: usize, kind: SewKind, world: &mut ee_sim::World) -> Self {
+        Self::from_action(SewAction::new(&mut Host::default(), owner, kind, world))
     }
-}
 
-/// The rotation's yaw kept and the action posted (`EESEARotateUnits::Rotate`).
-pub fn ee_screens_sew_rotate(action: &SewActionRef, yaw: f32, sim_world: &mut ee_sim::World) {
-    action.with(|a| a.rotate(&mut Host::default(), yaw, sim_world));
-}
+    /// Run only after the queue can resolve the action's owner.
+    pub(crate) fn begin(&self, world: &mut ee_sim::World) {
+        self.with(|a| a.begin(&mut Host::default(), world));
+    }
 
-/// The trigger area's dragged corner (`EESEAPaintArea::SetCorner`).
-pub fn ee_screens_sew_area_corner(action: &SewActionRef, x: i32, y: i32, sim_world: &mut ee_sim::World) {
-    action.with(|a| a.area_corner(&mut Host::default(), x, y, sim_world));
-}
+    pub(crate) fn run(&self, owner: &crate::sim_world::WorldCell, world: &mut ee_sim::World) {
+        self.with(|a| a.run(&mut Host(self.placement(), Some(owner)), world));
+    }
 
-/// `EESEAPlaceWall::Place`: a wall line queued and the action posted.
-pub fn ee_screens_sew_wall(
-    action: &SewActionRef,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    player: i32,
-    technology: i32,
-    sim_world: &mut ee_sim::World,
-) {
-    let wall = SewWall { start: (x0, y0), end: (x1, y1), player, technology };
-    action.with(|a| a.place_wall(&mut Host::default(), wall, sim_world));
-}
+    pub(crate) fn free(&self, world: &mut ee_sim::World) {
+        if let Some(action) = self.take() {
+            action.free(&mut Host::default(), world);
+        }
+    }
 
-/// `EESEAPlaceGate::Place`: a gate queued and the action posted when every ghost can be placed; 1 when it was.
-pub fn ee_screens_sew_gate(
-    action: &SewActionRef,
-    x: i32,
-    y: i32,
-    player: i32,
-    technology: i32,
-    direction: i32,
-    placement: crate::gamecpp::ghost_preview::PlacementOwner,
-    sim_world: &mut ee_sim::World,
-) -> u8 {
-    let gate = SewGate { x, y, player, technology, direction };
-    action.with(|a| u8::from(a.place_gate(&mut Host(Some(placement), None), gate, sim_world))).unwrap_or(0)
-}
-
-/// `EESEAPlaceUnit::Place(player)`: 1 when any unit was queued (the action posted).
-pub fn ee_screens_sew_place_unit(
-    action: &SewActionRef,
-    player: i32,
-    placement: crate::gamecpp::ghost_preview::PlacementOwner,
-    sim_world: &mut ee_sim::World,
-) -> u8 {
-    action.with(|a| u8::from(a.place_unit(&mut Host(Some(placement), None), player, sim_world))).unwrap_or(0)
-}
-
-/// `EESEAMoveUnit::PickUp(id)`.
-pub fn ee_screens_sew_pick_up(
-    action: &SewActionRef,
-    id: u32,
-    placement: crate::gamecpp::ghost_preview::PlacementOwner,
-    sim_world: &mut ee_sim::World,
-) {
-    action.with(|a| {
-        action.retain_placement(&placement);
-        a.pick_up(&mut Host(Some(placement), None), id, sim_world);
-    });
-}
-
-/// `EESEAMoveUnit::PutDown`.
-pub fn ee_screens_sew_put_down(
-    action: &SewActionRef,
-    placement: crate::gamecpp::ghost_preview::PlacementOwner,
-    sim_world: &mut ee_sim::World,
-) {
-    action.with(|a| {
-        action.retain_placement(&placement);
-        a.put_down(&mut Host(action.placement(), None), sim_world);
-    });
-}
-
-/// `EESEAMoveUnit::Cancel`.
-pub fn ee_screens_sew_cancel(action: &SewActionRef, sim_world: &mut ee_sim::World) {
-    action.with(|a| a.cancel(&mut Host(action.placement(), None), sim_world));
-}
-
-/// The move's `mIsMoving`: 1 while a unit is picked up.
-pub fn ee_screens_sew_moving(action: &SewActionRef) -> u8 {
-    u8::from(action.with_ref(|a| a.moving()).unwrap_or(false))
-}
-
-/// A unit queued for the placement without a ghost (the original's `mUnits.push_back`: no transport, not posted);
-/// `t` is the unit's row-major transformation.
-pub fn ee_screens_sew_place_push(
-    action: &SewActionRef,
-    player: i32,
-    unit_type: i32,
-    t: &[[f32; 4]; 4],
-    animation: i32,
-) {
-    let transformation = GeTransformation { m: *t };
-    let entry =
-        crate::editor::editor_place::SepPlaced { container: -1, t: transformation, player, unit_type, animation };
-    action.with(|a| a.place_push(entry));
+    pub(crate) fn rotate(&self, yaw: f32, world: &mut ee_sim::World) {
+        self.with(|a| a.rotate(&mut Host::default(), yaw, world));
+    }
+    pub(crate) fn area_corner(&self, [x, y]: [i32; 2], world: &mut ee_sim::World) {
+        self.with(|a| a.area_corner(&mut Host::default(), x, y, world));
+    }
+    pub(crate) fn place_wall(&self, wall: SewWall, world: &mut ee_sim::World) {
+        self.with(|a| a.place_wall(&mut Host::default(), wall, world));
+    }
+    pub(crate) fn place_gate(&self, gate: SewGate, placement: PlacementOwner, world: &mut ee_sim::World) -> bool {
+        self.with(|a| a.place_gate(&mut Host(Some(placement), None), gate, world)).unwrap_or(false)
+    }
+    pub(crate) fn place_unit(&self, player: i32, placement: PlacementOwner, world: &mut ee_sim::World) -> bool {
+        self.with(|a| a.place_unit(&mut Host(Some(placement), None), player, world)).unwrap_or(false)
+    }
+    /// Keep the same preview section available when the queued move runs later.
+    pub(crate) fn pick_up(&self, id: u32, placement: PlacementOwner, world: &mut ee_sim::World) {
+        self.with(|a| {
+            self.retain_placement(&placement);
+            a.pick_up(&mut Host(Some(placement), None), id, world);
+        });
+    }
+    pub(crate) fn put_down(&self, placement: PlacementOwner, world: &mut ee_sim::World) {
+        self.with(|a| {
+            self.retain_placement(&placement);
+            a.put_down(&mut Host(Some(placement), None), world);
+        });
+    }
+    pub(crate) fn cancel(&self, world: &mut ee_sim::World) {
+        self.with(|a| a.cancel(&mut Host(self.placement(), None), world));
+    }
+    pub(crate) fn moving(&self) -> bool {
+        self.with_ref(SewAction::moving).unwrap_or(false)
+    }
+    pub(crate) fn place_push(&self, entry: crate::editor::editor_place::SepPlaced) {
+        self.with(|a| a.place_push(entry));
+    }
 }

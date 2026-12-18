@@ -1,16 +1,9 @@
-//! The game's own bodies in Rust over the C++ objects (game core lane, round 7): each C++ call or member a body makes
-//! is one host operation ([`EeGameCpp`]), answered by a one-statement case of `ee_gamecpp` / `ee_gamecpp_f`
-//! (`src/Empire Earth/Empire Earth/Empire Earth.cpp`; EEGameOps.cpp until game core round 25, whose cases
-//! went to Rust: gameops_direct.rs). The pattern of the EE-SIM driver's hosts (`sim_driver::sim_ops`):
-//! `p` the object, `a` the integer (and pointer) arguments, `f` the float arguments; a pointer is answered as an
-//! integer, a float by `ee_gamecpp_f`.
+//! Game startup, persistence, session state and the adapters between game code and the simulation.
 //!
-//! Plain members are read and written in place through the C++ classes' Rust records (`EeUnitsUnitFields`,
-//! `EeCalamityFields`, ...: one case answers the base's address). The GE value types cross as their Rust mirrors
-//! (`Ge3DPoint`, `GeTransformation`: the C++ casts the pointer back), and their algorithms are ee_base's, the ones the
-//! C++ inlines forward to.
-//!
-//! Every C++ call that writes a capture record is made from Rust in the order the C++ made it.
+//! Resolve live unit handles through the supplied world. The game operations in
+//! `gameops_direct` use typed arguments and return positions by value. Some older
+//! adapters still use address-sized handles and packed arguments. Capture and
+//! replay rely on preserving the order of observable calls.
 
 // the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
 // loops, kept as written
@@ -145,7 +138,6 @@ pub mod music_io;
 pub mod options;
 pub mod preferences;
 pub mod stats_capture;
-pub mod stats_history;
 //
 //
 
@@ -1149,24 +1141,6 @@ pub(crate) fn pl_civ_set_name(pl: P, name: P, sim_world: &mut ee_sim::World) {
     crate::civilization::profile::Change::Civilization(&name).apply(pl as u64, sim_world);
 }
 
-/// Copies a player's `mHumanName` into `dst` (`UWideString` handle).
-pub(crate) fn human_get_name(pl: P, dst: P) {
-    let names = records::at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerNames>(
-        ee_sim::units::player_objects::names_of(pl as u64) as P,
-        0,
-    );
-    wstr::assign(dst, names.mHumanName.bytes());
-}
-
-/// Assigns a player's `mHumanName` from `src` (`UWideString` handle).
-pub(crate) fn human_set_name(pl: P, src: P) {
-    let names = records::at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerNames>(
-        ee_sim::units::player_objects::names_of(pl as u64) as P,
-        0,
-    );
-    names.mHumanName.assign_bytes(&wstr::bytes(src));
-}
-
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
 pub(crate) fn spec_set_file(spec: FileHandle, name: &[u8]) {
     spec.with(|f| f.spec_mut().file.assign_bytes(name));
@@ -1213,6 +1187,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "no C++")]
     fn a_host_call_in_a_test_is_a_bug() {
-        crate::gamecpp::gameops_direct::world_addr(0, &[], &[]);
+        crate::gamecpp::gameops_direct::sound_object_get(0);
     }
 }

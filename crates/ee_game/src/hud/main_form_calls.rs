@@ -6,7 +6,7 @@
 use crate::hud::hud_direct::FormCallHead;
 use crate::hud::main_form::*;
 use crate::hud::main_game::EE_SCREENS_MG_PAUSE;
-use crate::hud::panel_groups::{EE_SCREENS_GROUP_REFRESH, EE_SCREENS_GROUP_SELECT};
+use crate::hud::statistics::STATISTICS_PANEL;
 use crate::input::mouse_modes::*;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
 
@@ -207,18 +207,15 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         | EE_SCREENS_MF_OP_CREATE_ERROR_LOCK
         | EE_SCREENS_MF_OP_LOG_LINE
         | EE_SCREENS_MF_OP_LOG_APPEND => 0,
-        // the current panel group's call: the main group's object (0; its Select is empty), else a Rust kind's
-        // (Refresh and Select; Reset empty, WantsRefresh false)
+        // Chat, diplomacy, options and civilization panels have no group callbacks.
         EE_SCREENS_MF_OP_GROUP => {
             let kind = c.mf_current_group(rec);
             match (kind, a) {
                 (0, EE_SCREENS_MF_GROUP_RESET) => c.mf_group_reset(rec),
                 (0, EE_SCREENS_MF_GROUP_REFRESH) => c.mf_group_refresh(rec, sim_world),
                 (0, EE_SCREENS_MF_GROUP_WANTS_REFRESH) => return Some(c.mf_group_wants_refresh(rec, sim_world) as i64),
-                (_, EE_SCREENS_MF_GROUP_REFRESH) => c.panel_group(rec, kind, EE_SCREENS_GROUP_REFRESH, sim_world),
-                (_, EE_SCREENS_MF_GROUP_SELECT) if kind != 0 => {
-                    c.panel_group(rec, kind, EE_SCREENS_GROUP_SELECT, sim_world)
-                }
+                (STATISTICS_PANEL, EE_SCREENS_MF_GROUP_REFRESH) => c.refresh_statistics(sim_world),
+                (STATISTICS_PANEL, EE_SCREENS_MF_GROUP_SELECT) => c.select_statistics(sim_world),
                 _ => {}
             }
             0

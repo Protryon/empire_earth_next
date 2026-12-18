@@ -4,7 +4,7 @@
 
 use super::host::OrderMember;
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
-use crate::units::host::{EeGoalSpec, Formation, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 
 /// `kUnitTypeCapitol`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved` (ee/EEUnitClassIDs.h)
 pub const EE_UNIT_TYPE_CAPITOL: i32 = 0x29;
@@ -83,7 +83,7 @@ pub struct CastRequest<T = u32> {
 }
 
 impl CastRequest<OrderMember> {
-    pub(super) fn resolve(self, member: impl FnOnce(HostRef, usize) -> Option<u32>) -> Option<CastRequest> {
+    pub(super) fn resolve(self, member: impl FnOnce(GroupRef, usize) -> Option<u32>) -> Option<CastRequest> {
         let Self { unit, target, tile, class, technology, scope } = self;
         Some(CastRequest { unit: unit.resolve(member)?, target, tile, class, technology, scope })
     }
@@ -284,8 +284,8 @@ impl BuildJob<'_> {
 /// the order moved out of the group is added back after the loop, and one unit, drawn, acknowledges.
 pub fn build_unit(
     host: &mut impl crate::units::host::ConstructionHost,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     technology: i32,
     x: i64,
     y: i64,
@@ -305,10 +305,10 @@ pub fn build_unit(
     else {
         return;
     };
-    if !host.can_place_on_tile(player, class, x, y, sim_world) {
+    if !host.can_place_on_tile(player, class, [x, y], sim_world) {
         return;
     }
-    let building = host.make_building(player, class, x, y, sim_world);
+    let building = host.make_building(player, class, [x, y], sim_world);
     let granary = is_granary(class);
     let mut farms = Vec::new();
     if granary {
@@ -347,8 +347,8 @@ pub fn build_unit(
 /// To Move). One unit, drawn, acknowledges. The group then goes to the player's pending groups and finishes.
 pub fn smart_farmers(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     target_id: u32,
     sim_world: &mut crate::World,
 ) {
@@ -437,8 +437,8 @@ fn cast_goal(
 #[allow(clippy::too_many_arguments)]
 pub fn cast_calamity(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     caster_id: u32,
     target_id: i32,
     x: i32,
@@ -458,7 +458,7 @@ pub fn cast_calamity(
         EE_UNIT_ID_NONE
     };
     let mut ids = Vec::new();
-    let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class: class.0 as u64, technology, scope };
+    let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class: class.raw(), technology, scope };
     if class_enum == EE_CALAMITY_CLASS_GROUP_CAST {
         if !matches!(
             host.cast_member(player, request(OrderMember::Unit(caster), CastScope::Group), sim_world),
@@ -599,10 +599,9 @@ mod tests {
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::store::EeUnitRecord;
-    use std::ffi::c_void;
 
-    fn r(n: usize) -> HostRef {
-        HostRef(n as *mut c_void)
+    fn r<T: From<usize>>(raw: usize) -> T {
+        raw.into()
     }
 
     fn complex(id: u32) -> EeUnitRecord {

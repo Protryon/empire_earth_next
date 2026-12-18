@@ -594,10 +594,10 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
-    type SavedGroup = super::group_obj::G;
+    type SavedGroup = crate::ids::GroupId;
     fn membership(&self, slot: usize, member: SavedMember) -> Option<Self::SavedGroup> {
         use super::group_obj::{contains, GroupRecords};
-        let group = std::ptr::with_exposed_provenance_mut(self.saved_group_at(member.player, slot as i64) as usize);
+        let group = self.saved_group_at(member.player, slot as i64)?;
         contains(self, group, member.unit).then_some(group)
     }
 
@@ -2085,7 +2085,7 @@ pub mod game {
 
         fn update_group(
             &mut self,
-            group: crate::units::group_obj::G,
+            group: crate::ids::GroupId,
             unit: u64,
             replacement: Option<u64>,
             sim_world: &mut crate::World,

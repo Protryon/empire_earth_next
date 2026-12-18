@@ -17,9 +17,15 @@ use super::options::c_atol;
 use super::sed_digest::{self as d, g, head_of, rect_text};
 use super::sed_host::{self as x, h, hf, hs, ht, EeSimDriverSed as O};
 use crate::editor::editor_form::FormCommand;
-use crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
+use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_whole::SewKind;
+#[cfg(not(test))]
+use crate::editor::editor_whole::{SewGate, SewWall};
+use crate::gamecpp::editor_actions_host::sea_new;
+#[cfg(not(test))]
 use crate::hud::hud_ctl::EeScreensPoint;
-use crate::input::mouse_modes::EeScreensSeUnitParts;
+#[cfg(not(test))]
+use crate::input::{mouse_modes::EeScreensSeUnitParts, placement_ffi};
 
 // the editor's long-lived actions (the tabs keep one of each and post it again)
 static ROTATE: AtomicUsize = AtomicUsize::new(0);
@@ -27,29 +33,13 @@ static MOVE: AtomicUsize = AtomicUsize::new(0);
 static PLACE: AtomicUsize = AtomicUsize::new(0);
 
 /// The action in `slot`, made of `kind` the first time.
-fn kept(
-    owner: &'static crate::sim_world::WorldCell,
-    slot: &AtomicUsize,
-    kind: u32,
-    sim_world: &mut ee_sim::World,
-) -> usize {
+fn kept(slot: &AtomicUsize, kind: SewKind, sim_world: &mut ee_sim::World) -> usize {
     if slot.load(Ordering::Relaxed) == 0 {
-        slot.store(x::sea_new(owner, kind, 0, &[], sim_world), Ordering::Relaxed);
+        slot.store(sea_new(kind, sim_world), Ordering::Relaxed);
     }
     slot.load(Ordering::Relaxed)
 }
 
-// the editor's whole actions' kinds (ee/EESEARust.h kSEA*)
-const SEA_QUICK_SAVE: u32 = 4;
-const SEA_ROTATE: u32 = 6;
-const SEA_PAINT_AREA: u32 = 7;
-const SEA_BLANK_MAP: u32 = 8;
-const SEA_RANDOM_MAP: u32 = 9;
-const SEA_PLACE_WALL: u32 = 10;
-const SEA_PLACE_GATE: u32 = 11;
-const SEA_PLACE_UNIT: u32 = 12;
-const SEA_MOVE_UNIT: u32 = 13;
-const SEA_DELETE_UNIT: u32 = 14;
 // the paints (kSEAPaint*)
 use crate::editor::editor_actions::SePaintKind;
 // the messages (ee/EEMessageID.h)
@@ -60,10 +50,6 @@ const MESSAGE_SELECT_UNITS: i64 = 0x4e;
 const MESSAGE_ADD_UNITS_TO_SELECTED_GROUP: i64 = 0x4f;
 const MESSAGE_ADD_AND_REMOVE_UNITS: i64 = 0x50;
 const MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x76;
-// the trigger tab's members (editor_tscreen_ffi.rs EE_SCREENS_SETS_*)
-const SETS_ALPHA_SORT: u32 = 1;
-const SETS_SELECT_ENTRY: u32 = 2;
-const SETS_CHOOSE_ENTRY: u32 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TriggerSlider {
@@ -240,19 +226,6 @@ fn scripted_trigger_row(requested: u32, count: usize) -> Option<u32> {
     Some(requested.min(count.checked_sub(1)? as u32))
 }
 
-const SETS_DEC_PRIORITY: u32 = 5;
-const SETS_DELETE_ENTRY: u32 = 6;
-const SETS_DUPLICATE_ENTRY: u32 = 7;
-const SETS_SHOW_TAB: u32 = 8;
-const SETS_INC_PRIORITY: u32 = 16;
-const SETS_NEW_ENTRY: u32 = 18;
-const SETS_SELECT_NAME: u32 = 20;
-// the unit tab's (editor_unit_ffi.rs EE_SCREENS_SEUN_*)
-const SEUN_GET_UNDER_MOUSE: u32 = 22;
-const SEUN_GET_FLAGS: u32 = 23;
-const SEUN_GET_LISTED_MODE: u32 = 24;
-const SEUN_GET_LISTED_SORT: u32 = 25;
-const SEUN_GET_LISTED_LAYER: u32 = 26;
 // the sub-screens' (EE_SCREENS_SESC_*)
 
 /// An identity transformation turned by `yaw` (SetOrientationYPR) and put at (x, y, z) (SetPosition).
@@ -269,7 +242,7 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 fn tile_height(tx: i32, ty: i32, sim_world: &ee_sim::World) -> f32 {
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64);
     if tile != 0 {
-        crate::gamecpp::gameops_direct::tile_height_f(tile, &[], &[]) as f32
+        crate::gamecpp::map::tile_height(tile)
     } else {
         0.0
     }
@@ -484,7 +457,7 @@ fn paint(
     {
         let action = crate::ui_host::ui14a_direct::editor_paint(kind);
         let [l, t, r, b] = area;
-        if crate::editor::editor_actions_ffi::ee_screens_sea_paint_set_area(&action.paint, l, t, r, b, sim_world) != 0 {
+        if action.paint.queue_area([l, t, r, b], sim_world) {
             x::post_action(owner, action.owner.handle(), sim_world);
         }
     }
@@ -494,6 +467,18 @@ fn paint(
 /// The text of a word ('_' a space).
 fn spaced(word: Option<&String>) -> String {
     word.map_or_else(String::new, |w| w.replace('_', " "))
+}
+
+/// Keep the historic bit order at the text boundary. Placement code reads booleans directly.
+fn unit_summary(state: crate::editor::editor_unit::UnitState, under: i32, angle: f32, ghosts: u32) -> String {
+    let flags = u8::from(state.placing)
+        | (u8::from(state.placing_wall) << 1)
+        | (u8::from(state.placing_gate) << 2)
+        | (u8::from(state.gate_held) << 3);
+    format!(
+        "  unit tab flags={flags} under={under} list={}/{}/{} angle={angle:.4} ghosts={ghosts}",
+        state.type_mode, state.sort_mode, state.layer
+    )
 }
 
 type Code<'a> = Box<dyn FnOnce(&mut Vec<String>, &mut ee_sim::World) + 'a>;
@@ -529,6 +514,8 @@ pub(super) fn execute(
     })
 }
 
+// The test driver parses commands but omits the calls into the running editor.
+#[cfg_attr(test, allow(unused_variables, unused_mut))]
 fn with_command(
     w: &[String],
     session: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::game_hooks::SharedWorld)>,
@@ -551,10 +538,13 @@ fn with_command(
         "blank" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
             crate::editor::editor_map_ffi::capture_blank_map_inputs();
-            x::deref(x::sea_new(target().0, SEA_BLANK_MAP, 0, &[l(1), l(2), l(3)], sim_world), sim_world);
+            x::deref(
+                sea_new(SewKind::BlankMap { width: l(1) as u32, height: l(2) as u32, terrain: l(3) }, sim_world),
+                sim_world,
+            );
         }),
         "random" => Box::new(|_, sim_world| {
-            x::deref(x::sea_new(target().0, SEA_RANDOM_MAP, 0, &[l(1), l(2)], sim_world), sim_world)
+            x::deref(sea_new(SewKind::RandomMap { size: l(1) as u32, style: l(2) as u32 }, sim_world), sim_world)
         }),
         "terrain" => Box::new(|_, sim_world| {
             let color = h(target().0, O::TerrainColorType, 0, &[l(1) as i64], sim_world);
@@ -577,17 +567,28 @@ fn with_command(
             paint(target().0, a, [l(3), l(4), l(5), l(6)], sim_world);
         }),
         "area" => Box::new(|_, sim_world| {
-            let a = x::sea_new(target().0, SEA_PAINT_AREA, 0, &[l(1), l(2)], sim_world);
-            // SAFETY: the action's Rust record
-            x::ee_screens_sew_area_corner(x::sea_action(a), l(3) as i32, l(4) as i32, sim_world);
+            let a = sea_new(SewKind::paint_area(l(1), l(2)), sim_world);
+            #[cfg(not(test))]
+            if let Some(action) = x::action_ref(a) {
+                action.area_corner([l(3), l(4)], sim_world);
+            }
             x::deref(a, sim_world);
         }),
         "place" => Box::new(|_, sim_world| {
             // place PLAYER TYPE X Y YAW [ANIMATION]
-            let a = x::sea_new(target().0, SEA_PLACE_UNIT, 0, &[], sim_world);
+            let a = sea_new(SewKind::PlaceUnit(Default::default()), sim_world);
             let t = placed(f(5), f(3), f(4), tile_height(f(3) as i32, f(4) as i32, sim_world));
             let animation = if w.len() > 6 { l(6) } else { 7 };
-            x::ee_screens_sew_place_push(x::sea_action(a), l(1) as i32, l(2) as i32, &t.m, animation as i32);
+            #[cfg(not(test))]
+            if let Some(action) = x::action_ref(a) {
+                action.place_push(crate::editor::editor_place::SepPlaced {
+                    container: -1,
+                    t,
+                    player: l(1),
+                    unit_type: l(2),
+                    animation,
+                });
+            }
             x::post_action(target().0, a, sim_world);
             x::deref(a, sim_world);
         }),
@@ -652,40 +653,27 @@ fn with_command(
         }),
         "selection" => Box::new(|out, sim_world| out.push(d::selection_line(sim_world))),
         "rotate" => Box::new(|_, sim_world| {
-            let a = kept(target().0, &ROTATE, SEA_ROTATE, sim_world);
-            // SAFETY: the action's Rust record
-            x::ee_screens_sew_rotate(x::sea_action(a), f(1), sim_world);
+            let a = kept(&ROTATE, SewKind::Rotate { yaw: 0. }, sim_world);
+            #[cfg(not(test))]
+            if let Some(action) = x::action_ref(a) {
+                action.rotate(f(1), sim_world);
+            }
         }),
         "delete" => Box::new(|_, sim_world| {
-            // delete UNIT | delete PLAYER group|first (the player's selection)
-            if w.len() > 2 {
-                x::deref(
-                    x::sea_new(target().0, SEA_DELETE_UNIT, 0, &[-1, l(1), (w[2] == "group") as i32], sim_world),
-                    sim_world,
-                );
+            let kind = if w.len() > 2 {
+                SewKind::delete_selection(l(1), w[2] == "group")
             } else {
-                x::deref(
-                    x::sea_new(
-                        target().0,
-                        SEA_DELETE_UNIT,
-                        0,
-                        &[unit_ref(target().0, w1, sim_world) as i32 as i32],
-                        sim_world,
-                    ),
-                    sim_world,
-                );
-            }
+                SewKind::delete_unit(unit_ref(target().0, w1, sim_world))
+            };
+            x::deref(sea_new(kind, sim_world), sim_world);
         }),
         "pickup" => Box::new(|_, sim_world| {
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
-            let a = kept(target().0, &MOVE, SEA_MOVE_UNIT, sim_world);
-            // SAFETY: the action's Rust record
-            x::ee_screens_sew_pick_up(
-                x::sea_action(a),
-                unit_ref(target().0, w1, sim_world) as u32,
-                placement(),
-                sim_world,
-            );
+            let a = kept(&MOVE, SewKind::MoveUnit(Default::default()), sim_world);
+            #[cfg(not(test))]
+            if let Some(action) = x::action_ref(a) {
+                action.pick_up(unit_ref(target().0, w1, sim_world) as u32, placement(), sim_world);
+            }
         }),
         "putdown" => Box::new(|_, sim_world| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
@@ -712,36 +700,43 @@ fn with_command(
                 });
             }
             drop(guard);
-            x::ee_screens_seun_set_under_mouse(x::unit_tab(), -1);
-            x::ee_screens_sew_put_down(x::sea_action(a), placement(), sim_world);
+            if let Some(tab) = x::unit_tab() {
+                tab.set_under_mouse(-1);
+            }
+            #[cfg(not(test))]
+            if let Some(action) = x::action_ref(a) {
+                action.put_down(placement(), sim_world);
+            }
         }),
         "wall" => Box::new(|_, sim_world| {
             // wall PLAYER TECHNOLOGY X0 Y0 X1 Y1
-            let a = x::sea_new(target().0, SEA_PLACE_WALL, 0, &[], sim_world);
-            // SAFETY: the action's Rust record
-            x::ee_screens_sew_wall(x::sea_action(a), f(3), f(4), f(5), f(6), l(1) as i32, l(2) as i32, sim_world);
+            let a = sea_new(SewKind::PlaceWall { walls: Vec::new() }, sim_world);
+            #[cfg(not(test))]
+            if let Some(action) = x::action_ref(a) {
+                action.place_wall(
+                    SewWall { start: (f(3), f(4)), end: (f(5), f(6)), player: l(1), technology: l(2) },
+                    sim_world,
+                );
+            }
             x::deref(a, sim_world);
         }),
         "gate" => Box::new(|_, sim_world| {
             // gate PLAYER TECHNOLOGY X Y DIRECTION
-            let a = x::sea_new(target().0, SEA_PLACE_GATE, 0, &[], sim_world);
-            // SAFETY: the action's Rust record
-            x::ee_screens_sew_gate(
-                x::sea_action(a),
-                l(3) as i32,
-                l(4) as i32,
-                l(1) as i32,
-                l(2) as i32,
-                l(5) as i32,
-                placement(),
-                sim_world,
-            );
+            let a = sea_new(SewKind::PlaceGate { gates: Vec::new() }, sim_world);
+            #[cfg(not(test))]
+            if let Some(action) = x::action_ref(a) {
+                action.place_gate(
+                    SewGate { x: l(3), y: l(4), player: l(1), technology: l(2), direction: l(5) },
+                    placement(),
+                    sim_world,
+                );
+            }
             x::deref(a, sim_world);
         }),
         "quicksave" => Box::new(|_, sim_world| {
             // quicksave NAME: the toolbar's quick save (written to data\Scenarios)
             let save = hs(target().0, O::QuickSaveNew, 0, w1, sim_world) as usize;
-            let a = x::sea_new(target().0, SEA_QUICK_SAVE, save, &[], sim_world);
+            let a = sea_new(SewKind::QuickSave { quick_save: save }, sim_world);
             x::post_action(target().0, a, sim_world);
             x::deref(a, sim_world);
             x::deref(save, sim_world);
@@ -750,7 +745,7 @@ fn with_command(
             // savefile NAME: the body of the quick save NAME
             let name = x::hts(target().0, O::SaveTextName, 0, 1, &format!("EEQuickSave{w1}"), sim_world);
             out.push(format!("savefile {w1}"));
-            d::file_digest(&name, out, sim_world);
+            d::file_digest(target().0, &name, out, sim_world);
         }),
         "elevfile" => Box::new(|out, _| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
@@ -789,29 +784,41 @@ fn with_command(
         "placeghost" | "drop" => Box::new(|out, sim_world| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
             ee_sim::app::active::flush_world(target().0, sim_world); // the units placed before are in the world, as a person finds them
-            let screen = x::unit_tab();
+            let tab = x::unit_tab();
             let word = if c == "drop" { 1 } else { 2 };
             let under = if w.len() > word { unit_ref(target().0, &w[word], sim_world) as i32 } else { -1 };
-            x::ee_screens_seun_set_under_mouse(screen, under);
+            if let Some(tab) = &tab {
+                tab.set_under_mouse(under);
+            }
             let mut placed = true;
             if c == "drop" {
                 let a = MOVE.load(Ordering::Relaxed);
                 if a != 0 {
-                    x::ee_screens_sew_put_down(x::sea_action(a), placement(), sim_world);
+                    #[cfg(not(test))]
+                    if let Some(action) = x::action_ref(a) {
+                        action.put_down(placement(), sim_world);
+                    }
                 }
             } else {
-                let a = kept(target().0, &PLACE, SEA_PLACE_UNIT, sim_world);
-                placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32, placement(), sim_world) != 0;
+                let a = kept(&PLACE, SewKind::PlaceUnit(Default::default()), sim_world);
+                #[cfg(not(test))]
+                {
+                    placed = x::action_ref(a).is_some_and(|action| action.place_unit(l(1), placement(), sim_world));
+                }
             }
-            x::ee_screens_seun_set_under_mouse(screen, -1);
+            if let Some(tab) = &tab {
+                tab.set_under_mouse(-1);
+            }
             clear_ghosts(target().0, owner(), sim_world);
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
         "cancelmove" => Box::new(|_, sim_world| {
             let a = MOVE.load(Ordering::Relaxed);
             if a != 0 {
-                // SAFETY: the action's Rust record
-                x::ee_screens_sew_cancel(x::sea_action(a), sim_world);
+                #[cfg(not(test))]
+                if let Some(action) = x::action_ref(a) {
+                    action.cancel(sim_world);
+                }
             }
             clear_ghosts(target().0, owner(), sim_world);
         }),
@@ -891,10 +898,12 @@ fn with_command(
         "editorsave" => Box::new(|out, sim_world| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
             out.push("editorsave".into());
-            d::file_digest(&ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
+            d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
         }),
-        "trigger" => Box::new(|_, sim_world| x::trigger_call(SETS_SHOW_TAB, (0x7d0 + l(1)) as u32, sim_world)),
-        "newentry" => Box::new(|_, sim_world| x::trigger_call(SETS_NEW_ENTRY, 0, sim_world)),
+        "trigger" => {
+            Box::new(|_, sim_world| x::trigger_call(TriggerCommand::ShowTab((0x7d0 + l(1)) as u32), sim_world))
+        }
+        "newentry" => Box::new(|_, sim_world| x::trigger_call(TriggerCommand::NewEntry, sim_world)),
         "ctype" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
             crate::editor::editor_tabsx::select_trigger_type(
@@ -1076,7 +1085,7 @@ fn with_command(
                 }
             }
         }),
-        "crefresh" => Box::new(|_, sim_world| x::trigger_sub_slot(1, EE_SCREENS_SETS_SCREEN_REFRESH, sim_world)),
+        "crefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(1, sim_world)),
         "conditionstate" => Box::new(|out, sim_world| d::condition_state(target().0, out, sim_world)),
         "areaset" | "areapoint" => Box::new(|_, sim_world| {
             // areaset AREA L T R B | areapoint AREA X Y: a scenario area's rectangle or anchor set (EESMArea::
@@ -1124,7 +1133,7 @@ fn with_command(
             out.push(format!("  export '{}'", ht(target().0, O::SmExportFileName, m, 0, sim_world)));
         }),
         "seed" => Box::new(|out, _| out.push(format!("  seed {}", gc::records::user_interface().seed() as i64 as i32))),
-        "erefresh" => Box::new(|_, sim_world| x::trigger_sub_slot(2, EE_SCREENS_SETS_SCREEN_REFRESH, sim_world)),
+        "erefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(2, sim_world)),
         "effectstate" => Box::new(|out, sim_world| d::effect_state(target().0, out, sim_world)),
         "ui" => Box::new(|out, _| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_, sim_world| {
@@ -1199,8 +1208,7 @@ fn with_command(
                 if let Some(page) = trigger_radio(w1) {
                     if x::editor_snapshot().trigger_screen != Some(page as usize) {
                         x::trigger_call(
-                            SETS_SHOW_TAB,
-                            crate::editor::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST + page,
+                            TriggerCommand::ShowTab(crate::editor::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST + page),
                             sim_world,
                         );
                     }
@@ -1274,14 +1282,7 @@ fn with_command(
             if c == "combo" && strtoul_0(w1) == 0x898 {
                 let mode = l(2) as u32;
                 if mode < crate::editor::editor_area::AreaMode::ALL.len() as u32 {
-                    x::ee_screens_sets_sub_op(
-                        x::trigger_tab(),
-                        4,
-                        crate::editor::editor_area::EE_SCREENS_SEAR_SET_MODE,
-                        mode,
-                        0,
-                        sim_world,
-                    );
+                    x::trigger_edit(4, crate::editor::editor_area::EE_SCREENS_SEAR_SET_MODE, mode, sim_world);
                 }
                 return;
             }
@@ -1553,19 +1554,9 @@ fn with_command(
         }),
         "unittab" => Box::new(|out, sim_world| {
             // the unit tab's placement state, its list state, rotation, cargo and ghosts
-            let s = x::unit_tab();
-            let get = |what: u32| x::ee_screens_seun_get(s, what);
-            let angle = x::ee_screens_seun_angle(s);
-            let mut line = format!(
-                "  unit tab flags={} under={} list={}/{}/{} angle={:.4} ghosts={}",
-                get(SEUN_GET_FLAGS),
-                get(SEUN_GET_UNDER_MOUSE),
-                get(SEUN_GET_LISTED_MODE),
-                get(SEUN_GET_LISTED_SORT),
-                get(SEUN_GET_LISTED_LAYER),
-                angle as f64,
-                ee_sim::app::ghosts::count_in(sim_world) as u32
-            );
+            let (state, under, angle) =
+                x::unit_tab().map(|tab| (tab.state(), tab.under_mouse(), x::unit_angle(&tab))).unwrap_or_default();
+            let mut line = unit_summary(state, under, angle, ee_sim::app::ghosts::count_in(sim_world) as u32);
             let cargo = x::editor_snapshot().cargo;
             line += &format!(" cargo {}:", cargo.ids.len());
             for label in cargo.labels.iter() {
@@ -1590,34 +1581,36 @@ fn with_command(
         }),
         "unitbuild" => Box::new(|_, sim_world| {
             // unitbuild wall X0 Y0 X1 Y1 | gate X Y DIRECTION | cancel: the tab's build tools
-            let s = x::ee_screens_segr_parts(x::tab_group(3));
-            let Some(tools) = EeScreensSeUnitParts::lookup(s) else { return };
-            let flags = x::ee_screens_seun_get(x::unit_tab(), SEUN_GET_FLAGS);
-            match w1 {
-                "wall" => {
-                    let start = EeScreensPoint { x: f(2), y: f(3) };
-                    let end = EeScreensPoint { x: f(4), y: f(5) };
-                    tools.wall.set(|w| {
-                        w.start = start;
-                        w.end = end;
-                    });
-                    x::ee_screens_wall_build(target().0, &tools.wall, sim_world);
-                }
-                "gate" => {
-                    let (x, y, direction) = (l(2) as i32, l(3) as i32, l(4) as i32);
-                    tools.gate.set(|g| {
-                        g.tile_x = x;
-                        g.tile_y = y;
-                        g.direction = direction;
-                    });
-                    x::ee_screens_gate_build(target().0, &tools.gate, f(2), f(3), direction, sim_world);
-                }
-                _ => {
-                    if flags & 2 != 0 {
-                        x::ee_screens_wall_cancel(&tools.wall, sim_world);
+            #[cfg(not(test))]
+            {
+                let Some(tab) = x::unit_tab() else { return };
+                let Some(tools) = EeScreensSeUnitParts::lookup(tab.shell) else { return };
+                match w1 {
+                    "wall" => {
+                        let start = EeScreensPoint { x: f(2), y: f(3) };
+                        let end = EeScreensPoint { x: f(4), y: f(5) };
+                        tools.wall.set(|w| {
+                            w.start = start;
+                            w.end = end;
+                        });
+                        placement_ffi::ee_screens_wall_build(target().0, &tools.wall, sim_world);
                     }
-                    if x::ee_screens_seun_get(x::unit_tab(), SEUN_GET_FLAGS) & 4 != 0 {
-                        x::ee_screens_gate_cancel(&tools.gate, sim_world);
+                    "gate" => {
+                        let (x, y, direction) = (l(2) as i32, l(3) as i32, l(4) as i32);
+                        tools.gate.set(|g| {
+                            g.tile_x = x;
+                            g.tile_y = y;
+                            g.direction = direction;
+                        });
+                        placement_ffi::ee_screens_gate_build(target().0, &tools.gate, f(2), f(3), direction, sim_world);
+                    }
+                    _ => {
+                        if tab.state().placing_wall {
+                            placement_ffi::ee_screens_wall_cancel(&tools.wall, sim_world);
+                        }
+                        if tab.state().placing_gate {
+                            placement_ffi::ee_screens_gate_cancel(&tools.gate, sim_world);
+                        }
                     }
                 }
             }
@@ -1747,7 +1740,13 @@ fn with_command(
             #[cfg(not(test))]
             match x::unit_list_control(w1) {
                 Some(0x3f4) => return crate::ui_host::ui15a_direct::remove_cargo(x::editor(), sim_world),
-                Some(0x3f1) => return x::unit_call(crate::editor::editor_unit_ffi::EE_SCREENS_SEUN_SELECT, sim_world),
+                Some(0x3f1) => {
+                    return crate::editor::editor_unit_ffi::send_unit_event(
+                        x::tab_group(3),
+                        crate::editor::editor_unit_ffi::UnitEvent::Select,
+                        sim_world,
+                    )
+                }
                 _ => {}
             }
             if let Some(filter) = x::tech_filter(w1) {
@@ -1891,7 +1890,7 @@ fn with_command(
                 return;
             }
             if w1 == "%165" || matches!(strtoul_0(w1), 0x7db | 0x915) {
-                x::trigger_call(SETS_SELECT_NAME, 0, sim_world);
+                x::trigger_call(TriggerCommand::SelectName, sim_world);
             }
         }),
         "tscreen" => Box::new(|_, sim_world| {
@@ -1900,17 +1899,17 @@ fn with_command(
                 "select" => {
                     let count = x::editor_snapshot().trigger_entries.names.len();
                     match scripted_trigger_row(l(2) as u32, count) {
-                        Some(row) => x::trigger_call(SETS_CHOOSE_ENTRY, row, sim_world),
-                        None => x::trigger_call(SETS_SELECT_ENTRY, 0, sim_world),
+                        Some(row) => x::trigger_call(TriggerCommand::ChooseEntry(row), sim_world),
+                        None => x::trigger_call(TriggerCommand::SelectEntry, sim_world),
                     }
                 }
-                "new" => x::trigger_call(SETS_NEW_ENTRY, 0, sim_world),
-                "dup" => x::trigger_call(SETS_DUPLICATE_ENTRY, 0, sim_world),
-                "delete" => x::trigger_call(SETS_DELETE_ENTRY, 0, sim_world),
-                "up" => x::trigger_call(SETS_INC_PRIORITY, 0, sim_world),
-                "down" => x::trigger_call(SETS_DEC_PRIORITY, 0, sim_world),
-                "sort" => x::trigger_call(SETS_ALPHA_SORT, 0, sim_world),
-                _ => x::trigger_call(SETS_SELECT_NAME, 0, sim_world),
+                "new" => x::trigger_call(TriggerCommand::NewEntry, sim_world),
+                "dup" => x::trigger_call(TriggerCommand::DuplicateEntry, sim_world),
+                "delete" => x::trigger_call(TriggerCommand::DeleteEntry, sim_world),
+                "up" => x::trigger_call(TriggerCommand::IncPriority, sim_world),
+                "down" => x::trigger_call(TriggerCommand::DecPriority, sim_world),
+                "sort" => x::trigger_call(TriggerCommand::AlphaSort, sim_world),
+                _ => x::trigger_call(TriggerCommand::SelectName, sim_world),
             }
         }),
         "tsclick" => Box::new(|_, sim_world| {
@@ -1932,7 +1931,7 @@ fn with_command(
             };
             if let Some(action) = crate::editor::editor_trigger::StatementAction::from_control(id) {
                 let (what, arg) = action.command();
-                x::ee_screens_sets_sub_op(x::trigger_tab(), 0, what, arg, 0, sim_world);
+                x::trigger_edit(0, what, arg, sim_world);
                 return;
             }
             if strtoul_0(w1) == 0x89a {
@@ -1948,7 +1947,6 @@ fn with_command(
         }),
         "tscreenstate" => Box::new(|out, sim_world| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
-            let s = x::trigger_tab();
             let state = x::editor_snapshot();
             let screen = state.trigger_screen.unwrap_or(0);
             let entries = state.trigger_entries;
@@ -1965,9 +1963,7 @@ fn with_command(
                 None => line += " none",
             }
             for k in 0..5u32 {
-                let mut selection = 0i32;
-                let mut has = false;
-                x::ee_screens_sets_sub(s, k, &mut selection, &mut has);
+                let (selection, has) = x::sub_selection(k);
                 line += &format!(" s{k}={selection}{}", if has { "+" } else { "-" });
             }
             out.push(line);
@@ -2047,14 +2043,20 @@ fn with_command(
         }),
         "terrainmouse" => Box::new(|_, sim_world| {
             // terrainmouse X Y | terrainmouse update: the tab's MouseMove or Update
-            use crate::editor::editor_form::{EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, EE_SCREENS_SEFM_GROUP_UPDATE};
-            let t = x::tab_group(2);
-            // SAFETY: the terrain tab group's Rust object
+            #[cfg(not(test))]
             {
+                use crate::editor::editor_form::{EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, EE_SCREENS_SEFM_GROUP_UPDATE};
+                let t = x::tab_group(2);
                 if w1 == "update" {
-                    x::ee_screens_segr_call(t, EE_SCREENS_SEFM_GROUP_UPDATE, 0.0, 0.0, sim_world);
+                    crate::editor::editor_groups_ffi::dispatch(t, EE_SCREENS_SEFM_GROUP_UPDATE, 0.0, 0.0, sim_world);
                 } else {
-                    x::ee_screens_segr_call(t, EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, f(1), f(2), sim_world);
+                    crate::editor::editor_groups_ffi::dispatch(
+                        t,
+                        EE_SCREENS_SEFM_GROUP_MOUSE_MOVE,
+                        f(1),
+                        f(2),
+                        sim_world,
+                    );
                 }
             }
         }),
@@ -2076,7 +2078,7 @@ fn with_command(
         "digest" => Box::new(|out, sim_world| {
             // the world flushed first: the physics thread flushes it on its own clock otherwise
             ee_sim::app::active::flush_world(target().0, sim_world);
-            d::digest(w1, out, sim_world);
+            d::digest(target().0, w1, out, sim_world);
         }),
         _ => return Step::Unknown,
     };
@@ -2174,6 +2176,16 @@ mod tests {
         assert_eq!(d[0], -220);
         assert_eq!(d[1], -220 + 37);
         assert_eq!(d[3], 280);
+    }
+
+    #[test]
+    fn unit_summary_keeps_replay_flag_order_and_precision() {
+        use crate::editor::editor_unit::UnitState;
+        let state =
+            UnitState { placing: true, placing_gate: true, type_mode: 2, sort_mode: 1, layer: 3, ..Default::default() };
+        assert_eq!(unit_summary(state, -1, 1.25, 2), "  unit tab flags=5 under=-1 list=2/1/3 angle=1.2500 ghosts=2");
+        let state = UnitState { placing_wall: true, gate_held: true, ..Default::default() };
+        assert_eq!(unit_summary(state, 8, 0., 0), "  unit tab flags=10 under=8 list=0/0/0 angle=0.0000 ghosts=0");
     }
 
     #[test]

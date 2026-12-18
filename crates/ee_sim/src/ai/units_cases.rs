@@ -10,7 +10,6 @@ use crate::netmsg::{
     ai_units::{Action, Orders},
     bodies::Record,
 };
-use crate::units::player_objects::SelectedGroupHandle;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 /// Price the next improvement against the same class, queue and player balance.
@@ -45,7 +44,7 @@ pub(super) fn improve_cost(
 /// Selection, dispatch and slot restoration are one program. Continue in
 /// the same edit until a group or order actually needs a callback.
 struct Command<'a, 't> {
-    g: &'a Seat<'t>,
+    g: &'a CommandSeat<'t>,
     selection: Option<CommandSelection>,
     message: &'a EeAiUnitsMessage,
     record: Record<'a>,
@@ -55,7 +54,7 @@ struct Command<'a, 't> {
 }
 
 impl PlayerMutation for &mut Command<'_, '_> {
-    type Output = ControlFlow<Option<SelectedGroupHandle>, Action>;
+    type Output = ControlFlow<Option<crate::ids::GroupId>, Action>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if let Some(selection) = &mut self.selection {
             let g = self.g;
@@ -66,7 +65,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
             self.selection = None;
         }
         let action = if let Some(slot) = self.slot.take() {
-            match slot.begin(world, self.message.mode, &self.record, Some(self.g.t)) {
+            match slot.begin(world, self.message.mode, &self.record) {
                 CommandStep::Complete(group) => return Break(group),
                 CommandStep::Dispatch { sender, restore } => {
                     self.restore = restore;
@@ -84,7 +83,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
 }
 
 pub(super) fn exec(
-    g: &Seat<'_>,
+    g: &CommandSeat<'_>,
     state: StateRef,
     m: &EeAiUnitsMessage,
     selection: Option<CommandSelection>,
@@ -95,7 +94,9 @@ pub(super) fn exec(
     let command = state.command();
     let state = command.state();
     let owner = state.owner;
-    if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup, sim_world) {
+    if selection.is_some()
+        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_ptr.0), sim_world)
+    {
         return;
     }
     let mut fields = m.fields();
@@ -118,7 +119,7 @@ pub(super) fn exec(
             Continue(action) => cmd.orders.apply(owner, action, sim_world),
             Break(group) => {
                 if let Some(group) = group {
-                    clear_group(owner, group, sim_world);
+                    clear_group(owner, Some(group), sim_world);
                 }
                 break;
             }
@@ -128,16 +129,12 @@ pub(super) fn exec(
 
 fn clear_group(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    group: crate::units::player_objects::SelectedGroupHandle,
+    group: Option<crate::ids::GroupId>,
     sim_world: &mut crate::World,
 ) -> bool {
-    if group.is_null() {
+    let Some(group) = group else {
         return false;
-    }
-    crate::units::group_obj::clear(
-        &mut crate::units::group_host::GameGroups::for_owner(owner),
-        group.cast(),
-        sim_world,
-    );
+    };
+    crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), group, sim_world);
     true
 }

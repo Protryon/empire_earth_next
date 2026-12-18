@@ -482,7 +482,7 @@ impl GameResult {
         use crate::world::{view::WorldPublication, PlayerView};
         let pl = world.player_by_handle(player).expect("game result player");
         let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl))).read();
-        let local = publication.view().and_then(|w| w.current_player()).is_some_and(|p| p.handle() == player);
+        let local = publication.view().and_then(|w| w.current_player_handle()) == Some(player);
         Self::prepare_for(world, player, state, local)
     }
 

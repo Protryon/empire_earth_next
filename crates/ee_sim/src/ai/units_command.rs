@@ -3,7 +3,6 @@
 
 use crate::message_ids::EEMessageID;
 use crate::netmsg::bodies::Record;
-use crate::world::PlayerView;
 
 /// The slot id a computer player answers to while its order runs.
 pub(super) const BORROWED_SLOT: u8 = 0xfd;
@@ -39,22 +38,16 @@ pub(super) struct RestoreSlot {
     selection: Option<u64>,
 }
 
-pub(super) enum CommandStep<'t> {
+pub(super) enum CommandStep {
     /// The slot has already been restored. Clear a selection only after this edit ends.
-    Complete(Option<crate::units::player_objects::SelectedGroupHandle>),
+    Complete(Option<crate::ids::GroupId>),
     /// Release the world before an order can reenter. Keep the resolved sender
     /// and restore any temporary slot only after dispatch returns.
-    Dispatch { sender: Option<PlayerView<'t>>, restore: Option<RestoreSlot> },
+    Dispatch { sender: Option<u64>, restore: Option<RestoreSlot> },
 }
 
 impl<'t> CommandSlot<'t> {
-    pub(super) fn begin(
-        self,
-        world: &mut crate::World,
-        mode: Execution,
-        record: &Record<'_>,
-        installed: Option<&'t crate::world::WorldRead<'t>>,
-    ) -> CommandStep<'t> {
+    pub(super) fn begin(self, world: &mut crate::World, mode: Execution, record: &Record<'_>) -> CommandStep {
         let restore = (mode != Execution::AsIs).then(|| {
             let saved = world.player_id_of_addr(self.player as usize).and_then(|id| {
                 let p = world.player_mut(id)?;
@@ -66,15 +59,13 @@ impl<'t> CommandSlot<'t> {
         let sender = match self.roster {
             Some(header) => first_sender(
                 slot,
-                (1..header.num_players()).filter_map(|i| header.player(i as usize)).map(|p| (p, p.slot())),
+                (1..header.num_players())
+                    .filter_map(|i| header.in_arena(world).player(i as usize))
+                    .map(|p| (p.handle(), p.slot())),
             ),
-            None => installed.and_then(|token| {
-                let sender = crate::netmsg::bodies::command_sender(world, slot)?;
-                PlayerView::of(token, sender.as_handle())
-            }),
+            None => crate::netmsg::bodies::command_sender(world, slot).map(|p| p.as_handle()),
         };
-        let rejected = matches!(mode, Execution::Selection | Execution::BorrowedChecked)
-            && sender.is_none_or(|p| p.handle() != self.player);
+        let rejected = matches!(mode, Execution::Selection | Execution::BorrowedChecked) && sender != Some(self.player);
         if rejected || record.apply_local(world, sender) {
             CommandStep::Complete(restore.and_then(|slot| slot.restore_in(world)))
         } else {
@@ -84,16 +75,13 @@ impl<'t> CommandSlot<'t> {
 }
 
 impl RestoreSlot {
-    pub(super) fn restore_in(
-        self,
-        world: &mut crate::World,
-    ) -> Option<crate::units::player_objects::SelectedGroupHandle> {
+    pub(super) fn restore_in(self, world: &mut crate::World) -> Option<crate::ids::GroupId> {
         if let Some((id, slot)) = self.saved {
             if let Some(p) = world.player_mut(id) {
                 p.rts.mSlot = slot;
             }
         }
-        Some(world.player_by_handle(self.selection?)?.objects.mActiveGroup)
+        world.player_by_handle(self.selection?)?.objects.mActiveGroup
     }
 }
 
@@ -144,9 +132,9 @@ pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Mes
 mod tests {
     use super::*;
 
-    fn start<'t>(slot: CommandSlot<'t>, world: &mut crate::World, order: &Message) -> CommandStep<'t> {
+    fn start<'t>(slot: CommandSlot<'t>, world: &mut crate::World, order: &Message) -> CommandStep {
         let mut bytes = order.fields();
-        slot.begin(world, order.mode, &Record::new(order.kind as u8, &mut bytes), None)
+        slot.begin(world, order.mode, &Record::new(order.kind as u8, &mut bytes))
     }
 
     #[test]
@@ -157,22 +145,33 @@ mod tests {
         let player = p.as_handle();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
+        // An empty published roster takes precedence over installed players.
+        let published = crate::world::view_tests::FakeWorld::default();
+        let roster = Some(crate::world::WorldView::fixture(&published));
         let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
         let CommandStep::Dispatch { restore: Some(restore), sender: None } =
-            start(CommandSlot { roster: None, player }, &mut world, &order)
+            start(CommandSlot { roster, player }, &mut world, &order)
         else {
             panic!("unchecked command must dispatch");
         };
         assert_eq!(world.player(id).unwrap().rts.mSlot, BORROWED_SLOT);
         assert!(restore.restore_in(&mut world).is_none());
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
-        world.player_mut(id).unwrap().objects.mActiveGroup =
-            crate::units::player_objects::SelectedGroupHandle::from_raw(14);
+        world.player_mut(id).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(14, 1));
+        // Without a published roster the same command finds the installed player.
+        let CommandStep::Dispatch { restore: Some(restore), sender: Some(sender) } =
+            start(CommandSlot { roster: None, player }, &mut world, &order)
+        else {
+            panic!("installed player should resolve")
+        };
+        assert_eq!(sender, player);
+        assert!(restore.restore_in(&mut world).is_none());
+        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);
-        let CommandStep::Complete(Some(group)) = start(CommandSlot { roster: None, player }, &mut world, &order) else {
+        let CommandStep::Complete(Some(group)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("rejected selection order should restore before cleanup");
         };
-        assert_eq!(group.raw(), 14);
+        assert_eq!(group.index(), 14);
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
     }
 
@@ -183,7 +182,7 @@ mod tests {
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 7;
-        p.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        p.objects.mActiveGroup = Some(group);
         let player = p.as_handle();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
@@ -195,7 +194,7 @@ mod tests {
         let CommandStep::Complete(Some(active)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("gate order should finish in the slot edit")
         };
-        assert_eq!(active.raw() as u64, group.to_raw());
+        assert_eq!(active, group);
         assert!(world.units().get(uid).unwrap().complex.mIsLocked);
         assert_eq!(world.player(id).unwrap().rts.mSlot, 7);
     }
@@ -215,7 +214,9 @@ mod tests {
         competitor.rts.mSlot = BORROWED_SLOT;
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 3;
+        let rival = crate::ids::PlayerId::new(1).unwrap();
         published.rts.mPlayers[1] = std::ptr::from_mut(competitor.as_mut()).cast();
+        world.set_player(rival, competitor);
         published.rts.mPlayers[2] = std::ptr::from_ref(world.player(id).unwrap()).cast_mut().cast();
         let order = message(
             EEMessageID::kMessageExchangeResources,
@@ -223,7 +224,7 @@ mod tests {
             &[Value::I(0), Value::I(2), Value::I(1)],
         );
         for (slot, food) in [(BORROWED_SLOT, 0), (6, 500)] {
-            competitor.rts.mSlot = slot;
+            world.player_mut(rival).unwrap().rts.mSlot = slot;
             let roster = Some(crate::world::WorldView::fixture(&published));
             let command = CommandSlot { roster, player };
             assert!(matches!(start(command, &mut world, &order), CommandStep::Complete(None)));

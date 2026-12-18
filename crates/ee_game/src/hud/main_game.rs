@@ -1,10 +1,9 @@
-//! The main game form's events (form 11) whole: the original `EEUIEMainGameEvents.cpp` (its event classes but the
-//! command buttons' hot key event, which holds a C++ button) over a host ([`MainGameHost`]) whose calls are each one
-//! toolkit or game call (`UI Events/EEScreens.cpp`). The events have no state of their own: the original's event
-//! objects held only their constructor's argument, which is the event's code here (one per value its creators pass).
+//! Main game events from the HUD, hot keys and posted requests.
+//! The event number identifies the original binding. Actions run on the
+//! originating form and borrow the world held for the event.
 
 use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
-use crate::menu::main_game_options::{EE_SCREENS_GAME_GO_USER_PAUSE, EE_SCREENS_GO_OPEN};
+use crate::menu::main_game_options::EE_SCREENS_GO_OPEN;
 use crate::menu::menus::{EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_SHOW};
 use crate::menu::save_load::{
     EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
@@ -64,52 +63,33 @@ pub fn is_main_game_event(event: u32) -> bool {
     (EE_SCREENS_MG_CANCEL_UI_MODE..=EE_SCREENS_MG_FORMATION + 7).contains(&event)
 }
 
-// ---- the host's ops (ee_screenscpp_call on the event's form, the main game form; the shared ones are earlier rounds')
+// Remaining toolkit, read-view and HUD message operations.
 
 pub const EE_SCREENS_GAME_MG_UI_STATE: u32 = 0x210; // -> the form's mUIState
 pub const EE_SCREENS_GAME_MG_GHOSTS: u32 = 0x211; // -> gWorld.GetNumGhostUnits()
-pub const EE_SCREENS_GAME_MG_CLEAR_GHOSTS: u32 = 0x212; // ClearGhostUnits inside the ghosts' lock
-pub const EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS: u32 = 0x213; // the form's mBuildGate.ClearGhostUnits()
-pub const EE_SCREENS_GAME_MG_SET_UI_STATE: u32 = 0x214; // (state) the form's SetUIState
-pub const EE_SCREENS_GAME_MG_POINTER: u32 = 0x215; // (pointer) gMouse->mPointer
 pub const EE_SCREENS_GAME_MG_CURSOR_LOCK: u32 = 0x216; // (locked) the form's mIsCursorLocked
 pub const EE_SCREENS_GAME_MG_REFRESH_GROUP: u32 = 0x217; // the manager's main game form (if any): mRefreshGroup
-pub const EE_SCREENS_GAME_MG_DUMP_MEDIA: u32 = 0x218; // (replace, leaks) Media Dump.txt -> FOpen's result
-pub const EE_SCREENS_GAME_MG_SHOW_DIALOG: u32 = 0x219; // -> gPhysics->PostShowDialogMessage()
 pub const EE_SCREENS_GAME_MG_CURRENT_GROUP: u32 = 0x21a; // (group) the form's mCurrentGroup
-pub const EE_SCREENS_GAME_MG_ENTITY_GROUP: u32 = 0x21b; // (group) the form's SetEntityGroup
 pub const EE_SCREENS_GAME_MG_REFRESH_FORM: u32 = 0x21c; // the form's FnE123D
 pub const EE_SCREENS_GAME_MG_CIV_BUILDER: u32 = 0x21d; // -> PostDisplayCivBuilder()
 pub const EE_SCREENS_GAME_MG_HAS_PLAYER: u32 = 0x21e; // -> gWorld.GetCurrentPlayer() != NULL
-pub const EE_SCREENS_GAME_MG_SHIFT: u32 = 0x21f; // (enter) EEMEnterShiftMode / EEMExitShiftMode at the game time
 pub const EE_SCREENS_GAME_MG_AIRPORT_SELECTED: u32 = 0x220; // -> an airport among the current player's selection
 pub const EE_SCREENS_GAME_MG_RALLY: u32 = 0x221; // (timer) EEMIncrementRallyTimer
 pub const EE_SCREENS_GAME_MG_HOT_KEY_MODE: u32 = 0x222; // -> the manager's main game form's mHotKeyMode
-pub const EE_SCREENS_GAME_MG_TO_EDITOR: u32 = 0x223; // ghosts cleared, the player to the editor slot, ... -> the post's
-pub const EE_SCREENS_GAME_MG_QUICK_SAVE: u32 = 0x224; // the timestamped save to every player
 pub const EE_SCREENS_GAME_MG_DIALOG_SHOWN: u32 = 0x226; // -> the dialog message control shown, or a cinematic
 pub const EE_SCREENS_GAME_MG_CLOCK: u32 = 0x227; // -> the form's mClockMode
 pub const EE_SCREENS_GAME_MG_SET_CLOCK: u32 = 0x228; // (mode)
 pub const EE_SCREENS_GAME_MG_KILL: u32 = 0x229; // (all) EEMKillUnit -> the input's result
 pub const EE_SCREENS_GAME_MG_ATTACK: u32 = 0x22a; // (allies) EEMAttackPlayers for the current player -> the result
 pub const EE_SCREENS_GAME_MG_HIDDEN_MODE: u32 = 0x22b; // -> gHiddenUnitsMode
-pub const EE_SCREENS_GAME_MG_SET_HIDDEN_MODE: u32 = 0x22c; // (mode)
-pub const EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED: u32 = 0x22d; // every unit that can hide: its moved flag set
-pub const EE_SCREENS_GAME_MG_FOLLOW_LEAD: u32 = 0x22e; // (flag) the camera follows the lead unit; SetChanged unless flag
 pub const EE_SCREENS_GAME_MG_CAMERA_MODE: u32 = 0x22f; // -> the camera's mMode
-pub const EE_SCREENS_GAME_MG_SET_CAMERA_MODE: u32 = 0x230; // (mode) SetMode
-pub const EE_SCREENS_GAME_MG_ZOOM_STYLE: u32 = 0x231; // the preferences' zoom style = the camera's mode
 pub const EE_SCREENS_GAME_MG_LOCK_SPEED: u32 = 0x232; // -> the game options' speed lock
 pub const EE_SCREENS_GAME_MG_GAME_SPEED: u32 = 0x233; // -> the world's speed (float bits)
 pub const EE_SCREENS_GAME_MG_SPEED_TABLE: u32 = 0x234; // (0 step, 1 lowest, 2 highest) -> float bits
 pub const EE_SCREENS_GAME_MG_SEND_SPEED: u32 = 0x235; // (bits) EEMGameSpeed
-pub const EE_SCREENS_GAME_MG_SELECTED_COMMAND: u32 = 0x236; // (i) the main group's unit's class command i (0: none)
 pub const EE_SCREENS_GAME_MG_BEHAVIOR: u32 = 0x237; // (behaviour) EEMSetUnitBehavior
 pub const EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS: u32 = 0x238; // the main game form's group 9 off, background 0x97 hidden
 pub const EE_SCREENS_GAME_MG_COPY_BITMAPS: u32 = 0x239; // (to, from) the main game form's button bitmaps
-/// (type) EEFormation::Create, EEMChangeFormation posted, the formation menu (group 8, background 0x98) closed, the
-/// formation the selected group's
-pub const EE_SCREENS_GAME_MG_SET_FORMATION: u32 = 0x23a;
 /// Texts (ee_screenscpp_put_text).
 pub const EE_SCREENS_TEXT_MG_CHAT_LOG: u32 = 0x72; // AddChatLogEntry(text, 0)
 /// (auto) the last quick (or auto) save's load; the text is the not-found message, shown when its file is missing.
@@ -133,7 +113,7 @@ const MG_FORM_DIPLOMACY: u32 = 27;
 const MG_FORM_OPTIONS: u32 = 28;
 const MG_FORM_CHAT_LOG: u32 = 29;
 const MG_UI_STATE_GATE: u32 = 0xb;
-const MG_UI_STATE_FLARE: u32 = 0x12;
+const MG_UI_STATE_FLARE: i32 = 0x12;
 const IDS_FILE_NAME_NOT_FOUND: u32 = 10019;
 const IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER: u32 = 30664;
 const IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY: u32 = 30665;
@@ -144,7 +124,29 @@ const IDS_EPIC_ZOOM_MODE: u32 = 8616;
 const IDS_ISOMETRIC_ZOOM_MODE: u32 = 8617;
 const IDS_NORMAL_ZOOM_MODE: u32 = 8615;
 
-/// The toolkit's and the game's calls of the main game form's events, on the event's form.
+/// Actions that use the current event's world and, where needed, its form.
+pub trait MainGameActions {
+    fn clear_ghosts(&mut self, world: &mut ee_sim::World);
+    fn clear_gate_ghosts(&mut self, world: &mut ee_sim::World);
+    fn set_ui_state(&mut self, state: i32, world: &mut ee_sim::World);
+    fn reset_pointer(&mut self, world: &mut ee_sim::World);
+    fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World) -> i32;
+    fn show_dialog(&mut self, world: &mut ee_sim::World) -> i32;
+    fn set_entity_group(&mut self, group: u32, world: &mut ee_sim::World);
+    fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World);
+    fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32;
+    fn quick_save(&mut self, world: &mut ee_sim::World);
+    fn set_hidden_mode(&mut self, mode: u32, world: &mut ee_sim::World);
+    fn mark_hidden_moved(&mut self, world: &mut ee_sim::World);
+    fn follow_lead(&mut self, world: &mut ee_sim::World);
+    fn set_camera_mode(&mut self, mode: u32, world: &mut ee_sim::World);
+    fn save_zoom_style(&mut self, world: &mut ee_sim::World);
+    fn selected_command(&mut self, index: u32, world: &mut ee_sim::World) -> u32;
+    fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World);
+    fn post_user_pause(&mut self, world: &mut ee_sim::World);
+}
+
+/// Toolkit controls, world queries and HUD messages.
 pub trait MainGameHost {
     #[cfg(not(test))]
     fn switch_screen(&mut self, id: u32, world: &mut ee_sim::World);
@@ -179,9 +181,9 @@ fn display_options<H: MainGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::
 }
 
 /// The ghost units cleared, the mode, the pointer and the cursor lock reset (the cancel's and Escape's common part).
-fn reset_mode<H: MainGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    h.call(EE_SCREENS_GAME_MG_SET_UI_STATE, 0, 0, sim_world);
-    h.call(EE_SCREENS_GAME_MG_POINTER, 0, 0, sim_world);
+fn reset_mode<H: MainGameHost + MainGameActions + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    h.set_ui_state(0, sim_world);
+    h.reset_pointer(sim_world);
     h.call(EE_SCREENS_GAME_MG_CURSOR_LOCK, 0, 0, sim_world);
 }
 
@@ -207,14 +209,23 @@ fn change_speed<H: MainGameHost + ?Sized>(h: &mut H, faster: bool, sim_world: &m
     }
 }
 
+// SGVW compares the exact historic command index and the three unused operands.
+const SELECTED_COMMAND_TRACE_ID: u32 = 0x236;
+
+pub(super) fn selected_command_record(index: u32, command: u32) -> String {
+    format!("C {SELECTED_COMMAND_TRACE_ID} {index} 0 0 0 -> {command}")
+}
+
+/// Commands must be read before the action can change the selected unit.
+fn selected_commands<H: MainGameActions + ?Sized>(h: &mut H, world: &mut ee_sim::World) -> [u32; 9] {
+    std::array::from_fn(|index| h.selected_command(index as u32, world))
+}
+
 /// `EEUIEMGUnitBehavior`: the behaviour sent, the menu closed, the chosen behaviour's bitmaps on the selected unit's
 /// first behaviour command button.
-fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: u32, sim_world: &mut ee_sim::World) {
+fn unit_behavior<H: MainGameHost + MainGameActions + ?Sized>(h: &mut H, behavior: u32, sim_world: &mut ee_sim::World) {
     // (the unit's commands as the original read them: before the message)
-    let mut commands = [0u32; 9];
-    for (i, c) in commands.iter_mut().enumerate() {
-        *c = h.call(EE_SCREENS_GAME_MG_SELECTED_COMMAND, i as u32, 0, sim_world);
-    }
+    let commands = selected_commands(h, sim_world);
     h.call(EE_SCREENS_GAME_MG_BEHAVIOR, behavior, 0, sim_world);
     op(h, EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS, sim_world);
     let Some(i) = commands.iter().position(|&c| c == MG_COMMAND_BEHAVIOR) else {
@@ -231,13 +242,14 @@ fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: u32, sim_world: 
 
 /// `EEUIEFormationChange`: the formation set and posted, the menu closed, the chosen formation's bitmaps on the
 /// selected unit's first formation command button.
-fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32, sim_world: &mut ee_sim::World) {
+fn formation_change<H: MainGameHost + MainGameActions + ?Sized>(
+    h: &mut H,
+    formation: u32,
+    sim_world: &mut ee_sim::World,
+) {
     // (the unit as the original took it: before the formation; its class's commands do not change)
-    let mut commands = [0u32; 9];
-    for (i, c) in commands.iter_mut().enumerate() {
-        *c = h.call(EE_SCREENS_GAME_MG_SELECTED_COMMAND, i as u32, 0, sim_world);
-    }
-    h.call(EE_SCREENS_GAME_MG_SET_FORMATION, formation, 0, sim_world);
+    let commands = selected_commands(h, sim_world);
+    h.set_formation(formation as i32, sim_world);
     if let Some(i) = commands.iter().position(|&c| c == MG_COMMAND_FORMATION) {
         h.call(
             EE_SCREENS_GAME_MG_COPY_BITMAPS,
@@ -250,10 +262,10 @@ fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32, sim_wor
 
 /// `EEUIEMGInGameLoadAndSave`: the host's quick save or load of a running game (the loads in single player only); a
 /// client is told they are the host's.
-fn load_and_save<H: MainGameHost + ?Sized>(h: &mut H, mode: u32, sim_world: &mut ee_sim::World) {
+fn load_and_save<H: MainGameHost + MainGameActions + ?Sized>(h: &mut H, mode: u32, sim_world: &mut ee_sim::World) {
     if op(h, EE_SCREENS_GAME_IS_SERVER, sim_world) != 0 && op(h, EE_SCREENS_GAME_CTS_PROCESSED, sim_world) > 0 {
         if mode == 0 {
-            op(h, EE_SCREENS_GAME_MG_QUICK_SAVE, sim_world);
+            h.quick_save(sim_world);
         } else if op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, sim_world) == 0 {
             // (the not-found message goes with the load: the host shows it before the file goes)
             let text = h.string(IDS_FILE_NAME_NOT_FOUND, sim_world);
@@ -268,7 +280,11 @@ fn load_and_save<H: MainGameHost + ?Sized>(h: &mut H, mode: u32, sim_world: &mut
 }
 
 /// One of the main game form's events; `None` for another form's, else its `ProcessEvent` result.
-pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+pub fn dispatch<H: MainGameHost + MainGameActions + ?Sized>(
+    h: &mut H,
+    event: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     if !is_main_game_event(event) {
         return None;
     }
@@ -278,10 +294,10 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
         EE_SCREENS_MG_CANCEL_UI_MODE => {
             if op(h, EE_SCREENS_GAME_MG_UI_STATE, sim_world) != MG_UI_STATE_GATE {
                 if op(h, EE_SCREENS_GAME_MG_GHOSTS, sim_world) > 0 {
-                    op(h, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, sim_world);
+                    h.clear_ghosts(sim_world);
                 }
             } else {
-                op(h, EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, sim_world);
+                h.clear_gate_ghosts(sim_world);
             }
             reset_mode(h, sim_world);
             h.call(EE_SCREENS_OP_SHOW, MG_CANCEL_UI_MODE, MG_HIDDEN, sim_world);
@@ -289,12 +305,12 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
         }
         EE_SCREENS_MG_DUMP_MEDIA..=EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL => {
             let n = event - EE_SCREENS_MG_DUMP_MEDIA;
-            result = signed(h.call(EE_SCREENS_GAME_MG_DUMP_MEDIA, n & 1, (n < 2) as u32, sim_world));
+            result = h.dump_media(n & 1 != 0, n < 2, sim_world);
         }
-        EE_SCREENS_MG_END_SCENARIO_DIALOG => result = signed(op(h, EE_SCREENS_GAME_MG_SHOW_DIALOG, sim_world)),
+        EE_SCREENS_MG_END_SCENARIO_DIALOG => result = h.show_dialog(sim_world),
         EE_SCREENS_MG_DISPLAY_STATISTICS => {
             h.call(EE_SCREENS_GAME_MG_CURRENT_GROUP, 1, 0, sim_world);
-            h.call(EE_SCREENS_GAME_MG_ENTITY_GROUP, 2, 0, sim_world);
+            h.set_entity_group(2, sim_world);
             op(h, EE_SCREENS_GAME_MG_REFRESH_FORM, sim_world);
         }
         EE_SCREENS_MG_DISPLAY_CIV_BUILDER => result = signed(op(h, EE_SCREENS_GAME_MG_CIV_BUILDER, sim_world)),
@@ -306,10 +322,10 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
         }
         EE_SCREENS_MG_DISPLAY_OPTIONS => display_options(h, sim_world),
         EE_SCREENS_MG_ENTER_SHIFT | EE_SCREENS_MG_EXIT_SHIFT => {
-            h.call(EE_SCREENS_GAME_MG_SHIFT, (event == EE_SCREENS_MG_ENTER_SHIFT) as u32, 0, sim_world);
+            h.set_shift(event == EE_SCREENS_MG_ENTER_SHIFT, sim_world);
         }
         EE_SCREENS_MG_FLARE => {
-            h.call(EE_SCREENS_GAME_MG_SET_UI_STATE, MG_UI_STATE_FLARE, 0, sim_world);
+            h.set_ui_state(MG_UI_STATE_FLARE, sim_world);
             h.call(EE_SCREENS_OP_SHOW, MG_CANCEL_UI_MODE, MG_SHOWN, sim_world);
             op(h, EE_SCREENS_GAME_MG_REFRESH_GROUP, sim_world);
         }
@@ -325,7 +341,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
                 && (op(h, EE_SCREENS_GAME_IN_EDITOR, sim_world) != 0
                     || op(h, EE_SCREENS_GAME_MG_HOT_KEY_MODE, sim_world) > 0)
             {
-                result = signed(op(h, EE_SCREENS_GAME_MG_TO_EDITOR, sim_world));
+                result = h.enter_editor(sim_world);
             }
         }
         EE_SCREENS_MG_QUICK_SAVE..=EE_SCREENS_MG_AUTO_LOAD => {
@@ -333,16 +349,15 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
         }
         EE_SCREENS_MG_PAUSE => {
             if op(h, EE_SCREENS_GAME_CTS_PROCESSED, sim_world) > 0 && op(h, EE_SCREENS_GAME_IS_SERVER, sim_world) != 0 {
-                // (1: the action's reference dropped, as this event's original did)
-                h.call(EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0, sim_world);
+                h.post_user_pause(sim_world);
             }
         }
         EE_SCREENS_MG_CANCEL_UPDATE_STATE => {
             if op(h, EE_SCREENS_GAME_MG_UI_STATE, sim_world) != 0 {
-                op(h, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, sim_world);
+                h.clear_ghosts(sim_world);
                 reset_mode(h, sim_world);
             } else if op(h, EE_SCREENS_GAME_MG_DIALOG_SHOWN, sim_world) != 0 {
-                result = signed(op(h, EE_SCREENS_GAME_MG_SHOW_DIALOG, sim_world));
+                result = h.show_dialog(sim_world);
             } else {
                 // divergence (the original's): Escape with no mode and no message opens the in-game menu
                 display_options(h, sim_world);
@@ -375,15 +390,15 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
                 1 => (2, IDS_BUILDINGS_ALWAYS_TRANSPARENT),
                 _ => (0, IDS_BUILDINGS_ALWAYS_OPAQUE),
             };
-            h.call(EE_SCREENS_GAME_MG_SET_HIDDEN_MODE, next, 0, sim_world);
+            h.set_hidden_mode(next, sim_world);
             let text = h.string(id, sim_world);
             if next == 1 {
-                op(h, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED, sim_world);
+                h.mark_hidden_moved(sim_world);
             }
             h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text, sim_world);
         }
         EE_SCREENS_MG_FOLLOW => {
-            h.call(EE_SCREENS_GAME_MG_FOLLOW_LEAD, 0, 0, sim_world);
+            h.follow_lead(sim_world);
         }
         EE_SCREENS_MG_PERSPECTIVE => {
             let (next, id) = match op(h, EE_SCREENS_GAME_MG_CAMERA_MODE, sim_world) {
@@ -391,9 +406,9 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
                 1 => (2, IDS_ISOMETRIC_ZOOM_MODE),
                 _ => (0, IDS_NORMAL_ZOOM_MODE),
             };
-            h.call(EE_SCREENS_GAME_MG_SET_CAMERA_MODE, next, 0, sim_world);
+            h.set_camera_mode(next, sim_world);
             let text = h.string(id, sim_world);
-            op(h, EE_SCREENS_GAME_MG_ZOOM_STYLE, sim_world);
+            h.save_zoom_style(sim_world);
             h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text, sim_world);
         }
         EE_SCREENS_MG_FASTER | EE_SCREENS_MG_SLOWER => change_speed(h, event == EE_SCREENS_MG_FASTER, sim_world),
@@ -413,6 +428,11 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
 }
 
 #[cfg(test)]
+mod replay;
+#[cfg(test)]
+pub use replay::*;
+
+#[cfg(test)]
 mod golden;
 
 #[cfg(test)]
@@ -426,6 +446,34 @@ mod tests {
         );
         assert!(is_main_game_event(EE_SCREENS_MG_FORMATION) && is_main_game_event(EE_SCREENS_MG_FORMATION + 7));
         assert!(!is_main_game_event(0x0b00) && !is_main_game_event(0x0b2f));
+    }
+
+    #[test]
+    fn formation_reads_all_nine_commands_before_replacing_the_group() {
+        struct Selection(Vec<(u32, u32, u32)>);
+        impl MainGameHost for Selection {
+            fn call(&mut self, op: u32, a: u32, b: u32, _: &mut ee_sim::World) -> u32 {
+                self.0.push((op, a, b));
+                if op == EE_SCREENS_GAME_MG_SELECTED_COMMAND && matches!(a, 2 | 6) {
+                    MG_COMMAND_FORMATION
+                } else {
+                    0
+                }
+            }
+            fn put_text(&mut self, _: u32, _: u32, _: &[u8], _: &mut ee_sim::World) {
+                unreachable!()
+            }
+            fn string(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+                unreachable!()
+            }
+        }
+        let mut selection = Selection(Vec::new());
+        dispatch(&mut selection, EE_SCREENS_MG_FORMATION + 7, &mut ee_sim::World::new()).unwrap();
+        let mut expected: Vec<_> = (0..9).map(|i| (EE_SCREENS_GAME_MG_SELECTED_COMMAND, i, 0)).collect();
+        expected.push((EE_SCREENS_GAME_MG_SET_FORMATION, 7, 0));
+        expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, MG_COMMAND_BUTTONS + 2, MG_FORMATION_BUTTONS + 7));
+        assert_eq!(selection.0, expected);
+        assert_eq!(selected_command_record(2, MG_COMMAND_FORMATION), "C 566 2 0 0 0 -> 30");
     }
 
     #[test]

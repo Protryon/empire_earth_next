@@ -20,13 +20,6 @@ pub(super) trait TerrainHost {
     fn post(&mut self, change: TerrainChange, world: &mut ee_sim::World);
 }
 
-/// The gate's reads (`ee_screens_setn_get`): the selected terrain, the terrains' count and ids, the colour types'.
-pub const EE_SCREENS_SETN_GET_SELECTED: u32 = 1;
-pub const EE_SCREENS_SETN_GET_TERRAIN_COUNT: u32 = 2;
-pub const EE_SCREENS_SETN_GET_TERRAIN_ID: u32 = 3;
-pub const EE_SCREENS_SETN_GET_COLOR_COUNT: u32 = 4;
-pub const EE_SCREENS_SETN_GET_COLOR_ID: u32 = 5;
-
 const IDS_SE_TERRAIN: i32 = 20508;
 const IDS_BULLDOZER: i32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;
@@ -232,16 +225,11 @@ impl TerrainTab {
         action
     }
 
-    /// The gate's reads (`EE_SCREENS_SETN_GET_*`).
-    pub fn get(&self, what: u32, k: u32) -> i32 {
-        match what {
-            EE_SCREENS_SETN_GET_SELECTED => self.model.lock().terrain.kind.map_or(-1, |s| s as i32),
-            EE_SCREENS_SETN_GET_TERRAIN_COUNT => self.terrains.len() as i32,
-            EE_SCREENS_SETN_GET_TERRAIN_ID => self.terrains.get(k as usize).map_or(-1, |t| t.id),
-            EE_SCREENS_SETN_GET_COLOR_COUNT => self.colours.len() as i32,
-            EE_SCREENS_SETN_GET_COLOR_ID => self.colours.get(k as usize).map_or(-1, |c| c.1),
-            _ => 0,
-        }
+    pub(crate) fn terrain_ids(&self) -> impl Iterator<Item = i32> + '_ {
+        self.terrains.iter().map(|terrain| terrain.id)
+    }
+    pub(crate) fn colour_ids(&self) -> impl Iterator<Item = i32> + '_ {
+        self.colours.iter().map(|&(_, id)| id)
     }
 }
 

@@ -55,7 +55,7 @@ pub struct EeGamecppMrValue<'a> {
 
 fn verify(ok: bool, line: i64) {
     if !ok {
-        crate::gamecpp::gameops_direct::verify(0, &[0, line], &[]);
+        crate::gamecpp::gameops_direct::verify(false, line);
     }
 }
 

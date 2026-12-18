@@ -138,7 +138,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(
                 c.intro_media_from_header(header);
                 c.intro_prefix_media();
                 c.intro_set_file(file);
-                c.intro_set_flag(2, true);
+                c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, true);
                 2
             };
             c.header_delete(header);
@@ -147,8 +147,8 @@ pub(crate) fn put<C: Cpp + ?Sized>(
         EE_SCREENS_TEXT_CH_CHEAT => {
             let (mut code, mut parameter): (i32, i32) = (0, 0);
             c.parse_cheat(t, OutL::of(&mut code), OutL::of(&mut parameter), sim_world, world_cell);
-            if code != 0 {
-                c.send_cheat(code as i64, parameter as i64);
+            if let Some(code) = std::num::NonZeroI32::new(code) {
+                c.send_cheat(code, parameter);
             }
             0
         }
@@ -225,7 +225,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(
                 } else {
                     c.intro_media_from_header(header);
                     c.intro_set_file(file);
-                    c.intro_set_flag(2, false);
+                    c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, false);
                     c.load_scenario_name_from_spec(file);
                     2
                 }

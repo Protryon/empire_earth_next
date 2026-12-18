@@ -705,9 +705,8 @@ pub(super) fn first_town_patrol(world: &crate::World, player: u64) -> Option<cra
 }
 
 /// Resolve a published group through the player table, including staged players.
-pub fn active_group(world: &crate::World, player: u64) -> super::player_objects::SelectedGroupHandle {
-    super::player::with_player_in(world, player, |pl| pl.objects.mActiveGroup)
-        .unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
+pub fn active_group(world: &crate::World, player: u64) -> Option<crate::ids::GroupId> {
+    super::player::with_player_in(world, player, |pl| pl.objects.mActiveGroup).unwrap_or(None)
 }
 
 /// The owner can be staged during reload. Resolve the unit and the most

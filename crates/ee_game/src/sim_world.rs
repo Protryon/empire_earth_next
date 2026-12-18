@@ -130,6 +130,8 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
+    // Only clone or detach while holding this lock. Worker callbacks can re-enter the session.
+    physics: Mutex<Option<std::sync::Arc<crate::physics::EePhysicsObject>>>,
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     #[cfg(not(test))]
@@ -163,6 +165,29 @@ impl std::fmt::Debug for WorldCell {
 }
 
 impl WorldCell {
+    pub(crate) fn install_physics(&self, worker: &std::sync::Arc<crate::physics::EePhysicsObject>) {
+        assert!(std::ptr::eq(self, worker.owner));
+        assert!(std::sync::Arc::ptr_eq(&self.shared(), &worker.shared));
+        let mut slot = self.physics.lock().unwrap();
+        assert!(slot.is_none(), "session already has a physics worker");
+        *slot = Some(worker.clone());
+    }
+
+    pub(crate) fn detach_physics(&self, worker: &std::sync::Arc<crate::physics::EePhysicsObject>) {
+        let mut slot = self.physics.lock().unwrap();
+        if slot.as_ref().is_some_and(|current| std::sync::Arc::ptr_eq(current, worker)) {
+            *slot = None;
+        }
+    }
+
+    pub(crate) fn try_physics(&self) -> Option<crate::physics::Physics> {
+        self.physics.lock().unwrap().clone().map(crate::physics::Physics::from_worker)
+    }
+
+    pub(crate) fn physics(&self) -> crate::physics::Physics {
+        self.try_physics().expect("live session physics worker")
+    }
+
     pub(crate) fn route_dialog(&self, key: Option<usize>, id: ee_sim::scenario::round::DialogId) {
         *self.dialog.lock().unwrap() = key.map(|key| (key, id));
     }
@@ -171,22 +196,19 @@ impl WorldCell {
         self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
     }
 
-    /// Build the publication from this owner's clock and the game's stable
-    /// record addresses. No arena borrow is needed during nested callbacks.
+    /// Copy each header through the session's record locks. A retained
+    /// publication has no arena borrow and keeps no worker alive.
     #[cfg(not(test))]
     pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
-        use crate::gamecpp::global_objects::WorldM;
-        let object = crate::gamecpp::records::world_handle(&self.shared);
-        ee_sim::world::view::PublishedWorld::new(
-            ee_sim::world::view::WorldRecords {
-                object,
-                rts: object + core::mem::offset_of!(WorldM, rts),
-                fields: object + core::mem::offset_of!(WorldM, fields),
-                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
-                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
-            },
-            &self.shared,
-        )
+        use crate::gamecpp::{global_objects, records};
+        use ee_sim::world::view::{HeaderReaders, PublishedWorld};
+        static READERS: HeaderReaders = HeaderReaders {
+            rts: global_objects::world_rts,
+            fields: global_objects::world_fields,
+            game_options: |owner| records::world_options(records::world_handle(owner)),
+            lobby_options: records::lobby_options,
+        };
+        PublishedWorld::host(&self.shared, &READERS)
     }
 
     #[cfg(not(test))]
@@ -213,6 +235,7 @@ impl WorldCell {
             llm: Default::default(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
+            physics: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
             order_capture: Default::default(),
@@ -243,6 +266,7 @@ impl WorldCell {
         let shared = access.shared();
         Self {
             voices: Default::default(),
+            physics: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
             order_capture: Default::default(),
@@ -913,7 +937,7 @@ impl ee_sim::world::game_hooks::OutputSink for WorldCell {
             ScenarioHeader::Cinematic(enabled) => with_world_fields_mut(&session, |f| f.mInCinematic = enabled),
             ScenarioHeader::SavedSpeed(speed) => with_world_fields_mut(&session, |f| f.mSavedGameSpeed = speed),
             ScenarioHeader::Speed(speed) => with_world_rts_mut(&session, |r| r.mGameSpeed = speed),
-            ScenarioHeader::Daylight(hour) => crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(hour, &session),
+            ScenarioHeader::Daylight(hour) => crate::gamecpp::world::set_time_of_day(hour, &session),
         }
     }
 
@@ -1097,6 +1121,38 @@ mod tests {
         }
         exercise(&WorldCell::isolated(), sim_world);
         exercise(&WorldStore::default(), sim_world);
+    }
+
+    #[test]
+    fn delayed_detach_cannot_clear_another_worker_or_session() {
+        use std::sync::Arc;
+        fn worker(owner: &'static WorldCell) -> Arc<crate::physics::EePhysicsObject> {
+            Arc::new(crate::physics::EePhysicsObject {
+                owner,
+                shared: owner.shared(),
+                rts: Default::default(),
+                members: Default::default(),
+            })
+        }
+        let first = Box::leak(Box::new(WorldCell::isolated()));
+        let other = Box::leak(Box::new(WorldCell::isolated()));
+        let old = worker(first);
+        let independent = worker(other);
+        first.install_physics(&old);
+        other.install_physics(&independent);
+        let retained = first.physics();
+        first.detach_physics(&old);
+        assert!(first.try_physics().is_none());
+        let replacement = worker(first);
+        first.install_physics(&replacement);
+        first.detach_physics(&old);
+        retained.worker().members.mInputMessagesProcessed.set(7);
+        assert_eq!(first.physics().worker().members.mInputMessagesProcessed.get(), 0);
+        assert_eq!(other.physics().worker().members.mInputMessagesProcessed.get(), 0);
+        assert!(std::ptr::eq(first.physics().worker(), replacement.as_ref()));
+        assert!(std::ptr::eq(other.physics().worker(), independent.as_ref()));
+        first.detach_physics(&replacement);
+        other.detach_physics(&independent);
     }
 
     #[test]
@@ -1432,7 +1488,7 @@ mod tests {
         // Map installation and deletion stay strictly isolated per WorldCell owner.
         let map_a = owner_a.command(|sim_world| map_new_empty(&owner_a, sim_world));
         let map_b = owner_b.command(|sim_world| map_new_empty(&owner_b, sim_world));
-        assert!(!map_a.is_null() && !map_b.is_null());
+        assert!(map_a != 0 && map_b != 0);
         assert_ne!(map_a, map_b);
 
         let caller = Location::caller();

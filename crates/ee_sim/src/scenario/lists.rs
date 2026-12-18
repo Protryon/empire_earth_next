@@ -975,7 +975,7 @@ impl CreateMedia {
         if scene.capturing() || world.has_outputs() {
             return Err(self);
         }
-        match scene.player_choice_in(world, self.owner.into()).fixed() {
+        match scene.player_choice(self.owner.into(), world).fixed() {
             Ok(players) => Ok(self.selected(&players)),
             Err(_) => Err(self),
         }

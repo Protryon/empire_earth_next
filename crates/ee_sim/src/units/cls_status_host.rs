@@ -75,9 +75,7 @@ impl StatusHost for UnitStep<'_> {
         let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
         // A player can be staged during load. Resolve through the staged handle.
         let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
-        let no_vital = crate::world::RecordRead::scope(|t| {
-            crate::world::view::PlayerView::of(t, owner).expect("a unit's player").player().saved.mNumVitalBuildings < 1
-        });
+        let no_vital = world.player_by_handle(owner).expect("a unit player").saved.mNumVitalBuildings < 1;
         let unit_type =
             unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| u64::from(c.fields.mUnitType));
         let timer = unit.complex.mCamouflageTimer;
@@ -171,7 +169,7 @@ impl StatusTick {
             self = match pause {
                 StatusPause::Camouflage(class, next, out) => {
                     match *out {
-                        Output::Map(dot, movement) => dot.apply(movement),
+                        Output::Map(dot, movement) => dot.apply(movement, sim_world),
                         Output::Graphic(graphic) => graphic.show(owner, sim_world),
                     }
                     Self::Camouflage(class, next)

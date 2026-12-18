@@ -10,8 +10,10 @@ fn a_record_draws_once_after_the_pending_groups() {
     let id = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 2;
-    player.group_lists =
-        Some(crate::units::group_obj::EeUnitsPlayerGroups { pending: vec![1, 4, 9], ..Default::default() });
+    player.group_lists = Some(crate::units::group_obj::EeUnitsPlayerGroups {
+        pending: vec![1, 4, 9].into_iter().map(|n| crate::ids::GroupId::from_parts(n, 1)).collect(),
+        ..Default::default()
+    });
     world.set_player(id, player);
     let mut r = capture_record::Record::for_recording(TAG, world.shared.recording.clone());
     r.i32(5);
@@ -19,7 +21,7 @@ fn a_record_draws_once_after_the_pending_groups() {
     world.restore_gameplay_seed(37);
     expected.set_seed(37);
     let draw = expected.generate_int(0, 0x3fff_ffff);
-    let mut pass = CapturePass::new(world.player_handle(id), 11, &[], &[]);
+    let mut pass = CapturePass::new(world.player_handle(id), crate::ids::GroupId::from_parts(11, 1), &[], &[]);
     let CaptureStep::FinalDraw(sample) = pass.advance(&mut world, &mut r) else { panic!("missing draw") };
     assert!(sample.is_ok());
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -46,7 +48,7 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     unit.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
     let (id, handle) = world.units_mut().insert(unit, true);
     let members = [handle];
-    let mut pass = CapturePass::new(world.player_handle(slot), 0, &members, &[]);
+    let mut pass = CapturePass::new(world.player_handle(slot), crate::ids::GroupId::from_parts(0, 1), &members, &[]);
     let mut r = capture_record::Record::for_recording(TAG, Arc::default());
     let CaptureStep::Location(call) = pass.advance(&mut world, &mut r) else { panic!("missing goal") };
     let _ = call;
@@ -116,7 +118,10 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
     let owner = world.player_handle(id);
     let group = go::new_active_group(&mut world, owner);
     let pending = |w: &crate::World| w.player_by_handle(owner).unwrap().group_lists.as_ref().unwrap().pending.clone();
-    publish::<GameGroups>(&mut world, GroupOrder { group, goal: Some(0), queued: Some(false), ..Default::default() });
+    publish::<GameGroups>(
+        &mut world,
+        GroupOrder { group, goal: Some(0), queued: Some(false), ..GroupOrder::new(group) },
+    );
     assert!(pending(&world).is_empty());
     publish::<GameGroups>(
         &mut world,
@@ -126,7 +131,7 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
             queued: Some(true),
             action: Some(ACTION_ATTACK_LOCATION as i32),
             special_attack: true,
-            ..Default::default()
+            ..GroupOrder::new(group)
         },
     );
     let fields = go::active_group_fields(&world, group);
@@ -149,7 +154,7 @@ fn reserves_all_members_in_id_order_but_probes_the_first_five_in_roster_order() 
     }
     let probes = reserve_positions(&mut world, group, &members);
     assert_eq!(probes.iter().map(|p| p[0]).collect::<Vec<_>>(), [6., 5., 4., 3., 2.]);
-    let destinations = go::destinations(&world, group as go::G);
+    let destinations = go::destinations(&world, group);
     assert_eq!(destinations.len(), 6);
     assert_eq!(destinations[0].0, 1);
     assert_eq!(destinations[0].1[0], 1.);

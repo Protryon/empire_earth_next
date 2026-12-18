@@ -1,13 +1,9 @@
-//! The lobby's C++ reads and writes (`UI Events/EEScreens.cpp`: the original's `EEScreensLobbyOptions`,
-//! `EEScreensLobbySlot`, `EEScreensLobbyLoad`, `ee_screenscpp_lobby_player`, `_put_lobby_player`, `_lobby_options`,
-//! `_lobby_fill` and the `EE_SCREENS_GAME_LE_APPLY_SAVED` cases) in Rust over one-statement C++ shims
-//! (UI lane round 9; the shims are `ee_screenscpp_lp_*`, `_lo_*`, `_ll_*` in `EEScreens.cpp`).
-
+//! Lobby requests, option records, player slots and saved-game checks.
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the shims' `u64` stay
 #![allow(clippy::unnecessary_cast)]
 
 use crate::lobby::lobby_form::{
-    EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer, EE_SCREENS_LE_LOAD_MISMATCH,
+    EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyCall, LobbyPlayer, EE_SCREENS_LE_LOAD_MISMATCH,
     EE_SCREENS_LE_LOAD_NOT_FOUND, EE_SCREENS_LE_LOAD_OK, EE_SCREENS_LE_LOAD_READ_ERROR, EE_SCREENS_LE_SOURCE_COPY,
     EE_SCREENS_LE_SOURCE_HEADER,
 };
@@ -20,6 +16,43 @@ use crate::lobby::options::{
 };
 use crate::menu::single_player::{EeScreensSinglePlayerSlot, EE_SCREENS_SP_CLOSED, EE_SCREENS_SP_HUMAN};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText as Text};
+
+pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
+    crate::ui_host::game_calls::post_event(c, super::lobby_form::EE_SCREENS_LE_OPEN_FORM);
+}
+
+/// Execute game operations directly. A zero result still consumes the request.
+/// Form controls, visibility and boot answers belong to the form adapter.
+pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &mut ee_sim::World) -> Option<u32> {
+    use crate::ui_host::{game_calls as game, game_cpp::PlayerInformation};
+    use LobbyCall::*;
+
+    match request {
+        Lock(lock) => game::le_lock(c, lock, world),
+        Rule { table, index } => return Some(game::le_rule(c, table, index)),
+        PlayerInfo { field, slot, value } => {
+            game::le_player_info(c, PlayerInformation { field, slot, value: value as i32 })
+        }
+        FindGenerator(source) => return Some(game::le_find_generator(c, source, world)),
+        Xfer { slot, transfer } => return Some(game::le_xfer(c, slot as u8, transfer)),
+        SetOption { option, value } => game::le_set_option(c, option, value as i32, world),
+        ApplySaved => game::le_apply_saved(c, world),
+        FullPlayer(slot) => game::le_full_player(c, slot, world),
+        DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
+        SendOption { option, value } => game::le_send_option(c, option as i32, value as i32),
+        StartServer { humans, players } => game::le_start_server(c, humans as u8, players as u8),
+        SrandTime => game::srand_time(c),
+        Rand => return Some(game::random(c)),
+        StartLoading { humans, seed } => game::le_start_loading(c, humans as u8, seed as i32),
+        SaveLastOptions => game::le_save_last_options(c, world),
+        LobbyRejoin => return Some(game::le_lobby_rejoin(c)),
+        Disconnect => game::le_disconnect(c),
+        RemoveHost => game::le_remove_host(c, world),
+        RandomMapOptions => game::le_random_map_options(c, world),
+        _ => return None,
+    }
+    Some(0)
+}
 
 /// `EEScreensLobbySetOption`'s number of the victory option (its last case).
 const LC_OPTION_VICTORY: u32 = 17;
@@ -280,6 +313,90 @@ fn ll_check<C: Cpp + ?Sized>(
 mod tests {
     use super::*;
     use crate::ui_host::game_cpp::Fake;
+
+    #[test]
+    fn typed_lobby_calls_match_recorded_game_operations() {
+        use crate::lobby::lobby_form::{EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_WRITE_UNLOCK};
+        use LobbyCall::*;
+
+        fn recording() -> Fake {
+            let mut f = Fake::default();
+            f.answer("lobby_header", &[23])
+                .answer("lobby_header_options", &[24])
+                .answer("lobby_net", &[1])
+                .answer("lobby_info_flags", &[7])
+                .answer("lobby_has_file", &[1])
+                .answer("find_generator", &[1])
+                .out("find_generator", 6)
+                .out("server_xfer_lobby_file", 77)
+                .answer("rc_rand", &[123])
+                .answer("rc_le_rule", &[42]);
+            f
+        }
+
+        let world = &mut ee_sim::World::new();
+        for request in [
+            Lock(EE_SCREENS_LE_READ_LOCK),
+            Lock(EE_SCREENS_LE_WRITE_UNLOCK),
+            Rule { table: 3, index: 7 },
+            PlayerInfo { field: 4, slot: 12, value: u32::MAX },
+            FindGenerator(EE_SCREENS_LE_SOURCE_HEADER),
+            Xfer { slot: 0x103, transfer: 93 },
+            SetOption { option: 1, value: u32::MAX },
+            ApplySaved,
+            FullPlayer(15),
+            FullPlayer(16),
+            DifficultyLevels(u32::MAX),
+            SendOption { option: 17, value: u32::MAX },
+            StartServer { humans: 0x102, players: 0x106 },
+            SrandTime,
+            Rand,
+            StartLoading { humans: 0x101, seed: 0x8000_0001 },
+            SaveLastOptions,
+            LobbyRejoin,
+            Disconnect,
+            RemoveHost,
+            RandomMapOptions,
+        ] {
+            let (mut direct, mut recorded) = (recording(), recording());
+            assert!(request.form_fields().is_none(), "{request:?}");
+            let (op, [a, b, c, d]) = request.host_fields();
+            let expected = crate::ui_host::game_calls::replay::call(
+                &mut recorded,
+                0,
+                op,
+                a,
+                b,
+                c,
+                d,
+                world,
+                crate::sim_world::cell(),
+            )
+            .expect("recorded lobby operation");
+            assert_eq!(game_call(&mut direct, request, world), Some(expected), "{request:?}");
+            assert_eq!(direct.log, recorded.log, "{request:?}");
+        }
+    }
+
+    #[test]
+    fn controls_reads_and_boot_answers_remain_with_the_form() {
+        use LobbyCall::*;
+        let mut f = Fake::default();
+        let world = &mut ee_sim::World::new();
+        for request in [BootFree, BootRefuse(4), IsServer, IsClient, HeaderPlayers, FormVisible(26), ComboClear(3), Pop]
+        {
+            assert_eq!(game_call(&mut f, request, world), None);
+        }
+        assert!(f.log.is_empty());
+    }
+
+    #[test]
+    fn lobby_open_posts_once_and_releases_the_event() {
+        let mut f = Fake::default();
+        f.answer("screen_event_new", &[42]);
+        post_open(&mut f);
+        assert_eq!(f.calls(), "screen_event_new(6696)\npost_event(42)\nevent_dereference(42)");
+    }
 
     #[test]
     fn a_source_falls_back_to_the_lobby_options() {

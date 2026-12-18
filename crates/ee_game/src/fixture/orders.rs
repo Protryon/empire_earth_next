@@ -212,7 +212,7 @@ fn in_some_slot(u: &UnitView) -> bool {
 }
 
 fn id_of(t: &WorldRead, handle: u64) -> i64 {
-    UnitView::of(t, handle).map_or(-1, |u| i64::from(u.id()))
+    t.with_unit(handle, |u| i64::from(u.id())).unwrap_or(-1)
 }
 
 fn point(x: f32, y: f32) -> String {
@@ -660,17 +660,22 @@ fn find_button(button: i64) -> Option<Point> {
 /// The local player's selected group (the UI's) equals `ids` (as sets).
 fn selected(worker: &'static crate::sim_world::WorldCell, ids: &[i64]) -> bool {
     let group = {
-        let scope = crate::sim_world::WorldScope::read_session(worker);
-        let mut group = Vec::new();
-        if let Some(g) = scope.view().and_then(|w| w.current_player()).and_then(|p| p.selected_group(scope.token())) {
-            for i in 0..g.len() {
-                let h = g.unit_handle(i);
-                if h != 0 {
-                    group.push(id_of(scope.token(), h));
+        let _scope = crate::sim_world::WorldScope::read_session(worker);
+        worker.inspect(std::panic::Location::caller(), |world| {
+            let token = WorldRead::borrowed(world);
+            let mut group = Vec::new();
+            if let Some(g) =
+                WorldView::from_world(world).and_then(|w| w.current_player()).and_then(|p| p.selected_group(&token))
+            {
+                for i in 0..g.len() {
+                    let h = g.unit_handle(i);
+                    if h != 0 {
+                        group.push(id_of(&token, h));
+                    }
                 }
             }
-        }
-        group
+            group
+        })
     };
     let (mut group, mut wanted) = (group, ids.to_vec());
     group.sort_unstable();
@@ -769,7 +774,7 @@ fn scout_target(
     sim_world: &mut ee_sim::World,
 ) {
     let mut best = -1i64;
-    let Some(nature) = world.player(0) else { return };
+    let Some(nature) = world.in_arena(sim_world).player(0) else { return };
     let (wx, wy) = worker.1;
     let mut targets = Vec::new();
     crate::gamecpp::records::visit_player_units(&nature, |_, u| targets.extend(u.unit_id()), sim_world);
@@ -806,7 +811,7 @@ fn choose(
     sim_world: &mut ee_sim::World,
 ) {
     let Some(world) = scope.view() else { return };
-    let Some(player) = world.current_player() else {
+    let Some(player) = world.in_arena(sim_world).current_player() else {
         plan.refusal = Some("no-player");
         return;
     };
@@ -853,6 +858,10 @@ fn choose(
         if matches!(kind, EE_FIXTURE_GATHER | EE_FIXTURE_REPAIR | EE_FIXTURE_REPAIR_QUEUED) { 1 } else { 0 },
         sim_world,
     );
+    let Some(player) = world.in_arena(sim_world).current_player() else {
+        plan.refusal = Some("no-player");
+        return;
+    };
     if kind == EE_FIXTURE_GATHER {
         let Some(worker) = own_complex(plan.units[0], sim_world).map(|u| (u.handle(), u.tile_xy())) else { return };
         for (&id, at) in &points {
@@ -1030,7 +1039,7 @@ fn scout(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_world::Wor
             scope.owner = Some(worker);
             let unit = unit_by_id(target, sim_world);
             let worker = own_complex(worker_id, sim_world);
-            let player = scope.view().and_then(|w| w.current_player());
+            let player = scope.view().and_then(|w| w.in_arena(sim_world).current_player());
             match (unit, worker, player) {
                 (Some(u), Some(w), Some(p)) => {
                     u.resource_amount() > 0

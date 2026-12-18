@@ -56,7 +56,7 @@ impl crate::World {
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 regions.footprint(x, y, size, complex, add);
             }
-            add && playing(WorldView::from_world(world), world.native_restore)
+            add && playing(WorldView::header_of(world), world.native_restore)
         }
     }
 
@@ -69,7 +69,7 @@ impl crate::World {
             let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
             let base = classes.get(up.class_id()?)?.fields.mHitPoints;
             let ratio = super::uu_body::raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)?;
-            playing(WorldView::from_world(world), world.native_restore).then_some(ratio)
+            playing(WorldView::header_of(world), world.native_restore).then_some(ratio)
         }
     }
 }
@@ -79,7 +79,7 @@ impl<T: super::eu_more::UnitRecords> Updates for T {}
 /// Scenario callbacks can replace a unit between each edit. Follow the
 /// current player bucket, including when only installed seats exist.
 pub(crate) fn scenario_unit_in(world: &World, id: u32) -> u64 {
-    match crate::world::WorldView::from_world(world) {
+    match crate::world::WorldView::header_of(world) {
         Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, id),
         None => {
             let id = crate::ids::SavedUnitId::new(id);
@@ -104,7 +104,7 @@ pub(crate) fn saved_order_unit(world: &World, id: u32) -> u64 {
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
 pub fn world_unit_in(w: &World, id: u32) -> u64 {
-    let Some(view) = crate::world::WorldView::from_world(w) else { return 0 };
+    let Some(view) = crate::world::WorldView::header_of(w) else { return 0 };
     world_unit_in_view(w, view, id)
 }
 
@@ -113,7 +113,7 @@ pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, i
     if index as u64 >= view.num_players() {
         return 0;
     }
-    let Some(player) = view.player(index) else { return 0 };
+    let Some(player) = view.in_arena(w).player(index) else { return 0 };
     let bucket = player.player().buckets[id as usize & 0x7f];
     crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64
 }

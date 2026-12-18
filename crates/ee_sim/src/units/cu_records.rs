@@ -639,7 +639,9 @@ impl Query {
             Self::HasComputer => i64::from(registered().is_some_and(|p| !p.objects.mComputerPlayer.is_null())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::Selected => {
-                let selected = owner().and_then(|p| world.groups().get_raw(p.objects.mSelectedGroup.raw() as u64));
+                let selected = owner().and_then(|p| {
+                    world.groups().get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
+                });
                 i64::from(selected.is_some_and(|group| group.units.contains(&units.handle_of_opt(x.unit.mComplexUnit))))
             }
             #[cfg(test)]
@@ -1906,7 +1908,7 @@ mod tests {
         let (cid, member) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let group = w.groups_mut().alloc(Default::default());
         w.groups_mut().get_mut(group).unwrap().units.push(member);
-        p.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        p.objects.mSelectedGroup = Some(group);
         w.set_player(pid, p);
         let mut source = Box::new(Unit::new(true));
         source.rts.mPlayer = Some(pid);

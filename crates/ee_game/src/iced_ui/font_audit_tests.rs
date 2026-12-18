@@ -262,9 +262,8 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
     }
     fn question(&mut self, _text: &[u8], _sim_world: &mut ee_sim::World) {}
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
-    fn call(&mut self, _op: u32, _sim_world: &mut ee_sim::World) {}
-    fn call_with(&mut self, _op: u32, _a: u32, _b: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        1
+    fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+        true
     }
     fn settings(&mut self, _defaults: bool) -> crate::menu::settings_form::EeScreensSettingsRecord {
         crate::menu::settings_form::EeScreensSettingsRecord::default()
@@ -286,6 +285,15 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
 }
 
 impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
+    fn pause(&mut self) {}
+    fn return_to_editor(&mut self) {}
+    fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+    fn request_pause(&mut self) {}
+    fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
+    fn show_briefing(&mut self, _: &mut ee_sim::World) {}
+    fn exit_game(&mut self, _: &mut ee_sim::World) {}
+    fn post_event(&mut self, _: u32) {}
+
     fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
@@ -296,21 +304,21 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
 }
 
 impl crate::menu::chat::ChatHost for RealAuditHost {
-    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        if op == crate::menu::chat::EE_SCREENS_GAME_CL_COUNT {
+    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
+        if op == crate::menu::chat::ChatOp::LogCount {
             2
         } else {
             0
         }
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        if which == crate::menu::chat::EE_SCREENS_TEXT_CL_NAME {
-            format!("Player {}", arg + 1).into_bytes()
-        } else {
-            format!("Attack at dawn ({})!", arg + 1).into_bytes()
+    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        match which {
+            crate::menu::chat::ChatText::Sender(row) => format!("Player {}", row + 1).into_bytes(),
+            crate::menu::chat::ChatText::Message(row) => format!("Attack at dawn ({})!", row + 1).into_bytes(),
+            _ => b"Attack at dawn (1)!".to_vec(),
         }
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
@@ -344,7 +352,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
             levels: [0; 5],
         }
     }
-    fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
+    fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
         unreachable!("records == 0")
     }
     fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {

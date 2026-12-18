@@ -75,7 +75,7 @@ pub trait SightHost {
     /// `EEAddSightCircle` / `EERemoveSightCircle(x, y, radius, player)`
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64, sim_world: &mut crate::World);
     /// `gWorld.mMap->GetTile(x, y)`
-    fn tile(&mut self, x: i32, y: i32) -> u64;
+    fn tile(&mut self, x: i32, y: i32, _world: &crate::World) -> u64;
     /// the tile's `AddSight(player)` / `RemoveSight(player)`
     fn tile_sight(&mut self, on: bool, tile: u64, player: u64, sim_world: &mut crate::World);
     /// the player's `AddSharedSight(tile, x, y)` / `RemoveSharedSight(tile)`
@@ -123,7 +123,7 @@ impl Footprint {
     ) {
         let mut apply = |h: &mut H, player: u64, visible: bool, count_only: bool| {
             for [x, y] in self.tiles() {
-                let tile = h.tile(x, y);
+                let tile = h.tile(x, y, sim_world);
                 // SightOff also records the removal of a missing tile.
                 if self.on && tile == 0 {
                     continue;
@@ -223,7 +223,7 @@ mod tests {
         fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64, _sim_world: &mut crate::World) {
             self.log.push(format!("circle {on} {x} {y} {radius} {player}"));
         }
-        fn tile(&mut self, x: i32, y: i32) -> u64 {
+        fn tile(&mut self, x: i32, y: i32, _world: &crate::World) -> u64 {
             if self.missing == Some((x, y)) {
                 0
             } else {

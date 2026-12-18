@@ -87,6 +87,11 @@ fn s(text: &[u8]) -> String {
 }
 
 impl DiplomacyHost for World {
+    fn shift_down(&mut self) -> bool {
+        self.out.push("  keyentity 225".into());
+        self.shift as i32 > 0
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_DS_PLAYERS => return self.players.len() as u32,
@@ -100,10 +105,6 @@ impl DiplomacyHost for World {
             EE_SCREENS_OP_SHOW => self.out.push(format!("  mode {a} {b}")),
             EE_SCREENS_OP_TRIGGER_HERE => self.out.push(format!("  trigger {a} {b} {}", name_of(c))),
             EE_SCREENS_OP_ENTITY_INDEX => return self.entity,
-            EE_SCREENS_GAME_HK_SHIFT => {
-                self.out.push("  keyentity 225".into());
-                return self.shift as u32;
-            }
             EE_SCREENS_GAME_MG_HAS_PLAYER => {
                 return self.players.get(self.current as usize).is_some_and(|p| p.is_some()) as u32
             }

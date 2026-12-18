@@ -134,7 +134,7 @@ impl NativeComputer {
             .filter(|p| p.raw_id() == u32::from(player.raw()))
             .ok_or("invalid native controller seat")?;
         let objects = &seat.computer().ok_or("missing native computer player")?.objects;
-        if !objects.mNextState.is_null() || objects.mUnitsState.is_some() {
+        if objects.has_strategy() || objects.mUnitsState.is_some() {
             return Err("native controller requires a fresh seat");
         }
         let handle = CpHandle::from(seat.as_handle());

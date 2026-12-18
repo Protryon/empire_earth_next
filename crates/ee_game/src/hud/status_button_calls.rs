@@ -26,7 +26,7 @@ pub(crate) fn call(
         EE_SCREENS_SB_OP_FIRST_TYPE => return c.sbt_first_type(rec, sim_world),
         EE_SCREENS_SB_OP_SEND if a == EE_SCREENS_SB_SEND_UNLOAD => c.sbt_send_unload(rec, sim_world),
         EE_SCREENS_SB_OP_GAME_RESOURCES => return c.sbt_game_resources(sim_world),
-        EE_SCREENS_SB_OP_GAME_CLOCK => return c.sbt_game_clock().to_bits() as i64,
+        EE_SCREENS_SB_OP_GAME_CLOCK => return c.sbt_game_clock(sim_world).to_bits() as i64,
         EE_SCREENS_SB_OP_WORLD_LONG => return c.sbt_world_long(a),
         EE_SCREENS_SB_OP_CHAT_STRING => {
             c.sbt_string_clear();
@@ -51,7 +51,8 @@ pub(crate) fn call(
         }
         EE_SCREENS_SB_OP_CLASS_LAND_BUILDING => {
             let class = c.sbt_class(rec, a, sim_world);
-            return (c.sbt_class_is_land_building(class) && !c.sbt_class_naval_building(rec, a, sim_world)) as i64;
+            return (c.sbt_class_is_land_building(class, sim_world) && !c.sbt_class_naval_building(rec, a, sim_world))
+                as i64;
         }
         EE_SCREENS_SB_OP_CALAMITY_CLASS_COST => {
             let calamity = c.sbt_calamity_class(a);

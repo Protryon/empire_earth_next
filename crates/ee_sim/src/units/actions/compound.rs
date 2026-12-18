@@ -254,8 +254,11 @@ impl ActionReads<'_> {
         self.note(ActionNote::FindStorageGoal, i64::from(any), 0);
         #[cfg(not(test))]
         {
-            let storage =
-                ucn_noted::ee_units_ucn_find_storage(self.owner, self.host.class, self.host.unit, any, sim_world);
+            let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
+                self.owner,
+                self.host.unit,
+                sim_world,
+            );
             if storage != 0 {
                 let goal = crate::units::goal_calls::gather_in(self.owner, false, 0, storage, sim_world);
                 crate::units::goals::set_goal(

@@ -9,11 +9,12 @@
 //! as it is (logged). The group command sweep (group_sweep.rs) writes the log as its USGC record, the gate
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
-use std::ffi::c_void;
-
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
-use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupStart, GroupTransfer, Host, HostRef};
+use crate::units::host::{
+    CalamityRef, EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupRef, GroupStart, GroupTransfer, Host, LoadGoalRef,
+    OrderWarning, PatrolRef, PlayerRef,
+};
 use crate::units::host::{LoadCarrier, OrderMember, PatrolInsert, PatrolTarget, EE_UNIT_ID_NONE};
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
@@ -25,7 +26,7 @@ pub(super) struct GoalTrace {
     pub point: [f32; 3],
     pub first: bool,
     second: bool,
-    pub route: HostRef,
+    pub route: PatrolRef,
 }
 pub(super) fn goal_trace(spec: EeGoalSpec) -> GoalTrace {
     use EeGoalSpec::*;
@@ -37,7 +38,7 @@ pub(super) fn goal_trace(spec: EeGoalSpec) -> GoalTrace {
         second: false,
         units: [EE_UNIT_ID_NONE; 2],
         point: [0.; 3],
-        route: HostRef(std::ptr::null_mut()),
+        route: PatrolRef(0),
     };
     match spec {
         Explore { b1c } => base(1, 10, b1c),
@@ -173,7 +174,7 @@ struct DryGoal {
     /// a load goal's carrier
     unit: u32,
     /// a carrier's real load goal (its reads are made on it; null: none)
-    real: *mut c_void,
+    real: LoadGoalRef,
 }
 
 /// One sweep case owns the dry groups, goals, draws and log. Only reads reach the game.
@@ -193,12 +194,12 @@ fn bits(v: f32) -> u32 {
 }
 
 /// A group as the bodies hold it: its tag + 1 (never dereferenced: every group call is the dry host's).
-fn group_ref(tag: usize) -> HostRef {
-    HostRef((tag + 1) as *mut c_void)
+fn group_ref(tag: usize) -> GroupRef {
+    GroupRef::Simulated(tag + 1)
 }
 
-fn tag(group: HostRef) -> usize {
-    group.0 as usize - 1
+fn tag(group: GroupRef) -> usize {
+    group.simulated() - 1
 }
 
 /// `EEGroup::RemoveUnit` over a dry group: its first place.
@@ -310,11 +311,11 @@ pub(super) trait SweepReads: Host {
     type Inputs;
     fn fill_members(&self, inputs: &Self::Inputs, ids: &[u32], slot: i64) -> Vec<u32>;
     fn resolved(&self, inputs: &Self::Inputs, unit: u32) -> u32;
-    fn pid(&self, inputs: &Self::Inputs, player: HostRef) -> u32;
+    fn pid(&self, inputs: &Self::Inputs, player: PlayerRef) -> u32;
     fn filter_members(&self, inputs: &Self::Inputs, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32;
     fn goal_state_kind(&self, inputs: &Self::Inputs, id: u32) -> u8;
     fn tile(&self, inputs: &Self::Inputs, id: u32) -> (i64, i64);
-    fn route_words(&self, inputs: &Self::Inputs, route: *mut c_void) -> [u32; 2];
+    fn route_words(&self, inputs: &Self::Inputs, route: PatrolRef) -> [u32; 2];
 }
 
 #[cfg(not(test))]
@@ -333,8 +334,8 @@ impl SweepReads for crate::units::host::GameHost<&dyn crate::world::game_hooks::
             EE_UNIT_ID_NONE
         }
     }
-    fn pid(&self, inputs: &Self::Inputs, player: HostRef) -> u32 {
-        inputs.players.get(&(player.0 as u64)).copied().unwrap_or(0)
+    fn pid(&self, inputs: &Self::Inputs, player: PlayerRef) -> u32 {
+        inputs.players.get(&(player.raw())).copied().unwrap_or(0)
     }
     fn filter_members(&self, inputs: &Self::Inputs, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32 {
         inputs.filter(units, compare)
@@ -345,8 +346,8 @@ impl SweepReads for crate::units::host::GameHost<&dyn crate::world::game_hooks::
     fn tile(&self, inputs: &Self::Inputs, id: u32) -> (i64, i64) {
         inputs.live.get(&id).map_or((0, 0), |m| m.tile)
     }
-    fn route_words(&self, inputs: &Self::Inputs, route: *mut c_void) -> [u32; 2] {
-        inputs.route_words(route as u64)
+    fn route_words(&self, inputs: &Self::Inputs, route: PatrolRef) -> [u32; 2] {
+        inputs.route_words(route.raw())
     }
 }
 
@@ -360,7 +361,7 @@ impl SweepReads for crate::units::host::tests::MockHost {
     fn resolved(&self, _: &Self::Inputs, _unit: u32) -> u32 {
         EE_UNIT_ID_NONE
     }
-    fn pid(&self, _: &Self::Inputs, player: HostRef) -> u32 {
+    fn pid(&self, _: &Self::Inputs, player: PlayerRef) -> u32 {
         player.0 as usize as u32
     }
     fn filter_members(
@@ -379,8 +380,8 @@ impl SweepReads for crate::units::host::tests::MockHost {
     fn tile(&self, _: &Self::Inputs, id: u32) -> (i64, i64) {
         (i64::from(id), i64::from(id) + 1)
     }
-    fn route_words(&self, _: &Self::Inputs, route: *mut std::ffi::c_void) -> [u32; 2] {
-        if route.is_null() {
+    fn route_words(&self, _: &Self::Inputs, route: PatrolRef) -> [u32; 2] {
+        if route.is_missing() {
             [0, crate::units::host::EE_UNIT_ID_NONE]
         } else {
             [1, crate::units::host::EE_UNIT_ID_NONE]
@@ -389,7 +390,7 @@ impl SweepReads for crate::units::host::tests::MockHost {
 }
 
 impl<'s, G: SweepReads> DryHost<'s, G> {
-    fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
+    fn can_produce(&mut self, player: PlayerRef, technology: i32) -> bool {
         // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
         // capture's TCST records, which the sweep must not add)
         self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology as u32]);
@@ -416,7 +417,7 @@ impl<'s, G: SweepReads> DryHost<'s, G> {
     pub(super) fn research(
         &mut self,
         #[cfg(test)] records: &mut impl super::research::ResearchRead,
-        player: HostRef,
+        player: PlayerRef,
         building: u32,
         technology: i32,
         five: bool,
@@ -436,7 +437,7 @@ impl<'s, G: SweepReads> DryHost<'s, G> {
     }
 
     /// Group zero always holds the sweep's selection.
-    pub(super) fn selection(&self) -> HostRef {
+    pub(super) fn selection(&self) -> GroupRef {
         group_ref(0)
     }
 
@@ -453,36 +454,40 @@ impl<'s, G: SweepReads> DryHost<'s, G> {
         log.extend_from_slice(ids);
     }
 
-    fn log_route(&mut self, route: HostRef) {
-        self.log(&self.game.route_words(self.inputs, route.0));
+    fn log_route(&mut self, route: PatrolRef) {
+        self.log(&self.game.route_words(self.inputs, route));
     }
 
-    fn log_group(&mut self, code: u32, group: HostRef) {
+    fn log_group(&mut self, code: u32, group: GroupRef) {
         self.log(&[code, tag(group) as u32]);
         Self::log_ids(&mut self.log, &self.groups[tag(group)]);
     }
 
-    fn new_goal(&mut self, goal: DryGoal) -> *mut c_void {
+    fn new_goal(&mut self, goal: DryGoal) -> usize {
         self.goals.push(goal);
-        self.goals.len() as *mut c_void
+        self.goals.len() - 1
     }
 
-    fn goal_of(&self, goal: *mut c_void) -> DryGoal {
-        self.goals[goal as usize - 1]
+    fn goal_of(&self, index: usize) -> DryGoal {
+        self.goals[index]
+    }
+
+    fn load_goal(&self, goal: LoadGoalRef) -> DryGoal {
+        self.goals[goal.raw() as usize - 1]
     }
 
     fn handle(&mut self, goal: DryGoal) -> GoalHandle {
-        GoalHandle::from_ptr(self.new_goal(goal)).expect("a dry goal's handle")
+        GoalHandle::simulated(self.new_goal(goal))
     }
 
-    fn keep(&mut self, group: HostRef, code: u32, filter: crate::units::group::MemberFilter) {
+    fn keep(&mut self, group: GroupRef, code: u32, filter: crate::units::group::MemberFilter) {
         self.mismatches += self.game.filter_members(self.inputs, &mut self.groups[tag(group)], Some(filter));
         self.log_group(code, group);
     }
 }
 
 impl<G: SweepReads> crate::units::commands::CastChecks for DryHost<'_, G> {
-    type Player = HostRef;
+    type Player = PlayerRef;
     fn target_matches(&mut self, request: CastRequest) -> bool {
         let unit = request.unit;
         let [x, y] = request.tile;
@@ -490,7 +495,12 @@ impl<G: SweepReads> crate::units::commands::CastChecks for DryHost<'_, G> {
         self.log(&[CAN_CAST, unit, x as u32, y as u32, request.target]);
         true
     }
-    fn eligible(&mut self, player: HostRef, caster: crate::units::commands::Caster, sim_world: &crate::World) -> bool {
+    fn eligible(
+        &mut self,
+        player: PlayerRef,
+        caster: crate::units::commands::Caster,
+        sim_world: &crate::World,
+    ) -> bool {
         self.caster(player, caster.technology, caster.unit, caster.check, sim_world)
             .is_some_and(|status| status.allowed())
     }
@@ -507,7 +517,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn read_group(
         &mut self,
-        group: HostRef,
+        group: GroupRef,
         out: &mut Vec<u32>,
         request: super::host::GroupRead<'_>,
         sim_world: &mut crate::World,
@@ -545,12 +555,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         self.log_route(trace.route);
         self.log(&[u32::from(made)]);
-        made.then(|| self.handle(DryGoal { ctor: trace.tag, unit: 0, real: std::ptr::null_mut() }))
+        made.then(|| self.handle(DryGoal { ctor: trace.tag, unit: 0, real: LoadGoalRef(0) }))
     }
     fn goal_release(&mut self, goal: GoalHandle, _sim_world: &mut crate::World) {
-        self.log(&[LOG_GOAL_RELEASE, self.goal_of(goal.as_ptr()).ctor]);
+        self.log(&[LOG_GOAL_RELEASE, self.goal_of(goal.index()).ctor]);
     }
-    fn active_group_new(&mut self, _player: HostRef, _sim_world: &mut crate::World) -> HostRef {
+    fn active_group_new(&mut self, _player: PlayerRef, _sim_world: &mut crate::World) -> GroupRef {
         self.groups.push(Vec::new());
         let t = self.groups.len() - 1;
         self.log(&[NEW_GROUP, t as u32]);
@@ -558,11 +568,11 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn form_group(
         &mut self,
-        player: HostRef,
-        selection: HostRef,
+        player: PlayerRef,
+        selection: GroupRef,
         formation: Formation,
         sim_world: &mut crate::World,
-    ) -> Option<HostRef> {
+    ) -> Option<GroupRef> {
         let group = self.active_group_new(player, sim_world);
         let slot = formation.slot();
         let sort = formation.by_speed();
@@ -590,19 +600,19 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         Some(group)
     }
-    fn group_release(&mut self, group: HostRef, _sim_world: &mut crate::World) {
+    fn group_release(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
         self.log(&[RELEASE, tag(group) as u32]);
     }
-    fn pending_push(&mut self, player: HostRef, group: HostRef, _sim_world: &mut crate::World) {
+    fn pending_push(&mut self, player: PlayerRef, group: GroupRef, _sim_world: &mut crate::World) {
         self.log(&[PENDING, self.game.pid(self.inputs, player), tag(group) as u32]);
     }
-    fn group_keep_mobile(&mut self, group: HostRef, _sim_world: &mut crate::World) {
+    fn group_keep_mobile(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
         self.game.filter_members(self.inputs, &mut self.groups[tag(group)], None);
         self.log_group(KEEP_MOBILE, group);
     }
     fn group_order(
         &mut self,
-        group: HostRef,
+        group: GroupRef,
         goal: GroupGoal,
         queued: bool,
         action: i32,
@@ -617,7 +627,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         let goal = goal.record(self, sim_world);
         if let Some(goal) = goal {
-            self.log(&[SET_GOAL, tag(group) as u32, self.goal_of(goal.as_ptr()).ctor, u32::from(queued)]);
+            self.log(&[SET_GOAL, tag(group) as u32, self.goal_of(goal.index()).ctor, u32::from(queued)]);
         }
         self.log(&[SET_ACTION, tag(group) as u32, action as u32]);
         if let GroupStart::Publish(player) = start {
@@ -625,7 +635,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         self.log(&[PLAN, tag(group) as u32]);
     }
-    fn acknowledge_group(&mut self, player: HostRef, group: HostRef, _sim_world: &mut crate::World) {
+    fn acknowledge_group(&mut self, player: PlayerRef, group: GroupRef, _sim_world: &mut crate::World) {
         let count = self.groups[tag(group)].len();
         if count == 0 {
             return;
@@ -640,14 +650,14 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[MAP_HEIGHT, bits(x), bits(y), bits(h)]);
         Some(h)
     }
-    fn group_keep_ground_attackers(&mut self, group: HostRef, _sim_world: &mut crate::World) {
+    fn group_keep_ground_attackers(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
         self.keep(group, KEEP_GROUND, crate::units::group::MemberFilter::GroundAttackers);
     }
     fn send_group_command(
         &mut self,
-        group: HostRef,
+        group: GroupRef,
         target: u32,
-        player: HostRef,
+        player: PlayerRef,
         command: i32,
         queue: i32,
         _sim_world: &mut crate::World,
@@ -661,7 +671,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             queue as u32,
         ]);
     }
-    fn acknowledge_unit(&mut self, player: HostRef, unit: u32, _sim_world: &mut crate::World) {
+    fn acknowledge_unit(&mut self, player: PlayerRef, unit: u32, _sim_world: &mut crate::World) {
         self.log(&[ACKNOWLEDGE_UNIT, self.game.pid(self.inputs, player), unit]);
     }
     fn patrol_leader(
@@ -677,11 +687,11 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         Some((unit, point))
     }
-    fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef, _sim_world: &mut crate::World) {
+    fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: PlayerRef, _sim_world: &mut crate::World) {
         let (x, y) = self.game.tile(self.inputs, target);
         self.log(&[ADD_UNIT_TILE, unit, target, self.game.pid(self.inputs, player), bits(x as f32), bits(y as f32)]);
     }
-    fn unit_patrol_group(&mut self, unit: u32, sim_world: &crate::World) -> HostRef {
+    fn unit_patrol_group(&mut self, unit: u32, sim_world: &crate::World) -> PatrolRef {
         let route = self.game.unit_patrol_group(unit, sim_world);
         self.log(&[ROUTE, unit]);
         self.log_route(route);
@@ -690,7 +700,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
         self.game.command_unit_type(unit, sim_world)
     }
-    fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64, _sim_world: &mut crate::World) {
+    fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
         self.log(&[SPREAD_TILE, tag(group) as u32, x as u32, y as u32]);
     }
     fn unit_add_build_target(&mut self, unit: u32, target: u32, _sim_world: &mut crate::World) {
@@ -699,19 +709,19 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_order_repair(&mut self, unit: u32, target: u32, _sim_world: &mut crate::World) {
         self.log(&[ORDER_REPAIR, unit, target]);
     }
-    fn group_add_member(&mut self, group: HostRef, unit: u32, _sim_world: &mut crate::World) {
+    fn group_add_member(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
         self.log(&[ADD_MEMBER, tag(group) as u32, unit]);
     }
-    fn group_keep_non_citizens(&mut self, group: HostRef, _sim_world: &mut crate::World) {
+    fn group_keep_non_citizens(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
         self.keep(group, KEEP_NON_CITIZENS, crate::units::group::MemberFilter::NonCitizens);
     }
-    fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32, _sim_world: &mut crate::World) {
+    fn patrol_new_lone(&mut self, player: PlayerRef, x: f32, y: f32, _sim_world: &mut crate::World) {
         self.log(&[LONE_PATROL, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
     fn patrol_target(
         &mut self,
         member: OrderMember,
-        player: HostRef,
+        player: PlayerRef,
         sim_world: &crate::World,
     ) -> Option<PatrolTarget> {
         let unit = member.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
@@ -727,12 +737,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         at: PatrolInsert,
         x: f32,
         y: f32,
-        player: HostRef,
+        player: PlayerRef,
         _sim_world: &mut crate::World,
     ) {
         self.log(&[INSERT_POINT, at.unit, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
-    fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef, _sim_world: &mut crate::World) {
+    fn patrol_add_point(&mut self, route: PatrolRef, x: f32, y: f32, player: PlayerRef, _sim_world: &mut crate::World) {
         self.log(&[ADD_POINT]);
         self.log_route(route);
         self.log(&[self.game.pid(self.inputs, player), bits(x), bits(y)]);
@@ -742,18 +752,24 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         goal: &GoalHandle,
         x: f32,
         y: f32,
-        player: HostRef,
+        player: PlayerRef,
         _sim_world: &mut crate::World,
     ) {
         self.log(&[
             LOG_GOAL_ADD_POINT,
-            self.goal_of(goal.as_ptr()).ctor,
+            self.goal_of(goal.index()).ctor,
             self.game.pid(self.inputs, player),
             bits(x),
             bits(y),
         ]);
     }
-    fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64, _sim_world: &mut crate::World) {
+    fn group_spread_around_unit(
+        &mut self,
+        group: GroupRef,
+        target: u32,
+        [x, y]: [i64; 2],
+        _sim_world: &mut crate::World,
+    ) {
         self.log(&[SPREAD_UNIT, tag(group) as u32, target, x as u32, y as u32]);
     }
     fn unit_complex_id(&mut self, unit: u32, sim_world: &crate::World) -> u32 {
@@ -773,12 +789,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[PATH_POINT, first, bits(x), bits(y), bits(nx), bits(ny), bits(z)]);
         Some((nx, ny, z))
     }
-    fn group_keep_citizens(&mut self, group: HostRef, _sim_world: &mut crate::World) {
+    fn group_keep_citizens(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
         self.keep(group, KEEP_CITIZENS, crate::units::group::MemberFilter::Citizens);
     }
     fn wall_plan(
         &mut self,
-        player: HostRef,
+        player: PlayerRef,
         technology: i32,
         start: (f32, f32),
         end: (f32, f32),
@@ -796,12 +812,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         // the dry plan's pieces (never read: the dry build only logs)
         vec![0; 2]
     }
-    fn wall_build(&mut self, group: HostRef, _pieces: &[u64], _sim_world: &mut crate::World) {
+    fn wall_build(&mut self, group: GroupRef, _pieces: &[u64], _sim_world: &mut crate::World) {
         self.log(&[WALL_BUILD, tag(group) as u32]);
         // The dry plan always yields two pieces. Preserve the historical end-of-plan trace.
         self.log(&[WALL_RELEASE]);
     }
-    fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64, _sim_world: &mut crate::World) {
+    fn group_spread_for_unload(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
         self.log(&[SPREAD_UNLOAD, tag(group) as u32, x as u32, y as u32]);
     }
     fn unit_can_unload(&mut self, unit: u32, sim_world: &mut crate::World) -> bool {
@@ -817,20 +833,17 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     ) -> Option<u32> {
         let unit = ids.iter().copied().find(|&id| self.unit_can_unload(id, sim_world))?;
         if let Some(goal) = goal {
-            self.log(&[SET_TRANSPORT, self.goal_of(goal.as_ptr()).ctor, unit]);
+            self.log(&[SET_TRANSPORT, self.goal_of(goal.index()).ctor, unit]);
         }
         Some(unit)
     }
     fn goal_can_unload(&mut self, goal: &GoalHandle, _sim_world: &mut crate::World) -> bool {
-        self.log(&[CAN_UNLOAD_THERE, self.goal_of(goal.as_ptr()).ctor]);
+        self.log(&[CAN_UNLOAD_THERE, self.goal_of(goal.index()).ctor]);
         true
-    }
-    fn unload_warning(&mut self, player: HostRef, x: i64, y: i64, _sim_world: &mut crate::World) {
-        self.log(&[UNLOAD_WARNING, self.game.pid(self.inputs, player), x as u32, y as u32]);
     }
     fn building_technology(
         &mut self,
-        player: HostRef,
+        player: PlayerRef,
         technology: i32,
         builder: super::host::BuildingRequest,
         sim_world: &mut crate::World,
@@ -857,8 +870,14 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         choice
     }
-    fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64, sim_world: &crate::World) -> bool {
-        let r = self.game.can_place_on_tile(player, unit_type, x, y, sim_world);
+    fn can_place_on_tile(
+        &mut self,
+        player: PlayerRef,
+        unit_type: i32,
+        [x, y]: [i64; 2],
+        sim_world: &crate::World,
+    ) -> bool {
+        let r = self.game.can_place_on_tile(player, unit_type, [x, y], sim_world);
         self.log(&[CAN_PLACE, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32, u32::from(r)]);
         true
     }
@@ -910,18 +929,18 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[WORK_FARM, farm, unit]);
     }
     fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, _sim_world: &mut crate::World) {
-        self.log(&[UNIT_SET_GOAL, unit, self.goal_of(goal.as_ptr()).ctor]);
+        self.log(&[UNIT_SET_GOAL, unit, self.goal_of(goal.index()).ctor]);
     }
-    fn finish_pending_group(&mut self, player: HostRef, group: HostRef, sim_world: &mut crate::World) {
+    fn finish_pending_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
         self.pending_push(player, group, sim_world);
         self.log(&[FINISH, tag(group) as u32]);
     }
     fn calamity_of(
         &mut self,
-        player: HostRef,
+        player: PlayerRef,
         technology: i32,
         sim_world: &crate::World,
-    ) -> Option<(HostRef, i32, bool)> {
+    ) -> Option<(CalamityRef, i32, bool)> {
         let c = self.game.calamity_of(player, technology, sim_world);
         let (class_enum, all) = c.map_or((0, false), |(_, e, a)| (e, a));
         self.log(&[
@@ -936,7 +955,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn cast_member(
         &mut self,
-        player: HostRef,
+        player: PlayerRef,
         request: CastRequest<super::host::OrderMember>,
         sim_world: &crate::World,
     ) -> Option<(u32, bool)> {
@@ -945,7 +964,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn caster(
         &mut self,
-        player: HostRef,
+        player: PlayerRef,
         technology: i32,
         unit: u32,
         check: CastCheck,
@@ -965,16 +984,16 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         Some(result)
     }
-    fn unit_player(&mut self, unit: u32, sim_world: &crate::World) -> HostRef {
+    fn unit_player(&mut self, unit: u32, sim_world: &crate::World) -> PlayerRef {
         let p = self.game.unit_player(unit, sim_world);
         self.log(&[UNIT_PLAYER, unit, self.game.pid(self.inputs, p)]);
         p
     }
     fn group_split_calamity_casters(
         &mut self,
-        group: HostRef,
-        class: HostRef,
-        player: HostRef,
+        group: GroupRef,
+        class: CalamityRef,
+        player: PlayerRef,
         technology: i32,
         target: u32,
         sim_world: &mut crate::World,
@@ -987,7 +1006,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             let u = units[i];
             if self
                 .game
-                .caster(player, technology, u, CastCheck::Split(class.0 as u64), sim_world)
+                .caster(player, technology, u, CastCheck::Split(class.raw()), sim_world)
                 .is_some_and(|status| status.allowed())
             {
                 i += 1;
@@ -999,12 +1018,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         Self::log_ids(&mut self.log, &self.groups[tag(group)]);
     }
     fn goal_clone(&mut self, goal: &GoalHandle, _sim_world: &mut crate::World) -> Option<GoalHandle> {
-        let g = self.goal_of(goal.as_ptr());
+        let g = self.goal_of(goal.index());
         let h = self.handle(g);
         self.log(&[CLONE, g.ctor]);
         Some(h)
     }
-    fn group_remove_unit(&mut self, group: HostRef, unit: u32, _sim_world: &mut crate::World) {
+    fn group_remove_unit(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
         self.log(&[REMOVE_UNIT, tag(group) as u32, unit]);
         let units = &mut self.groups[tag(group)];
         remove_first(units, self.game.resolved(self.inputs, unit));
@@ -1012,26 +1031,32 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_clear_goals(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.log(&[CLEAR_GOALS, unit]);
     }
-    fn player_selection(&mut self, player: HostRef, _sim_world: &crate::World) -> HostRef {
+    fn player_selection(&mut self, player: PlayerRef, _sim_world: &crate::World) -> GroupRef {
         self.log(&[PLAYER_SELECTION, self.game.pid(self.inputs, player)]);
         group_ref(0) // the sweep's selection
     }
     fn airport_selection(
         &mut self,
-        selection: HostRef,
-        player: HostRef,
+        selection: GroupRef,
+        player: PlayerRef,
         target: Option<crate::units::rally::AirportTarget>,
         ids: &mut Vec<u32>,
         sim_world: &mut crate::World,
     ) -> Option<(crate::units::store::EeUnitRecord, bool)> {
         ids.clear();
-        if !selection.0.is_null() {
+        if !selection.is_missing() {
             self.group_ids(selection, ids, sim_world);
         }
         // The sweep owns selection order. Only the target is live.
-        self.game.airport_selection(HostRef(std::ptr::null_mut()), player, target, &mut Vec::new(), sim_world)
+        self.game.airport_selection(GroupRef::Missing, player, target, &mut Vec::new(), sim_world)
     }
-    fn rally_attack(&mut self, target: u32, viewer: HostRef, aircraft: Option<u32>, sim_world: &crate::World) -> bool {
+    fn rally_attack(
+        &mut self,
+        target: u32,
+        viewer: PlayerRef,
+        aircraft: Option<u32>,
+        sim_world: &crate::World,
+    ) -> bool {
         self.game.rally_attack(target, viewer, aircraft, sim_world)
     }
     fn unit_max_hit_points(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
@@ -1058,20 +1083,20 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[CLEAR_ALL_QUEUES, unit]);
     }
     fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, _sim_world: &mut crate::World) {
-        self.log(&[QUEUE_GOAL, unit, self.goal_of(goal.as_ptr()).ctor, queue as u32]);
+        self.log(&[QUEUE_GOAL, unit, self.goal_of(goal.index()).ctor, queue as u32]);
     }
     fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, _sim_world: &mut crate::World) {
         self.log(&[QUEUE_TIMER, unit, queue as u32, ms as u32]);
     }
     fn unit_goal_clone(&mut self, unit: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
         let kind = self.game.goal_state_kind(self.inputs, unit);
-        let h = self.handle(DryGoal { ctor: CTOR_GOAL_STATE, unit: 0, real: std::ptr::null_mut() });
+        let h = self.handle(DryGoal { ctor: CTOR_GOAL_STATE, unit: 0, real: LoadGoalRef(0) });
         self.log(&[LOG_GOAL_STATE_CLONE, unit, u32::from(kind)]);
         Some(h)
     }
     fn garrison_rally_load(&mut self, garrison: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
         // valid (the load goal is not made: a goal is a world change)
-        let h = self.handle(DryGoal { ctor: CTOR_GARRISON_LOAD, unit: 0, real: std::ptr::null_mut() });
+        let h = self.handle(DryGoal { ctor: CTOR_GARRISON_LOAD, unit: 0, real: LoadGoalRef(0) });
         self.log(&[GARRISON_LOAD, garrison]);
         Some(h)
     }
@@ -1107,15 +1132,16 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         let carrier = self.game.load_carrier(part, kind, sim_world);
         self.log(&[COMPLEX_OF, part, carrier.as_ref().map_or(EE_UNIT_ID_NONE, |c| c.id)]);
         let mut carrier = carrier?;
-        let real = carrier.goal.0;
-        self.log(&[LOAD_GOAL, carrier.id, u32::from(kind), u32::from(!real.is_null())]);
-        if !real.is_null() {
-            carrier.goal = HostRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, unit: carrier.id, real }));
+        let real = carrier.goal;
+        self.log(&[LOAD_GOAL, carrier.id, u32::from(kind), u32::from(!real.is_missing())]);
+        if !real.is_missing() {
+            carrier.goal =
+                LoadGoalRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, unit: carrier.id, real }) as u64 + 1);
         }
         Some(carrier)
     }
-    fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32], _sim_world: &mut crate::World) {
-        self.log(&[ADD_LOAD_UNITS, self.goal_of(goal.0).ctor]);
+    fn load_goal_add_units(&mut self, goal: LoadGoalRef, units: &[u32], _sim_world: &mut crate::World) {
+        self.log(&[ADD_LOAD_UNITS, self.load_goal(goal).ctor]);
         Self::log_ids(&mut self.log, units);
     }
     fn load_goal_new(
@@ -1125,36 +1151,46 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         units: &[u32],
         flag: bool,
         _sim_world: &mut crate::World,
-    ) -> HostRef {
+    ) -> LoadGoalRef {
         self.log(&[NEW_LOAD, u32::from(kind), carrier, u32::from(flag)]);
         Self::log_ids(&mut self.log, units);
-        HostRef(self.new_goal(DryGoal { ctor: CTOR_NEW_LOAD, unit: carrier, real: std::ptr::null_mut() }))
+        LoadGoalRef(self.new_goal(DryGoal { ctor: CTOR_NEW_LOAD, unit: carrier, real: LoadGoalRef(0) }) as u64 + 1)
     }
-    fn load_goal_fields(&mut self, goal: HostRef, sim_world: &crate::World) -> (bool, i32, i32) {
+    fn load_goal_fields(&mut self, goal: LoadGoalRef, sim_world: &crate::World) -> (bool, i32, i32) {
         // a load goal the dry host made is valid for an even carrier id and its tile is the carrier's
-        let g = self.goal_of(goal.0);
-        let (valid, x, y) = if g.real.is_null() {
+        let g = self.load_goal(goal);
+        let (valid, x, y) = if g.real.is_missing() {
             let (x, y) = self.game.tile(self.inputs, g.unit);
             (g.unit & 1 == 0, x as i32, y as i32)
         } else {
-            self.game.load_goal_fields(HostRef(g.real), sim_world)
+            self.game.load_goal_fields(g.real, sim_world)
         };
         self.log(&[LOAD_FIELDS, g.ctor, u32::from(valid), x as u32, y as u32]);
         (valid, x, y)
     }
-    fn load_goal_clone(&mut self, goal: HostRef, _sim_world: &mut crate::World) -> Option<GoalHandle> {
-        let g = self.goal_of(goal.0);
+    fn load_goal_clone(&mut self, goal: LoadGoalRef, _sim_world: &mut crate::World) -> Option<GoalHandle> {
+        let g = self.load_goal(goal);
         let h = self.handle(g);
         self.log(&[CLONE, g.ctor]);
         Some(h)
     }
-    fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef, _sim_world: &mut crate::World) {
-        self.log(&[UNIT_SET_GOAL, unit, self.goal_of(goal.0).ctor]);
+    fn unit_take_load_goal(&mut self, unit: u32, goal: LoadGoalRef, _sim_world: &mut crate::World) {
+        self.log(&[UNIT_SET_GOAL, unit, self.load_goal(goal).ctor]);
     }
-    fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32, _sim_world: &mut crate::World) {
-        self.log(&[EVENT, self.game.pid(self.inputs, player), x as u32, y as u32, code as u32]);
+    fn order_warning(
+        &mut self,
+        player: PlayerRef,
+        [x, y]: [i64; 2],
+        warning: OrderWarning,
+        _sim_world: &mut crate::World,
+    ) {
+        let pid = self.game.pid(self.inputs, player);
+        match warning {
+            OrderWarning::Unload => self.log(&[UNLOAD_WARNING, pid, x as u32, y as u32]),
+            OrderWarning::Garrison => self.log(&[EVENT, pid, x as u32, y as u32, warning.message() as u32]),
+        }
     }
-    fn group_add_unit(&mut self, group: HostRef, unit: u32, _sim_world: &mut crate::World) {
+    fn group_add_unit(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
         self.log(&[ADD_UNIT, tag(group) as u32, unit]);
         let units = &mut self.groups[tag(group)];
         units.push(self.game.resolved(self.inputs, unit));
@@ -1177,7 +1213,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn hack_placement(
         &mut self,
-        sender: HostRef,
+        sender: PlayerRef,
         request: hack::Request,
         sim_world: &crate::World,
     ) -> (i32, Option<hack::Placement>) {
@@ -1189,11 +1225,23 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
 }
 
 impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<'_, G> {
-    fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64, _sim_world: &mut crate::World) -> u32 {
+    fn make_building(
+        &mut self,
+        player: PlayerRef,
+        unit_type: i32,
+        [x, y]: [i64; 2],
+        _sim_world: &mut crate::World,
+    ) -> u32 {
         self.log(&[MAKE_BUILDING, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32]);
         DRY_BUILDING
     }
-    fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64, _sim_world: &mut crate::World) {
+    fn hack_create_building(
+        &mut self,
+        unit_type: i32,
+        [x, y]: [i64; 2],
+        player_id: i64,
+        _sim_world: &mut crate::World,
+    ) {
         self.log(&[HACK_BUILDING, unit_type as u32, x as u32, y as u32, player_id as u32]);
     }
 }

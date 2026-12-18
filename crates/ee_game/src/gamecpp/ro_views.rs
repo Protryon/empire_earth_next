@@ -678,7 +678,7 @@ fn orthographic() -> bool {
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
 pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>) {
-    let rts = view.rts().get();
+    let rts = *view.rts().get();
     let camera = rts.mTransformation;
     let yaw = rts.mCameraYaw;
     let pitch = rts.mCameraPitch;
@@ -728,11 +728,7 @@ pub(super) fn rc_fill(
     if !rfil::active() {
         return;
     }
-    let ticks = if super::globals::have!(gPhysics) {
-        (crate::gamecpp::records::with_g_physics(|o| o.rts.mTicksRun.get()) as i64) as u32
-    } else {
-        0
-    };
+    let ticks = owner.try_physics().map_or(0, |physics| physics.worker().rts.mTicksRun.get());
     let world_transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })

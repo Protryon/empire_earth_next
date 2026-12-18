@@ -15,11 +15,12 @@ import rust_build
 
 
 class SimulationDependencies(unittest.TestCase):
-    def check(self, sim="", base="", game=""):
+    def check(self, sim="", base="", game="", lua=""):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, CARGO_NET_OFFLINE="true"):
             root = pathlib.Path(directory)
             (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\nresolver = "2"\n')
-            for name, deps in [("ee_sim", sim), ("ee_base", base), ("ee_game", game), ("future_ui", "")]:
+            for name, deps in [("ee_sim", sim), ("ee_base", base), ("ee_game", game), ("ee_lua", lua),
+                               ("future_ui", "")]:
                 crate = root / "crates" / name
                 (crate / "src").mkdir(parents=True)
                 (crate / "src/lib.rs").touch()
@@ -31,6 +32,14 @@ class SimulationDependencies(unittest.TestCase):
                     contextlib.redirect_stderr(output):
                 code = rust_build.sim_dependencies()
             return code, output.getvalue()
+
+    def test_native_vm_is_allowed_but_cannot_import_the_game(self):
+        dep = '[dependencies]\nee_lua = {path = "../ee_lua"}'
+        code, log = self.check(dep)
+        self.assertEqual(code, 0, log)
+        code, log = self.check(dep, lua='[dependencies]\nee_game = {path = "../ee_game"}')
+        self.assertEqual(code, 1, log)
+        self.assertIn("ee_sim -> ee_lua -> ee_game", log)
 
     def test_direct_dependency(self):
         code, log = self.check('[dependencies]\nee_game = {path = "../ee_game"}')

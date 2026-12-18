@@ -42,7 +42,7 @@ pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
         }
         EE_SCREENS_MF_OP_UPDATE_JIT => {
             // (gUserInterface->UpdateJITManufacturing() when there is the UI object)
-            crate::ui_runtime::ui_objects_ffi::post_if_ui(0x416);
+            ui_objects::UiSignal::RefreshGroup.post();
             0
         }
         EE_SCREENS_MF_OP_SET_MUTED => {

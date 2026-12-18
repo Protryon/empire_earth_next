@@ -900,7 +900,7 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
             let order = &world.goals().get_raw(queued).unwrap().state;
             let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
             assert_eq!(groups.pending.len(), 1);
-            let group = world.groups().get_raw(groups.pending[0]).unwrap();
+            let group = world.groups().get(groups.pending[0]).unwrap();
             assert_eq!(group.units, [world.units().handle_of(s.key).unwrap()]);
             let plan = &world.goals().get_raw(group.goal).unwrap().state;
             if action == 7 {
@@ -2732,8 +2732,8 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
         (p.as_handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().handle_of(s.key).unwrap())
     });
     let mut groups = GameGroups::for_owner(&s.owner);
-    s.owner.update(|sim_world| group_obj::add(&mut groups, active.cast(), member, sim_world));
-    s.owner.update(|sim_world| group_obj::add(&mut groups, saved.cast(), member, sim_world));
+    s.owner.update(|sim_world| group_obj::add(&mut groups, active.unwrap(), member, sim_world));
+    s.owner.update(|sim_world| group_obj::add(&mut groups, saved.unwrap(), member, sim_world));
     s.owner.update(|sim_world| selection::update_selection(&mut groups, player, member, false, sim_world));
     s.owner.update(|sim_world| group_obj::copy_player_selection(&mut groups, player, sim_world));
     let verify = |empty| {
@@ -2741,14 +2741,14 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
             let objects = &world.player(slot).unwrap().objects;
             assert_eq!(objects.mViewedUnit.raw() == 0, empty);
             for selection in [objects.mActiveGroup, objects.mSelectedGroup] {
-                let units = &world.groups().get_raw(selection.raw() as u64).unwrap().units;
+                let units = &world.groups().get(selection.unwrap()).unwrap().units;
                 if empty {
                     assert!(units.is_empty())
                 } else {
                     assert_eq!(units, &[member])
                 }
             }
-            assert_eq!(world.groups().get_raw(saved.raw() as u64).unwrap().units, [member]);
+            assert_eq!(world.groups().get(saved.unwrap()).unwrap().units, [member]);
         })
     };
     verify(false);
@@ -3082,7 +3082,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let groups = player.group_lists.as_ref().unwrap();
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
-        let group = w.groups().get_raw(groups.running[0]).unwrap();
+        let group = w.groups().get(groups.running[0]).unwrap();
         assert_eq!(group.units, [unit.as_handle()]);
         let route = patrol::group_in(w, group.goal);
         assert_eq!(patrol::group_in(w, member), route);

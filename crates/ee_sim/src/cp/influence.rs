@@ -184,7 +184,12 @@ pub fn enemy_indices(
 }
 
 /// [`enemy_indices`] over the world's views: `player`'s slot of `world`.
-pub fn world_enemies(world: &WorldView<'_>, player: u32, players: u32, with_first: bool) -> Option<Vec<usize>> {
+pub fn world_enemies(
+    world: &crate::world::ArenaView<'_>,
+    player: u32,
+    players: u32,
+    with_first: bool,
+) -> Option<Vec<usize>> {
     let me: Option<PlayerView<'_>> = world.player(player as usize);
     enemy_indices(
         players,

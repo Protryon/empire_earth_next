@@ -101,7 +101,10 @@ fn place_wall_and_gate_call_the_rust_action() {
     let mut fake = Fake::new();
     fake.answers.insert(EE_SCREENS_SEUNX_WALL_TECH, 77);
     let (_, calls) = run(&mut fake, EE_SCREENS_SEUN_OP_PLACE_WALL, [0x10, 0x20, 0], &mut [2, 0, 0, 0], &mut [0.0; 4]);
-    assert_eq!(calls, vec![SewCall::Wall(0x100, 3.0, 4.0, 7.0, 8.0, 2, 77)]);
+    assert_eq!(
+        calls,
+        vec![SewCall::Wall(0x100, SewWall { start: (3., 4.), end: (7., 8.), player: 2, technology: 77 })]
+    );
     assert_eq!(fake.lines[2].1, 0x20);
     let mut fake = Fake::new();
     fake.answers.insert(EE_SCREENS_SEUNX_GATE_TILE_X, 5);
@@ -109,7 +112,7 @@ fn place_wall_and_gate_call_the_rust_action() {
     fake.answers.insert(EE_SCREENS_SEUNX_GATE_TECH, 8);
     fake.answers.insert(EE_SCREENS_SEUNX_GATE_DIRECTION, 3);
     let (_, calls) = run(&mut fake, EE_SCREENS_SEUN_OP_PLACE_GATE, [0x10, 0x20, 0], &mut [1, 0, 0, 0], &mut [0.0; 4]);
-    assert_eq!(calls, vec![SewCall::Gate(0x100, 5, 6, 1, 8, 3)]);
+    assert_eq!(calls, vec![SewCall::Gate(0x100, SewGate { x: 5, y: 6, player: 1, technology: 8, direction: 3 })]);
     let mut fake = Fake::new();
     let (r, calls) = run(&mut fake, EE_SCREENS_SEUN_OP_MOVING, [0x30, 0, 0], &mut [0; 4], &mut [0.0; 4]);
     assert_eq!((r, calls), (Some(1), vec![SewCall::Moving(0x100)]));

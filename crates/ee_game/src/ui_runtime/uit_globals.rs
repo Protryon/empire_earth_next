@@ -60,8 +60,14 @@ pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {
     crate::gamecpp::utilities::order_at_cursor(ui.owner, &ui.session, &point, 0, sim_world);
 }
 /// Split the HUD timer into whole minutes and remaining seconds.
-pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {
-    (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(get!(gPhysics), time);
+pub(crate) fn mg_minutes_seconds(
+    time: u32,
+    minutes: EeScreensShimULongOut,
+    seconds: EeScreensShimULongOut,
+    world: &ee_sim::World,
+) {
+    let time = if time == 0 { world.shared.clock.saved().mGameTime as u32 } else { time };
+    (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(time);
 }
 pub(crate) fn civ_builder_button_blinking(blinking: bool, sim_world: &mut ee_sim::World) {
     crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking(blinking, sim_world);
@@ -74,9 +80,8 @@ pub(crate) fn ug_music() {
 pub(crate) fn ug_is_client() -> bool {
     crate::gamecpp::net::global().is_client()
 }
-/// `gPhysics->GetGameClock()` (its saved block's member).
-pub(crate) fn sbt_game_clock() -> f32 {
-    crate::physics::hud_game_clock()
+pub(crate) fn sbt_game_clock(world: &ee_sim::World) -> f32 {
+    world.shared.clock.saved().mGameClock
 }
 
 use crate::menu::dialog::request::Answer;

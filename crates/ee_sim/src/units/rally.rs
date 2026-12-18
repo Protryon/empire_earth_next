@@ -10,7 +10,7 @@
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
 use crate::units::group::unit_type;
-use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
 
 /// `kUnitTypeAirport`, `kUnitTypeNavyYard`, `kUnitTypeFarm`, `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
@@ -120,8 +120,8 @@ fn airport_override_still_requires_a_listed_enemy() {
 #[allow(clippy::too_many_arguments)]
 pub fn set_airport_command(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     x: f32,
     y: f32,
     command: i32,
@@ -159,7 +159,7 @@ pub fn set_airport_command(
     if found && !attack {
         goal = location_goal(host, x, y, sim_world);
     }
-    if !selection.0.is_null() {
+    if !selection.is_missing() {
         for &unit in &ids {
             if unit_type(host, unit, sim_world) != UNIT_TYPE_AIRPORT {
                 continue;
@@ -232,7 +232,7 @@ struct Rally {
 fn rally_goal(
     host: &mut impl Host,
     building: &EeUnitRecord,
-    owner: HostRef,
+    owner: PlayerRef,
     x: f32,
     y: f32,
     target: &EeUnitRecord,
@@ -335,7 +335,7 @@ fn rally_goal(
 #[allow(clippy::too_many_arguments)]
 pub fn set_rally_goal(
     host: &mut impl Host,
-    player: HostRef,
+    player: PlayerRef,
     building_id: u32,
     x: f32,
     y: f32,
@@ -347,7 +347,7 @@ pub fn set_rally_goal(
         return;
     };
     let building = source.building;
-    let owner = HostRef(building.player as usize as *mut std::ffi::c_void);
+    let owner = PlayerRef(building.player);
     let rally = if let Some((target, hostile)) = source.target {
         rally_goal(host, &building, owner, x, y, &target, hostile, sim_world)
     } else {
@@ -362,7 +362,7 @@ pub fn set_rally_goal(
     let listed = rally.has_goal && !rally.clear;
     let building_type = building.unit_type;
     let selection = host.player_selection(owner, sim_world);
-    if !selection.0.is_null() {
+    if !selection.is_missing() {
         let mut ids = Vec::new();
         host.group_ids(selection, &mut ids, sim_world);
         let first = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
@@ -451,8 +451,8 @@ pub(crate) fn selected(host: &mut impl Host, id: u32, sim_world: &crate::World) 
 /// airport its five queues, a naval or space building with air traffic its queues 0 and 1, a navy yard its queues
 /// 0 and 2 (each then opens: Airport Open, and its air traffic controller's queue for it is cleared), an aircraft
 /// its queue 1; then every unit refreshes its goals. The queues are cleared alone (`mGoalQueues[i].Clear()`).
-pub fn clear_airport_commands(host: &mut impl Host, selection: HostRef, sim_world: &mut crate::World) {
-    if selection.0.is_null() {
+pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_world: &mut crate::World) {
+    if selection.is_missing() {
         return;
     }
     let mut ids = Vec::new();
@@ -495,8 +495,8 @@ fn airborne(command: i64) -> bool {
 /// (`airborne`) takes a move to its own tile (`new EEUGLocation(tile x, tile y, 0, false, true, false, 0, false,
 /// false)`) and prepares to move; then its class hears of the action. Any other unit halts. A null selection does
 /// nothing (the original read through it).
-pub fn stop_active_group(host: &mut impl Host, selection: HostRef, sim_world: &mut crate::World) {
-    if selection.0.is_null() {
+pub fn stop_active_group(host: &mut impl Host, selection: GroupRef, sim_world: &mut crate::World) {
+    if selection.is_missing() {
         return;
     }
     let mut ids = Vec::new();
@@ -535,14 +535,13 @@ mod tests {
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::players::PlayerRecord;
-    use std::ffi::c_void;
 
     const P: usize = 0x500;
     const Q: usize = 0x600;
     const S: usize = 0x10;
 
-    fn r(a: usize) -> HostRef {
-        HostRef(a as *mut c_void)
+    fn r<T: From<usize>>(raw: usize) -> T {
+        raw.into()
     }
 
     fn unit(id: u32, player: usize, unit_type: i64, category: i64) -> EeUnitRecord {

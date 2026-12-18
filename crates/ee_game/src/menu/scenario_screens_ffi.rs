@@ -8,6 +8,10 @@ use std::sync::Mutex;
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::Form;
 use crate::menu::scenario_screens::*;
+use crate::ui_host::{
+    game_calls,
+    game_cpp::{Ffi, IntroFlag},
+};
 
 /// The intro's briefing sound (the UI thread's; locked only around its own reads and writes).
 static SCENARIO_SCREENS: Mutex<ScenarioScreens> = Mutex::new(ScenarioScreens::new());
@@ -24,6 +28,50 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
 }
 
 impl ScenarioHost for Form {
+    fn show_single_player(&mut self, world: &mut ee_sim::World) {
+        game_calls::show_single_player(&mut Ffi, world);
+    }
+    fn update_campaign_checksum(&mut self, world: &mut ee_sim::World) {
+        game_calls::campaign_update_checksum(&mut Ffi, world);
+    }
+    fn set_campaign_difficulty(&mut self, level: i32, world: &mut ee_sim::World) {
+        game_calls::cs_set_difficulty(&mut Ffi, level, world);
+    }
+    fn post_intro_event(&mut self, event: u32, _world: &mut ee_sim::World) {
+        game_calls::post_event(&mut Ffi, event);
+    }
+    fn stop_intro_blinking(&mut self, _world: &mut ee_sim::World) {
+        game_calls::si_blink_off(&mut Ffi);
+    }
+    fn set_scroll_to_end(&mut self, enabled: bool, _world: &mut ee_sim::World) {
+        game_calls::si_set_flag(&mut Ffi, IntroFlag::ScrollToEnd, enabled);
+    }
+    fn clear_in_game(&mut self, _world: &mut ee_sim::World) {
+        game_calls::si_set_flag(&mut Ffi, IntroFlag::InGame, false);
+    }
+    fn clear_loading(&mut self, _world: &mut ee_sim::World) {
+        game_calls::si_set_flag(&mut Ffi, IntroFlag::LoadingFromGame, false);
+    }
+    fn open_intro_map(&mut self, _world: &mut ee_sim::World) -> bool {
+        game_calls::si_open_map(&mut Ffi) != 0
+    }
+    fn open_intro_sound(&mut self, _world: &mut ee_sim::World) -> bool {
+        game_calls::si_open_sound(&mut Ffi) != 0
+    }
+    fn play_intro_sound(&mut self, sound: u32, _world: &mut ee_sim::World) -> u32 {
+        game_calls::si_play_sound(&mut Ffi, sound)
+    }
+    fn load_scenario_spec(&mut self, _world: &mut ee_sim::World) -> bool {
+        game_calls::si_get_scenario(&mut Ffi) != 0
+    }
+    fn post_load_saved_game(&mut self, _world: &mut ee_sim::World) {
+        game_calls::si_post_load(&mut Ffi);
+    }
+    fn start_scenario(&mut self, campaign: bool, world: &mut ee_sim::World) {
+        let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
+        game_calls::si_start_game(&mut Ffi, campaign, world, owner);
+    }
+
     fn open_screen(&mut self, _from: u32, id: u32, world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::open_form(id, world);
     }

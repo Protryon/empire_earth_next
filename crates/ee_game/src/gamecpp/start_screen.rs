@@ -169,7 +169,7 @@ mod win {
                         TranslateMessage(&message);
                         DispatchMessageA(&message);
                     }
-                    super::super::startup::ee_gamecpp_startup_thread_fp();
+                    super::super::startup::configure_thread_precision();
                     if quit.load(Ordering::SeqCst) {
                         PostQuitMessage(0);
                     }

@@ -13,10 +13,6 @@ struct FakeWorld {
     fields: ee_sim::records::EeWorldFields,
 }
 
-fn addr<T>(v: &T) -> usize {
-    v as *const T as usize
-}
-
 /// A two-unit selection of the local player (1): a land citizen (complex, on the map, cargo of one, a queue of two)
 /// and an enemy's airport (player 2) without a complex unit.
 #[test]
@@ -136,9 +132,8 @@ fn hud_reads_over_the_views() {
         )
     });
     {
-        let t = WorldScope::read();
         ee_sim::world::game_hooks::with_world(|w| {
-            let v = UnitView::of_id_in(t.token(), w, citizen_id).expect("arena citizen view");
+            let v = UnitView::from_world_id(w, citizen_id).expect("arena citizen view");
             assert_eq!((v.id(), v.hit_points(), v.complex_unit_handle()), (77, 19, citizen_h));
             assert_eq!(v.complex_unit_in(w).map(|u| u.id()), Some(77));
         });
@@ -149,7 +144,7 @@ fn hud_reads_over_the_views() {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
         me.objects.upgrades = vec![stats_handle];
-        me.objects.mSelectedGroup = ee_sim::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+        me.objects.mSelectedGroup = Some(group);
         me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
         group
     });
@@ -207,10 +202,10 @@ fn hud_reads_over_the_views() {
     let mut form = crate::hud::hud_direct::FormCallHead::new(&scope);
     let selection_read = ee_sim::world::game_hooks::with_world(|world| cursor_selection(form.scope, world))
         .expect("the local player has a selected group");
-    assert_eq!(selection_read.player as usize, me_addr);
-    assert_eq!(selection_read.group as usize, group as usize);
-    assert_eq!(selection_read.first as u64, citizen_h);
-    assert_eq!(local_player_id(&scope), 1);
+    assert_eq!(selection_read.player, Some(me_id));
+    assert_eq!(selection_read.group, Some(group));
+    assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_handle(world)), citizen_h);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| local_player_id(&WorldScope::borrowed(w, None))), 1);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), 0);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(1, sim_world)), None);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(u32::MAX, sim_world)), None);
@@ -347,7 +342,7 @@ fn hud_reads_over_the_views() {
         None
     );
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_FIELD, 0, 0, 0, sim_world)),
+        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UI_STATE, 0, 0, 0, sim_world)),
         None
     );
 
@@ -368,16 +363,24 @@ fn hud_reads_over_the_views() {
         assert_eq!(portrait_production(c, world), 1234);
         assert_eq!(portrait_research(c, world), -1);
     });
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).0, citizen_h);
+    assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| upgrade(EE_SCREENS_UP_OP_FIRST_UNIT, sim_world)),
-        Some(c)
+        ee_sim::world::game_hooks::with_world(|w| status_button(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_SB_OP_UNIT_TYPE,
+            1
+        )),
+        Some(TYPE_AIRPORT as i64)
     );
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| upgrade(EE_SCREENS_UP_OP_GROUP_COUNT, sim_world)),
-        Some(2)
+        ee_sim::world::game_hooks::with_world(|w| status_button(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_SB_OP_UNIT,
+            2
+        )),
+        Some(0)
     );
-    assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT_TYPE, 1), Some(TYPE_AIRPORT as i64));
-    assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT, 2), Some(0));
     let mut cpp = crate::ui_host::game_cpp::Fake::default();
     let mut class_op = |op, slot| {
         ee_sim::world::game_hooks::with_world_mut(|sim_world| {
@@ -397,11 +400,46 @@ fn hud_reads_over_the_views() {
     assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_PRESENT, citizen_cid.index() as i64 + 65536), 0);
 
     // the main form
-    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(1));
-    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_GROUP_HAS_FIRST, 0), Some(1));
-    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_RESOURCE, 1), Some(20));
-    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_GAME_RESULT, 0), Some(3));
-    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_VICTORY_ENABLED, 0), Some(0));
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|w| main_form(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_MF_OP_HAS_PLAYER,
+            0
+        )),
+        Some(1)
+    );
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|w| main_form(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_MF_OP_GROUP_HAS_FIRST,
+            0
+        )),
+        Some(1)
+    );
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|w| main_form(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_MF_OP_RESOURCE,
+            1
+        )),
+        Some(20)
+    );
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|w| main_form(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_MF_OP_GAME_RESULT,
+            0
+        )),
+        Some(3)
+    );
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|w| main_form(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_MF_OP_VICTORY_ENABLED,
+            0
+        )),
+        Some(0)
+    );
 
     // the box selection's, the command's and the mouse modes' reads (round 6)
     {
@@ -513,18 +551,14 @@ fn hud_reads_over_the_views() {
             unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()), sim_world)
         });
         assert_eq!(owner, Some(1));
-        assert!(world
-            .current_player()
-            .is_some_and(|p| ee_sim::world::game_hooks::with_world(|sim_world| { airport_selected(p, sim_world) })));
-        assert!(world
-            .player(1)
-            .is_some_and(|p| ee_sim::world::game_hooks::with_world(|sim_world| airport_selected(p, sim_world))));
-        assert!(!world
-            .player(2)
-            .is_some_and(|p| ee_sim::world::game_hooks::with_world(|sim_world| airport_selected(p, sim_world))));
-        assert!(!world
-            .player(17)
-            .is_some_and(|p| ee_sim::world::game_hooks::with_world(|sim_world| airport_selected(p, sim_world))));
+        ee_sim::world::game_hooks::with_world(|w| {
+            let scope = WorldScope::borrowed(w, None);
+            let world = ScreenWorld::new(&scope).hud().unwrap();
+            assert!(world.current_player().is_some_and(|p| airport_selected(p, w)));
+            assert!(world.player(1).is_some_and(|p| airport_selected(p, w)));
+            assert!(!world.player(2).is_some_and(|p| airport_selected(p, w)));
+            assert!(!world.player(17).is_some_and(|p| airport_selected(p, w)));
+        });
         use crate::ui_host::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
         for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
             let mut snapshot = EeScreensGameView::default();
@@ -570,8 +604,8 @@ fn hud_reads_over_the_views() {
     });
     {
         let t = WorldScope::read();
-        let cv = UnitView::of(t.token(), container_id).expect("arena container view");
-        assert_eq!(cv.location(), [4.0, 6.0, 0.0]);
+        let location = t.token().with_unit(container_id, |u| u.location()).expect("arena container view");
+        assert_eq!(location, [4.0, 6.0, 0.0]);
     }
     let dead_id = ee_sim::world::game_hooks::with_world_mut(|w| {
         let (id, _) = w.units_mut().insert(
@@ -585,13 +619,13 @@ fn hud_reads_over_the_views() {
         );
         id
     });
-    let action = Box::new(ee_sim::units::script::Action::new(5));
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        let action = ee_sim::units::script::fixture_command(w, 5);
         let citizen = w.units_mut().get_mut(citizen_id).unwrap();
         citizen.rts.mNext = Some(dead_id);
         citizen.rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
         citizen.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
-        citizen.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&*action));
+        citizen.complex.mCommand = Some(action);
         citizen.complex.mContainer = Some(container_id);
         citizen.complex.mIsCommandable = true;
         citizen.rts.mTileX = -10000;
@@ -646,12 +680,16 @@ fn hud_reads_over_the_views() {
     // no current player, no group
     world.fields.mCurrentPlayer = 3;
     let _missing_player = with_test_world(&world.rts, &world.fields);
-    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(0));
-    assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 0);
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| upgrade(EE_SCREENS_UP_OP_HAS_GROUP, sim_world)),
+        ee_sim::world::game_hooks::with_world(|w| main_form(
+            &WorldScope::borrowed(w, None),
+            EE_SCREENS_MF_OP_HAS_PLAYER,
+            0
+        )),
         Some(0)
     );
+    assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 0);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).0, 0);
     assert!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_units(false, [0.0; 2], &mut keep, sim_world))
         .is_empty());
     // SAFETY: the test's group

@@ -38,7 +38,7 @@ pub trait ManagerHost {
     /// the effect's graphic effect is above the detail setting
     fn above_detail(&mut self, e: EffectPtr) -> bool;
     /// a load-time effect of a saved kind (0: a kind that has none)
-    fn new_loaded(&mut self, kind: EffectKind) -> EffectPtr;
+    fn new_loaded(&mut self, kind: EffectKind, _sim_world: &ee_sim::World) -> EffectPtr;
     fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> i32;
     fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> i32;
     fn goals_update(&mut self, sim_world: &mut ee_sim::World);
@@ -160,7 +160,7 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
         if result != 0 {
             return result;
         }
-        let e = h.new_loaded(EffectKind(kind as i32));
+        let e = h.new_loaded(EffectKind(kind as i32), sim_world);
         if e != 0 {
             result = h.load(e, file, sim_world);
             let handle = h.handle(e);
@@ -381,7 +381,7 @@ mod tests {
         fn above_detail(&mut self, e: EffectPtr) -> bool {
             self.fx[&e].above
         }
-        fn new_loaded(&mut self, kind: EffectKind) -> EffectPtr {
+        fn new_loaded(&mut self, kind: EffectKind, _sim_world: &ee_sim::World) -> EffectPtr {
             if kind.0 == 0x11 || kind.0 as u32 > 0x47 {
                 return 0;
             }

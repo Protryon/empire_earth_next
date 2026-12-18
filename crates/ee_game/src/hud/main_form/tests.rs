@@ -291,25 +291,24 @@ fn golden_main_form_members() {
             assert!(retired.into_iter().map(|op| op.head).eq(expected), "line {}", k + 1);
         }
         let mut h = Replay { ops, at: 0, line: k + 1 };
-        let which = match kind {
-            "a" => EE_SCREENS_MF_DO_ACTIVATE,
-            "d" => EE_SCREENS_MF_DO_DEACTIVATE,
-            "o" => EE_SCREENS_MF_DO_OPEN,
-            "c" => EE_SCREENS_MF_DO_CLOSE,
-            "p" => EE_SCREENS_MF_DO_DRAW,
-            "m" => EE_SCREENS_MF_DO_UPDATE_MEDIA,
-            "s" => EE_SCREENS_MF_DO_SHOW_BACKGROUNDS,
-            "h" => EE_SCREENS_MF_DO_HIDE_BACKGROUNDS,
-            "x" => EE_SCREENS_MF_DO_HIDE_MESSAGES,
-            "t" => EE_SCREENS_MF_DO_PAUSE_TEXT,
-            "i" => EE_SCREENS_MF_DO_INFO_PAUSE,
-            "q" => EE_SCREENS_MF_DO_CHAT_TOP,
-            "r" => EE_SCREENS_MF_DO_SAVED_GROUPS,
-            _ => EE_SCREENS_MF_DO_ICON_BAR,
-        };
-        let result = member(&mut h, which, a, sim_world);
-        if kind == "p" {
-            assert_eq!(result, h.ops[h.at - 1].head[3], "line {}: DrawPolygons' result", k + 1);
+        match kind {
+            "a" => activate(&mut h, sim_world),
+            "d" => deactivate(&mut h, sim_world),
+            "o" => open(&mut h, sim_world),
+            "c" => close(&mut h, sim_world),
+            "p" => {
+                let result = draw_polygons(&mut h, sim_world);
+                assert_eq!(result, h.ops[h.at - 1].head[3], "line {}: DrawPolygons' result", k + 1);
+            }
+            "m" => HudUpdate::BackgroundMedia { only_if_visible: a != 0 }.apply(&mut h, sim_world),
+            "s" | "h" => HudUpdate::BackgroundVisibility(kind == "s").apply(&mut h, sim_world),
+            "x" => HudUpdate::HideMessages.apply(&mut h, sim_world),
+            "t" => HudUpdate::PauseText { victory: a != 0 }.apply(&mut h, sim_world),
+            "i" => HudUpdate::PauseInformation(a != 0).apply(&mut h, sim_world),
+            "q" => HudUpdate::ChatTop(a).apply(&mut h, sim_world),
+            "r" => refresh_saved_groups(&mut h, sim_world),
+            "u" => HudUpdate::IconBar.apply(&mut h, sim_world),
+            _ => panic!("unknown form replay action {kind}"),
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
         *kinds.entry(kind.to_string()).or_insert(0) += 1;

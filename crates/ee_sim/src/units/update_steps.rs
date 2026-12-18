@@ -140,6 +140,9 @@ impl TickData for LiveTick<'_> {
     fn record(&self) -> Option<crate::units::store::EeUnitRecord> {
         self.world.update_record(self.id, self.queries.unit)
     }
+    fn recorded_stats(&self, handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord> {
+        crate::units::stats::stats_of(self.world, handle)
+    }
     fn animal_on_map(&self) -> bool {
         self.inspect_class(|_, _, _, _| Some(())).is_some()
             && self
@@ -210,7 +213,7 @@ impl TickData for LiveTick<'_> {
         self.inspect_class(|_, _, _, host| Some(host?.unit_class().fields.mAttack == 0)).unwrap_or_default()
     }
     fn is_priest(&self) -> bool {
-        crate::units::uc_is::is_priest(self.queries.class)
+        crate::units::uc_is::is_priest(self.queries.class, self.world)
     }
     fn stats_power(&self) -> i32 {
         self.inspect_class(|_, u, _, _| Some(u.stats()?.upgrade().fields.mPower)).unwrap_or_default()
@@ -490,12 +493,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn next_flight_state(&mut self, sim_world: &crate::World) -> u32 {
         self.note(49, 0, 0);
-        crate::units::ucn_noted::ee_units_ucn_next_flight_state(
-            self.owner,
-            self.queries.class,
-            self.queries.unit,
-            sim_world,
-        )
+        crate::units::ucn_noted::next_flight_state(self.owner, self.queries, sim_world)
     }
     fn update_armed(&mut self, sim_world: &mut crate::World) {
         self.note(54, 0, 0);

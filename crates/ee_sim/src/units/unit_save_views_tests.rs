@@ -14,10 +14,6 @@ fn insert_unit(world: &mut crate::World, id: u32, kind: u8) -> (UnitId, u64) {
     world.units_mut().insert(u, kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
 }
 
-fn addr<T>(v: &T) -> usize {
-    v as *const T as usize
-}
-
 fn id_of(world: &crate::World, id: UnitId, key: SavedId) -> i64 {
     saved_id(world, &UnitView::from_world_id(world, id).unwrap(), key).unwrap()
 }
@@ -45,10 +41,9 @@ fn ids_from_pointer_members() {
         u.complex.mConversionEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 0xffff_ffff };
         u.complex.mHealEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 3 };
     }
-    // Verify safe UnitView::of_id_in resolves the arena unit directly.
+    // Verify safe UnitView::from_world_id resolves the arena unit directly.
     {
-        let t = crate::world::WorldRead::unpublished();
-        let v = UnitView::of_id_in(&t, &world, u_id).expect("unit view");
+        let v = UnitView::from_world_id(&world, u_id).expect("unit view");
         assert_eq!(v.id(), 5);
     }
     assert_eq!(id_of(&world, u_id, SavedId::HomeBase), 9);
@@ -79,9 +74,10 @@ fn queries_and_fallbacks() {
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 250;
     stats.fields.mPower = 12;
+    let stats = world.register_upgrade(stats);
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
-        u.unit.mStats = crate::ids::StatsHandle::from_raw(addr(&*stats));
+        u.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
         u.complex.mCollisionTile.mX = 3;
         u.complex.mCollisionTile.mY = -4;
         u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint { x: 1.0, y: 2.0, z: 3.5 };

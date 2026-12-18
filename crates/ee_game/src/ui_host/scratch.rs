@@ -39,8 +39,6 @@ pub(crate) enum WideSlot {
     kScratchCivcName,
     kScratchLobbyMissing,
     kScratchMFFormat,
-    kScratchPTFormat,
-    kScratchPTName,
     kScratchPdcsName,
     kScratchPgsError,
     kScratchPgsFileName,

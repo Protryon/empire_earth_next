@@ -928,12 +928,12 @@ mod tests {
 
     #[test]
     fn a_turn_releases_before_retargeting_and_only_yields_for_the_last_holder() {
-        let command = Box::new(crate::units::script::Action::new(ACTION_GET_NEXT_PATROL_POINT as u32));
         for retained in [false, true] {
             let mut world = crate::World::new();
             let mut actor = Box::new(crate::world::Unit::new(true));
             actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            actor.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+            actor.complex.mCommand =
+                Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
             let (_, unit) = world.units_mut().insert(actor, true);
             let (first_id, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
             let (last_id, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
@@ -970,11 +970,11 @@ mod tests {
 
     #[test]
     fn a_patrol_reads_its_points_and_turns_back_in_the_goal_world() {
-        let command = Box::new(crate::units::script::Action::new(ACTION_GET_NEXT_PATROL_POINT as u32));
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(true));
         actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        actor.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+        actor.complex.mCommand =
+            Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
         actor.rts.mTileX = 12;
         let (_, mover) = world.units_mut().insert(actor, true);
         let point = |world: &mut crate::World, x| {

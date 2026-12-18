@@ -2,10 +2,10 @@
 //! fake game in the unit tests, and the game's own answers ([`CppGame`]: sim_host.rs and the other modules; the C++
 //! table EESim.cpp filled, its world lock, after-load dump, extensions, cancel and wonder count, is Rust's).
 
-/// The physics' clock and state (`gPhysics`).
+/// The session's physics clock and worker state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
-    /// `gPhysics != NULL`
+    /// The session has a live physics worker.
     pub present: bool,
     pub timer_running: bool,
     pub game_over: bool,
@@ -48,7 +48,7 @@ pub trait Game: Send + Sync {
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
     fn list_select(&self, which: i32, index: u32) -> bool;
     fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32;
-    fn physics(&self) -> EeSimDriverPhysics;
+    fn physics(&self, owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics;
     fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool;
     fn prepare_human(
         &self,
@@ -57,12 +57,12 @@ pub trait Game: Send + Sync {
         human_out: bool,
         sim_world: &mut ee_sim::World,
     );
-    fn checksum_fields(&self, sim_world: &mut ee_sim::World) -> String;
+    fn checksum_fields(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> String;
     /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
     fn first_non_finite(&self, _sim_world: &mut ee_sim::World) -> Option<String> {
         None
     }
-    fn dump_state(&self, path: &str, sim_world: &mut ee_sim::World);
+    fn dump_state(&self, owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World);
     fn request_save(&self, name: &str, sim_world: &mut ee_sim::World);
     fn extension(&self, which: i32) -> String;
     fn set_run(&self, run: bool);
@@ -97,7 +97,7 @@ pub trait Game: Send + Sync {
         n: i32,
         sim_world: &mut ee_sim::World,
     );
-    fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
+    fn capture_minute(&self, sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld);
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -106,7 +106,7 @@ pub trait Game: Send + Sync {
     );
     fn capture_cheats(
         &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         world: Option<ee_sim::world::WorldView<'_>>,
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,
@@ -167,8 +167,8 @@ impl Game for CppGame {
     fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32 {
         super::sim_host::control_with_event(form, code, sim_world)
     }
-    fn physics(&self) -> EeSimDriverPhysics {
-        super::sim_host::physics()
+    fn physics(&self, owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
+        super::sim_host::physics(owner)
     }
     fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
         super::sim_host::editor_up(shared)
@@ -182,14 +182,14 @@ impl Game for CppGame {
     ) {
         super::sim_host::prepare_human(owner, view, human_out, sim_world)
     }
-    fn checksum_fields(&self, sim_world: &mut ee_sim::World) -> String {
-        super::dump::checksum(sim_world).map(|c| c.text).unwrap_or_default()
+    fn checksum_fields(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> String {
+        super::dump::checksum(owner, sim_world).map(|c| c.text).unwrap_or_default()
     }
     fn first_non_finite(&self, sim_world: &mut ee_sim::World) -> Option<String> {
         super::finite::first_non_finite(sim_world)
     }
-    fn dump_state(&self, path: &str, sim_world: &mut ee_sim::World) {
-        super::dump::dump_state(path, sim_world)
+    fn dump_state(&self, owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World) {
+        super::dump::dump_state(owner, path, sim_world)
     }
     fn request_save(&self, name: &str, sim_world: &mut ee_sim::World) {
         super::sim_host::request_save(name, sim_world)
@@ -265,12 +265,12 @@ impl Game for CppGame {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
-    fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
-        super::sim_host::capture_minute(token, shared)
+    fn capture_minute(&self, sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld) {
+        super::sim_host::capture_minute(sim_world, shared)
     }
     fn capture_cheats(
         &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         world: Option<ee_sim::world::WorldView<'_>>,
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,

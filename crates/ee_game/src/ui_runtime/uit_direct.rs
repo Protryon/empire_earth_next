@@ -6,11 +6,9 @@
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 
-type Cpp = *mut core::ffi::c_void;
-
 /// `form->GetMouseLocation()` for the other direct modules.
-pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
-    crate::ui_runtime::world_form::get(form).map_or((0.0, 0.0), |world| {
+pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
+    crate::ui_runtime::world_form::get_by_key(form).map_or((0.0, 0.0), |world| {
         let point = world.mouse_location();
         (point.x, point.y)
     })
@@ -63,7 +61,7 @@ use crate::hud::hud_direct::FormCallHead;
 
 /// `R(rec)->mForm`.
 pub(crate) fn call_form(rec: &FormCallHead) -> usize {
-    rec.o.mForm as usize
+    rec.o.mForm
 }
 
 pub(crate) fn mf_current_group(rec: &FormCallHead) -> u32 {
@@ -89,7 +87,7 @@ pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
 pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::unit_handle_opt_in(call.o.mUnit, sim_world) as i64
 }
-// ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
+// ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 
 use crate::rts::graphics::is_paused as graphics_paused;
@@ -124,8 +122,8 @@ pub(crate) fn mm_pointer() -> i64 {
     i64::from(crate::rts::mouse::with(|m| m.pointer()).unwrap_or_default())
 }
 /// The simulation thread acknowledges stop requests through this flag.
-pub(crate) fn ug_timer_running() -> bool {
-    crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running())
+pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_running())
 }
 
 // Resolve technology IDs in the node store. Unit reads use the arena key directly.
@@ -265,9 +263,6 @@ pub(crate) fn unit_stats_button(unit: usize, sim_world: &ee_sim::World) -> usize
     .unwrap_or(0)
 }
 
-pub(crate) fn pt_node_makes_unit(node: usize, sim_world: &ee_sim::World) -> bool {
-    node_data(node, sim_world).is_some_and(|d| d.mMakesUnit)
-}
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
 pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
@@ -378,12 +373,11 @@ use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
 
 /// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
 pub(crate) fn cur_flags(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    let group = ctx.group as u64;
-    ee_sim::world::GroupView::of(&ee_sim::world::WorldRead::borrowed(sim_world), group).map_or(0, |g| g.kind_flags())
+    ctx.group.and_then(|group| sim_world.groups().get(group)).map_or(0, |group| group.kind_flags)
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    let target = ctx.target as usize;
+    let target = ctx.target_handle(sim_world);
     read_unit_in(
         UnitKey::Handle(target),
         |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled),
@@ -459,7 +453,7 @@ world_query! {
     pub(crate) fn game_screen_active() -> bool = false, |w| w.game_screen_active();
     pub(crate) fn mf_user_paused() -> bool = false, |w| w.user_paused();
     pub(crate) fn mf_using_carbon() -> bool = false, |w| w.using_carbon();
-    /// `(int32_t)gWorld.mNumberOfWondersToWin` (the panel groups' value, panel_groups_ffi.rs).
+    /// `(int32_t)gWorld.mNumberOfWondersToWin` (the statistics panel).
     pub(crate) fn group_wonders_to_win() -> i32 = 0, |w| w.wonders_to_win() as i32;
 }
 
@@ -485,7 +479,7 @@ pub(crate) fn mg_unit_player(unit: usize, sim_world: &ee_sim::World) -> usize {
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
 pub(crate) fn cur_t_on_tile(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    let target = ctx.target as usize;
+    let target = ctx.target_handle(sim_world);
     records::try_with_unit_in(target, |u| u.rts.mTileNode.is_some(), sim_world).unwrap_or(false)
 }
 /// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
@@ -518,13 +512,13 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
     rec.o.mNode.is_some()
 }
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
-    !rec.o.mCalamity.is_null()
+    rec.o.mCalamity.is_some()
 }
 pub(crate) fn mf_has_media_old(rec: &FormCallHead) -> bool {
-    !rec.o.mOldMedia.is_null()
+    rec.o.mOldMedia.is_some()
 }
 pub(crate) fn mf_has_media(rec: &FormCallHead) -> bool {
-    !rec.o.mMedia.is_null()
+    rec.o.mMedia.is_some()
 }
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
 pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
@@ -538,7 +532,7 @@ pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
 }
 /// `CR(ctx)->mTarget != NULL`.
 pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
-    !ctx.target.is_null()
+    ctx.target.is_some()
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
@@ -756,7 +750,7 @@ pub(crate) fn sc_mg_clear_ghosts(form: usize, sim_world: &mut ee_sim::World) {
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    let target = ctx.target as usize;
+    let target = ctx.target_handle(sim_world);
     ctx.owner
         .and_then(|_owner| {
             records::try_with_unit_class_in(target, ee_sim::units::uu_reads::targetable_class, sim_world)
@@ -793,7 +787,7 @@ mod record_tests {
         let scope = crate::sim_world::WorldScope::read();
         let mut call = FormCallHead::new(&scope);
         let key = 0x7211;
-        call.o.mForm = core::ptr::with_exposed_provenance_mut(key);
+        call.o.mForm = key;
         register_objects(key);
         assert_eq!(mf_build_tech(&call), 0);
         assert!(!md_is_caster(&call, sim_world));

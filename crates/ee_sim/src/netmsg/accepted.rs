@@ -176,7 +176,7 @@ impl Sender {
     fn snapshot(source: Option<&Player>) -> Self {
         Self {
             player: source.map_or(0, Player::as_handle),
-            group: source.map_or(0, |p| p.objects.mActiveGroup.raw() as u64),
+            group: source.map_or(0, |p| p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)),
         }
     }
 }
@@ -223,9 +223,10 @@ impl LocalOrder {
 }
 
 impl Record<'_> {
-    pub(crate) fn apply_local(&self, world: &mut World, sender: Option<crate::world::PlayerView<'_>>) -> bool {
+    pub(crate) fn apply_local(&self, world: &mut World, sender: Option<u64>) -> bool {
         let Some(order) = LocalOrder::decode(self) else { return false };
-        order.apply_in(world, Sender::snapshot(sender.map(|p| p.player())));
+        let resolved = Sender::snapshot(sender.and_then(|p| world.player_by_handle(p)));
+        order.apply_in(world, resolved);
         true
     }
 }

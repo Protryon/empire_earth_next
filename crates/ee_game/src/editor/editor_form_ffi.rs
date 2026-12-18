@@ -132,7 +132,7 @@ impl SeplHost for Host {
         if op >= 800 {
             return crate::editor::editor_sefmx::compose(&mut crate::editor::editor_sefmx::cpp, op, p, i, f, sim_world);
         }
-        crate::editor::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+        crate::editor::editor_world::host(sim_world, op, i, f, |i, f, sim_world| {
             crate::editor::editor_direct::sepl(None, op, p, i, f, sim_world)
         })
     }
@@ -516,9 +516,7 @@ pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
         }
         QuickFile::Save => {
             let action = crate::gamecpp::editor_actions_host::sea_new(
-                crate::editor::editor_whole::EE_SCREENS_SEW_QUICK_SAVE,
-                owner,
-                [0; 4],
+                crate::editor::editor_whole::SewKind::QuickSave { quick_save: owner },
                 sim_world,
             );
             crate::commands::runtime::post(action);

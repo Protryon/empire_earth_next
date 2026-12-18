@@ -387,9 +387,8 @@ impl EventRoster for crate::World {
         (self.player(slot)?.as_handle() == attached).then_some(attached)
     }
     fn event_context(&self, player: u64, index: i32) -> EventContext {
-        let view = crate::world::WorldView::from_world(self);
-        let player =
-            if player == 0 { view.and_then(|w| w.player(index as usize)).map_or(0, |p| p.handle()) } else { player };
+        let view = crate::world::WorldView::header_of(self);
+        let player = if player == 0 { view.and_then(|w| w.player_handle(index as usize)).unwrap_or(0) } else { player };
         EventContext { player, loading: view.map_or(self.native_restore, |w| w.loading_saved_game()) }
     }
     fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId> {
@@ -436,7 +435,7 @@ impl EventRoster for crate::World {
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
         self.player_by_handle(target.player)
             .and_then(|p| p.objects.mGroups.get(index))
-            .and_then(|handle| self.groups().get_raw(handle.raw() as u64))
+            .and_then(|handle| self.groups().get((*handle)?))
             .and_then(|group| group.units.first())
             .is_some_and(|&first| {
                 first != 0

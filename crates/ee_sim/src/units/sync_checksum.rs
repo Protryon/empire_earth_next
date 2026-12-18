@@ -157,7 +157,7 @@ mod tests {
         unit.rts.mUnitID = 19;
         let handle = world.units_mut().insert(unit, true).1;
         let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
-        p.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(active.to_raw() as usize);
+        p.objects.mActiveGroup = Some(active);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
         world.shared.random.set_seed(9);
         assert_eq!(compute(&mut world, 0, 3), 22);

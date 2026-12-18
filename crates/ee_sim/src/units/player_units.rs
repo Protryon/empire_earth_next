@@ -318,7 +318,7 @@ pub(crate) fn selected_panel_in(
     if world.player_handle(owner) != local {
         return None;
     }
-    let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
+    let group = world.player_by_handle(local)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
     let members = &world.groups().get_raw(group as u64)?.units;
     (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then_some(&world.shared.ui)
 }

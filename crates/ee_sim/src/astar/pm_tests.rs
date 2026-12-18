@@ -1789,7 +1789,7 @@ fn unmatched_groups_share_an_edit_and_yield_only_for_a_final_release() {
             })
         })
     });
-    let attach = |id: crate::ids::GroupId| request::Attach::Group { group: id.to_raw(), key: 7 };
+    let attach = |id: crate::ids::GroupId| request::Attach::Group { group: id, key: 7 };
     (&probe as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| {
             with_manager(

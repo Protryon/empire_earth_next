@@ -73,7 +73,7 @@ impl UnitMutation for TaskPermissions {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         let Some(root) = unit.unit.mComplexUnit else { return };
         // Installed tasks read class records directly even without a published view.
-        let deletable = (self.installed || crate::world::WorldView::from_world(world).is_some())
+        let deletable = (self.installed || crate::world::WorldView::header_of(world).is_some())
             && crate::world::UnitView::from_world_handle(world, part)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_class().fields.mIsDeletable);
@@ -1117,16 +1117,16 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         use crate::world::group::GroupKind;
         let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
         let part = world.units().handle_of(id).unwrap();
-        world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![part, 0, part];
+        world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units = vec![part, 0, part];
         (group, world.units().handle_of(root).unwrap())
     });
     owner.update(|sim_world| {
         scene.records(
             |records| {
                 let mut members = vec![42];
-                records.garrison_members(group, &mut members);
+                records.garrison_members(Some(group), &mut members);
                 assert_eq!(members, [root_handle, 0, root_handle]);
-                records.garrison_members(std::ptr::null_mut(), &mut members);
+                records.garrison_members(None, &mut members);
                 assert!(members.is_empty());
             },
             sim_world,

@@ -186,7 +186,7 @@ impl MoveHost for Mock {
         let tile = self.unit_tile(obj, sim_world);
         let cx = &mut self.u(obj).cx;
         let before = cx.mVelocity;
-        let result = f(Motion { tile, record: &EeUnitsUnitFields::default(), cx });
+        let result = f(Motion { tile, velocity_floor: 0., cx });
         let after = cx.mVelocity;
         if after != before {
             self.say(format!("velocity {after}"));

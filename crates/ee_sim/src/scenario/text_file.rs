@@ -103,7 +103,7 @@ impl<'a> Document<'a> {
         })
     }
     fn player_handle(&self, index: u32) -> Option<u64> {
-        Some(self.view?.player(index as usize)?.handle())
+        self.view?.player_handle(index as usize)
     }
 }
 

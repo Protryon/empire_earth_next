@@ -11,16 +11,12 @@ use crate::gamecpp::records::{player_at, try_with_unit_in};
 /// cbindgen:ignore
 mod sys {
 
-    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
 }
 
 static SEUNX_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec::new());
 
-/// `static_cast<EEAction*>(new EESEARust(kind, NULL, a...))`.
-fn sea_new(kind: u32, a: [i32; 4], sim_world: &mut ee_sim::World) -> usize {
-    sys::ee_screenscpp_sea_new(kind, 0, a, sim_world)
-}
+use crate::gamecpp::editor_actions_host::sea_new;
 
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).
 fn pick_unit(owner: &crate::sim_world::WorldCell, x: f32, y: f32, sim_world: &mut ee_sim::World) -> usize {
@@ -128,14 +124,22 @@ pub(crate) fn seunx(
             );
         }
         EE_SCREENS_SEUNX_ACTION_LASSO => slot(UnitAction::Selection(ActionKind::EditorLasso).register()),
-        EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => slot(UnitAction::placement(EE_SCREENS_SEW_PLACE_UNIT, sim_world)),
-        EE_SCREENS_SEUNX_ACTION_PLACE_GATE => slot(UnitAction::placement(EE_SCREENS_SEW_PLACE_GATE, sim_world)),
-        EE_SCREENS_SEUNX_ACTION_PLACE_WALL => slot(UnitAction::placement(EE_SCREENS_SEW_PLACE_WALL, sim_world)),
-        EE_SCREENS_SEUNX_ACTION_ROTATE => slot(UnitAction::placement(EE_SCREENS_SEW_ROTATE, sim_world)),
-        EE_SCREENS_SEUNX_ACTION_MOVE_UNIT => slot(UnitAction::placement(EE_SCREENS_SEW_MOVE_UNIT, sim_world)),
+        EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => {
+            slot(UnitAction::placement(SewKind::PlaceUnit(Default::default()), sim_world))
+        }
+        EE_SCREENS_SEUNX_ACTION_PLACE_GATE => {
+            slot(UnitAction::placement(SewKind::PlaceGate { gates: Vec::new() }, sim_world))
+        }
+        EE_SCREENS_SEUNX_ACTION_PLACE_WALL => {
+            slot(UnitAction::placement(SewKind::PlaceWall { walls: Vec::new() }, sim_world))
+        }
+        EE_SCREENS_SEUNX_ACTION_ROTATE => slot(UnitAction::placement(SewKind::Rotate { yaw: 0. }, sim_world)),
+        EE_SCREENS_SEUNX_ACTION_MOVE_UNIT => {
+            slot(UnitAction::placement(SewKind::MoveUnit(Default::default()), sim_world))
+        }
         // i: the shift flag, the player
         EE_SCREENS_SEUNX_DELETE_ACTION => {
-            slot(sea_new(EE_SCREENS_SEW_DELETE_UNIT, [-1, i[1], (i[0] != 0) as i32, 0], sim_world));
+            slot(sea_new(SewKind::delete_selection(i[1], i[0] != 0), sim_world));
         }
         EE_SCREENS_SEUNX_LOCK_ENTER => {
             session.ghost_units.section.enter();
@@ -270,7 +274,7 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4], sim_world: &mut ee_sim::World) -> 
         EE_SCREENS_SEPX_COUNT_ACTION => {
             return Some(out(
                 i,
-                sea_new(crate::editor::editor_whole::EE_SCREENS_SEW_PLAYER_COUNT, [i[0], 0, 0, 0], sim_world),
+                sea_new(crate::editor::editor_whole::SewKind::PlayerCount { count: i[0] as u32 }, sim_world),
             ))
         }
         // the civilization files

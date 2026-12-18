@@ -649,15 +649,11 @@ impl CameraHost for CameraIoHost<'_> {
         EeGfxEdgePlanes { front, back, left, right }
     }
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
-        let mut line = Ge3DLine::default();
-        super::map::ee_gamecpp_map_screen_line(&ee_base::math::types::Ge2DPoint { x, y }, &mut line);
-        line
+        super::map::screen_line(ee_base::math::types::Ge2DPoint { x, y })
     }
     fn location_on_line(&mut self, line: &Ge3DLine) -> Option<Ge3DPoint> {
-        let mut point = Ge3DPoint::default();
-        let hit =
-            !super::map_more::ee_gamecpp_map_location_on_line(self.map as *mut _, line, &mut point, true).is_null();
-        hit.then_some(point)
+        let (tile, point) = super::map_more::location_on_line(self.map as usize, line, true);
+        point.filter(|_| tile != 0)
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
         let x = super::rast::game_viewport().x_center;

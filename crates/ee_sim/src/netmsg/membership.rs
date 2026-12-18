@@ -87,18 +87,19 @@ impl AcceptedSelection {
 
     fn prepare(&self, world: &World) -> Option<Selection> {
         let p = accepted::sender(world, self.slot)?;
-        let active = p.objects.mActiveGroup.raw() as u64;
+        let active = p.objects.mActiveGroup;
         let mut selection = Selection { player: p.as_handle(), active, ..Default::default() };
         match self.edit {
             Edit::ToggleOne(id) | Edit::AddOne(id) => selection.unit = accepted::linked_unit(world, id)?,
-            Edit::CreateSaved(_) if View(world).group_count(active) == 0 => return None,
+            Edit::CreateSaved(_) if View(world).group_count(active?.to_raw()) == 0 => return None,
             Edit::CreateSaved(index) | Edit::ClearSaved(index) | Edit::AddSaved(index) | Edit::Recall { index, .. } => {
-                selection.saved = p.objects.mGroups.get(index as usize)?.raw() as u64;
+                let saved = p.objects.mGroups.get(index as usize).copied().flatten()?;
+                selection.saved = Some(saved);
                 if matches!(self.edit, Edit::Recall { .. }) {
-                    world.groups().get_raw(selection.saved)?;
-                    world.groups().get_raw(active)?;
+                    world.groups().get(saved)?;
+                    world.groups().get(active?)?;
                 }
-                if matches!(self.edit, Edit::ClearSaved(_)) && View(world).group_count(selection.saved) == 0 {
+                if matches!(self.edit, Edit::ClearSaved(_)) && View(world).group_count(saved.to_raw()) == 0 {
                     return None;
                 }
             }
@@ -178,17 +179,13 @@ impl SelectionStep {
         owner: &dyn crate::world::game_hooks::GameWorld,
         sim_world: &mut crate::World,
     ) -> Option<SelectionPass> {
-        use crate::units::{
-            group_host::GameGroups,
-            group_obj::{self, G},
-            player_body, selection,
-        };
+        use crate::units::{group_host::GameGroups, group_obj, player_body, selection};
         let Self { input, selection, action } = self;
         let mut groups = GameGroups::for_owner(owner);
         let Selection { player, active, saved, passes, .. } = selection;
         match action {
-            Action::Clear => group_obj::clear(&mut groups, active as G, sim_world),
-            Action::Publish(after) => after.finish(&mut groups, active as G, sim_world),
+            Action::Clear => group_obj::clear(&mut groups, active?, sim_world),
+            Action::Publish(after) => after.finish(&mut groups, active?, sim_world),
             Action::Toggle { id, remove } => {
                 if remove {
                     selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32), sim_world);
@@ -221,10 +218,8 @@ impl SelectionStep {
                     Edit::ClearSaved(index) => {
                         player_body::clear_saved_group(&mut groups, player, i32::from(index), sim_world)
                     }
-                    Edit::Recall { .. } => {
-                        group_obj::select_saved_group(&mut groups, active as G, saved as G, true, sim_world)
-                    }
-                    Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G, sim_world),
+                    Edit::Recall { .. } => group_obj::select_saved_group(&mut groups, active?, saved?, true, sim_world),
+                    Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved?, active?, sim_world),
                     Edit::Patrol(_) => {
                         for point in selection.points {
                             if !selection::try_select_unit(&mut groups, player, point, true, sim_world) {
@@ -255,10 +250,11 @@ impl Selection {
     /// Read subsequent slots only after the previous notification. Explicit
     /// lists must clear the group before looking up even the first wire ID.
     fn advance(&mut self, world: &mut World, edit: &Edit) -> Option<Action> {
-        use crate::units::group_obj::{MemberSource, G};
+        use crate::units::group_obj::MemberSource;
         let member = match edit {
             Edit::ToggleOne(id) => {
-                let group = world.player_by_handle(self.player)?.objects.mActiveGroup.raw() as u64;
+                let group =
+                    world.player_by_handle(self.player)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
                 let remove = View(world).group_contains(group, View(world).complex(self.unit));
                 self.index += 1;
                 return Some(Action::Toggle { id: *id, remove });
@@ -277,18 +273,18 @@ impl Selection {
                 }
             }
             Edit::AddSaved(_) => {
-                let members = &world.groups().get_raw(self.saved)?.units;
+                let members = &world.groups().get(self.saved?)?.units;
                 loop {
                     let member = *members.get(self.index)?;
                     self.index += 1;
-                    if member != 0 && !View(world).group_contains(self.active, member) {
+                    if member != 0 && !View(world).group_contains(self.active?.to_raw(), member) {
                         break member;
                     }
                 }
             }
             _ => return Some(Action::Once),
         };
-        Some(Action::Publish(MemberSource::Unit(member).publish_in(world, self.active as G)))
+        Some(Action::Publish(MemberSource::Unit(member).publish_in(world, self.active?)))
     }
 }
 
@@ -296,8 +292,8 @@ impl Selection {
 struct Selection {
     index: usize,
     player: u64,
-    active: u64,
-    saved: u64,
+    active: Option<crate::ids::GroupId>,
+    saved: Option<crate::ids::GroupId>,
     points: Vec<u64>,
     unit: u64,
     passes: u32,
@@ -356,7 +352,7 @@ mod tests {
         let replacement = add();
         let active = world.groups_mut().alloc(Group::default());
         let saved = world.groups_mut().alloc(Group { units: vec![0, first, old], ..Default::default() });
-        let mut selection = Selection { active: active.to_raw(), saved: saved.to_raw(), ..Default::default() };
+        let mut selection = Selection { active: Some(active), saved: Some(saved), ..Default::default() };
         let edit = Edit::AddSaved(0);
         assert!(matches!(selection.advance(&mut world, &edit), Some(Action::Publish(AddedMember::Saved(..)))));
         assert_eq!(world.groups().get(active).unwrap().units, [first]);
@@ -371,7 +367,6 @@ mod tests {
 
     #[test]
     fn toggle_rechecks_the_current_group_after_each_pass() {
-        use crate::units::player_objects::SelectedGroupHandle;
         let mut world = World::new();
         let player = PlayerId::new(1).unwrap();
         world.set_player(player, Box::new(Player::new()));
@@ -381,7 +376,7 @@ mod tests {
         let toggle = Edit::ToggleOne(23);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: false })));
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
-        world.player_mut(player).unwrap().objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        world.player_mut(player).unwrap().objects.mActiveGroup = Some(group);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: true })));
         assert_eq!(pass.index, 2);
         assert!(matches!(pass.advance(&mut world, &Edit::Clear), Some(Action::Once)));

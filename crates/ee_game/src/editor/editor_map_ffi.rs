@@ -6,12 +6,14 @@ struct Host<'a>(&'a mut ee_sim::World);
 
 impl MapHost for Host<'_> {
     fn create(&mut self, action: MapAction) {
-        use super::editor_whole::{EE_SCREENS_SEW_BLANK_MAP, EE_SCREENS_SEW_RANDOM_MAP};
-        let (kind, args) = match action {
-            MapAction::Blank { width, height, terrain } => (EE_SCREENS_SEW_BLANK_MAP, [width, height, terrain, 0]),
-            MapAction::Random { size, style } => (EE_SCREENS_SEW_RANDOM_MAP, [size, style, 0, 0]),
+        use super::editor_whole::SewKind;
+        let kind = match action {
+            MapAction::Blank { width, height, terrain } => {
+                SewKind::BlankMap { width: width as u32, height: height as u32, terrain }
+            }
+            MapAction::Random { size, style } => SewKind::RandomMap { size: size as u32, style: style as u32 },
         };
-        let handle = crate::gamecpp::editor_actions_host::sea_new(kind, 0, args, self.0);
+        let handle = crate::gamecpp::editor_actions_host::sea_new(kind, self.0);
         crate::gamecpp::game_actions_cpp_host::release(handle, self.0);
     }
 

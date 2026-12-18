@@ -339,22 +339,22 @@ mod tests {
         world.set_player(slot, player);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
-        fn roster(h: &crate::world::view_tests::FakeWorld) -> Option<Roster<'_>> {
-            Some(Roster::Published(crate::world::WorldView::fixture(h)))
+        fn roster<'a>(h: &'a crate::world::view_tests::FakeWorld, world: &'a World) -> Option<Roster<'a>> {
+            Some(Roster::Published(crate::world::WorldView::fixture(h).in_arena(world)))
         }
         let dealt = || Notification::Dealt { attacker: slot, victim: 12, amount: 7 };
-        assert!(dealt().resolve(&world, roster(&header)).is_none());
+        assert!(dealt().resolve(&world, roster(&header, &world)).is_none());
         cp.ensure_units(&mut world);
         assert!(dealt().resolve(&world, Roster::current(&world)).is_none());
         header.rts.mNumPlayers = 2;
-        assert!(dealt().resolve(&world, roster(&header)).is_none());
+        assert!(dealt().resolve(&world, roster(&header, &world)).is_none());
         header.rts.mNumPlayers = 3;
-        let (receiver, event) = dealt().resolve(&world, roster(&header)).unwrap();
+        let (receiver, event) = dealt().resolve(&world, roster(&header, &world)).unwrap();
         assert_eq!(receiver, cp);
         assert!(matches!(event, Event::Unit(12, Notice::Dealt(7))));
         assert!(Notification::To(cp, event).resolve(&world, None).is_some());
         world.set_player(slot, Box::new(Player::new()));
-        assert!(dealt().resolve(&world, roster(&header)).is_none());
+        assert!(dealt().resolve(&world, roster(&header, &world)).is_none());
     }
 
     #[test]

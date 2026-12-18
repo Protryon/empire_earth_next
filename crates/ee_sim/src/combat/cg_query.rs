@@ -350,19 +350,6 @@ pub(crate) enum AimAt {
 
 #[cfg(not(test))]
 impl Aim {
-    pub(crate) fn for_unit(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        source: (u64, u64),
-        at: AimAt,
-        tolerance: bool,
-        sim_world: &crate::World,
-    ) -> bool {
-        let aim =
-            crate::units::rec::with_world_unit_in(owner, source.1, |w, _, u| Self::read(w, source, u, at), sim_world)
-                .expect("a live unit");
-        aim.faces(tolerance)
-    }
-
     pub(crate) fn read(w: &crate::World, source: (u64, u64), u: &crate::world::Unit, at: AimAt) -> Self {
         use crate::combat::capture_units::game::{ReadCapture, ReadSample};
         let (class, _) = source;

@@ -18,12 +18,13 @@ pub(crate) struct OwnedGame<'t> {
 }
 
 impl OwnedGame<'_> {
-    fn notify_minimap(&self, x: i32, y: i32, on: bool) {
+    fn notify_minimap(&self, x: i32, y: i32, on: bool, _world: &crate::World) {
         #[cfg(not(test))]
         {
-            let Some(map) = self.token.view().and_then(|w| w.map()) else { return };
+            let view = self.token.view().map(|v| v.in_arena(_world));
+            let Some(map) = view.and_then(|v| v.map()) else { return };
             if let Some(display) = map.as_map().sight_display.as_ref() {
-                crate::app::minimap::live::count_cell(display, self.token.view(), x, y, on);
+                crate::app::minimap::live::count_cell(display, view, x, y, on);
             }
         }
         #[cfg(test)]
@@ -43,7 +44,7 @@ impl OwnedGame<'_> {
     }
 
     fn show(&self, source: MapSource, x: i32, y: i32, on: bool, sim_world: &mut crate::World) {
-        self.notify_minimap(x, y, on);
+        self.notify_minimap(x, y, on, sim_world);
         self.single(Visibility::Terrain { source, at: [x, y], on }, sim_world);
     }
 
@@ -68,7 +69,7 @@ impl OwnedGame<'_> {
                     // The minimap can change the published map. Resolve terrain
                     // after it returns, in the same phase as the next tile.
                     let source = self.scope_map();
-                    self.notify_minimap(at[0], at[1], on);
+                    self.notify_minimap(at[0], at[1], on, sim_world);
                     batch.pending = Some(Visibility::Terrain { source, at, on });
                 }
                 None => break,
@@ -268,9 +269,14 @@ fn with_player_in(
 pub(super) fn tile(g: &mut OwnedGame<'_>, on: bool, tile: u64, player: u64, sim_world: &mut crate::World) {
     let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
     let token = g.token;
-    Scope::tile(sight, player, tile, [-1, -1]).run(token, map_recording(token.view()).as_deref(), || {
-        g.single(Visibility::Tile(Change::count_only(on, tile, player)), sim_world);
-    });
+    Scope::tile(sight, player, tile, [-1, -1]).run(
+        token,
+        map_recording(token.view().map(|v| v.in_arena(sim_world))).as_deref(),
+        sim_world,
+        |sim_world| {
+            g.single(Visibility::Tile(Change::count_only(on, tile, player)), sim_world);
+        },
+    );
 }
 
 pub(super) fn player_change(
@@ -291,8 +297,9 @@ pub(super) fn player_change(
     let token = g.token;
     Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(
         token,
-        map_recording(token.view()).as_deref(),
-        || {
+        map_recording(token.view().map(|v| v.in_arena(sim_world))).as_deref(),
+        sim_world,
+        |sim_world| {
             g.single(Visibility::Tile(Change::player(add, shared, player, Some(tile), at)), sim_world);
         },
     );
@@ -319,24 +326,29 @@ pub(super) fn circle(
     sim_world: &mut crate::World,
 ) {
     let token = g.token;
-    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(token, map_recording(token.view()).as_deref(), || {
-        let old = [x0, y0];
-        let new = [x1, y1];
-        match sight {
-            Sight::CircleAdd | Sight::CircleRemove => {
-                g.sweep(player, Sweep::circle(sight == Sight::CircleAdd, old, radius), sim_world)
-            }
-            Sight::RingAdd | Sight::RingRemove => {
-                g.sweep(player, Sweep::ring(sight == Sight::RingAdd, old, new, radius), sim_world)
-            }
-            Sight::CircleMove => {
-                for sweep in Sweep::movement(old, new, radius) {
-                    g.sweep(player, sweep, sim_world);
+    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(
+        token,
+        map_recording(token.view().map(|v| v.in_arena(sim_world))).as_deref(),
+        sim_world,
+        |sim_world| {
+            let old = [x0, y0];
+            let new = [x1, y1];
+            match sight {
+                Sight::CircleAdd | Sight::CircleRemove => {
+                    g.sweep(player, Sweep::circle(sight == Sight::CircleAdd, old, radius), sim_world)
                 }
+                Sight::RingAdd | Sight::RingRemove => {
+                    g.sweep(player, Sweep::ring(sight == Sight::RingAdd, old, new, radius), sim_world)
+                }
+                Sight::CircleMove => {
+                    for sweep in Sweep::movement(old, new, radius) {
+                        g.sweep(player, sweep, sim_world);
+                    }
+                }
+                _ => unreachable!("expected a sight circle operation"),
             }
-            _ => unreachable!("expected a sight circle operation"),
-        }
-    });
+        },
+    );
 }
 
 /// A whole-map pass has no callbacks. Resolve the player's publication,
@@ -396,7 +408,7 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
             if !w.sight_updates_enabled {
                 return None;
             }
-            let map = match view.and_then(|v| v.map()) {
+            let map = match view.and_then(|v| v.in_arena(w).map()) {
                 Some(m) => m.handle(),
                 None => w.map().map_or(0, crate::world::Map::as_handle),
             };
@@ -457,8 +469,8 @@ pub fn sight_near_in(
         owner,
         player,
         |game, sim_world| {
-            let rec = map_recording(game.token.view());
-            Scope::near(player, [x, y], radius, shared, add).run(game.token, rec.as_deref(), || {
+            let rec = map_recording(game.token.view().map(|v| v.in_arena(sim_world)));
+            Scope::near(player, [x, y], radius, shared, add).run(game.token, rec.as_deref(), sim_world, |sim_world| {
                 let mut near = Nearby { game, source: MapSource::Active(0), player };
                 crate::app::map::sight(&mut near, x, y, radius, shared, add, sim_world);
             })

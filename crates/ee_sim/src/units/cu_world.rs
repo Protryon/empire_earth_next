@@ -170,7 +170,7 @@ pub(super) fn replace_player_units(
     player: u64,
     pairs: &[(u64, u64)],
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<crate::ids::GroupId> {
     use super::group_obj::GroupRecords;
     use std::ops::ControlFlow::{Break, Continue};
     let mut selection = None;

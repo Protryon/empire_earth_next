@@ -270,7 +270,7 @@ pub fn find_placement<H: Host>(
     let object = f.mNearObject as i32;
     let has_object = h.read(ScenarioRead::ObjectExists(object), sim_world) != 0;
     let area_id = f.mArea as i32;
-    let (height, width) = h.map_size();
+    let (height, width) = h.map_size(sim_world);
     let (height, width) = (height as u32, width as u32);
     let (in_area, near) = (f.mInAreaCheck, f.mNearCheck);
     let mut candidates: Vec<(i32, i32)> = Vec::new();
@@ -498,7 +498,7 @@ mod tests {
     }
 
     impl Host for World {
-        fn map_size(&mut self) -> (i32, i32) {
+        fn map_size(&mut self, _sim_world: &crate::World) -> (i32, i32) {
             (4, 3)
         }
         fn proximity(&mut self, scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {

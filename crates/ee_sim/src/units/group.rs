@@ -12,7 +12,9 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupStart, Host, HostRef, OrderMember, EE_UNIT_ID_NONE};
+use crate::units::host::{
+    EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, PlayerRef, EE_UNIT_ID_NONE,
+};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
@@ -56,7 +58,7 @@ pub fn fill_members(view: &mut impl UnitView, ids: &[u32], slot: i64, out: &mut 
 /// Explore goal (`new EEUGExplore(false)`) with the action Find Unexplored Area and plans it, and one of its units,
 /// drawn by `GetRandom(0, n - 1)`, acknowledges; an empty group is released. The calls are the original's, in its
 /// order, and so is the one draw per group that kept a unit.
-pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef, sim_world: &mut crate::World) {
+pub fn explore(host: &mut impl Host, player: PlayerRef, selection: GroupRef, sim_world: &mut crate::World) {
     for slot in 1..6 {
         let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }, sim_world)
         else {
@@ -232,8 +234,8 @@ pub fn unit_type(host: &mut impl Host, id: u32, sim_world: &crate::World) -> i64
 /// acknowledges; an empty group is released.
 pub fn attack_ground(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     x: f32,
     y: f32,
     sim_world: &mut crate::World,
@@ -275,7 +277,13 @@ pub fn attack_ground(
 /// its mobile units and patrols the target's route (`new EEUGPatrol(target->mPatrolGroup, target, true)`, made before
 /// the group's goal is cleared; the route read once, before the loop), with the action Move To Next Patrol Point; it
 /// plans, shows the target marker (0xba) and one unit, drawn after the plan, acknowledges; an empty group is released.
-pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: i32, sim_world: &mut crate::World) {
+pub fn patrol(
+    host: &mut impl Host,
+    player: PlayerRef,
+    selection: GroupRef,
+    target_id: i32,
+    sim_world: &mut crate::World,
+) {
     let target = world_complex_unit(host, target_id as u32, sim_world);
     let Some((first, point)) = host.patrol_leader(OrderMember::Slot(selection, 0), target_id == -1, sim_world) else {
         return;
@@ -328,8 +336,8 @@ pub fn world_unit(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Op
 /// the target marker on the resource (0xba) and one unit, drawn after the plan, acknowledges.
 pub fn gather(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     target_id: u32,
     queued: bool,
     sim_world: &mut crate::World,
@@ -361,8 +369,8 @@ pub fn gather(
 /// true)`). Then one unit, drawn, acknowledges.
 pub fn repair(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     target_id: u32,
     queued: bool,
     sim_world: &mut crate::World,
@@ -375,7 +383,7 @@ pub fn repair(
     }
     let group =
         host.form_group(player, selection, Formation::Pending, sim_world).expect("whole selection keeps empty groups");
-    host.group_spread_around_tile(group, target.tile_x, target.tile_y, sim_world);
+    host.group_spread_around_tile(group, [target.tile_x, target.tile_y], sim_world);
     host.group_ids(group, &mut ids, sim_world);
     if ids.is_empty() {
         return;
@@ -436,8 +444,8 @@ pub(crate) fn patrol_slots(world: &crate::World, selection: &[i32]) -> u32 {
 /// group is released. With nothing selected, a lone patrol group with the point is registered with the player.
 pub fn add_patrol_point(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     x: f32,
     y: f32,
     sim_world: &mut crate::World,
@@ -446,7 +454,7 @@ pub fn add_patrol_point(
     match host.patrol_target(OrderMember::Slot(selection, 0), player, sim_world) {
         None => return host.patrol_new_lone(player, x, y, sim_world),
         Some(PatrolTarget::Insert(at)) => return host.patrol_insert_point_at(at, x, y, player, sim_world),
-        Some(PatrolTarget::Goal(route)) if !route.0.is_null() => {
+        Some(PatrolTarget::Goal(route)) if !route.is_missing() => {
             return host.patrol_add_point(route, x, y, player, sim_world)
         }
         Some(PatrolTarget::Goal(_)) => {}
@@ -486,8 +494,8 @@ pub const EE_ACTION_HEAL_UNIT: i32 = 16001;
 /// plans, shows the attack marker on the target (0xb9) and the drawn unit acknowledges; an empty group is released.
 pub fn attack_unit(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     target_id: u32,
     queued: bool,
     convert: bool,
@@ -506,7 +514,7 @@ pub fn attack_unit(
         let Some(group) = host.form_group(player, selection, Formation::Attack { slot, queued }, sim_world) else {
             continue;
         };
-        host.group_spread_around_unit(group, target_id, target.tile_x, target.tile_y, sim_world);
+        host.group_spread_around_unit(group, target_id, [target.tile_x, target.tile_y], sim_world);
         let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick, sim_world) else { continue };
         host.group_order(
             group,
@@ -528,8 +536,8 @@ pub fn attack_unit(
 /// goal over NULL and its Plan dereferenced it: a crash; the UI sends only complex targets).
 pub fn heal_unit(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     target_id: u32,
     sim_world: &mut crate::World,
 ) {
@@ -575,8 +583,8 @@ pub struct PathToOptions {
 /// shows; an empty group is released. Returns the point (None: no selection, the message unchanged).
 pub fn path_to(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     x: f32,
     y: f32,
     o: PathToOptions,
@@ -621,8 +629,8 @@ pub const EE_ACTION_DROPOFF_RESOURCE: i32 = 4011;
 /// and one unit, drawn after the plan, acknowledges.
 pub fn dropoff_resource(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     dropoff_id: u32,
     sim_world: &mut crate::World,
 ) {
@@ -637,7 +645,7 @@ pub fn dropoff_resource(
     }
     let group =
         host.form_group(player, selection, Formation::Pending, sim_world).expect("whole selection keeps empty groups");
-    host.group_spread_around_tile(group, dropoff.tile_x, dropoff.tile_y, sim_world);
+    host.group_spread_around_tile(group, [dropoff.tile_x, dropoff.tile_y], sim_world);
     host.group_ids(group, &mut ids, sim_world);
     if ids.is_empty() {
         return;
@@ -664,8 +672,8 @@ pub fn keeps_citizen(unit: Option<&EeUnitRecord>) -> bool {
 /// group builds them (`EEBuildWall`).
 pub fn build_wall(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     technology: i32,
     start: (f32, f32),
     end: (f32, f32),
@@ -704,8 +712,8 @@ pub const EE_ACTION_UNLOAD_TRANSPORT: i32 = 12001;
 /// that unit acknowledges. An empty group is released.
 pub fn unload_transport(
     host: &mut impl Host,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     x: i64,
     y: i64,
     sim_world: &mut crate::World,
@@ -720,7 +728,7 @@ pub fn unload_transport(
         else {
             continue;
         };
-        host.group_spread_for_unload(group, x, y, sim_world);
+        host.group_spread_for_unload(group, [x, y], sim_world);
         let goal = host.unload_goal(group, [x as f32, y as f32], &mut ids, sim_world);
         if ids.is_empty() {
             continue;
@@ -745,7 +753,7 @@ pub fn unload_transport(
             host.goal_release(goal, sim_world);
         }
         if host.unit_can_unload(unit, sim_world) {
-            host.unload_warning(player, x, y, sim_world);
+            host.order_warning(player, [x, y], crate::units::host::OrderWarning::Unload, sim_world);
         }
         let spec = EeGoalSpec::Move { point: [x as f32, y as f32], b1c: false };
         host.group_order(
@@ -914,14 +922,14 @@ mod tests {
     fn explore_makes_the_original_calls_in_order() {
         let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
-        let player = HostRef(0x500 as *mut std::ffi::c_void);
-        let selection = HostRef(0x600 as *mut std::ffi::c_void);
+        let player = PlayerRef(0x500);
+        let selection = GroupRef::Simulated(0x600);
         // the mock's Fill: slot 2 takes three units, KeepMobileUnits keeps two of them
         host.fills.insert(2, vec![0x0100_0001, 0x0100_0002, 0x0100_0003]);
         host.mobile = vec![0x0100_0001, 0x0100_0003];
         host.draws = vec![1];
         explore(&mut host, player, selection, sim_world);
-        let g = |n: usize| HostRef((0x1000 + n) as *mut std::ffi::c_void);
+        let g = |n: usize| GroupRef::from(0x1000 + n);
         let mut expected = Vec::new();
         for slot in 1..6 {
             let group = g(slot as usize);
@@ -954,7 +962,7 @@ mod tests {
         host.fills.insert(1, vec![7]);
         host.fills.insert(3, vec![8, 9]);
         host.mobile = vec![9];
-        explore(&mut host, HostRef(std::ptr::null_mut()), HostRef(std::ptr::null_mut()), sim_world);
+        explore(&mut host, PlayerRef(0), GroupRef::Missing, sim_world);
         let draws: Vec<_> = host.calls.iter().filter(|c| matches!(c, Call::Random(..))).collect();
         assert_eq!(draws, vec![&Call::Random(0, 0)]);
         let plans = host.calls.iter().filter(|c| matches!(c, Call::Plan(_))).count();
@@ -976,8 +984,8 @@ mod tests {
         }
     }
 
-    fn r(n: usize) -> HostRef {
-        HostRef(n as *mut std::ffi::c_void)
+    fn r<T: From<usize>>(raw: usize) -> T {
+        raw.into()
     }
 
     /// `EEMAttackGround::Execute`'s calls: the height clamped at 0, the draw before the goal, the drawn unit

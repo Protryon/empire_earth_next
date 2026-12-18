@@ -27,20 +27,9 @@ struct Header {
     lobby: EeAppOptionsFields,
 }
 
-fn address<T>(record: &T) -> usize {
-    std::ptr::from_ref(record).expose_provenance()
-}
-
-// The caller retains the boxed header until the store and read token drop.
 fn publish(world: &mut World, header: &Header) -> PublishedWorld {
     let publication = PublishedWorld::new(
-        WorldRecords {
-            object: address(header),
-            rts: address(&header.rts),
-            fields: address(&header.fields),
-            game_options: address(&header.options),
-            lobby_options: address(&header.lobby),
-        },
+        WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
         &world.shared,
     );
     GameSession::publish(world, publication.clone());
@@ -71,6 +60,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(replacement.to_raw() as usize);
     header.fields.mInCinematic = false;
+    publication.records.replace_standalone_fields(header.fields);
     let Break(check) = owner.update(|sim_world| round.run(sim_world)) else {
         panic!("expected a result after the dialog")
     };
@@ -81,7 +71,6 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
 
 #[test]
 fn pending_and_timed_effects_advance_without_a_game_callback() {
-    // Published records remain at stable addresses for the life of the store.
     let mut header = Box::<Header>::default();
     let mut world = World::new();
     let mut human = Box::<Player>::default();
@@ -208,6 +197,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
             world.set_player(PlayerId::new(slot as u8).unwrap(), player);
             teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
         }
+        publication.records.replace_standalone_rts(header.rts);
         let owner = WorldStore::new(world);
         let read = WorldRead::from_store(&owner, &publication);
         let view = read.view().unwrap();
@@ -332,13 +322,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let staging = install(&mut live, 2);
     header.rts.mMap = std::ptr::with_exposed_provenance_mut(published as usize);
     let publication = PublishedWorld::new(
-        WorldRecords {
-            object: address(header.as_ref()),
-            rts: address(&header.rts),
-            fields: address(&header.fields),
-            game_options: address(&header.options),
-            lobby_options: address(&header.lobby),
-        },
+        WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
         &live.shared,
     );
     GameSession::publish(&mut live, publication);

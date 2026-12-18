@@ -297,6 +297,7 @@ const fn ga_k(op: u32, field: i64) -> u32 {
 /// The editor's file cases (`EE_SCREENS_GAH_E_SPEC_QUICK`, `_SPEC_FILE_NAME`, `_WRITE`, `_SAVE_INTO`) on `file`;
 /// `other` is `_SAVE_INTO`'s destination.
 pub(crate) fn ga_file(
+    owner: Option<&crate::sim_world::WorldCell>,
     key: u32,
     r: &mut EeScreensGaFields,
     file: ee_base::fs::FileHandle,
@@ -323,10 +324,10 @@ pub(crate) fn ga_file(
             0
         }
         EE_SCREENS_GAH_E_WRITE => {
-            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
+            crate::gamecpp::persist_save::write_save(
+                owner.expect("editor save session"),
                 &r.data.file_name,
                 current_time() as u32,
-                file,
                 file,
                 sim_world,
             );
@@ -378,9 +379,8 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
-            let owner = owner.unwrap_or_else(|| rec::user_interface().owner);
             let player = cur_pl() as u64;
-            let time = rec::physics_status().map_or(0, |status| status.game_ms as u32);
+            let time = rec::PhysicsStatus::sample(&sim_world.shared.clock).game_ms as u32;
             let context = super::world_stats::record_context(sim_world);
             ({
                 let world = &mut *sim_world;
@@ -665,16 +665,14 @@ pub(crate) fn ga(
             }
             0
         }
-        x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE) => {
-            crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
-                owner.expect("editor save requires world owner"),
-                &r.data.file_name,
-                current_time() as u32,
-                r.mFlag,
-                &r.data.description,
-                sim_world,
-            ) as i64
-        }
+        x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE) => crate::gamecpp::persist_save::save_game(
+            owner.expect("editor save requires world owner"),
+            &r.data.file_name,
+            current_time() as u32,
+            r.mFlag,
+            &r.data.description,
+            sim_world,
+        ) as i64,
         // Quick save sets the action's name before writing the memory
         // file. Both the save header and the destination spec use it.
         EE_SCREENS_GAH_E_TEXT_NAME => {

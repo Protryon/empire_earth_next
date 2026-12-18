@@ -1098,7 +1098,7 @@ impl GoalCallback {
         match self {
             Self::Leave(group) => crate::units::group_obj::remove_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(owner),
-                ptr_mut(group.to_raw()),
+                group,
                 unit,
                 sim_world,
             ),
@@ -1589,7 +1589,7 @@ impl<'t> Update<'t> {
                 ops::finish_population(p, time);
             }
             if self.strategy.is_none() {
-                self.strategy = crate::ai::next_game::Strategy::new(scripts, self.cp.cp_handle());
+                self.strategy = crate::ai::next_game::Strategy::new(scripts, self.cp.cp_handle(), world);
             }
             if let Some(strategy) = &mut self.strategy {
                 strategy.advance_in(world, self.cp.session(), time);

@@ -344,7 +344,7 @@ mod imp {
                 0
             }
             AppCmd::StDeleteMap(owner, p) => {
-                super::super::map_more::map_delete(owner, ptr(p), sim_world);
+                super::super::map_more::map_delete(owner, p as usize, sim_world);
                 0
             }
         }

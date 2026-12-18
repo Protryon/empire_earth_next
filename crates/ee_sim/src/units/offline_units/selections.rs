@@ -30,9 +30,9 @@ type Counts = BTreeMap<i64, i64>;
 fn handles(p: &Player) -> [u64; SLOTS] {
     let o = &p.objects;
     std::array::from_fn(|i| match i {
-        0 => o.mActiveGroup.raw() as u64,
-        1 => o.mSelectedGroup.raw() as u64,
-        _ => o.mGroups[i - 2].raw() as u64,
+        0 => o.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw),
+        1 => o.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw),
+        _ => o.mGroups[i - 2].map_or(0, crate::ids::GroupId::to_raw),
     })
 }
 
@@ -361,12 +361,12 @@ impl Selections {
                     let order = slot.order.as_ref().unwrap();
                     let key = crate::units::group_obj::new_active_group(w, owner);
                     let goal = order.bind(w, ids, &slot.members);
-                    let group = w.groups_mut().get_raw_mut(key).unwrap();
+                    let group = w.groups_mut().get_mut(key).unwrap();
                     group.fields = order.fields;
                     group.goal = goal;
                     group.references += slot.members.len() as u32 + u32::from(selection.lists.finished(i));
                     group.destinations.clone_from(&order.destinations);
-                    keys.push(key);
+                    keys.push(key.to_raw());
                 }
                 selection.lists.restore(w.player_mut(seat).unwrap().group_lists.as_mut().unwrap(), &keys[SLOTS..]);
             }
@@ -387,14 +387,26 @@ impl Selections {
                 let initial = Shape::Owned(EeFormationFields::default());
                 match slot.map_or(&initial, |g| &g.shape) {
                     Shape::Owned(f) => {
-                        let shape = formations::replace_group_in(w, key, FormationSource::New(f.mType));
+                        let shape = formations::replace_group_in(
+                            w,
+                            crate::ids::GroupId::from_raw(key).unwrap(),
+                            FormationSource::New(f.mType),
+                        );
                         *formations::formation_fields_mut_in(w, shape) = *f;
                     }
                     Shape::Missing => {
-                        formations::replace_group_in(w, key, FormationSource::Shared(0));
+                        formations::replace_group_in(
+                            w,
+                            crate::ids::GroupId::from_raw(key).unwrap(),
+                            FormationSource::Shared(0),
+                        );
                     }
                     Shape::Shared(index) => {
-                        formations::replace_group_in(w, key, FormationSource::FromGroup(keys[*index as usize]));
+                        formations::replace_group_in(
+                            w,
+                            crate::ids::GroupId::from_raw(key).unwrap(),
+                            FormationSource::FromGroup(crate::ids::GroupId::from_raw(keys[*index as usize]).unwrap()),
+                        );
                     }
                 }
                 let mut members = Vec::new();

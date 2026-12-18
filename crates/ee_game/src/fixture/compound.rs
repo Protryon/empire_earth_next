@@ -143,13 +143,10 @@ pub(super) fn run(
             0
         }
         Op::Physics => {
-            let physics = gc::globals::get!(gPhysics) as usize;
-            if physics == 0 {
-                return Some(0);
-            }
-            let (status, ticks_per_second) = gc::records::with_physics(physics, |object| {
-                (gc::records::PhysicsStatus::sample(&object.shared.clock), object.rts.mTicksPerSecond.get())
-            });
+            let Some(physics) = fixture_owner.try_physics() else { return Some(0) };
+            let worker = physics.worker();
+            let status = gc::records::PhysicsStatus::sample(&worker.shared.clock);
+            let ticks_per_second = worker.rts.mTicksPerSecond.get();
             c.i[..5].copy_from_slice(&[
                 i64::from(status.game_ms),
                 i64::from(status.ticks),

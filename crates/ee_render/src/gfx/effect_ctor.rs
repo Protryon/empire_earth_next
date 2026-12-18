@@ -214,7 +214,8 @@ fn place_at(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, sim_world: &mut 
             int_param1: f.mIntParam1 as i32,
             flag1: f.mFlag1,
         };
-        let ground = crate::gfx::effect_common::EeGfxParticleGround::Terrain(token.terrain());
+        let ground =
+            crate::gfx::effect_common::EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(sim_world));
         edit(e, |r| r.init_ambient(&token.session.effect_random, at, &n, &ground));
         return;
     }
@@ -250,7 +251,7 @@ fn on_unit(
             Some(p) => p,
             None => {
                 let (x, y) = (half + tile.0 as i32 as f32, half + tile.1 as i32 as f32);
-                let terrain = token.terrain();
+                let terrain = crate::gfx::effect_reads::terrain(sim_world);
                 let z = if terrain.is_valid_tile(tile.0 as _, tile.1 as _) { terrain.mesh_z(x, y) } else { 0.0 };
                 Ge3DPoint { x, y, z }
             }
@@ -387,7 +388,7 @@ pub(crate) fn construct(
     sim_world: &mut ee_sim::World,
 ) -> (EffectId, Option<Projectile>) {
     let kind = EffectKind(fields.mKind as i32);
-    let e = obj::EffectId::new((world().regions)(token), units, token.graphics.clone());
+    let e = obj::EffectId::new((world().regions)(sim_world), units, token.graphics.clone());
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
         return (e, Some(launch_projectile(token, e, a, fields, launch, sim_world)));

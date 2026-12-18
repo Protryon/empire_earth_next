@@ -145,9 +145,11 @@ class CensusTests(unittest.TestCase):
             "fnaccess(&self,caller:&'staticLocation<'static>)->Access<'_>;",
         ])
 
-    def test_output_sink_only_receives_a_batch(self):
+    def test_output_sink_has_only_header_projection_and_batch_delivery(self):
         self.assertEqual(self.production_methods('OutputSink'), [
+            "fnscenario_header(&self,_change:ScenarioHeader){",
             "fndeliver(&self,batch:OutputBatch<'_>);",
+            "fndeliver_in(&self,batch:OutputBatch<'_>,_world:&mutcrate::World){",
         ])
 
     def test_legacy_combat_folders_hold_mutable_batches(self):

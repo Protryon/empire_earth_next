@@ -70,15 +70,10 @@ fn selection_text(s: Option<u32>) -> String {
 
 // ------------------------------------------------------------------------------------------------ the save
 
-/// The save's chunk objects (BuildSaveGameChunks: gamecpp persist_save.rs), each deleted after its line.
-fn chunk_list(sim_world: &ee_sim::World) -> Vec<usize> {
-    crate::gamecpp::persist_save::build_chunks(sim_world)
-}
-
 /// The save's body: the game's save chunks (each written as WriteSaveGameChunks writes it) -> one line per chunk:
 /// its tag, length and hash. The header (the date, the time) is not written.
-pub fn save_digest(out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
-    for persistent in chunk_list(sim_world) {
+pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+    for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
         let result = chunk.write_persistent(persistent, file.handle(), sim_world);
@@ -92,7 +87,12 @@ pub fn save_digest(out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
 
 /// A saved file's chunks: the file read whole, its header loaded, then each chunk as written (tags in the order of
 /// the save's list).
-pub fn file_digest(name: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+pub fn file_digest(
+    owner: &crate::sim_world::WorldCell,
+    name: &str,
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
     let spec = x::scenario_spec(name);
     if crate::gamecpp::db_text::file_open_read(spec).is_err() {
         out.push("  missing".into());
@@ -108,12 +108,12 @@ pub fn file_digest(name: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::Wo
         out.push(line.into());
         gc::file_spec_delete(spec);
     };
-    if result != 0 || gc::persist_parts::load_save_header(header.0, &mut file, sim_world) != 0 {
+    if result != 0 || gc::persist_parts::load_save_header(&header, &mut file, sim_world) != 0 {
         done(out, "  unreadable");
         return;
     }
     let length = file.contents().len() as u32;
-    for persistent in chunk_list(sim_world) {
+    for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let start = x::mem_position(memory);
         let mut chunk = gc::persist_save::Chunk::new();
         let read = if (start as u32) < length { chunk.load_from_file(memory) } else { 9 };
@@ -138,7 +138,7 @@ pub fn selection_line(sim_world: &ee_sim::World) -> String {
 
 /// The world as the editor left it: the map's tiles and mesh, every player's units, the editor's selection and paint
 /// area, the save's body. Under the world's write lock (a step).
-pub fn digest(label: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+pub fn digest(owner: &crate::sim_world::WorldCell, label: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
     out.push(format!("digest {label}"));
     if !crate::sim_world::WorldScope::borrowed(sim_world, None)
         .apply(|scope| super::digest::world_digest(scope.token(), out))
@@ -147,7 +147,7 @@ pub fn digest(label: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World)
     }
     out.push(selection_line(sim_world));
     out.push(format!("  paint area {}", rect_text(x::editor_snapshot().brush.rect)));
-    save_digest(out, sim_world);
+    save_digest(owner, out, sim_world);
 }
 
 // ------------------------------------------------------------------------------------------------ the scenario lists
@@ -1652,20 +1652,20 @@ pub fn sync_load_thread() {
 /// centring, the brush group's size, highlight and rectangle.
 pub fn terrain_digest(out: &mut Vec<String>) {
     use crate::editor::editor_terrain::*;
-    let t = x::tab(2); // kEditorTabTerrain
-                       // SAFETY: the terrain tab's Rust object
-    let get = |what: u32, k: u32| x::ee_screens_setn_get(t, what, k) as i32;
-    let mut s = format!("  terrain selected={} terrains", get(EE_SCREENS_SETN_GET_SELECTED, 0) as u32 as u32 as i32);
-    for k in 0..get(EE_SCREENS_SETN_GET_TERRAIN_COUNT, 0) as u32 {
-        s += &format!(" {}", get(EE_SCREENS_SETN_GET_TERRAIN_ID, k));
+    let Some(tab) = x::terrain_tab() else {
+        out.push("  terrain selected=0 terrains colors".into());
+        return;
+    };
+    let m = x::editor_snapshot();
+    let mut s = format!("  terrain selected={} terrains", m.terrain.kind.map_or(-1, |row| row as i32));
+    for id in tab.terrain_ids() {
+        s += &format!(" {id}");
     }
     s += " colors";
-    for k in 0..get(EE_SCREENS_SETN_GET_COLOR_COUNT, 0) as u32 {
-        s += &format!(" {}", get(EE_SCREENS_SETN_GET_COLOR_ID, k));
+    for id in tab.colour_ids() {
+        s += &format!(" {id}");
     }
     out.push(s);
-    let Some(tab) = x::terrain_tab() else { return };
-    let m = x::editor_snapshot();
     let state = m.terrain;
     let mut s = format!("  types n={} sel={}:", tab.entries.len(), selection_text(state.kind));
     for (k, (name, _)) in tab.entries.iter().enumerate() {
@@ -1700,8 +1700,8 @@ pub fn terrain_digest(out: &mut Vec<String>) {
         u8::from(state.mode == TerrainPaintMode::Terrain),
         u8::from(state.mode == TerrainPaintMode::Bulldozer)
     );
-    s += &format!(" centered={}", u8::from(x::editor_snapshot().terrain_centered));
-    let brush = x::editor_snapshot().brush;
+    s += &format!(" centered={}", u8::from(m.terrain_centered));
+    let brush = m.brush;
     out.push(format!("{s} {}", brush_text(brush)));
 }
 
@@ -1849,19 +1849,10 @@ pub fn trigger_report(
     }
 }
 
-/// A trigger tab sub-screen's selection (`ee_screens_sets_sub`'s).
-fn sub_selection(k: u32) -> (i32, bool) {
-    let mut selection = 0i32;
-    let mut has = false;
-    // SAFETY: the trigger tab's Rust object
-    x::ee_screens_sets_sub(x::trigger_tab(), k, &mut selection, &mut has);
-    (selection, has)
-}
-
 /// The trigger tab's open trigger: the sub-screen's selection, then the trigger's flags, timer, conditions (not,
 /// condition, operator) and effects (delay, effect, operator).
 pub fn trigger_digest(_owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &ee_sim::World) {
-    let (selection, has) = sub_selection(0); // kSETriggerScreenTrigger
+    let (selection, has) = x::sub_selection(0); // kSETriggerScreenTrigger
     out.push(format!("  trigger selection={selection} has={}", has as i32));
     (|world: &ee_sim::World| {
         let lists = ee_sim::scenario::store::ScenarioLists::current(world);
@@ -1907,7 +1898,7 @@ pub fn object_digest(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let (selection, has) = sub_selection(3); // kSETriggerScreenObject
+    let (selection, has) = x::sub_selection(3); // kSETriggerScreenObject
     let o = h(owner, O::SmGetObject, x::sm(sim_world), &[selection as i64 + 1], sim_world) as usize;
     out.push(format!("  object selection={selection} has={}", has as i32));
     if o == 0 {

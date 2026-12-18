@@ -1811,7 +1811,7 @@ const _: () = assert!(core::mem::size_of::<DbTerrainGrayTexture>() == 120);
 /// passes each record to the EEUC* constructors and `EEUnitClass`'s constructor copies it field by field
 /// (ee_sim units unit_class_fields.rs). Field names provisional; the flags are bytes (`u8`: a C++ `bool`).
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Zeroable)]
 pub struct DbUnitClass {
     /// +0x000 the unit name (UString::Copy into mName)
     pub mName: [u8; 100],
@@ -2305,6 +2305,12 @@ pub struct DbUnitClass {
     pub mAttributes: [u32; 200],
     /// +0x7a4
     pub mHasSpecialAttack: u8,
+}
+
+impl Default for DbUnitClass {
+    fn default() -> Self {
+        <Self as bytemuck::Zeroable>::zeroed()
+    }
 }
 
 const _: () = assert!(core::mem::size_of::<DbUnitClass>() == 0x7a8);

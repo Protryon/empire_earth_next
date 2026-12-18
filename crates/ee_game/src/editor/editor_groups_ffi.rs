@@ -14,7 +14,8 @@ use crate::editor::editor_map_ffi::*;
 use crate::editor::editor_players_ffi;
 use crate::editor::editor_terrain::*;
 use crate::editor::editor_terrain_ffi::*;
-use crate::editor::editor_tscreen_ffi::*;
+use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit::UnitTab;
 use crate::editor::editor_unit_ffi::*;
 use crate::input::mouse_modes::UnitPartsOwner;
@@ -228,18 +229,18 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32, sim_world: &mut ee_s
             dispatch_unit(t, event, sim_world);
         }
         TabObj::Triggers(tab) => {
-            let what = match slot {
-                EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SETS_UPDATE,
-                EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SETS_LEAVE,
-                EE_SCREENS_SEFM_GROUP_DISABLE => EE_SCREENS_SETS_DISABLE,
-                EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SETS_SHOW_SELECTION,
-                EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SETS_ENTER,
-                EE_SCREENS_SEFM_GROUP_STORE => EE_SCREENS_SETS_STORE_ENTRY,
-                EE_SCREENS_SEFM_GROUP_ENABLE => EE_SCREENS_SETS_ENABLE,
-                EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => EE_SCREENS_SETS_MOUSE_MOVE,
-                _ => EE_SCREENS_SETS_UPDATE_KEYS,
+            let command = match slot {
+                EE_SCREENS_SEFM_GROUP_UPDATE => TriggerCommand::Update,
+                EE_SCREENS_SEFM_GROUP_LEAVE => TriggerCommand::Leave,
+                EE_SCREENS_SEFM_GROUP_DISABLE => TriggerCommand::Disable,
+                EE_SCREENS_SEFM_GROUP_LOAD => TriggerCommand::ShowSelection,
+                EE_SCREENS_SEFM_GROUP_ENTER => TriggerCommand::Enter,
+                EE_SCREENS_SEFM_GROUP_STORE => TriggerCommand::StoreEntry,
+                EE_SCREENS_SEFM_GROUP_ENABLE => TriggerCommand::Enable,
+                EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => TriggerCommand::MouseMove([x, y]),
+                _ => TriggerCommand::UpdateKeys,
             };
-            tab.call(what, 0, x, y, sim_world);
+            tab.handle(command, sim_world);
         }
         TabObj::Players(tab) => {
             let mut host = tab.host;

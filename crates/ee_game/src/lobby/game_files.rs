@@ -71,15 +71,15 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
     let directory = format!("{folder}\\");
     let file = crate::ui_host::ui15a_direct::find_save_game_file(name.as_bytes(), directory.as_bytes()).ok()?;
     let header = persist_parts::Header::new(sim_world);
-    let loaded = persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut std::ffi::c_void, file, sim_world) == 0;
+    let loaded = persist_parts::load_header_file(&header, file, sim_world) == 0;
     let seats = loaded.then(|| {
-        let options = persist_parts::hdr_options(header.0);
+        let options = header.options();
         let player = |index: usize| records::options_player(gobj::opt_slot(options, index as u32));
         match mode {
             GameMode::Scenario => {
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count
                 // that is not kept for the computer (mB36)
-                let count = persist_parts::with_header(header.0, |f| f.mNumPlayers).saturating_sub(1) as usize;
+                let count = header.read(|f| f.mNumPlayers).saturating_sub(1) as usize;
                 let open = (0..16.min(count)).filter(|&index| player(index).mType == 0 && !player(index).mB36);
                 FileSeats::Scenario(1 + open.count())
             }

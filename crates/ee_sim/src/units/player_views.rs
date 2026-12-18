@@ -64,17 +64,17 @@ impl PlayerQuery for TotalPopulation {
     fn read(self, w: &crate::World, p: u64) -> i32 {
         let player = w.player_by_handle(p).expect("player_units: player handle not in World");
         let mut total = player.saved.mPopulationCount;
-        if self.pending {
-            if let Some(slot) = crate::world::PlayerView::from_world_handle(w, p) {
-                for &unit in slot.list(super::player_lists::PlayerList::Pending) {
-                    if let Some(class) = UnitView::from_world_handle(w, unit).and_then(|u| u.class_in(w)) {
-                        total = total.wrapping_add(population(&class));
-                    }
+        let view = crate::world::PlayerView::from_player(player);
+        // Pending placements count only after the player occupies its slot.
+        if self.pending && w.players().any(|(_, installed)| installed.as_handle() == p) {
+            for &unit in view.list(super::player_lists::PlayerList::Pending) {
+                if let Some(class) = UnitView::from_world_handle(w, unit).and_then(|u| u.class_in(w)) {
+                    total = total.wrapping_add(population(&class));
                 }
             }
         }
         if self.garrisoned {
-            for u in crate::world::PlayerView::from_player(player).units_in(w) {
+            for u in view.units_in(w) {
                 let Some(container) = u.complex_unit_in(w).and_then(|c| c.container_id()) else { continue };
                 if w.units()
                     .get(container)

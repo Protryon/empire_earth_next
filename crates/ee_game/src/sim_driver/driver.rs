@@ -467,8 +467,8 @@ impl Driver {
     // ------------------------------------------------------------------------------------------------ the samples
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
-    fn take_sample(&self, sim_world: &ee_sim::World) -> Sample {
-        let p = self.game.physics();
+    fn take_sample(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Sample {
+        let p = self.game.physics(owner);
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
         let Some(w) = ee_sim::world::WorldView::from_world(sim_world) else { return s };
@@ -528,15 +528,14 @@ impl Driver {
     }
 
     /// --checksum-trace: one line per communications tick that ran physics ticks.
-    fn checksum_line(&self, sim_world: &mut ee_sim::World) {
-        let p = self.game.physics();
+    fn checksum_line(&self, owner: &crate::sim_world::WorldCell, pt: u32, sim_world: &mut ee_sim::World) {
         let mut ticks = lock(&self.ticks);
-        if lock(&self.out).checksum.is_none() || (ticks.checksum_lines > 0 && p.pt == ticks.checksum_last_pt) {
+        if lock(&self.out).checksum.is_none() || (ticks.checksum_lines > 0 && pt == ticks.checksum_last_pt) {
             return;
         }
-        ticks.checksum_last_pt = p.pt;
+        ticks.checksum_last_pt = pt;
         ticks.checksum_lines += 1;
-        let line = format!("CT {} {}", ticks.checksum_lines, self.game.checksum_fields(sim_world));
+        let line = format!("CT {} {}", ticks.checksum_lines, self.game.checksum_fields(owner, sim_world));
         if let Some(f) = lock(&self.out).checksum.as_mut() {
             let _ = f.write_all(line.as_bytes());
         }
@@ -566,15 +565,15 @@ impl Driver {
     }
 
     /// --dump-tick: the state dumps after the first physics tick at or after their game ms; --assert-finite's check.
-    pub fn tick_dump(&self, sim_world: &mut ee_sim::World) {
-        let ms = self.game.physics().game_ms;
+    pub fn tick_dump(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+        let p = self.game.physics(owner);
+        let ms = p.game_ms;
         if self.assert_finite() {
             static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
             if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
                 self.note(&format!("FINITE checking every physics tick from game ms {ms}"));
             }
             if let Some(what) = self.game.first_non_finite(sim_world) {
-                let p = self.game.physics();
                 let text = format!("EE-SIM FINITE: a non-finite sim value after PT {} (game ms {ms}): {what}", p.pt);
                 eprintln!("{text}");
                 self.note(&text);
@@ -592,7 +591,7 @@ impl Driver {
                     _ => return,
                 }
             };
-            self.game.dump_state(&path, sim_world);
+            self.game.dump_state(owner, &path, sim_world);
         }
     }
 
@@ -604,8 +603,8 @@ impl Driver {
         sim_world: &mut ee_sim::World,
     ) {
         self.game.close_scenario_dialog(owner, sim_world);
-        self.checksum_line(sim_world);
-        let physics = self.game.physics();
+        let physics = self.game.physics(owner);
+        self.checksum_line(owner, physics.pt, sim_world);
         let time = physics.game_ms;
         let options = self.opt().clone();
         // --save-at: the save requests, as EEPhysics::AutoSave sends one (quiet, no autosave trimmed)
@@ -632,14 +631,14 @@ impl Driver {
                     _ => break,
                 }
             };
-            self.game.dump_state(&path, sim_world);
+            self.game.dump_state(owner, &path, sim_world);
         }
         let scope = crate::sim_world::WorldScope::outputs(sim_world);
         let world = scope.view();
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
-        let player = |i: usize| world.as_ref().and_then(|w| w.player(i));
+
         {
             let mut notes = Vec::new();
             let mut run = lock(&self.run);
@@ -647,7 +646,7 @@ impl Driver {
                 run.results.resize(count, 0);
             }
             for (i, epoch) in epochs.into_iter().enumerate().skip(1) {
-                let p = player(i);
+                let p = world.and_then(|w| w.in_arena(sim_world).player(i));
                 let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
                 let epoch = i64::from(epoch);
                 if epoch >= 0 {
@@ -718,7 +717,7 @@ impl Driver {
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.capture_minute(&ee_sim::world::WorldRead::borrowed(sim_world), shared);
+                self.game.capture_minute(sim_world, shared);
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
@@ -731,7 +730,7 @@ impl Driver {
         }
         let due = time >= lock(&self.run).next_sample_ms;
         if due {
-            let s = self.take_sample(sim_world);
+            let s = self.take_sample(owner, sim_world);
             let line = report::sample_line(&s);
             let pt = s.pt;
             {
@@ -808,7 +807,7 @@ impl Driver {
             }
         }
         // the end of the run (tools/harness/ai_game.py's rules)
-        if self.game.physics().game_over {
+        if self.game.physics(owner).game_over {
             self.finish_game(owner, scope.token(), shared, "game-end", sim_world);
             return;
         }
@@ -816,7 +815,7 @@ impl Driver {
             let mut alive = 0;
             let mut others_done = true;
             for i in 1..count {
-                let Some(p) = player(i) else { continue };
+                let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
                 if i as i64 == current {
                     continue;
                 }
@@ -844,7 +843,7 @@ impl Driver {
         } else {
             let mut all = count > 1;
             for i in 1..count {
-                if let Some(p) = player(i) {
+                if let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) {
                     let result: u32 = p.player().saved.mGameResult;
                     if result == 0 {
                         all = false;
@@ -1154,7 +1153,7 @@ impl Driver {
                 self.note(&format!("UI form {top}"));
             }
             last = top;
-            let p = self.game.physics();
+            let p = self.game.physics(session_cell);
             if top == FORM_GAME && p.present && p.timer_running {
                 self.game.set_run(true);
             }
@@ -1304,7 +1303,7 @@ impl Driver {
         let scope = crate::sim_world::WorldScope::read_session(session_cell);
         let Some(w) = scope.view() else { return false };
         let n = w.num_players() as usize;
-        (if loaded { n > 1 } else { n == expected }) && w.map().is_some()
+        (if loaded { n > 1 } else { n == expected }) && w.map_handle().is_some()
     }
 
     /// The main menu to the end of the game, then the report -> the exit code (0, 3 at the wall timeout, 5 a save
@@ -1350,7 +1349,7 @@ impl Driver {
             if !failure.is_empty() {
                 self.fail(&format!("load failed: {failure}"));
             }
-            let p = self.game.physics();
+            let p = self.game.physics(session_cell);
             self.game.top_form() == FORM_GAME
                 && p.present
                 && p.timer_running
@@ -1365,17 +1364,21 @@ impl Driver {
             if loaded {
                 // the saved players carry their flags (the harness's loaded game: no civilization pre-empt)
                 let mut results = vec![0; count];
-                for (i, r) in results.iter_mut().enumerate().skip(1) {
-                    if let Some(p) = w.as_ref().and_then(|w| w.player(i)) {
-                        *r = p.player().saved.mGameResult;
+                session_cell.inspect(std::panic::Location::caller(), |world| {
+                    if let Some(roster) = w.map(|v| v.in_arena(world)) {
+                        for (i, r) in results.iter_mut().enumerate().skip(1) {
+                            if let Some(p) = roster.player(i) {
+                                *r = p.player().saved.mGameResult;
+                            }
+                        }
                     }
-                }
+                });
                 lock(&self.run).results = results;
             }
             (count, current)
         };
         if loaded {
-            let p = self.game.physics();
+            let p = self.game.physics(session_cell);
             let what = if !options.campaign.is_empty() {
                 &options.campaign
             } else if scenario {
@@ -1387,7 +1390,10 @@ impl Driver {
             let has_checksum = lock(&self.out).checksum.is_some();
             if has_checksum {
                 // the loaded state (not a "CT" line: the comparisons skip it)
-                let line = format!("LOADED {}", session_cell.command(|sim_world| self.game.checksum_fields(sim_world)));
+                let line = format!(
+                    "LOADED {}",
+                    session_cell.command(|sim_world| self.game.checksum_fields(session_cell, sim_world))
+                );
                 if let Some(f) = lock(&self.out).checksum.as_mut() {
                     let _ = f.write_all(line.as_bytes());
                 }
@@ -1427,9 +1433,9 @@ impl Driver {
         }
         self.game.set_run(false);
         sleep_ms(50);
-        if self.game.physics().present {
+        if self.game.physics(session_cell).present {
             // the final state (the physics thread has stopped between two communications ticks)
-            let s = session_cell.command(|sim_world| self.take_sample(sim_world));
+            let s = session_cell.command(|sim_world| self.take_sample(session_cell, sim_world));
             let mut run = lock(&self.run);
             if run.samples.last().is_none_or(|l| l.game_ms != s.game_ms) {
                 run.samples.push(s);

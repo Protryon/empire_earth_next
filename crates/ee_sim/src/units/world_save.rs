@@ -984,7 +984,7 @@ pub(crate) fn restore_map(world: &crate::World) -> u64 {
 
 fn restored_unit(world: &crate::World, id: u32) -> u64 {
     if let Some(view) = crate::world::WorldView::from_world(world) {
-        return super::uu_cases::world_unit_in_view(world, view, id);
+        return super::uu_cases::world_unit_in_view(world, view.header(), id);
     }
     let saved = crate::ids::SavedUnitId::new(id);
     if let Some(player) = saved.player().and_then(|slot| world.player(slot)) {

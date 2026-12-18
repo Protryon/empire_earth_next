@@ -10,7 +10,7 @@ use crate::ui_host::game_cpp::{EeScreensShimPtrOut, Fake};
 
 /// `EEUIFMainGame::CreateGroup(index)`: the main panel group (0) or one of the five Rust groups.
 pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: u32) {
-    // the five others are Rust kinds (panel_groups.rs), no object
+    // only the main panel needs a registered object
     if index == 0 {
         c.mfb_group_main(form);
     }

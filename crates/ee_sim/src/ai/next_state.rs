@@ -1,7 +1,7 @@
 //! The next engine's per-player state (`EECPNextState`, EECPNext.cpp before; lane A, round 3): the epoch and income
 //! bookkeeping, the scouting memory (the enemies' armies, towns, gather spots and towers), the gather safety's
 //! threat memory, the events since the last step, the strategy's Lua state and its script, and the last step's order
-//! results. Rust owns the record; the C++ computer player holds it as an opaque pointer (`mNextState`).
+//! results. The computer player owns the record and detaches it before closing the interpreter.
 //!
 //! This module holds what is pure over the record (the tested logic); `next_game` reads the world into it.
 
@@ -76,6 +76,24 @@ pub struct Event {
 pub(crate) struct Capabilities {
     pub sees_all: bool,
     pub fills_garrison: bool,
+}
+
+/// A player owns its strategy. Operations that release the player borrow
+/// before using the strategy keep a short-lived clone of this owner.
+/// Never run or drop an interpreter while editing its strategy.
+#[derive(Clone, Default)]
+pub(crate) struct LiveNext(std::sync::Arc<std::sync::Mutex<NextState>>);
+
+impl std::fmt::Debug for LiveNext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveNext").finish_non_exhaustive()
+    }
+}
+
+impl LiveNext {
+    pub(super) fn apply<R>(&self, edit: impl FnOnce(&mut NextState) -> R) -> R {
+        edit(&mut self.0.lock().unwrap_or_else(|poison| poison.into_inner()))
+    }
 }
 
 /// The record (`EECPNextState`).

@@ -20,16 +20,11 @@ fn unit_tab() -> usize {
 
 /// The statements answered here; None for the C++ host's.
 pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_sim::World) -> Option<isize> {
-    use crate::editor::editor_unit_ffi::{
-        EE_SCREENS_SEUN_GET_UNDER_MOUSE, EE_SCREENS_SEUN_SELECT, EE_SCREENS_SEUN_UPDATE_SELECTION,
-    };
+    use crate::editor::editor_unit_ffi::{EE_SCREENS_SEUN_SELECT, EE_SCREENS_SEUN_UPDATE_SELECTION};
     use crate::input::input_direct::{world_write_lock, world_write_unlock};
-    const SEA: u32 = EE_SCREENS_SEAX_SEA;
     const SEW: u32 = EE_SCREENS_SEAX_SEW;
     const SEP: u32 = EE_SCREENS_SEAX_SEP;
     const SEU: u32 = EE_SCREENS_SEAX_SEU;
-    const TERRAIN_CLASS: u32 = SEA + a::EE_SCREENS_SEA_TERRAIN_CLASS;
-    const STORE_MOUSE_TILE: u32 = SEA + a::EE_SCREENS_SEA_STORE_MOUSE_TILE;
     const SEW_POST: u32 = SEW + w::EE_SCREENS_SEW_OP_POST;
     const EXIT_EDITOR: u32 = SEW + w::EE_SCREENS_SEW_OP_EXIT_EDITOR;
     const REFRESH_GROUP: u32 = SEW + w::EE_SCREENS_SEW_OP_REFRESH_GROUP;
@@ -58,14 +53,12 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             0
         }
         // ---- the terrains
-        TERRAIN_CLASS
-        | TERRAIN_AMBIENT
+        TERRAIN_AMBIENT
         | EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY
         | EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES
         | EE_SCREENS_SEAX_TERRAIN_CHANCE => {
             let Some(terrain) = crate::gamecpp::db_media::editor_terrain(n(0)) else { return Some(0) };
             match op {
-                TERRAIN_CLASS => terrain.class(n(1)).unwrap_or(0) as isize,
                 TERRAIN_AMBIENT => (terrain.chance > 0) as isize,
                 EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY => terrain.ambients_only as isize,
                 EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES => terrain.classes.len() as isize,
@@ -86,7 +79,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             0
         }
         UNDER_MOUSE => {
-            crate::editor::editor_unit_ffi::ee_screens_seun_get(unit_tab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE) as isize
+            crate::editor::editor_groups_ffi::unit_tab(unit_tab()).map_or(0, |tab| tab.under_mouse() as isize)
         }
         SELECTED_COUNT => calls::sefm_selected_count() as isize,
         SELECTED => selected(q as u32, sim_world),
@@ -115,10 +108,6 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
         }
         UPDATE_SELECTION | EE_SCREENS_SEAX_EDITOR_UPDATE_SELECTION => {
             calls::seun_call(unit_tab(), EE_SCREENS_SEUN_UPDATE_SELECTION, 0, 0, sim_world);
-            0
-        }
-        STORE_MOUSE_TILE => {
-            crate::editor::editor_groups_ffi::store_mouse_tile(sim_world);
             0
         }
         EE_SCREENS_SEAX_TECH_FILL => {

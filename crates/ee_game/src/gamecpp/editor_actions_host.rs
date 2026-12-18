@@ -33,40 +33,37 @@ fn sep_unit(owner: Option<&crate::sim_world::WorldCell>, id: i32, sim_world: &ee
     })
 }
 
-/// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`ActionKind::EditorWhole`) and begins its `SewAction`.
-/// cbindgen:ignore
-#[allow(unused_variables)]
-pub(crate) fn sea_new(kind: u32, obj: usize, args: [i32; 4], sim_world: &mut ee_sim::World) -> usize {
+use crate::editor::editor_whole::SewKind;
+
+/// Allocate the action and transfer the initial reference to the caller.
+pub(crate) fn sea_new(kind: SewKind, sim_world: &mut ee_sim::World) -> usize {
     #[cfg(not(test))]
     {
-        sea_new_with_payload(kind, obj, args, sim_world).0.into_handle()
+        sea_new_with_payload(kind, sim_world).0.into_handle()
     }
     #[cfg(test)]
-    0
+    {
+        0
+    }
 }
 
-/// The Units page also retains the typed payload while dispatching a gesture.
 #[cfg(not(test))]
 pub(crate) fn sea_new_with_payload(
-    kind: u32,
-    obj: usize,
-    args: [i32; 4],
+    kind: SewKind,
     sim_world: &mut ee_sim::World,
-) -> (crate::gamecpp::game_actions_cpp_host::GameAction, Option<crate::editor::editor_whole::SewActionRef>) {
-    let mut sew = None;
+) -> (crate::gamecpp::game_actions_cpp_host::GameAction, crate::editor::editor_whole::SewActionRef) {
+    let mut payload = None;
     let action = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
         crate::commands::game_actions::ActionKind::EditorWhole,
         |owner| {
-            let [a, b, c, d] = args;
-            sew =
-                crate::editor::editor_whole_ffi::ee_screens_sew_new(owner.data.owner, kind, obj, a, b, c, d, sim_world);
-            owner.mAction = sew.clone();
+            let value = crate::editor::editor_whole::SewActionRef::new(owner.data.owner, kind, sim_world);
+            owner.mAction = Some(value.clone());
+            payload = Some(value);
         },
     );
-    if let Some(s) = &sew {
-        crate::editor::editor_whole_ffi::ee_screens_sew_begin(s, sim_world);
-    }
-    (action, sew)
+    let payload = payload.expect("game action initialized its payload");
+    payload.begin(sim_world);
+    (action, payload)
 }
 
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
@@ -191,9 +188,8 @@ pub(crate) fn seax(
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE => {
             #[cfg(not(test))]
             {
-                let args = [iv(0), 0, 0, 0];
                 // Begin either posted its own reference or declined a stale unit.
-                let action = sea_new(EE_SCREENS_SEW_DELETE_UNIT, 0, args, sim_world);
+                let action = sea_new(SewKind::delete_unit(iv(0) as u32), sim_world);
                 super::game_actions_cpp_host::release(action, sim_world);
             }
             0
@@ -308,20 +304,14 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_LONG_GET => kept_long(iv(0) as usize) as isize,
         EE_SCREENS_SEAX_RAISE => {
             let mut l = SEAX.with(|s| s.borrow().longs);
-            crate::gamecpp::map_more::ee_gamecpp_map_raise(
+            crate::gamecpp::map_more::raise(
                 match owner {
                     Some(owner) => owner,
                     None => return 0,
                 },
-                crate::gamecpp::records::world_rts(&sim_world.shared).mMap.cast(),
-                &mut l[0],
-                &mut l[1],
-                &mut l[2],
-                &mut l[3],
-                fv(0),
-                fv(1),
-                fv(2),
-                fv(3),
+                crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize,
+                &mut l,
+                [fv(0), fv(1), fv(2), fv(3)],
                 iv(0) != 0,
                 sim_world,
             );
@@ -509,9 +499,11 @@ pub(crate) fn seax(
             let Some(map_owner) = owner else { return 0 };
             crate::gamecpp::map_more::map_new(
                 map_owner,
-                iv(0) as i32,
-                iv(1) as i32,
-                iv(2) as u32,
+                ee_sim::units::map_save::GridHeader {
+                    width: iv(0) as i32,
+                    height: iv(1) as i32,
+                    players: iv(2) as u32,
+                },
                 iv(3) as i32,
                 sim_world,
             )
@@ -525,11 +517,8 @@ pub(crate) fn seax(
                 crate::gamecpp::game_actions_cpp_host::ga_new_with(
                     crate::commands::game_actions::ActionKind::EditorPaint,
                     |action| {
-                        action.mPaint = Some(crate::editor::editor_actions_ffi::ee_screens_sea_paint_new(
-                            EE_SCREENS_SEA_PAINT_TERRAIN,
-                            iv(0),
-                            color_type,
-                        ));
+                        action.mPaint =
+                            Some(PaintRef::new(SePaintKind::Terrain { terrain: iv(0), texture: color_type }));
                         crate::commands::game_actions_ffi::paint_set_area(
                             action,
                             iv(1),

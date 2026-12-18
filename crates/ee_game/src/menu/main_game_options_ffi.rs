@@ -1,12 +1,13 @@
-//! The in-game options menu's host over the C++ calls (`main_game_options.rs`; `UI Events/EEScreens.cpp`) and its
-//! state. The menu (form 28) is model-backed (`iced_ui::nav`): its open writes its controls' state, its hot keys and
-//! its buttons' events on its screen's model (the formless host's: `menus_ffi::Form::op`).
+//! In-game options on the active iced navigation model. Game effects call the
+//! session services directly. Only the posted Play Scenario flag is shared
+//! across events, and no callback runs while its mutex is held.
 
 use std::sync::Mutex;
 
 use crate::menu::main_game_options::*;
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::Form;
+use crate::ui_host::{game_calls, game_cpp::Ffi};
 
 /// The Play Scenario event's posted flag (the UI thread's; locked only around its own reads and writes).
 static MAIN_GAME_OPTIONS: Mutex<MainGameOptions> = Mutex::new(MainGameOptions::new());
@@ -19,10 +20,36 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
 /// The menu's open event (`EE_SCREENS_GO_OPEN`, which its opener hangs on the form) run at its screen's push on the
 /// formless host, whose control ops are the top screen's model's (`menus_ffi::Form::op`).
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
-    dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), EE_SCREENS_GO_OPEN, sim_world);
+    dispatch(&mut Form::model(), EE_SCREENS_GO_OPEN, sim_world);
 }
 
 impl OptionsHost for Form {
+    fn pause(&mut self) {
+        game_calls::pause(&mut Ffi);
+    }
+    fn return_to_editor(&mut self) {
+        let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
+        game_calls::go_to_editor(&mut Ffi, owner);
+    }
+    fn toggle_user_pause(&mut self, world: &mut ee_sim::World) {
+        game_calls::go_user_pause(&mut Ffi, world);
+    }
+    fn request_pause(&mut self) {
+        game_calls::go_request_pause(&mut Ffi);
+    }
+    fn open_scenario_load(&mut self, world: &mut ee_sim::World) {
+        game_calls::go_to_scenario_load(&mut Ffi, world);
+    }
+    fn show_briefing(&mut self, world: &mut ee_sim::World) {
+        game_calls::go_briefing(&mut Ffi, world);
+    }
+    fn exit_game(&mut self, world: &mut ee_sim::World) {
+        game_calls::go_exit(&mut Ffi, world);
+    }
+    fn post_event(&mut self, event: u32) {
+        game_calls::post_event(&mut Ffi, event);
+    }
+
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> u32 {
         crate::ui_runtime::ui_objects_ffi::open_form(id, world)
     }

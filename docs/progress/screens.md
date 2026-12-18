@@ -108,3 +108,85 @@ The game and renderer suites passed 3,221 tests with three ignored. The simulati
 Three concurrent two-client LAN runs passed after the scene fix. Both clients exchanged staging chat and advanced through 15 seconds of play in each run. Final host and joiner ticks were 802 and 808, 808 and 800, and 800 and 800. The third pair ran under a diagnostic launcher. These are short launch checks.
 
 The 45-minute simulation again matched all 3,086 trace records. The ten-minute save matched all 2,400 subsequent records after reload. All 9,358 editor replay lines matched the same-format reference. No historical fixtures changed.
+
+## Cleanup after 91c1c9c002
+
+The [simulation unit host](screens-sim.md) now separates references for players, groups, patrols, calamities and loading goals. The [post-game archive](screens-commands.md) belongs to each world. [Save validation](screens-lobby.md) reports typed errors and compares rosters. [The editor replay](screens-editor.md) uses the controller's typed operations, [HUD updates](screens-input.md) no longer use the shared portrait string buffers, and [goal markers](screens-hud.md) read the world through typed queries.
+
+### Terrain and picking
+
+[Map operations](../../crates/ee_game/src/gamecpp/map_more.rs) call the terrain functions through a map host bound to that map's dimensions. The numeric capture kinds and six-element arrays are still written to the MAPC trace. They no longer select the edit to execute. The paint path retains its left, right, top, bottom order and converts it to the capture rectangle's left, right, bottom, top order.
+
+Terrain brushes now implement [the simulation terrain interface](../../crates/ee_sim/src/terrain/raise.rs) directly. A brush reads or writes the terrain for one operation at a time. Settlement looks up the installed map through the world and copies the tile's occupant list before moving units. This keeps the terrain borrow out of nested water updates and settlement. Each brush stroke owns its two spread counters and publishes them after the operation.
+
+Screen picks return both the tile handle and an optional intersection. A ray can hit the terrain outside the playable grid. The editor can retain those coordinates while [gameplay picking](../../crates/ee_game/src/gamecpp/utilities.rs) falls back to the closest tile. Callers no longer pass pointers to separate coordinate outputs. The old map edit dispatcher, screen-line output wrapper and intermediate `MapTiles` and `raise_terrain` APIs were removed. The game still uses address-based map handles and the legacy map registry.
+
+### Source measurements
+
+Run `python3 -I tools/port/unsafe_census.py --ratchet 91c1c9c002` to compare these overlapping source patterns. The renderer stayed at 100. The game and simulation total dropped from 3,877 to 3,453, a reduction of 424 in this pass and 591 from the original 4,044. The repository's unsafe block counts remained at 39 for the game and 13 for the simulation, including inline tests.
+
+| Source matches | Game before | Game after | Simulation before | Simulation after |
+| --- | ---: | ---: | ---: | ---: |
+| Functions with at least three plain integer parameters | 415 | 398 | 621 | 601 |
+| Integer dispatch signatures | 698 | 693 | 195 | 191 |
+| Raw pointer parameters | 135 | 100 | 103 | 98 |
+| Names starting with `ee_` | 380 | 250 | 154 | 154 |
+| Raw pointer casts | 193 | 147 | 37 | 14 |
+| C primitive type mentions | 550 | 452 | 396 | 355 |
+| **Sum** | **2,371** | **2,040** | **1,506** | **1,413** |
+
+These changes affect Rust APIs. The save format, trace files and Lua C ABI remain unchanged. The largest remaining areas include the UI host's integer dispatch, raw game record access, process-wide staging state and the simulation's group keys.
+
+### Verification of the cleanup
+
+The simulation suite passed 5,802 tests with one ignored. The game and renderer passed 3,224 with three ignored, including the post-game recording after correcting the test decoder's field offsets. No golden files changed. Workspace checks with tests and examples, formatting, the unsafe ratchet and C interface classification passed. Compiler warnings remain.
+
+The release simulation matched 3,086 records over 45 game minutes. Reloading the ten-minute save matched all 2,400 remaining records. The editor matched all 9,358 lines of the same-format reference. The two-client LAN exercise passed with staging chat and 15 seconds of play, reaching ticks 790 and 798. The release run preceded the removal of unused civilization-builder probes, an unnecessary mutable binding and the test decoder fix. The final source passed the workspace checks and test rerun.
+
+## Three follow-up rounds on December 18
+
+These rounds start with the 3,453 matches measured above. The intermediate counts come from formatted working-tree snapshots. Run `python3 -I tools/port/unsafe_census.py --ratchet 91c1c9c002` to compare the combined work against the committed baseline.
+
+| Snapshot | Game | Simulation | Combined | Removed in round |
+| --- | ---: | ---: | ---: | ---: |
+| Starting tree | 2,040 | 1,413 | 3,453 | |
+| Round 1 | 1,792 | 1,389 | 3,181 | 272 |
+| Round 2 | 1,569 | 1,355 | 2,924 | 257 |
+| Round 3 | 1,517 | 1,350 | 2,867 | 57 |
+
+The reduction across the three rounds is 586 matches (17.0%) and 1,010 since `91c1c9c002`. These patterns overlap. They measure source structure and give no estimate of how many runtime bugs remain. The renderer stayed at 100 matches. Unsafe blocks went from 39 to 38 in the game and stayed at 13 in the simulation.
+
+| Source matches | Game before | Game after | Simulation before | Simulation after |
+| --- | ---: | ---: | ---: | ---: |
+| Functions with at least three plain integer parameters | 398 | 329 | 601 | 571 |
+| Integer dispatch signatures | 693 | 593 | 191 | 191 |
+| Raw pointer parameters | 100 | 53 | 98 | 97 |
+| Names starting with `ee_` | 250 | 162 | 154 | 130 |
+| Raw pointer casts | 147 | 84 | 14 | 12 |
+| C primitive type mentions | 452 | 296 | 355 | 349 |
+
+### World and startup
+
+1. [World setup](../../crates/ee_game/src/gamecpp/world.rs) has separate operations for roster size and population limit. Callers pass the world once. The AI path derives its handle from that world. Slot transfers use owned name bytes so replacing a player cannot invalidate the saved name. The remove-player entry point remains available to the defeat harness.
+2. [Startup](../../crates/ee_game/src/gamecpp/startup.rs) gets graphics, shared state and camera access from the session or world. The mode selector preserves enumeration order for ties and the first mode if it is below 60 Hz. A first mode of 60 Hz yields to a higher refresh rate, after which the lowest rate above 60 wins. The sound startup entry point remains a harness target.
+3. [Game operations](../../crates/ee_game/src/gamecpp/gameops_direct.rs) no longer pad integer and float slices to eight elements. The simulation driver reads positions by value, sets projectile placement through a world borrow and passes the target unit or ground coordinates directly to the goal constructor. Sound calls take a fixed volume, pan and pitch triple. This removed the position output pointer and physical model offset calculation.
+
+### Ownership and controller changes
+
+- [Physics](screens-commands.md) shares the worker with the scheduler and shutdown callback. A queued save or load owns a message reference until processing finishes. Nested requests can enter the queue during a callback.
+- [Persistence](screens-lobby.md) keeps settings and teams with the saved world. A successful load moves the teams into the launch. This removes two global mutexes and the eight-entry helper limit.
+- [UI notifications](screens-input.md) belong to a particular UI. Typed signals still encode the original message IDs and machine words at the scheduler boundary.
+- [HUD](screens-hud.md), [menus](screens-menus.md) and [editor](screens-editor.md) cover statistics, upgrades, chat, sound controls, placement and terrain painting. The [module index](screens-modules.md) points to the replacement controllers.
+- [Simulation](screens-sim.md) covers unit queries, group actions and gate construction. Gate orders share one request type across editor, network and survey paths.
+
+Remaining work includes integer dispatch in the UI host and simulation, address-based record access, and handles carried by queued signals. These rounds changed internal Rust APIs. They preserved the Lua C interface, save format and recorded fixture data.
+
+### Validation of the three rounds
+
+The simulation passed 5,803 tests with one ignored. The game and renderer passed 3,227 with three ignored. Two overlapping Cargo invocations replaced the first run's test executable while two child-process tests and one symbol lookup still needed it. All three passed in the final full run. Keep builds of the same test target separate until the tests finish. Workspace checks including tests and examples, formatting, the unsafe ratchet, C interface classification and whitespace checks passed. Compiler warnings remain.
+
+The release run matched all 3,086 checksum records across 45 game minutes. Loading the ten-minute save matched all 2,400 remaining records. The editor replay matched all 9,358 lines from the version 287 comparison build. The [older fixture](screens-editor.md#thread-ownership-during-replay) still uses save version 285. The two-client LAN run passed staging chat both ways and 15 seconds of play at host tick 799 and joiner tick 798. The release run preceded removal of an unused UI pointer alias and an unused lobby helper. The final test run and workspace check include both deletions.
+
+## Retiring shared interfaces
+
+See the [ownership plan and results](ownership-plan.md#implementation-results) for the session worker, group identity, screen dispatch and remaining boundaries. The [operation inventory](screens-dispatch.md) maps the original calls to the controllers that emitted them.

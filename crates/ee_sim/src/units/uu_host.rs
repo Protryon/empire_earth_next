@@ -13,12 +13,7 @@ use crate::units::rec;
 use crate::units::uu::{PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::{ClassView, TileView};
-
-/// `f` on a live `ClassView` (default when 0).
-pub(crate) fn class_read<R: Default>(class_obj: u64, f: impl FnOnce(ClassView<'_>) -> R) -> R {
-    crate::units::rec::with_class(class_obj, f).unwrap_or_default()
-}
+use crate::world::TileView;
 
 /// Searches and world updates borrow the caller's game session. In particular,
 /// utility callbacks must finish one arena visit before beginning the next.
@@ -94,11 +89,11 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
     fn selected_region(&mut self, player: u64) -> Option<(u64, u8)> {
-        let group = self.0.player_by_handle(player)?.objects.mActiveGroup;
-        if self.0.groups().get_raw(group.raw() as u64)?.units.is_empty() {
+        let group = self.0.player_by_handle(player)?.objects.mActiveGroup?;
+        if self.0.groups().get(group)?.units.is_empty() {
             return None;
         }
-        let id = super::group_obj::continent_in(self.0, self.0, group.cast());
+        let id = super::group_obj::continent_in(self.0, self.0, group);
         let region = self.build_region(id);
         (region != 0)
             .then(|| (region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))

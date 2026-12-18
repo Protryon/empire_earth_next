@@ -36,16 +36,13 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let group = world
-            .groups_mut()
-            .alloc(Group {
-                player: player.as_handle(),
-                kind: GroupKind::Active,
-                references: 1,
-                units: vec![unit],
-                ..Default::default()
-            })
-            .to_raw();
+        let group = world.groups_mut().alloc(Group {
+            player: player.as_handle(),
+            kind: GroupKind::Active,
+            references: 1,
+            units: vec![unit],
+            ..Default::default()
+        });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
         world.set_player(slot, player);
         group
@@ -84,8 +81,8 @@ fn reentrant_access_still_fails_and_releases_the_borrow() {
 #[test]
 fn optional_probes_do_not_create_an_implicit_world() {
     let read = ee_sim::world::WorldRead::unpublished();
-    assert!(ee_sim::world::UnitView::of(&read, 1).is_none());
-    assert!(ee_sim::world::UnitView::of(&read, ee_sim::ids::SavedUnitId::new(7)).is_none());
+    assert!(read.with_unit(1, |_| ()).is_none());
+    assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
     assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
     assert!(read.view().is_none());
 }
@@ -304,20 +301,18 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
-    let group_a =
-        first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0, sim_world)) as u64;
-    let group_b =
-        second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0, sim_world)) as u64;
-    assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 0);
-    assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 0);
-    first.update(|sim_world| group_obj::add(&mut groups_a, group_a as _, unit_a, sim_world));
-    second.update(|sim_world| group_obj::add(&mut groups_b, group_b as _, unit_b, sim_world));
-    assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 1);
-    assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 1);
-    first.update(|sim_world| group_obj::clear(&mut groups_a, group_a as _, sim_world));
-    second.update(|sim_world| group_obj::clear(&mut groups_b, group_b as _, sim_world));
-    assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 0);
-    assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 0);
+    let group_a = first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0, sim_world));
+    let group_b = second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0, sim_world));
+    assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 0);
+    assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 0);
+    first.update(|sim_world| group_obj::add(&mut groups_a, group_a, unit_a, sim_world));
+    second.update(|sim_world| group_obj::add(&mut groups_b, group_b, unit_b, sim_world));
+    assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 1);
+    assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 1);
+    first.update(|sim_world| group_obj::clear(&mut groups_a, group_a, sim_world));
+    second.update(|sim_world| group_obj::clear(&mut groups_b, group_b, sim_world));
+    assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 0);
+    assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 0);
     assert_eq!(
         first.inspect(|sim_world| ee_sim::units::unit_geom::position_of_for(&first, unit_a, sim_world)),
         [111.0, 0.0, 0.0]
@@ -357,8 +352,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         }),
         222
     );
-    first.update(|sim_world| group_obj::show_selection_areas(&mut groups_a, group_a as _, sim_world));
-    second.update(|sim_world| group_obj::show_selection_areas(&mut groups_b, group_b as _, sim_world));
+    first.update(|sim_world| group_obj::show_selection_areas(&mut groups_a, group_a, sim_world));
+    second.update(|sim_world| group_obj::show_selection_areas(&mut groups_b, group_b, sim_world));
     first.update(|sim_world| {
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a, sim_world)
     });
@@ -829,7 +824,7 @@ fn empty_world_flush_needs_only_the_initial_borrow() {
     assert!(session.entered.load(Ordering::Relaxed));
 }
 
-fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::SavedUnitId, u64) {
+fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::SavedUnitId, ee_sim::ids::GroupId) {
     use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle};
     use ee_sim::units::group_obj::EeUnitsPlayerGroups;
     use ee_sim::world::{Group, GroupKind, Player, Unit, UnitClass};
@@ -852,16 +847,13 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         player.lists = Some(Box::default());
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
-        let group = world
-            .groups_mut()
-            .alloc(Group {
-                player: player.as_handle(),
-                kind: GroupKind::Active,
-                references: 1,
-                units: vec![handle],
-                ..Default::default()
-            })
-            .to_raw();
+        let group = world.groups_mut().alloc(Group {
+            player: player.as_handle(),
+            kind: GroupKind::Active,
+            references: 1,
+            units: vec![handle],
+            ..Default::default()
+        });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
         world.set_player(slot, player);
         world.request_replant(farm.raw());

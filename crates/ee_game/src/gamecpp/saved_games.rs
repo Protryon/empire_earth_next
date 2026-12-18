@@ -56,17 +56,14 @@ fn convert(
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     // EELoadSavedGameFile(file, true, false, directory, 0)
-    let result =
-        super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false, sim_world, owner)
-            as i64;
+    let result = super::persist_save::load_from_directory(file, true, false, directory, false, sim_world, owner) as i64;
     if result != 0 {
         return result;
     }
     super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera).set_changed();
     super::camera_host::update(owner, session, 1., sim_world);
     // SaveGame(new_file, TMGetTime(), false, directory)
-    super::persist_save::ee_gamecpp_ps_save_game(owner, new_file, current_time() as u32, false, directory, sim_world)
-        as i64
+    super::persist_save::save_game(owner, new_file, current_time() as u32, false, directory, sim_world) as i64
 }
 
 /// Finish enumeration before a conversion creates or deletes files in this folder.

@@ -64,8 +64,9 @@ pub struct EeScreensUserInterfaceFields {
     pub(crate) mIsQuitting: AtomicBool,
     pub(crate) posts: Arc<UiPosts>,
     // The queue carries a scalar key. Abandoned replies drop with the UI.
+    saved_games: Mutex<std::collections::VecDeque<ee_base::fs::spec::TempSpec>>,
     answers: Mutex<std::collections::BTreeMap<usize, Answer>>,
-    dialogs: Mutex<std::collections::BTreeMap<usize, Arc<EESMDialogMessage>>>,
+    dialogs: Mutex<std::collections::BTreeMap<usize, QueuedDialog>>,
     events: Mutex<std::collections::BTreeMap<usize, Arc<crate::ui_runtime::game_event::Record>>>,
     /// Script names are immutable for the lifetime of this UI and shared
     /// by its game setup, editor, and multiplayer screens.
@@ -92,15 +93,41 @@ fn dialog_key() -> usize {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The receiving HUD can outlive the simulation that published its dialog.
+#[derive(Clone)]
+pub(crate) struct QueuedDialog {
+    pub message: Arc<EESMDialogMessage>,
+    pub worker: std::sync::Weak<crate::physics::EePhysicsObject>,
+}
+
 impl EeScreensUserInterfaceFields {
-    fn queue_dialog(&self, dialog: EESMDialogMessage) -> usize {
+    /// Own pending file specifications until consumed or this UI is destroyed.
+    pub(crate) fn post_saved_game(&self, file: ee_base::fs::spec::TempSpec) {
+        self.saved_games.lock().unwrap().push_back(file);
+        UiSignal::LoadSavedGame.post_to(self);
+    }
+
+    pub(crate) fn take_saved_game(&self) -> Option<ee_base::fs::spec::TempSpec> {
+        self.saved_games.lock().unwrap().pop_front()
+    }
+
+    fn queue_dialog(
+        &self,
+        dialog: EESMDialogMessage,
+        worker: std::sync::Weak<crate::physics::EePhysicsObject>,
+    ) -> usize {
         let key = dialog_key();
-        let old = self.dialogs.lock().unwrap().insert(key, Arc::new(dialog));
+        let queued = QueuedDialog { message: Arc::new(dialog), worker };
+        let old = self.dialogs.lock().unwrap().insert(key, queued);
         assert!(old.is_none());
         key
     }
 
     pub(crate) fn dialog(&self, key: usize) -> Option<Arc<EESMDialogMessage>> {
+        self.dialogs.lock().unwrap().get(&key).map(|d| d.message.clone())
+    }
+
+    pub(crate) fn queued_dialog(&self, key: usize) -> Option<QueuedDialog> {
         self.dialogs.lock().unwrap().get(&key).cloned()
     }
 
@@ -144,13 +171,6 @@ impl EeScreensUserInterfaceFields {
 
     pub fn set_seed(&self, seed: u32) {
         self.mRandomSeed.store(seed, Ordering::Relaxed);
-    }
-
-    pub(crate) fn post(&self, message: u32, p1: *mut c_void, p2: *mut c_void, queue: bool) -> i32 {
-        if let Some(thread) = &self.mThread {
-            thread.post(message, p1 as usize, p2 as usize, queue);
-        }
-        0
     }
 }
 
@@ -217,33 +237,8 @@ pub(crate) fn map_generators() -> ee_sim::rmap::object::GeneratorCatalog {
     ui().map(|owner| owner.generators.clone()).unwrap_or_default()
 }
 
-/// UI notifications with scalar arguments only. The queue retains its original
-/// message IDs and pointer-sized integer encoding.
-#[derive(Clone, Copy)]
-pub(crate) enum UiSignal {
-    PauseInformation(bool),
-    HideMessages,
-    SaveAndTest,
-    CloseEditor,
-    TestScenario,
-}
-
-impl UiSignal {
-    fn words(self) -> (u32, usize) {
-        match self {
-            Self::PauseInformation(paused) => (0x427, usize::from(paused)),
-            Self::HideMessages => (0x432, 0),
-            Self::SaveAndTest => (0x40f, 0),
-            Self::CloseEditor => (0x410, 0),
-            Self::TestScenario => (0x415, 0),
-        }
-    }
-
-    pub(crate) fn post(self) {
-        let (message, arg) = self.words();
-        ui_post(message, core::ptr::without_provenance_mut(arg), core::ptr::null_mut());
-    }
-}
+mod signal;
+pub(crate) use signal::UiSignal;
 
 pub(crate) fn ui_set_load_progress(fraction: f32) {
     #[cfg(not(test))]
@@ -255,20 +250,7 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
 }
 
 pub(crate) fn ui_set_loading_text(id: i32) {
-    ui_post(0x40b, id as isize as *mut c_void, core::ptr::null_mut());
-}
-
-pub(crate) fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
-    ui().map_or(0, |rec| rec.post(message, p1, p2, true))
-}
-
-/// Make the payload only when a registered UI can receive it.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> i32 {
-    let Some(rec) = ui() else { return 0 };
-    let Some(thread) = &rec.mThread else { return 0 };
-    thread.post(message, make() as usize, 0, true);
-    0
+    UiSignal::LoadingText(id).post();
 }
 
 /// The HUD and chat log consume the same immutable copy. Any abandoned
@@ -276,9 +258,10 @@ pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> 
 #[cfg(not(test))]
 pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialogMessage) -> Option<usize> {
     let ui = ui().filter(|ui| std::ptr::eq(ui.owner, owner))?;
-    let thread = ui.mThread.as_ref()?;
-    let key = ui.queue_dialog(dialog);
-    thread.post(0x422, key, 0, true);
+    ui.mThread.as_ref()?;
+    let worker = owner.try_physics().map(|physics| physics.downgrade()).unwrap_or_default();
+    let key = ui.queue_dialog(dialog, worker);
+    UiSignal::Dialog(key).post_to(&ui);
     Some(key)
 }
 
@@ -287,7 +270,8 @@ pub(crate) fn ui_post_event(event: usize) -> i32 {
     {
         let Some(ui) = ui().filter(|ui| ui.mThread.is_some()) else { return 0 };
         let Some(key) = ui.queue_event(event) else { return 0 };
-        ui.post(0x40e, core::ptr::without_provenance_mut(key), core::ptr::null_mut(), true)
+        UiSignal::Event(key).post_to(&ui);
+        0
     }
     #[cfg(test)]
     {
@@ -299,7 +283,7 @@ pub(crate) fn ui_post_event(event: usize) -> i32 {
 pub(crate) fn ui_post_start_loading() {
     #[cfg(not(test))]
     if let Some(rec) = ui() {
-        rec.post(start_loading_message(in_scenario_editor()), core::ptr::null_mut(), core::ptr::null_mut(), true);
+        UiSignal::StartLoading { in_editor: in_scenario_editor() }.post_to(&rec);
     }
 }
 
@@ -404,6 +388,7 @@ pub(crate) fn construct(
         _reserved_icon: 0,
         mLocalPlayer: 0.into(),
         mIsQuitting: false.into(),
+        saved_games: Default::default(),
         answers: Default::default(),
         dialogs: Default::default(),
         events: Default::default(),
@@ -529,15 +514,13 @@ mod tests {
     }
 
     #[test]
-    fn scalar_ui_signals_preserve_message_ids_and_parameter_width() {
-        use UiSignal::*;
-        assert_eq!(PauseInformation(true).words(), (0x427, 1));
-        assert_eq!(PauseInformation(false).words(), (0x427, 0));
-        for (signal, message) in
-            [(HideMessages, 0x432), (SaveAndTest, 0x40f), (CloseEditor, 0x410), (TestScenario, 0x415)]
-        {
-            assert_eq!(signal.words(), (message, 0));
-        }
+    fn pending_saved_games_belong_to_the_posting_ui() {
+        let original = EeScreensUserInterfaceFields::default();
+        let replacement = EeScreensUserInterfaceFields::default();
+        original.post_saved_game(Default::default());
+        assert!(replacement.take_saved_game().is_none());
+        assert!(original.take_saved_game().is_some());
+        assert!(original.take_saved_game().is_none());
     }
 
     #[test]
@@ -580,12 +563,19 @@ mod tests {
         original.mSound.assign_bytes(b"voice.wav");
         original.mFields.mUnitType = 8;
         original.mFields.mDuration = 4200;
-        let key = first.queue_dialog(original.clone_of());
+        let worker = Arc::<crate::physics::EePhysicsObject>::default();
+        let physics = crate::physics::Physics::from_worker(worker.clone());
+        let key = first.queue_dialog(original.clone_of(), physics.downgrade());
         original.mText.assign_bytes(b"changed");
-        let replacement = next.queue_dialog(original);
+        let replacement = next.queue_dialog(original, std::sync::Weak::new());
         assert_ne!(key, replacement);
         assert!(next.dialog(key).is_none());
-        let hud = first.dialog(key).unwrap();
+        let queued = first.queued_dialog(key).unwrap();
+        assert!(Arc::ptr_eq(&queued.worker.upgrade().unwrap(), &worker));
+        drop(physics);
+        drop(worker);
+        assert!(queued.worker.upgrade().is_none());
+        let hud = queued.message;
         let log = first.dialog(key).unwrap();
         assert!(Arc::ptr_eq(&hud, &log));
         first.release_dialog(key);

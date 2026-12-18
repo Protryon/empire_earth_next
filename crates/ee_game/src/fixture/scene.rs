@@ -43,12 +43,6 @@ pub fn holds(ticks_done: u64) -> bool {
     ticks_done >= HALT_AT.load(Ordering::SeqCst)
 }
 
-/// Whether the live game's physics is held (its own tick count read here).
-#[cfg(not(test))]
-pub fn physics_held() -> bool {
-    HALT_AT.load(Ordering::SeqCst) != u64::MAX && crate::physics::ticks_done().is_some_and(holds)
-}
-
 /// `commhold`: the server's physics tick the communications ticks stop at (`u64::MAX`: none).
 static COMM_HOLD_AT: AtomicU64 = AtomicU64::new(u64::MAX);
 /// The server's physics tick at its last communications tick under a hold (`u64::MAX`: none seen).

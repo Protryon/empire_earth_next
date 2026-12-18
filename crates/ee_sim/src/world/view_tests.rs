@@ -8,8 +8,6 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 
-pub(crate) type FakeStats = UnitClassUpgrade;
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakePlayer {
@@ -36,9 +34,8 @@ fn read_token() -> WorldRead<'static> {
     }
 }
 
-fn player_view<'t>(t: &'t WorldRead, p: &FakePlayer) -> PlayerView<'t> {
-    // SAFETY: `p` is a live boxed fake player
-    { PlayerView::of(t, addr(p) as u64) }.unwrap()
+fn player_view(p: &FakePlayer) -> PlayerView<'_> {
+    PlayerView::from_player(&p.head)
 }
 
 /// A small world: player 1 with an EEUnit (a tree) and a complex unit carrying cargo, a 2 x 2 map with one tile
@@ -53,9 +50,9 @@ pub(crate) struct Fixture {
     pub(crate) soldier_addr: usize,
     /// The soldier's class (in the World's class table) and its plain members' address.
     pub(crate) class_addr: usize,
-    pub(crate) stats: Box<FakeStats>,
+    stats: u64,
     pub(crate) goal: u64,
-    pub(crate) action: Box<crate::units::script::Action>,
+
     pub(crate) map_addr: usize,
     pub(crate) player_addr: usize,
     pub(crate) tile_array: Box<[usize; 4]>,
@@ -70,6 +67,7 @@ impl Drop for Fixture {
             w.units_mut().remove(self.cargo_id);
             let _ = w.take_player(crate::ids::PlayerId::new(1).unwrap());
             let _ = w.take_map();
+            w.remove_upgrade(self.stats);
             crate::units::goal_obj::dealloc(self.goal, w);
         });
     }
@@ -133,7 +131,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     sim_player.saved.mEnemies[2] = 1;
     sim_player.saved.mResourceCaps[3] = 500;
     sim_player.fields.mTributeFee = 0.4;
-    sim_player.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(0x77);
+    sim_player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
     sim_player.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
     sim_player.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
     sim_player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_h as usize);
@@ -153,20 +151,27 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         tree_addr: tree_h as usize,
         soldier_addr: soldier_h as usize,
         class_addr,
-        stats: UnitClassUpgrade::new(None),
+        stats: 0,
         goal,
-        action: Box::new(crate::units::script::Action::new(5000)),
+
         map_addr,
         player_addr,
         tile_array: Box::new([tile_addrs[0], 0, tile_addrs[1], tile_addrs[2]]),
         _class_guard: class_guard,
     };
-    f.stats.fields.mRange = 5.5;
-    f.stats.fields.mScale = 1.25;
-    f.stats.fields.mMaxHitPoints = 150;
-    // the units
-    let stats_addr = addr(&*f.stats);
-    let action_addr = addr(&*f.action);
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mRange = 5.5;
+    stats.fields.mScale = 1.25;
+    stats.fields.mMaxHitPoints = 150;
+    let (stats_addr, action_addr) = crate::world::game_hooks::with_world_mut(|w| {
+        let mut sources = crate::units::script::UnitScripts::default();
+        let name = b"unit view idle";
+        sources.insert(name, vec![]).unwrap();
+        let mut class = UnitClass::new();
+        class.links.mAIScript = sources.prepare(name).unwrap().install(w, name);
+        (w.register_upgrade(stats) as usize, crate::units::script::class_action(w, &class, 5000) as usize)
+    });
+    f.stats = stats_addr as u64;
     let tree_addr = f.tree_addr;
     crate::world::game_hooks::with_world_mut(|w| {
         let tree = w.units_mut().get_mut(tree_id).unwrap();
@@ -226,7 +231,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     f.player.head.saved.mEnemies[2] = 1;
     f.player.head.saved.mResourceCaps[3] = 500;
     f.player.head.fields.mTributeFee = 0.4;
-    f.player.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(0x77);
+    f.player.head.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
     f.player.head.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
     f.player.head.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
     f.player.head.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_addr);
@@ -278,10 +283,10 @@ fn tokens_resolve_matching_unit_keys_in_their_own_arenas() {
     assert_eq!(id, other_id);
     let a = WorldRead::unpublished_for(&first);
     let b = WorldRead::unpublished_for(&second);
-    assert_eq!(UnitView::of(&a, id).unwrap().id(), 101);
-    assert_eq!(UnitView::of(&b, id).unwrap().id(), 202);
-    assert!(UnitView::of(&a, other_handle).is_none());
-    assert!(UnitView::of(&b, handle).is_none());
+    assert_eq!(a.with_unit(id, |u| u.id()).unwrap(), 101);
+    assert_eq!(b.with_unit(id, |u| u.id()).unwrap(), 202);
+    assert!(a.with_unit(other_handle, |_| ()).is_none());
+    assert!(b.with_unit(handle, |_| ()).is_none());
 }
 
 #[test]
@@ -290,13 +295,16 @@ fn reading_handles_and_following_links_does_not_require_a_published_world() {
     let f = fixture(sim_world);
     let published = read_token();
     assert!(published.view().is_none());
-    let handle = UnitView::of(&published, f.soldier_id).unwrap().handle();
+    let handle = published.with_unit(f.soldier_id, |u| u.handle()).unwrap();
     drop(published);
     super::view::RecordRead::scope_for(&crate::units::atc::Fixture, |records| {
-        let soldier = UnitView::of(records, handle).unwrap();
-        assert_eq!(soldier.id(), 0x0100_0002);
-        assert_eq!(soldier.cargo(0).unwrap().id(), 0x0100_0003);
-        assert_eq!(soldier.class().unwrap().category(), 6);
+        records
+            .with_unit(handle, |soldier| {
+                assert_eq!(soldier.id(), 0x0100_0002);
+                assert_eq!(soldier.cargo(0).unwrap().id(), 0x0100_0003);
+                assert_eq!(soldier.class().unwrap().category(), 6);
+            })
+            .unwrap();
     });
 }
 
@@ -304,61 +312,68 @@ fn reading_handles_and_following_links_does_not_require_a_published_world() {
 fn overlapping_reads_can_end_in_either_order() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
-    let first = read_token();
-    let second = read_token();
-    let soldier = UnitView::of(&second, f.soldier_id).unwrap();
-    drop(first);
-    assert_eq!(soldier.hit_points(), 90);
-    {
-        let nested = read_token();
-        assert!(UnitView::of(&nested, f.tree_id).is_some());
-    }
-    assert_eq!(soldier.id(), 0x0100_0002);
+    crate::world::game_hooks::with_world(|arena| {
+        let first = WorldRead::borrowed(arena);
+        let second = WorldRead::borrowed(arena);
+        let soldier = UnitView::from_world_key(second.arena().unwrap(), f.soldier_id).unwrap();
+        drop(first);
+        assert_eq!(soldier.hit_points(), 90);
+        {
+            let nested = WorldRead::borrowed(arena);
+            assert!(UnitView::from_world_key(nested.arena().unwrap(), f.tree_id).is_some());
+        }
+        assert_eq!(soldier.id(), 0x0100_0002);
+    });
 }
 
 #[test]
 fn a_unit_view_reads_its_records_and_pointer_members() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
-    let t = read_token();
-    let s = UnitView::of(&t, f.soldier_id).unwrap();
-    assert!(s.is_unit() && s.is_complex());
-    assert_eq!((s.id(), s.tile_xy(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
-    assert!(s.is_built(), "the byte 2 is true");
-    assert_eq!((s.height(), s.sight(), s.facing(), s.experience(), s.power()), (1.5, 8.0, 3, 7, -2));
-    assert_eq!(s.location(), [10.0, 20.0, 30.0]);
-    assert_eq!((s.command_type(), s.goal(), s.active_goal()), (5000, Some((11, 0x1234)), None));
-    assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
-    assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
-    assert_eq!(
-        (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_handle(1), s.cargo_handle(2)),
-        (2, Some(0x0100_0003), 0, 0)
-    );
-    let c = s.class().unwrap();
-    assert_eq!((c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()), (6, 0x2e7, 9, 4.5, 2.0));
-    assert_eq!((s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)), (2, Some(41), None));
-    assert_eq!(
-        (s.previous_part_id(), s.next_part_id(), s.current_research()),
-        (None, Some(crate::ids::UnitId::from_parts(2, 1)), 40)
-    );
-    assert_eq!((c.technology(), c.wall(), c.tree(), c.vital()), (12, true, false, false));
-    let st = s.stats().unwrap();
-    assert_eq!((st.range(), st.scale(), st.max_hit_points()), (5.5, 1.25, 150));
-    assert_eq!(s.player().map(|p| p.id()), Some(1));
-    assert_eq!(s.tile().map(|t| t.terrain_type()), Some(3));
-    // a record member through the record accessor
-    let flags: u32 = s.complex().get().mFacing;
-    assert_eq!(flags, 3);
-    // an EEUnit: no class, its plain members
-    let tree = UnitView::of(&t, f.tree_id).unwrap();
-    assert!(tree.is_unit() && !tree.is_complex());
-    assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags()), (300, 2, 0x10));
-    assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
-    // SAFETY: none
-    assert!({ UnitView::of(&t, 0) }.is_none());
-    // the class and stats views of their own handles
-    // SAFETY: the fixture's
-    assert_eq!({ ClassView::of(&t, f.class_addr as u64) }.map(|c| c.family()), Some(9));
+    crate::world::game_hooks::with_world(|arena| {
+        let t = WorldRead::borrowed(arena);
+        let s = UnitView::from_world_key(t.arena().unwrap(), f.soldier_id).unwrap();
+        assert!(s.is_unit() && s.is_complex());
+        assert_eq!((s.id(), s.tile_xy(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
+        assert!(s.is_built(), "the byte 2 is true");
+        assert_eq!((s.height(), s.sight(), s.facing(), s.experience(), s.power()), (1.5, 8.0, 3, 7, -2));
+        assert_eq!(s.location(), [10.0, 20.0, 30.0]);
+        assert_eq!((s.command_type(), s.goal(), s.active_goal()), (5000, Some((11, 0x1234)), None));
+        assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
+        assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
+        assert_eq!(
+            (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_handle(1), s.cargo_handle(2)),
+            (2, Some(0x0100_0003), 0, 0)
+        );
+        let c = s.class().unwrap();
+        assert_eq!((c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()), (6, 0x2e7, 9, 4.5, 2.0));
+        assert_eq!(
+            (s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)),
+            (2, Some(41), None)
+        );
+        assert_eq!(
+            (s.previous_part_id(), s.next_part_id(), s.current_research()),
+            (None, Some(crate::ids::UnitId::from_parts(2, 1)), 40)
+        );
+        assert_eq!((c.technology(), c.wall(), c.tree(), c.vital()), (12, true, false, false));
+        let st = s.stats().unwrap();
+        assert_eq!((st.range(), st.scale(), st.max_hit_points()), (5.5, 1.25, 150));
+        assert_eq!(s.player().map(|p| p.id()), Some(1));
+        assert_eq!(s.tile().map(|t| t.terrain_type()), Some(3));
+        // a record member through the record accessor
+        let flags: u32 = s.complex().get().mFacing;
+        assert_eq!(flags, 3);
+        // an EEUnit: no class, its plain members
+        let tree = UnitView::from_world_key(t.arena().unwrap(), f.tree_id).unwrap();
+        assert!(tree.is_unit() && !tree.is_complex());
+        assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags()), (300, 2, 0x10));
+        assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
+        // SAFETY: none
+        assert!({ UnitView::from_world_key(t.arena().unwrap(), 0) }.is_none());
+        // the class and stats views of their own handles
+        // SAFETY: the fixture's
+        assert_eq!({ ClassView::from_world_handle(arena, f.class_addr as u64) }.map(|c| c.family()), Some(9));
+    });
 }
 
 #[test]
@@ -369,8 +384,7 @@ fn debug_builds_refuse_an_object_of_no_unit_kind() {
     let mut u = Box::new(Unit::new(true));
     u.rts.mObjectKind.mValue = 7;
     let (id, _) = w.units_mut().insert(u, true);
-    let t = read_token();
-    let _ = UnitView::of_id_in(&t, &w, id);
+    let _ = UnitView::from_world_id(&w, id);
 }
 
 #[test]
@@ -381,8 +395,7 @@ fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
     let mut u = Box::new(Unit::new(false));
     u.rts.mObjectKind.mValue = 1;
     let (id, _) = w.units_mut().insert(u, true);
-    let t = read_token();
-    let tree = UnitView::of_id_in(&t, &w, id).unwrap();
+    let tree = UnitView::from_world_id(&w, id).unwrap();
     let _ = tree.height();
 }
 
@@ -421,51 +434,52 @@ fn player_scan_distinguishes_published_slots_from_the_installed_roster() {
 fn players_world_map_and_tiles() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
-    let t = read_token();
-    let w = WorldView::fixture(&f.world);
-    assert_eq!((w.num_players(), w.current_player_index()), (2, 1));
-    assert!(w.player(0).is_none() && w.player(17).is_none());
-    assert_eq!((w.game_speed(), w.population_limit(), w.wonders_to_win()), (1.5, 800, 1));
-    assert_eq!(w.game_options_handle(), addr(&f.world.options) as u64);
-    let flags = [
-        w.victory_enabled(),
-        w.game_screen_active(),
-        w.loading_saved_game(),
-        w.cheats_enabled(),
-        w.in_cinematic(),
-        w.user_paused(),
-        w.using_carbon(),
-    ];
-    assert_eq!(flags, [true, false, false, true, false, false, true]);
-    let p = w.current_player().unwrap();
-    assert_eq!((p.id(), p.slot(), p.sees_all(), p.observer()), (1, 0xff, true, false));
-    assert_eq!(
-        (p.color(), p.selected_group_handle(), p.enemy(2), p.enemy(3), p.enemy(99)),
-        ([0.25, 0.5, 0.75], 0x77, 1, 0, 0)
-    );
-    assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
-    let ids: Vec<u32> = crate::world::game_hooks::with_world(|world| {
-        let ids = p.units_in(world).map(|u| u.id()).collect();
-        assert!(p.units_in(world).nth(1).unwrap().class().is_some());
-        ids
+    crate::world::game_hooks::with_world(|arena| {
+        let w = WorldView::fixture(&f.world).in_arena(arena);
+        assert_eq!((w.num_players(), w.current_player_index()), (2, 1));
+        assert!(w.player(0).is_none() && w.player(17).is_none());
+        assert_eq!((w.game_speed(), w.population_limit(), w.wonders_to_win()), (1.5, 800, 1));
+        assert_eq!(*w.game_options().get(), f.world.options);
+        let flags = [
+            w.victory_enabled(),
+            w.game_screen_active(),
+            w.loading_saved_game(),
+            w.cheats_enabled(),
+            w.in_cinematic(),
+            w.user_paused(),
+            w.using_carbon(),
+        ];
+        assert_eq!(flags, [true, false, false, true, false, false, true]);
+        let p = w.current_player().unwrap();
+        assert_eq!((p.id(), p.slot(), p.sees_all(), p.observer()), (1, 0xff, true, false));
+        assert_eq!(
+            (p.color(), p.selected_group_handle(), p.enemy(2), p.enemy(3), p.enemy(99)),
+            ([0.25, 0.5, 0.75], crate::ids::GroupId::from_parts(0x77, 1).to_raw(), 1, 0, 0)
+        );
+        assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
+        let ids: Vec<u32> = {
+            let world = arena;
+            let ids = p.units_in(world).map(|u| u.id()).collect();
+            assert!(p.units_in(world).nth(1).unwrap().class().is_some());
+            ids
+        };
+        assert_eq!(ids, [0x0100_0001, 0x0100_0002]);
+        assert_eq!(player_view(&f.player).id(), 1);
+        let m = w.map().unwrap();
+        assert_eq!((m.size(), m.player_count(), m.visibility_words()), (2, 3, 2));
+        assert!(m.tile(1, 0).is_none() && m.tile(2, 0).is_none() && m.tile(-1, 0).is_none() && m.tile(0, 2).is_none());
+        let t0 = m.tile(0, 0).unwrap();
+        assert_eq!((t0.terrain_type(), t0.height(), t0.ai_value()), (1, 0.0, -3));
+        // the players' counts, two to a word, masked to a byte as GetVisibility does
+        assert_eq!((t0.visibility(0), t0.visibility(1), t0.visibility(2), t0.visibility(3)), (2, 2, 0xff, 0));
+        let on_tile: Vec<Option<u32>> = t0.units_in(arena).map(|u| u.map(|u| u.id())).collect();
+        assert_eq!(on_tile, [Some(0x0100_0001), None]);
+        assert_eq!(m.tile(1, 1).unwrap().units_in(arena).count(), 0);
+        // SAFETY: the fixture's
+        assert_eq!({ TileView::from_world_handle(arena, f.tile_array[3] as u64) }.map(|t| t.terrain_type()), Some(3));
+        // SAFETY: as above
+        assert_eq!({ MapView::from_world_handle(arena, f.map_addr as u64) }.map(|m| m.size()), Some(2));
     });
-    assert_eq!(ids, [0x0100_0001, 0x0100_0002]);
-    assert_eq!(player_view(&t, &f.player).id(), 1);
-    let m = w.map().unwrap();
-    assert_eq!((m.size(), m.player_count(), m.visibility_words()), (2, 3, 2));
-    assert!(m.tile(1, 0).is_none() && m.tile(2, 0).is_none() && m.tile(-1, 0).is_none() && m.tile(0, 2).is_none());
-    let t0 = m.tile(0, 0).unwrap();
-    assert_eq!((t0.terrain_type(), t0.height(), t0.ai_value()), (1, 0.0, -3));
-    // the players' counts, two to a word, masked to a byte as GetVisibility does
-    assert_eq!((t0.visibility(0), t0.visibility(1), t0.visibility(2), t0.visibility(3)), (2, 2, 0xff, 0));
-    let on_tile: Vec<Option<u32>> =
-        crate::world::game_hooks::with_world(|world| t0.units_in(world).map(|u| u.map(|u| u.id())).collect());
-    assert_eq!(on_tile, [Some(0x0100_0001), None]);
-    assert_eq!(crate::world::game_hooks::with_world(|world| m.tile(1, 1).unwrap().units_in(world).count()), 0);
-    // SAFETY: the fixture's
-    assert_eq!({ TileView::of(&t, f.tile_array[3] as u64) }.map(|t| t.terrain_type()), Some(3));
-    // SAFETY: as above
-    assert_eq!({ MapView::of(&t, f.map_addr as u64) }.map(|m| m.size()), Some(2));
 }
 
 /// FNV-1a 64 of the words, little-endian.
@@ -533,17 +547,17 @@ fn a_unit_by_id_is_the_stores_object() {
         })
     });
     let t = read_token();
-    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(object));
-    assert!(UnitView::of(&t, crate::ids::SavedUnitId::new(id + 1)).is_none());
+    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(object));
+    assert!(t.with_unit(crate::ids::SavedUnitId::new(id + 1), |_| ()).is_none());
     // Simulate a disagreement between the saved index and the plain-state
     // store, then an absent index and finally a stale store entry.
     let saved = crate::ids::SavedUnitId::new(id);
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().register_saved_id(saved, f.tree_id));
-    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(f.tree_addr as u64));
+    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(f.tree_addr as u64));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().unregister_saved_id(saved, f.tree_id));
-    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(object));
+    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(object));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
-    assert!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).is_none());
+    assert!(t.with_unit(crate::ids::SavedUnitId::new(id), |_| ()).is_none());
     crate::world::game_hooks::with_world_mut(|world| world.with_unit_store_ctx(|s, _| s.remove(id, object)));
 }
 
@@ -572,8 +586,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
         (id, h)
     };
 
-    let t = read_token();
-    let v = UnitView::of_id_in(&t, &world, uid).expect("arena unit visible by UnitId");
+    let v = UnitView::from_world_id(&world, uid).expect("arena unit visible by UnitId");
     assert_eq!(v.unit_id(), Some(uid));
     assert_eq!(v.handle(), handle);
     assert_eq!(v.id(), saved.raw());
@@ -586,17 +599,17 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
     assert_eq!(v.goal_queues_in(&world), vec![0x9000]);
 
     // SavedUnitId lookup resolves directly to the arena unit.
-    let by_saved = UnitView::by_id_in(&t, &world, saved.raw()).expect("arena unit visible by SavedUnitId");
+    let by_saved = UnitView::from_world_saved_id(&world, saved.raw()).expect("arena unit visible by SavedUnitId");
     assert_eq!(by_saved.unit_id(), Some(uid));
 
     // H6: Dying unit stays readable while holders > 0.
     assert!(world.units_mut().mark_dying(uid));
-    let dying = UnitView::of_id_in(&t, &world, uid).expect("dying unit remains readable while held");
+    let dying = UnitView::from_world_id(&world, uid).expect("dying unit remains readable while held");
     assert_eq!(dying.life_in(&world), Some(UnitLife::Dying));
 
     world.units_mut().remove(uid);
-    assert!(UnitView::of_id_in(&t, &world, uid).is_none());
-    assert!(UnitView::by_id_in(&t, &world, saved.raw()).is_none());
+    assert!(UnitView::from_world_id(&world, uid).is_none());
+    assert!(UnitView::from_world_saved_id(&world, saved.raw()).is_none());
 }
 
 #[test]
@@ -606,10 +619,11 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
-    w.rts.mPlayers[1] = addr(&*p) as *mut _;
+    let mut arena = crate::World::new();
+    w.rts.mPlayers[1] = arena.register_unplaced_player(Box::new(p.head)) as *mut _;
     let (classes_guard, classes) =
         crate::world::unit_class::install_test_classes(vec![Some(UnitClass::new()), None, Some(UnitClass::new())]);
-    let world = WorldView::fixture(&w);
+    let world = WorldView::fixture(&w).in_arena(&arena);
     assert_eq!(world.handle(), addr(&*w) as u64);
     assert_eq!(world.num_players(), 3);
     assert!(world.teams_locked());
@@ -635,32 +649,32 @@ fn group_and_stats_links() {
         (crate::units::group_obj::detached(w, &[0x1000, 0x2000]), crate::units::group_obj::detached(w, &[]))
     });
     let mut p = Box::<FakePlayer>::default();
-    p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(g as usize);
+    p.head.objects.mSelectedGroup = Some(g);
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(0);
     let class = world.unit_classes_mut().insert(id, UnitClass::new());
     let mut s = UnitClassUpgrade::new(Some(id));
     s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
     let t = read_token();
-    let player = player_view(&t, &p);
+    let player = player_view(&p);
     let group = player.selected_group(&t).unwrap();
-    assert_eq!(group.handle(), g as u64);
+    assert_eq!(group.handle(), g.to_raw());
     assert_eq!(group.len(), 2);
     assert!(!group.is_empty());
     assert_eq!(group.first_unit_handle(), 0x1000);
     assert_eq!(group.unit_handle(1), 0x2000);
     assert_eq!(group.unit_handle(2), 0);
     assert!(group.contains(0x2000) && !group.contains(0x3000));
-    let group = GroupView::of(&t, empty as u64).unwrap();
+    let group = GroupView::of(&t, empty.to_raw()).unwrap();
     assert!(group.is_empty());
     assert_eq!(group.first_unit_handle(), 0);
-    let stats = { super::view::StatsView::of(&t, addr(&*s) as u64) }.unwrap();
+    let stats = super::view::StatsView::from_upgrade(&s);
     let owner = stats.upgrade().class_id().unwrap();
     assert_eq!(owner, id);
     assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
     assert_eq!(stats.button_handle(), 0x7700);
-    p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
-    assert!(player.selected_group(&t).is_none());
+    p.head.objects.mSelectedGroup = None;
+    assert!(player_view(&p).selected_group(&t).is_none());
     crate::world::game_hooks::with_world_mut(|w| {
         crate::units::group_obj::free_detached(w, g);
         crate::units::group_obj::free_detached(w, empty);
@@ -731,11 +745,11 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(uv.player_in(&world).map(|p| p.id()), Some(2));
     assert_eq!(uv.tile_in(&world).map(|t| t.terrain_type()), Some(5));
 
-    // A unit outside the arena is never dereferenced by UnitView::of / from_world_handle.
+    // A unit outside the arena is never dereferenced by with_unit / from_world_handle.
     let orphan = Box::new(Unit::new(true));
     let orphan_handle = std::ptr::from_ref(&*orphan) as usize as u64;
     let t = read_token();
-    assert!(UnitView::of(&t, orphan_handle).is_none());
+    assert!(t.with_unit(orphan_handle, |_| ()).is_none());
     assert!(UnitView::from_world_handle(&world, orphan_handle).is_none());
     assert!(ClassView::from_world_handle(&world, 0xdead_beef).is_none());
     assert!(PlayerView::from_world_handle(&world, 0xdead_beef).is_none());
@@ -781,7 +795,8 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     let standalone = crate::World::new();
     owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
     let view = WorldView::from_world(&owner).unwrap();
-    assert_eq!(view.handle(), addr(&record) as u64);
+    let identity = view.handle();
+    assert_ne!(identity, 0);
     assert_eq!(view.num_players(), 7);
     assert_eq!(view.current_player_index(), 4);
     assert!(view.game_options().get().mIsScenarioGame);
@@ -790,7 +805,7 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     assert_eq!(super::view::game_variant_id(&owner), 3);
     assert_eq!(super::view::game_variant_id(&standalone), 0);
     owner.clear();
-    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
+    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), identity);
     assert!(read_token().view().is_none());
 }
 
@@ -978,10 +993,10 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
     let token = WorldRead::unpublished_for(&owner);
     let members = GroupView::of(&token, group).unwrap();
     assert_eq!(members.first_unit_handle(), first);
-    assert_eq!(UnitView::of(&token, id).unwrap().id(), 100);
+    assert_eq!(token.with_unit(id, |u| u.id()).unwrap(), 100);
     assert_eq!(owner.selections.load(Ordering::Relaxed), 1);
     super::view::RecordRead::scope_for(&owner, |records| {
-        assert_eq!(UnitView::of(records, other_id).unwrap().id(), 200);
+        assert_eq!(records.with_unit(other_id, |u| u.id()).unwrap(), 200);
         assert_eq!(GroupView::of(records, group).unwrap().first_unit_handle(), second);
         assert!(members.contains(first));
     });
@@ -990,7 +1005,7 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
         world.units_mut().remove(id);
     });
     assert!(members.is_empty());
-    assert!(UnitView::of(&token, id).is_none());
+    assert!(token.with_unit(id, |_| ()).is_none());
     assert_eq!(owner.selections.load(Ordering::Relaxed), 2);
 }
 
@@ -1001,7 +1016,7 @@ fn a_timing_publication_exposes_settings_but_cannot_follow_arena_links() {
     game.rts.mNumPlayers = 2;
     let token = WorldRead::records_only(&WorldView::fixture(&game).fixture_records());
     assert_eq!(token.view().unwrap().num_players(), 2);
-    let _ = UnitView::of(&token, 1_u64);
+    let _ = token.with_unit(1_u64, |_| ());
 }
 
 #[test]
@@ -1027,7 +1042,7 @@ fn a_concrete_read_token_still_checks_each_leaf_borrow() {
     let game = FakeWorld::default();
     let token = WorldRead::from_store(&store, &WorldView::fixture(&game).fixture_records());
     store.inspect(|_| {
-        let _ = UnitView::of(&token, 1_u64);
+        let _ = token.with_unit(1_u64, |_| ());
     });
 }
 

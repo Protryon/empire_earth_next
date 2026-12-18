@@ -680,19 +680,15 @@ pub(crate) fn request_screen(form: u32, open: bool) -> bool {
     true
 }
 
-/// Queue the request and its wakeup together. A failed post must not leave an orphan
-/// for the next screen request's message to open.
+/// Keep the same UI alive from the thread check through the modal wakeup.
 #[cfg(not(test))]
 pub(crate) fn request_modal(model: crate::menu::dialog::model::Model) {
-    use crate::ui_runtime::{ui_objects, ui_thread::EE_SCREENS_UI_MSG_SCREEN_REQUEST};
-    if ui_objects::ui().is_some() {
-        mailbox(|m| {
-            m.screen_requests.push_back(nav::ScreenRequest::Modal(Box::new(model)));
-            if ui_objects::ui_post(EE_SCREENS_UI_MSG_SCREEN_REQUEST, std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
-                m.screen_requests.pop_back();
-            }
-        });
-    }
+    use crate::ui_runtime::ui_objects::{self, UiSignal};
+    let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) else { return };
+    mailbox(|m| {
+        m.screen_requests.push_back(nav::ScreenRequest::Modal(Box::new(model)));
+        UiSignal::ScreenRequest.post_to(&ui);
+    });
 }
 
 /// The UI thread processes one queued request. A modal carries its entire model and

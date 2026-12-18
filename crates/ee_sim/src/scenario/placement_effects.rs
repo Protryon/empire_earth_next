@@ -591,7 +591,7 @@ impl PlacementPhase {
             Self::Assign(effect) => {
                 // Preparation may unlink the unit. Keep the same default
                 // position as an ordinary failed effect-unit lookup.
-                let current = crate::world::WorldView::from_world(world)
+                let current = crate::world::WorldView::header_of(world)
                     .and_then(|view| super::world_views::effect_unit_in(world, Some(&view), handle))
                     .unwrap_or_default();
                 if super::task::on_map_or_carried(&current) {

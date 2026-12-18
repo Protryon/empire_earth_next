@@ -11,13 +11,6 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::menu::menus::{
-    EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, EE_SCREENS_OP_OPEN_FORM, EE_SCREENS_TEXT_CAMPAIGN_CIV,
-    EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, EE_SCREENS_TEXT_CAMPAIGN_FIRST, EE_SCREENS_TEXT_CAMPAIGN_LOAD,
-    EE_SCREENS_TEXT_CAMPAIGN_LOADED, EE_SCREENS_TEXT_CAMPAIGN_NAME, EE_SCREENS_TEXT_LABEL_LINES,
-    EE_SCREENS_TEXT_MESSAGE,
-};
-
 const GOLDEN: &[u8] = include_bytes!("../golden_custom_campaign.txt");
 const BUILT_IN: [&[u8]; 3] = [b"AOCRoman", b"Learning", b"abc"];
 
@@ -34,9 +27,6 @@ struct Driver {
     name: Vec<u8>,
     first: Vec<u8>,
     description: Vec<u8>,
-    loaded_description: Vec<u8>,
-    loaded_civ: Vec<u8>,
-    error: Vec<u8>,
 }
 
 fn cat(parts: &[&[u8]]) -> Vec<u8> {
@@ -61,94 +51,82 @@ fn event_name(event: u32) -> &'static str {
 }
 
 impl CustomCampaignHost for Driver {
-    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32, _sim_world: &mut ee_sim::World) {
-        assert_eq!(form, 34);
-        self.line(&format!("trigger {control} {trigger} {}", event_name(event)));
-    }
-    fn set_open_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
-        self.line(&format!("openevent {form} {}", event_name(event)));
-    }
-    fn set_close_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
-        self.line(&format!("closeevent {form} {}", event_name(event)));
-    }
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_OP_FORM_LIST_CLEAR => {
-                assert_eq!((a, b), (34, 2));
-                self.lines.clear();
-                self.line("listclear 2");
-            }
-            EE_SCREENS_OP_FORM_LIST_COUNT => return self.lines.len() as u32,
-            EE_SCREENS_OP_FORM_LIST_SELECT => {
-                self.selection = c;
-                self.line(&format!("listselect 2 {c} 1 0"));
-            }
-            EE_SCREENS_OP_FORM_LIST_SELECTION => return self.selection,
-            EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN => self.open = a != 0,
-            crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM => self.line("closeform 999"),
-            EE_SCREENS_OP_OPEN_FORM => self.line(&format!("openform {a}")),
-            _ => panic!("op {op:#x}"),
+    fn reset_list(&mut self) {
+        for (control, trigger, event) in
+            [(2, 0x3eb, EE_SCREENS_CC_SELECT), (4, 0x3f0, EE_SCREENS_CC_OK), (3, 0x3f0, EE_SCREENS_CC_CANCEL)]
+        {
+            self.line(&format!("trigger {control} {trigger} {}", event_name(event)));
         }
-        0
+        self.lines.clear();
+        self.line("listclear 2");
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_CAMPAIGN_FILES => {
-                self.line("volume 'C:'");
-                self.line("directory '\\Game\\data\\Campaigns\\'");
-                self.line("adddirectory 1");
-                self.line("listfiles '*.ssa'");
-                self.line("deletepath");
-                let set: BTreeSet<Vec<u8>> = self.files.iter().cloned().collect();
-                set.into_iter().flat_map(|f| cat(&[&f, b"\0"])).collect()
-            }
-            EE_SCREENS_TEXT_CAMPAIGN_EXTENSION => b".ssa".to_vec(),
-            EE_SCREENS_TEXT_FORM_LIST_DATA => {
-                assert_eq!(arg >> 16, 34 << 8 | 2);
-                self.lines.get((arg & 0xffff) as usize).cloned().unwrap_or_default()
-            }
-            EE_SCREENS_TEXT_CAMPAIGN_LOADED => self.loaded_description.clone(),
-            EE_SCREENS_TEXT_CAMPAIGN_CIV => self.loaded_civ.clone(),
-            EE_SCREENS_TEXT_CAMPAIGN_ERROR => self.error.clone(),
-            _ => panic!("text {which:#x}"),
+    fn files(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+        self.line("volume 'C:'");
+        self.line("directory '\\Game\\data\\Campaigns\\'");
+        self.line("adddirectory 1");
+        self.line("listfiles '*.ssa'");
+        self.line("deletepath");
+        let set: BTreeSet<Vec<u8>> = self.files.iter().cloned().collect();
+        set.into_iter().flat_map(|f| cat(&[&f, b"\0"])).collect()
+    }
+    fn extension(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+        b".ssa".to_vec()
+    }
+    fn built_in(&mut self, name: &[u8], _: &mut ee_sim::World) -> bool {
+        BUILT_IN.contains(&name)
+    }
+    fn append(&mut self, name: &[u8]) {
+        self.lines.push(name.to_vec());
+        self.out.push(cat(&[b"  listappend 2 '", name, b"'"]));
+    }
+    fn select_first(&mut self) {
+        self.selection = 0;
+        self.line("listselect 2 0 1 0");
+    }
+    fn selected(&mut self) -> Vec<u8> {
+        self.lines.get(self.selection as usize).cloned().unwrap_or_default()
+    }
+    fn load(&mut self, name: &[u8], _: &mut ee_sim::World) -> Result<Campaign, Vec<u8>> {
+        let file = cat(&[b"Campaigns\\", name, b".ssa"]);
+        let ok = (utf8::char_len(&file) + self.salt) & 1 != 0;
+        self.out.push(cat(&[b"  load '", &file, format!("' 0 -> {}", ok as u8).as_bytes()]));
+        if ok {
+            Ok(Campaign {
+                name: name.to_vec(),
+                description: cat(&[b"desc of ", &file]),
+                first: format!("civ{}", utf8::char_len(&file)).into_bytes(),
+            })
+        } else if self.salt & 2 != 0 {
+            Err(cat(&[b"error ", &file]))
+        } else {
+            Err(Vec::new())
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        match which {
-            EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN => return BUILT_IN.contains(&text) as u32,
-            EE_SCREENS_TEXT_FORM_LIST_APPEND => {
-                assert_eq!(arg, 34 << 16 | 2);
-                self.lines.push(text.to_vec());
-                self.out.push(cat(&[b"  listappend 2 '", text, b"'"]));
-            }
-            EE_SCREENS_TEXT_MESSAGE_NONE_FOUND => self.out.push(cat(&[b"  display '", text, b"' 1 999 1 1"])),
-            EE_SCREENS_TEXT_MESSAGE => {
-                self.out.push(cat(&[b"  display '", text, format!("' 1 999 0 {arg}").as_bytes()]))
-            }
-            EE_SCREENS_TEXT_CAMPAIGN_LOAD => {
-                let file = cat(&[b"Campaigns\\", text, b".ssa"]);
-                let ok = (utf8::char_len(&file) + self.salt) & 1 != 0;
-                self.out.push(cat(&[b"  load '", &file, format!("' 0 -> {}", ok as u8).as_bytes()]));
-                self.error.clear();
-                if ok {
-                    self.loaded_description = cat(&[b"desc of ", &file]);
-                    self.loaded_civ = format!("civ{}", utf8::char_len(&file)).into_bytes();
-                } else if self.salt & 2 != 0 {
-                    self.error = cat(&[b"error ", &file]);
-                }
-                return ok as u32;
-            }
-            EE_SCREENS_TEXT_CAMPAIGN_NAME => self.name = text.to_vec(),
-            EE_SCREENS_TEXT_CAMPAIGN_FIRST => self.first = text.to_vec(),
-            EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION => self.description = text.to_vec(),
-            EE_SCREENS_TEXT_LABEL_LINES => {
-                assert_eq!(arg, 34 << 16 | 1);
-                self.line("deletearray 1");
-                self.out.push(cat(&[b"  appendtext 1 '", text, b"'"]));
-            }
-            _ => panic!("put {which:#x}"),
-        }
-        0
+    fn publish(&mut self, campaign: Campaign, _: &mut ee_sim::World) {
+        self.name = campaign.name;
+        self.description = campaign.description;
+        self.first = campaign.first;
+    }
+    fn show_description(&mut self, text: &[u8]) {
+        self.line("deletearray 1");
+        self.out.push(cat(&[b"  appendtext 1 '", text, b"'"]));
+    }
+    fn no_campaigns(&mut self, text: &[u8], _: &mut ee_sim::World) {
+        self.out.push(cat(&[b"  display '", text, b"' 1 999 1 1"]));
+    }
+    fn prepare_scenarios(&mut self, _: &mut ee_sim::World) {
+        self.open = false;
+        self.line(&format!("openevent 33 {}", event_name(crate::menu::scenario_screens::EE_SCREENS_CS_OPEN)));
+        self.line(&format!("closeevent 33 {}", event_name(crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE)));
+    }
+    fn please_wait(&mut self, text: &[u8], _: &mut ee_sim::World) {
+        self.out.push(cat(&[b"  display '", text, b"' 1 999 0 0"]));
+    }
+    fn open_scenarios(&mut self, _: &mut ee_sim::World) {
+        self.line("openform 33");
+    }
+    fn close_screen(&mut self, _: &mut ee_sim::World) {
+        self.line("closeform 999");
     }
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.line(&format!("string {id}"));

@@ -251,6 +251,9 @@ impl Driver {
 }
 
 impl SettingsHost for Driver {
+    fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+        self.replay(EE_SCREENS_GAME_NOT_KOREAN, 0, 0) != 0
+    }
     fn group(&mut self, _: Option<u32>, group: u32, enable: bool) {
         self.line(format!("group 5 {group} {}", if enable { "on" } else { "off" }));
     }
@@ -382,96 +385,6 @@ impl SettingsHost for Driver {
     }
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {
         self.line("pop".into());
-    }
-    fn call(&mut self, op: u32, sim_world: &mut ee_sim::World) {
-        self.call_with(op, 0, 0, sim_world);
-    }
-    fn call_with(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_OP_CLOSE_FORM => self.line("closeform 0".into()),
-            EE_SCREENS_OP_DISPLAY_CHANGED => self.line("displaychanged 0".into()),
-            EE_SCREENS_OP_RESIZE_MENU => self.line("resize 1024 768 1 0".into()),
-            EE_SCREENS_OP_SRAND_TIME => {
-                let t = self.time;
-                self.line(format!("srand {t}"))
-            }
-            EE_SCREENS_OP_RAND => {
-                self.rand = self.rand.wrapping_mul(214013).wrapping_add(2531011);
-                let v = (self.rand >> 16) & 0x7fff;
-                self.line(format!("rand {v}"));
-                return v;
-            }
-            EE_SCREENS_GAME_CONDUCTOR_VOLUME => {
-                self.conductor = a;
-                self.line(format!("conductorvolume {a:08x}"));
-                return self.conductor_result;
-            }
-            EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME => return self.conductor,
-            EE_SCREENS_GAME_REVERB => self.line(format!("reverb {a}")),
-            EE_SCREENS_GAME_CONDUCTOR_STATE => {
-                self.conductor_state = a;
-                self.line(format!("conductorstate {a}"))
-            }
-            EE_SCREENS_GAME_GET_CONDUCTOR_STATE => return self.conductor_state,
-            EE_SCREENS_GAME_UI_MUSIC_VOLUME => self.line(format!("uimusic {a:08x}")),
-            EE_SCREENS_GAME_MASTER_VOLUME => {
-                self.mixer = a;
-                self.line(format!("mastervolume {a:08x}"));
-                return self.master_result;
-            }
-            EE_SCREENS_GAME_GET_MASTER_VOLUME => return self.mixer,
-            EE_SCREENS_GAME_GET_CHANNELS => return self.channels,
-            EE_SCREENS_GAME_CHANNELS => self.line(format!("channels {a}")),
-            EE_SCREENS_GAME_MUSIC_START => self.line("musicstart".into()),
-            EE_SCREENS_GAME_MUSIC_STOP => self.line("musicstop".into()),
-            EE_SCREENS_GAME_MOUSE_SENSITIVITY => self.sensitivity = a,
-            EE_SCREENS_GAME_LEFT_HANDED => self.line(format!("lefthanded {a}")),
-            EE_SCREENS_GAME_IS_SERVER => return self.server as u32,
-            EE_SCREENS_GAME_PAUSE => self.line("pause".into()),
-            EE_SCREENS_GAME_CURRENT_RASTERIZER => return if self.current < 3 { self.current } else { 0 },
-            EE_SCREENS_GAME_CHANGE_RASTERIZER => self.line(format!("changerasterizer {} {}", a as i32, b as i32)),
-            EE_SCREENS_GAME_APPLY_PORT => {
-                let d = print_dump("applyport", &self.settings);
-                self.out.push(d);
-            }
-            EE_SCREENS_GAME_VIEW => self.line("view 00000000 420c0000 44c80000 4487a000".into()),
-            EE_SCREENS_GAME_MIP_FILTER => self.line(format!("mipfilter {a}")),
-            EE_SCREENS_GAME_TEXTURE_RESOLUTION => self.line(format!("texres {}", a as i32)),
-            EE_SCREENS_GAME_AMBIENT => self.line(format!("ambient {a}")),
-            EE_SCREENS_GAME_SAVE => {
-                let d = print_dump("save", &self.settings);
-                self.out.push(d);
-                return self.save;
-            }
-            EE_SCREENS_GAME_NOT_KOREAN => return self.korean as u32,
-            EE_SCREENS_GAME_TEST_SOUND => {
-                let k = SOUNDS.iter().position(|&s| s == a).unwrap();
-                if self.sounds[k] {
-                    self.line(format!("loadmedia {}", 500 + a));
-                    self.line(format!("play {} 3f800000 00000000 3f800000 0 0", 500 + a));
-                }
-            }
-            EE_SCREENS_GAME_WINDOW_MODE => {
-                if self.settings.r.window_mode == 0 {
-                    self.line("fixedsize 0".into());
-                    self.line("fullscreen 1".into());
-                } else {
-                    self.line("fullscreen 0".into());
-                    self.line("fixedsize 0".into());
-                    let (ok, w, h) = self.display;
-                    if ok && w > 0 {
-                        self.line(format!("windowsize {} {}", w * 4 / 5, h * 4 / 5));
-                    }
-                    self.line("fixedsize 1".into());
-                }
-            }
-            EE_SCREENS_GAME_RASTERIZER_COUNT => return self.displays.len() as u32,
-            EE_SCREENS_GAME_SCREEN_COUNT => {
-                return self.displays.get(a as usize).map_or(0, |r| r.screens.len() as u32);
-            }
-            _ => panic!("op {op:#x}"),
-        }
-        0
     }
     fn settings(&mut self, defaults: bool) -> EeScreensSettingsRecord {
         if defaults {
@@ -647,4 +560,196 @@ fn replays_the_cpp_golden() {
         seen[kind] += 1;
     }
     assert!(seen.iter().all(|&s| s > 50), "{seen:?}");
+}
+
+/// Reconstruct the argument words only at the historical replay boundary.
+impl SettingsActions for Driver {
+    fn close_screen(&mut self) {
+        self.replay(EE_SCREENS_OP_CLOSE_FORM, 0, 0);
+    }
+    fn display_changed(&mut self, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_OP_DISPLAY_CHANGED, 0, 0);
+    }
+    fn resize_menu(&mut self, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_OP_RESIZE_MENU, 0, 0);
+    }
+    fn change_rasterizer(&mut self, rasterizer: u32, screen: u32, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_GAME_CHANGE_RASTERIZER, rasterizer, screen);
+    }
+    fn rasterizer_count(&mut self, _world: &mut ee_sim::World) -> u32 {
+        self.replay(EE_SCREENS_GAME_RASTERIZER_COUNT, 0, 0)
+    }
+    fn current_rasterizer(&mut self, _world: &mut ee_sim::World) -> u32 {
+        self.replay(EE_SCREENS_GAME_CURRENT_RASTERIZER, 0, 0)
+    }
+    fn screen_count(&mut self, rasterizer: u32) -> u32 {
+        self.replay(EE_SCREENS_GAME_SCREEN_COUNT, rasterizer, 0)
+    }
+    fn window_mode(&mut self) {
+        self.replay(EE_SCREENS_GAME_WINDOW_MODE, 0, 0);
+    }
+    fn apply_port(&mut self) {
+        self.replay(EE_SCREENS_GAME_APPLY_PORT, 0, 0);
+    }
+    fn reset_game_view(&mut self) {
+        self.replay(EE_SCREENS_GAME_VIEW, 0, 0);
+    }
+    fn mip_filter(&mut self, filter: u32) {
+        self.replay(EE_SCREENS_GAME_MIP_FILTER, filter, 0);
+    }
+    fn texture_resolution(&mut self, resolution: i32) {
+        self.replay(EE_SCREENS_GAME_TEXTURE_RESOLUTION, resolution as u32, 0);
+    }
+    fn mouse_sensitivity(&mut self, sensitivity: f32) {
+        self.replay(EE_SCREENS_GAME_MOUSE_SENSITIVITY, sensitivity.to_bits(), 0);
+    }
+    fn left_handed(&mut self, enabled: bool) {
+        self.replay(EE_SCREENS_GAME_LEFT_HANDED, enabled as u32, 0);
+    }
+    fn is_server(&mut self, _world: &mut ee_sim::World) -> bool {
+        self.replay(EE_SCREENS_GAME_IS_SERVER, 0, 0) != 0
+    }
+    fn pause(&mut self) {
+        self.replay(EE_SCREENS_GAME_PAUSE, 0, 0);
+    }
+    fn save_preferences(&mut self) -> i32 {
+        self.replay(EE_SCREENS_GAME_SAVE, 0, 0) as i32
+    }
+    fn srand_time(&mut self) {
+        self.replay(EE_SCREENS_OP_SRAND_TIME, 0, 0);
+    }
+    fn random(&mut self) -> u32 {
+        self.replay(EE_SCREENS_OP_RAND, 0, 0)
+    }
+    fn test_sound(&mut self, sound: u32) {
+        self.replay(EE_SCREENS_GAME_TEST_SOUND, sound, 0);
+    }
+    fn ambient(&mut self, enabled: bool) {
+        self.replay(EE_SCREENS_GAME_AMBIENT, enabled as u32, 0);
+    }
+    fn set_reverb(&mut self, enabled: bool, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_GAME_REVERB, enabled as u32, 0);
+    }
+    fn max_channels(&mut self, _world: &mut ee_sim::World) -> u32 {
+        self.replay(EE_SCREENS_GAME_GET_CHANNELS, 0, 0)
+    }
+    fn set_max_channels(&mut self, channels: u32, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_GAME_CHANNELS, channels, 0);
+    }
+    fn music_start(&mut self) {
+        self.replay(EE_SCREENS_GAME_MUSIC_START, 0, 0);
+    }
+    fn music_stop(&mut self) {
+        self.replay(EE_SCREENS_GAME_MUSIC_STOP, 0, 0);
+    }
+    fn conductor_enabled(&mut self, _world: &mut ee_sim::World) -> bool {
+        self.replay(EE_SCREENS_GAME_GET_CONDUCTOR_STATE, 0, 0) == 1
+    }
+    fn set_conductor_enabled(&mut self, enabled: bool, _world: &mut ee_sim::World) {
+        self.replay(EE_SCREENS_GAME_CONDUCTOR_STATE, enabled as u32, 0);
+    }
+    fn ui_music_volume(&mut self, volume: f32) {
+        self.replay(EE_SCREENS_GAME_UI_MUSIC_VOLUME, volume.to_bits(), 0);
+    }
+    fn set_conductor_volume(&mut self, volume: f32, _world: &mut ee_sim::World) -> i32 {
+        self.replay(EE_SCREENS_GAME_CONDUCTOR_VOLUME, volume.to_bits(), 0) as i32
+    }
+    fn conductor_volume(&mut self, _world: &mut ee_sim::World) -> f32 {
+        f32::from_bits(self.replay(EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME, 0, 0))
+    }
+    fn set_master_volume(&mut self, volume: f32, _world: &mut ee_sim::World) -> i32 {
+        self.replay(EE_SCREENS_GAME_MASTER_VOLUME, volume.to_bits(), 0) as i32
+    }
+    fn master_volume(&mut self, _world: &mut ee_sim::World) -> f32 {
+        f32::from_bits(self.replay(EE_SCREENS_GAME_GET_MASTER_VOLUME, 0, 0))
+    }
+}
+impl Driver {
+    fn replay(&mut self, op: u32, a: u32, b: u32) -> u32 {
+        match op {
+            EE_SCREENS_OP_CLOSE_FORM => self.line("closeform 0".into()),
+            EE_SCREENS_OP_DISPLAY_CHANGED => self.line("displaychanged 0".into()),
+            EE_SCREENS_OP_RESIZE_MENU => self.line("resize 1024 768 1 0".into()),
+            EE_SCREENS_OP_SRAND_TIME => {
+                let t = self.time;
+                self.line(format!("srand {t}"))
+            }
+            EE_SCREENS_OP_RAND => {
+                self.rand = self.rand.wrapping_mul(214013).wrapping_add(2531011);
+                let v = (self.rand >> 16) & 0x7fff;
+                self.line(format!("rand {v}"));
+                return v;
+            }
+            EE_SCREENS_GAME_CONDUCTOR_VOLUME => {
+                self.conductor = a;
+                self.line(format!("conductorvolume {a:08x}"));
+                return self.conductor_result;
+            }
+            EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME => return self.conductor,
+            EE_SCREENS_GAME_REVERB => self.line(format!("reverb {a}")),
+            EE_SCREENS_GAME_CONDUCTOR_STATE => {
+                self.conductor_state = a;
+                self.line(format!("conductorstate {a}"))
+            }
+            EE_SCREENS_GAME_GET_CONDUCTOR_STATE => return self.conductor_state,
+            EE_SCREENS_GAME_UI_MUSIC_VOLUME => self.line(format!("uimusic {a:08x}")),
+            EE_SCREENS_GAME_MASTER_VOLUME => {
+                self.mixer = a;
+                self.line(format!("mastervolume {a:08x}"));
+                return self.master_result;
+            }
+            EE_SCREENS_GAME_GET_MASTER_VOLUME => return self.mixer,
+            EE_SCREENS_GAME_GET_CHANNELS => return self.channels,
+            EE_SCREENS_GAME_CHANNELS => self.line(format!("channels {a}")),
+            EE_SCREENS_GAME_MUSIC_START => self.line("musicstart".into()),
+            EE_SCREENS_GAME_MUSIC_STOP => self.line("musicstop".into()),
+            EE_SCREENS_GAME_MOUSE_SENSITIVITY => self.sensitivity = a,
+            EE_SCREENS_GAME_LEFT_HANDED => self.line(format!("lefthanded {a}")),
+            EE_SCREENS_GAME_IS_SERVER => return self.server as u32,
+            EE_SCREENS_GAME_PAUSE => self.line("pause".into()),
+            EE_SCREENS_GAME_CURRENT_RASTERIZER => return if self.current < 3 { self.current } else { 0 },
+            EE_SCREENS_GAME_CHANGE_RASTERIZER => self.line(format!("changerasterizer {} {}", a as i32, b as i32)),
+            EE_SCREENS_GAME_APPLY_PORT => {
+                let d = print_dump("applyport", &self.settings);
+                self.out.push(d);
+            }
+            EE_SCREENS_GAME_VIEW => self.line("view 00000000 420c0000 44c80000 4487a000".into()),
+            EE_SCREENS_GAME_MIP_FILTER => self.line(format!("mipfilter {a}")),
+            EE_SCREENS_GAME_TEXTURE_RESOLUTION => self.line(format!("texres {}", a as i32)),
+            EE_SCREENS_GAME_AMBIENT => self.line(format!("ambient {a}")),
+            EE_SCREENS_GAME_SAVE => {
+                let d = print_dump("save", &self.settings);
+                self.out.push(d);
+                return self.save;
+            }
+            EE_SCREENS_GAME_NOT_KOREAN => return self.korean as u32,
+            EE_SCREENS_GAME_TEST_SOUND => {
+                let k = SOUNDS.iter().position(|&s| s == a).unwrap();
+                if self.sounds[k] {
+                    self.line(format!("loadmedia {}", 500 + a));
+                    self.line(format!("play {} 3f800000 00000000 3f800000 0 0", 500 + a));
+                }
+            }
+            EE_SCREENS_GAME_WINDOW_MODE => {
+                if self.settings.r.window_mode == 0 {
+                    self.line("fixedsize 0".into());
+                    self.line("fullscreen 1".into());
+                } else {
+                    self.line("fullscreen 0".into());
+                    self.line("fixedsize 0".into());
+                    let (ok, w, h) = self.display;
+                    if ok && w > 0 {
+                        self.line(format!("windowsize {} {}", w * 4 / 5, h * 4 / 5));
+                    }
+                    self.line("fixedsize 1".into());
+                }
+            }
+            EE_SCREENS_GAME_RASTERIZER_COUNT => return self.displays.len() as u32,
+            EE_SCREENS_GAME_SCREEN_COUNT => {
+                return self.displays.get(a as usize).map_or(0, |r| r.screens.len() as u32);
+            }
+            _ => panic!("op {op:#x}"),
+        }
+        0
+    }
 }

@@ -7,6 +7,53 @@
 #[cfg(test)]
 use ee_base::math::um::floor;
 
+use super::unit_queries::UnitQueries;
+
+/// A gate is built for the player named in the record, independently of
+/// the sender's network slot. Both AI and network commands use this layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GateOrder {
+    pub tile: [i32; 2],
+    pub player: i32,
+    pub technology: i32,
+    pub direction: i32,
+}
+
+/// Numeric values identify the animation and UCBD capture slots. The chain
+/// traverses them in a different order from replacement and rotation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GatePart {
+    FirstPost = 0,
+    FirstDoor = 1,
+    Head = 2,
+    SecondDoor = 3,
+    SecondPost = 4,
+}
+
+impl GatePart {
+    const ACROSS: [Self; 5] = [Self::FirstPost, Self::FirstDoor, Self::Head, Self::SecondDoor, Self::SecondPost];
+    const CHAIN: [Self; 5] = [Self::SecondPost, Self::FirstPost, Self::SecondDoor, Self::FirstDoor, Self::Head];
+}
+
+/// Every build has exactly five slots. A destroyed part leaves its slot empty.
+#[derive(Default)]
+struct GatePieces([u64; 5]);
+
+impl std::ops::Index<GatePart> for GatePieces {
+    type Output = u64;
+
+    fn index(&self, part: GatePart) -> &u64 {
+        &self.0[part as usize]
+    }
+}
+
+impl std::ops::IndexMut<GatePart> for GatePieces {
+    fn index_mut(&mut self, part: GatePart) -> &mut u64 {
+        &mut self.0[part as usize]
+    }
+}
+
 const ACTION_IDLE: u32 = 5000;
 const ACTION_CLOSED: u32 = 15001;
 /// a slow request's speed (`SpaceBuildingHasArrived`)
@@ -74,16 +121,10 @@ pub struct GateSurvey {
 }
 
 pub trait GateConstruction: GateHost {
-    fn survey(
-        &mut self,
-        tile: [i32; 2],
-        direction: i32,
-        owner: (i32, i32),
-        sim_world: &crate::World,
-    ) -> Option<GateSurvey>;
+    fn survey(&mut self, order: GateOrder, sim_world: &crate::World) -> Option<GateSurvey>;
     fn player_walls(&mut self, kind: i32, player: u64, sim_world: &crate::World) -> Vec<u64>;
-    fn created(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
-    fn close_head(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
+    fn created(&mut self, building: UnitQueries, sim_world: &mut crate::World);
+    fn close_head(&mut self, building: UnitQueries, sim_world: &mut crate::World);
     fn complete_space(&mut self, unit: u64, sim_world: &mut crate::World);
     fn posts(&mut self, pieces: [u64; 2], sim_world: &crate::World) -> [([f32; 3], f32); 2];
     fn place_post(&mut self, piece: u64, point: [f32; 3], sim_world: &mut crate::World);
@@ -100,7 +141,7 @@ pub trait GateConstruction: GateHost {
 
 pub trait GateHost {
     fn wall_replacement(&mut self, unit: u64, plan: GatePlan, sim_world: &crate::World) -> (f32, u32);
-    fn rotate(&mut self, piece: u64, direction: i32, index: i32, sim_world: &mut crate::World);
+    fn rotate(&mut self, piece: u64, direction: i32, part: GatePart, sim_world: &mut crate::World);
     fn link_parts(&mut self, a: u64, b: u64, sim_world: &mut crate::World);
     fn start(&mut self, piece: u64, action: u32, sim_world: &mut crate::World);
     fn replacement(&mut self, unit: u64, sim_world: &crate::World) -> (u64, i32);
@@ -108,9 +149,9 @@ pub trait GateHost {
     fn complex(&mut self, unit: u64) -> u64;
     fn child(
         &mut self,
-        gate: crate::units::unit_queries::UnitQueries,
+        gate: UnitQueries,
         replacement: u64,
-        index: i32,
+        part: GatePart,
         sim_world: &crate::World,
     ) -> Option<(u64, u32)>;
     fn start_door(&mut self, piece: u64, gate: u64, sim_world: &mut crate::World);
@@ -142,8 +183,9 @@ pub trait GateHost {
 
 /// The five pieces linked post 4, post 0, door 3, door 1, gate 2
 /// (a missing piece's two links skipped: `gate_replaced`'s divergence; `build_gate` always has five)
-fn link<H: GateHost + ?Sized>(h: &mut H, p: &[u64], sim_world: &mut crate::World) {
-    for (a, b) in [(p[4], p[0]), (p[0], p[3]), (p[3], p[1]), (p[1], p[2])] {
+fn link<H: GateHost + ?Sized>(h: &mut H, p: &GatePieces, sim_world: &mut crate::World) {
+    let chain = GatePart::CHAIN.map(|part| p[part]);
+    for &[a, b] in chain.array_windows::<2>() {
         if a != 0 && b != 0 {
             h.link_parts(a, b, sim_world);
         }
@@ -155,17 +197,15 @@ fn link<H: GateHost + ?Sized>(h: &mut H, p: &[u64], sim_world: &mut crate::World
 /// wall once space gates are available.
 fn build_gate<H: GateConstruction + ?Sized>(
     h: &mut H,
-    tile: [i32; 2],
-    player: i32,
-    technology: i32,
-    direction: i32,
+    order: GateOrder,
     mut replace: impl FnMut(&mut H, crate::units::uu_body::Replacement, &mut crate::World) -> u64,
     sim_world: &mut crate::World,
 ) -> Option<(GatePlan, u64)> {
-    let GateSurvey { plan, walls } = h.survey(tile, direction, (player, technology), sim_world)?;
+    let GateSurvey { plan, walls } = h.survey(order, sim_world)?;
     let mut health = 1.0f32;
-    let mut gate = Vec::new();
-    for (j, &(wall, _)) in walls.iter().take(5).enumerate() {
+    let mut gate = GatePieces::default();
+    let walls = walls.first_chunk::<5>()?;
+    for (part, &(wall, _)) in GatePart::ACROSS.into_iter().zip(walls) {
         let (ratio, id) = h.wall_replacement(wall, plan, sim_world);
         if health >= ratio {
             health = ratio;
@@ -175,22 +215,27 @@ fn build_gate<H: GateConstruction + ?Sized>(
             crate::units::uu_body::Replacement { unit: wall, player: i64::from(id), class: plan.class },
             sim_world,
         );
-        h.rotate(piece, direction, j as i32, sim_world);
-        gate.push(piece);
+        h.rotate(piece, order.direction, part, sim_world);
+        gate[part] = piece;
     }
-    let [(mut post4, z4), (mut post0, z0)] = h.posts([gate[4], gate[0]], sim_world);
+    let [(mut post4, z4), (mut post0, z0)] =
+        h.posts([gate[GatePart::SecondPost], gate[GatePart::FirstPost]], sim_world);
     // `min(a, b)`: the macro's `a < b ? a : b`
     let z = if z4 < z0 { z4 } else { z0 };
     post4[2] = z;
     post0[2] = z;
-    h.place_post(gate[4], post4, sim_world);
-    h.place_post(gate[0], post0, sim_world);
+    h.place_post(gate[GatePart::SecondPost], post4, sim_world);
+    h.place_post(gate[GatePart::FirstPost], post0, sim_world);
     link(h, &gate, sim_world);
-    for index in [4, 0, 3, 1, 2] {
-        h.start(gate[index], if index == 4 || index == 0 { ACTION_IDLE } else { ACTION_CLOSED }, sim_world);
+    for part in GatePart::CHAIN {
+        let action = match part {
+            GatePart::FirstPost | GatePart::SecondPost => ACTION_IDLE,
+            GatePart::FirstDoor | GatePart::Head | GatePart::SecondDoor => ACTION_CLOSED,
+        };
+        h.start(gate[part], action, sim_world);
     }
-    h.set_health(gate[2], health, sim_world);
-    Some((plan, gate[2]))
+    h.set_health(gate[GatePart::Head], health, sim_world);
+    Some((plan, gate[GatePart::Head]))
 }
 
 /// `GateGateReplaced(gate, unit)`: the other four pieces of a gate whose gate piece was replaced (new owner and
@@ -206,23 +251,20 @@ fn build_gate<H: GateConstruction + ?Sized>(
 /// pieces is unchanged.
 fn gate_replaced<H: GateHost + ?Sized>(
     h: &mut H,
-    class: u64,
-    gate: u64,
+    gate: UnitQueries,
     unit: u64,
     mut replace_child: impl FnMut(&mut H, crate::units::uu_body::Replacement, &mut crate::World) -> u64,
     sim_world: &mut crate::World,
 ) {
     let mut taken: Vec<u64> = Vec::with_capacity(4);
     let (new_class, direction) = h.replacement(unit, sim_world);
-    let mut pieces = [0u64; 5];
-    pieces[2] = unit;
-    for i in 0..=4 {
-        if i == 2 {
+    let mut pieces = GatePieces::default();
+    pieces[GatePart::Head] = unit;
+    for part in GatePart::ACROSS {
+        if part == GatePart::Head {
             continue;
         }
-        let Some((old, id)) =
-            h.child(crate::units::unit_queries::UnitQueries { unit: gate, class }, unit, i, sim_world)
-        else {
+        let Some((old, id)) = h.child(gate, unit, part, sim_world) else {
             continue;
         };
         if taken.contains(&old) {
@@ -234,8 +276,8 @@ fn gate_replaced<H: GateHost + ?Sized>(
             crate::units::uu_body::Replacement { unit: old, player: i64::from(id), class: new_class },
             sim_world,
         );
-        h.rotate(piece, direction, i, sim_world);
-        pieces[i as usize] = piece;
+        h.rotate(piece, direction, part, sim_world);
+        pieces[part] = piece;
     }
     link(h, &pieces, sim_world);
     let mut start = |h: &mut H, piece: u64, action: u32| {
@@ -243,11 +285,11 @@ fn gate_replaced<H: GateHost + ?Sized>(
             h.start(piece, action, sim_world);
         }
     };
-    start(h, pieces[4], ACTION_IDLE);
-    start(h, pieces[0], ACTION_IDLE);
-    for door in [pieces[3], pieces[1]] {
+    start(h, pieces[GatePart::SecondPost], ACTION_IDLE);
+    start(h, pieces[GatePart::FirstPost], ACTION_IDLE);
+    for door in [pieces[GatePart::SecondDoor], pieces[GatePart::FirstDoor]] {
         if door != 0 {
-            h.start_door(door, pieces[2], sim_world);
+            h.start_door(door, pieces[GatePart::Head], sim_world);
         }
     }
 }
@@ -385,22 +427,25 @@ fn sort_surrounding(out: &mut Vec<[i32; 2]>) {
 }
 
 /// `GateUnitCreated(unit)`: a building's set-up; the chain's first piece starts closed.
-pub fn gate_unit_created<H: GateConstruction + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
-    h.created(class, unit, sim_world);
-    if h.is_head(unit, sim_world) {
-        h.close_head(class, unit, sim_world);
+pub(super) fn gate_unit_created<H: GateConstruction + ?Sized>(
+    h: &mut H,
+    building: UnitQueries,
+    sim_world: &mut crate::World,
+) {
+    h.created(building, sim_world);
+    if h.is_head(building.unit, sim_world) {
+        h.close_head(building, sim_world);
     }
 }
 
-/// `SpaceBuildingUnitCreated(unit)`: a building's set-up, already built.
-pub fn space_unit_created<H: GateConstruction + ?Sized>(
+/// A space building enters play fully built after normal setup.
+pub(super) fn space_unit_created<H: GateConstruction + ?Sized>(
     h: &mut H,
-    class: u64,
-    unit: u64,
+    building: UnitQueries,
     sim_world: &mut crate::World,
 ) {
-    h.created(class, unit, sim_world);
-    h.complete_space(unit, sim_world);
+    h.created(building, sim_world);
+    h.complete_space(building.unit, sim_world);
 }
 
 /// `SpaceBuildingHasArrived(unit, value)`: already sinking, a slow request, or at the next waypoint's tile.
@@ -425,7 +470,7 @@ pub mod game {
     use crate::units::cu_body::game::Game;
     use crate::units::{
         cu_body, cu_misc, eu_body, rec, tech_cases, u12a_small, uc_rest, ucb_release, uck_dispatch, uck_kinds,
-        ucn_noted, unit_geom, unit_queries::UnitQueries, uu_ffi,
+        ucn_noted, unit_geom, uu_ffi,
     };
     pub struct OwnedGate<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl OwnedGate<'_> {
@@ -435,11 +480,7 @@ pub mod game {
             f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R,
             sim_world: &crate::World,
         ) -> Option<R> {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(
-                self.0,
-                |t| t.view().map(|u| f(t.world, &u)),
-                sim_world,
-            )
+            UnitQueries { unit, class: 0 }.inspect_target_for(self.0, |t| t.view().map(|u| f(t.world, &u)), sim_world)
         }
     }
 
@@ -464,53 +505,45 @@ pub mod game {
 
     /// Replace the five wall pieces in order, synchronously issuing any inputs
     /// before measuring and turning the next one.
-    pub fn build(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        tile: [i32; 2],
-        player: i32,
-        technology: i32,
-        direction: i32,
-        sim_world: &mut crate::World,
-    ) {
-        let mut host = OwnedGate(owner);
-        let Some((GatePlan { player, class }, gate)) = build_gate(
-            &mut host,
-            tile,
-            player,
-            technology,
-            direction,
-            |_, request, sim_world| crate::units::uu_body::game::replace_for_owner(owner, request, sim_world),
-            sim_world,
-        ) else {
-            return;
-        };
-        use crate::units::player::PlayerQuery;
-        let space_gates = |sim_world: &crate::World, phase: tech_cases::GateResearch| {
-            UnitQueries { unit: gate, class }.inspect_link_for(
-                owner,
-                |world, unit| {
-                    let node = phase.read(world, player)?;
-                    Some(
-                        tech_cases::space_gates(world, node, class)
-                            .then(|| world.units().handle_of_opt(unit.and_then(|u| u.unit.mComplexUnit))),
-                    )
-                },
+    impl GateOrder {
+        pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+            let mut host = OwnedGate(owner);
+            let Some((GatePlan { player, class }, gate)) = build_gate(
+                &mut host,
+                self,
+                |_, request, sim_world| crate::units::uu_body::game::replace_for_owner(owner, request, sim_world),
                 sim_world,
-            )
-        };
-        let space = space_gates(sim_world, tech_cases::GateResearch::BeforePlacement).unwrap_or_else(|| {
-            crate::units::placement::flush_in(owner, sim_world);
-            crate::units::player_units::add_pending_units(owner, player, false, true, sim_world);
-            crate::units::player_roster::remove_killed_units(owner, player, sim_world);
-            space_gates(sim_world, tech_cases::GateResearch::AfterPlacement).expect("gate research after placement")
-        });
-        if let Some(complex) = space {
-            crate::units::uu_body::space_energy_wall(
-                &mut crate::units::uu_body::game::Game::for_owner(owner),
-                complex,
-                true,
-                sim_world,
-            );
+            ) else {
+                return;
+            };
+            use crate::units::player::PlayerQuery;
+            let space_gates = |sim_world: &crate::World, phase: tech_cases::GateResearch| {
+                UnitQueries { unit: gate, class }.inspect_link_for(
+                    owner,
+                    |world, unit| {
+                        let node = phase.read(world, player)?;
+                        Some(
+                            tech_cases::space_gates(world, node, class)
+                                .then(|| world.units().handle_of_opt(unit.and_then(|u| u.unit.mComplexUnit))),
+                        )
+                    },
+                    sim_world,
+                )
+            };
+            let space = space_gates(sim_world, tech_cases::GateResearch::BeforePlacement).unwrap_or_else(|| {
+                crate::units::placement::flush_in(owner, sim_world);
+                crate::units::player_units::add_pending_units(owner, player, false, true, sim_world);
+                crate::units::player_roster::remove_killed_units(owner, player, sim_world);
+                space_gates(sim_world, tech_cases::GateResearch::AfterPlacement).expect("gate research after placement")
+            });
+            if let Some(complex) = space {
+                crate::units::uu_body::space_energy_wall(
+                    &mut crate::units::uu_body::game::Game::for_owner(owner),
+                    complex,
+                    true,
+                    sim_world,
+                );
+            }
         }
     }
 
@@ -518,14 +551,13 @@ pub mod game {
     /// the class before replacing any parts, outside the world borrow.
     pub(crate) fn on_replaced(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        crate::units::unit_queries::UnitQueries { class, unit: gate }: crate::units::unit_queries::UnitQueries,
+        gate: UnitQueries,
         unit: u64,
         mut replace_child: impl FnMut(crate::units::uu_body::Replacement, &mut crate::World) -> u64,
         sim_world: &mut crate::World,
     ) {
         gate_replaced(
             &mut OwnedGate(owner),
-            class,
             gate,
             unit,
             |_, request, sim_world| replace_child(request, sim_world),
@@ -565,9 +597,7 @@ pub mod game {
     impl GateConstruction for OwnedGate<'_> {
         fn survey(
             &mut self,
-            tile: [i32; 2],
-            direction: i32,
-            (index, technology): (i32, i32),
+            GateOrder { tile, direction, player: index, technology }: GateOrder,
             sim_world: &crate::World,
         ) -> Option<GateSurvey> {
             crate::units::uu_cases::read_records_in(
@@ -587,10 +617,10 @@ pub mod game {
             uu_ffi::units_of_player(self.0, kind, uu_ffi::PlayerSource::WallOwner(player), &mut out, sim_world);
             out
         }
-        fn created(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+        fn created(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
             ucb_release::unit_created(&mut crate::units::uc_body::game::Game::for_owner(self.0), class, unit, sim_world)
         }
-        fn close_head(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+        fn close_head(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
             cu_body::start_action(&mut Game::for_owner(self.0), unit, i64::from(ACTION_CLOSED), sim_world);
             uck_kinds::game::action_for_owner(self.0, class, unit, sim_world);
         }
@@ -632,7 +662,7 @@ pub mod game {
             units: &mut Vec<u64>,
             sim_world: &crate::World,
         ) -> bool {
-            crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(self.0, x, y, direction, kind, units, sim_world)
+            crate::units::ucn_noted::wall_gate_fit(self.0, [x, y], direction, kind, units, sim_world)
         }
     }
 
@@ -651,14 +681,14 @@ pub mod game {
                 sim_world,
             )
         }
-        fn rotate(&mut self, piece: u64, direction: i32, index: i32, sim_world: &mut crate::World) {
+        fn rotate(&mut self, piece: u64, direction: i32, part: GatePart, sim_world: &mut crate::World) {
             let (t, action) = UnitQueries { unit: piece, class: 0 }.inspect_link_for(
                 self.0,
                 |world, unit| {
                     let mut t = unit
                         .map(|u| u.physical_model.location)
                         .unwrap_or(ee_base::math::types::GeTransformation::IDENTITY);
-                    let action = ucn_noted::turn_gate_part(world, &mut t, direction, index);
+                    let action = ucn_noted::turn_gate_part(world, &mut t, direction, part as i32);
                     (t, action)
                 },
                 sim_world,
@@ -701,20 +731,20 @@ pub mod game {
         }
         fn child(
             &mut self,
-            gate: crate::units::unit_queries::UnitQueries,
+            gate: UnitQueries,
             replacement: u64,
-            index: i32,
+            part: GatePart,
             sim_world: &crate::World,
         ) -> Option<(u64, u32)> {
             gate.inspect_link_for(
                 self.0,
                 |world, head| {
                     let complex = world.units().handle_of_opt(head.and_then(|u| u.unit.mComplexUnit));
-                    let old = ucn_noted::ee_units_ucn_gate_part(world, gate.class, complex, index);
+                    let old = ucn_noted::gate_part(world, UnitQueries { class: gate.class, unit: complex }, part);
                     if old == 0 || old == complex {
                         return None;
                     }
-                    let id = crate::units::unit_queries::UnitQueries { unit: replacement, class: 0 }
+                    let id = UnitQueries { unit: replacement, class: 0 }
                         .resolve(world)
                         .owner()
                         .map_or(0, crate::world::Player::raw_id);

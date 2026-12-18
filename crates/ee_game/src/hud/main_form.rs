@@ -1253,30 +1253,36 @@ pub const EE_SCREENS_MF_BASE_DRAW: i64 = 4;
 pub const EE_SCREENS_MF_BASE_UPDATE_MOUSE: i64 = 5;
 pub const EE_SCREENS_MF_BASE_UPDATE_KEYBOARD: i64 = 6;
 
-/// Numeric lifecycle entries remain for recorded form replays.
-#[cfg(test)]
-pub const EE_SCREENS_MF_DO_ACTIVATE: u32 = 1;
-#[cfg(test)]
-pub const EE_SCREENS_MF_DO_DEACTIVATE: u32 = 2;
-#[cfg(test)]
-pub const EE_SCREENS_MF_DO_OPEN: u32 = 3;
-#[cfg(test)]
-pub const EE_SCREENS_MF_DO_CLOSE: u32 = 4;
-#[cfg(test)]
-pub const EE_SCREENS_MF_DO_DRAW: u32 = 5;
-/// `UpdateBackgroundMedia(a != 0)`.
-pub const EE_SCREENS_MF_DO_UPDATE_MEDIA: u32 = 6;
-pub const EE_SCREENS_MF_DO_SHOW_BACKGROUNDS: u32 = 7;
-pub const EE_SCREENS_MF_DO_HIDE_BACKGROUNDS: u32 = 8;
-pub const EE_SCREENS_MF_DO_HIDE_MESSAGES: u32 = 9;
-/// `SetPauseText(a != 0)`.
-pub const EE_SCREENS_MF_DO_PAUSE_TEXT: u32 = 10;
-/// `PauseInformation()` (a 1) or `ResumeInformation()` (a 0).
-pub const EE_SCREENS_MF_DO_INFO_PAUSE: u32 = 11;
-/// `SetChatTop(a)`.
-pub const EE_SCREENS_MF_DO_CHAT_TOP: u32 = 12;
-pub const EE_SCREENS_MF_DO_SAVED_GROUPS: u32 = 13;
-pub const EE_SCREENS_MF_DO_ICON_BAR: u32 = 14;
+/// Work requested by the UI thread, a form callback or the graphics worker.
+/// Each request carries only the data its handler needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HudUpdate {
+    BackgroundMedia { only_if_visible: bool },
+    BackgroundVisibility(bool),
+    HideMessages,
+    PauseText { victory: bool },
+    PauseInformation(bool),
+    ChatTop(i64),
+    IconBar,
+}
+
+impl HudUpdate {
+    pub(crate) fn apply(self, host: &mut impl FormHost, world: &mut ee_sim::World) {
+        match self {
+            Self::BackgroundMedia { only_if_visible } => update_background_media(host, only_if_visible, world),
+            Self::BackgroundVisibility(true) => show_all_backgrounds(host, world),
+            Self::BackgroundVisibility(false) => hide_all_backgrounds(host, world),
+            Self::HideMessages => hide_messages(host, world),
+            Self::PauseText { victory } => set_pause_text(host, victory, world),
+            Self::PauseInformation(paused) => pause_information(host, paused, world),
+            Self::ChatTop(top) => set_chat_top(host, top, world),
+            Self::IconBar => {
+                host.a(EE_SCREENS_MF_OP_ICON_BAR_UPDATE, 0, world);
+            }
+        }
+    }
+}
+
 /// The title label (`kMainGameTitle`), the error log, the information's scrolling text, the icon bar.
 pub const EE_SCREENS_MF_CTL_TITLE: i64 = 25;
 pub const EE_SCREENS_MF_CTL_DIALOG_MESSAGE: i64 = 211;
@@ -1287,34 +1293,6 @@ pub const EE_SCREENS_MF_IDS_VICTORIOUS: i64 = 30401;
 pub const EE_SCREENS_MF_IDS_DEFEATED: i64 = 30402;
 /// The form's default background media (`mMediaID` when none), the carbon one.
 pub const EE_SCREENS_MF_MEDIA_CARBON: i64 = 0x377;
-
-pub fn member(h: &mut impl FormHost, which: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
-    match which {
-        #[cfg(test)]
-        EE_SCREENS_MF_DO_ACTIVATE => activate(h, sim_world),
-        #[cfg(test)]
-        EE_SCREENS_MF_DO_DEACTIVATE => deactivate(h, sim_world),
-        #[cfg(test)]
-        EE_SCREENS_MF_DO_OPEN => open(h, sim_world),
-        #[cfg(test)]
-        EE_SCREENS_MF_DO_CLOSE => close(h, sim_world),
-        #[cfg(test)]
-        EE_SCREENS_MF_DO_DRAW => return draw_polygons(h, sim_world),
-        EE_SCREENS_MF_DO_UPDATE_MEDIA => update_background_media(h, a != 0, sim_world),
-        EE_SCREENS_MF_DO_SHOW_BACKGROUNDS => show_all_backgrounds(h, sim_world),
-        EE_SCREENS_MF_DO_HIDE_BACKGROUNDS => hide_all_backgrounds(h, sim_world),
-        EE_SCREENS_MF_DO_HIDE_MESSAGES => hide_messages(h, sim_world),
-        EE_SCREENS_MF_DO_PAUSE_TEXT => set_pause_text(h, a != 0, sim_world),
-        EE_SCREENS_MF_DO_INFO_PAUSE => pause_information(h, a != 0, sim_world),
-        EE_SCREENS_MF_DO_CHAT_TOP => set_chat_top(h, a, sim_world),
-        EE_SCREENS_MF_DO_SAVED_GROUPS => refresh_saved_groups(h, sim_world),
-        EE_SCREENS_MF_DO_ICON_BAR => {
-            h.a(EE_SCREENS_MF_OP_ICON_BAR_UPDATE, 0, sim_world);
-        }
-        _ => {}
-    }
-    0
-}
 
 /// The game window's size (`gGameWindow`'s `GetWidth()`, `GetHeight()`) as the original's floats.
 fn window_size(h: &mut impl FormHost, sim_world: &mut ee_sim::World) -> (f32, f32) {

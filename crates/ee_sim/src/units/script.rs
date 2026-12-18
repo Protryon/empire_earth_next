@@ -437,6 +437,17 @@ pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i
     find_action_in(&world.scripts, class.links.mAIScript.raw() as u64, id)
 }
 
+/// Register a leaf command with the same world that will execute the test unit.
+#[cfg(any(test, feature = "test-world"))]
+pub fn fixture_command(world: &mut crate::World, kind: u32) -> crate::ids::ActionHandle {
+    let mut script = Box::<Script>::default();
+    let id = kind as i32;
+    script.actions.insert(id, new_action(id));
+    let script = script.install(world, format!("fixture command {kind}").as_bytes());
+    let action = find_action_in(&world.scripts, script.raw() as u64, id);
+    crate::ids::ActionHandle::from_u64(action).expect("installed fixture command")
+}
+
 #[cfg(test)]
 pub(super) fn find_action(script: u64, id: i32) -> u64 {
     crate::world::game_hooks::with_world(|w| find_action_in(&w.scripts, script, id))

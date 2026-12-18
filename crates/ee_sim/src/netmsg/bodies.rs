@@ -72,22 +72,7 @@ pub enum PlayerCommand {
     Acknowledge { unit: u64 },
     UpdateJit,
 }
-/// A gate is built for the player named in the record, independently of
-/// the sender's network slot. Both AI and network commands use this layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GateOrder {
-    tile: [i32; 2],
-    player: i32,
-    technology: i32,
-    direction: i32,
-}
-
-impl GateOrder {
-    #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        crate::units::ucb_gate::game::build(owner, self.tile, self.player, self.technology, self.direction, sim_world);
-    }
-}
+pub use crate::units::ucb_gate::GateOrder;
 
 /// A daylight message carries no payload. The game posts it to physics,
 /// while offline replay applies it at the corresponding input boundary.
@@ -1091,7 +1076,7 @@ fn lock_other_civilizations(world: &mut crate::World, local: u64) {
         let current = view.current_player_index();
         for i in 1..view.num_players() as i64 {
             if i != current {
-                let handle = view.player(i as usize).map(|p| p.handle());
+                let handle = view.player_handle(i as usize);
                 if let Some(player) = handle.and_then(|h| world.player_by_handle_mut(h)) {
                     player.saved.mCivilizationLocked = true;
                 }
@@ -1227,7 +1212,7 @@ pub struct AcceptedResignation {
 impl AcceptedResignation {
     pub fn begin(self, world: &mut crate::World) -> Option<crate::units::game_over::Resignation> {
         let sender = accepted::sender(world, self.slot)?.as_handle();
-        let view = crate::world::WorldView::from_world(world)?;
+        let view = crate::world::WorldView::header_of(world)?;
         let input = crate::units::game_over::VictoryInput::from(view);
         crate::units::game_over::Resignation::begin(world, sender, input)
     }
@@ -2937,7 +2922,7 @@ mod tests {
     fn install_selection(world: &mut crate::World, group: u64) {
         let mut player = Box::new(crate::world::Player::new());
         player.rts.mSlot = 3;
-        player.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+        player.objects.mActiveGroup = crate::ids::GroupId::from_raw(group);
         assert!(world.set_player(crate::ids::PlayerId::new(1).unwrap(), player).is_none());
     }
 

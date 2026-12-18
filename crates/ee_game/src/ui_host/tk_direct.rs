@@ -6,8 +6,6 @@
 //! - the sound manager (ee_audio's, through the UI manager).
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::c_void;
-
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::ui_host::game_cpp::EeScreensShimText;
 use crate::ui_host::scratch::WideSlot as S;
@@ -53,7 +51,7 @@ pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
 pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim::World) {
     let u = ctx.owner.map_or(0, |owner| pick_at_mouse(owner, flags, sim_world));
-    ctx.target = u as *mut c_void;
+    ctx.target = sim_world.units().id_of_handle(u as u64);
 }
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
@@ -164,14 +162,14 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
     }
 }
 
-fn rec_form(rec: &FormCallHead) -> *mut c_void {
+fn rec_form(rec: &FormCallHead) -> usize {
     rec.o.mForm
 }
 pub(crate) fn mf_tooltip_shadow(rec: &FormCallHead) -> bool {
-    crate::ui_runtime::world_form::get(rec_form(rec)).is_some_and(|form| form.tooltip_shadow())
+    crate::ui_runtime::world_form::get_by_key(rec_form(rec)).is_some_and(|form| form.tooltip_shadow())
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
-    if let Some(form) = crate::ui_runtime::world_form::get(rec_form(rec)) {
+    if let Some(form) = crate::ui_runtime::world_form::get_by_key(rec_form(rec)) {
         form.set_tooltip_shadow(value);
     }
 }
@@ -194,7 +192,7 @@ pub(crate) fn mf_add_hot_key(
     group: u32,
     always: bool,
 ) {
-    crate::ui_host::ui14a_direct::Shortcuts(rec_form(rec).cast()).bind(
+    crate::input::hud_shortcuts::live::Shortcuts::for_owner(rec_form(rec)).bind(
         group,
         key,
         [m1, m2, m3],
@@ -217,12 +215,6 @@ pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
 pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
     let text = rec.o.mMessage.as_ref().map_or(&[][..], |msg| msg.mText.bytes());
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, text);
-}
-
-pub(crate) fn uim_delete_dialog(dialog: usize) {
-    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ui.release_dialog(dialog);
-    }
 }
 
 // ---- the call records' held texts: a system chat line, the length, the suffix

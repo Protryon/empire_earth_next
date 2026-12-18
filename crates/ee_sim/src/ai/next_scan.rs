@@ -1,40 +1,40 @@
 //! Live unit-list traversal for the computer player.
 use super::CpHandle;
 use crate::cp::Selection;
-use crate::world::{PlayerView, RecordRead, UnitView};
+use crate::world::{PlayerView, UnitView};
 use crate::World;
 
 /// Resolve the head together with the first scan. Once a callback can run,
 /// resume with the prefetched successor, never from a re-read list head.
-pub(super) enum Scan<'t> {
-    Head(&'t RecordRead<'t>, u64),
-    Next(Option<UnitView<'t>>),
+pub(super) enum Scan {
+    Head(u64),
+    Next(Option<crate::ids::UnitId>),
 }
 
 /// A borrowed walk can be paired with a second list for an uninterrupted
 /// comparison. Only the cursor survives between callbacks.
-pub(super) struct Walk<'w, 's, 't> {
+pub(super) struct Walk<'w, 's> {
     world: &'w crate::World,
-    cursor: &'s mut Scan<'t>,
+    cursor: &'s mut Scan,
 }
 
-impl<'s, 't> Selection for &'s mut Scan<'t> {
-    type Matched<'w> = Walk<'w, 's, 't>;
+impl<'s> Selection for &'s mut Scan {
+    type Matched<'w> = Walk<'w, 's>;
 
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         Some(Walk { world, cursor: self })
     }
 }
 
-impl<'t> Iterator for Walk<'_, '_, 't> {
-    type Item = UnitView<'t>;
+impl<'w> Iterator for Walk<'w, '_> {
+    type Item = UnitView<'w>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let unit = match *self.cursor {
-            Scan::Head(token, handle) => UnitView::of_handle_in(token, self.world, handle),
-            Scan::Next(next) => next,
+            Scan::Head(handle) => UnitView::from_world_handle(self.world, handle),
+            Scan::Next(next) => UnitView::from_world_id(self.world, next?),
         };
-        *self.cursor = Scan::Next(unit.and_then(|unit| unit.next_in(self.world)));
+        *self.cursor = Scan::Next(unit.and_then(|unit| unit.next_in(self.world)?.unit_id()));
         unit
     }
 }
@@ -57,7 +57,7 @@ pub(super) fn living<'w>(
 /// During game setup a staged player must wait for roster publication.
 #[derive(Clone, Copy)]
 pub(crate) enum Roster<'w> {
-    Published(crate::world::WorldView<'w>),
+    Published(crate::world::view::ArenaView<'w>),
     Installed(&'w World),
 }
 
@@ -176,13 +176,13 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     assert!(citizen_target(&crate::World::new(), &citizen).is_none());
 }
 
-impl<'t> Scan<'t> {
-    pub(super) fn new(token: &'t RecordRead<'t>, player: &PlayerView<'_>) -> Self {
-        Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)
+impl Scan {
+    pub(super) fn new(player: &PlayerView<'_>) -> Self {
+        Self::Head(player.player().objects.mFirstUnit.raw() as u64)
     }
 
     pub(super) fn exhausted(&self) -> bool {
-        matches!(self, Self::Head(_, 0) | Self::Next(None))
+        matches!(self, Self::Head(0) | Self::Next(None))
     }
 }
 
@@ -196,16 +196,14 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     let (cargo, last) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
-    RecordRead::scope(|token| {
-        let mut cursor = Scan::Head(token, start);
-        assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().handle(), start);
-        let units = world.units_mut();
-        units.get_mut(tree).unwrap().rts.mNext = None;
-        units.get_mut(soldier).unwrap().rts.mNext = Some(cargo);
-        let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
-        assert_eq!(visited, [second, last]);
-        assert!(matches!(cursor, Scan::Next(None)));
-    });
+    let mut cursor = Scan::Head(start);
+    assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().handle(), start);
+    let units = world.units_mut();
+    units.get_mut(tree).unwrap().rts.mNext = None;
+    units.get_mut(soldier).unwrap().rts.mNext = Some(cargo);
+    let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
+    assert_eq!(visited, [second, last]);
+    assert!(matches!(cursor, Scan::Next(None)));
 }
 
 #[cfg(test)]
@@ -248,26 +246,24 @@ fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
 fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
     let (local, tree, soldier) = scan_world();
     let owner: &dyn crate::world::game_hooks::GameWorld = &local;
-    RecordRead::scope(|token| {
-        let mut player = crate::world::Player::new();
-        assert!(Scan::new(token, &PlayerView::from_player(&player)).exhausted());
-        player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree as usize);
-        let view = PlayerView::from_player(&player);
-        let mut first = Scan::new(token, &view);
-        let mut second = Scan::new(token, &view);
-        let pair = owner.inspect(|world| {
-            (&mut first, &mut second).read_in(world, |_, (mut a, mut b)| {
-                let _ = a.next();
-                (a.next().map(|u| u.handle()), b.next().map(|u| u.handle()))
-            })
-        });
-        assert_eq!(pair, Some((Some(soldier), Some(tree))));
-        assert!(first.exhausted());
-        assert!(!second.exhausted());
-        let remaining = owner.inspect(|world| (&mut second).select_in(world).unwrap().next().map(|u| u.handle()));
-        assert_eq!(remaining, Some(soldier));
-        assert!(second.exhausted());
+    let mut player = crate::world::Player::new();
+    assert!(Scan::new(&PlayerView::from_player(&player)).exhausted());
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree as usize);
+    let view = PlayerView::from_player(&player);
+    let mut first = Scan::new(&view);
+    let mut second = Scan::new(&view);
+    let pair = owner.inspect(|world| {
+        (&mut first, &mut second).read_in(world, |_, (mut a, mut b)| {
+            let _ = a.next();
+            (a.next().map(|u| u.handle()), b.next().map(|u| u.handle()))
+        })
     });
+    assert_eq!(pair, Some((Some(soldier), Some(tree))));
+    assert!(first.exhausted());
+    assert!(!second.exhausted());
+    let remaining = owner.inspect(|world| (&mut second).select_in(world).unwrap().next().map(|u| u.handle()));
+    assert_eq!(remaining, Some(soldier));
+    assert!(second.exhausted());
 }
 
 #[test]

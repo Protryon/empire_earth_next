@@ -12,7 +12,7 @@ use crate::gfx::geffect_table::TestEffect;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static TILES: Mutex<i32> = Mutex::new(1);
+static TILES: Mutex<bool> = Mutex::new(true);
 static REGIONS: parking_lot::Mutex<Option<EffectRegionsId>> = parking_lot::Mutex::new(None);
 
 fn log(s: String) {
@@ -83,23 +83,14 @@ fn loading(_: &ee_sim::World) -> bool {
 fn regions() -> Option<EffectRegionsId> {
     *REGIONS.lock()
 }
-fn tile_seen(x: i64, y: i64, _sim_world: &ee_sim::World) -> i32 {
-    if x < 0 || y < 0 {
-        -1
-    } else {
-        *TILES.lock().unwrap()
-    }
+fn tile_seen([x, y]: [i64; 2], _: &ee_sim::World) -> Option<bool> {
+    (x >= 0 && y >= 0).then(|| *TILES.lock().unwrap())
 }
-fn doppelganger(
-    _: &dyn ee_sim::world::game_hooks::GameWorld,
-    _: i64,
-    _: i64,
-    _: u64,
-    _: bool,
-    _: &ee_sim::World,
-) -> bool {
+
+fn doppelganger(_: [i64; 2], _: Silhouette, _: &ee_sim::World) -> bool {
     false
 }
+
 fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
     radius < 100.0
 }
@@ -164,7 +155,7 @@ fn world_once() {
                 animation_sound: |_, _, _, _| never(),
                 wall_gate_posts: |_, _| never(),
                 wall_piece: |_, _, _, _| never(),
-                volcano_build: |_, _, _, _, _, _| never(),
+                volcano_build: |_, _, _, _, _, _, _| never(),
                 farm_drop_site: |_, _| never(),
                 farm_set_variant: |_, _, _| never(),
                 farm_doppelganger_any: |_, _| never(),
@@ -192,7 +183,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     world_once();
     take();
-    *TILES.lock().unwrap() = 1;
+    *TILES.lock().unwrap() = true;
     let old = REGIONS.lock().replace(EffectRegions::create(4, 10));
     EffectRegions::free(old);
     let o = Box::<FGobj>::default();
@@ -223,7 +214,7 @@ fn facts(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, sim_world: &e
 /// The effect queued on queue `index` under `texture` (as its queue operation would).
 fn queue_push(token: EffectScope<'_>, index: u32, texture: u64, e: EffectId, sim_world: &ee_sim::World) {
     let g = facts(token, e, EeGfxEffect3DOp::Queue, sim_world);
-    fx(e, |o| queue_snapshot(token, e, o, g, vec![(index, texture)]));
+    fx(e, |o| queue_snapshot(token, e, o, g, vec![(index, texture)], sim_world));
 }
 
 pub(crate) fn addr<T>(b: &T) -> u64 {
@@ -420,6 +411,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 
 #[test]
 fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
+    let sim_world = &ee_sim::World::new();
     let (_lock, _graphic, mut loaded) = setup();
     let owner = ee_sim::world::game_hooks::WorldStore::default();
     let session = owner.shared();
@@ -439,7 +431,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         o.head.graphic_object = handle as u64;
         o.head.unit_model = handle as u64;
         o.parts.push(Part { object: handle as u64, ..Default::default() });
-        queue.push(0x7100, Arc::new(QueuedEffect::snapshot(token, e, o, Default::default())));
+        queue.push(0x7100, Arc::new(QueuedEffect::snapshot(token, e, o, Default::default(), sim_world)));
         o.head.graphic_object = 0;
         o.head.unit_model = 0;
         o.parts.clear();
@@ -454,7 +446,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     assert!(session.graphics.take_retired().is_empty());
     fx(e, |o| {
         o.head.graphic_object = handle as u64;
-        queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)]);
+        queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)], sim_world);
         assert_eq!(o.queued_draws, 0, "a stale lookup cannot enqueue another draw");
         o.head.graphic_object = 0;
     });
@@ -549,12 +541,12 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     t.m[0][3] = 5.0;
     fx(e, |o| o.record.transformation = t);
     assert_eq!(base_queue(token, e, true, sim_world), 0);
-    *TILES.lock().unwrap() = 0;
+    *TILES.lock().unwrap() = false;
     assert_eq!(base_queue(token, e, true, sim_world), 10, "an unseen tile without a free camera");
     token.session.camera.set_free(true);
     assert_eq!(base_queue(token, e, true, sim_world), 0, "the session's free camera can see unseen tiles");
     token.session.camera.set_free(false);
-    *TILES.lock().unwrap() = 1;
+    *TILES.lock().unwrap() = true;
     fx(e, |o| o.record.bounding_radius = 200.0);
     assert_eq!(base_queue(token, e, true, sim_world), 10, "out of view");
     fx(e, |o| o.record.transformation.m[0][3] = -3.0);

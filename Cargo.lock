@@ -1269,6 +1269,7 @@ dependencies = [
 name = "ee_data"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "csv",
  "ee_base",
 ]
@@ -1422,6 +1423,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_lua"
+version = "0.1.0"
+dependencies = [
+ "bumpalo",
+ "libc",
+ "mlua-sys",
+]
+
+[[package]]
 name = "ee_models"
 version = "0.1.0"
 dependencies = [
@@ -1481,9 +1491,9 @@ dependencies = [
  "arc-swap",
  "ee_base",
  "ee_data",
+ "ee_lua",
  "ee_models",
  "libc",
- "mlua-sys",
  "parking_lot",
  "serde",
  "serde_json",

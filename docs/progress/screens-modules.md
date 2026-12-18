@@ -141,7 +141,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `game_actions_host` | [`commands::game_actions_host`](../../crates/ee_game/src/commands/game_actions_host.rs) |
 | `game_actions_tests` | [`commands::game_actions_tests`](../../crates/ee_game/src/commands/game_actions_tests.rs) |
 | `game_calls` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) |
-| `game_calls_more` | [`ui_host::game_calls_more`](../../crates/ee_game/src/ui_host/game_calls_more.rs) |
+| `game_calls_more` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) and [test replay](../../crates/ee_game/src/ui_host/screen_replay.rs) |
 | `game_cpp` | [`ui_host::game_cpp`](../../crates/ee_game/src/ui_host/game_cpp.rs) |
 | `game_event` | [`ui_runtime::game_event`](../../crates/ee_game/src/ui_runtime/game_event.rs) |
 | `game_texts` | [`ui_host::game_texts`](../../crates/ee_game/src/ui_host/game_texts.rs) |
@@ -193,8 +193,8 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `mm_direct` | [`hud::mm_direct`](../../crates/ee_game/src/hud/mm_direct.rs) |
 | `mouse_modes` | [`input::mouse_modes`](../../crates/ee_game/src/input/mouse_modes.rs) |
 | `obj_direct` | [`ui_host::obj_direct`](../../crates/ee_game/src/ui_host/obj_direct.rs) |
-| `panel_groups` | [`hud::panel_groups`](../../crates/ee_game/src/hud/panel_groups.rs) |
-| `panel_groups_ffi` | [`hud::panel_groups_ffi`](../../crates/ee_game/src/hud/panel_groups_ffi.rs) |
+| `panel_groups` | [`hud::statistics`](../../crates/ee_game/src/hud/statistics.rs) |
+| `panel_groups_ffi` | [`hud::statistics`](../../crates/ee_game/src/hud/statistics.rs) |
 | `ping` | [`lobby::ping`](../../crates/ee_game/src/lobby/ping.rs) |
 | `placement_ffi` | [`input::placement_ffi`](../../crates/ee_game/src/input/placement_ffi.rs) |
 | `player_direct` | [`ui_host::player_direct`](../../crates/ee_game/src/ui_host/player_direct.rs) |
@@ -214,7 +214,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `scr_direct` | [`ui_host::scr_direct`](../../crates/ee_game/src/ui_host/scr_direct.rs) |
 | `scr_rec` | [`ui_host::scr_rec`](../../crates/ee_game/src/ui_host/scr_rec.rs) |
 | `scratch` | [`ui_host::scratch`](../../crates/ee_game/src/ui_host/scratch.rs) |
-| `screens_calls` | [`ui_host::screens_calls`](../../crates/ee_game/src/ui_host/screens_calls.rs) |
+| `screens_calls` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) and [test replay](../../crates/ee_game/src/ui_host/screen_replay.rs) |
 | `screens_more_calls` | [`ui_host::screens_more_calls`](../../crates/ee_game/src/ui_host/screens_more_calls.rs) |
 | `select_units` | [`input::select_units`](../../crates/ee_game/src/input/select_units.rs) |
 | `select_units_ops` | [`input::select_units_ops`](../../crates/ee_game/src/input/select_units_ops.rs) |
@@ -275,6 +275,6 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `upgrade` | [`hud::upgrade`](../../crates/ee_game/src/hud/upgrade.rs) |
 | `upgrade_calls` | [`hud::upgrade_calls`](../../crates/ee_game/src/hud/upgrade_calls.rs) |
 | `upgrade_ffi` | [`hud::upgrade_ffi`](../../crates/ee_game/src/hud/upgrade_ffi.rs) |
-| `upgrade_ops` | [`hud::upgrade_ops`](../../crates/ee_game/src/hud/upgrade_ops.rs) |
+| `upgrade_ops` | [`hud::upgrade`](../../crates/ee_game/src/hud/upgrade.rs) |
 | `world_form` | [`ui_runtime::world_form`](../../crates/ee_game/src/ui_runtime/world_form.rs) |
 | `world_stack` | [`ui_runtime::world_stack`](../../crates/ee_game/src/ui_runtime/world_stack.rs) |

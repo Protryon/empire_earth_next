@@ -41,7 +41,6 @@ struct Header {
 struct Session {
     store: WorldStore,
     ids: [UnitId; 3],
-    // WorldRecords borrows the roster by address. Drop the store first.
     _header: Box<Header>,
 }
 
@@ -167,14 +166,13 @@ impl Session {
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
         }
         if matches!(kind, TELEPORT | TIME_WARP) {
-            use ee_sim::units::player_objects::SelectedGroupHandle;
             use ee_sim::world::group::{Group, GroupKind};
 
             // Taking a unit off the map deselects it from both live groups.
             let owner = player.as_handle();
             let mut selection = || {
                 let group = Group { player: owner, kind: GroupKind::Selected, ..Default::default() };
-                SelectedGroupHandle::from_raw(world.groups_mut().alloc(group).to_raw() as usize)
+                Some(world.groups_mut().alloc(group))
             };
             player.objects.mActiveGroup = selection();
             player.objects.mSelectedGroup = selection();
@@ -232,13 +230,7 @@ impl Session {
         header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
         if publish {
             let publication = PublishedWorld::new(
-                WorldRecords {
-                    object: address(header.as_ref()),
-                    rts: address(&header.rts),
-                    fields: address(&header.fields),
-                    game_options: address(&header.options),
-                    lobby_options: address(&header.lobby),
-                },
+                WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
                 &world.shared,
             );
             GameSession::publish(&mut world, publication);

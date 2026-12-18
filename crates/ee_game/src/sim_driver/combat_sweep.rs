@@ -20,9 +20,9 @@ use crate::gamecpp::records::{read_unit_in, UnitKey};
 #[derive(Clone, Copy)]
 pub struct EeSimDriverCombatSweep<'a> {
     pub recording: &'a capture::Recording,
-    /// `gPhysics->mTickTimeMs`
+    /// Tick duration in milliseconds from the session clock.
     pub tick_ms: i32,
-    /// `gPhysics->mTickSeconds`
+    /// Tick duration in seconds from the same clock sample.
     pub tick_seconds: f32,
     /// `EEGetRules().mCombat.mRegenerationInterval`
     pub regeneration_interval: i32,
@@ -68,7 +68,7 @@ fn pair(
     use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     let (Some(s), Some(t)) = (a.stats(), b.stats()) else { return };
     let Some(id) = a.unit_id() else { return };
-    let Some((ac, bc)) = read_unit_in(UnitKey::Id(id), |w, _| Some((a.class_in(w)?, b.class_in(w)?)), sim_world) else {
+    let (Some(ac), Some(bc)) = (a.class_in(sim_world), b.class_in(sim_world)) else {
         return;
     };
     ee_units_lf_can_heal(owner, a.handle(), b.handle(), sim_world);
@@ -221,7 +221,7 @@ pub fn ee_sim_driver_combat_sweep(
     }
     let mut other: Option<u64> = None;
     for p in 1..world.num_players() as usize {
-        let Some(player) = world.player(p) else { continue };
+        let Some(player) = world.in_arena(sim_world).player(p) else { continue };
         // Preserve list order and release the arena before invoking combat callbacks.
         let mut ids = Vec::new();
         crate::gamecpp::records::visit_player_units_in(

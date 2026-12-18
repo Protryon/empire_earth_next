@@ -48,8 +48,9 @@ impl Dropped {
 
     fn launch(self, world: &mut crate::World, at: Ge3DPoint) {
         let Some(id) = self.complex(world) else { return };
+        let floor = cu_inline::velocity_floor(world, id);
         let Some(unit) = world.units_mut().get_mut(id) else { return };
-        cu_inline::ee_units_cu_set_velocity(&unit.unit, &mut unit.complex, 0.);
+        cu_inline::set_velocity(&mut unit.complex, floor, 0.);
         unit.complex.mProjectileStart = at;
         unit.complex.mHeight = at.z;
     }

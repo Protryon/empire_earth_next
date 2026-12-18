@@ -23,45 +23,48 @@ const GOLDEN: &[u8] = include_bytes!("../golden_post_game.txt");
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
 }
+// Offsets belong to the little-endian C++ recording. The summary structs use
+// native Rust layout, so their field offsets can change between builds.
 fn decode_history(bytes: &[u8]) -> EeScreensPgsHistory {
-    crate::ui_host::golden_record::record!(
-        EeScreensPgsHistory,
-        bytes,
-        records,
-        start_time,
-        end_time,
-        current_record,
-        tile_count,
-        victory_enabled,
-        is_scenario,
-        is_campaign,
-        current_slot,
-        levels,
-    )
+    use crate::ui_host::golden_record::field;
+    assert_eq!(bytes.len(), 44);
+    EeScreensPgsHistory {
+        records: field(bytes, 0),
+        start_time: field(bytes, 4),
+        end_time: field(bytes, 8),
+        current_record: field(bytes, 12),
+        tile_count: field(bytes, 16),
+        victory_enabled: field(bytes, 20),
+        is_scenario: field(bytes, 21),
+        is_campaign: field(bytes, 22),
+        current_slot: field(bytes, 23),
+        levels: field(bytes, 24),
+    }
 }
 
 fn decode_record(bytes: &[u8]) -> EeScreensPgsRecord {
-    crate::ui_host::golden_record::record!(
-        EeScreensPgsRecord,
-        bytes,
-        colour,
-        result,
-        team,
-        end_time,
-        resources,
-        score,
-        economy_score,
-        epoch_score,
-        military_score,
-        tech_score,
-        slot,
-        human,
-        values,
-        territory,
-        increases,
-        epoch_points,
-        epoch_second,
-    )
+    use crate::ui_host::golden_record::field;
+    assert_eq!(bytes.len(), 216);
+    EeScreensPgsRecord {
+        colour: field(bytes, 0),
+        result: field(bytes, 12),
+        team: field(bytes, 16),
+        end_time: field(bytes, 20),
+        resources: field(bytes, 24),
+        score: field(bytes, 52),
+        economy_score: field(bytes, 56),
+        epoch_score: field(bytes, 60),
+        military_score: field(bytes, 64),
+        tech_score: field(bytes, 68),
+        slot: field(bytes, 72),
+        human: field(bytes, 73),
+        // Bytes 74 and 75 pad the first 32-bit statistic.
+        values: field(bytes, 76),
+        territory: field(bytes, 200),
+        increases: field(bytes, 204),
+        epoch_points: field(bytes, 208),
+        epoch_second: field(bytes, 212),
+    }
 }
 
 struct Replay {
@@ -128,7 +131,7 @@ impl PostGameHost for Replay {
         self.mix(index as u64);
         self.records[&index]
     }
-    fn series(&mut self, _: u32, _: u32) -> Vec<EeUnitsStatPoint> {
+    fn series(&mut self, _: u32, _: u32) -> &[EeUnitsStatPoint] {
         unreachable!("the form replay reads graphs through recorded operations")
     }
 }

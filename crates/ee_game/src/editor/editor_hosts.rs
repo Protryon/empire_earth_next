@@ -2,7 +2,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 
@@ -58,8 +57,9 @@ pub(crate) fn setrx(op: u32, call: &mut crate::editor::editor_trigx::Statement<'
 pub(crate) fn area_tile_at(map: usize) -> usize {
     SEAR.with(|s| {
         let s = &mut *s.borrow_mut();
-        let map = map as *mut c_void;
-        crate::gamecpp::map::ee_gamecpp_map_tile_at(map, &s.point, &mut s.x, &mut s.y) as usize
+        let (tile, x, y) = crate::gamecpp::map::closest_tile(map, s.point);
+        (s.x, s.y) = (x, y);
+        tile
     })
 }
 
@@ -83,14 +83,16 @@ pub(crate) fn searx(map: usize, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mu
         EE_SCREENS_SEARX_PICK => {
             return SEAR.with(|s| {
                 let s = &mut *s.borrow_mut();
-                let map = map as *mut c_void;
-                !crate::gamecpp::map_more::ee_gamecpp_mx_pick_tile(map, &s.point, &mut s.x, &mut s.y, true).is_null()
-                    as i32
+                let (tile, pos) = crate::gamecpp::map_more::pick_tile(map as usize, s.point, true);
+                if let Some(pos) = pos {
+                    (s.x, s.y) = pos;
+                }
+                (tile != 0) as i32
             });
         }
         EE_SCREENS_SEARX_SCREEN_LINE => SEAR.with(|s| {
             let s = &mut *s.borrow_mut();
-            crate::gamecpp::map::ee_gamecpp_map_screen_line(&s.point, &mut s.line);
+            s.line = crate::gamecpp::map::screen_line(s.point);
         }),
         EE_SCREENS_SEARX_SOLVE => {
             let z = crate::gamecpp::map::tile_height(p[0] as _);

@@ -1,4 +1,4 @@
-//! The diplomacy form's host over the C++ calls (`diplomacy.rs`; `UI Events/EEScreens.cpp`).
+//! Diplomacy events use the active iced model and the current game view.
 
 use crate::iced_ui::diplomacy::with_model;
 use crate::menu::diplomacy::{DiplomacyHost, EeScreensDiplomacyPlayer};
@@ -18,6 +18,10 @@ pub(crate) fn set_checked(control: u32, checked: bool) {
 }
 
 impl DiplomacyHost for Form {
+    fn shift_down(&mut self) -> bool {
+        crate::ui_host::game_calls::hk_shift(&mut crate::ui_host::game_cpp::Ffi) as i32 > 0
+    }
+
     fn close_screen(&mut self, _world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }

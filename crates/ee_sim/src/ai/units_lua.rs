@@ -347,7 +347,6 @@ mod tests {
     //! c265af97), replayed here on the Rust helpers over the vendored Lua (lua_host's test link).
     use super::*;
     use crate::ai::lua_host::{replay, replay_output, LuaHost};
-    use std::ffi::c_int;
     use std::fmt::Write;
 
     fn class_by_name(name: &CStr) -> i32 {
@@ -423,89 +422,92 @@ mod tests {
         h
     }
 
-    unsafe extern "C-unwind" fn run_helper(l: *mut lua_State) -> c_int {
-        let ctx = LuaCtx::from_raw(l);
-        let h = ctx.to_integer(lua_upvalueindex(1));
-        let mut s = String::new();
-        match h {
-            0 => {
-                let mut scratch = [0; MAX_IDS];
-                let (n, bad) = read_ids(ctx, 1, &mut scratch);
-                let ids = &scratch[..n];
-                write!(s, "ids bad={bad} n={n}").unwrap();
-                for x in ids.iter().take(6) {
-                    write!(s, " {x}").unwrap();
+    struct RunHelper;
+    impl Callback for RunHelper {
+        fn invoke(l: Context<'_>) -> i32 {
+            let ctx = LuaCtx::new(l);
+            let h = ctx.to_integer(lua_upvalueindex(1));
+            let mut s = String::new();
+            match h {
+                0 => {
+                    let mut scratch = [0; MAX_IDS];
+                    let (n, bad) = read_ids(ctx, 1, &mut scratch);
+                    let ids = &scratch[..n];
+                    write!(s, "ids bad={bad} n={n}").unwrap();
+                    for x in ids.iter().take(6) {
+                        write!(s, " {x}").unwrap();
+                    }
+                    write!(s, " hash={}", hash(ids)).unwrap();
                 }
-                write!(s, " hash={}", hash(ids)).unwrap();
-            }
-            1 => {
-                // printed as it goes, as the driver: a raising __index leaves the line cut
-                replay_output(ctx, "optint");
-                for k in [c"x", c"limit", c"near", c"player", c"food"] {
-                    let mut v: i32 = -77;
-                    let f = opt_int(ctx, 1, k, &mut v);
-                    replay_output(ctx, &format!(" {}={}/{v}", k.to_str().unwrap(), f as i32));
+                1 => {
+                    // printed as it goes, as the driver: a raising __index leaves the line cut
+                    replay_output(ctx, "optint");
+                    for k in [c"x", c"limit", c"near", c"player", c"food"] {
+                        let mut v: i32 = -77;
+                        let f = opt_int(ctx, 1, k, &mut v);
+                        replay_output(ctx, &format!(" {}={}/{v}", k.to_str().unwrap(), f as i32));
+                    }
                 }
-            }
-            2 => {
-                // the driver's printf arguments, evaluated right to left (clang-cl)
-                let d = opt_bool(ctx, 1, c"idle", false) as i32;
-                let c = opt_bool(ctx, 1, c"idle", true) as i32;
-                let b = opt_bool(ctx, 1, c"flag", false) as i32;
-                let a = opt_bool(ctx, 1, c"flag", true) as i32;
-                write!(s, "optbool flag={a}/{b} idle={c}/{d}").unwrap();
-            }
-            3 => {
-                let a = opt_text(opt_string(ctx, 1, c"name"));
-                let b = opt_text(opt_string(ctx, 1, c"category"));
-                write!(s, "optstring name={a} category={b}").unwrap();
-            }
-            4 => {
-                let (ok, (x, y, r)) = match opt_near(ctx, 1) {
-                    Some(v) => (1, v),
-                    None => (0, (-1, -1, -1)),
-                };
-                write!(s, "optnear {ok} {x} {y} {r}").unwrap();
-            }
-            5 => {
-                let c = opt_amount(ctx, 1, c"x");
-                let b = opt_amount(ctx, 1, c"gold");
-                let a = opt_amount(ctx, 1, c"food");
-                write!(s, "optamount food={a} gold={b} x={c}").unwrap();
-            }
-            6 => write!(s, "classarg {}", class_arg(ctx, 1, class_by_name)).unwrap(),
-            7 => write!(s, "layer {}", layer_arg(ctx, 1)).unwrap(),
-            _ => {
-                let mut f = EeAiUnitsFilter::default();
-                read_filter(ctx, 1, &mut f, class_by_name);
-                write!(s, "filter type={} types={}:", f.kind_type, f.type_count).unwrap();
-                for t in &f.types[..f.type_count as usize] {
-                    write!(s, "{t},").unwrap();
+                2 => {
+                    // the driver's printf arguments, evaluated right to left (clang-cl)
+                    let d = opt_bool(ctx, 1, c"idle", false) as i32;
+                    let c = opt_bool(ctx, 1, c"idle", true) as i32;
+                    let b = opt_bool(ctx, 1, c"flag", false) as i32;
+                    let a = opt_bool(ctx, 1, c"flag", true) as i32;
+                    write!(s, "optbool flag={a}/{b} idle={c}/{d}").unwrap();
                 }
-                write!(
-                    s,
-                    " category={} near={} {} {} {} idle={} built={} armed={} held={} action={} player={} enemy={} \
+                3 => {
+                    let a = opt_text(opt_string(ctx, 1, c"name"));
+                    let b = opt_text(opt_string(ctx, 1, c"category"));
+                    write!(s, "optstring name={a} category={b}").unwrap();
+                }
+                4 => {
+                    let (ok, (x, y, r)) = match opt_near(ctx, 1) {
+                        Some(v) => (1, v),
+                        None => (0, (-1, -1, -1)),
+                    };
+                    write!(s, "optnear {ok} {x} {y} {r}").unwrap();
+                }
+                5 => {
+                    let c = opt_amount(ctx, 1, c"x");
+                    let b = opt_amount(ctx, 1, c"gold");
+                    let a = opt_amount(ctx, 1, c"food");
+                    write!(s, "optamount food={a} gold={b} x={c}").unwrap();
+                }
+                6 => write!(s, "classarg {}", class_arg(ctx, 1, class_by_name)).unwrap(),
+                7 => write!(s, "layer {}", layer_arg(ctx, 1)).unwrap(),
+                _ => {
+                    let mut f = EeAiUnitsFilter::default();
+                    read_filter(ctx, 1, &mut f, class_by_name);
+                    write!(s, "filter type={} types={}:", f.kind_type, f.type_count).unwrap();
+                    for t in &f.types[..f.type_count as usize] {
+                        write!(s, "{t},").unwrap();
+                    }
+                    write!(
+                        s,
+                        " category={} near={} {} {} {} idle={} built={} armed={} held={} action={} player={} enemy={} \
                      kind={} limit={}",
-                    opt_text(f.category),
-                    f.has_near as i32,
-                    f.x,
-                    f.y,
-                    f.r,
-                    f.idle,
-                    f.built,
-                    f.armed,
-                    opt_text(f.held),
-                    opt_text(f.action),
-                    f.player,
-                    f.enemy,
-                    f.kind,
-                    f.limit
-                )
-                .unwrap();
+                        opt_text(f.category),
+                        f.has_near as i32,
+                        f.x,
+                        f.y,
+                        f.r,
+                        f.idle,
+                        f.built,
+                        f.armed,
+                        opt_text(f.held),
+                        opt_text(f.action),
+                        f.player,
+                        f.enemy,
+                        f.kind,
+                        f.limit
+                    )
+                    .unwrap();
+                }
             }
+            replay_output(ctx, &s);
+            0
         }
-        replay_output(ctx, &s);
-        0
     }
 
     fn others(ctx: LuaCtx<'_>, host: &LuaHost) {
@@ -571,10 +573,10 @@ mod tests {
     fn helpers_as_the_cpp() {
         let cases = include_str!("golden_units_lua_cases.lua");
         let got = replay(|ctx, host| {
-            ctx.requiref(c"_G", luaopen_base, true);
-            ctx.requiref(c"table", luaopen_table, true);
-            ctx.requiref(c"string", luaopen_string, true);
-            ctx.requiref(c"math", luaopen_math, true);
+            ctx.requiref(c"_G", Function::BASE, true);
+            ctx.requiref(c"table", Function::TABLE, true);
+            ctx.requiref(c"string", Function::STRING, true);
+            ctx.requiref(c"math", Function::MATH, true);
             ctx.set_top(0);
             let st = ctx.load_buffer_text(cases.as_bytes(), c"=cases");
             assert_eq!(st, LUA_OK);
@@ -588,7 +590,7 @@ mod tests {
                 let at = ctx.get_top();
                 for h in 0..=8 {
                     ctx.push_integer(h);
-                    ctx.push_cclosure(run_helper, 1);
+                    ctx.push_cclosure(Function::new::<RunHelper>(), 1);
                     ctx.push_value(at);
                     replay_output(ctx, "  ");
                     let st = ctx.pcall(1, 0, 0);

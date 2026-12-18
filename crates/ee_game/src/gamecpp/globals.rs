@@ -6,7 +6,7 @@
 //! pointers, so the storage is the C++ struct's on every platform; the UI's units fill it at static initialization). Each is exported under the C++ symbol: MSVC's
 //! mangled name on Windows (from the link map), the plain name elsewhere (Itanium does not mangle a global's name).
 //! Rust reads and writes them through `get!`, `have!` and `set!` where a host case only did that, and passes a
-//! few pointers on to a Rust export (gDataPath, gGraphics, gPhysics, gDataPreLoading: reads on the thread that
+//! few pointers on to a Rust export (gDataPath, gGraphics, gDataPreLoading: reads on the thread that
 //! owns the object). Types: a pointer is `*mut c_void` (the C++'s typed
 //! pointer has the same size and alignment), `long` is `c_long` (32 bits on Windows, 64 on LP64), `bool` is `bool`.
 #![allow(non_upper_case_globals)]
@@ -183,7 +183,6 @@ ee_globals! {
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
-    ptr gPhysics = "?gPhysics@@3PEAVEEPhysics@@EA";
     ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
     ptr gResource = "?gResource@@3PEAVUResourceFile@@EA";
@@ -304,14 +303,14 @@ mod tests {
         assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
         assert!(!crate::sim_world::shared().camera.following() && !get!(gLocalPlayerOut));
         assert!(get!(gB4C3220));
-        assert!(get!(gPhysics).is_null());
     }
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 39);
+        assert_eq!(NAMES.len(), 38);
         for retired in [
             "gDataPath",
+            "gPhysics",
             "gPhysicsSteppingUnit",
             "gCollisionPeriod",
             "gCollisionDetectionUnit",

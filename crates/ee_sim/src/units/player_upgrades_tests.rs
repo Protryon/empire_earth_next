@@ -78,8 +78,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     u.rts.mPlayer = Some(id);
     u.unit.mUnitClass = Some(normal);
     u.complex.mLauncherClass = Some(launcher);
-    let token = crate::world::WorldRead::unpublished();
-    assert_eq!(crate::units::rec::unit_view_in(&token, &w, handle).unwrap().handle(), handle);
+    assert_eq!(crate::world::UnitView::from_world_handle(&w, handle).unwrap().handle(), handle);
     assert_eq!(class_upgrade_in(&w, handle, 0), Some(OLD_UPGRADE));
     let shot = launcher_in(&w, handle).unwrap();
     assert_eq!(shot.unit_type, 1);
@@ -88,7 +87,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     assert_eq!(class_upgrade_in(&w, handle, 0), Some(0));
     assert_eq!(launcher_in(&w, handle).unwrap().speed, None);
     w.units_mut().remove(uid);
-    assert!(crate::units::rec::unit_view_in(&token, &w, handle).is_none());
+    assert!(crate::world::UnitView::from_world_handle(&w, handle).is_none());
     assert_eq!(class_upgrade_in(&w, handle, 0), None);
 }
 

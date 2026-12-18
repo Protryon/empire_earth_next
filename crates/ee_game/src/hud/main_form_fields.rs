@@ -289,47 +289,6 @@ pub struct EeScreensMainGroupFields {
     pub mReset: std::sync::Arc<ee_sim::world::ui_posts::PanelReset>,
 }
 
-/// The main group host's `EE_SCREENS_MGR_OP_FIELD` / `SET_FIELD` on the record (the C++'s
-/// `member = (decltype(member))value; return (int64_t)member;`); None for its other ops.
-pub(crate) fn group_op(r: &mut EeScreensMainGroupFields, op: u32, a: i64, b: i64) -> Option<i64> {
-    use crate::hud::main_group::*;
-    let set = match op {
-        EE_SCREENS_MGR_OP_FIELD => None,
-        EE_SCREENS_MGR_OP_SET_FIELD => Some(b),
-        _ => return None,
-    };
-    macro_rules! put {
-        ($m:ident, $t:ty) => {{
-            if let Some(v) = set {
-                r.$m = v as $t;
-            }
-            r.$m as i64
-        }};
-    }
-    Some(match a {
-        EE_SCREENS_MGR_FIELD_MODE => put!(mMode, i32),
-        EE_SCREENS_MGR_FIELD_HIT_POINTS => put!(mHitPoints, i32),
-        EE_SCREENS_MGR_FIELD_UNIT_ID => put!(mUnitID, u32),
-        EE_SCREENS_MGR_FIELD_PREVIOUS_ID => put!(mPreviousID, u32),
-        EE_SCREENS_MGR_FIELD_L1C => put!(mL1C, i32),
-        EE_SCREENS_MGR_FIELD_L20 => put!(mL20, i32),
-        EE_SCREENS_MGR_FIELD_HAS_UNIT => {
-            if let Some(v) = set {
-                r.mHasUnit = v != 0;
-            }
-            r.mHasUnit as i64
-        }
-        EE_SCREENS_MGR_FIELD_RESET => {
-            if let Some(v) = set {
-                r.mReset.set(v != 0);
-            }
-            r.mReset.pending() as i64
-        }
-        // (the C++ answered 0 for another field)
-        _ => 0,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,7 +380,7 @@ mod tests {
         assert_eq!(with_shortcuts(address, |keys| keys.is_none()), Some(true));
         let scope = crate::sim_world::WorldScope::read();
         let mut call = crate::hud::hud_direct::FormCallHead::new(&scope);
-        call.o.mForm = form;
+        call.o.mForm = form.expose_provenance();
         assert_eq!(call.with_fields(|fields| op(fields, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0)), Some(None));
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
@@ -452,7 +411,7 @@ mod tests {
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
         remove_objects(address);
         let mut stale = crate::hud::hud_direct::FormCallHead::new(&scope);
-        stale.o.mForm = form;
+        stale.o.mForm = form.expose_provenance();
         assert!(stale.with_fields(|_| ()).is_none());
         let mut host = crate::ui_host::game_cpp::Fake::default();
         let mut io = EeScreensMainFormIo { n: [42, 0], ..Default::default() };
@@ -496,21 +455,5 @@ mod tests {
             assert!(o.mUnitHack.is_none());
         })
         .unwrap();
-    }
-
-    #[test]
-    fn the_group_fields() {
-        use crate::hud::main_group::*;
-        let mut r = EeScreensMainGroupFields::default();
-        assert_eq!(
-            group_op(&mut r, EE_SCREENS_MGR_OP_SET_FIELD, EE_SCREENS_MGR_FIELD_UNIT_ID, -1),
-            Some(u32::MAX as i64)
-        );
-        assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_SET_FIELD, EE_SCREENS_MGR_FIELD_HIT_POINTS, -3), Some(-3));
-        assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_SET_FIELD, EE_SCREENS_MGR_FIELD_RESET, 9), Some(1));
-        assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_FIELD, EE_SCREENS_MGR_FIELD_HAS_UNIT, 0), Some(0));
-        assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_FIELD, 99, 0), Some(0));
-        assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_UI_STATE, 0, 0), None);
-        assert!(r.mReset.pending() && r.mHitPoints == -3);
     }
 }

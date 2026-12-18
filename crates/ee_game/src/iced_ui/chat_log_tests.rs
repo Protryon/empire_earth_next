@@ -34,36 +34,32 @@ impl FakeChatHost {
 }
 
 impl ChatHost for FakeChatHost {
-    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::menu::chat::*;
         match op {
-            EE_SCREENS_GAME_CL_COUNT => return self.entries.len() as u32,
-            EE_SCREENS_OP_CL_BEGIN => {
+            ChatOp::LogCount => return self.entries.len() as u32,
+            ChatOp::StartLog => {
                 self.model.set_label(CTL_LOG, b"");
                 self.model.set_label_centered(CTL_LOG, false);
             }
-            EE_SCREENS_OP_CL_CENTER => self.model.set_label_centered(CTL_LOG, true),
+            ChatOp::CenterLog => self.model.set_label_centered(CTL_LOG, true),
             _ => {}
         }
         0
     }
 
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         use crate::menu::chat::*;
         match which {
-            EE_SCREENS_TEXT_CL_PLAYER => self.player.as_bytes().to_vec(),
-            EE_SCREENS_TEXT_CL_NAME => {
-                self.entries.get(arg as usize).map_or(Vec::new(), |(n, _)| n.as_bytes().to_vec())
-            }
-            EE_SCREENS_TEXT_CL_TEXT => {
-                self.entries.get(arg as usize).map_or(Vec::new(), |(_, t)| t.as_bytes().to_vec())
-            }
+            ChatText::Player => self.player.as_bytes().to_vec(),
+            ChatText::Sender(arg) => self.entries.get(arg as usize).map_or(Vec::new(), |(n, _)| n.as_bytes().to_vec()),
+            ChatText::Message(arg) => self.entries.get(arg as usize).map_or(Vec::new(), |(_, t)| t.as_bytes().to_vec()),
             _ => Vec::new(),
         }
     }
 
-    fn put_text(&mut self, which: u32, _arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
-        if which == crate::menu::chat::EE_SCREENS_TEXT_CL_APPEND {
+    fn put_text(&mut self, which: crate::menu::chat::ChatOutput, text: &[u8], _sim_world: &mut ee_sim::World) {
+        if which == crate::menu::chat::ChatOutput::Log {
             self.model.label_append(CTL_LOG, text);
         }
     }

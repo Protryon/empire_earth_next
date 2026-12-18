@@ -877,7 +877,7 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     use PendingPass::{Add, Release};
     let mut pl = Box::new(crate::world::Player::new());
     let groups = pl.group_lists.get_or_insert_with(Default::default);
-    groups.pending.push(20);
+    groups.pending.push(crate::ids::GroupId::from_parts(20, 1));
     pl.lists = Some(Box::default());
     pl.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(1);
     let player = owner.update(|w| w.register_unplaced_player(pl));
@@ -888,7 +888,7 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
         owner.update(|world| {
             crate::units::player::with_player_mut_in(world, player, |p| {
                 let groups = p.group_lists.as_ref().unwrap();
-                assert_eq!(groups.running, [20]);
+                assert_eq!(groups.running, [crate::ids::GroupId::from_parts(20, 1)]);
                 assert_eq!(groups.pending.is_empty(), pass == Release);
                 if pass == Release && u == 1 {
                     p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
@@ -899,13 +899,15 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     assert_eq!(seen, [(add, 1), (Release, 1), (Release, 2)]);
     owner.update(|w| assert_eq!(pending_unit(w, player, 0), None));
     owner.update(|world| {
-        crate::units::player::with_player_mut_in(world, player, |p| p.group_lists.as_mut().unwrap().pending.push(21))
+        crate::units::player::with_player_mut_in(world, player, |p| {
+            p.group_lists.as_mut().unwrap().pending.push(crate::ids::GroupId::from_parts(21, 1))
+        })
     });
     visit_pending(owner, player, add, |_, _| panic!("no units queued"));
     owner.update(|w| {
         let p = w.take_player_by_addr(player as usize).unwrap();
         let groups = p.group_lists.as_ref().unwrap();
-        assert_eq!(groups.running, [20, 21]);
+        assert_eq!(groups.running, [crate::ids::GroupId::from_parts(20, 1), crate::ids::GroupId::from_parts(21, 1)]);
         assert!(groups.pending.is_empty());
     });
 }

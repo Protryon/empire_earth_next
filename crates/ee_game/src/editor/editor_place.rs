@@ -1,5 +1,4 @@
-//! The scenario editor's unit placement and move (`EESEAPlaceUnit`, `EESEAMoveUnit`), whole in Rust behind an
-//! `EESEARust` (`editor_whole.rs`'s kinds `EE_SCREENS_SEW_PLACE_UNIT` and `EE_SCREENS_SEW_MOVE_UNIT`):
+//! Unit placement and movement for `SewKind::PlaceUnit` and `SewKind::MoveUnit`.
 //! - the placement queues a unit for each placeable ghost (a building on its tiles, a unit boarding the fitting
 //!   transport under the mouse; a blocked granary ghost among others cancels all; an airport's ghost ends the list),
 //!   then creates them: each pitched with the terrain when its class pitches (the pitch kept for the next units, as

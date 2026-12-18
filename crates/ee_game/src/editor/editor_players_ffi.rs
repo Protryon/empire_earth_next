@@ -55,11 +55,11 @@ impl SeplHost for Host {
     fn civilization(&mut self, player: u32, sim_world: &ee_sim::World) -> Vec<u8> {
         let mut file = Vec::new();
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             crate::editor::editor_players::EE_SCREENS_SEPL_OP_CIV_SELECT,
             &mut [player as i32, 0, 0, 0],
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 file = self.file(player as i32, sim_world);
                 0
             },
@@ -69,11 +69,11 @@ impl SeplHost for Host {
 
     fn apply_civilization(&mut self, player: u32, file: Option<&[u8]>, sim_world: &mut ee_sim::World) -> bool {
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             crate::editor::editor_players::EE_SCREENS_SEPL_OP_CIV_APPLY,
             &mut [player as i32, 0, 0, 0],
             &mut [0.0; 4],
-            |_, _| i32::from(crate::editor::editor_seplx::civ_apply(self, player as i32, file, sim_world)),
+            |_, _, sim_world| i32::from(crate::editor::editor_seplx::civ_apply(self, player as i32, file, sim_world)),
         ) != 0
     }
 
@@ -92,11 +92,11 @@ impl SeplHost for Host {
     fn player_name(&mut self, player: u32, sim_world: &ee_sim::World) -> Vec<u8> {
         let mut name = Vec::new();
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             crate::editor::editor_players::EE_SCREENS_SEPL_OP_NAME_TO_EDIT,
             &mut [player as i32, 0, 0, 0],
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 let player = crate::gamecpp::records::player_at(&sim_world.shared, player as usize);
                 name = crate::civilization::profile::Text::Name.read(player as u64, sim_world);
                 0
@@ -107,11 +107,11 @@ impl SeplHost for Host {
 
     fn set_player_name(&mut self, player: u32, name: &[u8], sim_world: &mut ee_sim::World) {
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             crate::editor::editor_players::EE_SCREENS_SEPL_OP_NAME_FROM_EDIT,
             &mut [player as i32, 0, 0, 0],
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 let player = crate::gamecpp::records::player_at(&sim_world.shared, player as usize);
                 crate::civilization::profile::Change::Name(name).apply(player as u64, sim_world);
                 0
@@ -122,11 +122,11 @@ impl SeplHost for Host {
     fn diplomacy_name(&mut self, player: u32, sim_world: &ee_sim::World) -> String {
         let mut name = String::new();
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             crate::editor::editor_players::EE_SCREENS_SEPL_OP_DIPLOMACY_NAME,
             &mut [player as i32, 0, 0, 0],
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 let player = crate::gamecpp::records::player_at(&sim_world.shared, player as usize);
                 name =
                     String::from_utf8_lossy(&crate::civilization::profile::Text::Name.read(player as u64, sim_world))
@@ -145,13 +145,7 @@ impl SeplHost for Host {
         if op == crate::editor::editor_players::EE_SCREENS_SEPL_OP_WORLD_SET
             && i[0] == crate::editor::editor_players::EE_SCREENS_SEPL_WORLD_POPULATION
         {
-            crate::gamecpp::world::ee_gamecpp_world_set_count(
-                self.0,
-                crate::gamecpp::records::world_handle(&sim_world.shared) as *mut core::ffi::c_void,
-                true,
-                i[1] as u32,
-                sim_world,
-            );
+            crate::gamecpp::world::set_population_limit(self.0, i[1] as u32, sim_world);
             return 0;
         }
         // Resolve the editor slot and edit its computer state together,
@@ -173,7 +167,7 @@ impl SeplHost for Host {
         } else {
             op
         };
-        crate::editor::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+        crate::editor::editor_world::host(sim_world, op, i, f, |i, f, sim_world| {
             if op == crate::editor::editor_players::EE_SCREENS_SEPL_OP_APPLY_ENGINE {
                 if (1..=16).contains(&i[0]) {
                     let cp = (|world: &ee_sim::World| {
@@ -186,7 +180,7 @@ impl SeplHost for Host {
                 }
                 0
             } else if op == crate::editor::editor_players::EE_SCREENS_SEPL_OP_SET_STANCE {
-                crate::gamecpp::world::ee_gamecpp_world_set_stance(self.0, i[0] as u32, i[1], i[2], sim_world);
+                crate::gamecpp::world::set_stance(self.0, i[0] as u32, i[1], i[2], sim_world);
                 0
             } else {
                 crate::editor::editor_direct::sepl(Some(self.0), op, p, i, f, sim_world)

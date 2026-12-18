@@ -47,8 +47,8 @@ fn dry(units: &[u32]) -> DryHost<'static, MockHost> {
     DryHost::new(MockHost::default(), units, &())
 }
 
-fn player() -> HostRef {
-    HostRef(7 as *mut c_void)
+fn player() -> PlayerRef {
+    PlayerRef(7)
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
     h.game.load_goals.insert(9, 0x7000);
     let carrier = h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).unwrap();
     assert_eq!((carrier.id, carrier.traits), (9, EE_UNITS_LOAD_TRANSPORT));
-    assert_eq!(h.goal_of(carrier.goal.0).real as usize, 0x7000);
+    assert_eq!(h.load_goal(carrier.goal).real.raw(), 0x7000);
     h.game.complex_of.insert(5, EE_UNIT_ID_NONE);
     assert!(h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).is_none());
     assert_eq!(
@@ -151,7 +151,7 @@ fn goals_are_records_of_their_arguments() {
     let spec = EeGoalSpec::Explore { b1c: true };
     let goal = h.goal_new(&spec, sim_world).expect("an explore goal is made");
     assert_eq!(goal_trace(spec).kind, 10);
-    assert_eq!(h.goal_of(goal.as_ptr()).ctor, goal_trace(spec).tag);
+    assert_eq!(h.goal_of(goal.index()).ctor, goal_trace(spec).tag);
     let clone = h.goal_clone(&goal, sim_world).unwrap();
     assert_ne!(clone, goal);
     h.goal_release(clone, sim_world);
@@ -195,7 +195,7 @@ fn the_dry_answers_never_ask_the_game() {
     let sim_world = &mut crate::World::new();
     let mut h = dry(&[]);
     assert!(h.can_produce(player(), 12));
-    assert_eq!(h.make_building(player(), 3, 4, 5, sim_world), DRY_BUILDING);
+    assert_eq!(h.make_building(player(), 3, [4, 5], sim_world), DRY_BUILDING);
     let mut farms = Vec::new();
     h.free_farms(EE_UNIT_ID_NONE, &mut farms, sim_world);
     assert_eq!(farms, DRY_FARMS.to_vec());

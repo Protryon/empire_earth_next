@@ -418,7 +418,7 @@ pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Op
             return None;
         }
     }
-    let m = &w.rts().get().mTransformation.m;
+    let m = w.rts().get().mTransformation.m;
     Some([m[0][3], m[1][3], m[2][3]])
 }
 

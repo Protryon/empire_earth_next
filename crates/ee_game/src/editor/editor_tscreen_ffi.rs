@@ -81,37 +81,6 @@ pub(crate) struct TriggerPages {
     pages: Subs,
 }
 
-/// The tab's members: `AlphaSort`, `SelectEntry`, `Leave`, `Update`, `DecPriority`, `DeleteEntry`,
-/// `DuplicateEntry`, `ShowTab(a: the button's id)`, `StoreEntry`, `Disable`, `HideText`, `ShowText`,
-/// `HideAlphaSort`, `ShowAlphaSort`, `ShowSelection`, `IncPriority`, `NewEntry`, `Enter`,
-/// `SelectName`, `FillList`, `Enable`, `UpdateKeys`, `MouseMove(x, y)`, `RefreshScreen`, `Draw(p: the rectangle)`;
-/// choosing an entry by row.
-pub const EE_SCREENS_SETS_ALPHA_SORT: u32 = 1;
-pub const EE_SCREENS_SETS_SELECT_ENTRY: u32 = 2;
-pub const EE_SCREENS_SETS_LEAVE: u32 = 3;
-pub const EE_SCREENS_SETS_UPDATE: u32 = 4;
-pub const EE_SCREENS_SETS_DEC_PRIORITY: u32 = 5;
-pub const EE_SCREENS_SETS_DELETE_ENTRY: u32 = 6;
-pub const EE_SCREENS_SETS_DUPLICATE_ENTRY: u32 = 7;
-pub const EE_SCREENS_SETS_SHOW_TAB: u32 = 8;
-pub const EE_SCREENS_SETS_STORE_ENTRY: u32 = 9;
-pub const EE_SCREENS_SETS_DISABLE: u32 = 10;
-pub const EE_SCREENS_SETS_HIDE_TEXT: u32 = 11;
-pub const EE_SCREENS_SETS_SHOW_TEXT: u32 = 12;
-pub const EE_SCREENS_SETS_HIDE_ALPHA_SORT: u32 = 13;
-pub const EE_SCREENS_SETS_SHOW_ALPHA_SORT: u32 = 14;
-pub const EE_SCREENS_SETS_SHOW_SELECTION: u32 = 15;
-pub const EE_SCREENS_SETS_INC_PRIORITY: u32 = 16;
-pub const EE_SCREENS_SETS_NEW_ENTRY: u32 = 18;
-pub const EE_SCREENS_SETS_ENTER: u32 = 19;
-pub const EE_SCREENS_SETS_SELECT_NAME: u32 = 20;
-pub const EE_SCREENS_SETS_FILL_LIST: u32 = 21;
-pub const EE_SCREENS_SETS_ENABLE: u32 = 22;
-pub const EE_SCREENS_SETS_UPDATE_KEYS: u32 = 23;
-pub const EE_SCREENS_SETS_MOUSE_MOVE: u32 = 24;
-pub const EE_SCREENS_SETS_REFRESH_SCREEN: u32 = 25;
-pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
-
 impl TriggerPages {
     /// Reserve the logical slots and create the pages in the original order.
     pub(crate) fn new(form: *mut c_void, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
@@ -180,46 +149,42 @@ impl TriggerPages {
         self.route(k as i32, slot, x, y, sim_world);
     }
 
-    pub(crate) fn call(&self, what: u32, a: u32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
+    pub(crate) fn handle(&self, command: TriggerCommand, sim_world: &mut ee_sim::World) {
         let t = &self.tab;
         let h = &mut Host(self);
-        match what {
-            EE_SCREENS_SETS_ALPHA_SORT => t.alpha_sort(h, sim_world),
-            EE_SCREENS_SETS_SELECT_ENTRY => t.select_entry(h, sim_world),
-            EE_SCREENS_SETS_LEAVE => t.leave(h, sim_world),
-            EE_SCREENS_SETS_UPDATE => t.update(h, sim_world),
-            EE_SCREENS_SETS_DEC_PRIORITY => t.dec_priority(h, sim_world),
-            EE_SCREENS_SETS_DELETE_ENTRY => t.delete_entry(h, sim_world),
-            EE_SCREENS_SETS_DUPLICATE_ENTRY => t.duplicate_entry(h, sim_world),
-            EE_SCREENS_SETS_SHOW_TAB => t.show_tab(h, a, sim_world),
-            EE_SCREENS_SETS_STORE_ENTRY => t.store_entry(h, sim_world),
-            EE_SCREENS_SETS_DISABLE => t.disable(h, sim_world),
-            EE_SCREENS_SETS_HIDE_TEXT => t.show_text(false),
-            EE_SCREENS_SETS_SHOW_TEXT => t.show_text(true),
-            EE_SCREENS_SETS_HIDE_ALPHA_SORT => t.show_alpha_sort(false),
-            EE_SCREENS_SETS_SHOW_ALPHA_SORT => t.show_alpha_sort(true),
-            EE_SCREENS_SETS_SHOW_SELECTION => t.show_selection(h, sim_world),
-            EE_SCREENS_SETS_INC_PRIORITY => t.inc_priority(h, sim_world),
-            EE_SCREENS_SETS_NEW_ENTRY => t.new_entry(h, sim_world),
-            EE_SCREENS_SETS_ENTER => t.enter(h, sim_world),
-            EE_SCREENS_SETS_SELECT_NAME => t.select_name(h, sim_world),
-            EE_SCREENS_SETS_FILL_LIST => t.fill_list(h, sim_world),
-            EE_SCREENS_SETS_ENABLE => t.enable(h, sim_world),
-            EE_SCREENS_SETS_UPDATE_KEYS => t.when_selected(
+        match command {
+            TriggerCommand::AlphaSort => t.alpha_sort(h, sim_world),
+            TriggerCommand::SelectEntry => t.select_entry(h, sim_world),
+            TriggerCommand::Leave => t.leave(h, sim_world),
+            TriggerCommand::Update => t.update(h, sim_world),
+            TriggerCommand::DecPriority => t.dec_priority(h, sim_world),
+            TriggerCommand::DeleteEntry => t.delete_entry(h, sim_world),
+            TriggerCommand::DuplicateEntry => t.duplicate_entry(h, sim_world),
+            TriggerCommand::ShowTab(a) => t.show_tab(h, a, sim_world),
+            TriggerCommand::StoreEntry => t.store_entry(h, sim_world),
+            TriggerCommand::Disable => t.disable(h, sim_world),
+            TriggerCommand::ShowText(show) => t.show_text(show),
+            TriggerCommand::ShowAlphaSort(show) => t.show_alpha_sort(show),
+            TriggerCommand::ShowSelection => t.show_selection(h, sim_world),
+            TriggerCommand::IncPriority => t.inc_priority(h, sim_world),
+            TriggerCommand::NewEntry => t.new_entry(h, sim_world),
+            TriggerCommand::Enter => t.enter(h, sim_world),
+            TriggerCommand::SelectName => t.select_name(h, sim_world),
+            TriggerCommand::Enable => t.enable(h, sim_world),
+            TriggerCommand::UpdateKeys => t.when_selected(
                 h,
                 crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_UPDATE_KEYS,
                 0.0,
                 0.0,
                 sim_world,
             ),
-            EE_SCREENS_SETS_MOUSE_MOVE => {
+            TriggerCommand::MouseMove([x, y]) => {
                 t.when_selected(h, crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_MOUSE_MOVE, x, y, sim_world)
             }
-            EE_SCREENS_SETS_REFRESH_SCREEN => {
+            TriggerCommand::RefreshScreen => {
                 t.when_selected(h, crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0, sim_world)
             }
-            EE_SCREENS_SETS_CHOOSE_ENTRY => t.choose_entry(h, a, sim_world),
-            _ => {}
+            TriggerCommand::ChooseEntry(a) => t.choose_entry(h, a, sim_world),
         }
     }
 }

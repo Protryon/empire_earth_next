@@ -35,8 +35,8 @@ pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool 
     p == 0 || p == es_direct::current_player(sim_world)
 }
 /// `gWorld.mUnitImprovementsAllowed == true`.
-pub(crate) fn upx_allowed(_call: usize, _a: i64, _b: i64, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mUnitImprovementsAllowed as i64
+pub(crate) fn improvements_allowed(sim_world: &ee_sim::World) -> bool {
+    crate::gamecpp::records::world_fields(&sim_world.shared).mUnitImprovementsAllowed
 }
 pub(crate) fn mf_lag_status(sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::world_fields(&sim_world.shared).mLagStatus as i64
@@ -53,9 +53,12 @@ pub(crate) fn ug_options_defaults(sim_world: &ee_sim::World) {
 pub(crate) fn ug_can_buy_civ(sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::options::can_buy_civilization(records::world_options_ptr(records::world_handle(&sim_world.shared)))
 }
+fn saved_members(group: usize, world: &ee_sim::World) -> &[u64] {
+    ee_sim::ids::GroupId::from_raw(group as u64).map_or(&[], |id| ee_sim::units::group_obj::members(world, id))
+}
 pub(crate) fn group_count(group: usize, sim_world: &ee_sim::World) -> u32 {
-    crate::gamecpp::message::group_len(records::user_interface().owner, group, sim_world)
+    saved_members(group, sim_world).len() as u32
 }
 pub(crate) fn group_first_unit(group: usize, sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::message::group_unit(records::user_interface().owner, group, 0, sim_world)
+    saved_members(group, sim_world).first().copied().unwrap_or(0) as usize
 }

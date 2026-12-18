@@ -46,7 +46,7 @@ fn the_window_mode() {
             "window_set_fullscreen(9, 0)",
             "window_set_fixed_size(9, 0)",
             "display_logical_size(out, out)",
-            "window_set_size(9, 1536, 864)",
+            "window_set_size(9, [1536, 864])",
             "window_set_fixed_size(9, 1)"
         ]
     );
@@ -206,7 +206,7 @@ fn the_options_menu() {
         f.calls(),
         "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(20)\n\
          form_set_music(20, \"menu.mp3\")\nserver_dynamic()\nserver_pause(50)\npost_pause_information(true)\n\
-         intro_set_flag(0, false)\nintro_set_flag(1, true)\nsave_main_game_form()"
+         intro_set_flag(InGame, false)\nintro_set_flag(LoadingFromGame, true)\nsave_main_game_form()"
     );
 }
 
@@ -232,7 +232,7 @@ fn the_small_ones() {
     assert_eq!(f.log[4..], ["server_pause(50)", "post_pause_information(true)"]);
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_SI_SET_FLAG, 4, 1, 0, sim_world);
-    assert_eq!(f.calls(), "intro_set_flag(2, true)");
+    assert_eq!(f.calls(), "intro_set_flag(Campaign, true)");
     let mut f = Fake::default();
     f.answer("civ_builder_points", &[600]);
     run(&mut f, EE_SCREENS_GAME_CIV_BUILDER, 0, 0, 0, sim_world);

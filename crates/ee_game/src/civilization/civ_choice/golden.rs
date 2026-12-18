@@ -105,6 +105,15 @@ impl World {
 }
 
 impl CivChoiceHost for World {
+    fn request(&mut self, sim_world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
+    }
+    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_OP_POST_EVENT, event, 0, 0, 0, sim_world);
+    }
+    fn pause(&mut self, sim_world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PDCS_PAUSE, 0, 0, 0, 0, sim_world);
+    }
     fn close_screen(&mut self) {
         self.out.push("  closeform 0".into());
     }

@@ -203,20 +203,33 @@ pub enum CampaignField {
     FirstScenario,
 }
 
-// Numeric operations still used by other controllers and their replays.
+// Original navigation operations used by the recording tests.
 
+#[cfg(test)]
 pub const EE_SCREENS_GAME_EXTERNAL_LOBBY: u32 = 2; // EEStartExternalLobby()
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SINGLE: u32 = 4; // gGameState.mGameOptions.mIsMultiplayer = false
+#[cfg(test)]
 pub const EE_SCREENS_GAME_MULTI: u32 = 5; // ... = true
+#[cfg(test)]
 pub const EE_SCREENS_GAME_DELETE_EDITOR: u32 = 6; // the manager's DeleteScenarioEditor()
+#[cfg(test)]
 pub const EE_SCREENS_GAME_DELETE_WON: u32 = 7; // delete gWonNet (when there is one), gWonNet = NULL
+#[cfg(test)]
 pub const EE_SCREENS_GAME_CREATE_EDITOR: u32 = 8; // the manager's CreateScenarioEditor()
+#[cfg(test)]
 pub const EE_SCREENS_GAME_START_EDITOR: u32 = 9; // the manager's StartScenarioEditor()
+#[cfg(test)]
 pub const EE_SCREENS_GAME_CIV_BUILDER: u32 = 10; // a fresh custom civilization into OpenCivilizationBuilder
+#[cfg(test)]
 pub const EE_SCREENS_GAME_FORGET_MAIN_FORM: u32 = 11; // gSavedMainGameForm = NULL
+#[cfg(test)]
 pub const EE_SCREENS_GAME_LOBBY_BEGIN: u32 = 12; // the lobby options' write lock, gGameOptions = the last game's
+#[cfg(test)]
 pub const EE_SCREENS_GAME_LOBBY_END: u32 = 13; // the write unlock
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SHOW_SINGLE_PLAYER: u32 = 14; // EEShowSinglePlayerScreen()
+#[cfg(test)]
 pub const EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN: u32 = 15; // (open) the campaign form manager's mAllScenariosOpen
 
 /// The game's texts (MenuHost::text).
