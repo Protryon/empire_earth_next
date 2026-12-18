@@ -177,29 +177,25 @@ impl RandomStream {
         Some(state.generator.generate())
     }
 
-    pub fn generate(&self) -> f32 {
+    /// Commit one step while the caller owns its simulation state. Deliver
+    /// diagnostics after releasing the simulation borrow and before allowing
+    /// the next step. The observer is the one installed at draw time.
+    pub fn begin_draw(&self) -> (f32, DrawNotice<'_>) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let draw = state.generator.generate();
-        let seed = state.generator.seed;
-        let trace = state.trace.clone();
-        #[cfg(any(test, feature = "test-rng"))]
-        let observer = state.observer.clone();
-        drop(state);
+        let notice = DrawNotice {
+            stream: self,
+            seed: state.generator.seed,
+            trace: state.trace.clone(),
+            #[cfg(any(test, feature = "test-rng"))]
+            observer: state.observer.clone(),
+        };
+        (draw, notice)
+    }
 
-        if let Some(trace) = trace {
-            let active = trace.lock().unwrap_or_else(|e| e.into_inner()).record(seed);
-            if !active {
-                // Replacing a trace while the file was open must not cancel its successor.
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.trace.as_ref().is_some_and(|t| Arc::ptr_eq(t, &trace)) {
-                    state.trace = None;
-                }
-            }
-        }
-        #[cfg(any(test, feature = "test-rng"))]
-        if let Some(observer) = observer {
-            observer(self, seed);
-        }
+    pub fn generate(&self) -> f32 {
+        let (draw, notice) = self.begin_draw();
+        notice.deliver();
         draw
     }
 
@@ -211,6 +207,36 @@ impl RandomStream {
             max
         } else {
             result
+        }
+    }
+}
+
+/// The diagnostics for one already committed step. Delivery may reenter
+/// the owning simulation, replace the active trace, or trigger another draw.
+#[must_use = "deliver draw diagnostics after releasing the simulation borrow"]
+pub struct DrawNotice<'a> {
+    stream: &'a RandomStream,
+    seed: u32,
+    trace: Option<Arc<Mutex<DrawTrace>>>,
+    #[cfg(any(test, feature = "test-rng"))]
+    observer: Option<Observer>,
+}
+
+impl DrawNotice<'_> {
+    pub fn deliver(self) {
+        if let Some(trace) = self.trace {
+            let active = trace.lock().unwrap_or_else(|e| e.into_inner()).record(self.seed);
+            if !active {
+                // Replacing a trace while the file was open must not cancel its successor.
+                let mut state = self.stream.state.lock().unwrap_or_else(|e| e.into_inner());
+                if state.trace.as_ref().is_some_and(|t| Arc::ptr_eq(t, &trace)) {
+                    state.trace = None;
+                }
+            }
+        }
+        #[cfg(any(test, feature = "test-rng"))]
+        if let Some(observer) = self.observer {
+            observer(self.stream, self.seed);
         }
     }
 }
@@ -323,6 +349,22 @@ mod tests {
         stream.set_draw_trace(None);
         assert_eq!(stream.try_unobserved_draw(), Some(expected.generate()));
         assert_eq!(stream.seed(), expected.seed);
+    }
+
+    #[test]
+    fn deferred_diagnostics_keep_the_observer_chosen_at_draw_time() {
+        let stream = RandomStream::default();
+        let mut expected = LcgRandom::default();
+        stream.set_trace(Some(Arc::new(|source, seed| {
+            assert_eq!(source.seed(), seed);
+            source.set_seed(0);
+        })));
+        let (draw, notice) = stream.begin_draw();
+        assert_eq!(draw, expected.generate());
+        assert_eq!(stream.seed(), expected.seed);
+        stream.set_trace(Some(Arc::new(|_, _| panic!("replacement observed an earlier draw"))));
+        notice.deliver();
+        assert_eq!(stream.seed(), 0);
     }
 
     #[test]
