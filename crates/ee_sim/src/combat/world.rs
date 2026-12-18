@@ -984,7 +984,8 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         let class = self.combat_class();
         let mut events = events.peekable();
         while events.peek().is_some() {
-            let sample = crate::units::step::UnitStep::with_world(self.action_session(), unit, |mut step| {
+            let sample = self.action_session().update(|world| {
+                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
                 if ShotEvent::advance(&mut step, class, &mut events) && step.capture {
                     ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
                 } else {
