@@ -218,17 +218,49 @@ impl Roster {
 
     /// Install on an empty player table before restoring other subsystems.
     pub fn install(&self, world: &mut World) -> Result<(), &'static str> {
-        self.install_in(world, None)
+        self.install_in(world, None, None)
     }
 
     /// A unit loader may already own one human player. Keep that allocation,
     /// its unit links, groups and technology tree. Replace its roster fields
     /// (including the ledger) with the supplied data.
     pub fn install_with_human(&self, world: &mut World, id: PlayerId) -> Result<(), &'static str> {
-        self.install_in(world, Some(id))
+        self.install_in(world, Some(id), None)
     }
 
-    fn install_in(&self, world: &mut World, existing: Option<PlayerId>) -> Result<(), &'static str> {
+    /// Construct per-seat research trees and class tables on an unpublished
+    /// world built from the native catalogs. Discard the world on failure.
+    pub(super) fn install_catalog(&self, world: &mut World, difficulty: u32) -> Result<(), &'static str> {
+        use crate::world::outputs::{Output, PlayerAlert};
+        if world.has_outputs() || world.tech().existing_global_tree().is_none() || world.unit_classes().is_empty() {
+            return Err("missing or busy player catalog");
+        }
+        if self.seats.iter().any(|s| s.computer.is_some())
+            && (world.data().cp_behaviors[4].mIndex != 4
+                || world.data().rules.game_options.difficulties.get(difficulty as usize).is_none())
+        {
+            return Err("missing controller definitions");
+        }
+        self.install_in(world, None, Some(difficulty))?;
+        if world
+            .take_outputs()
+            .unwrap_or_default()
+            .iter()
+            .any(|event| !matches!(event, Output::PlayerAlert(PlayerAlert::Open(_))))
+        {
+            return Err("unexpected player setup output");
+        }
+        let seats: Vec<_> = self.seats.iter().map(|s| world.player_handle(s.id) as usize).collect();
+        crate::units::player_diplomacy::restore_shared_sight(world, &seats);
+        Ok(())
+    }
+
+    fn install_in(
+        &self,
+        world: &mut World,
+        existing: Option<PlayerId>,
+        catalog: Option<u32>,
+    ) -> Result<(), &'static str> {
         self.validate()?;
         if WorldView::from_world(world).is_some() || teams_ffi::count_in(world) != 0 {
             return Err("expected unpublished world without teams");
@@ -250,12 +282,28 @@ impl Roster {
             }
         }
         for seat in &self.seats {
-            if Some(seat.id) != existing {
+            if let Some(difficulty) = catalog {
+                use crate::units::player_body::{game::Construction, InstallPlayer, NewKind, TreeBinding};
+                let mut player = Box::new(Player::new());
+                player.rts.mPlayerID = u32::from(seat.id.raw());
+                player.rts.mSlot = u8::MAX;
+                let kind = if seat.computer.is_some() { NewKind::Computer } else { NewKind::Human };
+                let handle = Construction::new(player, kind, false).stage_native(world, difficulty)?;
+                let (old, _) = InstallPlayer { slot: Some(seat.id), handle, binding: TreeBinding::Bind }.install(world);
+                if old.is_some() {
+                    return Err("duplicate catalog player");
+                }
+            } else if Some(seat.id) != existing {
                 let player = if seat.computer.is_some() { Player::new_computer() } else { Player::new() };
                 world.set_player(seat.id, Box::new(player));
             }
             seat.configure(world.player_mut(seat.id).unwrap());
-            world.initialize_player_groups(seat.id);
+            if catalog.is_none() {
+                world.initialize_player_groups(seat.id);
+            } else {
+                let handle = world.player_handle(seat.id);
+                crate::units::players::load_stances(world, handle, seat.saved.mEnemies, seat.saved.mSendChatMessage);
+            }
         }
         for (index, team) in self.teams.iter().enumerate() {
             let ids: Vec<_> = team.iter().map(|id| u32::from(id.raw())).collect();

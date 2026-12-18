@@ -18,12 +18,13 @@ fn print_sample(label: &str, sample: &ee_sim::units::world_save::NativeSample, i
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paths = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let (paths, check) = match paths.as_slice() {
-        [args @ .., flag] if flag == "--check-portable" => (args, true),
-        args => (args, false),
+    let (paths, check, install) = match paths.as_slice() {
+        [args @ .., flag] if flag == "--check-portable" => (args, true, false),
+        [args @ .., flag] if flag == "--check-install" => (args, true, true),
+        args => (args, false, false),
     };
     let [root, archive, recording] = paths else {
-        return Err("usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE [--check-portable]".into());
+        return Err("usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE [--check-portable|--check-install]".into());
     };
     let chunks = NativeChunks::read(&std::fs::read(archive)?)?;
     let bytes = std::fs::read(recording)?;
@@ -54,9 +55,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err(format!("expected PT {pt}, got {}", sample.completed).into());
             }
             if check {
-                let size =
-                    session.check_portable_checkpoint().map_err(|e| format!("checkpoint at PT {pt} failed: {e}"))?;
-                println!("CHECKPOINT pt={pt} bytes={size}");
+                if install {
+                    let bytes = session.portable_checkpoint()?;
+                    let mut saved = ee_sim::units::tick_driver::offline::MatchArchive::decode(&bytes)?;
+                    let mut candidate = db.world();
+                    db.ai.install(&mut candidate, chunks.seed);
+                    saved.install_catalog_world(&mut candidate)?;
+                    println!("INSTALLED pt={pt} bytes={}", bytes.len());
+                } else {
+                    let size = session
+                        .check_portable_checkpoint()
+                        .map_err(|e| format!("checkpoint at PT {pt} failed: {e}"))?;
+                    println!("CHECKPOINT pt={pt} bytes={size}");
+                }
                 return Ok(());
             }
             ct += 1;

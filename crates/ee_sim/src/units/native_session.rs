@@ -107,6 +107,14 @@ impl NativeSession {
     /// Returns the encoded size. Installation and subsequent tick equality
     /// require a separate fresh destination with matching definitions.
     pub fn check_portable_checkpoint(&self) -> Result<usize, &'static str> {
+        let bytes = self.portable_checkpoint()?;
+        crate::units::tick_driver::offline::MatchArchive::decode(&bytes)?;
+        Ok(bytes.len())
+    }
+
+    /// Save all supported simulation sections. Input tapes and external
+    /// transport counters remain with the caller.
+    pub fn portable_checkpoint(&self) -> Result<Vec<u8>, &'static str> {
         use crate::units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits};
         let before = self.sample();
         let sections = MatchSections { units: MatchUnits::All, round: Some(&self.round), ai: true, terrain: true };
@@ -114,9 +122,7 @@ impl NativeSession {
         if self.sample() != before {
             return Err("checkpoint changed the native simulation sample");
         }
-        let bytes = bytes?;
-        MatchArchive::decode(&bytes)?;
-        Ok(bytes.len())
+        bytes
     }
 
     pub fn processed_inputs(&self) -> u32 {

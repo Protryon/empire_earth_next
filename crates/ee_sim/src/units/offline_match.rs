@@ -281,6 +281,19 @@ impl<'a> MatchArchive<'a> {
         Ok(())
     }
 
+    /// Recreate a native match on a freshly populated catalog. This
+    /// installs player and map state only. Resume the turn separately
+    /// and discard the destination if either phase fails.
+    pub fn install_catalog_world(&mut self, world: &mut World) -> Result<(), &'static str> {
+        if self.progress.is_none() || self.terrain.is_none() {
+            return Err("missing player progress or terrain");
+        }
+        self.install_rules(world);
+        let difficulty = world.standalone_options.as_ref().ok_or("missing match options")?.mDifficulty;
+        self.roster.install_catalog(world, difficulty)?;
+        self.install_terrain_and_units(world)
+    }
+
     /// Install the terrain and routing grid before allocating any units.
     /// The destination must already have its roster, definitions and player
     /// upgrades. Discard the destination on error after taking the terrain.
