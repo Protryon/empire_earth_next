@@ -371,7 +371,7 @@ pub trait GatherHost: BuildHost {
     /// `Work`: one gathering tick
     fn gather_work(&mut self, unit: u64, resource: u64);
     /// `SearchNavalResource`'s world part: 0 idle, 1 another fish (the result), 2 nothing, 3 waits facing it
-    fn naval_search(&mut self, unit: u64, resource: u64) -> (i64, u64);
+    fn naval_search(&mut self, unit: u64, goal: u64) -> (i64, u64);
     /// the unit's active goal's `SetPathAttempts(0)`
     fn reset_active_path(&mut self, unit: u64, finished: Option<u64>);
 }
@@ -726,8 +726,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
         }
         ACTION_WAIT_FOR_OPEN_POSITION => {
             // SearchNavalResource
-            let r = state(host, goal).resource.object();
-            let (code, found) = host.naval_search(unit, r);
+            let (code, found) = host.naval_search(unit, goal);
             match code {
                 0 => host.start_action(unit, ACTION_IDLE),
                 1 => {
@@ -1479,7 +1478,7 @@ mod tests {
         fn gather_work(&mut self, u: u64, r: u64) {
             self.log.push(format!("work {u:x} {r:x}"));
         }
-        fn naval_search(&mut self, _u: u64, _r: u64) -> (i64, u64) {
+        fn naval_search(&mut self, _u: u64, _goal: u64) -> (i64, u64) {
             (knob(self, "naval"), R2)
         }
         fn reset_active_path(&mut self, u: u64, finished: Option<u64>) {
