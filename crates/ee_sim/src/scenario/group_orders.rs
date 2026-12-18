@@ -96,16 +96,33 @@ impl Members<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn assemble_group(scene: views::ScenarioContext<'_>, state: &mut EeScenarioRunState, members: Members<'_>) {
+/// Prepare a patrol route or the list of caster technologies before group
+/// allocation. Adding a member can reenter, so resume with a fresh edit.
+pub(super) fn assemble_group<T>(
+    scene: views::ScenarioContext<'_>,
+    state: &mut EeScenarioRunState,
+    members: Members<'_>,
+    prepare: impl FnOnce(views::ScenarioRecords<'_>, &mut EeScenarioRunState) -> Option<T>,
+) -> Option<T> {
     let count = match members {
         Members::Task { units, .. } => units.len().max(1),
         Members::Stance(_) => 2,
     };
     let mut groups = go::GameGroups::for_owner(scene.owner());
+    let mut prepare = Some(prepare);
+    let mut result = None;
     for index in 0..count {
-        let Some(unit) = scene.edit(|edit| edit.group_member(state, &members, index)) else { break };
+        let Some(unit) = scene.edit(|edit| {
+            if let Some(start) = prepare.take() {
+                result = Some(start(edit.snapshot(), state)?);
+            }
+            edit.group_member(state, &members, index)
+        }) else {
+            break;
+        };
         group_obj::add_member(&mut groups, state.mGroup, unit, true);
     }
+    result
 }
 
 pub(super) enum PatrolPhase {
@@ -289,7 +306,13 @@ pub trait GroupOrders {
     fn group_slot(&mut self, index: u32) -> GroupSlot;
     fn group_keep_mobile(&mut self);
     fn prepare_task(&mut self, object: u32, destination: TaskDestination) -> TaskBatch;
-    fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool);
+    fn task_group(
+        &mut self,
+        player: u32,
+        units: &[i64],
+        service_idle_aircraft: bool,
+        spell: Option<super::calamity_effects::CalamityIndex>,
+    );
     fn group_can_gather(&mut self, target: u32) -> bool;
     fn group_gather(&mut self, target: u32);
     fn group_attack(&mut self, target: u32);
@@ -346,7 +369,16 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
         }
         batch
     }
-    fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool) {
+    fn task_group(
+        &mut self,
+        player: u32,
+        units: &[i64],
+        service_idle_aircraft: bool,
+        spell: Option<super::calamity_effects::CalamityIndex>,
+    ) {
+        if let Some(kind) = spell {
+            self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.0)]);
+        }
         self.record(Trace::GroupNew, &[i64::from(player)]);
         for &id in units {
             self.record(
@@ -517,9 +549,25 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         scan.batch
     }
 
-    fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool) {
+    fn task_group(
+        &mut self,
+        player: u32,
+        units: &[i64],
+        service_idle_aircraft: bool,
+        spell: Option<super::calamity_effects::CalamityIndex>,
+    ) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        assemble_group(self.scene, state, Members::Task { player, units, service_idle_aircraft });
+        let _ = assemble_group(
+            self.scene,
+            state,
+            Members::Task { player, units, service_idle_aircraft },
+            |records, state| {
+                if let Some(kind) = spell {
+                    records.calamities(player).collect(state, kind);
+                }
+                Some(())
+            },
+        );
     }
     fn group_can_gather(&mut self, target: u32) -> bool {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;

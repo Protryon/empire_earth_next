@@ -114,10 +114,9 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
                 continue;
             }
             let p = p as u32;
-            if ta > TASK_CALAMITY_BASE {
-                h.collect_calamity_nodes(p, super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
-            }
-            h.task_group(p, units, true);
+            let spell =
+                (ta > TASK_CALAMITY_BASE).then(|| super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
+            h.task_group(p, units, true, spell);
             let next = object_order(h, ta, p, target, (tx, ty));
             if let Next::Done = next {
                 continue;
@@ -306,10 +305,9 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) 
                 continue;
             }
             let p = p as u32;
-            if ta > TASK_CALAMITY_BASE {
-                h.collect_calamity_nodes(p, super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
-            }
-            h.task_group(p, units, false);
+            let spell =
+                (ta > TASK_CALAMITY_BASE).then(|| super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
+            h.task_group(p, units, false, spell);
             h.group_keep_mobile();
             let first = h.group_slot(0);
             if first.count == 0 {

@@ -773,3 +773,24 @@ fn task_area_requires_a_live_source_before_refreshing_tiles() {
     world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mAnchor.mX = -10000;
     assert!(matches!(query(&mut world, 0), Some((AreaTarget::Unset, None))));
 }
+
+#[test]
+fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
+    use crate::scenario::{lists::ScenarioElementKind::Areas, trigger_members::OfflineTrigger};
+    let owner = TestOwner::new();
+    let manager = owner.update(|world| {
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let id = store.new_element(Areas);
+        store.manager_mut(manager).unwrap().lists.list_mut(Areas).push(id);
+        store.element_mut(id).unwrap().as_area_mut().unwrap().mFields.set_rectangle(
+            crate::scenario::area_fields::EeScenarioAreaRect { mLeft: 2., mTop: 1., mRight: 5., mBottom: 4. },
+        );
+        manager
+    });
+    let mut scene = owner.scene();
+    scene.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
+    assert_eq!(read_from(scene, ScenarioRead::AreaContainsUnit(1, 7)), Some(-1));
+    assert_eq!(read_from(scene, ScenarioRead::AreaContainsUnit(0, 7)), Some(0));
+    assert_eq!(read_from(scene, ScenarioRead::AreaContainsTile(0, 2, 4)), Some(1));
+}

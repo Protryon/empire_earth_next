@@ -8,7 +8,7 @@ use crate::units::player_kind::resource_taken;
 
 /// Remaining reads after scenario composition and world queries.
 pub(crate) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> i64 {
-    use crate::scenario::entry::{area_contains_tile, evaluate_indexed};
+    use crate::scenario::entry::evaluate_indexed;
     use crate::scenario::host::*;
 
     match op {
@@ -26,10 +26,6 @@ pub(crate) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioR
                 -1
             }
         }
-        ScenarioRead::AreaContainsUnit(index, unit) => {
-            super::object_reads::area_result(super::entry::area_contains_unit(scene, index as u32, unit))
-        }
-        ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile(scene, a as u32, (b, c)) as i64,
         _ => 0,
     }
 }
