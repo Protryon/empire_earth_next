@@ -52,6 +52,17 @@ fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'
 }
 
 impl SimulationData {
+    /// Weapon damage uses every row of dbweapontohit. Reject a partial
+    /// matrix before replacing any factors in this session.
+    pub fn install_hit_factors(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let mut rows = compiled_rows(bytes, std::mem::size_of::<DbToHit>())
+            .filter(|rows| rows.len() == self.hit_factors.len())
+            .ok_or("invalid dbweapontohit table")?;
+        self.hit_factors =
+            std::array::from_fn(|_| to_hit_factors(&DbToHit::from_bytes(rows.next().expect("validated weapon row"))));
+        Ok(())
+    }
+
     /// Install complete compiled dbunitbehavior, dbupgrade and dbanimals
     /// tables before binding any classes. Standalone links use the slot
     /// plus one within each table, with zero reserved for absent rows.
@@ -234,6 +245,28 @@ impl SimulationData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weapon_rows_are_ordered_complete_and_local_to_the_match() {
+        let mut data = SimulationData::default();
+        let other = data.clone();
+        let mut bytes = 6u32.to_le_bytes().to_vec();
+        for i in 0..6 {
+            let mut row = DbToHit::zeroed();
+            row.mPercents[i] = 100;
+            row.mPercents[(i + 1) % 6] = 150;
+            bytes.extend(row.to_bytes());
+        }
+        data.install_hit_factors(&bytes).unwrap();
+        assert_eq!(data.hit_factors[5], [1.5, 0., 0., 0., 0., 1.]);
+        assert_eq!(other.hit_factors[5], [0.; 6]);
+        let original = data.hit_factors;
+        assert!(data.install_hit_factors(&bytes[..bytes.len() - 1]).is_err());
+        bytes[..4].copy_from_slice(&5u32.to_le_bytes());
+        bytes.truncate(bytes.len() - std::mem::size_of::<DbToHit>());
+        assert!(data.install_hit_factors(&bytes).is_err());
+        assert_eq!(data.hit_factors, original);
+    }
 
     #[test]
     fn class_inputs_keep_sparse_slots_and_animal_order_without_media() {
