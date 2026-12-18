@@ -375,6 +375,7 @@ fn match_rules_preserve_native_limits_without_recounting_or_overwriting_the_ledg
         mVictory: true,
         mLockTeams: false,
         mLockSpeed: true,
+        mLockDifficulty: true,
         mRevealMap: false,
         mCheatCodes: true,
         mRecordGames: false,

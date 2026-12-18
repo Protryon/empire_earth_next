@@ -78,6 +78,9 @@ impl NativeHeader {
         options.mCampaignChecksum = file.number()?;
         options.mIsScenarioGame = file.flag()?;
         file.text()?; // map name
+        if save_versions::EESaveHasLockDifficulty(version.0, version.1) {
+            options.mLockDifficulty = file.flag()?;
+        }
         let maximum = file.number()? as usize;
         if !(1..=PlayerId::MAX_SLOTS).contains(&maximum) {
             return Err("invalid player limit");
@@ -115,6 +118,7 @@ mod tests {
         // A possible chunk header inside text must not end the directory.
         text(&mut data, &[0, 0, 0, 0, 27, 1, 0, 0, 1, 0, 0, 0]);
         text(&mut data, b"description");
+        let version_start = data.len();
         data.extend([0u32, 283].into_iter().flat_map(u32::to_le_bytes));
         text(&mut data, b"names");
         text(&mut data, b"date");
@@ -132,6 +136,7 @@ mod tests {
         text(&mut data, b"");
         data.extend([0; 5]);
         text(&mut data, b"map");
+        let after_map = data.len();
         data.extend([4u32, 9, 1, 2, 3, 4, 5, 6, 7, 10, 11].into_iter().flat_map(u32::to_le_bytes));
         for _ in 0..7 {
             text(&mut data, b"sound");
@@ -149,5 +154,15 @@ mod tests {
         assert_eq!(header.slots[15].mSlot, 15);
         assert_eq!(header.slots[15].mEngine, 7);
         assert_eq!(header.checksum, 77);
+        assert!(!header.options.mLockDifficulty);
+
+        data[version_start + 4..version_start + 8].copy_from_slice(&287u32.to_le_bytes());
+        data.insert(after_map, 1);
+        let mut input = data.as_slice();
+        let header = NativeHeader::read(&mut input).unwrap();
+        assert!(header.options.mLockDifficulty);
+        assert_eq!(header.maximum, 4);
+        assert_eq!(header.checksum, 77);
+        assert_eq!(input, b"chunks");
     }
 }
