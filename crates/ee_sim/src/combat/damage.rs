@@ -6,8 +6,6 @@
 #[cfg(not(test))]
 use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
-#[cfg(not(test))]
-use crate::combat::world::EeCombatWorldHost;
 use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn, DAMAGE_DIRECT, DAMAGE_SPLASH, DAMAGE_TRAMPLE};
 use ee_base::math::um::lrintf;
@@ -198,6 +196,7 @@ impl Strike {
 }
 
 pub(super) trait DamageHost: WorldHost {
+    #[cfg(test)]
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample;
     fn record_factors(&self, sample: &DamageSample);
     fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep;
@@ -205,10 +204,6 @@ pub(super) trait DamageHost: WorldHost {
 
 #[cfg(not(test))]
 impl<H: WorldHost> DamageHost for Stored<'_, H> {
-    fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample {
-        let class = self.combat_class();
-        self.read_records(|w| DamageSample::read(w, class, [unit, target], call))
-    }
     fn record_factors(&self, sample: &DamageSample) {
         if let Some(trace) = &self.trace {
             sample.record(trace);
@@ -343,6 +338,7 @@ impl HitPlan {
     }
 }
 
+#[cfg(test)]
 fn resolve<H: DamageHost>(h: &mut H, unit: u64, target: u64, call: &EeCombatDamageCall) -> Option<Hit> {
     let sample = h.sample_damage(unit, target, call);
     resolve_sample(h, unit, target, sample)
@@ -355,6 +351,7 @@ fn resolve_sample(h: &mut impl DamageHost, unit: u64, target: u64, sample: Damag
     (out.hit != 0).then_some(Hit { source: unit, target, player, before, amount: out.amount })
 }
 
+#[cfg(test)]
 fn compute_damage<H: DamageHost>(h: &mut H, unit: u64, target: u64, call: &EeCombatDamageCall) -> Option<i32> {
     resolve(h, unit, target, call).map(|h| h.amount)
 }
@@ -609,24 +606,26 @@ pub(super) fn apply_hit(h: &mut impl DamageHost, unit: u64, target: u64, kind: H
     }
 }
 
-// ---- the C ABI
-
-/// `ComputeDamage` of `unit` on `target` over `host` (the trample's): true with `call.amount` set when it does damage.
-#[cfg(not(test))]
-pub fn ee_combat_compute_damage(
-    call: &mut EeCombatDamageCall,
+/// Trample uses the mover's attack and ammunition, with no elevation or splash.
+pub(crate) fn trample_in(
+    world: &crate::World,
     unit: u64,
     target: u64,
-    host: &EeCombatWorldHost,
-) -> bool {
-    let mut world = *host;
-    match compute_damage(&mut Stored::new(&mut world), unit, target, call) {
-        Some(amount) => {
-            call.amount = amount;
-            true
-        }
-        None => false,
-    }
+    class: Option<&crate::world::UnitClass>,
+    attack: f32,
+) -> Option<i32> {
+    let call = EeCombatDamageCall {
+        form: DAMAGE_TRAMPLE,
+        attack,
+        ammo: class.map_or(0, |c| c.fields.mAmmoType),
+        weapon: class.map_or(0, |c| c.fields.mWeapon),
+        ..Default::default()
+    };
+    let sample = DamageSample::read(world, class.map_or(0, |c| c.as_handle()), [unit, target], &call);
+    let trace = super::captured::FormulaTrace::for_session(&world.shared);
+    sample.record(&trace);
+    trace.record(b"CBDM", &sample.input, &sample.out);
+    (sample.out.hit != 0).then_some(sample.out.amount)
 }
 
 #[cfg(test)]

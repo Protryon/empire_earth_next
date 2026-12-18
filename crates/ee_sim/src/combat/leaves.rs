@@ -79,7 +79,7 @@ fn range_input(w: &crate::World, unit: u64, target: u64) -> EeCombatRangeIn {
     input
 }
 
-fn through_walls(w: &crate::World, unit: u64) -> bool {
+pub(crate) fn through_walls(w: &crate::World, unit: u64) -> bool {
     super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mShootsHigh).unwrap_or_default()
         || super::store::unit_of_in(w, unit)
             .and_then(|r| super::store::stats_of_in(w, r.stats))
@@ -121,12 +121,16 @@ fn finish_range<H: WorldHost>(
     if h.other_continent(unit, target) {
         return false;
     }
-    // Flight reachability can change the class. Read wall clearance only afterward.
+    // Flight reachability can change the class. Check wall clearance
+    // together with the line endpoints only after that call returns.
     #[cfg(not(test))]
-    let clear = h.read_records(|w| through_walls(w, unit));
+    {
+        !crate::units::uu_line::game::range_blocked(h.action_session(), unit, target)
+    }
     #[cfg(test)]
-    let clear = h.shoots_high(unit) || h.fire_over_walls(unit);
-    clear || h.obstruction(unit, target).is_none()
+    {
+        h.shoots_high(unit) || h.fire_over_walls(unit) || h.obstruction(unit, target).is_none()
+    }
 }
 
 fn contact_input(w: &crate::World, unit: u64, target: u64, distance: f32, radius: f32) -> EeCombatReachIn {
@@ -335,11 +339,10 @@ impl RangeSample {
     }
 
     #[cfg(not(test))]
-    fn resolve(mut self, h: &mut Stored<'_, impl WorldHost>, target: u64) -> EeCombatRangeIn {
+    fn resolve(mut self, h: &mut Stored<'_, impl WorldHost>) -> EeCombatRangeIn {
         self.input.distance_squared = hit_distance_squared(h, -10000., -10000., self.positions);
-        if matches!(self.positions.1, HitAim::Ranged(DropPlan::Goal(_))) {
-            h.read_records(|w| range_target(w, target, &mut self.input));
-        }
+        // Only target zero can invoke a location goal. Its building
+        // and sphere fields are always zero, even if the goal changed.
         self.input
     }
 }
@@ -389,7 +392,7 @@ impl ReachSample {
                 ReachResult::Contact(finish_contact(h, input))
             }
             Self::Direct(sample) => {
-                let input = sample.resolve(h, target);
+                let input = sample.resolve(h);
                 ReachResult::Direct(finish_range(h, unit, target, input))
             }
             Self::Ballistic { radius, reach, positions } => {
@@ -688,6 +691,11 @@ pub(crate) enum DropPlan {
     Target { target: u64, id: i32, input: EeCombatDropIn },
 }
 
+enum DropRequest {
+    Target(u64),
+    StoredMissile,
+}
+
 impl DropPlan {
     fn read(world: &crate::World, unit: u64, target: u64) -> Self {
         let target = if target != 0 {
@@ -714,10 +722,7 @@ impl DropPlan {
     /// emit a drop record. Resolve the goal and capture after the guard's
     /// arena borrow has ended, before unloading the first passenger.
     pub(crate) fn stored_missile(h: &mut Stored<'_, impl WorldHost>, carrier: u64) -> Option<(u64, [f32; 3])> {
-        let plan = h.read_records(|world| {
-            let row = world.units().get_by_handle(carrier)?;
-            (!row.complex.mCargo.is_empty()).then(|| Self::read(world, carrier, 0))
-        })?;
+        let (plan, _) = Self::predict(h, carrier, DropRequest::StoredMissile, |_| ())?;
         let (target, at) = plan.resolve(h);
         Some((target, [at.x, at.y, at.z]))
     }
@@ -746,16 +751,25 @@ impl DropPlan {
     fn predict<R>(
         h: &mut Stored<'_, impl WorldHost>,
         unit: u64,
-        target: u64,
+        request: DropRequest,
         source: impl FnOnce(&crate::World) -> R,
-    ) -> (Self, Option<R>) {
+    ) -> Option<(Self, Option<R>)> {
         h.read_records(|w| {
+            let target = match request {
+                DropRequest::Target(target) => target,
+                DropRequest::StoredMissile => {
+                    if w.units().get_by_handle(unit)?.complex.mCargo.is_empty() {
+                        return None;
+                    }
+                    0
+                }
+            };
             let plan = Self::read(w, unit, target);
             let sample = match plan {
                 Self::Target { .. } => Some(source(w)),
                 Self::Goal(_) => None,
             };
-            (plan, sample)
+            Some((plan, sample))
         })
     }
 
@@ -765,7 +779,8 @@ impl DropPlan {
         target: u64,
         source: impl Fn(&crate::World) -> R,
     ) -> (u64, [f32; 3], R) {
-        let (plan, sample) = Self::predict(h, unit, target, &source);
+        let (plan, sample) = Self::predict(h, unit, DropRequest::Target(target), &source)
+            .expect("only an empty carrier skips prediction");
         let (victim, point) = plan.resolve(h);
         let sample = sample.unwrap_or_else(|| h.read_records(source));
         (victim, [point.x, point.y, point.z], sample)
@@ -861,7 +876,8 @@ pub fn host_find_drop_location(
 ) -> u64 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
-    let (plan, _) = DropPlan::predict(h, unit, target, |_| ());
+    let (plan, _) = DropPlan::predict(h, unit, DropRequest::Target(target), |_| ())
+        .expect("only an empty carrier skips prediction");
     let (target, location) = plan.resolve(h);
     *point = [location.x, location.y, location.z];
     target

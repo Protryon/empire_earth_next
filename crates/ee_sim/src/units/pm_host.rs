@@ -410,31 +410,16 @@ impl PmHost for Game<'_> {
             .inspect_target_for(self.owner, |mover| super::pm::PushInputs::read(mover, other, source))
     }
     fn trample(&mut self, obj: u64, other: u64) {
-        // the shared damage function (ee_combat damage.rs; combat.yaml trample_damage/_threshold), then the hit
-        let mut amount: i32 = 0;
-        // `EECombatComputeDamage(kDamageTrample, unit, other, mStats->GetAttack(), mUnitClass->mAmmoType,
-        // mUnitClass->mWeapon, 0.0f, amount)`
-        let (class, attack, ammo, weapon) = with_unit_and_class(self.owner, obj, |w, u, cls| {
-            let attack = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mAttack);
-            cls.map_or((0, attack, 0, 0), |c| (c.as_handle(), attack, c.fields.mAmmoType, c.fields.mWeapon))
-        })
-        .unwrap_or_default();
-        let form = crate::combat::DAMAGE_TRAMPLE;
-        let hit = crate::combat::cg_query::cgq_compute_damage(
-            self.owner,
-            form,
-            obj,
-            other,
-            class,
-            attack,
-            ammo,
-            weapon,
-            0.0,
-            &mut amount,
-        );
-        if hit {
-            let player = with_unit(self.owner, obj, |u| u.player().map_or(0, |p| p.id()));
-            run_take_hit(self.owner, (other, obj), amount as i64, player, 1);
+        // Snapshot both participants before TakeHit can reenter the simulation.
+        let hit = UnitQueries { unit: obj, class: 0 }.inspect_target_for(self.owner, |source| {
+            let attack = source.stats().map_or(0., |s| s.mAttack);
+            let class = source.unit().and_then(|u| source.world.class(u.unit.mUnitClass?));
+            let amount = crate::combat::damage::trample_in(source.world, obj, other, class, attack)?;
+            let player = source.view().and_then(|u| u.player_in(source.world)).map_or(0, |p| p.id());
+            Some((amount, player))
+        });
+        if let Some((amount, player)) = hit {
+            run_take_hit(self.owner, (other, obj), i64::from(amount), player, 1);
         }
     }
     fn idle_shuffle(&mut self, obj: u64) -> bool {

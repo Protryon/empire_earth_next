@@ -120,13 +120,30 @@ fn a_near_or_skipping_shot_asks_nothing_of_the_walls() {
     let mut m = Mock { capture: true, ..Default::default() };
     let a = m.unit(10);
     let b = m.unit(20);
-    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, Mock::tile_top_above);
+    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above);
     assert!(!blocked);
     assert_eq!(blocker, None);
     assert!(m.walls.is_empty());
     let w = words(&m.records[0]);
     assert_eq!(&w[..2], &[10, 20]);
     assert_eq!(&w[w.len() - 2..], &[0, -1]);
+}
+
+#[test]
+fn high_fire_skips_range_records_but_not_shot_records() {
+    let mut m = Mock { capture: true, ..Default::default() };
+    let a = m.unit(10);
+    let b = m.unit(20);
+    let id = ClassId::new(4);
+    let mut class = UnitClass::new();
+    class.fields.mShootsHigh = true;
+    m.edit(a).rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    m.world.unit_classes_mut().insert(id, class);
+    m.edit(a).unit.mUnitClass = Some(id);
+    assert!(!line_to_unit_blocked(&mut m, a, b, LineCheck::Range, Mock::tile_top_above).0);
+    assert!(m.records.is_empty());
+    assert!(!line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above).0);
+    assert_eq!(m.records[0].tag, TAG_CBLB);
 }
 
 #[test]
@@ -141,7 +158,7 @@ fn a_blocking_wall_is_the_blocker() {
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.mUnitClass = Some(id);
     m.edit(b).rts.mTileX = 6;
-    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, Mock::tile_top_above);
+    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above);
     assert!(blocked);
     assert_eq!(blocker, Some(m.wall));
     assert!(!m.walls.is_empty());

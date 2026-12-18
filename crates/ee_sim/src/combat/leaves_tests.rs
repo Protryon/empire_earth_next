@@ -715,7 +715,9 @@ fn shot_prediction_defers_the_shooter_read_only_for_a_goal_callback() {
     let world = crate::World::new();
     let mut host = World::default();
     let mut h = Stored::with_world(&mut host, &world);
-    let (plan, sample) = DropPlan::predict(&mut h, UNIT, 0, |_| panic!("location goal must resolve first"));
+    let (plan, sample) =
+        DropPlan::predict(&mut h, UNIT, DropRequest::Target(0), |_| panic!("location goal must resolve first"))
+            .unwrap();
     assert!(matches!(plan, DropPlan::Goal(_)));
     assert!(sample.is_none());
     let (_, _, sample) = DropPlan::aim(&mut h, UNIT, TARGET, |_| 12);

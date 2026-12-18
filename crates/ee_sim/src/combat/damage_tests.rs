@@ -577,6 +577,10 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     let trample =
         DamageSample::read(&w, class, [source, target], &EeCombatDamageCall { form: DAMAGE_TRAMPLE, ..direct(10.) });
     assert!(trample.factor.is_some() && trample.elevation.is_none());
+    let mut mover = UnitClass::new();
+    mover.fields.mAmmoType = 3;
+    mover.fields.mWeapon = 1;
+    assert_eq!(trample_in(&w, source, target, Some(&mover), 10.), (trample.out.hit != 0).then_some(trample.out.amount));
     w.units_mut().remove(owner_id);
     let renewed = DamageSample::read(&w, class, [source, target], &direct(10.));
     assert_eq!(renewed.input.fanatic, 0);
