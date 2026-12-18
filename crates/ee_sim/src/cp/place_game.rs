@@ -12,7 +12,7 @@ use super::file::SaveFile;
 use super::lists;
 use super::place_capture as pc;
 use super::place_host::{AreaSite, Building, LandAccess, Layout};
-use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, SiteSafety, Tile};
+use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 impl Selection for AreaSite {
@@ -68,16 +68,48 @@ impl Selection for Regions {
     }
 }
 
-struct RecountMorale(u64);
+struct RecountMorale {
+    player: u64,
+    main: u64,
+    anchor: Option<u64>,
+}
+
 impl crate::units::player::PlayerMutation for RecountMorale {
-    type Output = Option<(i32, i32, f32)>;
+    type Output = super::resource_center::Housing;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let unit = crate::world::UnitView::from_world_handle(world, self.0)?;
-        let effect = pw::morale_effect(unit, &world.area_effects)?;
-        world.area_effects.mark_dirty(effect.raw());
-        crate::tech::area_records::AreaEffects::recount_in(world, effect);
-        let records = &world.area_effects;
-        Some((records.level_in(world, effect), records.max_level(effect.raw()), records.radius_in(world, effect)))
+        let anchor = self.anchor.map(|unit| {
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+            let cm = search_terrain(world).expect("live continent manager");
+            let continent = cm.region_id_in(world, TilePoint { x, y }, 2);
+            let (tx, ty) = crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_xy());
+            (continent, [tx as i32, ty as i32])
+        });
+        let unit = crate::world::UnitView::from_world_handle(world, self.main);
+        let main = unit.map(|u| pw::unit_info_in(world, u)).unwrap_or_default();
+        let effect = unit.and_then(|u| pw::morale_effect(u, &world.area_effects));
+        let radius = effect.map_or(0., |e| world.area_effects.radius_in(world, e));
+        let morale = effect.map(|effect| {
+            world.area_effects.mark_dirty(effect.raw());
+            crate::tech::area_records::AreaEffects::recount_in(world, effect);
+            let records = &world.area_effects;
+            (records.level_in(world, effect), records.max_level(effect.raw()), records.radius_in(world, effect))
+        });
+        super::resource_center::Housing::collect(
+            main,
+            anchor,
+            radius,
+            morale,
+            |rect, filter| {
+                let mut units = Vec::new();
+                let bounds = (rect.left, rect.top, rect.right, rect.bottom);
+                pw::houses_in_rect(world, bounds, self.player, filter == RectFilter::LiveHouse, &mut units);
+                units
+            },
+            |handle| {
+                let (x, y) = crate::world::UnitView::from_world_handle(world, handle).expect("living house").tile_xy();
+                [x as i32, y as i32]
+            },
+        )
     }
 }
 
@@ -344,14 +376,6 @@ impl PlaceHost for Game<'_> {
             .select(Regions, |w, r| r.region_id_in(w, TilePoint { x: t[0], y: t[1] }, 2))
             .expect("live continent manager")
     }
-    fn unit_continent(&mut self, unit: u64) -> u16 {
-        self.cp
-            .select(Regions, |w, r| {
-                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, unit);
-                r.region_id_in(w, TilePoint { x, y }, 2)
-            })
-            .expect("live continent manager")
-    }
     fn touches_continent(&mut self, tiles: &[Tile], continent: u16) -> bool {
         !tiles.is_empty()
             && self
@@ -419,10 +443,6 @@ impl PlaceHost for Game<'_> {
     fn site_safety(&mut self, tile: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety {
         self.cp.notify(AssessSite { player: self.cp.cp_handle(), tile, strict_class, access })
     }
-    fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>) {
-        let bounds = (rect.left, rect.top, rect.right, rect.bottom);
-        self.cp.select(pw::Grid, |_, grid| grid.houses(bounds, self.cp.me(), filter == RectFilter::LiveHouse, units));
-    }
     fn random(&mut self, max: i32) -> i32 {
         self.random.generate_int(0, max)
     }
@@ -447,17 +467,8 @@ impl PlaceHost for Game<'_> {
             })
             .unwrap_or(false)
     }
-    fn morale_radius(&mut self, unit: u64) -> Option<f32> {
-        self.cp
-            .read_unit(unit, |world, unit| {
-                let records = &world.area_effects;
-                let effect = pw::morale_effect(unit, records)?;
-                Some(records.radius_in(world, effect))
-            })
-            .flatten()
-    }
-    fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
-        self.cp.notify(RecountMorale(unit))
+    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing {
+        self.cp.notify(RecountMorale { player: self.cp.me(), main, anchor })
     }
     fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4] {
         self.cp

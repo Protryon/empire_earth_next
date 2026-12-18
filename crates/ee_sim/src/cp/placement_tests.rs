@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use super::place_host::{
     corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Building,
-    CitizenTarget, DockInputs, EeCpUnitInfo, LandAccess, Layout, OwnedPlacement, PlaceHost, Rect, RectFilter,
-    SiteSafety, SiteShore, Tile, CP_NO_TILE,
+    CitizenTarget, DockInputs, EeCpUnitInfo, LandAccess, Layout, OwnedPlacement, PlaceHost, Rect, SiteSafety,
+    SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -96,6 +96,10 @@ impl Fake {
             self.own.push(handle);
         }
         handle
+    }
+    fn unit_continent(&mut self, unit: u64) -> u16 {
+        let t = self.unit(unit).tile;
+        self.tile_continent(t)
     }
     fn occupied(&self, t: Tile) -> bool {
         self.units.iter().any(|u| u.tile == t && u.valid != 0)
@@ -267,10 +271,6 @@ impl PlaceHost for Fake {
             None => 0,
         }
     }
-    fn unit_continent(&mut self, unit: u64) -> u16 {
-        let t = self.unit(unit).tile;
-        self.tile_continent(t)
-    }
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
         let area = self.tile_continent(tile);
         let site = BuilderSite::new(tile, class, &self.layout(), || self.class_size);
@@ -312,13 +312,6 @@ impl PlaceHost for Fake {
             SiteSafety::Clear
         }
     }
-    fn units_in_rect(&mut self, rect: Rect, _filter: RectFilter, units: &mut Vec<u64>) {
-        for (i, u) in self.units.iter().enumerate() {
-            if rect.contains(u.tile) {
-                units.push(i as u64 + 1);
-            }
-        }
-    }
     fn random(&mut self, max: i32) -> i32 {
         self.draws.push(max);
         self.random_value.min(max)
@@ -339,11 +332,23 @@ impl PlaceHost for Fake {
         };
         super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, x, y)))
     }
-    fn morale_radius(&mut self, _unit: u64) -> Option<f32> {
-        self.morale.map(|m| m.2)
-    }
-    fn morale_recount(&mut self, _unit: u64) -> Option<(i32, i32, f32)> {
-        self.morale
+    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing {
+        let anchor = anchor.map(|a| (self.unit_continent(a), self.unit(a).tile));
+        super::resource_center::Housing::collect(
+            self.unit(main),
+            anchor,
+            self.morale.map_or(0., |m| m.2),
+            self.morale,
+            |rect, _| {
+                self.units
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, u)| rect.contains(u.tile))
+                    .map(|(i, _)| i as u64 + 1)
+                    .collect()
+            },
+            |handle| self.units[handle as usize - 1].tile,
+        )
     }
     fn effect_radii(&mut self, _class: i32) -> [Option<f32>; 4] {
         [None, Some(6.4), None, Some(3.6)]
