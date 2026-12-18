@@ -8,7 +8,7 @@
 /// (false: what was recorded is drawn now, `Pass::Shadows`, before the effects' ground queue).
 pub fn scene_shadows(on: bool) {
     #[cfg(not(test))]
-    live::scene_shadows(on);
+    ee_render::renderer::system::with_system(|g| held::scene_shadows(g, on));
     #[cfg(test)]
     let _ = on;
 }
@@ -17,7 +17,7 @@ pub fn scene_shadows(on: bool) {
 /// (false: what was recorded is drawn now, `Pass::Models`, between the classic draws before and after it).
 pub fn scene_models(on: bool) {
     #[cfg(not(test))]
-    live::scene_models(on);
+    ee_render::renderer::system::with_system(|g| held::scene_models(g, on));
     #[cfg(test)]
     let _ = on;
 }
@@ -26,7 +26,7 @@ pub fn scene_models(on: bool) {
 /// ends (false: what was recorded is drawn now, `Pass::Effects`, in submission order).
 pub fn scene_effects(on: bool) {
     #[cfg(not(test))]
-    live::scene_effects(on);
+    ee_render::renderer::system::with_system(|g| held::scene_effects(g, on));
     #[cfg(test)]
     let _ = on;
 }
@@ -72,6 +72,30 @@ pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId)
 /// iced frame): nothing here locks it.
 pub mod held {
     use ee_render::renderer::system::System;
+
+    /// [`super::scene_shadows`] on the held system.
+    pub fn scene_shadows(g: &mut System, on: bool) {
+        #[cfg(not(test))]
+        super::live::block(g, on, ee_render::renderer::RecordTarget::Shadows, ee_render::renderer::Pass::Shadows);
+        #[cfg(test)]
+        let _ = (g, on);
+    }
+
+    /// [`super::scene_models`] on the held system.
+    pub fn scene_models(g: &mut System, on: bool) {
+        #[cfg(not(test))]
+        super::live::block(g, on, ee_render::renderer::RecordTarget::Models, ee_render::renderer::Pass::Models);
+        #[cfg(test)]
+        let _ = (g, on);
+    }
+
+    /// [`super::scene_effects`] on the held system.
+    pub fn scene_effects(g: &mut System, on: bool) {
+        #[cfg(not(test))]
+        super::live::block(g, on, ee_render::renderer::RecordTarget::Effects, ee_render::renderer::Pass::Effects);
+        #[cfg(test)]
+        let _ = (g, on);
+    }
 
     /// Records a flushed effect quad batch (`batch_draw`) into `Pass::Effects`.
     pub fn record_batch(
@@ -258,10 +282,9 @@ pub(crate) fn selection_box_segments(points: &[f32]) -> Option<&[[f32; 4]; 8]> {
 #[cfg(not(test))]
 mod live {
     use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
-    use ee_render::gx::ffi::with_renderer;
     use ee_render::model_cache::cache;
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
-    use ee_render::renderer::system::{with_system, System};
+    use ee_render::renderer::system::System;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::texture_files::{self, TextureRequest};
     use ee_render::renderer::textures::{
@@ -283,70 +306,54 @@ mod live {
 
     /// A scene block's recording begins: `target` from now, its camera, viewport and sampler set from the frame's
     /// view.
-    fn begin_block(target: RecordTarget) {
+    fn begin_block(g: &mut System, target: RecordTarget) {
         let viewport = rast::frame_viewport();
         let orthographic = render_object::orthographic();
         let sampler = current_sampler();
-        with_renderer(|r| {
-            r.set_recording(target);
-            if r.recording() != target {
-                return;
+        let r = g.renderer();
+        r.set_recording(target);
+        if r.recording() != target {
+            return;
+        }
+        let r_ = viewport.view_rectangle;
+        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
+        let (camera_inverse, camera_to_clip) = scene_matrices(&viewport, orthographic);
+        let (_, _, Some(f)) = r.models_parts() else { return };
+        match target {
+            RecordTarget::Shadows => {
+                (f.shadows.draws.camera_inverse, f.shadows.draws.camera_to_clip) = (camera_inverse, camera_to_clip);
+                f.shadows.draws.viewport = pixels;
+                f.shadows.sampler = sampler;
             }
-            let r_ = viewport.view_rectangle;
-            let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-            let (camera_inverse, camera_to_clip) = scene_matrices(&viewport, orthographic);
-            let (_, _, Some(f)) = r.models_parts() else { return };
-            match target {
-                RecordTarget::Shadows => {
-                    (f.shadows.draws.camera_inverse, f.shadows.draws.camera_to_clip) = (camera_inverse, camera_to_clip);
-                    f.shadows.draws.viewport = pixels;
-                    f.shadows.sampler = sampler;
-                }
-                RecordTarget::Models => {
-                    (f.models.camera_inverse, f.models.camera_to_clip) = (camera_inverse, camera_to_clip);
-                    f.models.viewport = pixels;
-                    f.model_sampler = sampler;
-                }
-                RecordTarget::Effects => {
-                    (f.effects.models.camera_inverse, f.effects.models.camera_to_clip) =
-                        (camera_inverse, camera_to_clip);
-                    f.effects.models.viewport = pixels;
-                    f.effects.sampler = sampler;
-                }
-                RecordTarget::None => {}
+            RecordTarget::Models => {
+                (f.models.camera_inverse, f.models.camera_to_clip) = (camera_inverse, camera_to_clip);
+                f.models.viewport = pixels;
+                f.model_sampler = sampler;
             }
-        });
-    }
-
-    /// A scene block ends: what `target` recorded is drawn now, by `pass`.
-    fn end_block(target: RecordTarget, pass: Pass) {
-        with_system(|g| {
-            let r = g.renderer();
-            if r.recording() == target {
-                r.set_recording(RecordTarget::None);
-                crate::rts::frame::run_pass(g, pass);
+            RecordTarget::Effects => {
+                (f.effects.models.camera_inverse, f.effects.models.camera_to_clip) = (camera_inverse, camera_to_clip);
+                f.effects.models.viewport = pixels;
+                f.effects.sampler = sampler;
             }
-        });
-    }
-
-    fn block(on: bool, target: RecordTarget, pass: Pass) {
-        if on {
-            begin_block(target);
-        } else {
-            end_block(target, pass);
+            RecordTarget::None => {}
         }
     }
 
-    pub(super) fn scene_shadows(on: bool) {
-        block(on, RecordTarget::Shadows, Pass::Shadows);
+    /// A scene block ends: what `target` recorded is drawn now, by `pass`.
+    fn end_block(g: &mut System, target: RecordTarget, pass: Pass) {
+        let r = g.renderer();
+        if r.recording() == target {
+            r.set_recording(RecordTarget::None);
+            crate::rts::frame::run_pass(g, pass);
+        }
     }
 
-    pub(super) fn scene_models(on: bool) {
-        block(on, RecordTarget::Models, Pass::Models);
-    }
-
-    pub(super) fn scene_effects(on: bool) {
-        block(on, RecordTarget::Effects, Pass::Effects);
+    pub(super) fn block(g: &mut System, on: bool, target: RecordTarget, pass: Pass) {
+        if on {
+            begin_block(g, target);
+        } else {
+            end_block(g, target, pass);
+        }
     }
 
     pub(super) fn record_batch(

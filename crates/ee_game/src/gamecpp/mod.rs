@@ -257,7 +257,6 @@ enum HostCmd<'a> {
     FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
-    EffectQueuesDraw(u32),
     #[cfg(not(test))]
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
@@ -279,10 +278,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             let surface =
                 unsafe { ee_render::ge::cppobj::SurfaceShell::from_handle(surf) }.expect("a surface").surface();
             crate::rts::graphics::with_lent_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
-            0
-        }
-        HostCmd::EffectQueuesDraw(kind) => {
-            ee_render::renderer::system::with_system(|g| ee_render::gfx::effect_obj::queues_draw(g, kind));
             0
         }
         #[cfg(not(test))]
@@ -838,14 +833,20 @@ pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
 
 /// Draws queued graphic effects of `kind` (`queues_draw`).
 pub(crate) fn effect_queues_draw(kind: u32) {
+    ee_render::renderer::system::with_system(|g| effect_queues_draw_in(g, kind));
+}
+
+/// [`effect_queues_draw`] for a caller that holds the graphics system: the effects' block and queue `kind` drawn in
+/// it, nothing locking.
+pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, kind: u32) {
     // Queue 3 is EEE3DGoal's 2D text overlay (R3.7 in-world 2D); queues 2, 4, 5, 6 are 3D effects (R3.6).
     let record = kind != 3;
     if record {
-        ro_models::scene_effects(true);
+        ro_models::held::scene_effects(g, true);
     }
-    exec_host(HostCmd::EffectQueuesDraw(kind));
+    ee_render::gfx::effect_obj::queues_draw(g, kind);
     if record {
-        ro_models::scene_effects(false);
+        ro_models::held::scene_effects(g, false);
     }
 }
 
