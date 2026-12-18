@@ -146,16 +146,59 @@ fn clock_in(world: &crate::World) -> Clock {
     }
 }
 
-/// `EEUnitClass::UpdateCamouflageTimer(unit)`.
-pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    let mut phase = st::Camouflage::Begin;
-    while let Some((next, out)) = UnitStep::with_world(owner, unit, |mut step| phase.advance(&mut step, class)) {
-        match out {
-            Output::Map(dot, movement) => dot.apply(movement),
-            Output::Graphic(graphic) => graphic.show(owner),
+/// Both class updates can pause for a callback. Only the phase data
+/// survives. A moving target can replace the turret model or the unit.
+enum StatusTick {
+    Camouflage(u64, st::Camouflage),
+    Turrets(Option<[f32; 2]>),
+}
+enum StatusPause {
+    Camouflage(u64, st::Camouflage, Output),
+    Location(u64),
+}
+impl StatusTick {
+    fn advance(self, world: &mut crate::World, unit: u64) -> Option<StatusPause> {
+        let mut step = UnitStep::for_tick(world, unit);
+        match self {
+            Self::Camouflage(class, phase) => {
+                phase.advance(&mut step, class).map(|(phase, out)| StatusPause::Camouflage(class, phase, out))
+            }
+            Self::Turrets(point) => step.aim_turrets(point).map(StatusPause::Location),
         }
-        phase = next;
     }
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        while let Some(pause) = owner.update(|world| self.advance(world, unit)) {
+            self = match pause {
+                StatusPause::Camouflage(class, next, out) => {
+                    match out {
+                        Output::Map(dot, movement) => dot.apply(movement),
+                        Output::Graphic(graphic) => graphic.show(owner),
+                    }
+                    Self::Camouflage(class, next)
+                }
+                StatusPause::Location(goal) => {
+                    let mut target = [0.; 3];
+                    super::goal_calls::goal_point_in(
+                        owner,
+                        super::rust_goal::GoalAction::Location,
+                        goal,
+                        0,
+                        &mut target,
+                        true,
+                    );
+                    Self::Turrets(Some([target[0], target[1]]))
+                }
+            }
+        }
+    }
+}
+
+pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    StatusTick::Camouflage(class, st::Camouflage::Begin).run(owner, unit)
+}
+
+pub(super) fn turn_turrets(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    StatusTick::Turrets(None).run(owner, unit)
 }
 
 impl UnitStep<'_> {

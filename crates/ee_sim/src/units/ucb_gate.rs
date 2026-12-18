@@ -18,6 +18,7 @@ pub struct GatePlan {
     pub player: u64,
     pub class: u64,
 }
+#[derive(Clone, Copy)]
 pub enum WallFacing {
     Turned(u32),
     Highlight(u32),
@@ -101,6 +102,11 @@ pub trait GateHost {
     fn start_door(&mut self, piece: u64, gate: u64);
     fn tile(&mut self, unit: u64) -> [i32; 2];
     fn face(&mut self, unit: u64, facing: WallFacing);
+    fn clear_faces(&mut self, walls: &[u64]) {
+        for &u in walls {
+            self.face(u, WallFacing::Clear);
+        }
+    }
     fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32>;
     #[cfg(not(test))]
     fn is_head(&mut self, unit: u64) -> bool;
@@ -245,8 +251,9 @@ pub(super) fn wall_gate_fit<H: GateSite + ?Sized>(
 /// `EEClearGateHighlights(player, unit type)`: the normal colour back on the player's walls of a type, their gate
 /// direction cleared.
 pub fn clear_gate_highlights<H: GateConstruction + ?Sized>(h: &mut H, player: u64, kind: i64) {
-    for u in h.player_walls(kind as i32, player) {
-        h.face(u, WallFacing::Clear);
+    let walls = h.player_walls(kind as i32, player);
+    if !walls.is_empty() {
+        h.clear_faces(&walls);
     }
 }
 
@@ -617,7 +624,10 @@ pub mod game {
             .unwrap_or_default()
         }
         fn face(&mut self, unit: u64, facing: WallFacing) {
-            crate::units::step::UnitStep::with_world(self.0, unit, |step| facing.apply(step));
+            crate::units::cls_level_host::Construction::Walls(&[unit], facing).run(self.0);
+        }
+        fn clear_faces(&mut self, walls: &[u64]) {
+            crate::units::cls_level_host::Construction::Walls(walls, WallFacing::Clear).run(self.0);
         }
         fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
             use crate::units::uu::PlacementReader;

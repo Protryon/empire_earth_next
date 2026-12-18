@@ -182,6 +182,11 @@ pub struct ProductionSite {
     human: bool,
 }
 
+pub enum PlacementSite {
+    Ground(ProductionSite),
+    Docked(bool),
+}
+
 impl ProductionSite {
     fn read(world: &crate::World, producer: UnitQueries, made: u64) -> Self {
         let target = producer.resolve(world);
@@ -286,6 +291,30 @@ enum SpawnAlignment {
     Done,
 }
 impl SpawnAlignment {
+    #[cfg(not(test))]
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        product: UnitQueries,
+        placement: [[f32; 4]; 4],
+    ) -> Option<[[f32; 4]; 4]> {
+        let created = product.unit;
+        if let Some(transform) = self.next_transform(world, product, placement) {
+            return Some(transform);
+        }
+        let unit = crate::world::UnitView::from_world_handle(world, created)?;
+        let (x, y) = unit.tile_xy();
+        let player = unit.player_in(world).map_or(0, |p| p.id());
+        if world
+            .area_effects
+            .spawn_cloak_in(world, created, player, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 })
+            .covered_in(world)
+        {
+            crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
+        }
+        None
+    }
+
     fn next_transform(
         &mut self,
         world: &crate::World,
@@ -321,6 +350,7 @@ impl SpawnAlignment {
 }
 
 pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
+    #[cfg(test)]
     fn dock_ship_placement(
         &mut self,
         point: [f32; 3],
@@ -333,7 +363,16 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
 
     fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64;
     fn finish_placement(&mut self, product: UnitQueries, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]);
+    #[cfg(test)]
     fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite;
+    #[cfg(not(test))]
+    fn placement_site(
+        &mut self,
+        producer: UnitQueries,
+        made: u64,
+        orientation: ([f32; 3], bool),
+        placement: &mut [[f32; 4]; 4],
+    ) -> PlacementSite;
     fn creation_sound(&mut self, producer: u64, created: u64);
     fn next_order(&mut self, producer: u64, slot: (usize, usize), created: u64) -> Option<Inheritance>;
     fn inherit_build_target(&mut self, created: u64, target: u64);
@@ -372,26 +411,42 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                 true
             }
         };
-        let site = h.production_site(producer, made);
-        let domains = i64::from(site.domains);
-        let placed = if domains & MOVEMENT_SEA != 0 {
-            h.dock_ship_placement(goal_point, made, unit, have_goal_point, true, &mut placement)
-        } else if domains & MOVEMENT_SPACE != 0 {
-            h.dock_ship_placement(goal_point, made, unit, have_goal_point, false, &mut placement)
-        } else {
-            let [x, y] = site.tile.map(|v| v as u32);
-            let find = FindPlacement {
-                point: goal_point,
-                unit: 0,
-                class: made,
-                x,
-                y,
-                size: site.size,
-                rings,
-                flags: [!site.human, false, have_goal_point, false],
-                target: unit,
-            };
-            h.find_placement(&find, &mut placement)
+        #[cfg(not(test))]
+        let site = h.placement_site(producer, made, (goal_point, have_goal_point), &mut placement);
+        #[cfg(test)]
+        let site = {
+            let site = h.production_site(producer, made);
+            let domains = i64::from(site.domains);
+            if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) != 0 {
+                PlacementSite::Docked(h.dock_ship_placement(
+                    goal_point,
+                    made,
+                    unit,
+                    have_goal_point,
+                    domains & MOVEMENT_SEA != 0,
+                    &mut placement,
+                ))
+            } else {
+                PlacementSite::Ground(site)
+            }
+        };
+        let placed = match site {
+            PlacementSite::Docked(placed) => placed,
+            PlacementSite::Ground(site) => {
+                let [x, y] = site.tile.map(|v| v as u32);
+                let find = FindPlacement {
+                    point: goal_point,
+                    unit: 0,
+                    class: made,
+                    x,
+                    y,
+                    size: site.size,
+                    rings,
+                    flags: [!site.human, false, have_goal_point, false],
+                    target: unit,
+                };
+                h.find_placement(&find, &mut placement)
+            }
         };
         if !placed {
             return false;
@@ -496,55 +551,38 @@ pub(crate) mod game {
         Some(target)
     }
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
-        fn dock_ship_placement(
+        fn placement_site(
             &mut self,
-            point: [f32; 3],
-            class: u64,
-            unit: u64,
-            face: bool,
-            facing_only: bool,
-            m: &mut [[f32; 4]; 4],
-        ) -> bool {
-            crate::units::uu_ffi::dock_ship_placement_in(
-                self.records.owner,
-                point,
-                (class, unit),
-                (face, facing_only),
-                m,
-            )
+            producer: UnitQueries,
+            made: u64,
+            (point, face): ([f32; 3], bool),
+            placement: &mut [[f32; 4]; 4],
+        ) -> PlacementSite {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| {
+                let site = ProductionSite::read(world, producer, made);
+                let domains = i64::from(site.domains);
+                if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) == 0 {
+                    return PlacementSite::Ground(site);
+                }
+                PlacementSite::Docked(crate::units::uu_ffi::dock_ship_placement_in(
+                    world,
+                    point,
+                    (made, producer.unit),
+                    (face, domains & MOVEMENT_SEA != 0),
+                    placement,
+                ))
+            })
         }
 
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
             crate::units::uck_dispatch::game::produce_at(self.records.owner, unit, class, m)
         }
-        fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite {
-            self.map_records(|world| ProductionSite::read(world, producer, made))
-        }
         fn finish_placement(&mut self, product: UnitQueries, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
             let mut alignment = SpawnAlignment::Ship;
             let created = product.unit;
-            while let Some(transform) = crate::units::step::UnitStep::with_world(self.records.owner, created, |step| {
-                let world = step.world;
-                if let Some(transform) = alignment.next_transform(world, product, placement) {
-                    return Some(transform);
-                }
-                let unit = crate::world::UnitView::from_world_id(world, step.key?)?;
-                let (x, y) = unit.tile_xy();
-                let player = unit.player_in(world).map_or(0, |p| p.id());
-                if world
-                    .area_effects
-                    .spawn_cloak_in(
-                        world,
-                        created,
-                        player,
-                        ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                    )
-                    .covered_in(world)
-                {
-                    crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
-                }
-                None
-            }) {
+            use crate::units::eu_more::UnitRecords;
+            while let Some(transform) = self.records.records(|world| alignment.advance(world, product, placement)) {
                 *adjusted = transform;
                 self.apply_transform(created, adjusted);
             }
