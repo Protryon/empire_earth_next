@@ -2565,6 +2565,30 @@ fn detour_selects_terrain_in_the_machine_edit_and_refreshes_extent_with_the_walk
 }
 
 #[test]
+fn unbound_results_reset_the_machine_in_the_result_edit() {
+    use crate::astar::path_search::{Bounded, BoundedBudget};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let map = owner.update(movement_map);
+    let mut host = test_services(owner);
+    let machine = host.prepare_bounded(map);
+    let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    let mut bounded = PathServices { owner: &probe, recording: host.recording.clone() };
+    for kind in 0..3 {
+        host.bounded_window(map, [(1, 1), (2, 3)], BoundedBudget::Short(10));
+        probe.writes.store(0, Ordering::Relaxed);
+        match kind {
+            0 => assert_eq!(bounded.short_result(machine, 0).1, (2, 3)),
+            1 => assert!(bounded.bounded_path(true).0.is_empty()),
+            _ => assert_eq!(bounded.finish_bounded(machine).1, (2, 3)),
+        }
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| crate::astar::path_search::tile_info_in(world, machine, false).max_revs), -1);
+    }
+}
+
+#[test]
 fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = install_for_test();
