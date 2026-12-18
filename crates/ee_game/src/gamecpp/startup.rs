@@ -671,7 +671,8 @@ pub fn ee_gamecpp_startup_stop_sounds() {
 pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     pause_graphics();
     stop_physics_timer();
-    super::graphics_release_scene();
+    // The queue barrier below cannot wait on a second world writer.
+    super::render_object::release_scene(owner, sim_world);
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
     let queue = owner.shared().preload.clone();
     crate::preload::ee_preload_wait_for_queue(&queue, crate::gamecpp::globals::get!(gDataPreLoading));

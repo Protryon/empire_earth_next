@@ -51,6 +51,19 @@ const CC_IDS_PLEASE_WAIT: u32 = 31842;
 
 /// The toolkit's and the game's calls the custom campaign form makes. Texts are the game's UTF-8 bytes.
 pub trait CustomCampaignHost {
+    #[cfg(not(test))]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
+        self.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn close_screen(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn close_screen(&mut self, world: &mut ee_sim::World) {
+        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, world);
+    }
+
     /// Control `control` of form `form`: `SetTriggerEvent(trigger, event)`.
     fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32, sim_world: &mut ee_sim::World);
     fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
@@ -154,13 +167,13 @@ pub fn dispatch<H: CustomCampaignHost>(host: &mut H, event: u32, sim_world: &mut
             host.set_open_event(CC_FORM_SCENARIOS, crate::menu::scenario_screens::EE_SCREENS_CS_OPEN, sim_world);
             host.set_close_event(CC_FORM_SCENARIOS, crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE, sim_world);
             if let Some(text) = host.string_checked(CC_IDS_PLEASE_WAIT, sim_world) {
-                host.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
+                host.close_screen(sim_world);
                 host.put_text(crate::menu::menus::EE_SCREENS_TEXT_MESSAGE, 0, &text, sim_world);
             }
-            host.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, CC_FORM_SCENARIOS, 0, 0, sim_world);
+            host.open_screen(CC_FORM_SCENARIOS, sim_world);
         }
         EE_SCREENS_CC_CANCEL | EE_SCREENS_CC_NONE_FOUND => {
-            host.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
+            host.close_screen(sim_world);
         }
         EE_SCREENS_CC_CLOSE => {}
         _ => return false,

@@ -10,6 +10,10 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
 }
 
 impl MainGameHost for Form {
+    fn switch_screen(&mut self, id: u32, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::switch_to(id);
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
         use crate::hud::main_game::{EE_SCREENS_GAME_MG_CLOCK, EE_SCREENS_GAME_MG_SET_CLOCK};
         match op {

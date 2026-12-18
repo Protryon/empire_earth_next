@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
 use super::*;
+use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
+use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_main_game_options.txt");
 

@@ -123,6 +123,19 @@ pub struct SaveLoad {
 
 /// The toolkit's and the game's calls the load and save screens make. Texts are the game's UTF-8 bytes.
 pub trait SaveLoadHost {
+    #[cfg(not(test))]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
+        self.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn close_screen(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn close_screen(&mut self, world: &mut ee_sim::World) {
+        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, world);
+    }
+
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
     fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
@@ -353,7 +366,7 @@ pub fn dispatch<H: SaveLoadHost>(
             }
         }
         EE_SCREENS_SL_CANCEL_SAVE => {
-            host.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
+            host.close_screen(sim_world);
         }
         EE_SCREENS_SPL_OPEN => {
             host.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SPL_LOAD_SCREEN, 0, 0, sim_world);
@@ -382,7 +395,7 @@ pub fn dispatch<H: SaveLoadHost>(
             let extension = extension(host, true, sim_world);
             let file = [name.as_slice(), &extension].concat();
             if host.put_text(EE_SCREENS_TEXT_SCENARIO_INTRO, 0, &join(&[&file, b"Scenarios\\"]), sim_world) == 2 {
-                host.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, SL_FORM_INTRO, 0, 0, sim_world);
+                host.open_screen(SL_FORM_INTRO, sim_world);
             } else {
                 message(host, SL_IDS_SAVE_GAME_ISNT_VALID, sim_world);
             }

@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_diplomacy.txt");
 

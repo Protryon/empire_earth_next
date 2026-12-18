@@ -107,7 +107,14 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
         ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![30145, 30145], 30145)
     }
 
-    fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn call(
+        &mut self,
+        _form: u32,
+        request: crate::lobby::lobby_form::LobbyCall,
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
+        let (op, [a, ..]) = request.host_fields();
+
         use crate::lobby::lobby_form::*;
         if op == EE_SCREENS_GAME_LE_RULE {
             match a {
@@ -134,13 +141,32 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
             0
         }
     }
-    fn text(&mut self, _form: u32, _which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        format!("Continental {}", arg + 1).into_bytes()
+    fn close_form(&mut self) {
+        panic!("unexpected lobby close while reading snapshot")
     }
-    fn text_checked(&mut self, _form: u32, _which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        Some(format!("Option {}", arg + 1).into_bytes())
+    fn text_checked(
+        &mut self,
+        _form: u32,
+        field: crate::lobby::lobby_form::LobbyText,
+        _sim_world: &mut ee_sim::World,
+    ) -> Option<Vec<u8>> {
+        Some(format!("Option {}", field.host_fields().1 + 1).into_bytes())
     }
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
+    fn text(
+        &mut self,
+        _form: u32,
+        field: crate::lobby::lobby_form::LobbyText,
+        _sim_world: &mut ee_sim::World,
+    ) -> Vec<u8> {
+        format!("Continental {}", field.host_fields().1 + 1).into_bytes()
+    }
+    fn put_text(
+        &mut self,
+        _form: u32,
+        _target: crate::lobby::lobby_form::TextTarget,
+        _text: &[u8],
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
         0
     }
     fn string(&mut self, id: u32) -> Vec<u8> {

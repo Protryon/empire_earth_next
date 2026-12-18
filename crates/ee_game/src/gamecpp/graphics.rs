@@ -106,9 +106,6 @@ pub fn ee_gamecpp_gfx_handle_message(
         0x509 => {
             super::render_object::letterbox(true, p1 as u32);
         }
-        0x503 => {
-            owner.command(|sim_world| super::render_object::initialise_scene(&session.camera, sim_world));
-        }
         0x504 => {
             owner.command(|world| super::render_object::release_scene(owner, world));
         }

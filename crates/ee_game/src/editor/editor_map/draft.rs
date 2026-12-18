@@ -155,7 +155,7 @@ impl MapDraft {
 
 impl MapTab {
     /// No model guard crosses a world operation. Creating a blank map re-enters the editor for its elevation.
-    pub(crate) fn create_from_model<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(in crate::editor) fn create_from_model(&self, host: &mut impl MapHost) {
         let (mode, draft) = {
             let mut model = self.model.lock();
             model.map_elevation = if model.map_mode == MapMode::Blank { model.map.elevation() } else { None };
@@ -164,18 +164,21 @@ impl MapTab {
         match mode {
             MapMode::Blank => {
                 let terrain = self.terrains.get(draft.terrain).copied().unwrap_or_default();
-                let dims = [MAP_SIZES[draft.width], MAP_SIZES[draft.height], terrain, 0];
-                call(h, EE_SCREENS_SEMP_OP_BLANK_MAP, [0; 3], dims, [0.0; 4], sim_world);
-                op(h, EE_SCREENS_SEMP_OP_SEED_DRAW, 0, 0, 0, sim_world);
+                host.create(MapAction::Blank {
+                    width: MAP_SIZES[draft.width],
+                    height: MAP_SIZES[draft.height],
+                    terrain,
+                });
+                host.draw_seed();
             }
             MapMode::Random | MapMode::Seeded => {
                 if mode == MapMode::Random {
-                    let seed = op(h, EE_SCREENS_SEMP_OP_SEED_DRAW, 0, 0, 0, sim_world);
+                    let seed = host.draw_seed();
                     self.model.lock().map_mut().drawn_seed = seed;
                 } else {
-                    op(h, EE_SCREENS_SEMP_OP_SEED_SET, 0, draft.seed.parse().unwrap_or_default(), 0, sim_world);
+                    host.set_seed(draft.seed.parse().unwrap_or_default());
                 }
-                op(h, EE_SCREENS_SEMP_OP_RANDOM_MAP, 0, draft.size as i32, draft.style as i32, sim_world);
+                host.create(MapAction::Random { size: draft.size as i32, style: draft.style as i32 });
             }
         }
     }

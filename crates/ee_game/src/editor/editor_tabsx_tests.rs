@@ -37,74 +37,15 @@ fn ops(log: &[Entry]) -> Vec<(char, u32)> {
 }
 
 #[test]
-fn the_map_tabs_terrain() {
-    let sim_world = &mut ee_sim::World::new();
-    use crate::editor::editor_map::*;
-    // a table outside the editor: no more reads
-    let ((r, i), log) = run(
-        |_, op, _| (op == EE_SCREENS_SEMPX_TERRAIN_EXISTS) as i32,
-        |_, y| {
-            let mut i = [4, 0, 0, 0];
-            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i, sim_world), i)
-        },
-    );
-    assert_eq!((r, i[1], log.len()), (Some(0), 0, 2));
-    let ((r, i), _) = run(
-        |_, op, _| match op {
-            EE_SCREENS_SEMPX_TERRAIN_ID => 11,
-            EE_SCREENS_SEMPX_TERRAIN_NAME => 22,
-            _ => 1,
-        },
-        |_, y| {
-            let mut i = [4, 0, 0, 0];
-            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i, sim_world), i)
-        },
-    );
-    assert_eq!((r, i[1], i[2]), (Some(1), 11, 22));
-}
-
-#[test]
-fn the_map_seed() {
-    let sim_world = &mut ee_sim::World::new();
-    use crate::editor::editor_map::*;
-    let (r, log) = run(
-        |_, op, _| match op {
-            EE_SCREENS_SEMPX_RANDOM_DRAW => 4242,
-            EE_SCREENS_SEMPX_SEED => 4242,
-            _ => 0,
-        },
-        |_, y| semp(y, EE_SCREENS_SEMP_OP_SEED_DRAW, &mut [0; 4], sim_world),
-    );
-    assert_eq!(r, Some(4242));
-    assert_eq!(
-        ops(&log),
-        vec![('y', EE_SCREENS_SEMPX_RANDOM_DRAW), ('y', EE_SCREENS_SEMPX_SEED_SET), ('y', EE_SCREENS_SEMPX_SEED),]
-    );
-    assert_eq!(log[1].3[0], 4242);
-}
-
-#[test]
-fn the_elevation_highlight() {
-    let sim_world = &mut ee_sim::World::new();
-    use crate::editor::editor_elevation::*;
-    // outside the view: hidden only
-    let (_, log) = run(
-        |_, _, _| 0,
-        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0], sim_world),
-    );
-    assert_eq!(ops(&log), vec![('y', EE_SCREENS_SEELX_VIEW_HOLDS), ('y', EE_SCREENS_SEELX_HIGHLIGHT_SHOWN)]);
-    // the tile's corner, as floats
-    let (_, log) = run(
-        |_, op, _| match op {
-            EE_SCREENS_SEELX_VIEW_HOLDS => 1,
-            EE_SCREENS_SEELX_TILE_X => 12,
-            EE_SCREENS_SEELX_TILE_Y => -3,
-            _ => 0,
-        },
-        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0], sim_world),
-    );
-    let last = log.last().unwrap();
-    assert_eq!((last.1, last.4[0], last.4[1], last.3[0]), (EE_SCREENS_SEELX_SET_HIGHLIGHT, 12.0, -3.0, 0));
+fn elevation_and_terrain_project_only_inside_the_inclusive_view() {
+    use super::super::editor_elevation::BrushPick;
+    let view = [1., 2., 5., 6.];
+    let outside = BrushPick::Tile.project([0., 3.], view, || unreachable!(), || unreachable!());
+    assert_eq!(outside, None);
+    let tile = BrushPick::Tile.project([5., 6.], view, || [12, -3], || unreachable!());
+    assert_eq!(tile, Some(([12., -3.], false)));
+    let ground = BrushPick::Ground { centered: true }.project([1., 2.], view, || unreachable!(), || [1.5, 2.75]);
+    assert_eq!(ground, Some(([1.5, 2.75], true)));
 }
 
 #[test]

@@ -2,7 +2,6 @@
 //! The iced screen owns its controls and builds graphs from the recorded statistics.
 //! The original form events are compiled only for the C++ host replay.
 
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 
@@ -182,6 +181,19 @@ struct GameReport {
 
 /// The calls of the post-game summary.
 pub trait PostGameHost {
+    #[cfg(not(test))]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
+        self.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn close_screen(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn close_screen(&mut self, world: &mut ee_sim::World) {
+        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, world);
+    }
+
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text of the game; `None` when it is missing.
@@ -414,12 +426,12 @@ fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
                     sim_world,
                 );
             }
-            op(h, crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, PGS_FORM_CAMPAIGN_SELECT, sim_world);
+            h.open_screen(PGS_FORM_CAMPAIGN_SELECT, sim_world);
             return;
         }
         op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0, sim_world);
     }
-    op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world);
+    h.close_screen(sim_world);
 }
 
 /// The screen stack owns the lifetime. Tab selection, player checkboxes and the graph index live in

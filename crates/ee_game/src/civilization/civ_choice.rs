@@ -21,7 +21,9 @@ use crate::menu::main_game_options::EE_SCREENS_OP_GO_HOT_KEY;
 use crate::menu::menus::{EE_SCREENS_OP_POP, EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_MESSAGE};
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 use crate::menu::scenario_screens::EE_SCREENS_OP_TAB_STOP;
-use crate::menu::settings_form::{EE_SCREENS_OP_CLOSE_FORM, EE_SCREENS_OP_LIST_CLEAR, EE_SCREENS_OP_TRIGGER_HERE};
+#[cfg(test)]
+use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
+use crate::menu::settings_form::{EE_SCREENS_OP_LIST_CLEAR, EE_SCREENS_OP_TRIGGER_HERE};
 
 // ---- the events (EEScreenEvent::mEvent)
 
@@ -150,6 +152,7 @@ impl PostedLoads {
 
 /// The calls of the civilization choice form.
 pub trait CivChoiceHost {
+    fn close_screen(&mut self);
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text of the game; `None` when it is missing.
@@ -252,7 +255,7 @@ fn ok<H: CivChoiceHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         Some(file) => {
             if h.put_text(EE_SCREENS_TEXT_PDCS_LOAD, 0, &file, sim_world) == 0 {
                 op(h, EE_SCREENS_GAME_PDCS_REQUEST, 0, sim_world);
-                op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world);
+                h.close_screen();
                 return;
             }
             PDCS_IDS_FILE_COULDNT_BE_OPENED
@@ -364,6 +367,9 @@ impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> FormHost<'_, G, C> {
 }
 
 impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for FormHost<'_, G, C> {
+    fn close_screen(&mut self) {
+        self.game.close();
+    }
     fn call(&mut self, op: u32, a: u32, b: u32, _: u32, _: u32, sim_world: &mut ee_sim::World) -> u32 {
         match op {
             // the controls' triggers, the hotkeys and the tab stop are the screen's own (its widgets and keys)
@@ -429,10 +435,6 @@ impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for Fo
             }
             EE_SCREENS_GAME_PDCS_REQUEST => {
                 self.game.request(sim_world);
-                0
-            }
-            EE_SCREENS_OP_CLOSE_FORM => {
-                self.game.close();
                 0
             }
             EE_SCREENS_OP_POP => {

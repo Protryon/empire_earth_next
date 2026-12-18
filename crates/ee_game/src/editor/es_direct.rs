@@ -242,14 +242,14 @@ pub fn post_pause_information(paused: bool) {
 }
 
 /// `gUserInterface->SwitchToForm(GetFormByID(id))`, by the form's id (a model-backed screen goes to the screen
-/// stack: `ui_objects_ffi::screens`).
-pub fn uh_switch_to_form(id: u32, sim_world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_objects_ffi::screens(crate::menu::menus::EE_SCREENS_OP_SWITCH, id, 0, sim_world);
+/// stack).
+pub fn uh_switch_to_form(id: u32, _world: &mut ee_sim::World) {
+    crate::ui_runtime::ui_objects_ffi::switch_to(id);
 }
 
 /// `gUserInterface->OpenForm(GetFormByID(id))`, by the form's id, as [`uh_switch_to_form`].
 pub fn uh_open_form(id: u32, sim_world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_objects_ffi::screens(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, sim_world);
+    crate::ui_runtime::ui_objects_ffi::open_form(id, sim_world);
 }
 
 /// Whether the specified screen is on top of both the game and menu layers.
@@ -604,14 +604,6 @@ pub fn tt_adapters_protocol_clear() {
 
 pub fn tt_adapters_has_protocol() -> bool {
     slots::ADAPTERS_PROTOCOL.get() != 0
-}
-
-pub fn sc_mouse_entity_clear() {
-    crate::ui_host::ui15a_direct::SCREEN_AXIS.clear()
-}
-
-pub fn sc_mouse_entity_present() -> bool {
-    crate::ui_host::ui15a_direct::SCREEN_AXIS.is_bound()
 }
 
 pub fn sc_dsu_clear() {

@@ -372,7 +372,9 @@ impl LobbyHost for World {
         ee_sim::tech::tech_ids::EpochTitles::sequential(6, 600)
     }
 
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
+    fn call(&mut self, form: u32, request: crate::lobby::lobby_form::LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
+        let (op, [a, b, c, d]) = request.host_fields();
+
         match op {
             EE_SCREENS_OP_SHOW => {
                 let x = self.ctl(form, a);
@@ -445,7 +447,6 @@ impl LobbyHost for World {
                 self.line("  pop".into());
                 self.stack.pop();
             }
-            EE_SCREENS_OP_CLOSE_FORM => self.line("  closeform 999".into()),
             EE_SCREENS_OP_ENTITY_INDEX => return self.entity,
             EE_SCREENS_GAME_IS_SERVER => return self.server as u32,
             EE_SCREENS_GAME_LE_IS_CLIENT => return self.client as u32,
@@ -537,10 +538,11 @@ impl LobbyHost for World {
         }
         0
     }
-    fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.text_checked(form, which, arg, sim_world).unwrap_or_default()
+    fn close_form(&mut self) {
+        self.line("  closeform 999".into());
     }
-    fn text_checked(&mut self, _form: u32, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+    fn text_checked(&mut self, _form: u32, field: LobbyText, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        let (which, arg) = field.host_fields();
         Some(match which {
             EE_SCREENS_TEXT_STRING => format!("S{arg}").into_bytes(),
             EE_SCREENS_TEXT_SAVED_EXTENSION => b".ees".to_vec(),
@@ -566,7 +568,8 @@ impl LobbyHost for World {
             _ => panic!("text {which:#x}"),
         })
     }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
+    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
+        let (which, arg) = target.host_fields();
         match which {
             EE_SCREENS_TEXT_LABEL => {
                 let x = self.ctl(form, arg);

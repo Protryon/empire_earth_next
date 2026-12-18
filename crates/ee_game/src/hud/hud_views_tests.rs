@@ -363,18 +363,11 @@ fn hud_reads_over_the_views() {
         assert_eq!(citizen.tile(world), (5, -3));
         assert_eq!(citizen.icon(world), (0xb00, 19.0 / 40.0));
     });
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| portrait(EE_SCREENS_PT_OP_LOCAL, c, sim_world)),
-        Some(1)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| portrait(EE_SCREENS_PT_OP_PRODUCTION, c, sim_world)),
-        Some(1234)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| portrait(EE_SCREENS_PT_OP_RESEARCH, c, sim_world)),
-        Some(-1)
-    );
+    ee_sim::world::game_hooks::with_world(|world| {
+        assert!(portrait_local(c, world));
+        assert_eq!(portrait_production(c, world), 1234);
+        assert_eq!(portrait_research(c, world), -1);
+    });
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| upgrade(EE_SCREENS_UP_OP_FIRST_UNIT, sim_world)),
         Some(c)

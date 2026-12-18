@@ -9,7 +9,7 @@
 //! portrait's members after. `golden_portrait.txt` is the new side's host log: per call its kind and per op
 //! `op a b answer|floats in|floats out|text` (units and nodes as stable handles).
 
-use super::*;
+use super::{replay::*, *};
 
 const GOLDEN: &str = include_str!("../golden_portrait.txt");
 
@@ -23,20 +23,19 @@ struct Op {
     text: String,
 }
 
-struct Replay<'a> {
+struct Trace<'a> {
     ops: std::slice::Iter<'a, Op>,
     case: String,
 }
 
-impl PortraitHost for Replay<'_> {
+impl Replay for Trace<'_> {
     fn level_text(&mut self, text: &str) {
-        let sim_world = &mut ee_sim::World::new();
         let want = self.ops.as_slice().first().expect("extra portrait text");
         assert_eq!(text, want.text, "{}: the text", self.case);
-        self.op(EE_SCREENS_PT_OP_TEXT, 0, text.len() as i64, &mut [], sim_world);
+        self.op(EE_SCREENS_PT_OP_TEXT, 0, text.len() as i64, &mut []);
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], _sim_world: &ee_sim::World) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
         let want = self.ops.next().unwrap_or_else(|| panic!("{}: an extra op {op} {a} {b}", self.case));
         assert_eq!((op, a, b), (want.op, want.a, want.b), "{}", self.case);
         let bits: Vec<u32> = f.iter().map(|x| x.to_bits()).collect();
@@ -68,7 +67,6 @@ fn parse_op(line: &str) -> Op {
 
 #[test]
 fn replays_the_golden() {
-    let sim_world = &mut ee_sim::World::new();
     let mut case = String::new();
     let mut kind = ' ';
     let mut ops: Vec<Op> = Vec::new();
@@ -85,17 +83,20 @@ fn replays_the_golden() {
             ops.clear();
         } else if let Some(r) = line.strip_prefix("= ") {
             let want: i64 = r.parse().unwrap();
-            let mut h = Replay { ops: ops.iter(), case: format!("{case} {kind}") };
+            let mut h = Trace { ops: ops.iter(), case: format!("{case} {kind}") };
             let got = match kind {
                 'U' => {
-                    update(&mut h, sim_world);
+                    update(&mut h);
                     0
                 }
-                'D' => draw(&mut h, sim_world),
-                'H' => help(&mut h, sim_world) as i64,
-                'M' => mouse_down(&mut h, sim_world),
+                'D' => draw(&mut h),
+                'H' => help(&mut h) as i64,
+                'M' => {
+                    mouse_down(&mut h);
+                    0
+                }
                 'S' => {
-                    set_unit(&mut h, arg, sim_world);
+                    set_unit(&mut h, arg);
                     0
                 }
                 _ => panic!("{kind}"),
@@ -115,10 +116,10 @@ fn replays_the_golden() {
 
 #[test]
 fn both_bars_split_the_rectangle() {
-    let s = State { level: 0, first: true, second: true };
+    let s = State { level: 0, training: true, improvement: true };
     let (first, second) = bar_rectangles([0.0, 10.0, 40.0, 30.0], s);
     assert_eq!(second, [0.0, 10.0, 40.0, 20.0]);
     assert_eq!(first, [0.0, 11.0, 40.0, 30.0]);
-    let (first, second) = bar_rectangles([0.0, 10.0, 40.0, 30.0], State { second: false, ..s });
+    let (first, second) = bar_rectangles([0.0, 10.0, 40.0, 30.0], State { improvement: false, ..s });
     assert_eq!((first, second), ([0.0, 10.0, 40.0, 30.0], [0.0, 10.0, 40.0, 30.0]));
 }

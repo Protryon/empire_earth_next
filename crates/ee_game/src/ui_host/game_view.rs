@@ -21,7 +21,16 @@ use ee_audio::sound::conductorobj::ConductorId;
 use ee_audio::sound::managerobj::SoundManagerId;
 
 use crate::hud::main_game::*;
-use crate::input::camera::*;
+// Only the pre-migration host replay still asks for these camera reads.
+#[cfg(test)]
+mod camera_replay {
+    pub const EE_SCREENS_GAME_CAM_FREE: u32 = 0x283; // -> gFreeCamera
+    pub const EE_SCREENS_GAME_CAM_ZOOM: u32 = 0x286; // -> the camera's zoom
+    pub const EE_SCREENS_GAME_CAM_GRAB_SPEED: u32 = 0x287; // -> the settings' grab scroll speed
+    pub const EE_SCREENS_GAME_CAM_ZOOM_ENABLED: u32 = 0x289; // (wheel) -> gZoomEnabled (wheel) or the settings' (keys)
+    pub const EE_SCREENS_GAME_CAM_CINEMATIC: u32 = 0x28a; // -> gWorld.mInCinematic
+    pub const EE_SCREENS_GAME_CAM_MAX_ZOOM: u32 = 0x28e; // -> gCameraMaxZoom (the port's farther zoom-out)
+}
 use crate::lobby::lobby_form::{
     EE_SCREENS_GAME_LE_HEADER_PLAYERS, EE_SCREENS_GAME_LE_IS_CLIENT, EE_SCREENS_TEXT_LE_MAP_TYPE,
     EE_SCREENS_TEXT_LE_MISSING,
@@ -61,6 +70,8 @@ use crate::menu::splash::{
     EE_SCREENS_GAME_SS_HUMANS, EE_SCREENS_GAME_SS_PLAYER, EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR, EE_SCREENS_TEXT_SS_NAME,
     EE_SCREENS_TEXT_SS_SUFFIX,
 };
+#[cfg(test)]
+use camera_replay::*;
 
 // ---- the groups (`ee_screenscpp_game_view`'s and `ee_screenscpp_game_texts`' first argument)
 
@@ -236,16 +247,19 @@ pub(crate) enum Sound {
 pub(crate) fn group_of(op: u32) -> Option<(u32, u32)> {
     let g = match op {
         #[cfg(test)]
+        EE_SCREENS_GAME_CAM_GRAB_SPEED | EE_SCREENS_GAME_CAM_ZOOM_ENABLED | EE_SCREENS_GAME_CAM_MAX_ZOOM => {
+            EE_SCREENS_VIEW_SETTINGS
+        }
+        #[cfg(test)]
+        EE_SCREENS_GAME_CAM_CINEMATIC | EE_SCREENS_GAME_CAM_ZOOM => EE_SCREENS_VIEW_WORLD,
+        #[cfg(test)]
         EE_SCREENS_GAME_PGS_PAGE | EE_SCREENS_GAME_PGS_SCREENSHOTS => EE_SCREENS_VIEW_SETTINGS,
         EE_SCREENS_GAME_CURRENT_RASTERIZER
         | EE_SCREENS_GAME_RASTERIZER_COUNT
         | EE_SCREENS_GAME_NOT_KOREAN
-        | EE_SCREENS_GAME_CAM_GRAB_SPEED
-        | EE_SCREENS_GAME_CAM_ZOOM_ENABLED
         | EE_SCREENS_GAME_DIFFICULTY
         | EE_SCREENS_GAME_SCREEN_ACTIVE
         | EE_SCREENS_GAME_SAVED_MAIN_FORM
-        | EE_SCREENS_GAME_CAM_MAX_ZOOM
         | EE_SCREENS_GAME_MG_HIDDEN_MODE
         | EE_SCREENS_GAME_LE_HEADER_PLAYERS => EE_SCREENS_VIEW_SETTINGS,
         EE_SCREENS_GAME_IS_SERVER
@@ -259,8 +273,6 @@ pub(crate) fn group_of(op: u32) -> Option<(u32, u32)> {
         | EE_SCREENS_GAME_MG_CAMERA_MODE
         | EE_SCREENS_GAME_MG_LOCK_SPEED
         | EE_SCREENS_GAME_MG_GAME_SPEED
-        | EE_SCREENS_GAME_CAM_CINEMATIC
-        | EE_SCREENS_GAME_CAM_ZOOM
         | EE_SCREENS_GAME_GO_USER_PAUSED
         | EE_SCREENS_GAME_DS_PLAYERS
         | EE_SCREENS_GAME_DS_CURRENT
@@ -289,12 +301,15 @@ pub(crate) fn value(op: u32, a: u32, v: &EeScreensGameView) -> u32 {
         EE_SCREENS_GAME_PGS_PAGE => v.pgs_page as u32,
         #[cfg(test)]
         EE_SCREENS_GAME_PGS_SCREENSHOTS => b(v.pgs_screenshots),
+        #[cfg(test)]
         EE_SCREENS_GAME_CAM_GRAB_SPEED => v.grab_scroll_speed.to_bits(),
         // (a: the wheel's gZoomEnabled, else the settings')
+        #[cfg(test)]
         EE_SCREENS_GAME_CAM_ZOOM_ENABLED => b(if a != 0 { v.zoom_enabled } else { v.settings_zoom_enabled }),
         EE_SCREENS_GAME_DIFFICULTY => v.difficulty as u32,
         EE_SCREENS_GAME_SCREEN_ACTIVE => b(v.screen_active),
         EE_SCREENS_GAME_SAVED_MAIN_FORM => b(v.saved_main_form),
+        #[cfg(test)]
         EE_SCREENS_GAME_CAM_MAX_ZOOM => v.max_zoom.to_bits(),
         EE_SCREENS_GAME_MG_HIDDEN_MODE => v.hidden_mode as u32,
         EE_SCREENS_GAME_MG_SPEED_TABLE => match a {
@@ -316,7 +331,9 @@ pub(crate) fn value(op: u32, a: u32, v: &EeScreensGameView) -> u32 {
         EE_SCREENS_GAME_MG_CAMERA_MODE => v.camera_mode as u32,
         EE_SCREENS_GAME_MG_LOCK_SPEED => b(v.lock_speed),
         EE_SCREENS_GAME_MG_GAME_SPEED => v.game_speed.to_bits(),
+        #[cfg(test)]
         EE_SCREENS_GAME_CAM_CINEMATIC => b(v.cinematic),
+        #[cfg(test)]
         EE_SCREENS_GAME_CAM_ZOOM => v.zoom.to_bits(),
         EE_SCREENS_GAME_GO_USER_PAUSED => b(v.user_paused),
         EE_SCREENS_GAME_DS_PLAYERS => v.players,
@@ -336,7 +353,11 @@ pub(crate) fn value(op: u32, a: u32, v: &EeScreensGameView) -> u32 {
 /// The ops the view answers: the reads, the sound objects', the chat log's count, the form question, the loading
 /// screen's slot and the two colour ops. `None` for the others (the C++ host's).
 pub(crate) fn op<H: ViewHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32, sim_world: &ee_sim::World) -> Option<u32> {
-    if matches!(op, EE_SCREENS_GAME_FREE_CAMERA | EE_SCREENS_GAME_CAM_FREE) {
+    #[cfg(test)]
+    if op == EE_SCREENS_GAME_CAM_FREE {
+        return Some(u32::from(h.free_camera()));
+    }
+    if op == EE_SCREENS_GAME_FREE_CAMERA {
         return Some(u32::from(h.free_camera()));
     }
     if let Some((group, arg)) = group_of(op) {

@@ -71,7 +71,45 @@ impl Replay<'_> {
     }
 }
 
+// Translate the original camera and minimap calls at the trace boundary.
+// No production command needs to know these numeric keys or scratch slots.
 impl GaHost for Replay<'_> {
+    fn change_view(&mut self, command: ViewCommand, world: &mut ee_sim::World) {
+        let mut f = [0.0; 8];
+        let (op, field, handle) = match command {
+            ViewCommand::SetLocation(position) => {
+                f[..3].copy_from_slice(&position);
+                (27, 0, 0)
+            }
+            ViewCommand::PreserveZoom => (27, 1, 0),
+            ViewCommand::MarkChanged => (27, 2, 0),
+            ViewCommand::Follow(unit) => (27, 3, unit.get()),
+            ViewCommand::Scroll { dx, dy } => {
+                f[..2].copy_from_slice(&[dx, dy]);
+                (27, 5, 0)
+            }
+            ViewCommand::StopFollowing => (27, 6, 0),
+            ViewCommand::RefreshMinimap => (28, 1, 0),
+        };
+        let mut i = [0; 8];
+        i[0] = field;
+        self.op(op, &mut EeScreensGaFields::zeroed(ActionKind::Unbound), handle, &mut i, &mut f, world);
+    }
+
+    fn camera_zoom(&mut self, world: &mut ee_sim::World) -> f32 {
+        let mut f = [0.0; 8];
+        let mut i = [0; 8];
+        i[0] = 4;
+        self.op(27, &mut EeScreensGaFields::zeroed(ActionKind::Unbound), 0, &mut i, &mut f, world);
+        f[0]
+    }
+
+    fn minimap_point(&mut self, action: &mut EeScreensGaFields, world: &mut ee_sim::World) -> (f32, f32) {
+        let mut f = [0.0; 8];
+        self.op(28, action, 0, &mut [0; 8], &mut f, world);
+        (f[0], f[1])
+    }
+
     fn select_units(
         &mut self,
         r: &mut EeScreensGaFields,

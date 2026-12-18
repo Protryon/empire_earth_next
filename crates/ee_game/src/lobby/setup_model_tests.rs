@@ -123,3 +123,25 @@ fn setup_commands_update_the_model_once_and_reject_stale_lines() {
     assert!(model.control(215).checked);
     assert!(model.fired.is_empty());
 }
+
+#[test]
+fn typed_model_operations_match_the_original_host_words() {
+    let requests = [
+        LobbyCall::Show { control: TEAM, mode: 1 },
+        LobbyCall::TriggerHere { control: TEAM, trigger: Fire::Selection, event: EE_SCREENS_LE_TEAM },
+        LobbyCall::Trigger { form: LE_FORM_LOBBY, control: TEAM, trigger: Fire::ButtonUp, event: EE_SCREENS_LE_TEAM },
+        LobbyCall::HasTrigger { control: TEAM, trigger: Fire::RightUp },
+        LobbyCall::Checkbox(215),
+        LobbyCall::SetCheckbox { control: 215, checked: true },
+        LobbyCall::ComboClear(TEAM),
+        LobbyCall::ComboSelect { control: TEAM, line: 3 },
+        LobbyCall::TypeSelect { control: TYPE, line: Some(2) },
+        LobbyCall::TypeSelect { control: TYPE, line: None },
+        LobbyCall::ComboLines(TEAM),
+        LobbyCall::RemoveFirstLine(TEAM),
+        LobbyCall::IsServer,
+    ];
+    for request in requests {
+        assert_eq!(ControlOp::try_from(request), ControlOp::try_from(request.host_fields()), "{request:?}");
+    }
+}

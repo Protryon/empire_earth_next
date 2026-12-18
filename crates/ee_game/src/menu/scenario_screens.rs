@@ -18,13 +18,13 @@ use crate::menu::custom_campaign::{
     EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, EE_SCREENS_TEXT_FORM_LIST_APPEND, EE_SCREENS_TEXT_FORM_LIST_DATA,
 };
 use crate::menu::menus::{
-    EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, EE_SCREENS_OP_OPEN_FORM, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_TRIGGER,
-    EE_SCREENS_TEXT_CAMPAIGN_LOAD, EE_SCREENS_TEXT_CAMPAIGN_NAME, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_LABEL_LINES,
+    EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_TRIGGER, EE_SCREENS_TEXT_CAMPAIGN_LOAD,
+    EE_SCREENS_TEXT_CAMPAIGN_NAME, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_LABEL_LINES,
 };
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 use crate::menu::settings_form::{
-    EE_SCREENS_GAME_MASTER_VOLUME, EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_CLOSE_FORM, EE_SCREENS_OP_COMBO_CLEAR,
-    EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_GROUP, EE_SCREENS_TEXT_COMBO_APPEND,
+    EE_SCREENS_GAME_MASTER_VOLUME, EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT,
+    EE_SCREENS_OP_GROUP, EE_SCREENS_TEXT_COMBO_APPEND,
 };
 
 // ---- the events (EEScreenEvent::mEvent)
@@ -65,6 +65,7 @@ pub const EE_SCREENS_OP_LABEL_LINE_COUNT: u32 = 0x183; // (control) -> a text la
 pub const EE_SCREENS_OP_LABEL_START_LINE: u32 = 0x184; // (control, line) SetStartingDisplayLine
 pub const EE_SCREENS_OP_ADD_TRIGGER: u32 = 0x185; // Queue this screen event for the next input pass.
 pub const EE_SCREENS_OP_SLEEP: u32 = 0x186; // (ms) PlatSleep
+#[cfg(test)]
 pub const EE_SCREENS_OP_OPEN_MAIN_GAME_FORM: u32 = 0x187; // OpenForm(the manager's main game form)
 pub const EE_SCREENS_GAME_SI_FLAGS: u32 = 0x188; // -> the intro manager's flags (SI_FLAG_*)
 pub const EE_SCREENS_GAME_SI_SET_FLAG: u32 = 0x189; // (flag, on) sets one
@@ -164,6 +165,25 @@ impl Default for ScenarioScreens {
 /// The toolkit's and the game's calls of the two forms. `form` names the form a call acts on. Texts are the game's
 /// UTF-8 bytes.
 pub trait ScenarioHost {
+    #[cfg(not(test))]
+    fn open_screen(&mut self, from: u32, id: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn open_screen(&mut self, from: u32, id: u32, world: &mut ee_sim::World) {
+        self.call(from, crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn close_screen(&mut self, from: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn close_screen(&mut self, from: u32, world: &mut ee_sim::World) {
+        self.call(from, crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn open_main_game(&mut self, from: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn open_main_game(&mut self, from: u32, world: &mut ee_sim::World) {
+        self.call(from, crate::menu::scenario_screens::EE_SCREENS_OP_OPEN_MAIN_GAME_FORM, 0, 0, 0, 0, world);
+    }
+
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` on `form` with up to four arguments and an answer.
     fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
@@ -431,14 +451,14 @@ pub fn dispatch<H: ScenarioHost>(
             // the selected scenario's header into the intro form, which opens; one that does not open is reported
             let Some(name) = selected_scenario(host, sim_world) else { return true };
             if host.put_text(f, EE_SCREENS_TEXT_CS_START, 0, &name, sim_world) == 2 {
-                host.call(f, EE_SCREENS_OP_OPEN_FORM, i, 0, 0, 0, sim_world);
+                host.open_screen(f, i, sim_world);
             } else {
                 let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED, sim_world);
                 close_campaign_message(host, &error, &name, sim_world);
             }
         }
         EE_SCREENS_CS_BACK | EE_SCREENS_CS_CLOSE_CALLBACK => {
-            host.call(f, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, sim_world);
+            host.close_screen(f, sim_world);
         }
         EE_SCREENS_CS_CLOSE | EE_SCREENS_SI_MOUSE => {}
         EE_SCREENS_SI_BACK => {
@@ -446,13 +466,13 @@ pub fn dispatch<H: ScenarioHost>(
             host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0, sim_world);
             let flags = flags(host, sim_world);
             if flags & EE_SCREENS_SI_FLAG_IN_GAME != 0 {
-                host.call(i, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, sim_world);
+                host.close_screen(i, sim_world);
             } else if flags & EE_SCREENS_SI_FLAG_LOADING != 0 {
-                host.call(i, EE_SCREENS_OP_OPEN_MAIN_GAME_FORM, 0, 0, 0, 0, sim_world);
+                host.open_main_game(i, sim_world);
             } else if flags & EE_SCREENS_SI_FLAG_CAMPAIGN != 0 {
-                host.call(i, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, sim_world);
+                host.close_screen(i, sim_world);
             } else {
-                host.call(i, EE_SCREENS_OP_OPEN_FORM, SC_FORM_SCENARIO_LOAD, 0, 0, 0, sim_world);
+                host.open_screen(i, SC_FORM_SCENARIO_LOAD, sim_world);
             }
         }
         EE_SCREENS_SI_BRIEFING => {

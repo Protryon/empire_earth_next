@@ -10,9 +10,19 @@ struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
     answer: F,
     log: Vec<String>,
     next_message: usize,
+    view: Vec<ViewCommand>,
 }
 
 impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> GaHost for Script<F> {
+    fn change_view(&mut self, command: ViewCommand, _: &mut ee_sim::World) {
+        self.view.push(command);
+    }
+    fn camera_zoom(&mut self, _: &mut ee_sim::World) -> f32 {
+        0.5
+    }
+    fn minimap_point(&mut self, _: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
+        unreachable!("script never asks for the minimap location")
+    }
     fn select_units(
         &mut self,
         r: &mut EeScreensGaFields,
@@ -56,7 +66,7 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> GaHost for Scrip
 }
 
 fn script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64>(answer: F) -> Script<F> {
-    Script { answer, log: Vec::new(), next_message: 0x1000 }
+    Script { answer, log: Vec::new(), next_message: 0x1000, view: Vec::new() }
 }
 
 #[test]
@@ -131,6 +141,40 @@ fn the_build_centres_its_footprint() {
 }
 
 #[test]
+fn camera_repositions_before_reapplying_zoom() {
+    let world = &mut ee_sim::World::new();
+    let mut fields = EeScreensGaFields::zeroed(ActionKind::CenterCamera);
+    fields.mUnitID = -1;
+    fields.mLocation = [3.5, 6.5, 1.25];
+    let mut h = script(|_, _, _, _| panic!("camera should use typed commands"));
+    Ga::new(&mut fields, &mut h).run(world);
+    assert_eq!(
+        h.view,
+        [ViewCommand::SetLocation(fields.mLocation), ViewCommand::PreserveZoom, ViewCommand::MarkChanged,]
+    );
+}
+
+#[test]
+fn camera_follow_resolves_the_target_again_at_dispatch() {
+    let world = &mut ee_sim::World::new();
+    let mut fields = EeScreensGaFields::zeroed(ActionKind::CenterCamera);
+    fields.mUnitID = 72;
+    let mut h = script(|op, handle, i, _| match (op, handle, i[0]) {
+        (EE_SCREENS_GA_OP_WORLD_UNIT, 0, 72) => 0,
+        (EE_SCREENS_GA_OP_WORLD_UNIT, 0, 73) => 4,
+        (EE_SCREENS_GA_OP_UNIT, 4, EE_SCREENS_GA_U_TILE_NODE) => 1,
+        (EE_SCREENS_GA_OP_UNIT, 4, EE_SCREENS_GA_U_COMPLEX) => 5,
+        (EE_SCREENS_GA_OP_CLASS, 5, EE_SCREENS_GA_C_TYPE) => EE_SCREENS_GA_TYPE_CAMERA_OBJECT,
+        other => panic!("unexpected camera lookup {other:?}"),
+    });
+    Ga::new(&mut fields, &mut h).run(world);
+    assert!(h.view.is_empty(), "an expired unit cannot become a camera target");
+    fields.mUnitID = 73;
+    Ga::new(&mut fields, &mut h).run(world);
+    assert_eq!(h.view, [ViewCommand::Follow(core::num::NonZeroUsize::new(4).unwrap())]);
+}
+
+#[test]
 fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
     let sim_world = &mut ee_sim::World::new();
     let _scroll = SCROLL_LOCK.lock().unwrap();
@@ -157,14 +201,6 @@ fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
             f[0] = 1.5;
             0
         }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_ZOOM) => {
-            f[0] = 0.5;
-            0
-        }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_SCROLL) => {
-            assert!(f[0] < 0.0 && f[1] == 0.0);
-            0
-        }
         _ => 0,
     });
     assert!(Ga::new(&mut r, &mut h).scroll_update((1.0, 50.0), sim_world));
@@ -180,6 +216,7 @@ fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
         .filter(|l| l.starts_with(&format!("{EE_SCREENS_GA_OP_SCROLL} 0x0 [{EE_SCREENS_GA_S_POLL_STOP},")))
         .count();
     assert_eq!(stops, 1);
+    assert!(matches!(h.view.as_slice(), [ViewCommand::Scroll { dx, dy }] if *dx < 0.0 && *dy == 0.0));
     scroll_velocity_reset();
 }
 
@@ -199,6 +236,16 @@ struct EditorScript {
 }
 
 impl GaHost for EditorScript {
+    fn change_view(&mut self, _: ViewCommand, _: &mut ee_sim::World) {
+        unreachable!("editor script does not control the camera")
+    }
+    fn camera_zoom(&mut self, _: &mut ee_sim::World) -> f32 {
+        unreachable!("editor script does not query zoom")
+    }
+    fn minimap_point(&mut self, _: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
+        unreachable!("editor script does not query the minimap")
+    }
+
     fn select_units(
         &mut self,
         _: &mut EeScreensGaFields,

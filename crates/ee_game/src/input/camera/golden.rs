@@ -69,39 +69,66 @@ impl CameraHost for World {
         self.out.push("  camchanged".into());
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn freeze(&mut self, frozen: bool) {
+        self.frozen = frozen;
+    }
+    fn present(&self, axis: Axis) -> bool {
+        self.present[axis as usize]
+    }
+    fn value(&self, axis: Axis) -> i32 {
+        self.values[axis as usize]
+    }
+    fn wheel_delta(&self) -> i32 {
+        self.normalized[Axis::Wheel as usize]
+    }
+    fn free(&self) -> bool {
+        self.free
+    }
+    fn zoom(&self) -> f32 {
+        f(self.zoom)
+    }
+    fn grab_speed(&self) -> f32 {
+        f(self.speed)
+    }
+    fn max_zoom(&self) -> f32 {
+        f(self.max)
+    }
+    fn zoom_enabled(&self, source: ZoomSource) -> bool {
+        match source {
+            ZoomSource::Wheel => self.wheel_on,
+            ZoomSource::Keys => self.zoom_on,
+        }
+    }
+    fn cinematic(&self, _: &ee_sim::World) -> bool {
+        self.cinema
+    }
+    // The trace driver substitutes this polynomial for UMCos.
+    fn cosine(&self, angle: f32) -> f32 {
+        1.0 - angle * angle * 0.5
+    }
+    fn mode(&self, _: &ee_sim::World) -> u32 {
+        self.mode
+    }
+    fn reset_mode(&mut self, _: &mut ee_sim::World) {
+        self.out.push("  setmode 0".into());
+        self.mode = 0;
+    }
+    fn record_grab(&mut self, form: usize, grabbing: bool) {
+        assert_eq!(form, self.form, "a grab runs on its own form");
+        if grabbing {
+            self.out.push(format!("  mousemove {} {}", FORMS[form], GRAB_NAMES[form]));
+            self.moves[form] = format!("saved:{}", self.moves[form]);
+        } else {
+            let saved = self.moves[form].strip_prefix("saved:").expect("a held grab").to_string();
+            self.out.push(format!("  mousemove {} {saved}", FORMS[form]));
+            self.moves[form] = saved;
+        }
+    }
+}
+
+impl MainGameHost for World {
+    fn call(&mut self, op: u32, a: u32, b: u32, _world: &mut ee_sim::World) -> u32 {
         match op {
-            EE_SCREENS_GAME_CAM_FREEZE => self.frozen = a != 0,
-            EE_SCREENS_GAME_CAM_MOUSE_PRESENT => return self.present[a as usize] as u32,
-            EE_SCREENS_GAME_CAM_MOUSE_VALUE => {
-                return if b != 0 { self.normalized[a as usize] } else { self.values[a as usize] } as u32
-            }
-            EE_SCREENS_GAME_CAM_FREE => return self.free as u32,
-            EE_SCREENS_GAME_CAM_ZOOM => return self.zoom,
-            EE_SCREENS_GAME_CAM_GRAB_SPEED => return self.speed,
-            EE_SCREENS_GAME_CAM_ZOOM_ENABLED => return if a != 0 { self.wheel_on } else { self.zoom_on } as u32,
-            EE_SCREENS_GAME_CAM_CINEMATIC => return self.cinema as u32,
-            EE_SCREENS_GAME_CAM_MAX_ZOOM => return self.max,
-            // (the driver's stand-in for UMCos)
-            EE_SCREENS_GAME_CAM_COS => return (1.0 - f(a) * f(a) * 0.5).to_bits(),
-            EE_SCREENS_OP_CAM_GRAB_BEGIN => {
-                let form = self.form;
-                assert_eq!(a as usize, form, "a grab runs on its own form");
-                self.out.push(format!("  mousemove {} {}", FORMS[form], GRAB_NAMES[form]));
-                self.moves[form] = format!("saved:{}", self.moves[form]);
-            }
-            EE_SCREENS_OP_CAM_GRAB_END => {
-                let form = self.form;
-                // (the form's mouse move event is the grab while it holds; the saved one comes back)
-                let saved = self.moves[form].strip_prefix("saved:").expect("a held grab").to_string();
-                self.out.push(format!("  mousemove {} {saved}", FORMS[form]));
-                self.moves[form] = saved;
-            }
-            EE_SCREENS_GAME_MG_CAMERA_MODE => return self.mode,
-            EE_SCREENS_GAME_MG_SET_CAMERA_MODE => {
-                self.out.push(format!("  setmode {}", a as i32));
-                self.mode = a;
-            }
             EE_SCREENS_GAME_MG_SELECTED_COMMAND => {
                 return if self.unit.iter().all(|&u| u) { self.commands[a as usize] } else { 0 };
             }
@@ -123,12 +150,6 @@ impl CameraHost for World {
             other => panic!("unexpected op {other:#x}"),
         }
         0
-    }
-}
-
-impl MainGameHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
-        CameraHost::call(self, op, a, b, sim_world)
     }
     fn put_text(&mut self, which: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) {
         panic!("unexpected text {which:#x}");
@@ -288,4 +309,33 @@ fn golden_camera() {
         assert_eq!(w.out.len(), expected.len(), "case {n}: extra lines {:?}", &w.out[expected.len()..]);
     }
     assert_eq!(kinds.len(), 22);
+}
+
+#[test]
+fn wheel_uses_signed_normalized_motion_and_its_own_enable_flag() {
+    let world = &mut ee_sim::World::new();
+    let mut h = World { zoom: 0.5f32.to_bits(), max: 1.0f32.to_bits(), wheel_on: true, ..Default::default() };
+    let wheel = Axis::Wheel as usize;
+    h.values[wheel] = 120;
+    h.normalized[wheel] = -1;
+    wheel_zoom(&mut h, world);
+    assert!(h.out.is_empty(), "missing wheel must not adjust zoom");
+    h.present[wheel] = true;
+    hot_key_zoom(&mut h, true, world);
+    assert!(h.out.is_empty(), "key zoom is disabled");
+    wheel_zoom(&mut h, world);
+    assert_eq!(h.zoom, 0.55f32.to_bits());
+    h.normalized[wheel] = 20;
+    wheel_zoom(&mut h, world);
+    assert_eq!(h.zoom, 0.0f32.to_bits());
+}
+
+#[test]
+fn leaving_zoom_mode_resets_before_applying_another_step() {
+    let world = &mut ee_sim::World::new();
+    let mut h = World { mode: MODE_ZOOM, zoom_on: true, zoom: 0.5f32.to_bits(), ..Default::default() };
+    hot_key_zoom(&mut h, false, world);
+    assert_eq!(h.out, ["  setmode 0", "  resetzoom", "  camchanged"]);
+    assert_eq!(h.mode, 0);
+    assert_eq!(h.zoom, 1.0f32.to_bits());
 }

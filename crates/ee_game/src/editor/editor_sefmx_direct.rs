@@ -12,7 +12,6 @@ use ee_base::math::types::GeTransformation;
 
 use crate::editor::editor_form::*;
 use crate::editor::editor_sefmx::*;
-use crate::editor::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
 use crate::gamecpp::globals::set;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 use crate::ui_runtime::world_form;
@@ -48,7 +47,6 @@ pub(crate) fn answer(
     f: &mut [f32; 4],
     sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
-    let seelx = |k: u32| EE_SCREENS_SEFMX_SEELX + k;
     match op {
         EE_SCREENS_SEFMX_FORM_OPEN => {
             if let Some(form) = world_form::get(ptr(p[1])) {
@@ -114,8 +112,6 @@ pub(crate) fn answer(
                 _ => r.bottom,
             };
         }
-        _ if op == seelx(EE_SCREENS_SEELX_MOUSE_X) => f[0] = crate::gamecpp::msg_direct::mouse_position().x,
-        _ if op == seelx(EE_SCREENS_SEELX_MOUSE_Y) => f[0] = crate::gamecpp::msg_direct::mouse_position().y,
         // ---- the mini map
         EE_SCREENS_SEFMX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
         EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(sim_world),
@@ -407,38 +403,6 @@ pub(crate) fn seunx(
             slot(crate::gamecpp::records::player_at(&sim_world.shared, i[0] as u32 as usize) as usize)
         }
         _ => return crate::editor::editor_seunx_direct::seunx(owner, session, op, p, i, f, out, sim_world),
-    }
-    Some(0)
-}
-
-/// Map table discovery, random seed and whole-map actions.
-pub(crate) fn sempx(op: u32, i: &[i32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
-    use crate::editor::editor_map::EE_SCREENS_SEMP_OP_TERRAIN_COUNT;
-    use crate::editor::editor_tabsx::*;
-    use crate::editor::editor_whole::{EE_SCREENS_SEW_BLANK_MAP, EE_SCREENS_SEW_RANDOM_MAP};
-    let t = || crate::editor::editor_setnx::terrain(i[0] as u32 as usize);
-    match op {
-        EE_SCREENS_SEMP_OP_TERRAIN_COUNT => return Some(ee_data::db_tables::terrains().len() as i32),
-        EE_SCREENS_SEMPX_TERRAIN_EXISTS => return Some(t().is_some() as i32),
-        EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR => {
-            return Some(t().is_some_and(|row| {
-                crate::gamecpp::records::terrain_record(crate::editor::editor_setnx::table(row.table)).mIsInEditor
-            }) as i32)
-        }
-        EE_SCREENS_SEMPX_TERRAIN_ID => return t().map(|row| row.id),
-        EE_SCREENS_SEMPX_TERRAIN_NAME => {
-            return t().map(|row| {
-                crate::gamecpp::records::terrain_record(crate::editor::editor_setnx::table(row.table)).mNameID as i32
-            })
-        }
-        EE_SCREENS_SEMPX_BLANK_MAP => {
-            Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0], sim_world), sim_world)
-        }
-        EE_SCREENS_SEMPX_RANDOM_MAP => {
-            Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0], sim_world), sim_world)
-        }
-        EE_SCREENS_SEMPX_RANDOM_DRAW => return Some(map_seed(ee_base::time::current_time())),
-        _ => return None,
     }
     Some(0)
 }

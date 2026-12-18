@@ -9,10 +9,10 @@ use std::sync::Mutex;
 
 use crate::lobby::lobby_form::*;
 use crate::lobby::setup_model::{check_label, ControlOp, LobbyAct, LobbyPage};
-use crate::menu::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_TEXT_LABEL};
+
 use crate::menu::menus_ffi::Form;
-use crate::menu::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_POST_EVENT};
-use crate::menu::settings_form::{EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT};
+use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
+
 use crate::ui_host::{game_calls, game_cpp::Ffi};
 
 /// The lobby's state (the UI thread's; locked only around its own reads and writes).
@@ -156,63 +156,69 @@ impl LobbyHost for LobbyFormHost {
         }
     }
 
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
-        if op == EE_SCREENS_GAME_LE_BOOT_FREE {
+    fn call(&mut self, form: u32, request: crate::lobby::lobby_form::LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
+        if request == LobbyCall::BootFree {
             self.boot = None;
             return 0;
         }
-        if op == EE_SCREENS_GAME_LE_BOOT_REFUSE {
+        if matches!(request, LobbyCall::BootRefuse(_)) {
             if let Some(player) = self.boot.as_ref() {
                 game_calls::boot_refuse(&mut Ffi, player);
             }
             return 0;
         }
-        if matches!(op, EE_SCREENS_OP_LE_FORM_VISIBLE | EE_SCREENS_OP_CURRENT_FORM_IS) {
+        if let LobbyCall::FormVisible(a) | LobbyCall::CurrentFormIs(a) = request {
             return (crate::iced_ui::nav_top_form() == Some(a)) as u32;
         }
         if self.page.on_lobby(form) {
-            if op == EE_SCREENS_OP_ENTITY_INDEX {
+            if request == LobbyCall::EntityIndex {
                 return self.entity;
             }
-            if let Ok(control_op) = ControlOp::try_from((op, [a, b, c, d])) {
+            if let Ok(control_op) = ControlOp::try_from(request) {
                 return crate::iced_ui::with_lobby(|m| m.apply(control_op));
             }
         }
+        let (op, [a, b, c, d]) = request.host_fields();
         self.game.op(op, a, b, c, d, sim_world)
     }
-    fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.text_checked(form, which, arg, sim_world).unwrap_or_default()
+    fn close_form(&mut self) {
+        crate::ui_runtime::ui_objects_ffi::close_form();
     }
-    fn text_checked(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        if self.page.on_lobby(form) && which == EE_SCREENS_TEXT_LE_CHECK_LABEL {
-            return check_label(arg).map(|id| self.string(id));
+    fn text_checked(&mut self, form: u32, field: LobbyText, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        if let LobbyText::CheckLabel(control) = field {
+            if self.page.on_lobby(form) {
+                return check_label(control).map(|id| self.string(id));
+            }
         }
+        let (which, arg) = field.host_fields();
         self.game.get_checked(which, arg, sim_world)
     }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        if which == EE_SCREENS_TEXT_LE_BOOT_QUESTION {
-            if let Some(player) = self.boot.take() {
-                crate::menu::dialog_inputs_ffi::show(
-                    crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION,
-                    crate::menu::dialog::request::Request::boot(text, player),
-                    false,
-                );
+    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+        match target {
+            TextTarget::BootQuestion => {
+                if let Some(player) = self.boot.take() {
+                    crate::menu::dialog_inputs_ffi::show(
+                        crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION,
+                        crate::menu::dialog::request::Request::boot(text, player),
+                        false,
+                    );
+                }
             }
-            return 0;
-        }
-        if self.page.on_lobby(form) {
-            let put = |m: &mut crate::lobby::setup_model::LobbyControls| match which {
-                EE_SCREENS_TEXT_LABEL => m.control(arg).text = text.to_vec(),
-                EE_SCREENS_TEXT_COMBO_APPEND => m.control(arg).append(text),
-                // (control << 16 | line)
-                _ => m.control(arg >> 16).insert(arg & 0xffff, text),
-            };
-            if matches!(which, EE_SCREENS_TEXT_LABEL | EE_SCREENS_TEXT_COMBO_APPEND | EE_SCREENS_TEXT_COMBO_INSERT) {
-                crate::iced_ui::with_lobby(put);
-                return 0;
+            TextTarget::Label(control) if self.page.on_lobby(form) => {
+                crate::iced_ui::with_lobby(|m| m.control(control).text = text.to_vec())
+            }
+            TextTarget::Append(control) if self.page.on_lobby(form) => {
+                crate::iced_ui::with_lobby(|m| m.control(control).append(text))
+            }
+            TextTarget::Insert { control, line } if self.page.on_lobby(form) => {
+                crate::iced_ui::with_lobby(|m| m.control(control).insert(line, text))
+            }
+            _ => {
+                let (which, arg) = target.host_fields();
+                return self.game.put(which, arg, text, sim_world);
             }
         }
-        self.game.put(which, arg, text, sim_world)
+        0
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         game_calls::string(id)

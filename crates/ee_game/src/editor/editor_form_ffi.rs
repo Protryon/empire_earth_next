@@ -153,7 +153,7 @@ pub(crate) fn construct_editor(
         shell,
         |sim_world| {
             let editor = EDITORS.register(shell, owner, session);
-            crate::input::camera_ffi::ee_screens_camera_grab_reset(1);
+            crate::input::camera_ffi::reset_grab(crate::input::camera::View::Editor);
             editor.build(&mut Host, sim_world);
         },
         sim_world,
@@ -624,7 +624,7 @@ pub(crate) fn editor_slot(
 /// Keep the editor available to action callbacks until all owned resources are released.
 fn destroy_editor(form_state: &EditorForm, sim_world: &mut ee_sim::World) {
     form_state.destroy(&mut Host, sim_world);
-    crate::input::camera_ffi::ee_screens_camera_grab_reset(1);
+    crate::input::camera_ffi::reset_grab(crate::input::camera::View::Editor);
     let shortcuts = core::mem::take(&mut *form_state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()));
     crate::input::hud_shortcuts::live::destroy(shortcuts);
 }

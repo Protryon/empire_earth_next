@@ -25,3 +25,9 @@ Navigation still uses form numbers, and some opening and closing hooks use the g
 ## Verification
 
 Run `cargo test -p ee_game --lib menu::menus::` for command conversion, direct versus posted action sequences, invalid name cleanup, campaign behavior and both legacy replay suites. Run `cargo test -p ee_game --lib iced_ui::` for button messages, interaction tests and snapshots. Run `cargo check -p ee_game --bins` to compile the live host adapters that the test build replaces.
+
+## Navigation after 1f1647c564
+
+The main menu, HUD, editor, lobby, civilization choice, campaign editor, custom campaign, scenario, settings, diplomacy, in-game options, save/load and postgame controllers now request navigation directly. The live host methods call [the UI runtime](../../crates/ee_game/src/ui_runtime/ui_objects_ffi.rs). Form numbers still identify destinations. The four former switch, open, close and open-main-game operation numbers compile only in tests. Replay hosts can still observe the original sequences. External implementations of these Rust host traits must implement the new methods.
+
+Switching replaces the current screen. Opening pushes a screen and returns the posting result where the in-game options menu consumes it. Model-backed requests enter the iced queue before the wakeup message. Opening the lobby still posts its dedicated reset and open event. World forms use the form registry. Closing remains asynchronous so pending modal work finishes in order. The main game form is opened by its registered handle.

@@ -166,7 +166,7 @@ pub fn ee_screens_main_form_show_information(call: &mut FormCallHead, sim_world:
 }
 
 pub(crate) fn construct(form: *mut c_void, sim_world: &mut ee_sim::World) {
-    crate::input::camera_ffi::ee_screens_camera_grab_reset(0);
+    crate::input::camera_ffi::reset_grab(crate::input::camera::View::Game);
     with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
         main_form::construct(&mut Host(call), sim_world)
     });
