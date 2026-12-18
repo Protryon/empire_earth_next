@@ -81,6 +81,17 @@ pub(crate) fn search_terrain(world: &crate::World) -> Option<&EeAStarCmRecord> {
     world.path_manager.as_ref().and_then(|manager| manager.terrain.as_deref()).or(world.continent_record.as_deref())
 }
 
+/// Rebind restored player areas on the same grid used by path queries.
+#[cfg(not(test))]
+pub(crate) fn search_terrain_mut(world: &mut crate::World) -> Option<&mut EeAStarCmRecord> {
+    world
+        .path_manager
+        .as_mut()
+        .and_then(|manager| manager.terrain.as_mut())
+        .or(world.continent_record.as_mut())
+        .map(std::sync::Arc::make_mut)
+}
+
 /// The physics checksum is zero before this world has a continent manager.
 pub fn continent_checksum(world: &crate::World) -> u32 {
     search_terrain(world).map_or(0, |record| record.checksum as u32)

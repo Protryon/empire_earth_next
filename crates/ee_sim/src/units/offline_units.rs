@@ -50,6 +50,9 @@ use resources::Resources;
 
 #[path = "offline_units/active.rs"]
 mod active;
+#[path = "offline_units/herds.rs"]
+mod herds;
+use herds::Herds;
 #[path = "offline_units/contacts.rs"]
 mod contacts;
 #[path = "offline_units/models.rs"]
@@ -98,6 +101,7 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::BTreeMap;
 
+const HERDS: u32 = u32::from_le_bytes(*b"EEUK");
 const MODELS: u32 = u32::from_le_bytes(*b"EEUG");
 const CONTACTS: u32 = u32::from_le_bytes(*b"EEUF");
 const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
@@ -175,6 +179,7 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    herds: Herds,
     contacts: Contacts,
     patrols: Patrols,
     pool: PoolCheckpoint,
@@ -442,6 +447,11 @@ impl UnitArchive {
             let (count, _) = extra.get_mut(&target).ok_or("missing last attacker reference")?;
             *count = count.checked_sub(1).ok_or("missing last attacker reference")?;
         }
+        let herds = Herds::capture(world, player)?;
+        for target in herds.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing herd holder")?;
+            *count = count.checked_sub(1).ok_or("missing herd holder")?;
+        }
         for target in contacts.targets() {
             let (count, _) = extra.get_mut(&target).ok_or("missing contact reference")?;
             *count = count.checked_sub(1).ok_or("missing contact reference")?;
@@ -466,8 +476,20 @@ impl UnitArchive {
         }
         queued.check_counts(world, ids, &selections, extra)?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
-        let archive =
-            Self { contacts, patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self {
+            herds,
+            contacts,
+            patrols,
+            pool,
+            player,
+            roster_only,
+            rows,
+            placement,
+            activity,
+            queued,
+            cargo,
+            selections,
+        };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -494,6 +516,7 @@ impl UnitArchive {
             order.validate(&self.rows)?;
         }
         self.validate_ghosts()?;
+        self.herds.validate(self)?;
         self.contacts.validate(self)?;
         let mut research_locks = std::collections::BTreeSet::new();
         for (&id, row) in &self.rows {
@@ -625,6 +648,9 @@ impl UnitArchive {
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
         let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), false)?;
+        if self.player.is_none() {
+            self.herds.preflight(world, self, Some(&current.herds))?;
+        }
         if !self.contacts.accepts(&current.contacts)
             || !self.cargo.accepts(&current.cargo)
             || !self.queued.accepts(&current.queued)
@@ -691,6 +717,7 @@ impl UnitArchive {
     }
 
     fn restore_unit_links(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+        self.herds.restore(world, ids, prior.map(|a| &a.herds));
         self.contacts.restore(world, ids, prior.map(|a| &a.contacts));
         for (&id, row) in &self.rows {
             let Some(saved) = row.last_attacker() else { continue };
@@ -835,6 +862,9 @@ impl UnitArchive {
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
         let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
+        if self.herds.present() {
+            file.write_u32(HERDS).map_err(|_| "cannot write herd header")?;
+        }
         if model_count != 0 {
             file.write_u32(MODELS).map_err(|_| "cannot write model header")?;
         }
@@ -937,12 +967,17 @@ impl UnitArchive {
         if model_count != 0 {
             models::write(&self.rows, model_count, &mut file).map_err(|_| "cannot write unit models")?;
         }
+        if self.herds.present() {
+            self.herds.write(&mut file).map_err(|_| "cannot write herd section")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_herds = first == HERDS;
+        let first = if has_herds { file.read_u32().map_err(|_| "missing herd payload")? } else { first };
         let has_models = first == MODELS;
         let first = if has_models { file.read_u32().map_err(|_| "missing model payload")? } else { first };
         let has_contacts = first == CONTACTS;
@@ -1060,11 +1095,28 @@ impl UnitArchive {
         if has_models {
             models::read(&mut rows, &mut file).map_err(|_| "invalid unit models")?;
         }
+        let herds = if has_herds {
+            Herds::read(&mut file, rows.len()).map_err(|_| "invalid herd section")?
+        } else {
+            Herds::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive =
-            Self { contacts, patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self {
+            herds,
+            contacts,
+            patrols,
+            pool,
+            player,
+            roster_only,
+            rows,
+            placement,
+            activity,
+            queued,
+            cargo,
+            selections,
+        };
         archive.validate()?;
         Ok(archive)
     }

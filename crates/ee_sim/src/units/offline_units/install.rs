@@ -46,6 +46,9 @@ impl UnitArchive {
         if self.player.is_none() && world.units().active_resource_users().next().is_some() {
             return Err("destination has resource claims");
         }
+        if self.player.is_none() {
+            self.herds.preflight(world, self, None)?;
+        }
         let flight_controls = self.flight_controls(world, true)?;
         let locks = self.production_locks(world)?;
         if self.patrols.present() {
@@ -218,7 +221,7 @@ impl UnitArchive {
 }
 
 impl Row {
-    fn stats(&self, world: &World) -> Result<Option<StatsHandle>, &'static str> {
+    pub(super) fn stats(&self, world: &World) -> Result<Option<StatsHandle>, &'static str> {
         let seat = world.player(self.binding.owner).ok_or("missing unit seat")?;
         let Some(class) = &self.binding.class else { return Ok(None) };
         let fields = &world.class(class.id).ok_or("missing unit class")?.fields;
