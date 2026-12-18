@@ -88,16 +88,6 @@ pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
     rec::with_unit_class_in(owner, unit, |_, class| class.as_handle()).unwrap_or(0)
 }
 
-/// Marks `unit` dying in the arena and returns whether it is a complex unit.
-pub(super) fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    UnitStep::for_owner(owner, unit, |step| {
-        let Some(id) = step.key else { return false };
-        let units = step.world.units_mut();
-        units.mark_dying(id);
-        units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
-    })
-}
-
 use super::sight_host::{complex_sight as sight, PreparedSight};
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: u64) -> bool {
@@ -126,18 +116,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         );
     }
     fn kill_part(&mut self, part: u64, killed: bool) {
-        if mark_dying_for(self.world_owner(), part) {
-            crate::units::cu_body::kill(self, part, killed, false, false);
-        } else {
-            crate::units::eu_body::game::kill_in(self.world_owner(), part, killed, false, false);
-        }
+        OwnedLiveUnit { owner: self.world_owner(), unit: part }.dispatch_death(killed);
     }
     fn kill_unit(&mut self, other: u64) {
-        if mark_dying_for(self.world_owner(), other) {
-            crate::units::cu_body::kill(self, other, false, false, false);
-        } else {
-            crate::units::eu_body::game::kill_in(self.world_owner(), other, false, false, false);
-        }
+        OwnedLiveUnit { owner: self.world_owner(), unit: other }.dispatch_death(false);
     }
     fn unit_kill(&mut self, unit: u64, flags: i64) {
         crate::units::eu_body::game::kill_in(self.world_owner(), unit, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
@@ -264,10 +246,18 @@ fn departing_dot(world: &crate::World, record: &crate::world::Unit) -> Option<cr
     crate::app::minimap::live::UnitDot::read(world, record)
 }
 
+impl OwnedLiveUnit<'_> {
+    pub(super) fn dispatch_death(&mut self, killed: bool) {
+        if self.depart(Departure::Dying { killed }) {
+            self.taken(false);
+        }
+    }
+}
+
 impl UnitLife for OwnedLiveUnit<'_> {
     fn depart(&mut self, cause: Departure) -> bool {
         use crate::app::minimap::live::{Movement, UnitDot};
-        let killed = matches!(cause, Departure::Death { killed: true });
+        let killed = matches!(cause, Departure::Dying { killed: true } | Departure::Death { killed: true });
         use crate::units::dm_body;
         let unit = self.unit;
         use super::player_lists::{move_off_map, OffMapOp};
@@ -296,6 +286,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
             Camera(bool),
         }
         enum Pause {
+            Complex,
             Remove(u64, Option<super::cu_records::FinalRelease>),
             Hide(u64, PreparedSight, [u32; 2]),
             Image(dm_body::ShownTile),
@@ -328,6 +319,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                     Stage::Camera(complex) => return Some(camera(step, complex, &mut slots)),
                     Stage::Minimap(complex) => return Some(leave(step, complex, &mut slots)),
                     Stage::Begin => match cause.begin(&mut step)? {
+                        DepartureStart::Complex => return Some(Pause::Complex),
                         DepartureStart::Exhausted => {
                             let record = rec::unit_in(step.world, unit)?;
                             return Some(Pause::Exhausted(departing_dot(step.world, record)));
@@ -370,6 +362,18 @@ impl UnitLife for OwnedLiveUnit<'_> {
             });
             let Some(pause) = pause else { return false };
             stage = match pause {
+                Pause::Complex => {
+                    // Complex teardown calls the base death path after releasing
+                    // links and goals. It also owns the UnitTaken notification.
+                    super::cu_body::kill(
+                        &mut super::cu_body::game::Game::for_owner(self.owner),
+                        unit,
+                        killed,
+                        false,
+                        false,
+                    );
+                    return false;
+                }
                 Pause::Remove(tile, release) => {
                     if let Some(release) = release {
                         release.finish(self.owner);

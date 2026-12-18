@@ -316,6 +316,7 @@ fn set_points_key(
 }
 
 pub(super) enum DepartureStart {
+    Complex,
     Exhausted,
     OffMap { tile: u64, player: u64 },
     Sight { tile: u64, at: [u32; 2] },
@@ -433,8 +434,17 @@ impl super::step::UnitStep<'_> {
 
 #[derive(Clone, Copy)]
 pub(super) enum Departure {
-    Death { killed: bool },
-    Gather { amount: i32 },
+    /// Mark the generation dying and select the unit's kill implementation.
+    Dying {
+        killed: bool,
+    },
+    /// Base death, including the last stage of complex teardown.
+    Death {
+        killed: bool,
+    },
+    Gather {
+        amount: i32,
+    },
 }
 
 impl Departure {
@@ -442,6 +452,15 @@ impl Departure {
     /// A death always releases the camera, even when the unit has no dot.
     pub(super) fn begin(self, step: &mut super::step::UnitStep<'_>) -> Option<DepartureStart> {
         match self {
+            Self::Dying { killed } => {
+                let key = step.key?;
+                let units = step.world.units_mut();
+                units.mark_dying(key);
+                if units.get(key)?.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                    return Some(DepartureStart::Complex);
+                }
+                step.start_death(killed)
+            }
             Self::Death { killed } => step.start_death(killed),
             Self::Gather { amount } => {
                 take_resource(step.world, step.handle, amount).then_some(DepartureStart::Exhausted)
