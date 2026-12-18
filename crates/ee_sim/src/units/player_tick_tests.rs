@@ -434,3 +434,41 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     assert_eq!(world.units().get(other).unwrap().complex.mGrowth, 0.75);
     let _ = herd.tick(|_, fields, _, _| assert_eq!(fields.mNumYoung, 1));
 }
+
+#[test]
+fn installed_herd_growth_waits_for_the_simulation_deadline() {
+    use super::super::player_lists::PlayerList;
+    let mut world = World::new();
+    world.configure_rate(16, 1., true);
+    let player = install(&mut world, 1);
+    let mut data = ee_data::tables::SimulationData::default();
+    data.animals.push((
+        ee_data::tables::EeDataAnimalFields { mGrowthStep: 0.125, mGrowInterval: 2000, ..Default::default() },
+        0,
+    ));
+    world.install_data(std::sync::Arc::new(data));
+    let (_, handle) = world.areas_mut().alloc_herd(9);
+    let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
+    fields.mIsActive = true;
+    fields.mNextUpdateTime = 0;
+    fields.mNumYoung = 1;
+    fields.mAnimal = 1;
+    fields.mLists.units = vec![7];
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle];
+    let (child, raw) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, raw)], false);
+    let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
+    cx.mGrowth = 0.5;
+    cx.mGrowTime = 0;
+
+    for (game_time, growth, deadline) in [(10000, 0.625, 12000), (11000, 0.625, 12000), (12000, 0.75, 14000)] {
+        world.update_physics(|clock| clock.mGameTime = game_time as i32);
+        let mut sweep = PlayerSweep::new(PlayerTick { game_time, ..TICK }, None);
+        assert!(matches!(
+            sweep.advance(&mut world, PlayerResume::Validate(player)),
+            Some((_, PlayerAction::UpdateHerd { .. }))
+        ));
+        let cx = &world.units().get(child).unwrap().complex;
+        assert_eq!((cx.mGrowth, cx.mGrowTime), (growth, deadline));
+    }
+}
