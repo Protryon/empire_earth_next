@@ -562,7 +562,7 @@ fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
     let outer = site.outer;
     if let Some((target_type, plan)) = site.new_building {
         let player = plan.finish(host.world_owner()).player;
-        super::goal_view::complete_building(host.world_owner(), (player, outer), target_type);
+        super::cu_body::game::complete_researched(host.world_owner(), (player, outer), target_type);
     }
     let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
     if end.run(host.world_owner(), unit).expect("a unit handle") != goal {
