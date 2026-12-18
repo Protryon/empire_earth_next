@@ -102,7 +102,7 @@ pub(super) enum Launch {
 enum Event {
     Creation(Launch),
     Attached(ProjectileOrder, u64),
-    Replace(ProjectileOrder, crate::units::goals::PendingCombatOrder),
+    Replace(ProjectileOrder, Box<crate::units::goals::PendingCombatOrder>),
     Launched(ProjectileOrder),
     #[cfg(not(test))]
     Tile(ProjectileOrder, ee_base::math::types::GeTransformation),
@@ -142,7 +142,7 @@ impl Launch {
             Self::Install(order) => {
                 let pending = order.begin(world)?;
                 if pending.needs_callback() || world.has_outputs() {
-                    return Some(Event::Replace(order, pending));
+                    return Some(Event::Replace(order, Box::new(pending)));
                 }
                 order
             }
