@@ -254,3 +254,29 @@ fn a_transport_uses_saved_cargo_but_assigns_the_live_complex_unit() {
     world.units_mut().remove(live);
     assert_eq!(transport_assignment(&world, 0, 42).1, 0);
 }
+
+#[test]
+fn explicit_patient_resolves_live_ids_without_requiring_a_present_spec_target() {
+    use crate::units::unit_queries::UnitQueries;
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let (key, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let initial = world.units().holders(key).unwrap();
+    let patient = UnitQueries::order(8).unit;
+    let spec = EeGoalSpec::Heal { target: 8, b1c: true };
+    assert!(Order::Spec(&spec).prepare_in(&mut world).is_none());
+    let (empty, pending) = Construction::Heal { patient, arg: false }.prepare_in(&mut world).unwrap();
+    assert!(pending.is_none());
+    let GoalKind::Heal(state) = &world.goals().get_raw(empty).unwrap().state else { panic!("empty healing order") };
+    assert_eq!(state.target, 0);
+    world.unit_ids.register(8, target as usize);
+    let (bound, pending) = Construction::Heal { patient, arg: true }.prepare_in(&mut world).unwrap();
+    assert!(pending.is_none());
+    assert_eq!(world.units().holders(key), Some(initial + 1));
+    world.unit_ids.register(8, 0);
+    let record = world.goals().get_raw(bound).unwrap();
+    assert!(record.b1c);
+    let GoalKind::Heal(state) = &record.state else { panic!("bound healing order") };
+    assert_eq!(state.target, target);
+}

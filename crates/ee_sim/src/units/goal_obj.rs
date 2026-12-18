@@ -499,15 +499,9 @@ pub(crate) trait GoalMutation: Sized {
     }
 }
 
-impl GoalMutation for (GoalSeed, bool) {
-    type Pending = Option<u64>;
-    fn prepare_in(self, world: &mut World) -> Self::Pending {
-        self.0.insert_in(world, self.1)
-    }
-}
 impl GoalSeed {
     pub(crate) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
-        (self, arg).commit_for(owner)
+        super::goal_spec::make_from(owner, super::goal_spec::Order::Seed(self, arg))
     }
 }
 
@@ -1618,7 +1612,7 @@ mod tests {
     fn formation_clone_samples_the_selected_queue_before_copying() {
         let mut world = World::new();
         world.goals_mut().enable_fixture_orders();
-        let goal = (GoalSeed::Location(Default::default()), true).prepare_in(&mut world).unwrap();
+        let goal = GoalSeed::Location(Default::default()).insert_in(&mut world, true).unwrap();
         let mut shipyard = Box::new(crate::world::Unit::new(true));
         crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
         shipyard.owned_goal_queue_mut(2).unwrap().goals.push(goal);
@@ -1642,7 +1636,7 @@ mod tests {
             ..Default::default()
         };
         world.goals_mut().enable_fixture_orders();
-        let source = (GoalSeed::Location(state), true).prepare_in(&mut world).unwrap();
+        let source = GoalSeed::Location(state).insert_in(&mut world, true).unwrap();
         let original = world.goals_mut().get_raw_mut(source).unwrap();
         original.path_attempts = 77;
         let Some(PreparedClone::Copied(copy)) =
