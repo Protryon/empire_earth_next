@@ -96,7 +96,6 @@ impl ModelPlacement {
         Self { model: None, collision: CollisionModelId::NULL }
     }
 
-    #[cfg(not(test))]
     pub(super) fn replace(
         models: &crate::geom::model_library::ModelReader,
         mut model: Option<ModelHandle>,
@@ -524,6 +523,66 @@ mod tests {
     use crate::units::cu_records::{Link, Query, Trace};
 
     use super::*;
+
+    #[test]
+    fn restored_placement_keeps_the_saved_pose_and_collision_through_an_animation_change() {
+        use crate::geom::{
+            collision::CollisionModel,
+            model_info::ModelInfo,
+            model_library::{ModelCollision, ModelLibrary, ModelNode},
+        };
+        use crate::units::step::UnitStep;
+        let models = ModelLibrary::new();
+        let mut world = crate::World::with_models(models.reader());
+        let collision = ModelCollision::insert(
+            &world.shared.collision,
+            CollisionModel {
+                has_parent: false,
+                center: Default::default(),
+                lod_count: 0,
+                materials: vec![],
+                lod_indices: vec![],
+                vertex_arrays: vec![],
+                frames: vec![],
+                sub_models: vec![],
+            },
+        );
+        let id = collision.id();
+        let model = {
+            let mut table = models.write();
+            let model = table.insert(ModelNode {
+                info: ModelInfo::constructed(),
+                parent: None,
+                subs: vec![],
+                references: 2, // registry and graphic
+                collision: Some(collision),
+            });
+            table.by_name.insert(b"unit".to_vec(), model);
+            model
+        };
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.physical_model.scale = 1.25;
+        unit.physical_model.frame = 7;
+        unit.complex.mAnimationTime = 32;
+        ModelPlacement::replace(&world.shared.models, None, Some(model)).install(&mut unit);
+        assert_eq!(unit.physical_model.collision_model, id);
+        assert_eq!((unit.physical_model.frame, unit.complex.mAnimationTime), (7, 32));
+
+        let previous = unit.physical_model.model;
+        let (key, handle) = world.units_mut().insert(unit, true);
+        let placement = ModelPlacement::replace(&world.shared.models, previous, Some(model));
+        ModelChange::Animation { frame: 13, paused: false }.install(
+            &mut UnitStep::new(&mut world, handle, false),
+            key,
+            placement,
+        );
+        let unit = world.units().get(key).unwrap();
+        assert_eq!((unit.physical_model.frame, unit.complex.mAnimationTime), (13, 0));
+        assert_eq!(unit.physical_model.model, Some(model));
+        assert_eq!(unit.physical_model.collision_model, id);
+        assert_eq!(unit.physical_model.scale, 1.25);
+        assert_eq!(models.read().get(model).unwrap().references, 3);
+    }
 
     #[test]
     fn model_replacement_updates_frames_only_for_the_prepared_owner() {

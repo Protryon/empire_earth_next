@@ -157,6 +157,7 @@ impl NativeSetup {
             self.restore_paths()?;
         }
         self.apply_deferred()?;
+        self.bind_unit_models()?;
         self.phase = Phase::Linked;
         Ok(self)
     }

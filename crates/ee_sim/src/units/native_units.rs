@@ -38,6 +38,29 @@ impl NativeSetup {
         player_roster::unit_ids(&self.world, u32::from(owner.raw()))
     }
 
+    /// Replay may change the graphic on the owner's upgrade. Use the final
+    /// link and the restored animation, without restarting the animation or
+    /// replacing serialized scale, frame, and part angles with class defaults.
+    pub(super) fn bind_unit_models(&mut self) -> Result<(), &'static str> {
+        use crate::units::{cu_records::RecordQuery, host_fwd::ModelSource};
+
+        for (state, _) in &self.pending.players {
+            for (base, complex) in &state.staged.units {
+                if complex.is_none() {
+                    continue;
+                }
+                let unit = self.world.units().get_by_saved(base.id).ok_or("missing native model owner")?;
+                let source = if unit.complex.mIsFoundation { ModelSource::Foundation } else { ModelSource::Animation };
+                let target = source.resolve(&self.world, unit.as_handle()).ok_or("missing native model target")?;
+                // This candidate is private. ModelReader owns collision
+                // references and has no renderer or gameplay callback.
+                let (id, placement) = target.replace();
+                placement.install(self.world.units_mut().get_mut(id).ok_or("stale native model owner")?);
+            }
+        }
+        Ok(())
+    }
+
     /// EEWorld::NotifyPlayersLoaded works in owner-list order, after
     /// reference repair. The saved fractions occupy the same words as
     /// the resulting amounts, so running this pass twice is invalid.
