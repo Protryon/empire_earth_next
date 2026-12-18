@@ -1454,6 +1454,27 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
 }
 
 #[test]
+fn cloak_release_keeps_the_flag_through_sound_and_clears_it_before_stopped() {
+    use crate::tech::{calamity_cloak::Callback, calamity_update::kind};
+    let mut world = crate::World::new();
+    let (key, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let cloak = activate_fixture(&mut world.active_casts, kind::CLOAKING, 1);
+    world.active_casts.edit_order(0, cloak, |head| head.links.mCasterUnit = caster as usize);
+    let other = activate_fixture(&mut world.active_casts, kind::TELEPORT, 2);
+    let mut pass = ReleaseScope::Replace { count: 0, restored: None }.begin(&world.active_casts).unwrap();
+    assert!(matches!(pass.advance_stop(&mut world, true), Some(StopEvent::Observe(h)) if h == cloak));
+    world.units_mut().get_mut(key).unwrap().complex.mCloaked = 1;
+    assert!(matches!(pass.advance_stop(&mut world, true), Some(StopEvent::Cloak(Callback::Sound(h))) if h == cloak));
+    assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 1);
+    assert!(matches!(pass.advance_stop(&mut world, true), Some(StopEvent::Stopped(h)) if h == cloak));
+    assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 0);
+    assert!(
+        matches!(pass.advance_stop(&mut world, false),Some(StopEvent::Dispatch {snapshot: (h, ..), ..}) if h == other)
+    );
+    assert_eq!(pass.links, 0..2);
+}
+
+#[test]
 fn stopping_resamples_live_spells_once_and_skips_unobserved_special_orders() {
     use crate::tech::calamity_update::kind;
     let mut casts = ActiveCasts::default();
