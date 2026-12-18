@@ -28,13 +28,17 @@ impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
     /// External graph requests require the keyed weather API and are rejected here.
     pub fn checkpoint_turn(&self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
-        store.inspect(|world| self.checkpoint_turn_in(world, None))
+        store.inspect(|world| {
+            let areas = AreaCheckpoint::capture(world).map_err(|_| "unsettled area store")?;
+            self.checkpoint_turn_in(world, None, &areas)
+        })
     }
 
     pub(super) fn checkpoint_turn_in(
         &self,
         world: &crate::World,
         units: Option<&super::UnitArchive>,
+        areas: &AreaCheckpoint,
     ) -> Result<Vec<u8>, &'static str> {
         if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
             return Err("nonfinite daylight or wind");
@@ -62,7 +66,7 @@ impl Server {
         put_bytes(&mut out, &shots)?;
         let casts = CalamityCheckpoint::capture(world).and_then(|c| c.encode()).map_err(|_| "unsettled cast store")?;
         put_bytes(&mut out, &casts)?;
-        let areas = AreaCheckpoint::capture(world).and_then(|a| a.encode()).map_err(|_| "unsettled area store")?;
+        let areas = areas.encode().map_err(|_| "unsettled area store")?;
         put_bytes(&mut out, &areas)?;
         if !matches!(self.weather, Some(WeatherManager::Installed { .. })) {
             let routes = if world.path_manager.is_some() {

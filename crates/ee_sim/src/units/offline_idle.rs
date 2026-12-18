@@ -91,6 +91,7 @@ impl Idle {
         world: &crate::World,
         unit: &crate::world::Unit,
         last_attacker: Option<SavedUnitId>,
+        complete_turn: bool,
     ) -> std::result::Result<Self, &'static str> {
         let cx = &unit.complex;
         let worker = Worker::capture(world, unit)?;
@@ -164,6 +165,12 @@ impl Idle {
         restored.mActiveGroup = cx.mActiveGroup;
         // The route catalog validates each point and rebinds its route after installation.
         restored.mPatrolGroup = cx.mPatrolGroup;
+        // The matching AreaCheckpoint validates every list alias and restores
+        // the new handles only after unit installation. No address is encoded.
+        if complete_turn {
+            restored.mAreaEffects.clone_from(&cx.mAreaEffects);
+            restored.mAffectingAreaEffects.clone_from(&cx.mAffectingAreaEffects);
+        }
         if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
