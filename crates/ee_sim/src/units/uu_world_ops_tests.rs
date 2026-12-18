@@ -254,8 +254,10 @@ fn notes_come_before_their_statements() {
     let mut m = Mock::default();
     m.world.insert((UnitId, 5), 50);
     m.world.insert((UnitId, 6), 60);
-    add_build_target(&mut m, 5, 6);
-    assert_eq!(m.reads, 1);
+    let (stream, words) = build_target_note(&mut m, 5, 6);
+    m.note_event(stream, words);
+    m.add_build_target(5, 6);
+    assert_eq!(m.reads, 0);
     assert_eq!(m.notes, vec![(50, 60, 1)]);
     assert_eq!(m.which(), vec![UnitId, UnitId, AddBuildTarget]);
     let mut m = Mock::default();
