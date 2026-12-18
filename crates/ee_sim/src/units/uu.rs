@@ -2362,9 +2362,15 @@ pub(super) fn turn_away([amount, side]: [f32; 2], direction: i32, spread: i32) -
 }
 
 /// `EEJitterHeading` (0x24db3f): the angle turned by a random share of a full turn (no draw when the bounds meet).
-pub fn jitter(random: &ee_base::random::RandomStream, angle: f32, min: f32, max: f32) -> f32 {
-    let turn = if min == max { min } else { random.generate() * (max - min) + min };
-    jitter_heading(angle, turn)
+pub(super) fn jitter(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    wait: crate::world::game_hooks::PendingDraw,
+    angle: f32,
+    min: f32,
+    max: f32,
+) -> Option<f32> {
+    let turn = if min == max { min } else { wait.finish(owner)? * (max - min) + min };
+    Some(jitter_heading(angle, turn))
 }
 
 /// `floor` of a coordinate (`UMFloor`), for the FFI's callers.
