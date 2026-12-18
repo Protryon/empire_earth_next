@@ -1708,37 +1708,6 @@ impl BuildHost for OpHost<'_> {
     fn count_builder(&mut self, unit: u64, change: super::build::BuilderChange) {
         self.owner.update(|world| change.update(world, unit));
     }
-    fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::uu_direct::attack_part(self.owner, unit, target)
-    }
-    fn in_work_reach(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_query::cgq_in_work_reach(self.owner, unit, target)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            false
-        }
-    }
-    fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)> {
-        #[cfg(not(test))]
-        {
-            let mut tiles = Vec::new();
-            super::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(self.owner, |world, unit| {
-                let class =
-                    unit.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
-                super::ucn_noted::surrounding_tiles_in(world, (class, target), &mut tiles, 1, false);
-            });
-            tiles.into_iter().map(|[x, y]| (x, y)).collect()
-        }
-        #[cfg(test)]
-        {
-            let _ = target;
-            Vec::new()
-        }
-    }
     #[cfg(test)]
     fn complete_building(&mut self, _worker: u64, _outer: u64, _target_type: i32) {}
     fn play_effect(&mut self, unit: u64, effect: i32) {

@@ -760,11 +760,6 @@ pub fn wall_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32
     find_spot(owner, unit, target, io, |reader| Spot::Wall(reader.record(target)))
 }
 
-/// `EEGetAttackPart`.
-pub fn ee_units_uu_attack_part(owner: &dyn GameWorld, unit: u64, target: u64) -> u64 {
-    uu_spots::attack_part(&mut Scoped(owner), unit, target)
-}
-
 // ---- round 2 (uu_world.rs) ----
 
 impl uu_world::Dive {
