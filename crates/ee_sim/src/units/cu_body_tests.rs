@@ -266,8 +266,9 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     assert_eq!(Insurance.resolve(&world, unit), None, "unbuilt farm");
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
     assert_eq!(Insurance.resolve(&world, unit), Some(0.375));
-    let mut activity =
-        |killed, suppress| death_activity(crate::units::step::UnitStep::for_tick(&mut world, unit), killed, suppress);
+    let mut activity = |killed, suppress| {
+        death_activity(&mut crate::units::step::UnitStep::for_tick(&mut world, unit), killed, suppress)
+    };
     assert_eq!(activity(false, false), None);
     assert_eq!(activity(true, true), None);
     assert_eq!(activity(true, false), Some(0.375));
@@ -930,4 +931,32 @@ fn dying_waits_for_animation_cleanup_but_an_invalid_heal_only_drops_the_path() {
     let actor = world.units().get(key).unwrap();
     assert_eq!(actor.complex.mCollisionResolutionCount, 0.);
     assert!(!actor.complex.mIsCommandable);
+}
+
+#[test]
+fn a_blocker_destructor_can_redirect_the_final_resource_release() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (source, unit) = add();
+    let (blocker, handle) = add();
+    let (original, _) = add();
+    let (replacement, _) = add();
+    world.units_mut().add_holder(original);
+    world.units_mut().add_holder(replacement);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    cx.mBlockingUnit = Some(blocker);
+    cx.mLastResource = Some(original);
+    let mut drain = LinkDrain::default();
+    let slots = [LinkSlot::Blocking, LinkSlot::LastResource];
+    let last = drain.advance(UnitStep::for_tick(&mut world, unit), &slots).unwrap();
+    assert_eq!(last.unit, handle);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    assert_eq!(cx.mBlockingUnit, Some(blocker));
+    cx.mLastResource = Some(replacement);
+    assert!(drain.advance(UnitStep::for_tick(&mut world, unit), &slots).is_none());
+    let cx = &world.units().get(source).unwrap().complex;
+    assert_eq!((cx.mBlockingUnit, cx.mLastResource), (None, None));
+    assert_eq!(world.units().holders(original), Some(2));
+    assert_eq!(world.units().holders(replacement), Some(1));
 }

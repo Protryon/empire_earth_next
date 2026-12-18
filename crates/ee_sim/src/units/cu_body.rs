@@ -191,6 +191,7 @@ pub trait UnitProperties {
     fn update_water_state_off(&mut self, unit: u64);
     fn clear_gathered_resource(&mut self, unit: u64);
     fn clear_goal_queue(&mut self, unit: u64, index: usize);
+    #[cfg(test)]
     fn pay_insurance(&mut self, unit: u64, amount: f32);
     #[cfg(test)]
     fn copy_animation(&mut self, unit: u64, other: u64);
@@ -951,43 +952,28 @@ impl DeathPass {
         None
     }
 
+    #[cfg(test)]
     fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, killed: bool, suppress: bool) -> Option<f32> {
-        #[cfg(not(test))]
-        loop {
-            let result = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-                if let Some(enemy) = self.next_enemy_in(step.world, unit, killed) {
-                    return Err(enemy);
-                }
-                Ok(death_activity(step, killed, suppress))
-            });
-            match result {
-                Err(enemy) => h.update_free_unit_power(unit, enemy),
-                Ok(coverage) => return coverage,
-            }
+        while let Some(enemy) = self.next_enemy(killed, |q| h.read_record(unit, q)) {
+            h.update_free_unit_power(unit, enemy);
         }
-        #[cfg(test)]
-        {
-            while let Some(enemy) = self.next_enemy(killed, |q| h.read_record(unit, q)) {
-                h.update_free_unit_power(unit, enemy);
-            }
-            if h.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
-                h.record(crate::units::cu_records::Trace::Activate, unit, 0, 0, 0, &mut [0.; 4]);
-            }
-            if let Some(count) = DeathCount::dying_unit(killed, h.read_record(unit, DeathSwap(None))) {
-                h.record_death(unit, count);
-            }
-            if killed && !suppress {
-                h.read_record(unit, Insurance)
-            } else {
-                None
-            }
+        if h.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
+            h.record(crate::units::cu_records::Trace::Activate, unit, 0, 0, 0, &mut [0.; 4]);
+        }
+        if let Some(count) = DeathCount::dying_unit(killed, h.read_record(unit, DeathSwap(None))) {
+            h.record_death(unit, count);
+        }
+        if killed && !suppress {
+            h.read_record(unit, Insurance)
+        } else {
+            None
         }
     }
 }
 
 /// Inactive classes still step while dying. Activation, replacement
 /// accounting and the insurance decision all precede the refund callback.
-fn death_activity(step: super::step::UnitStep<'_>, killed: bool, suppress: bool) -> Option<f32> {
+fn death_activity(step: &mut super::step::UnitStep<'_>, killed: bool, suppress: bool) -> Option<f32> {
     let unit = step.handle;
     if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
         crate::app::active_ffi::queue_unit_in(step.world, unit, true);
@@ -1011,10 +997,16 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         return;
     }
     h.unit_taken(unit, suppress);
-    if let Some(amount) = DeathPass::default().run(h, unit, killed, suppress) {
-        h.pay_insurance(unit, amount);
+    let attackers = [LinkSlot::LastAttacker, LinkSlot::Owner];
+    #[cfg(not(test))]
+    LinkDrain::default().run(h, unit, &attackers, BeforeDrain::Death { killed, suppress });
+    #[cfg(test)]
+    {
+        if let Some(amount) = DeathPass::default().run(h, unit, killed, suppress) {
+            h.pay_insurance(unit, amount);
+        }
+        release_links(h, unit, &attackers);
     }
-    release_links(h, unit, &[LinkSlot::LastAttacker, LinkSlot::Owner]);
     h.update_jit(unit);
     crate::units::cu_world::clear_contacts(h, unit);
     h.kill_cargo(unit);
@@ -1063,8 +1055,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.release_container(unit);
     }
     h.clear_gathered_resource(unit);
-    crate::units::cu_world::set_blocking_unit(h, unit, 0);
-    crate::units::cu_world::set_last_resource(h, unit, 0);
+    release_links(h, unit, &[LinkSlot::Blocking, LinkSlot::LastResource]);
     if !keep_research {
         h.cancel_queued_production(unit);
     }
@@ -1103,6 +1094,8 @@ fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// cleared even when the old handle no longer resolves.
 #[derive(Clone, Copy)]
 pub(super) enum LinkSlot {
+    Blocking,
+    LastResource,
     Owner,
     LastAttacker,
     Holder,
@@ -1116,6 +1109,8 @@ pub(super) enum LinkSlot {
 impl LinkSlot {
     fn fields(self) -> (Query, Link) {
         match self {
+            Self::Blocking => (Query::Blocking, Link::BlockingUnit),
+            Self::LastResource => (Query::LastResource, Link::LastResource),
             Self::Owner => (Query::Owner, Link::Owner),
             Self::LastAttacker => (Query::LastAttacker, Link::LastAttacker),
             Self::Holder => (Query::Holder, Link::Holder),
@@ -1190,18 +1185,77 @@ impl LinkDrain {
     }
 }
 
+/// Death accounting precedes the first link release. Each notification may
+/// change the next refund total or the links that still need to be released.
+#[cfg(not(test))]
+enum BeforeDrain {
+    Death { killed: bool, suppress: bool },
+    Refund(f32),
+    Notices(NextNotice),
+    Ready,
+}
+
 #[cfg(not(test))]
 impl LinkDrain {
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, slots: &[LinkSlot]) {
-        while let Some(last) = super::step::UnitStep::for_owner(owner, unit, |step| self.advance(step, slots)) {
-            last.finish(owner);
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, slots: &[LinkSlot], mut before: BeforeDrain) {
+        enum Pause {
+            Enemy(u64),
+            Commit,
+            Effect(super::uu_cases::Attachment),
+            Notice(RefundNotice),
+            Release(super::cu_records::FinalRelease),
+        }
+        let mut pass = DeathPass::default();
+        while let Some(call) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| loop {
+            match &mut before {
+                BeforeDrain::Death { killed, suppress } => {
+                    if let Some(enemy) = pass.next_enemy_in(step.world, unit, *killed) {
+                        return Some(Pause::Enemy(enemy));
+                    }
+                    before =
+                        death_activity(&mut step, *killed, *suppress).map_or(BeforeDrain::Ready, BeforeDrain::Refund);
+                    if step.world.has_outputs() {
+                        return Some(Pause::Commit);
+                    }
+                }
+                BeforeDrain::Refund(fraction) => {
+                    if let Some((target, notices)) = pay_insurance_in(step.world, unit, *fraction) {
+                        before = BeforeDrain::Notices(notices);
+                        return Some(Pause::Effect(target));
+                    }
+                    before = BeforeDrain::Ready;
+                    if step.world.has_outputs() {
+                        return Some(Pause::Commit);
+                    }
+                }
+                BeforeDrain::Notices(next) => {
+                    if let Some(notice) = next.resolve(step.world, 0) {
+                        next.start = notice.index + 1;
+                        return Some(Pause::Notice(notice));
+                    }
+                    before = BeforeDrain::Ready;
+                }
+                BeforeDrain::Ready => return self.advance(step, slots).map(Pause::Release),
+            }
+        }) {
+            match call {
+                Pause::Enemy(enemy) => h.update_free_unit_power(unit, enemy),
+                Pause::Commit => {}
+                Pause::Effect(target) => target.emit(
+                    h.world_owner(),
+                    crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter,
+                    true,
+                ),
+                Pause::Notice(notice) => notice.deliver(h.world_owner()),
+                Pause::Release(last) => last.finish(h.world_owner()),
+            }
         }
     }
 }
 
 pub(super) fn release_links<H: CuHost + ?Sized>(h: &mut H, unit: u64, slots: &[LinkSlot]) {
     #[cfg(not(test))]
-    LinkDrain::default().run(h.world_owner(), unit, slots);
+    LinkDrain::default().run(h, unit, slots, BeforeDrain::Ready);
     #[cfg(test)]
     for &slot in slots {
         let (get, clear) = slot.fields();
@@ -1235,7 +1289,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     clear_goal_queues(h, unit);
     let initial = [LinkSlot::Owner, LinkSlot::LastAttacker];
     #[cfg(not(test))]
-    LinkDrain { targets: Some(0), ..Default::default() }.run(h.world_owner(), unit, &initial);
+    LinkDrain { targets: Some(0), ..Default::default() }.run(h, unit, &initial, BeforeDrain::Ready);
     #[cfg(test)]
     {
         let mut j: i64 = 0;
@@ -2462,35 +2516,30 @@ impl RecordQuery for InsuranceQuote {
     }
 }
 
-pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
-    #[cfg(test)]
-    let (player, before) = {
-        let Some((player, node, before)) = h.read_record(unit, InsuranceQuote) else { return };
-        h.refund_technology(unit, node, fraction);
-        (player, before)
-    };
-    #[cfg(not(test))]
-    let (player, before) = {
-        let owner = h.world_owner();
-        let Some((player, before, target)) = super::step::UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
-            let (player, node, before) = InsuranceQuote.resolve(world, unit)?;
-            refund_order(world, unit, node, fraction);
-            before.credit(world, player);
-            let owner = crate::units::rec::player_handle_in(
-                world,
-                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
-            );
-            let current =
-                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
-            (owner == current).then(|| (owner, before, super::uu_cases::Attachment::capture(world, unit)))
-        }) else {
-            return;
-        };
-        target.emit(owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
-        (player, before)
-    };
-    #[cfg(test)]
+#[cfg(not(test))]
+fn pay_insurance_in(
+    world: &mut crate::World,
+    unit: u64,
+    fraction: f32,
+) -> Option<(super::uu_cases::Attachment, NextNotice)> {
+    let (player, node, before) = InsuranceQuote.resolve(world, unit)?;
+    refund_order(world, unit, node, fraction);
+    before.credit(world, player);
+    let owner =
+        crate::units::rec::player_handle_in(world, world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer));
+    let current = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+    (owner == current).then(|| {
+        (
+            super::uu_cases::Attachment::capture(world, unit),
+            NextNotice { player: owner, before: before.totals, start: 0 },
+        )
+    })
+}
+
+#[cfg(test)]
+fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
+    let Some((player, node, before)) = h.read_record(unit, InsuranceQuote) else { return };
+    h.refund_technology(unit, node, fraction);
     for i in 0..5 {
         use super::cu_records::Trace;
         let total = h.record(Trace::RefundTotal, 0, player, i as i64, 0, &mut [0.; 4]) as i32;
@@ -2504,16 +2553,12 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
             &mut [0.; 4],
         );
     }
-    #[cfg(test)]
     let Some(player) = h.show_local_refund(unit) else {
         return;
     };
     let mut next = NextNotice { player, before: before.totals, start: 0 };
     while let Some(notice) = h.read_record(0, next) {
         next.start = notice.index + 1;
-        #[cfg(not(test))]
-        notice.deliver(h.world_owner());
-        #[cfg(test)]
         h.insurance_notice(unit, player, notice.index as i64 + 2, i64::from(notice.shown));
     }
 }
