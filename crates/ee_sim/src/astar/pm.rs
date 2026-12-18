@@ -3556,7 +3556,7 @@ pub(crate) fn issue_order(
     order: impl FnOnce(&mut crate::World) -> Option<PathCall>,
     finish: impl FnOnce(&mut crate::World),
 ) {
-    consume_call(owner, |world| order(world).map(|c| (c, ())), |world, _| finish(world));
+    consume_call(owner, |world| (order(world).map(|c| (c, ())), ()), |world, _, ()| finish(world));
 }
 
 /// Load a pending path by resolving the unit ID when taking its path queues.
@@ -3634,26 +3634,34 @@ fn run_call<'a, T>(
 
 /// A quiet answer can be consumed in the same edit, with the queues still
 /// installed. Pending outputs, diagnostics or a PMRQ writer must run first.
-fn consume_call<T, R>(
+/// Keep the caller's continuation state even when a busy or replaced
+/// manager cannot supply the reply and its associated data.
+pub(crate) fn consume_call<T, S, R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    begin: impl FnOnce(&mut crate::World) -> Option<(PathCall, T)>,
-    consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
+    begin: impl FnOnce(&mut crate::World) -> (Option<(PathCall, T)>, S),
+    consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>, S) -> R,
 ) -> R {
-    let mut consume = Some(consume);
+    let mut deferred = None;
     let mut ready = None;
     let result = run_prepared(owner, |world| {
-        let input = begin(world);
+        let (input, state) = begin(world);
         match opening(world, input) {
             Opening::Answer(answer, None) if !world.has_outputs() => {
-                ready = Some(consume.take().unwrap()(world, answer));
+                ready = Some(consume(world, answer, state));
                 Opening::Answer(None, None)
             }
-            other => other,
+            other => {
+                deferred = Some((consume, state));
+                other
+            }
         }
     });
     match ready {
         Some(result) => result,
-        None => retire_call(owner, result, consume.unwrap()),
+        None => {
+            let (consume, state) = deferred.unwrap();
+            retire_call(owner, result, |world, answer| consume(world, answer, state))
+        }
     }
 }
 
@@ -3735,10 +3743,9 @@ pub(crate) fn call_then<T, R>(
         |world| {
             // Lazy inputs can require a live unit. Skip the lookup when a
             // nested call holds the queues, but still run the consumer.
-            world.path_manager.as_ref()?.queues()?;
-            Some(inputs(world))
+            (world.path_manager.as_ref().and_then(|m| m.queues()).map(|_| inputs(world)), ())
         },
-        consume,
+        |world, answer, ()| consume(world, answer),
     )
 }
 

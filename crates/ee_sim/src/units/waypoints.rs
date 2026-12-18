@@ -835,6 +835,52 @@ impl AfterPath {
     }
 }
 
+/// Resume on the route that survived completion callbacks, recording,
+/// and release of the path manager's capture references.
+pub fn waypoint_step(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    check: crate::units::cls_condition::WaypointCheck,
+) -> bool {
+    use crate::astar::pm;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut pending = None;
+    loop {
+        let result = pm::consume_call(
+            owner,
+            |world| {
+                // Open the first request alongside the unit check unless
+                // queued outputs could replace the manager before it runs.
+                let result = match pending.take() {
+                    Some(request) => request,
+                    None => {
+                        let result = UnitStep::for_tick(world, unit).check_waypoints(check);
+                        if world.has_outputs() {
+                            return (None, Break(result));
+                        }
+                        result
+                    }
+                };
+                match result {
+                    WaypointResult::Wait(call, after) => (Some((call, ())), Continue(after)),
+                    other => (None, Break(other)),
+                }
+            },
+            |world, answer, state| match state {
+                Break(result) => result,
+                Continue(after) => {
+                    after.resume(UnitStep::for_tick(world, unit), answer.is_some_and(|(r, ())| r.flag()))
+                }
+            },
+        );
+        match result {
+            WaypointResult::Answer(value) => return value,
+            WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }).flag(),
+            wait @ WaypointResult::Wait(..) => pending = Some(wait),
+        }
+    }
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
@@ -843,31 +889,6 @@ mod game {
 
     pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
-    }
-
-    /// Resume on the route that survived completion callbacks, recording,
-    /// and release of the path manager's capture references.
-    pub fn waypoint_step(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        check: crate::units::cls_condition::WaypointCheck,
-    ) -> bool {
-        let mut result = UnitStep::for_owner(owner, unit, |step| step.check_waypoints(check));
-        loop {
-            match result {
-                WaypointResult::Answer(value) => return value,
-                WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }).flag(),
-                WaypointResult::Wait(call, after) => {
-                    result = pm::call_then(
-                        owner,
-                        |_| (call, ()),
-                        |world, reply| {
-                            after.resume(UnitStep::for_tick(world, unit), reply.is_some_and(|(r, ())| r.flag()))
-                        },
-                    );
-                }
-            }
-        }
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
