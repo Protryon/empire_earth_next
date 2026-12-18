@@ -489,6 +489,9 @@ pub mod game {
                     Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene),
                     Work::TriggerCall(call) => self.schedule.resume_trigger(scene, self.host.difficulty(), call),
                     Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic),
+                    Work::EndCinematic { manager, elapsed } => {
+                        cinematic::finish_end(&mut EeScenarioRoundHost::new(manager, None, scene), elapsed)
+                    }
                     Work::Weather(Some(change)) => {
                         crate::scenario::player_effects::finish_weather(scene.owner(), change)
                     }
