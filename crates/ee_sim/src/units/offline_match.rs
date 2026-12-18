@@ -62,13 +62,14 @@ impl<'a> MatchArchive<'a> {
                 return Err("missing local player");
             }
             let effects = checkpoint::TurnEffects::capture(world)?;
-            let units = UnitArchive::capture_for_match(world, sections.units, &effects)?;
+            let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
+            let external = controllers.iter().flat_map(|ai| ai.holders());
+            let units = UnitArchive::capture_for_match(world, sections.units, &effects, external)?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
             let turn = server.checkpoint_turn_in(world, units.as_ref(), &effects)?;
-            let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             Ok((roster, units, round, terrain, turn, controllers))
         })?;
         let mut bytes = if terrain.is_some() { WITH_TERRAIN } else { MAGIC }.to_vec();
@@ -174,7 +175,8 @@ impl<'a> MatchArchive<'a> {
             return Err("restore the roster before the server turn");
         }
         if let Some(units) = &self.units {
-            if &units.recapture(world)? != units {
+            // AI centers bind later, when the controllers are installed.
+            if &units.recapture_with_holders(world, [])? != units {
                 return Err("restore the unit archive before the server turn");
             }
         }

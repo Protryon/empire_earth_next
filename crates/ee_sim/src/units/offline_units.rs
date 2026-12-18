@@ -248,12 +248,26 @@ impl UnitArchive {
         Ok(())
     }
 
-    /// Only the server turn restores projectile, area and cast holds. Count them
-    /// against the live roster without duplicating them in its unit payload.
+    fn external_holders(
+        ids: &UnitsById,
+        sources: impl IntoIterator<Item = SavedUnitId>,
+    ) -> Result<BTreeMap<UnitId, u32>, &'static str> {
+        let mut holds = BTreeMap::new();
+        for source in sources {
+            let key = ids.resolve(source).map_err(|_| "missing match holder target")?;
+            let count = holds.entry(key).or_insert(0u32);
+            *count = count.checked_add(1).ok_or("too many match holders")?;
+        }
+        Ok(holds)
+    }
+
+    /// Count the other match sections' holds without duplicating their
+    /// ownership in the unit payload.
     pub(super) fn capture_for_match(
         world: &World,
         scope: super::MatchUnits,
         effects: &super::checkpoint::TurnEffects,
+        external: impl IntoIterator<Item = SavedUnitId>,
     ) -> Result<Option<Self>, &'static str> {
         use super::MatchUnits;
         let (player, roster_only) = match scope {
@@ -263,7 +277,7 @@ impl UnitArchive {
             MatchUnits::External => return Ok(None),
         };
         let ids = UnitsById::read(world);
-        let mut turn_holds = BTreeMap::new();
+        let mut turn_holds = Self::external_holders(&ids, external)?;
         for key in world.projectile_holders() {
             let count = turn_holds.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
