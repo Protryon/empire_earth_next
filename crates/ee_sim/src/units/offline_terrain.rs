@@ -790,6 +790,9 @@ impl<'a> TerrainArchive<'a> {
         let mut terrain = EeAStarCmRecord::new();
         let result =
             terrain.restore_loaded_in(world, self.regions).ok_or("invalid continent regions").and_then(|loaded| {
+                if !loaded.all_player_areas_matched() {
+                    return Err("terrain player areas differ from checkpoint");
+                }
                 terrain.finish_region_restore(loaded);
                 routes(world, &terrain)?;
                 // The game loader tolerates unknown optional corners by
