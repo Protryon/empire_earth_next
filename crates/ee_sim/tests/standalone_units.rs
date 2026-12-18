@@ -523,3 +523,25 @@ fn complex_status_follows_saved_ids_and_rejects_corrupt_values() {
         assert!(UnitArchive::capture(&source).is_err());
     }
 }
+
+#[test]
+fn signed_morale_and_calamity_bits_require_canonical_nonempty_extensions() {
+    let (mut source, [_, old]) = roster(false, true);
+    let cx = &mut source.units_mut().get_mut(old).unwrap().complex;
+    cx.mPositiveMorale = i32::MIN;
+    cx.mNegativeMorale = i32::MAX;
+    cx.mCalamityFlags = 0x8000_0080;
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let (mut target, [_, new]) = roster(true, true);
+    UnitArchive::decode(&bytes).unwrap().restore(&mut target).unwrap();
+    assert_eq!(source.units().get(old).unwrap().complex, target.units().get(new).unwrap().complex);
+    let start = bytes.len() - 12;
+    for end in start..bytes.len() {
+        assert!(UnitArchive::decode(&bytes[..end]).is_err());
+    }
+    for empty in [start..start + 8, start + 8..bytes.len()] {
+        let mut malformed = bytes.clone();
+        malformed[empty].fill(0);
+        assert!(UnitArchive::decode(&malformed).is_err());
+    }
+}

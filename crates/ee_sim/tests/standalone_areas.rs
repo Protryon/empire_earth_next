@@ -685,14 +685,22 @@ mod match_effects {
                 };
                 Some(ClassSnapshot::read(handle, &fields))
             };
-            world
-                .shared
-                .environment
-                .calamities
-                .replace_classes(vec![morale(1, true, 1500, 5000.), morale(2, false, 2500, 7000.)]);
+            let plague = EeCalamityClassFields {
+                mClassEnum: 7,
+                mClassFlags: ee_sim::tech::calamity_class::class_flags(7),
+                mLifeTime: 10.,
+                mSpreadTime: 1000,
+                ..Default::default()
+            };
+            world.shared.environment.calamities.replace_classes(vec![
+                morale(1, true, 1500, 5000.),
+                morale(2, false, 2500, 7000.),
+                Some(ClassSnapshot::read(3, &plague)),
+            ]);
             let id = ClassId::new(5);
             let mut class = UnitClass::new();
             class.fields.mIsComplex = 1;
+            class.fields.mIsDeletable = true;
             world.unit_classes_mut().insert(id, class);
             let mut stats = UnitClassUpgrade::new(Some(id));
             stats.fields.mMaxHitPoints = 100;
@@ -754,6 +762,54 @@ mod match_effects {
             assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
             game.store.inspect(UnitArchive::capture).unwrap();
         }
+    }
+
+    #[test]
+    fn plague_target_and_helper_hold_separate_references_through_restoration() {
+        use ee_sim::tech::calamity_record::CalamityTick;
+        let live = fixture();
+        live.retire();
+        let admission = live.store.update(|world| {
+            world.start_offline_projectiles();
+            let target = world.units_mut().get_mut(live.target).unwrap();
+            target.rts.mIsValid = true;
+            target.complex.mCalamityFlags = 0x80;
+            target.complex.mIsDeletable = true;
+            CastOrder { class: 2, caster: ID, player: 2, target: CastTarget::Unit(ID + 1) }.issue(world)
+        });
+        assert!(admission.finish(live.store.as_ref()));
+        let server = Server::default();
+        let tick = |game: &Match, elapsed| {
+            let shared = game.store.shared();
+            CalamityTick::begin(&shared.environment.calamities, elapsed).advance(game.store.as_ref());
+        };
+        tick(&live, 9.);
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        let (replay, restored_server) = resume(&bytes);
+        for game in [&live, &replay] {
+            game.store.inspect(|world| {
+                let target = world.units().get(game.target).unwrap();
+                let helper = world.contagions.helper(1).unwrap();
+                assert_eq!(helper.units, [target.as_handle()]);
+                assert_eq!(target.complex.mCalamityFlags, 0x81);
+                assert!(!target.complex.mIsDeletable);
+                assert_eq!(world.units().holders(game.generator), Some(2));
+                assert_eq!(world.units().holders(game.target), Some(3));
+            });
+            tick(game, 1.);
+            game.store.inspect(|world| {
+                let target = world.units().get(game.target).unwrap();
+                assert_eq!(world.contagions.helpers().len(), 0);
+                assert_eq!(target.complex.mCalamityFlags, 0x80);
+                assert!(target.complex.mIsDeletable);
+                assert_eq!(world.units().holders(game.generator), Some(1));
+                assert_eq!(world.units().holders(game.target), Some(1));
+            });
+        }
+        assert_eq!(
+            save(&live, &server, MatchUnits::All).unwrap(),
+            save(&replay, &restored_server, MatchUnits::All).unwrap()
+        );
     }
 
     #[test]
