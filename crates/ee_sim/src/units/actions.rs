@@ -544,10 +544,7 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_RESOURCES_DEPLETING => {
             u.set_physics_action(3);
         }
-        ACTION_DEAD => {
-            u.set_physics_action(6);
-            u.kill_unit_and_parts();
-        }
+        ACTION_DEAD => u.mark_dead(),
         ACTION_PREPARE_TO_MOVE => {
             if u.host.path_attempts_exceeded() {
                 u.start_idle();
@@ -727,9 +724,7 @@ fn ship(u: &mut ActionReads<'_>) {
         base(u);
         return;
     }
-    u.death_effect();
-    u.death_sound();
-    u.stop_motion();
+    u.sink();
     u.animation(4, false);
     u.drop_path();
 }
@@ -743,9 +738,7 @@ fn spaceship(u: &mut ActionReads<'_>) {
             u.animation(0xd, false);
         }
         ACTION_DYING => {
-            u.death_sound();
-            u.death_effect();
-            u.set_physics_action(2);
+            u.dying_spaceship();
             u.animation(0xd, false);
             u.drop_path();
         }
@@ -954,8 +947,7 @@ fn helicopter(u: &mut ActionReads<'_>, variant: Helicopter) {
     match u.command() {
         ACTION_IDLE => base(u),
         ACTION_DYING => {
-            u.death_sound();
-            u.set_physics_action(2);
+            u.dying_aircraft();
             u.animation(0xd, false);
             u.drop_path();
             return;
@@ -1011,8 +1003,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
             u.replenish_flight();
         }
         ACTION_DYING => {
-            u.death_sound();
-            u.set_physics_action(2);
+            u.dying_aircraft();
             u.animation(4, false);
             u.drop_path();
             u.death_roll(false);
@@ -1140,8 +1131,7 @@ fn landable(u: &mut ActionReads<'_>) {
             u.set_height(compound::Height::NextWaypoint);
         }
         ACTION_DYING => {
-            u.death_sound();
-            u.set_physics_action(2);
+            u.dying_aircraft();
             u.animation(4, false);
             u.drop_path();
             u.death_roll(true);
@@ -1196,11 +1186,9 @@ fn planet_spaceship(u: &mut ActionReads<'_>) {
             u.arrived_cleared();
         }
         ACTION_DYING => {
-            u.death_sound();
-            u.set_physics_action(2);
+            u.dying_aircraft();
             u.animation(4, false);
-            u.drop_path();
-            u.death_effect();
+            u.drop_path_and_death_effect();
         }
         _ => landable(u),
     }
@@ -1422,6 +1410,22 @@ mod tests {
     fn unit(command: u32) -> Mock {
         Mock { command, goal_kind: GOAL_NONE, ..Default::default() }
     }
+    #[test]
+    fn missing_death_cues_do_not_skip_later_edits() {
+        let mut ship = unit(ACTION_DYING);
+        ship.death_sound = true;
+        assert_eq!(
+            run(ActionSequence::Naval, &mut ship)[..3],
+            [(ActionNote::DeathSound, 0, 0), (ActionNote::SetPhysicsAction, 2, 0), (ActionNote::Stop, 0, 0)]
+        );
+        let mut craft = unit(ACTION_DYING);
+        craft.death_effect = true;
+        assert_eq!(
+            run(ActionSequence::Spaceship, &mut craft)[..2],
+            [(ActionNote::DeathEffect, 0, 0), (ActionNote::SetPhysicsAction, 2, 0)]
+        );
+    }
+
     fn run(kind: ActionSequence, m: &mut Mock) -> Vec<(ActionNote, i64, i64)> {
         kind.run(m, None);
         m.log.clone()
@@ -1532,8 +1536,12 @@ mod tests {
         assert_eq!(run(ActionSequence::Base, &mut unit(ACTION_KILL))[1], (ActionNote::Kill, 1, 0));
         assert_eq!(run(ActionSequence::Base, &mut unit(ACTION_KILL_SILENTLY))[1], (ActionNote::Kill, 0, 0));
         assert_eq!(
-            ops(&run(ActionSequence::Base, &mut unit(ACTION_DEAD))),
-            vec![ActionNote::ReleaseHealEffect, ActionNote::SetPhysicsAction, ActionNote::KillUnitAndParts]
+            run(ActionSequence::Base, &mut unit(ACTION_DEAD)),
+            vec![
+                (ActionNote::ReleaseHealEffect, 0, 0),
+                (ActionNote::SetPhysicsAction, 6, 0),
+                (ActionNote::KillUnitAndParts, 0, 0)
+            ]
         );
         let mut m = unit(ACTION_PREPARE_TO_MOVE);
         assert_eq!(ops(&run(ActionSequence::Base, &mut m))[1], ActionNote::PathToGoal);
