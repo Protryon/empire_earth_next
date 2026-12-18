@@ -521,6 +521,13 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
     let attack = DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player, text: -1, force: false };
     drive(&store, addition(player, attack)).unwrap();
     assert_eq!(counts(), [2, 2, 0]);
+    // Disabling sharing must hide the alert from the ally under the old
+    // flag before restoring the owner's sight under the new one.
+    let refs = crate::units::player::refs_of(&store, player).unwrap();
+    crate::units::player_diplomacy::set_shared_los(&refs, false);
+    assert_eq!(counts(), [2, 1, 0]);
+    crate::units::player_diplomacy::set_shared_los(&refs, true);
+    assert_eq!(counts(), [2, 2, 0]);
     drive(&store, EventBatch::tick(player, 4999.)).unwrap();
     assert_eq!(counts(), [2, 2, 0]);
     drive(&store, EventBatch::tick(player, 2.)).unwrap();

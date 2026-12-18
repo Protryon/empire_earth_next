@@ -221,7 +221,7 @@ pub(crate) fn lists(op: u32, _p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
                 let owner =
                     super::editor_form_ffi::editor_owner(0).or_else(|| super::ui_objects::ui().map(|ui| ui.owner))?;
                 let refs = ee_sim::units::player::refs_of(owner, player)?;
-                ee_sim::units::player_diplomacy::set_shared_los(owner, &refs, i[3] != 0);
+                ee_sim::units::player_diplomacy::set_shared_los(&refs, i[3] != 0);
             }
             return Some(0);
         }

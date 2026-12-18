@@ -313,27 +313,8 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
         PlayerEdit::run(self.owner, self.player as u64, body)
     }
     fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, scope: SightScope) {
-        use std::ops::ControlFlow::{Break, Continue};
         let player = self.resolve(player);
-        let mut previous = Some(0);
-        let mut events =
-            (scope == SightScope::UnitsAndEvents).then(|| super::player_events::EventBatch::show(player, on));
-        loop {
-            // Begin events in the final unit scan. Never repeat that scan after
-            // an event callback, even when the player's roster has changed.
-            let step = PlayerEdit::run(session, player, |r| {
-                previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land));
-                if let Some(unit) = previous {
-                    return Some(Continue(unit));
-                }
-                events.as_mut()?.advance(r.world).map(Break)
-            });
-            match step {
-                Some(Continue(unit)) => self.complex_sight(session, unit, on),
-                Some(Break(boundary)) => boundary.deliver(session),
-                None => break,
-            }
-        }
+        SightChange::Sweep { on, scope }.run(self, session, player);
     }
     fn clear_view(&mut self) {
         #[cfg(not(test))]
@@ -406,13 +387,58 @@ impl StanceEdit {
     }
 }
 
-struct SharedSight;
-impl super::player::PlayerQuery for SharedSight {
-    type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
-        world.player_by_handle(player).expect("sight owner").saved.mSharedLOS
+enum SightChange {
+    Sweep { on: bool, scope: SightScope },
+    Sharing(bool),
+}
+
+impl SightChange {
+    fn run(self, host: &mut EeUnitsPlayerRefs<'_>, session: &dyn GameWorld, player: u64) {
+        use super::player_events::EventBatch;
+        use std::ops::ControlFlow::{Break, Continue};
+        let (mut on, scope, mut sharing) = match self {
+            Self::Sweep { on, scope } => (on, scope, None),
+            Self::Sharing(flag) => (false, SightScope::UnitsAndEvents, Some(flag)),
+        };
+        let mut previous = Some(0);
+        let mut events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
+        loop {
+            let step = PlayerEdit::run(session, player, |r| {
+                // Check once before removing any sight. A nested callback may
+                // change the flag, but the requested transition must finish.
+                if previous == Some(0)
+                    && sharing.is_some_and(|flag| {
+                        r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
+                    })
+                {
+                    return None;
+                }
+                loop {
+                    // Once event delivery begins, a callback cannot restart the unit walk.
+                    previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land));
+                    if let Some(unit) = previous {
+                        return Some(Continue(unit));
+                    }
+                    if let Some(boundary) = events.as_mut()?.advance(r.world) {
+                        return Some(Break(boundary));
+                    }
+                    // Finish removing the events, change sharing, and start
+                    // the first restore walk in the same borrowed edit.
+                    r.share_sight(sharing.take()?);
+                    on = true;
+                    previous = Some(0);
+                    events = Some(EventBatch::show(player, on));
+                }
+            });
+            match step {
+                Some(Continue(unit)) => host.complex_sight(session, unit, on),
+                Some(Break(boundary)) => boundary.deliver(session),
+                None => break,
+            }
+        }
     }
 }
+
 impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     /// Recheck the reciprocal stance after sight and selection notifications.
     fn change_stance(
@@ -540,20 +566,18 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     }
 
     /// `SetSharedLOS`: on a change, every unit's sight and the events off, the flag, then on again.
-    pub fn set_shared_los(&mut self, session: &dyn GameWorld, flag: bool) {
-        let shared = match &self.backing {
-            super::player::PlayerBacking::World(_) => self.h.live().read(SharedSight),
-            #[cfg(test)]
-            super::player::PlayerBacking::Test { saved, .. } => saved.borrow().mSharedLOS,
-            #[cfg(not(test))]
-            super::player::PlayerBacking::_Marker(_) => unreachable!(),
-        };
-        if shared == flag {
+    pub fn set_shared_los(&mut self, flag: bool) {
+        #[cfg(test)]
+        if let super::player::PlayerBacking::Test { saved, .. } = &self.backing {
+            let session = &super::player::UnusedWorld;
+            if saved.borrow().mSharedLOS != flag {
+                self.h.sight(session, 0, false, SightScope::UnitsAndEvents);
+                self.h.relations(|r| r.share_sight(flag));
+                self.h.sight(session, 0, true, SightScope::UnitsAndEvents);
+            }
             return;
         }
-        self.h.sight(session, 0, false, SightScope::UnitsAndEvents);
-        self.h.relations(|r| r.share_sight(flag));
-        self.h.sight(session, 0, true, SightScope::UnitsAndEvents);
+        set_shared_los(self.h.live(), flag);
     }
 }
 
@@ -616,8 +640,9 @@ pub fn set_stance(
     with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_, _| redraw()))
 }
 
-pub fn set_shared_los(session: &dyn GameWorld, refs: &EeUnitsPlayerRefs<'_>, enabled: bool) {
-    with_ref(refs, |p| p.set_shared_los(session, enabled))
+pub fn set_shared_los(refs: &EeUnitsPlayerRefs<'_>, enabled: bool) {
+    let mut host = *refs;
+    SightChange::Sharing(enabled).run(&mut host, refs.owner, refs.resolve(0));
 }
 
 #[cfg(test)]
