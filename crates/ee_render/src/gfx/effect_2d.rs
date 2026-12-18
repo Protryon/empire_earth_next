@@ -100,7 +100,9 @@ pub trait Effect2DHost {
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit;
     fn unit_location(&mut self) -> GeTransformation;
     fn terrain_z(&mut self, x: f32, y: f32) -> f32;
-    fn command_texture(&mut self, index: u32) -> EeGfxTexture;
+    fn command_texture(&mut self, x: &DrawList, index: u32) -> EeGfxTexture {
+        x.media(|m| crate::gfx::ro_units::command_texture_in(m, index))
+    }
     /// the tests' hosts that make no shockwave answer the origin, no media and no texture
     fn spawn_point(&mut self, _kind: TagKind) -> Ge3DPoint {
         Ge3DPoint::default()
@@ -260,9 +262,6 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
         crate::gfx::effect_obj::a_terrain_z(x, y)
-    }
-    fn command_texture(&mut self, index: u32) -> EeGfxTexture {
-        crate::gfx::ro_units::command_texture(index)
     }
     fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint {
         self.ask().spawn_point(kind)

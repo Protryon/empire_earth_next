@@ -257,6 +257,7 @@ pub fn ee_gamecpp_fx_volcano_build(
     record: &mut EeGfxEffectRecord,
     points_slice: &mut [Ge3DPoint],
     heights_slice: &mut [f32],
+    x: &mut ee_render::gfx::draw_list::DrawList,
 ) -> i32 {
     let e = ask;
     let height_scale = token.graphic(head(e).graphic_effect).fields().mSize;
@@ -290,8 +291,6 @@ pub fn ee_gamecpp_fx_volcano_build(
     if let Some(held) = held {
         super::release_surface(held);
     }
-    let table = super::ro_raster::raster_table();
-    let mut x = table.list(false);
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(
         ee_render::renderer::built_models::ModelCounts { polygons, vertices, sub_models: 0 },
@@ -336,7 +335,6 @@ pub fn ee_gamecpp_fx_volcano_build(
         let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
-    ee_render::renderer::system::with_system(|g| x.replay(table, g));
     result
 }
 
