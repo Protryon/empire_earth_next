@@ -37,6 +37,9 @@ impl UnitArchive {
     pub(super) fn check_counts(&self, world: &World) -> Result<(), &'static str> {
         let mut counts = [0usize; crate::ids::PlayerId::MAX_SLOTS];
         for row in self.rows.values() {
+            if row.is_ghost() {
+                continue;
+            }
             if !row.binding.indexed {
                 return Err("missing unit bucket");
             }

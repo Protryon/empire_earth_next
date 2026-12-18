@@ -293,7 +293,20 @@ impl UnitArchive {
             {
                 return Err("inconsistent unit ID");
             }
-            if u.tile_node.is_some() {
+            let handle = u.as_handle();
+            let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
+            // A retained native ghost has only the lookup registration.
+            // Its detached tile node is allocated, never in the x chain.
+            let ghost = !r.mIsValid && !r.mInUnitStore && live == handle as usize;
+            if ghost {
+                if !u.is_complex_alloc()
+                    || u.tile_node != Some(Default::default())
+                    || r.mTileNode != TileNodeHandle::from_u64(key.to_raw())
+                    || r.mTile.is_some()
+                {
+                    return Err("invalid retained ghost node");
+                }
+            } else if u.tile_node.is_some() {
                 if r.mTileNode != TileNodeHandle::from_u64(key.to_raw()) {
                     return Err("inconsistent unit node");
                 }
@@ -309,7 +322,7 @@ impl UnitArchive {
                 }
             }
             // The x chain borrows the unit. Every occupied tile retains it.
-            let holders = (1 + retained.get(&id).copied().unwrap_or_default())
+            let holders = (u32::from(!ghost) + retained.get(&id).copied().unwrap_or_default())
                 .checked_add(turn_holds.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
@@ -340,8 +353,9 @@ impl UnitArchive {
                     None
                 }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
-                    let idle =
+                    let mut idle =
                         Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?, complete_turn)?;
+                    idle.status.ghost = ghost;
                     if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
                         != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
                     {
@@ -375,9 +389,7 @@ impl UnitArchive {
                 None if u.unit.mStats.is_none() => None,
                 None => return Err("unit stats without a class"),
             };
-            let handle = u.as_handle();
-            let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
-            if live != if r.mInUnitStore { handle as usize } else { 0 }
+            if live != if r.mInUnitStore || ghost { handle as usize } else { 0 }
                 || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then_some(handle)
             {
                 return Err("inconsistent live unit registration");
@@ -467,6 +479,7 @@ impl UnitArchive {
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
+        self.validate_ghosts()?;
         let mut research_locks = std::collections::BTreeSet::new();
         for (&id, row) in &self.rows {
             if let Some(other) = row.last_attacker() {
@@ -552,6 +565,45 @@ impl UnitArchive {
         Ok(())
     }
 
+    fn validate_ghosts(&self) -> Result<(), &'static str> {
+        let mut ghosts = std::collections::BTreeSet::new();
+        for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
+            let b = &row.binding;
+            if self.player.is_some()
+                || row.valid
+                || row.node_freed
+                || b.indexed
+                || b.stored
+                || b.registered
+                || b.first
+                || b.last
+                || b.next.is_some()
+                || b.previous.is_some()
+                || row.last_attacker().is_some()
+            {
+                return Err("invalid retained ghost");
+            }
+            ghosts.insert(id);
+        }
+        if ghosts.is_empty() {
+            return Ok(());
+        }
+        // An ID lookup is not a holder. Every ghost needs at least one
+        // incoming link that the unit archive itself can reconstruct.
+        for target in self.rows.values().filter_map(Row::last_attacker) {
+            ghosts.remove(&target);
+        }
+        for (owner, attack) in self.queued.attacks().chain(self.selections.attacks()) {
+            if !self.rows[&owner].is_ghost() {
+                ghosts.remove(&attack.target);
+            }
+        }
+        if !ghosts.is_empty() {
+            return Err("unretained ghost");
+        }
+        Ok(())
+    }
+
     /// Restore onto the matching roster, preserving its arena keys and handles.
     /// Placed archives require preinstalled terrain with empty unit lists or
     /// exactly the saved placement. Terrain content belongs to the caller.
@@ -564,7 +616,8 @@ impl UnitArchive {
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
-                    !row.resources.accepts(other.resources)
+                    row.is_ghost() != other.is_ghost()
+                        || !row.resources.accepts(other.resources)
                         || other.binding != row.binding
                         || match (&row.idle, &other.idle) {
                             (Some(saved), Some(current)) => {
@@ -637,6 +690,10 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
+    fn is_ghost(&self) -> bool {
+        self.idle.as_ref().is_some_and(|idle| idle.status.ghost)
+    }
+
     fn last_attacker(&self) -> Option<SavedUnitId> {
         self.idle.as_ref()?.last_attacker
     }

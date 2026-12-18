@@ -104,6 +104,15 @@ impl UnitArchive {
                 plan.push((id, row, row.stats(world)?, row.command(world)?));
             }
         }
+        for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
+            if world.unit_store.contains(id.raw())
+                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                || world.units().id_by_saved(id).is_some()
+            {
+                return Err("conflicting ghost registration");
+            }
+            plan.push((id, row, row.stats(world)?, row.command(world)?));
+        }
         if plan.len() != self.rows.len() {
             return Err("missing owner list head");
         }
@@ -126,6 +135,16 @@ impl UnitArchive {
             let (key, handle) = units.insert(u, false);
             if complex {
                 units.get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            }
+            if row.is_ghost() {
+                // The base reference was temporary during native load.
+                // Rebuild only the incoming references validated above.
+                units.set_holders(key, 0);
+                let unit = units.get_mut(key).unwrap();
+                unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+                unit.tile_node = Some(Default::default());
+                world.unit_ids.register(id.raw(), handle as usize);
+                continue;
             }
             if b.registered {
                 units.register_saved_id(id, key);

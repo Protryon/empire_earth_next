@@ -65,6 +65,9 @@ pub(super) struct Status {
     morale: [i32; 2],
     calamity: u32,
     concealment: Concealment,
+    // Native target repair can create a dead complex unit outside every
+    // player list. It survives only while an attack or victim retains it.
+    pub(super) ghost: bool,
 }
 
 impl Status {
@@ -80,7 +83,8 @@ impl Status {
                 | u8::from(self.tinted) << 1
                 | u8::from(has_morale) << 2
                 | u8::from(self.calamity != 0) << 3
-                | u8::from(has_concealment) << 4,
+                | u8::from(has_concealment) << 4
+                | u8::from(self.ghost) << 5,
         )?;
         if has_morale {
             file.write_i32(self.morale[0])?;
@@ -101,7 +105,7 @@ impl Status {
         let reason = file.read_u32()?;
         let experience = file.read_u16()?;
         let flags = file.read_u8()?;
-        if !f32::from_bits(opening).is_finite() || flags > 31 {
+        if !f32::from_bits(opening).is_finite() || flags > 63 {
             return Err(Error::Failed);
         }
         let morale = if flags & 4 != 0 {
@@ -131,6 +135,7 @@ impl Status {
             tinted: flags & 2 != 0,
             morale,
             calamity,
+            ghost: flags & 32 != 0,
             concealment: if flags & 16 != 0 { Concealment::read(file)? } else { Concealment::default() },
         })
     }
@@ -193,6 +198,7 @@ impl Idle {
         }
         let idle = Self {
             status: Status {
+                ghost: false,
                 opening: cx.mOpenFraction.to_bits(),
                 direction: cx.mGateDirection,
                 disabled: cx.mIsDisabled,
