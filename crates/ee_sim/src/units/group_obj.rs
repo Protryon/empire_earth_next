@@ -394,6 +394,7 @@ pub enum Append {
 pub enum MemberSource {
     Unit(u64),
     Fill(u64),
+    JoinAfterRelease(u64),
     Selected { source: G, index: usize },
     Restore(u32),
     Copy { source: G, index: usize },
@@ -410,7 +411,7 @@ pub enum CopyEnd {
 
 pub enum MemberBatch {
     One(MemberSource),
-    Copy { source: G, count: usize, end: CopyEnd },
+    Copy { source: G, end: CopyEnd },
     Restore,
     Fill { selection: G, indices: Vec<u32> },
 }
@@ -418,13 +419,19 @@ pub enum MemberBatch {
 impl MemberBatch {
     /// Freeze only the count or saved IDs. Never cache membership or
     /// eligibility across a button post, a selection notice or a departure.
-    pub(super) fn begin(&self, world: &mut World, group: G) -> impl ExactSizeIterator<Item = MemberSource> + '_ {
+    pub(super) fn begin(
+        &self,
+        world: &mut World,
+        group: G,
+        copy_count: Option<usize>,
+    ) -> impl ExactSizeIterator<Item = MemberSource> + '_ {
         let mut ids = Vec::new();
         let count = match self {
             Self::One(_) => 1,
-            Self::Copy { source, count, .. } => {
-                GroupSetup::Copy { group: raw_of(group), other: raw_of(*source), count: *count }.apply_in(world);
-                *count
+            Self::Copy { source, .. } => {
+                let count = copy_count.expect("source count before target clear");
+                GroupSetup::Copy { group: raw_of(group), other: raw_of(*source), count }.apply_in(world);
+                count
             }
             Self::Restore => {
                 ids = std::mem::take(&mut live_group(world, group).units);
@@ -489,8 +496,7 @@ impl AddedMember {
                 if old != 0 {
                     dereference(h, old as G);
                 }
-                h.change_membership(unit, Membership::Join(raw_of(g)));
-                add(h, g, unit);
+                h.add_members(GroupSource::Known(g), MemberBatch::One(MemberSource::JoinAfterRelease(unit)));
             }
         }
     }
@@ -506,6 +512,10 @@ pub(super) struct Addition {
 
 impl MemberSource {
     pub(crate) fn publish_in(self, world: &mut World, g: G) -> AddedMember {
+        if let Self::JoinAfterRelease(unit) = self {
+            // Fill assigns the link even if the release made Add ineligible.
+            super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Join(raw_of(g)));
+        }
         match self.prepare(world, world, g) {
             Ok(add) => add.publish(world, g),
             Err(after) => after,
@@ -515,7 +525,7 @@ impl MemberSource {
     pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, g: G) -> Result<Addition, AddedMember> {
         use AddedMember::Done;
         let unit = match self {
-            Self::Unit(u) | Self::Fill(u) => u,
+            Self::Unit(u) | Self::Fill(u) | Self::JoinAfterRelease(u) => u,
             Self::Copy { source, index } | Self::Selected { source, index } => unit_at(world, source, index),
             Self::Restore(id) => {
                 let unit = records.member_by_id(id);
@@ -636,12 +646,18 @@ pub trait GroupHost {
         Self: Sized,
     {
         let mut indices = 0..count;
+        let mut released = None;
         loop {
-            match self.update_world(|world| unlink_active_in(world, group, &mut indices)) {
+            match self.update_world(|world| {
+                if let Some(unit) = released.take() {
+                    super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Clear);
+                }
+                unlink_active_in(world, group, &mut indices)
+            }) {
                 Ok(next) => return next,
                 Err((unit, clear)) => {
                     destroy(self, clear);
-                    self.change_membership(unit, Membership::Clear);
+                    released = Some(unit);
                 }
             }
         }
@@ -652,25 +668,44 @@ pub trait GroupHost {
     where
         Self: Sized,
     {
+        let mut setup = None;
         let mut pending = None;
         loop {
-            let (group, after, done) = self.update_world(|world| {
-                let (group, members) = pending.get_or_insert_with(|| {
+            let step = self.update_world(|world| {
+                if setup.is_none() {
                     let group = self.resolve_group(world, target);
-                    (group, batch.begin(world, group))
-                });
-                let pause = members.find_map(|source| match source.publish_in(world, *group) {
+                    if let MemberBatch::Copy { source, .. } = batch {
+                        // A release can change the source. Freeze only its length.
+                        setup = Some((group, Some(len(world, source))));
+                        let clear = ClearGroup::begin(world, group);
+                        if clear.needs_callback() || world.has_outputs() {
+                            return Err(clear);
+                        }
+                    } else {
+                        setup = Some((group, None));
+                    }
+                }
+                let (group, count) = setup.expect("resolved group");
+                let members = pending.get_or_insert_with(|| batch.begin(world, group, count));
+                let pause = members.find_map(|source| match source.publish_in(world, group) {
                     AddedMember::Done => None,
                     after => Some(after),
                 });
                 if let Some(after) = pause {
-                    return (*group, after, members.len() == 0 && !batch.needs_finish());
+                    return Ok((group, after, members.len() == 0 && !batch.needs_finish()));
                 }
                 if matches!(batch, MemberBatch::Restore) {
-                    let _ = SelectionRefresh::Restore.apply_in(world, *group);
+                    let _ = SelectionRefresh::Restore.apply_in(world, group);
                 }
-                (*group, batch.finish_copy(world, *group), true)
+                Ok((group, batch.finish_copy(world, group), true))
             });
+            let (group, after, done) = match step {
+                Ok(step) => step,
+                Err(clear) => {
+                    clear.finish(self);
+                    continue;
+                }
+            };
             after.finish(self, group);
             if done {
                 break;
@@ -700,11 +735,6 @@ pub trait GroupHost {
     fn transfer_selection(&mut self, source: SelectionSource) -> u64;
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
-    /// On removal, recalculate speeds and detach the member from its pending path.
-    /// Return any emptied path for cancellation outside the world borrow.
-    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
-        self.update_world(|world| super::step::UnitStep::for_tick(world, unit).change_membership(change))
-    }
     /// Install the reply or prepare its immediate delivery after the
     /// manager returns its queue and releases its recording references.
     fn request_cluster(
@@ -1232,10 +1262,10 @@ pub(super) fn clear_saved_button(h: &mut impl GroupHost, player: u64, index: i32
 }
 
 pub struct RemoveMember {
-    group: G,
-    unit: u64,
-    slot: Option<(usize, i64)>,
-    active: bool,
+    pub(super) group: G,
+    pub(super) unit: u64,
+    pub(super) slot: Option<(usize, i64)>,
+    pub(super) active: bool,
 }
 
 impl RemoveMember {
@@ -1392,52 +1422,6 @@ impl RemovalSource<'_> {
     }
 }
 
-#[cfg(test)]
-impl Removal {
-    /// The recording fixture owns synthetic references and links outside the arena.
-    pub(super) fn replay(self, h: &mut (impl GroupHost + GroupRecords), held: bool) {
-        match self {
-            Self::Notify { group, owner, index, unit } => {
-                h.post_saved_group(&owner, index);
-                h.remove_member(group, RemovalSource::Notified(unit)).expect("explicit member");
-            }
-            Self::Member { removal, selection } => {
-                let RemoveMember { group, unit, active, .. } = removal;
-                if active && !held {
-                    h.reference_unit(unit);
-                }
-                if removal.slot.is_some() {
-                    h.dereference_unit(unit);
-                }
-                let old = h.update_world(|world| {
-                    if removal.erase(world) {
-                        let flags = removal.remaining_flags(world, &*h);
-                        removal.publish_flags(world, flags);
-                    }
-                    removal.previous(&*h)
-                });
-                if active {
-                    if old != 0 {
-                        dereference(h, old as G);
-                    }
-                    if let Some(path) =
-                        h.change_membership(unit, Membership::Remove(raw_of(group))).filter(|&path| path != 0)
-                    {
-                        h.cancel_and_release(path);
-                    }
-                    h.dereference_unit(unit);
-                }
-                if let Some(player) = selection {
-                    if let Some(owner) = h.refresh_outlines(group, SelectionRefresh::Removed { unit, player }) {
-                        h.post_selection(&owner);
-                    }
-                    apply_group_mutation(h, SelectionChange { group: raw_of(group), saved: Some(0), stamp: true });
-                }
-            }
-        }
-    }
-}
-
 /// The first release must see the original slot. After a destructor
 /// returns, recalculate flags and active links from the surviving records.
 enum RemovePhase<'a> {
@@ -1541,7 +1525,7 @@ impl<'a> RemovePass<'a> {
                     }
                 }
                 Stamp => {
-                    SelectionChange { group: raw_of(self.group), saved: Some(0), stamp: true }.apply_in(world);
+                    stamp_membership_change(world, self.group);
                     return None;
                 }
                 Done => return None,
@@ -1985,9 +1969,7 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
 }
 
 fn copy_members(h: &mut impl GroupHost, g: G, source: G, end: CopyEnd) {
-    let (count, clear) = h.update_world(|world| (len(world, source), ClearGroup::begin(world, g)));
-    clear.finish(h);
-    h.add_members(GroupSource::Known(g), MemberBatch::Copy { source, count, end });
+    h.add_members(GroupSource::Known(g), MemberBatch::Copy { source, end });
 }
 
 /// `MoveAlong(request)`: each living, enabled unit on the map of the request still in the group follows its
@@ -2662,6 +2644,10 @@ pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group:
     Some(if saved == usize::MAX { 0 } else { records.saved_group_at(gr.player, saved as u32 as i32 as i64) })
 }
 
+pub(super) fn stamp_membership_change(world: &mut World, group: G) {
+    SelectionChange { group: raw_of(group), saved: Some(0), stamp: true }.apply_in(world);
+}
+
 impl SelectionRefresh {
     fn apply_in(self, world: &mut World, group: G) -> Option<UiTarget> {
         if let Self::Restore = self {
@@ -2684,12 +2670,11 @@ impl SelectionRefresh {
     }
     // Removals still have to post to the interface before stamping.
     pub(super) fn stamp(self, world: &mut World, group: G) {
-        let saved = match self {
-            Self::Added(_) => Some(0),
-            Self::Cleared => None,
-            _ => return,
-        };
-        SelectionChange { group: raw_of(group), saved, stamp: true }.apply_in(world);
+        match self {
+            Self::Added(_) => stamp_membership_change(world, group),
+            Self::Cleared => SelectionChange { group: raw_of(group), saved: None, stamp: true }.apply_in(world),
+            _ => {}
+        }
     }
 }
 
