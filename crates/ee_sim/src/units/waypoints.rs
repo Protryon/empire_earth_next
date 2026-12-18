@@ -300,37 +300,29 @@ fn publish_route(
     unit: u64,
     delivery: PathDelivery<'_>,
 ) -> Option<GoalCall> {
-    use crate::world::game_hooks::DeliveredDraw;
-    use std::ops::ControlFlow::Continue;
-    enum Stage<D> {
-        Start,
-        Depth(Swimming, D),
-        Location([f32; 3]),
-    }
-    let mut next: Stage<DeliveredDraw> = Stage::Start;
+    use crate::world::game_hooks::DrawStep::{Done, Wait};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut location = None;
     loop {
-        let snap = owner.prepare_update(|world| {
-            let stage = match next {
-                Stage::Depth(route, draw) => Stage::Depth(route, draw.resume(world)?),
-                Stage::Start => Stage::Start,
-                Stage::Location(at) => Stage::Location(at),
+        let result = owner.draw_phase(|world, resumed: Option<(Swimming, f32)>| {
+            let snap = if let Some((route, draw)) = resumed {
+                route.resume(world, delivery, draw)
+            } else if let Some(at) = location.take() {
+                let taken = !matches!(delivery, PathDelivery::Found(_));
+                Snap::Ready(UnitStep::for_tick(world, unit).finish_snap(at, taken))
+            } else {
+                UnitStep::for_tick(world, unit).publish_path(delivery)
             };
-            Continue(move |world: &mut crate::World| {
-                Some(match stage {
-                    Stage::Start => UnitStep::for_tick(world, unit).publish_path(delivery),
-                    Stage::Depth(route, draw) => route.resume(world, delivery, draw),
-                    Stage::Location(at) => {
-                        let taken = !matches!(delivery, PathDelivery::Found(_));
-                        Snap::Ready(UnitStep::for_tick(world, unit).finish_snap(at, taken))
-                    }
-                })
-            })
+            match snap {
+                Snap::Depth(route, wait) => Wait(route, wait),
+                Snap::Location(call) => Done(Some(Continue(call))),
+                Snap::Ready(call) => Done(Some(Break(call))),
+            }
         })?;
-        next = match snap {
-            Snap::Ready(call) => return call,
-            Snap::Location(call) => Stage::Location(call.point_for_owner(owner, [0.; 3])),
-            Snap::Depth(route, wait) => Stage::Depth(route, wait.deliver(owner)?),
-        };
+        match result {
+            Break(call) => return call,
+            Continue(call) => location = Some(call.point_for_owner(owner, [0.; 3])),
+        }
     }
 }
 
