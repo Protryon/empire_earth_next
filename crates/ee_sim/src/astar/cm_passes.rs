@@ -168,10 +168,12 @@ enum Cm {
 /// Publish a restored town or herd under a fresh serial before its owner
 /// adds it to the player list. No area borrow spans table insertion.
 pub(crate) fn register_player_area(world: &mut crate::World, handle: u64) {
-    let mut cm = Cm::from_world(world).expect("live continent manager");
-    let serial = cm.new_serial();
-    objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
-    cm.rec_mut().tables_mut().add_area(serial, handle);
+    Cm::edit_terrain(world, |world, cm| {
+        let serial = cm.new_serial();
+        objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
+        cm.rec_mut().tables_mut().add_area(serial, handle);
+    })
+    .expect("installed continent manager");
 }
 
 impl Cm {
@@ -2027,10 +2029,9 @@ impl Cm {
 }
 
 /// Remove a town or herd from the continent manager before erasing its list entry.
-#[cfg(not(test))]
 pub(crate) fn unregister_player_area(world: &mut crate::World, handle: u64) {
-    let mut cm = Cm::from_world(world).expect("live continent manager");
-    cm.rec_mut().remove_object_area_in(world, handle);
+    Cm::edit_terrain(world, |world, cm| cm.rec_mut().remove_object_area_in(world, handle))
+        .expect("installed continent manager");
 }
 
 /// Update the installed forest after the departing tree has stopped supplying wood.
@@ -2042,6 +2043,32 @@ pub(crate) fn remove_player_forest_tile(world: &mut crate::World, unit: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_herd_serial_survives_removal_and_reallocation() {
+        let mut world = crate::World::new();
+        world.set_standalone_rate(2, 1.);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 2;
+        world.install_map(map);
+        let mut grid = EeAStarCmRecord::new();
+        grid.width = 2;
+        grid.height = 2;
+        grid.last_serial = 17;
+        let snapshot = crate::astar::pm::install_standalone(&mut world, grid);
+        let (_, herd) = world.areas_mut().alloc_herd(9);
+        register_player_area(&mut world, herd);
+        assert_eq!(objects::restore_serial(&mut world, herd, None), Some(18));
+        assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(18), herd);
+        unregister_player_area(&mut world, herd);
+        assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(18), 0);
+
+        let (_, next) = world.areas_mut().alloc_herd(9);
+        register_player_area(&mut world, next);
+        assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(19), next);
+        assert_eq!(snapshot.last_serial, 17);
+        assert_eq!(snapshot.tables().area(18), 0);
+    }
 
     #[test]
     fn kind_scan_releases_the_world_for_each_query_and_resumes_in_tile_order() {
