@@ -544,7 +544,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class
         h.position_passenger(unit, cargo_id, &mut t, &mut position);
         #[cfg(not(test))]
         if let Some((exit, model)) = passenger {
-            let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+            let mounts = model.graphics.weapons(model.handle, model.animation);
             if let Some(tag) = mounts.chain(0, exit.frame) {
                 if let Some(scale) = exit.carrier_scale {
                     crate::geom::graphic::scale(&mut t, scale);

@@ -710,7 +710,7 @@ impl DropPlan {
             None
         } else {
             let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(target));
-            model.assets.graphics.shared_default(model.handle)
+            model.graphics.shared_default(model.handle)
         };
         #[cfg(test)]
         let offset = None;

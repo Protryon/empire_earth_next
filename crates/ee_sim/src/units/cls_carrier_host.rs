@@ -188,7 +188,7 @@ fn carrier_tag(target: super::unit_queries::Target<'_>, plane: u64, index: i32) 
     let location = target.unit().map(|u| u.physical_model.location);
     let scale = target.stats().map_or(0., |s| s.mScale);
     let frame = super::rec::unit_in(target.world, plane).map_or(0, |u| u.physical_model.frame);
-    let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+    let mounts = model.graphics.weapons(model.handle, model.animation);
     let tag = mounts.chain(usize::try_from(index).ok()?, frame)?;
     let mut location = location.expect("a live carrier");
     crate::geom::graphic::scale(&mut location, scale);

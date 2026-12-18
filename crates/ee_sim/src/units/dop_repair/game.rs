@@ -29,14 +29,13 @@ impl Repair<'_> {
                 std::ops::ControlFlow::Break(ghost) => ghost.apply(step.world, step.handle),
             };
             let model = host_fwd::UnitModel::linked(step.world, rec::unit_in(step.world, step.handle));
-            let parts = model.assets.graphics.turret_count(model.handle);
+            let parts = model.graphics.turret_count(model.handle);
             if let Some(u) = rec::unit_mut_in(step.world, step.handle) {
                 UnitEdit::ResizeTurrets(parts).apply(u);
             }
             (missing_owner, Self::stats_model(step.world, step.handle))
         });
         let (start, last) = model
-            .assets
             .graphics
             .fields(model.handle)
             .map(|g| (g.mStartFrames[model.animation], g.mLastFrames[model.animation]))
@@ -110,7 +109,7 @@ impl Repair<'_> {
         UnitEdit::Behavior(restored).apply(u);
         if player != 0 {
             let model = Self::stats_model(world, unit);
-            let count = model.assets.graphics.weapon_count(model.handle, model.animation);
+            let count = model.graphics.weapon_count(model.handle, model.animation);
             if count.is_some_and(|count| count <= model.weapon_tag as u32) {
                 if let Some(u) = rec::unit_mut_in(world, unit) {
                     UnitEdit::WeaponTag(0).apply(u);

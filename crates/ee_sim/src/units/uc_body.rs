@@ -1550,13 +1550,12 @@ impl UnitActionHost for game::SessionGame<'_> {
     fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
         use super::eu_more::UnitRecords;
         use super::uc_anim::BreathWeather;
-        let Some((assets, cold)) = self.records.records(|world| {
+        let Some((effects, cold)) = self.records.records(|world| {
             if !world.unit_classes().by_handle(class)?.fields.mIsHorse {
                 return None;
             }
             let model = super::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
             model
-                .assets
                 .graphics
                 .part(
                     model.handle,
@@ -1571,14 +1570,13 @@ impl UnitActionHost for game::SessionGame<'_> {
                 BreathWeather::CheckStorm(tile) => world.storms.in_snow(tile),
                 BreathWeather::MissingUnit => false,
             };
-            Some((model.assets, cold))
+            Some((world.shared.graphic_effects.clone(), cold))
         }) else {
             return;
         };
         if cold && self.seen_by_current(unit) {
             let graphic_effect =
-                assets.graphic_effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
-                    as u64;
+                effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32) as u64;
             self.emit_effect_at(EffectRequest {
                 graphic_effect,
                 place: EffectPlace::BetweenUnits { from: unit, to: unit },
@@ -1854,7 +1852,7 @@ pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u6
     }
     let sample = h.playing_sample(&audio);
     #[cfg(not(test))]
-    let sounds = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count).sounds;
+    let sounds = model.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count).sounds;
     #[cfg(test)]
     let sounds = h.model_sounds(unit, None);
     if let Some(sound) = sounds.into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample) {
@@ -2193,11 +2191,8 @@ pub(crate) mod game {
             self.records.records(|world| {
                 let sound = if matches!(output.sound, 1 | 2) {
                     let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-                    model
-                        .assets
-                        .graphics
-                        .part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count)
-                        .sounds[output.sound as usize - 1]
+                    model.graphics.part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count).sounds
+                        [output.sound as usize - 1]
                 } else {
                     0
                 };

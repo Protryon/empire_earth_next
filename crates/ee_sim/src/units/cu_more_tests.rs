@@ -227,3 +227,19 @@ fn nested_placement_keeps_the_outer_point_transform_and_up_vector() {
     assert_eq!(outer.point, [1.0, 2.0, 3.0]);
     assert_eq!(outer.transform.m.map(|row| row[3]), [1.0, 2.0, 3.0, 1.0]);
 }
+
+#[test]
+fn pending_effect_height_releases_the_session_before_model_lookup() {
+    let mut world = crate::World::new();
+    let session = std::sync::Arc::downgrade(&world.shared);
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.complex.mIsBuilt = true;
+    record.physical_model.frame = 17;
+    let (key, unit) = world.units_mut().insert(record, true);
+    let height = EffectHeight::read(&world, unit, world.units().get(key));
+    assert!(std::sync::Arc::ptr_eq(&height.graphics, &world.shared.graphics));
+    drop(world);
+    assert!(session.upgrade().is_none());
+    assert_eq!(height.frame, 17);
+    assert_eq!(height.resolve(true), 0.);
+}
