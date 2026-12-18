@@ -25,12 +25,6 @@ fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
 pub(super) fn current_goal(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
     rec::with_unit_in(owner, unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
 }
-pub(super) fn movement_goal(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(u64, Ge3DPoint)> {
-    UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-        let goal = target.current_goal();
-        Some((goal.handle, point(goal.movement()?.location)))
-    })
-}
 pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,

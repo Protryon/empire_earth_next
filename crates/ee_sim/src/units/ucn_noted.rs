@@ -400,24 +400,6 @@ pub fn ee_units_ucn_bomb_on_target(owner: &dyn GameWorld, class: u64, unit: u64)
     r
 }
 
-/// `ApproachCarrier` (note 13).
-pub fn ee_units_ucn_approach_carrier(owner: &dyn GameWorld, class: u64, unit: u64, steep: bool) {
-    let n = begin(owner, CaptureTag::ApproachCarrier, |n, w| {
-        n.c(w, class).s(w, unit).home(w, unit).i(i64::from(steep));
-    });
-    crate::units::cls_carrier_host::ee_units_cr_approach_carrier(owner, class, unit, u8::from(steep));
-    ResultNote::State(unit).commit(owner, n);
-}
-
-/// `TakeOffFromCarrier` (note 14): the unit's state and its model's scale after.
-pub fn ee_units_ucn_take_off_from_carrier(owner: &dyn GameWorld, class: u64, unit: u64) {
-    let n = begin(owner, CaptureTag::TakeOffFromCarrier, |n, w| {
-        n.c(w, class).s(w, unit).home(w, unit);
-    });
-    crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(owner, class, unit);
-    ResultNote::Takeoff(unit).commit(owner, n);
-}
-
 /// `GetNextFlightState` (note 12).
 pub fn ee_units_ucn_next_flight_state(owner: &dyn GameWorld, class: u64, unit: u64) -> u32 {
     let mut n = begin(owner, CaptureTag::GetNextFlightState, |n, w| {
@@ -429,46 +411,103 @@ pub fn ee_units_ucn_next_flight_state(owner: &dyn GameWorld, class: u64, unit: u
     r
 }
 
-fn runway_start(
-    owner: &dyn GameWorld,
-    UnitQueries { class, unit }: UnitQueries,
-    [dx, dy]: [i32; 2],
-    landing: bool,
-) -> (Note, super::cls_air::RunwayStart) {
-    super::step::UnitStep::for_owner(owner, unit, |step| {
-        let w = &*step.world;
-        let mut n = note(w, if landing { CaptureTag::ApproachRunway } else { CaptureTag::TakeOffFromRunway });
-        if n.is_on() {
-            n.c(w, class).s(w, unit);
-            if landing {
-                n.home(w, unit);
-            }
-            n.i(i64::from(dx)).i(i64::from(dy));
+/// Explicit carrier orders bypass runway selection and airport assignment.
+#[derive(Clone, Copy)]
+pub(super) enum Flight {
+    CarrierApproach(bool),
+    CarrierTakeoff,
+    Approach(bool),
+    Takeoff,
+}
+
+impl Flight {
+    /// Read the live airfield and UCBD inputs before dropping the path.
+    /// Goal, transform, and traffic callbacks run only after the borrow ends.
+    pub(super) fn run(self, h: &mut (impl super::uca_air::UcaRust + ?Sized), (class, unit): (u64, u64)) {
+        use super::{
+            cls_air,
+            cls_carrier::{CarrierHost, DeckLaunch, Landing},
+            cls_carrier_host,
+            uca_air::{self, Airfield, FlightRoute},
+        };
+        enum Plan {
+            Assign(Option<crate::ids::AtcId>),
+            Runway(Note, cls_air::RunwayStart, (i32, i32)),
+            Land(Note, Option<Landing>),
+            Launch(Note, DeckLaunch),
         }
-        (n, super::cls_air::RunwayStart::begin(step, class, landing))
-    })
-}
 
-/// `ApproachRunway` (note 15).
-pub fn ee_units_ucn_approach_runway(owner: &dyn GameWorld, class: u64, unit: u64, dx: i32, dy: i32) {
-    let (n, start) = runway_start(owner, UnitQueries { class, unit }, [dx, dy], true);
-    super::cls_air::approach_runway(&mut ClsGame::new(owner), class, start, unit, dx, dy);
-    ResultNote::State(unit).commit(owner, n);
-}
+        let landing = matches!(self, Self::Approach(_) | Self::CarrierApproach(_));
+        let owner = h.action_owner();
+        let plan = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let world = &*step.world;
+            let route = match self {
+                Self::CarrierApproach(_) | Self::CarrierTakeoff => FlightRoute::Carrier,
+                Self::Approach(_) | Self::Takeoff => Airfield::route_in(world, unit, landing),
+            };
+            match route {
+                FlightRoute::Assign(control) => Plan::Assign(control),
+                FlightRoute::Runway((dx, dy)) => {
+                    let mut n =
+                        note(world, if landing { CaptureTag::ApproachRunway } else { CaptureTag::TakeOffFromRunway });
+                    if n.is_on() {
+                        n.c(world, class).s(world, unit);
+                        if landing {
+                            n.home(world, unit);
+                        }
+                        n.i(i64::from(dx)).i(i64::from(dy));
+                    }
+                    Plan::Runway(n, cls_air::RunwayStart::begin(step, class, landing), (dx, dy))
+                }
+                FlightRoute::Carrier => {
+                    let mut n =
+                        note(world, if landing { CaptureTag::ApproachCarrier } else { CaptureTag::TakeOffFromCarrier });
+                    if n.is_on() {
+                        n.c(world, class).s(world, unit).home(world, unit);
+                    }
+                    if let Self::Approach(steep) | Self::CarrierApproach(steep) = self {
+                        n.i(i64::from(steep));
+                        Plan::Land(n, cls_carrier_host::approach(step, class, steep))
+                    } else {
+                        Plan::Launch(n, cls_carrier_host::launch(step, class))
+                    }
+                }
+            }
+        });
 
-/// `TakeOffFromRunway` (note 16).
-pub fn ee_units_ucn_take_off_from_runway(owner: &dyn GameWorld, class: u64, unit: u64, dx: i32, dy: i32) {
-    let (n, start) = runway_start(owner, UnitQueries { class, unit }, [dx, dy], false);
-    super::cls_air::take_off_from_runway(&mut ClsGame::new(owner), class, start, unit, dx, dy);
-    ResultNote::State(unit).commit(owner, n);
+        match plan {
+            Plan::Assign(control) => uca_air::assign_takeoff(h, (class, unit), control),
+            Plan::Runway(n, start, (dx, dy)) => {
+                let mut game = ClsGame::new(owner);
+                if landing {
+                    cls_air::approach_runway(&mut game, class, start, unit, dx, dy);
+                } else {
+                    cls_air::take_off_from_runway(&mut game, class, start, unit, dx, dy);
+                }
+                ResultNote::State(unit).commit(owner, n);
+            }
+            Plan::Land(n, approach) => {
+                if let Some(approach) = approach {
+                    ClsGame::new(owner).land(unit, approach);
+                }
+                ResultNote::State(unit).commit(owner, n);
+            }
+            Plan::Launch(n, launch) => {
+                launch.finish(&mut ClsGame::new(owner), class, unit);
+                ResultNote::Takeoff(unit).commit(owner, n);
+            }
+        }
+    }
 }
 
 /// `IsAwayFromGoal` (note 18).
 pub fn ee_units_ucn_away_from_goal(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::IsAwayFromGoal, |n, w| {
-        n.c(w, class).s(w, unit).home(w, unit);
+    let (mut n, r) = prepare(owner, CaptureTag::IsAwayFromGoal, |n, w| {
+        if n.is_on() {
+            n.c(w, class).s(w, unit).home(w, unit);
+        }
+        super::cls_carrier_host::away_from_goal(w, unit)
     });
-    let r = crate::units::cls_carrier_host::ee_units_cr_is_away_from_goal(owner, unit) != 0;
     n.i(i64::from(r));
     n.commit();
     r

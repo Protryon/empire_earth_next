@@ -147,9 +147,6 @@ impl UcaRust for Flight {
     fn landing_point(&mut self, _: u64, target: &mut [f32; 3]) {
         self.events.push(Landing(*target));
     }
-    fn approach_carrier(&mut self, _: u64, _: u64, _: bool) {
-        unreachable!()
-    }
     fn airfield(&mut self, _: u64) -> Airfield {
         self.events.push(Traffic);
         let control = if self.traffic { AtcId::from_raw(1 << 32 | 7) } else { None };
@@ -180,9 +177,6 @@ impl UcaRust for Flight {
     }
     fn home(&mut self, _: u64) -> u64 {
         self.home
-    }
-    fn approach_runway(&mut self, _: u64, _: u64, _: (i32, i32)) {
-        unreachable!()
     }
     fn nearby_target(&mut self, _: u64, tile: [i32; 2], radius: f32) -> u64 {
         self.events.push(Search(tile, radius));
@@ -339,6 +333,21 @@ fn the_nearest_airport_is_kept_for_the_next_operation() {
     assert_eq!(airport, 44);
     set_home_base_found(&mut h, (1, 2), airport);
     assert_eq!(h.events, [Traffic, Home(44)]);
+}
+
+#[test]
+fn runway_selection_uses_the_home_only_for_takeoff_and_accepts_both_traffic_types() {
+    for traffic_type in [1, 3] {
+        let mut field = Airfield { traffic_type, facing: 1, ..Default::default() };
+        assert!(matches!(field.route(false), FlightRoute::Assign(None)));
+        assert!(matches!(field.route(true), FlightRoute::Runway((0, -1))));
+        field.home = 1;
+        field.facing = 2;
+        assert!(matches!(field.route(false), FlightRoute::Runway((1, 0))));
+        field.traffic_type = 2;
+        assert!(matches!(field.route(true), FlightRoute::Carrier));
+        assert!(matches!(field.route(false), FlightRoute::Carrier));
+    }
 }
 
 #[test]
