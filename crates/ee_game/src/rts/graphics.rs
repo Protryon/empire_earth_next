@@ -442,7 +442,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     p: &mut P,
     session: (&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>),
     graphics: GraphicsId,
-    rasterizer: usize,
+    rasterizer: Option<RasterizerId>,
     screen: u32,
     mouse: usize,
     priority: ee_base::ts::ThreadPriority,
@@ -452,7 +452,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let done = Some(Event::new(true));
     let queue_done = Some(Event::new(true));
     let state = Arc::new(GraphicsSignals { render_now, created, done, queue_done, ..Default::default() });
-    let rasterizer = RasterizerId::from_address(rasterizer);
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
     set_surface(c, graphics, surface.map_or(0, SurfaceShell::handle));
@@ -892,7 +891,7 @@ pub fn construct_direct(
     owner: &'static crate::sim_world::WorldCell,
     shared: Arc<ee_sim::world::game_hooks::SharedWorld>,
     graphics: GraphicsId,
-    rasterizer: usize,
+    rasterizer: Option<RasterizerId>,
     screen: u32,
     mouse: usize,
     priority: ee_base::ts::ThreadPriority,
