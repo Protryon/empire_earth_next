@@ -1086,7 +1086,7 @@ pub(crate) enum GoalCallback {
     Passenger(u64),
     ClearLoad(Option<u64>),
     RetryUnload(u64),
-    Return { class: u64, berth: u64 },
+    Return { goal: u64 },
     ClearGoals,
     Leave(crate::ids::GroupId),
 }
@@ -1108,8 +1108,13 @@ impl GoalCallback {
                 pw::clear_goals(owner, complex);
                 pw::start_action(owner, complex, ops::ACTION_IDLE);
             }
-            Self::Return { class, berth } => {
-                pending.expect("computer transport").returning = send_to_nearest_base(owner, unit, (class, berth));
+            Self::Return { goal } => {
+                let queued = crate::units::goals::append_and_set_owner_in(
+                    owner,
+                    unit,
+                    crate::units::goals::QueueEntry { index: 0, goal },
+                );
+                pending.expect("computer transport").returning = Some(ops::ReturnToBase { unit, queued });
             }
             Self::ClearGoals => pw::clear_goals(owner, unit),
             Self::ClearLoad(load) => {
@@ -1172,7 +1177,7 @@ impl GoalCallback {
 
 /// `SendToNearestBase`: an empty naval, helicopter or space transport to the berth of its nearest dock, airport or
 /// space dock, detached from the AI.
-fn nearest_base(world: &crate::World, slot: i32, uid: crate::ids::UnitId) -> Option<GoalCallback> {
+fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) -> Option<GoalCallback> {
     let u = UnitView::from_world_id(world, uid)?;
     // The idle action may remove or replace the original transport.
     if !pw::repairable(world, &u) || u.cargo_len() != 0 {
@@ -1200,41 +1205,24 @@ fn nearest_base(world: &crate::World, slot: i32, uid: crate::ids::UnitId) -> Opt
     crate::units::msvc_sort::sort_by(&mut sorted, |a, b| {
         ops::tile_distance(tile, a.tile) < ops::tile_distance(tile, b.tile)
     });
-    Some(GoalCallback::Return { class: class.handle(), berth: sorted[0].handle })
-}
-
-fn send_to_nearest_base(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    berth: (u64, u64),
-) -> Option<ops::ReturnToBase> {
-    let point = [0.0f32; 3];
+    // The berth and its placement must refer to the same roster. Only
+    // assigning the goal owner can call back into unit logic.
+    let berth = (class.handle(), sorted[0].handle);
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;
     }
-    let found = crate::units::uu_ffi::dock_ship_placement_in(owner, point, berth, (false, true), &mut m);
-    if found {
-        let goal = crate::units::goal_calls::goal_new_location_in(
-            owner,
-            false,
-            crate::units::location::EeUnitsLocationGoal {
-                location: [m[0][3], m[1][3], m[2][3]],
-                forced_move: true,
-                should_face: false,
-                yaw: 0.0,
-                ..Default::default()
-            },
-        );
-        let queued = crate::units::goals::append_and_set_owner_in(
-            owner,
-            unit,
-            crate::units::goals::QueueEntry { index: 0, goal },
-        );
-        Some(ops::ReturnToBase { unit, queued })
-    } else {
-        None
+    if !crate::units::uu_ffi::dock_ship_placement_in(world, [0.0; 3], berth, (false, true), &mut m) {
+        return None;
     }
+    let goal = crate::units::goal_obj::GoalSeed::Location(crate::units::location::EeUnitsLocationGoal {
+        location: [m[0][3], m[1][3], m[2][3]],
+        forced_move: true,
+        ..Default::default()
+    })
+    .insert_in(world, false)
+    .expect("a location needs no targets");
+    Some(GoalCallback::Return { goal })
 }
 
 /// Keep the original generation and queue length through transport callbacks.
