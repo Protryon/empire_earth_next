@@ -35,6 +35,8 @@ const SHIP_MOTION: u8 = 0x80;
 const BOUNDED_TILES: u8 = 0x40;
 const IGNORED_TARGETS: u8 = 0x20;
 const TURRETS: u8 = 0x10;
+const WEAPON_TAG: u8 = 0x08;
+const FIRING_HIGH: u8 = 0x04;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Worker {
@@ -78,6 +80,8 @@ pub(super) struct Worker {
     ignored: Vec<EeUnitsIgnoredTarget>,
     // Native model repair resizes the live array without rewriting the file count.
     saved_turrets: i32,
+    weapon_tag: u32,
+    firing_high: bool,
     angles: Vec<f32>,
 }
 
@@ -215,6 +219,8 @@ impl Worker {
             bounded_tiles: cx.mBoundedPathTiles.clone(),
             ignored: cx.mIgnoredTargets.clone(),
             saved_turrets: cx.mNumTurretAngles,
+            weapon_tag: cx.mWeaponTagPoint,
+            firing_high: cx.mIsFiringHigh,
             angles: cx.mTurretAngles.clone(),
             ship: None,
         };
@@ -551,6 +557,8 @@ impl Worker {
         cx.mBoundedPathTiles.clone_from(&self.bounded_tiles);
         cx.mIgnoredTargets.clone_from(&self.ignored);
         cx.mNumTurretAngles = self.saved_turrets;
+        cx.mWeaponTagPoint = self.weapon_tag;
+        cx.mIsFiringHigh = self.firing_high;
         cx.mTurretAngles.clone_from(&self.angles);
     }
 
@@ -617,6 +625,12 @@ impl Worker {
         if self.has_turrets() {
             tail |= TURRETS;
         }
+        if self.weapon_tag != 0 {
+            tail |= WEAPON_TAG;
+        }
+        if self.firing_high {
+            tail |= FIRING_HIGH;
+        }
         f.write_u8(tail)?;
         for &v in &self.variables {
             f.write_i32(v)?;
@@ -654,6 +668,9 @@ impl Worker {
             for &angle in &self.angles {
                 f.write_f32(angle)?;
             }
+        }
+        if self.weapon_tag != 0 {
+            f.write_u32(self.weapon_tag)?;
         }
         Ok(())
     }
@@ -721,14 +738,14 @@ impl Worker {
             bounded_tiles: Vec::new(),
             ignored: Vec::new(),
             saved_turrets: 0,
+            weapon_tag: 0,
+            firing_high: false,
             angles: Vec::new(),
             ship: None,
         };
         let flags = f.read_u8()?;
-        let count = flags & !(SHIP_MOTION | BOUNDED_TILES | IGNORED_TARGETS | TURRETS);
-        if count > 3 {
-            return Err(Error::Failed);
-        }
+        let count = flags & 3;
+        worker.firing_high = flags & FIRING_HIGH != 0;
         worker.variables = (0..count).map(|_| f.read_i32()).collect::<Result<_>>()?;
         if flags & SHIP_MOTION != 0 {
             worker.ship = Some(ShipMotion { water_state: i32::from(f.read_u8()?), bob_phase: f.read_f32()? });
@@ -757,6 +774,12 @@ impl Worker {
             worker.saved_turrets = f.read_i32()?;
             for _ in 0..list_count(f, 4)? {
                 worker.angles.push(f.read_f32()?);
+            }
+        }
+        if flags & WEAPON_TAG != 0 {
+            worker.weapon_tag = f.read_u32()?;
+            if worker.weapon_tag == 0 {
+                return Err(Error::Failed);
             }
         }
         if worker == Self::default() {

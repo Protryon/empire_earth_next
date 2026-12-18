@@ -1890,6 +1890,8 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
     let unit = source.units_mut().get_mut(key).unwrap();
     unit.unit.mStats = Some(stats);
     unit.complex.mNumTurretAngles = 1;
+    unit.complex.mWeaponTagPoint = 3;
+    unit.complex.mIsFiringHigh = true;
     unit.complex.mTurretAngles = vec![0.125, -0.0];
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
@@ -1902,6 +1904,8 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
     archive.install(&mut dest).unwrap();
     let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
     assert_eq!(cx.mNumTurretAngles, 1);
+    assert_eq!(cx.mWeaponTagPoint, 3);
+    assert!(cx.mIsFiringHigh);
     assert_eq!(cx.mTurretAngles, [0.125, -0.0]);
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     source.units_mut().get_mut(key).unwrap().complex.mTurretAngles[0] = f32::NAN;
