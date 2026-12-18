@@ -14,12 +14,12 @@ use std::{
 pub struct GeometryTable(BTreeMap<i32, GraphicGeometry>);
 
 impl GeometryTable {
-    pub fn read(root: &Path, graphics: &[u8]) -> Self {
+    pub fn read(root: &Path, graphics: &[u8], sound_rows: &[u8]) -> Self {
         let files = ModelFiles::new(&root.join("Models"));
         let mut models = BTreeMap::new();
         let mut rows = BTreeMap::new();
         World::new()
-            .install_native_graphics(graphics, |names, fields| {
+            .install_native_graphics(graphics, sound_rows, |names, fields| {
                 let parts = std::array::from_fn(|i| names[3 + 2 * i].as_ref());
                 let row = GraphicGeometry::assemble(&names[0], parts, fields, |name, frames| {
                     models
