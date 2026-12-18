@@ -800,8 +800,9 @@ def pclick(g, form, x, y, what, settle=1.5):
     # Hovering can replace or remove the help label, changing the probe indices. Resolve the target
     # from the state after moving the pointer. The help label is transparent to a real click.
     seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == form and s.get('iced_top_form') == form,
-                what, 30)
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    wait_iced_synced(g, what)
+    st = g.wait(lambda s: s['form'] == form and s.get('iced_top_form') == form, what, 30)
     under = []
     for i, w in st['iced'].items():
         if w['key'] == 'editor_help_label':
@@ -1407,7 +1408,8 @@ def editor_toggle_hide_ui(g, coverage, form, what):
     """Toggle Hide UI and check both the game view and the panels on the Triggers tab."""
     seq = click_widget(g, coverage, form, ('et_chk_hide_ui', 'se_chk_hide_ui'), what, 30)
     g.wait(lambda s: s['command'] >= seq, what, 30)
-    time.sleep(1.5)
+    # The command can finish while iced still publishes the previous panel list.
+    wait_iced_synced(g, what)
     hide = what.endswith(' on')
     view = ' '.join(editor_step(g, form, 'view'))
     if f'hidden={int(hide)}' not in view:

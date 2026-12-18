@@ -566,16 +566,11 @@ fn pointer(fixture_owner: &crate::sim_world::WorldCell, x: f32, y: f32, sim_worl
 }
 
 /// A press and release of a mouse button (1 left, 3 right) at (x, y), Shift held around it when asked.
-fn click(
-    fixture_owner: &crate::sim_world::WorldCell,
-    x: f32,
-    y: f32,
-    button: i64,
-    shift: bool,
-    sim_world: &mut ee_sim::World,
-) {
+fn click(fixture_owner: &crate::sim_world::WorldCell, x: f32, y: f32, button: i64, shift: bool) {
     const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
-    pointer(fixture_owner, x, y, sim_world);
+
+    // Let the UI acquire the world between the press and release.
+    fixture_owner.command(|world| pointer(fixture_owner, x, y, world));
     host::sleep_ms(300);
     if shift {
         host::input(host::EE_FIXTURE_KEY_DOWN, LEFT_SHIFT);
@@ -1236,17 +1231,13 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point, worker: &'static c
         }
     }
     match kind {
-        EE_FIXTURE_GATHER | EE_FIXTURE_REPAIR | EE_FIXTURE_MOVE => {
-            worker.command(|sim_world| click(worker, plan.click.0, plan.click.1, 3, false, sim_world))
-        }
-        EE_FIXTURE_REPAIR_QUEUED => {
-            worker.command(|sim_world| click(worker, plan.click.0, plan.click.1, 3, true, sim_world))
-        }
-        EE_FIXTURE_PATROL => worker.command(|sim_world| click(worker, button.0, button.1, 1, false, sim_world)),
+        EE_FIXTURE_GATHER | EE_FIXTURE_REPAIR | EE_FIXTURE_MOVE => click(worker, plan.click.0, plan.click.1, 3, false),
+        EE_FIXTURE_REPAIR_QUEUED => click(worker, plan.click.0, plan.click.1, 3, true),
+        EE_FIXTURE_PATROL => click(worker, button.0, button.1, 1, false),
         _ => {
-            worker.command(|sim_world| click(worker, button.0, button.1, 1, false, sim_world));
+            click(worker, button.0, button.1, 1, false);
             host::sleep_ms(400);
-            worker.command(|sim_world| click(worker, plan.click.0, plan.click.1, 1, false, sim_world));
+            click(worker, plan.click.0, plan.click.1, 1, false);
         }
     }
     let mut phase = 2;
@@ -1496,7 +1487,7 @@ pub fn pick_select(
         match found {
             Some((id, (x, y))) => {
                 host::stderr(&format!("TEST UI pickselect {id} at {x:.0} {y:.0}\n"));
-                worker.command(|sim_world| click(worker, x, y, 1, false, sim_world));
+                click(worker, x, y, 1, false);
             }
             None => host::stderr("TEST UI pickselect none\n"),
         }
