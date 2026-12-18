@@ -109,7 +109,7 @@ pub(super) trait Machine: Sized {
         })
     }
 
-    fn emit(&self, capture: CaptureRun);
+    const CAPTURE_TAG: u32;
 
     /// Without a writer the expansion and return to the pool are atomic.
     /// ASRN must observe an absent machine, even if the writer reenters.
@@ -127,7 +127,7 @@ pub(super) trait Machine: Sized {
             }
         })?;
         if let Some((h, machine, capture, origin)) = pending {
-            machine.emit(capture);
+            capture.commit(Self::CAPTURE_TAG);
             machine.publish(owner, origin, Some(h), |_, _| ())?;
         }
         Some(answer)

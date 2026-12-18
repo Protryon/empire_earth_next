@@ -6,7 +6,7 @@
 //! to the session that provided the search or fill, even during nested runs.
 
 use crate::app::capture::Recording;
-use crate::app::capture_record::{self as sim_capture, fnv, FNV_BASIS};
+use crate::app::capture_record::{fnv, FNV_BASIS};
 use crate::astar::ffi::EeAStarNodeView;
 use std::sync::Arc;
 
@@ -57,9 +57,9 @@ fn event_bytes(kind: u8, values: [i32; 6]) -> [u8; 25] {
 #[derive(Default, Debug)]
 pub(crate) struct Notes {
     owner: Option<Arc<Recording>>,
-    runs: std::cell::RefCell<Vec<Events>>,
+    runs: Vec<Events>,
     #[cfg(test)]
-    entries: std::cell::RefCell<Vec<TestNote>>,
+    entries: Vec<TestNote>,
 }
 
 #[cfg(test)]
@@ -70,8 +70,8 @@ impl Notes {
         Self { owner: Some(owner), ..Self::default() }
     }
 
-    fn record(&self, kind: u8, values: [i32; 6]) {
-        if let Some(run) = self.runs.borrow_mut().last_mut() {
+    fn record(&mut self, kind: u8, values: [i32; 6]) {
+        if let Some(run) = self.runs.last_mut() {
             let b = event_bytes(kind, values);
             run.hash = fnv(run.hash, &b);
             run.count = run.count.wrapping_add(1);
@@ -81,21 +81,21 @@ impl Notes {
         }
     }
 
-    pub(crate) fn answer(&self, kind: u8, args: [i32; 5], answer: i32) -> i32 {
+    pub(crate) fn answer(&mut self, kind: u8, args: [i32; 5], answer: i32) -> i32 {
         let [a, b, c, d, e] = args;
         self.record(kind, [a, b, c, d, e, answer]);
         #[cfg(test)]
-        self.entries.borrow_mut().push((kind, args, answer));
+        self.entries.push((kind, args, answer));
         answer
     }
 
-    pub(crate) fn flag(&self, kind: u8, args: [i32; 5], answer: bool) -> bool {
+    pub(crate) fn flag(&mut self, kind: u8, args: [i32; 5], answer: bool) -> bool {
         self.answer(kind, args, i32::from(answer)) != 0
     }
 
     #[cfg(test)]
-    pub(crate) fn take(&self) -> Vec<TestNote> {
-        self.entries.take()
+    pub(crate) fn take(&mut self) -> Vec<TestNote> {
+        std::mem::take(&mut self.entries)
     }
 }
 
@@ -119,10 +119,10 @@ impl CaptureRun {
         Some(Self { owner: None, data: Vec::new(), storage_hash: FNV_BASIS })
     }
 
-    pub(crate) fn begin(notes: &Notes) -> CaptureRun {
+    pub(crate) fn begin(notes: &mut Notes) -> CaptureRun {
         let owner = notes.owner.as_ref().filter(|o| o.active()).cloned();
         if let Some(recording) = &owner {
-            notes.runs.borrow_mut().push(Events::new(recording.astar_events()));
+            notes.runs.push(Events::new(recording.astar_events()));
         }
         CaptureRun { owner, data: Vec::new(), storage_hash: FNV_BASIS }
     }
@@ -159,20 +159,25 @@ impl CaptureRun {
         }
         self.storage_hash = fnv(self.storage_hash, &b);
     }
-    /// Writes the record (the bytes, the events' count and digest, the storage digest, the raw events) and closes
-    /// the run.
-    pub(crate) fn commit(self, tag: u32, notes: &Notes) {
-        let Some(owner) = self.owner else { return };
-        let events = notes.runs.borrow_mut().pop().expect("capture started on these notes");
-        let mut rec = sim_capture::Record::for_recording(tag, owner);
-        rec.bytes(&self.data);
-        rec.u32(events.count);
-        rec.u64(events.hash);
-        rec.u64(self.storage_hash);
-        if let Some(raw) = &events.raw {
-            rec.bytes(raw);
+    /// Close the event stream while the search is still exclusively held.
+    /// A suspended record can then be emitted without accessing the machine.
+    pub(super) fn finish(&mut self, notes: &mut Notes) {
+        if !self.on() {
+            return;
         }
-        rec.commit();
+        let events = notes.runs.pop().expect("capture started on these notes");
+        self.data.extend_from_slice(&events.count.to_le_bytes());
+        self.data.extend_from_slice(&events.hash.to_le_bytes());
+        self.data.extend_from_slice(&self.storage_hash.to_le_bytes());
+        if let Some(raw) = events.raw {
+            self.data.extend(raw);
+        }
+    }
+
+    pub(crate) fn commit(self, tag: u32) {
+        if let Some(owner) = self.owner {
+            owner.commit(tag, &self.data);
+        }
     }
 }
 
@@ -191,12 +196,12 @@ mod capture_tests {
 
     #[test]
     fn notes_go_to_the_innermost_run_only() {
-        let notes = Notes::default();
-        notes.runs.borrow_mut().push(Events::new(false));
-        notes.runs.borrow_mut().push(Events::new(true));
+        let mut notes = Notes::default();
+        notes.runs.push(Events::new(false));
+        notes.runs.push(Events::new(true));
         notes.record(b'A', [1, 2, 3, 0, 0, 1]);
-        let inner = notes.runs.borrow_mut().pop().unwrap();
-        let outer = notes.runs.borrow_mut().pop().unwrap();
+        let inner = notes.runs.pop().unwrap();
+        let outer = notes.runs.pop().unwrap();
         assert_eq!((outer.count, outer.hash), (0, FNV_BASIS));
         assert!(outer.raw.is_none());
         assert_eq!(inner.raw.unwrap(), event_bytes(b'A', [1, 2, 3, 0, 0, 1]));
@@ -204,7 +209,7 @@ mod capture_tests {
         assert_eq!(inner.hash, fnv(FNV_BASIS, &event_bytes(b'A', [1, 2, 3, 0, 0, 1])));
         // no run: nothing is kept
         notes.record(b'A', [1, 2, 3, 0, 0, 1]);
-        assert!(notes.runs.borrow_mut().is_empty());
+        assert!(notes.runs.is_empty());
     }
 
     #[test]
@@ -212,17 +217,19 @@ mod capture_tests {
         use crate::app::capture::{record_bytes, tests::recorded};
         let mut inner_bytes = Vec::new();
         let outer_bytes = recorded(|outer| {
-            let tile = Notes::new(outer.clone());
-            let run = CaptureRun::begin(&tile);
+            let mut tile = Notes::new(outer.clone());
+            let mut run = CaptureRun::begin(&mut tile);
             inner_bytes = crate::app::capture::tests::recorded_as("graph", |owner| {
                 owner.set_astar_events(true);
-                let graph = Notes::new(owner.clone());
-                let nested = CaptureRun::begin(&graph);
+                let mut graph = Notes::new(owner.clone());
+                let mut nested = CaptureRun::begin(&mut graph);
                 graph.answer(EV_GRAPH_COST, [3; 5], 1);
-                nested.commit(TAG_GRAPH_RUN, &graph);
+                nested.finish(&mut graph);
+                nested.commit(TAG_GRAPH_RUN);
             });
             tile.answer(EV_COST, [5; 5], 2);
-            run.commit(TAG_TILE_RUN, &tile);
+            run.finish(&mut tile);
+            run.commit(TAG_TILE_RUN);
         });
         let expected = |tag, keep_raw: bool, event: [u8; 25]| {
             let mut bytes = 1u32.to_le_bytes().to_vec();
@@ -238,11 +245,41 @@ mod capture_tests {
     }
 
     #[test]
+    fn completed_records_can_wait_while_the_machine_starts_another_run() {
+        use crate::app::capture::{record_bytes, tests::recorded};
+        let bytes = recorded(|owner| {
+            let mut notes = Notes::new(owner.clone());
+            let mut start = CaptureRun::begin(&mut notes);
+            notes.answer(EV_GRAPH_START, [3; 5], 8);
+            start.finish(&mut notes);
+            let mut next = CaptureRun::begin(&mut notes);
+            notes.answer(EV_GRAPH_COST, [4; 5], 9);
+            start.commit(TAG_GRAPH_RUN);
+            next.finish(&mut notes);
+            assert!(notes.runs.is_empty());
+            drop(notes);
+            next.commit(TAG_GRAPH_RUN);
+        });
+        let expected: Vec<_> =
+            [event_bytes(EV_GRAPH_START, [3, 3, 3, 3, 3, 8]), event_bytes(EV_GRAPH_COST, [4, 4, 4, 4, 4, 9])]
+                .into_iter()
+                .flat_map(|event| {
+                    let mut bytes = 1u32.to_le_bytes().to_vec();
+                    bytes.extend_from_slice(&fnv(FNV_BASIS, &event).to_le_bytes());
+                    bytes.extend_from_slice(&FNV_BASIS.to_le_bytes());
+                    record_bytes(TAG_GRAPH_RUN, &bytes)
+                })
+                .collect();
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
     fn a_run_is_off_without_the_capture() {
-        let notes = Notes::default();
-        let mut run = CaptureRun::begin(&notes);
+        let mut notes = Notes::default();
+        let mut run = CaptureRun::begin(&mut notes);
         assert!(!run.on());
         run.nodes(&[]);
-        run.commit(TAG_TILE_RUN, &notes);
+        run.finish(&mut notes);
+        run.commit(TAG_TILE_RUN);
     }
 }

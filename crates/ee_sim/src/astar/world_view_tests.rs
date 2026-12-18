@@ -125,10 +125,10 @@ fn the_step_blockers_at_sea_and_in_space() {
 
 #[test]
 fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
-    let quiet = EeAStarWorldView { map: 0, quiet: true, ..Default::default() };
-    let loud = EeAStarWorldView { map: 0, quiet: false, ..Default::default() };
-    assert_eq!(note(&quiet, Q_TERRAIN, 1, 2, 5, 0, 0), 5);
-    assert_eq!(note(&loud, Q_FIRST_BLOCKER, 3, 4, 1, 9, 2), 1);
+    let mut quiet = EeAStarWorldView { map: 0, quiet: true, ..Default::default() };
+    let mut loud = EeAStarWorldView { map: 0, quiet: false, ..Default::default() };
+    assert_eq!(note(&mut quiet, Q_TERRAIN, 1, 2, 5, 0, 0), 5);
+    assert_eq!(note(&mut loud, Q_FIRST_BLOCKER, 3, 4, 1, 9, 2), 1);
     assert!(quiet.notes.take().is_empty());
     let notes = loud.notes.take();
     assert_eq!(notes, vec![(EV_VIEW, [Q_FIRST_BLOCKER, 3, 4, 9, 2], 1)]);
@@ -146,9 +146,10 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     let (a, first_id, first) = session(2);
     let (b, second_id, second) = session(3);
     assert_eq!(first_id, second_id);
-    let view = EeAStarWorldView::default();
+    let mut view = EeAStarWorldView::default();
     let mut left = view.bind(&a);
-    let mut right = view.bind(&b);
+    let mut other = EeAStarWorldView::default();
+    let mut right = other.bind(&b);
     assert_eq!(left.water_state(first), 2);
     assert_eq!(right.water_state(second), 3);
     assert_eq!(right.water_state(first), 0);
@@ -161,7 +162,7 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
     let owner: &dyn GameWorld = &TestOwner::default();
     let walls = modifier_obj::TilePlan::walls().inputs(&crate::astar::path_search::EeAStarPathGoalRec::new());
-    let search = EeAStarWorldView { quiet: false, ..Default::default() };
+    let mut search = EeAStarWorldView { quiet: false, ..Default::default() };
     owner.inspect(|world| {
         let mut view = search.bind(world);
         // The modifier checks the edge, terrain and walker. No walker is present.
@@ -196,7 +197,7 @@ fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     terrain.height = 2;
     terrain.continent_ids = Some(Box::new([0, 4, 7, 0]));
     terrain.tile_values = Some(Box::new([0, 14, 21, 0]));
-    let view = EeAStarWorldView { map: handle, ..Default::default() };
+    let mut view = EeAStarWorldView { map: handle, ..Default::default() };
     // The installed grid slot is empty while a region pass owns it.
     assert!(!view.bind(&world).has_tile(1, 0));
     assert!(view.bind_grid(&world, &terrain).has_tile(1, 0));

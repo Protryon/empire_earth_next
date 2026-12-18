@@ -248,12 +248,12 @@ impl EeAStarFlood {
         &mut self,
         start: (i32, i32),
         goal: (i32, i32),
-        view: SearchView<'_>,
+        mut view: SearchView<'_>,
         sector: Option<u64>,
     ) -> CaptureRun {
         self.start = start;
         self.goal = goal;
-        let mut cap = CaptureRun::begin(&view.notes);
+        let mut cap = CaptureRun::begin(&mut view.notes);
         if cap.on() {
             cap.i32(self.machine_type);
             cap.bool(self.m.found);
@@ -300,22 +300,23 @@ impl EeAStarFlood {
                 machine::start(&mut self.st, &mut host);
             }
             machine::expand(&mut self.st, &mut host);
-        }
-        if cap.on() {
-            cap.bool(self.m.found);
-            cap.bool(self.m.check_corners);
-            cap.i32(self.m.revs);
-            cap.i32(self.m.steps);
-            cap.i32(self.m.num_runs);
-            cap.i32(self.m.tile_x);
-            cap.i32(self.m.tile_y);
-            cap.bool(false);
-            cap.bool(false);
-            cap.i32(start.0);
-            cap.i32(start.1);
-            cap.i32(goal.0);
-            cap.i32(goal.1);
-            capture_storage(&mut cap, &self.st);
+            if cap.on() {
+                cap.bool(host.m.found);
+                cap.bool(host.m.check_corners);
+                cap.i32(host.m.revs);
+                cap.i32(host.m.steps);
+                cap.i32(host.m.num_runs);
+                cap.i32(host.m.tile_x);
+                cap.i32(host.m.tile_y);
+                cap.bool(false);
+                cap.bool(false);
+                cap.i32(start.0);
+                cap.i32(start.1);
+                cap.i32(goal.0);
+                cap.i32(goal.1);
+                capture_storage(&mut cap, &self.st);
+                cap.finish(&mut host.view.notes);
+            }
         }
         cap
     }
@@ -484,7 +485,7 @@ struct ChainGoal {
 }
 
 struct ChainHost<'a, G: ChainGraph> {
-    notes: &'a Notes,
+    notes: &'a mut Notes,
     goal: &'a mut ChainGoal,
     m: &'a mut GraphMachineState,
     graph: &'a G,
@@ -564,7 +565,7 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
 
 /// `NumberContinentChains(kind)`: one search from every land continent (the last first) without a chain id of that
 /// kind yet; the continents it reaches (closed, then open) get the kind's next id.
-pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &Notes) {
+pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut Notes) {
     let slot = (kind < CHAIN_KINDS).then_some(ChainSlot(kind as usize));
     let node_count = graph.count();
     let mut st = GraphStorage::new(GraphKind::Terrain);
@@ -613,7 +614,7 @@ fn chain_run<G: ChainGraph>(
     goal_sector: i32,
     node_count: i32,
     graph: &G,
-    notes: &Notes,
+    notes: &mut Notes,
 ) {
     let mut cap = CaptureRun::begin(notes);
     if cap.on() {
@@ -656,7 +657,8 @@ fn chain_run<G: ChainGraph>(
         cap.bool(false);
         capture_graph_storage(&mut cap, st);
     }
-    cap.commit(TAG_GRAPH_RUN, notes);
+    cap.finish(notes);
+    cap.commit(TAG_GRAPH_RUN);
 }
 
 /// `EEAIAStarGraphStorage::CaptureNodes`
@@ -680,7 +682,7 @@ pub(crate) fn capture_graph_storage(cap: &mut CaptureRun, st: &GraphStorage) {
 mod tests {
     use super::*;
 
-    fn continents(view: &EeAStarWorldView) -> (EeAStarFlood, Vec<(u32, u8, Vec<TilePoint>)>) {
+    fn continents(view: &mut EeAStarWorldView) -> (EeAStarFlood, Vec<(u32, u8, Vec<TilePoint>)>) {
         let world = crate::World::new();
         let n = view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
@@ -691,7 +693,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run_in((x, y), (n, n), view.bind(&world), None).commit(TAG_TILE_RUN, &view.notes);
+                f.run_in((x, y), (n, n), view.bind(&world), None).commit(TAG_TILE_RUN);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();
@@ -712,8 +714,8 @@ mod tests {
     #[test]
     fn a_continent_fill_takes_each_land_and_water_body_once() {
         let rows = vec![vec![0, 0, 1, 1], vec![0, 0, 1, 1], vec![1, 1, 0, 0], vec![1, 1, 0, 0]];
-        let view = EeAStarWorldView::grid(rows);
-        let (f, made) = continents(&view);
+        let mut view = EeAStarWorldView::grid(rows);
+        let (f, made) = continents(&mut view);
         // the last tile first: (3, 3) is land; diagonal steps join the two land squares and the two water ones
         assert_eq!(made.len(), 2);
         assert_eq!(made[0].1, goals::CATEGORY_LAND);
@@ -734,10 +736,10 @@ mod tests {
 
     #[test]
     fn interleaved_fills_keep_their_terrain_and_notes_separate() {
-        let land = EeAStarWorldView::grid(vec![vec![0]]);
-        let water = EeAStarWorldView::grid(vec![vec![1]]);
-        let (_, first) = continents(&land);
-        let (_, second) = continents(&water);
+        let mut land = EeAStarWorldView::grid(vec![vec![0]]);
+        let mut water = EeAStarWorldView::grid(vec![vec![1]]);
+        let (_, first) = continents(&mut land);
+        let (_, second) = continents(&mut water);
         assert_eq!(first[0].1, goals::CATEGORY_LAND);
         assert_eq!(second[0].1, goals::CATEGORY_WATER);
         let notes = land.notes.take();
@@ -747,8 +749,8 @@ mod tests {
 
     #[test]
     fn the_notes_follow_the_cpp_hooks() {
-        let view = EeAStarWorldView::grid(vec![vec![0]]);
-        let _ = continents(&view);
+        let mut view = EeAStarWorldView::grid(vec![vec![0]]);
+        let _ = continents(&mut view);
         let notes = view.notes.take();
         let kinds: Vec<u8> = notes.iter().map(|n| n.0).collect();
         // Start: the start tile's accept, its estimate; Expand: the goal test of the start node (not the goal), the
@@ -839,15 +841,15 @@ mod tests {
             ids: vec![0; 4],
             next: 0,
         };
-        number_chains(u32::MAX, &mut chains, &Notes::default());
+        number_chains(u32::MAX, &mut chains, &mut Notes::default());
         assert_eq!(chains.ids, [0; 4]);
         assert_eq!(chains.next, 0);
-        number_chains(CHAIN_LAND_CLIFF, &mut chains, &Notes::default());
+        number_chains(CHAIN_LAND_CLIFF, &mut chains, &mut Notes::default());
         // the last land continent first: 4 alone gets 1, then 3 (water not allowed) 2, then 1 gets 3
         assert_eq!(chains.ids, vec![3, 0, 2, 1]);
         chains.ids.fill(0);
         chains.next = 0;
-        number_chains(CHAIN_LAND_WATER, &mut chains, &Notes::default());
+        number_chains(CHAIN_LAND_WATER, &mut chains, &mut Notes::default());
         // across the water: 3, 2 and 1 share a chain
         assert_eq!(chains.ids, vec![2, 2, 2, 1]);
     }

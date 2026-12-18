@@ -411,7 +411,7 @@ impl PathSearch {
     }
 
     fn prepare_bounds(&mut self) {
-        let notes = &self.search_view.as_ref().expect("the goal's view").notes;
+        let notes = &mut self.search_view.as_mut().expect("the goal's view").notes;
         for p in self.blocked.iter().rev() {
             notes.answer(EV_MARK_TILE, [p.x, p.y, 0, 0, 0], 0);
             self.st.mark_tile(p.x as u32, p.y as u32, false);
@@ -500,7 +500,7 @@ impl PathSearch {
             self.begin_grid(size);
             self.attach(world, self.map);
         }
-        let mut cap = CaptureRun::begin(&self.search_view.as_ref().expect("the goal's view").notes);
+        let mut cap = CaptureRun::begin(&mut self.search_view.as_mut().expect("the goal's view").notes);
         let g = self.goal();
         if cap.on() {
             cap.i32(self.machine_type);
@@ -522,7 +522,7 @@ impl PathSearch {
     }
 
     fn expand(&mut self, sim: &crate::World, (fresh, mut cap): (bool, CaptureRun)) -> CaptureRun {
-        let view = self.search_view.as_ref().expect("the goal's view");
+        let view = self.search_view.as_mut().expect("the goal's view");
         {
             let mut host = PathHost {
                 bounded: self.bounded,
@@ -552,6 +552,7 @@ impl PathSearch {
             cap.i32(g.goal.x);
             cap.i32(g.goal.y);
             capture_storage(&mut cap, &self.st);
+            cap.finish(&mut self.search_view.as_mut().expect("the goal's view").notes);
         }
         cap
     }
@@ -852,9 +853,7 @@ impl Searches {
 }
 
 impl Machine for PathSearch {
-    fn emit(&self, capture: CaptureRun) {
-        capture.commit(TAG_TILE_RUN, &self.search_view.as_ref().expect("the goal's view").notes);
-    }
+    const CAPTURE_TAG: u32 = TAG_TILE_RUN;
 
     fn pool(world: &mut crate::World) -> &mut Pool<Self> {
         &mut world.tile_searches.machines
@@ -2008,7 +2007,7 @@ mod tests {
         let h = fake.session().update(|world| world.tile_searches.insert(s));
         fake.run_tile(h, false);
         let (_, mut s, _) = take_search(fake.session(), Some(h)).unwrap();
-        let notes = s.search_view.as_ref().unwrap().notes.take();
+        let notes = s.search_view.as_mut().unwrap().notes.take();
         assert_eq!(notes[0], (EV_MARK_TILE, [2, 2, 0, 0, 0], 0));
         assert!(!s.path().contains(&TilePoint { x: 2, y: 2 }));
         // the goal's offsets on the points

@@ -118,7 +118,7 @@ pub struct GraphSearch {
 }
 
 struct Hooks<'a> {
-    notes: &'a Notes,
+    notes: &'a mut Notes,
     m: &'a mut GraphMachineState,
     goal: &'a mut EeAStarGraphGoalRec,
     modifier: Option<&'a GraphPlanner>,
@@ -456,7 +456,7 @@ impl GraphSearch {
         }
         {
             let mut hooks = Hooks {
-                notes: &self.notes,
+                notes: &mut self.notes,
                 m: &mut self.m,
                 goal: &mut self.goal,
                 modifier: self.modifier.as_ref(),
@@ -479,6 +479,7 @@ impl GraphSearch {
             cap.bool(g.flags[FAILED]);
             cap.bool(g.flags[TOOK_NEAREST]);
             capture_graph_storage(cap, &self.st);
+            cap.finish(&mut self.notes);
         }
         self.m.found
     }
@@ -578,7 +579,7 @@ impl GraphSearch {
     ) -> Option<FirstRun> {
         let (_, mut search) = world.graph_searches.take(h)?;
         let to = search.set_start_budget(world, args, requested, history);
-        let mut capture = CaptureRun::begin(&search.notes);
+        let mut capture = CaptureRun::begin(&mut search.notes);
         let running = search.expand(world, &mut capture);
         let trace = if capture.on() {
             Some(GraphTrace { search: Box::new(search), capture })
@@ -750,9 +751,7 @@ pub struct EeAStarGraphSearchInfo {
 pub(crate) type Searches = Pool<GraphSearch>;
 
 impl Machine for GraphSearch {
-    fn emit(&self, capture: CaptureRun) {
-        capture.commit(TAG_GRAPH_RUN, &self.notes);
-    }
+    const CAPTURE_TAG: u32 = TAG_GRAPH_RUN;
 
     fn pool(world: &mut crate::World) -> &mut Pool<Self> {
         &mut world.graph_searches
@@ -889,7 +888,7 @@ pub(super) struct GraphTrace {
 
 impl GraphTrace {
     pub(super) fn emit(self) -> Box<GraphSearch> {
-        self.search.emit(self.capture);
+        self.capture.commit(TAG_GRAPH_RUN);
         self.search
     }
 }
@@ -1109,7 +1108,7 @@ impl<T: GraphWorld> GraphMachines for T {
                     GraphRun::Complete => search.goal_mut().rev_limit = -1,
                     GraphRun::Resume => {}
                 }
-                let mut cap = CaptureRun::begin(&search.notes);
+                let mut cap = CaptureRun::begin(&mut search.notes);
                 let found = search.expand(world, &mut cap);
                 ((found, i64::from(search.m.steps)), cap)
             },
@@ -1688,9 +1687,9 @@ pub(super) mod tests {
         }
         s.m.tile_x = 50;
         s.m.sector = 5;
-        let mut cap = CaptureRun::begin(&s.notes);
+        let mut cap = CaptureRun::begin(&mut s.notes);
         s.expand(&world, &mut cap);
-        cap.commit(TAG_GRAPH_RUN, &s.notes);
+        cap.commit(TAG_GRAPH_RUN);
         assert_eq!(s.goal().point40, TilePoint { x: 50, y: 0 });
         assert!(s.goal().path_flags[1]);
         let path = s.path();
