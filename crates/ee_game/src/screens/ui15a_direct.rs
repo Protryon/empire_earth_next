@@ -883,7 +883,7 @@ pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
     x.store_mesh(model, &vertices, &triangles);
     x.material_ranges(model, 2, 4);
     x.model_bounds(model);
-    x.replay(table);
+    ee_render::renderer::system::with_system(|g| x.replay(table, g));
     model
 }
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {

@@ -339,7 +339,7 @@ pub fn ee_gamecpp_fx_volcano_build(
         let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
-    x.replay(table);
+    ee_render::renderer::system::with_system(|g| x.replay(table, g));
     result
 }
 
