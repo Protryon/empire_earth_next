@@ -5,16 +5,21 @@
 //! Each seat lists one-based record numbers in table order, with zero for
 //! empty slots. Number by first use, including shared records across seats.
 //! This preserves aliasing without encoding process-local stats handles.
+//! EEUP v2 appends the model for each unique record. The class default may
+//! differ from the player's researched model, whose frames drive animation.
 use super::sections::{put_bytes, Reader};
 use crate::{
     ids::{ClassId, PlayerId},
     wide_text::WideText,
-    world::{stats_fields::EeUnitsUnitClassUpgradeFields as Fields, UnitClassUpgrade},
+    world::{
+        stats_fields::EeUnitsUnitClassUpgradeFields as Fields, unit_class_fields::GraphicObjectHandle, UnitClassUpgrade,
+    },
     World,
 };
 use std::collections::BTreeMap;
 
 const MAGIC: &[u8; 5] = b"EEUP\x01";
+const WITH_MODELS: &[u8; 5] = b"EEUP\x02";
 const MAX_CLASSES: usize = u16::MAX as usize + 1;
 
 type Seats = Vec<(PlayerId, Vec<u32>)>;
@@ -65,12 +70,66 @@ fn check_levels(levels: &[i32; 16]) -> Result<(), &'static str> {
     Ok(())
 }
 
+// When several slots name the same graphic, the first is canonical.
+// Checking this on both ends also rejects a destination that collapses
+// distinct models with the same media ID onto a single handle.
+fn model_slots(world: &World) -> BTreeMap<usize, usize> {
+    let mut slots = BTreeMap::new();
+    for (index, &handle) in world.data().media.iter().enumerate() {
+        if handle != 0 {
+            slots.entry(handle).or_insert(index);
+        }
+    }
+    slots
+}
+
+enum Model {
+    Prepared, // v1 kept the destination's model
+    Empty,
+    Graphic { slot: u32, media: i32 },
+}
+
+impl Model {
+    fn read(input: &mut Reader<'_>) -> Result<Self, &'static str> {
+        if !flag(input)? {
+            return Ok(Self::Empty);
+        }
+        let slot = u32::from_le_bytes(input.read()?);
+        let media = i32::from_le_bytes(input.read()?);
+        if media == 0 {
+            return Err("invalid upgrade model");
+        }
+        Ok(Self::Graphic { slot, media })
+    }
+
+    fn bind(
+        &self,
+        world: &World,
+        slots: &BTreeMap<usize, usize>,
+        prepared: GraphicObjectHandle,
+    ) -> Result<GraphicObjectHandle, &'static str> {
+        match *self {
+            Self::Prepared => Ok(prepared),
+            Self::Empty => Ok(GraphicObjectHandle::NONE),
+            Self::Graphic { slot, media } => {
+                let model = GraphicObjectHandle::from_media_index(world.data(), slot);
+                if slots.get(&model.raw()).copied() != Some(slot as usize)
+                    || world.shared.graphics.fields(model.raw() as u64).map(|r| r.mMediaIndex) != Some(media)
+                {
+                    return Err("upgrade model mismatch");
+                }
+                Ok(model)
+            }
+        }
+    }
+}
+
 pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
     let (seats, handles) = tables(world)?;
     if seats.iter().all(|(_, slots)| slots.is_empty()) {
         return Ok(Vec::new());
     }
-    let mut out = MAGIC.to_vec();
+    let mut out = WITH_MODELS.to_vec();
     out.push(seats.len() as u8);
     for (id, slots) in seats {
         out.push(id.raw());
@@ -79,6 +138,8 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
             out.extend(index.to_le_bytes());
         }
     }
+    let slots = model_slots(world);
+    let mut models = Vec::new();
     for handle in handles {
         let (upgrade, base) = installed(world, handle)?;
         out.push(u8::from(base.is_some()));
@@ -96,11 +157,25 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
             put_bytes(&mut out, upgrade.name().bytes())?;
         }
         write_stats(&mut out, &upgrade.fields);
+        let model = upgrade.links.mModel;
+        models.push(u8::from(!model.is_null()));
+        if !model.is_null() {
+            let slot = slots.get(&model.raw()).and_then(|&i| u32::try_from(i).ok()).ok_or("unlisted upgrade model")?;
+            let media =
+                world.shared.graphics.fields(upgrade.model_handle()).ok_or("missing upgrade model")?.mMediaIndex;
+            if media == 0 {
+                return Err("invalid upgrade model");
+            }
+            models.extend(slot.to_le_bytes());
+            models.extend(media.to_le_bytes());
+        }
     }
+    out.extend(models);
     Ok(out)
 }
 
 struct Row<'a> {
+    model: Model,
     base: Definition,
     levels: [i32; 16],
     total_cost: i32,
@@ -117,7 +192,9 @@ fn flag(input: &mut Reader<'_>) -> Result<bool, &'static str> {
 }
 
 fn decode(bytes: &[u8]) -> Result<(Seats, Vec<Row<'_>>), &'static str> {
-    let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("invalid upgrade archive")?);
+    let with_models = bytes.starts_with(WITH_MODELS);
+    let header = if with_models { WITH_MODELS } else { MAGIC };
+    let mut input = Reader(bytes.strip_prefix(header).ok_or("invalid upgrade archive")?);
     let [count] = input.read()?;
     let mut seats = Vec::new();
     let mut records = 0u32;
@@ -170,7 +247,12 @@ fn decode(bytes: &[u8]) -> Result<(Seats, Vec<Row<'_>>), &'static str> {
             None
         };
         let stats = read_stats(&mut input)?;
-        rows.push(Row { base, levels, total_cost, name, stats });
+        rows.push(Row { base, levels, total_cost, name, stats, model: Model::Prepared });
+    }
+    if with_models {
+        for row in &mut rows {
+            row.model = Model::read(&mut input)?;
+        }
     }
     if !input.0.is_empty() {
         return Err("trailing upgrade bytes");
@@ -195,13 +277,18 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
         return Err("upgrade table bindings differ");
     }
     // Check every seat and class before modifying even the first record.
+    let slots = model_slots(world);
+    let mut models = Vec::with_capacity(handles.len());
     for (&handle, row) in handles.iter().zip(&rows) {
-        if installed(world, handle)?.1 != row.base {
+        let (upgrade, base) = installed(world, handle)?;
+        if base != row.base {
             return Err("upgrade definition differs");
         }
+        models.push(row.model.bind(world, &slots, upgrade.links.mModel)?);
     }
-    for (handle, row) in handles.into_iter().zip(rows) {
+    for ((handle, row), model) in handles.into_iter().zip(rows).zip(models) {
         let upgrade = world.upgrade_mut(handle).expect("validated installed upgrade");
+        upgrade.links.mModel = model;
         upgrade.levels = row.levels;
         upgrade.total_cost = row.total_cost;
         *upgrade.name_mut() = row.name.map_or_else(WideText::null, WideText::from_bytes);

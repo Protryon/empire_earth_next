@@ -103,7 +103,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
 }
 
 #[test]
-fn upgrade_records_rebind_shared_slots_and_keep_destination_media() {
+fn upgrade_records_rebind_shared_slots_and_keep_destination_media_counts() {
     let (mut source, [first, last]) = fixture();
     let upgrade = source.upgrade_mut(first).unwrap();
     upgrade.levels[15] = 3;
@@ -135,7 +135,7 @@ fn upgrade_records_rebind_shared_slots_and_keep_destination_media() {
     upgrade.fields.mButtonLoadCount = 1;
     archive.install_progress(&mut dest).unwrap();
     let upgrade = dest.upgrade(a).unwrap();
-    assert_eq!(upgrade.model_handle(), 97);
+    assert_eq!(upgrade.model_handle(), 0);
     assert_eq!((upgrade.fields.mMediaCount, upgrade.fields.mButtonLoadCount), (2, 1));
     assert_eq!(upgrade.fields.mAttack.to_bits(), 0x7fc01234);
     assert_eq!(upgrade.fields.mRange.to_bits(), (-0f32).to_bits());
@@ -171,7 +171,7 @@ fn a_mismatched_last_class_or_alias_rejects_all_upgrades_before_installing() {
 fn upgrade_sections_reject_truncation_bad_flags_and_unbound_records() {
     let mut bytes = save(fixture().0).unwrap();
     assert!(MatchArchive::decode(&bytes[..bytes.len() - 1]).is_err());
-    let start = bytes.windows(5).position(|b| b == b"EEUP\x01").unwrap();
+    let start = bytes.windows(5).position(|b| b == b"EEUP\x02").unwrap();
     let size = u32::from_le_bytes(bytes[start - 4..start].try_into().unwrap()) as usize;
     let flag = start + size - 1;
     let original = bytes[flag];
