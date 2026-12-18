@@ -398,8 +398,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn try_create_remains(&mut self, unit: u64);
-    fn ignore_target(&mut self, unit: u64, target: u64);
-    fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
+    #[cfg(test)]
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;

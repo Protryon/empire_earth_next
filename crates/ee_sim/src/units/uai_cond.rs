@@ -371,13 +371,13 @@ impl Motion {
 /// Resolve the queue, exiting passenger and traffic controller from the same
 /// airport. Removing a stale plane can release holders and must run afterwards.
 #[derive(Debug, PartialEq)]
-enum Departure {
+pub(super) enum Departure {
     Ready(bool),
     Remove { controller: crate::ids::AtcId, plane: u64 },
 }
 
 impl super::step::UnitStep<'_> {
-    fn departure(self, clearance: bool) -> Departure {
+    pub(super) fn departure(self, clearance: bool) -> Departure {
         use super::{atc, cu_records::passenger, eu_more::record::UnitEdit, player_units::UnitQuery, rec};
         let world = self.world;
         let unit = self.handle;
@@ -414,13 +414,15 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn launch(h: &mut super::cls_host::ClsGame<'_>, unit: u64, clearance: bool) -> bool {
-    use super::cu_fwd_view::p;
-    match super::step::UnitStep::with_world(h.owner, unit, |step| step.departure(clearance)) {
-        Departure::Ready(ready) => ready,
-        Departure::Remove { controller, plane } => {
-            super::atc::host_remove_plane(h.owner, controller, p(unit), p(plane));
-            false
+impl Departure {
+    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        use super::cu_fwd_view::p;
+        match self {
+            Departure::Ready(ready) => ready,
+            Departure::Remove { controller, plane } => {
+                super::atc::host_remove_plane(owner, controller, p(unit), p(plane));
+                false
+            }
         }
     }
 }

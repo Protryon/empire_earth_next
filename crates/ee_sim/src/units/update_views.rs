@@ -174,7 +174,7 @@ impl PendingStore {
         class_handle: u64,
         note: (i32, i64, i64),
     ) {
-        super::step::UnitStep::with_world(owner, unit, |mut step| self.commit_action(&mut step, class_handle, note));
+        owner.update(|world| self.commit_action(&mut super::step::UnitStep::for_tick(world, unit), class_handle, note));
     }
 
     fn commit_in(self, world: &mut crate::World, unit: u64, class: u64, note: Option<(i32, i64, i64)>) {
@@ -588,7 +588,8 @@ mod tests {
 
         // One action phase can resolve several consecutive writes without
         // releasing its owner's borrow between capture notes.
-        crate::units::step::UnitStep::with_world(owner_a, handle_a, |mut step| {
+        owner_a.update(|world| {
+            let mut step = crate::units::step::UnitStep::for_tick(world, handle_a);
             for (edit, code, value) in [
                 (PendingStore::FlightTime, ActionNote::SetFlightTimeStats, 0),
                 (PendingStore::Halt, ActionNote::Stop, 0),
