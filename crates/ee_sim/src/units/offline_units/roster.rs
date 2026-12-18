@@ -10,7 +10,17 @@ impl UnitArchive {
     }
 
     pub(in super::super) fn recapture(&self, world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, self.player, &UnitsById::read(world), self.roster_only, &BTreeMap::new(), false)
+        self.recapture_with_holders(world, [])
+    }
+
+    pub(in super::super) fn recapture_with_holders(
+        &self,
+        world: &World,
+        external: impl IntoIterator<Item = SavedUnitId>,
+    ) -> Result<Self, &'static str> {
+        let ids = UnitsById::read(world);
+        let holds = Self::external_holders(&ids, external)?;
+        Self::capture_scope(world, self.player, &ids, self.roster_only, &holds, false)
     }
 
     pub(super) fn detached(world: &World, entry: &UnitEntry) -> bool {
