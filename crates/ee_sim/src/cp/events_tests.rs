@@ -189,10 +189,13 @@ fn civilizations_by_epoch() {
     assert_eq!(civilizations(8, false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     assert_eq!(civilizations(13, false, true), vec![12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
     assert!(civilizations(15, false, false).is_empty());
-    let mut h = Fake { random_value: 1, ..Default::default() };
-    assert_eq!(choose_civilization(&mut h, 0, false, false), Some(1));
-    assert_eq!(h.draws, vec![5]);
-    assert_eq!(choose_civilization(&mut h, CP_TECH_NONE, false, false), None);
+    let random = ee_base::random::RandomStream::default();
+    let expected = ee_base::random::RandomStream::default();
+    let file = CP_CIVILIZATIONS[expected.generate_int(0, 5) as usize].trim_end_matches('\0');
+    assert_eq!(choose_civilization(&random, 0, false, false), Some(file.as_bytes()));
+    assert_eq!(choose_civilization(&random, CP_TECH_NONE, false, false), None);
+    assert_eq!(choose_civilization(&random, 15, false, false), None);
+    assert_eq!(random.seed(), expected.seed());
     assert_eq!(CP_CIVILIZATIONS[21], "Japan\0");
 }
 

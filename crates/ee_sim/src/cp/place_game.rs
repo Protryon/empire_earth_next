@@ -753,9 +753,3 @@ pub(super) fn regroup_in(cp: &Cp<'_>) {
 pub(super) fn update_groups_in(cp: &Cp<'_>) {
     ev::update_groups(&mut game_in(cp))
 }
-
-pub(super) fn choose_civilization_in(cp: &Cp<'_>, epoch: i32, waterless: bool, space: bool) -> Option<&'static [u8]> {
-    let index = ev::choose_civilization(&mut game_in(cp), epoch, waterless, space)?;
-    let bytes = ev::CP_CIVILIZATIONS[index].as_bytes();
-    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
-}

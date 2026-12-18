@@ -277,8 +277,8 @@ impl Start {
         fields.begin_island_expansion(time)
     }
 
-    pub fn take_bonus(&mut self, pending_file: bool) -> bool {
-        if *self != Self::Bonus || pending_file {
+    pub fn take_bonus(&mut self) -> bool {
+        if *self != Self::Bonus {
             return false;
         }
         *self = Self::Running;
@@ -328,8 +328,7 @@ impl CivilizationMap {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TurnAction {
     InitialRegroup,
-    ChooseCivilization(Option<CivilizationMap>),
-    Civilization(u32),
+    Civilization(&'static [u8]),
     Regroup,
     Engine { population: bool },
     Kill(u64),
@@ -761,6 +760,15 @@ pub(crate) fn stranded(
         && !can_move()
 }
 
+/// Commit even when the requested file was unavailable. A map with no
+/// eligible choice instead records the existing civilization unchanged.
+pub(super) fn commit_civilization(player: &mut crate::world::Player, file: Option<&[u8]>) -> u32 {
+    if let Some(name) = file {
+        player.names.mCivilizationFile.assign_bytes(name);
+    }
+    civ_hash(&player.names.mCivilizationFile.bytes_vec())
+}
+
 /// `ChooseCivilization`'s CPEV note: the civilization file's name hashed `h * 31 + c` in an `unsigned long`.
 pub(crate) fn civ_hash(name: &[u8]) -> u32 {
     name.iter().fold(0 as u32, |h, &c| h.wrapping_mul(31).wrapping_add(c as u32))
@@ -800,19 +808,27 @@ mod tests {
     }
 
     #[test]
-    fn first_turn_waits_for_regroup_and_file_before_sampling_one_bonus() {
+    fn civilization_capture_uses_the_committed_file_even_after_a_failed_load() {
+        let mut p = crate::world::Player::new_computer();
+        p.names.mCivilizationFile.assign_bytes(b"Original");
+        assert_eq!(commit_civilization(&mut p, None), civ_hash(b"Original"));
+        assert_eq!(commit_civilization(&mut p, Some(b"Japan")), civ_hash(b"Japan"));
+        assert_eq!(p.names.mCivilizationFile.bytes_vec(), b"Japan");
+    }
+
+    #[test]
+    fn first_turn_consumes_the_bonus_once_after_selection() {
         let mut start = Start::new(true);
-        assert!(!start.take_bonus(false));
+        assert!(!start.take_bonus());
         let mut fields = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
         assert!(start.islands(&mut fields, 30));
         assert_eq!(start, Start::Select);
-        assert!(!start.take_bonus(false));
+        assert!(!start.take_bonus());
         start = Start::Bonus;
-        assert!(!start.take_bonus(true));
-        assert!(start.take_bonus(false));
-        assert!(!start.take_bonus(false));
+        assert!(start.take_bonus());
+        assert!(!start.take_bonus());
         assert_eq!(start, Start::Running);
-        assert!(!Start::new(false).take_bonus(false));
+        assert!(!Start::new(false).take_bonus());
     }
 
     #[test]
