@@ -446,12 +446,8 @@ pub(crate) fn is_tile_unblocked_in_world(world: &crate::World, (player, tile): (
 }
 
 /// `EECanStandOn` (8).
-pub fn can_stand_on_in(owner: &dyn GameWorld, [x, y]: Tile, unit: u64) -> bool {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let map = reader.map_handle();
-        let tile = reader.tile_handle(map, [x, y]);
-        stand_check(reader, [x, y], unit, tile)
-    })
+pub fn can_stand_on_in(owner: &dyn GameWorld, tile: Tile, unit: u64) -> bool {
+    super::uu_cases::read_records_in(owner, |reader| super::uu_direct::can_stand_on(reader.0, tile, unit))
 }
 
 /// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).

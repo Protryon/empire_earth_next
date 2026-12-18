@@ -31,8 +31,12 @@ pub fn with_game<R>(owner: &dyn GameWorld, f: impl FnOnce(&mut dyn crate::units:
 }
 
 /// `EECanStandOn`.
-pub fn can_stand_on(owner: &dyn GameWorld, x: i32, y: i32, unit: u64) -> bool {
-    game!(ffi::can_stand_on_in(owner, [x, y], unit))
+pub(super) fn can_stand_on(world: &crate::World, tile: Tile, unit: u64) -> bool {
+    use super::uu::PlacementReader;
+    let mut reader = super::uu_cases::View(world);
+    let map = reader.map_handle();
+    let handle = reader.tile_handle(map, tile);
+    super::uu_note::stand_check(&mut reader, tile, unit, handle)
 }
 
 /// `EEIsLineBlocked` with its outputs dropped.

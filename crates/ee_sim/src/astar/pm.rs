@@ -2225,7 +2225,7 @@ impl Installed {
         Some((active, self.recording.clone()))
     }
 
-    fn queues(&self) -> Option<&PathManager> {
+    pub(super) fn queues(&self) -> Option<&PathManager> {
         if self.reserved.strong_count() != 0 {
             return None;
         }
