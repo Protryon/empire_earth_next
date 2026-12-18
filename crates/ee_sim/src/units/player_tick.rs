@@ -6,8 +6,8 @@
 //! (each entry's count down, the instant build's cap, the improvement applied when it runs out, the next one
 //! started or the entry erased) and the wonders' healing (the timer in the record, the heal amount from the world
 //! table and the epoch, each healed unit's hit points capped at its maximum). The queued improvements are the
-//! record's Rust queue (player.rs), walked here in key order; the improvement applied and `AdvanceImprovement` are
-//! economy callbacks. The queue, healing, health writes and activation run on a borrowed World.
+//! record's Rust queue (player.rs), walked here in key order; the improvement application may change the queue.
+//! Queue advancement, healing, health writes and activation run on a borrowed World.
 //!
 //! [`reset`] sets the record's fields as `Reset` did, in two parts around the events' clear (the trade, refunds and
 //! vital buildings were zeroed after it).
@@ -45,19 +45,43 @@ pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
     amount.wrapping_add(truncate(product))
 }
 
-/// The only places where player timers must release the world. An improvement
-/// can edit the queue and a UI post can change the unit list.
+/// Timer requests. Advancement can finish under the current borrow unless
+/// earlier outputs must be delivered or the current selection needs a refresh.
 enum TimerAction {
     Apply { key: u32, improvement: u32 },
     Advance(u32),
+    RefreshGroup(super::player_econ::QueueRefresh),
     Refresh { notice: crate::world::ui_posts::IconRefresh, unit: crate::ids::UnitId, heal: i32 },
 }
 
 enum Resume {
     Start,
     Applied(u32),
+    Flushed(u32),
     Advanced { key: u32, remove: bool },
     Refreshed { unit: crate::ids::UnitId, heal: i32 },
+}
+
+impl TimerAction {
+    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Resume {
+        match self {
+            Self::Apply { key, improvement } => {
+                #[cfg(not(test))]
+                if let Some(refs) = super::player::refs_of(owner, player) {
+                    refs.economy(|e| e.apply(owner, key as i32, improvement as i32, false));
+                }
+                #[cfg(test)]
+                let _ = improvement;
+                Resume::Applied(key)
+            }
+            Self::Advance(key) => Resume::Flushed(key),
+            Self::RefreshGroup(notice) => Resume::Advanced { key: notice.deliver(owner, player), remove: false },
+            Self::Refresh { notice, unit, heal } => {
+                notice.deliver();
+                Resume::Refreshed { unit, heal }
+            }
+        }
+    }
 }
 
 impl PlayerTick {
@@ -66,6 +90,7 @@ impl PlayerTick {
     fn timers(self, w: &mut crate::World, player: u64, resume: Resume) -> Option<TimerAction> {
         let after = match resume {
             Resume::Start => None,
+            Resume::Flushed(key) => return Some(TimerAction::Advance(key)),
             Resume::Applied(key) => {
                 let entry = w
                     .player_id_of_addr(player as usize)
@@ -315,8 +340,19 @@ impl<'a> PlayerSweep<'a> {
                     self.events = None;
                     Resume::Start
                 };
-                if let Some(timer) = self.tick.timers(world, player, resume) {
-                    return Some((player, PlayerAction::Timer(timer)));
+                let mut resume = resume;
+                while let Some(timer) = self.tick.timers(world, player, resume) {
+                    let TimerAction::Advance(key) = timer else { return Some((player, PlayerAction::Timer(timer))) };
+                    // Publish any prior events before sampling the new queue.
+                    // Flushed resumes directly at this key, without subtracting
+                    // elapsed time or removing the applied head a second time.
+                    if world.has_outputs() {
+                        return Some((player, PlayerAction::Timer(timer)));
+                    }
+                    match super::player_econ::advance_queue(world, player, key) {
+                        Ok(remove) => resume = Resume::Advanced { key, remove },
+                        Err(notice) => return Some((player, PlayerAction::Timer(TimerAction::RefreshGroup(notice)))),
+                    }
                 }
             }
         }
@@ -428,26 +464,7 @@ impl PlayerTick {
                 boundary.deliver(owner);
                 PlayerResume::Events(player)
             }
-            PlayerAction::Timer(timer) => PlayerResume::Timers(
-                player,
-                match timer {
-                    TimerAction::Apply { key, improvement } => {
-                        if let Some(refs) = super::player::refs_of(owner, player) {
-                            refs.economy(|e| e.apply(owner, key as i32, improvement as i32, false));
-                        }
-                        Resume::Applied(key)
-                    }
-                    TimerAction::Advance(key) => {
-                        let remove =
-                            super::player::refs_of(owner, player).is_some_and(|refs| refs.economy(|e| e.advance(key)));
-                        Resume::Advanced { key, remove }
-                    }
-                    TimerAction::Refresh { notice, unit, heal } => {
-                        notice.deliver();
-                        Resume::Refreshed { unit, heal }
-                    }
-                },
-            ),
+            PlayerAction::Timer(timer) => PlayerResume::Timers(player, timer.deliver(owner, player)),
         }
     }
 }

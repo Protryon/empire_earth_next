@@ -260,6 +260,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         s.finish(Trace::CountQueued, &[ty as i32, index], self.p.count_queued(ty, index))
     }
+    #[cfg(test)]
     pub fn advance(self, ty: u32) -> bool {
         let s = Decision::new(self.e);
         s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty))
@@ -342,6 +343,47 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         out.push(population);
         self.host.commit(&out);
     }
+}
+
+/// Advancement itself is a pure queue edit. Only the selected player's
+/// group refresh can reenter, and its PLEC balance must follow that post.
+pub(super) struct QueueRefresh {
+    key: u32,
+    ui: std::sync::Arc<crate::world::ui_posts::UiPosts>,
+    #[cfg(not(test))]
+    participant: Participant,
+}
+
+#[cfg(test)]
+impl QueueRefresh {
+    pub(super) fn deliver(self, _: &dyn crate::world::game_hooks::GameWorld, _: u64) -> u32 {
+        self.ui.refresh_group();
+        self.key
+    }
+}
+
+pub(super) fn advance_queue(world: &mut crate::World, player: u64, key: u32) -> Result<bool, QueueRefresh> {
+    use crate::units::player::{Advance, PlayerEdit};
+    if player == 0 {
+        return Ok(false);
+    }
+    #[cfg(not(test))]
+    let participant = DecisionContext.read(world, player);
+    let remove = match (PlayerEdit { world, player }).advance(key) {
+        Advance::Missing | Advance::Started(None) => false,
+        Advance::Empty => true,
+        Advance::Started(Some(ui)) => {
+            return Err(QueueRefresh {
+                key,
+                ui,
+                #[cfg(not(test))]
+                participant,
+            })
+        }
+    };
+    #[cfg(not(test))]
+    game::record_advance(world, player, participant, key, remove);
+    Ok(remove)
 }
 
 #[cfg(not(test))]
@@ -630,6 +672,22 @@ pub mod game {
             let decision = Decision::new(&mut host);
             let count = self.0.read(world, player);
             decision.finish(Trace::Heroes, &[living as i32, orders as i32], count)
+        }
+    }
+
+    pub(super) fn record_advance(world: &crate::World, player: u64, participant: Participant, key: u32, remove: bool) {
+        let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
+        Decision::new(&mut host).finish(Trace::Advance, &[key as i32], remove);
+    }
+
+    impl QueueRefresh {
+        pub(in crate::units) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
+            let refs = crate::units::player::refs_of(owner, player).expect("active improvement owner");
+            let mut host = GameEcon { source: BalanceSource::Live(refs), owner: self.participant.recording };
+            let decision = Decision::new(&mut host);
+            self.ui.refresh_group();
+            decision.finish(Trace::Advance, &[self.key as i32], false);
+            self.key
         }
     }
 
