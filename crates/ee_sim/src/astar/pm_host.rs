@@ -540,6 +540,7 @@ pub enum PathDelivery<'a> {
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
+    #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64;
     fn unit_reference(&mut self, unit: u64, add: bool);
     fn current_map(&mut self) -> u64;
@@ -555,8 +556,9 @@ impl PathUnits for PathServices<'_> {
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32 {
         unit_id(self.owner, unit, binding)
     }
+    #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64 {
-        UnitStep::for_owner(self.owner, StepUnit::Held(id), |step| step.handle)
+        self.owner.inspect(|world| resolve(world, id))
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)

@@ -417,17 +417,16 @@ impl Expansion {
         let mut end = MachineEnd::Release(self.queue);
         if !rotate && self.queued(m) {
             if self.queue == Queue::Graph {
-                let unit = m.unit_of(host, n);
-                let target = GraphTarget { unit, request: m.node(n).request };
-                end = m.finish_graph(host, self.machine, target);
+                let target = GraphTarget { unit: 0, request: m.node(n).request };
+                let (retirement, unit) = m.finish_graph(host, self.machine, target, m.node(n).unit);
+                end = retirement;
                 if unit != 0 && self.queued(m) {
                     m.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::AutoWaypoint);
                 }
             } else {
                 m.finish_path(host, n);
                 if self.complete && self.queued(m) {
-                    let unit = m.unit_of(host, n);
-                    m.cancel_auto_paths(host, unit);
+                    m.cancel_node_auto_path(host, n);
                 }
             }
             if self.invalidated(m, host) {
@@ -551,34 +550,63 @@ impl PathManager {
         if id == EE_PATH_NO_UNIT {
             return;
         }
-        let Some(generation) = self.live_generation(host) else {
+        #[cfg(test)]
+        if host.uses_fixture_units() {
             let unit = host.held_unit(id);
             if unit != 0 {
                 host.unit_reference(unit, false);
             }
             return;
-        };
-
-        // Only a destructor needs access to the live queues. A surviving
-        // walker drops the node's holder in the very edit that resolved it.
+        }
+        // The last reference alone can require a destructor. Resolve even
+        // a deferred walker in the edit that releases the node's holder.
+        let generation = self.installation.clone();
         let mut saved = Weak::new();
-        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let destination = Destination::callback(generation.as_ref(), &mut saved);
         let release = self.publish(host.session(), destination, |world, _| {
             let unit = super::pm_host::resolve(world, id);
             crate::units::FinalRelease::take(world, unit)
         });
         if let Some(last) = release {
-            self.resume_after(host, generation, saved, |host| finish_walker(last, host));
+            match generation {
+                Some(generation) => self.resume_after(host, generation, saved, |host| finish_walker(last, host)),
+                None => finish_walker(last, host),
+            }
         }
     }
 
-    /// The node's unit (resolved), 0 for none.
-    pub fn unit_of(&self, host: &mut dyn PathHost, n: u32) -> u64 {
-        let id = self.node(n).unit;
-        if id == EE_PATH_NO_UNIT {
-            0
-        } else {
-            host.held_unit(id)
+    /// Tile delivery can change the registry. Resolve the retained walker
+    /// after returning, and match its current ID against the live queue.
+    fn cancel_node_auto_path(&mut self, host: &mut dyn PathHost, node: u32) {
+        let held = self.node(node).unit;
+        if held == EE_PATH_NO_UNIT {
+            return self.cancel_auto_paths(host, 0);
+        }
+        #[cfg(test)]
+        if host.uses_fixture_units() {
+            let unit = host.held_unit(held);
+            return self.cancel_auto_paths(host, unit);
+        }
+        if self.auto_paths.is_empty() {
+            return;
+        }
+        let generation = self.installation.clone();
+        let mut saved = Weak::new();
+        let destination = Destination::callback(generation.as_ref(), &mut saved);
+        let mut index = None;
+        let mut missing = super::pm_host::MissingUnit::default();
+        self.publish(host.session(), destination, |world, manager| {
+            let unit = super::pm_host::resolve(world, held);
+            let id = super::pm_host::unit_id_in(world, unit);
+            if id == EE_PATH_NO_UNIT {
+                missing = super::pm_host::MissingUnit::record(world, Some(unit));
+            }
+            index = manager.find_in(&manager.auto_paths, unit, id);
+            None::<()>
+        });
+        missing.emit();
+        if let Some(index) = index {
+            self.dequeue(host, Queue::Graph, index);
         }
     }
 
@@ -969,23 +997,49 @@ impl PathManager {
 
     /// Only unit paths can insert goals and reenter. A group request can
     /// be completed in the same borrow that releases its search.
-    fn finish_graph(&mut self, host: &mut dyn PathHost, machine: u64, target: GraphTarget) -> MachineEnd {
-        let Some(generation) = self.live_generation(host) else {
+    fn finish_graph(
+        &mut self,
+        host: &mut dyn PathHost,
+        machine: u64,
+        mut target: GraphTarget,
+        held: u32,
+    ) -> (MachineEnd, u64) {
+        let release = MachineEnd::Release(Queue::Graph);
+        #[cfg(test)]
+        if host.uses_fixture_units() {
+            if held != EE_PATH_NO_UNIT {
+                target.unit = host.held_unit(held);
+            }
             self.during_callback(host, |host| host.apply_graph(machine, target));
-            return MachineEnd::Release(Queue::Graph);
-        };
-        if target.unit == 0 {
-            return MachineEnd::FinishRequest(target.request);
+            return (release, target.unit);
+        }
+        let generation = self.installation.clone();
+        if held == EE_PATH_NO_UNIT && target.unit == 0 && generation.is_some() {
+            return (MachineEnd::FinishRequest(target.request), 0);
         }
         let mut saved = Weak::new();
-        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let destination = Destination::callback(generation.as_ref(), &mut saved);
         let delivery = self.publish(host.session(), destination, |world, _| {
+            if held != EE_PATH_NO_UNIT {
+                target.unit = super::pm_host::resolve(world, held);
+            }
+            if target.unit == 0 && generation.is_some() {
+                return None;
+            }
             super::graph_search::GraphDelivery::prepare(world, machine, target)
         });
-        if let Some((delivery, action)) = delivery {
-            self.resume_after(host, generation, saved, |host| delivery.run(host.session(), action));
+        if target.unit == 0 && generation.is_some() {
+            return (MachineEnd::FinishRequest(target.request), 0);
         }
-        MachineEnd::Release(Queue::Graph)
+        if let Some((delivery, action)) = delivery {
+            match generation {
+                Some(generation) => {
+                    self.resume_after(host, generation, saved, |host| delivery.run(host.session(), action))
+                }
+                None => delivery.run(host.session(), action),
+            };
+        }
+        (release, target.unit)
     }
 
     /// The graph queue is already borrowed by a quiet pass. Even a group
@@ -1120,7 +1174,7 @@ impl PathManager {
             node.passes = 1;
             self.auto_paths.push_back(n);
         } else {
-            let end = self.finish_graph(host, machine, start.target);
+            let (end, _) = self.finish_graph(host, machine, start.target, EE_PATH_NO_UNIT);
             self.retire_machine(host, end, machine, None);
         }
         started
@@ -2451,14 +2505,23 @@ impl<'a> Detached<'a> {
 }
 
 enum Destination<'a> {
+    Detached,
     Finish(&'a Running),
     Callback { generation: &'a Weak<()>, saved: &'a mut Weak<()> },
 }
 
-impl Destination<'_> {
+impl<'a> Destination<'a> {
+    fn callback(generation: Option<&'a Weak<()>>, saved: &'a mut Weak<()>) -> Self {
+        match generation {
+            Some(generation) => Self::Callback { generation, saved },
+            None => Self::Detached,
+        }
+    }
+
     fn accepts(&self, installed: &Installed) -> bool {
         installed.manager.is_none()
             && match self {
+                Self::Detached => false,
                 Self::Finish(running) => running.owns(installed),
                 Self::Callback { generation, .. } => generation.ptr_eq(&Arc::downgrade(&installed.generation)),
             }
@@ -2476,6 +2539,10 @@ impl PathManager {
         prepare: impl FnOnce(&mut crate::World, &mut Self) -> Option<T>,
     ) -> Option<T> {
         owner.update(|world| {
+            if matches!(destination, Destination::Detached) {
+                debug_assert!(self.installation.is_none());
+                return prepare(world, self);
+            }
             if !destination.accepts(world.path_manager.as_ref()?) {
                 return None;
             }

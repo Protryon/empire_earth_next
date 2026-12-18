@@ -189,8 +189,6 @@ pub(crate) enum StepUnit {
     /// A simple unit or building may hold a separate complex record.
     ComplexOf(u64),
     Live(u32),
-    /// Deferred registry entries remain valid for holders during save restoration.
-    Held(u32),
     /// Saved effects reference the player's hash bucket, not the live registry.
     Saved(u32),
     SavedComplex(u32),
@@ -250,7 +248,6 @@ impl<'w> UnitStep<'w> {
                     SavedComplex(id).handle(world)
                 }
                 StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
-                StepUnit::Held(id) => super::ffi::UnitLookup::Held.resolve_in(world, id) as u64,
             };
             apply(UnitStep::for_tick(world, handle))
         })
