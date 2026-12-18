@@ -55,13 +55,14 @@ BOUNDARIES = (
     ("units/dop_records.rs", "trait RecordUpdate<Target = u64>: Sized {", "record", ("commit_in",)),
     ("units/eu_more.rs", "trait UnitRecords {", "unit", ("records",)),
     ("units/group_obj.rs", "trait GroupHost {", "group", ("inspect", "update_world")),
+    ("units/group_obj.rs", None, "group", ("apply_group_mutation",)),
     ("cp/mod.rs", "trait Selection: Sized {", "selection", ("read_for",)),
 )
 
 
 # These declarations were deleted during the compiler trial. Probe older
 # revisions too. A partial deletion or changed visibility must still fail.
-RETIRED = {"tech.with_in", "tech.edit_in", "cp.select", "group.inspect"}
+RETIRED = {"tech.with_in", "tech.edit_in", "cp.select", "group.inspect", "group.update_world"}
 
 
 def step_methods(source):
@@ -98,7 +99,7 @@ def instrument(root, probes):
             # only the declaration, since impl annotations do not mark calls.
             visibility = "" if header and header.startswith("trait ") else r"pub(?:\([^)]*\))? "
             # A scoped impl can contain private phase boundaries too.
-            if header and header.startswith("impl"):
+            if (header and header.startswith("impl")) or label == "group.apply_group_mutation":
                 visibility = rf"(?:{visibility})?"
             pattern = rf"(?m)^([ \t]*)({visibility}fn {method}\b)"
             marker = rf'\g<1>#[deprecated(note="ee-owner-{label}!")] \g<2>'
