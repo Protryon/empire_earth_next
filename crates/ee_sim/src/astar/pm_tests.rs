@@ -1066,19 +1066,20 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
     }
 }
 
+struct CountGroupEdits(Arc<TestOwner>, std::sync::atomic::AtomicUsize);
+impl GameWorld for CountGroupEdits {
+    fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.0.write(caller, edit);
+    }
+}
+
 #[test]
 fn forced_group_completion_leaves_the_queue_front_and_pass_count_untouched() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Probe(Arc<TestOwner>, AtomicUsize);
-    impl GameWorld for Probe {
-        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
-            self.1.fetch_add(1, Ordering::Relaxed);
-            self.0.write(caller, edit);
-        }
-    }
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
-    let probe = Probe(cell.clone(), AtomicUsize::new(0));
+    let probe = CountGroupEdits(cell.clone(), AtomicUsize::new(0));
     let machine = owner.update(crate::astar::graph_search::tests::group_search);
     let request = request::from_record(owner, &RequestRecord::default());
     with_manager(&probe, |manager, host| {
@@ -1097,6 +1098,74 @@ fn forced_group_completion_leaves_the_queue_front_and_pass_count_untouched() {
         assert_eq!(request::references(owner, request), Some(2));
     })
     .unwrap();
+}
+
+#[test]
+fn quiet_group_settlement_returns_the_queues_and_request_in_one_edit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for complete in [false, true] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let probe = CountGroupEdits(cell.clone(), AtomicUsize::new(0));
+        let machine = owner.update(crate::astar::graph_search::tests::group_search);
+        let request = request::from_record(owner, &RequestRecord::default());
+        let target = with_manager(owner, |m, host| {
+            let n = m.new_node(host, request, 0);
+            m.node_mut(n).graph_machine = machine;
+            m.node_mut(n).passes = 4;
+            m.auto_paths.push_back(n);
+            n
+        })
+        .unwrap();
+        if complete {
+            call(&probe, PathCall::CompleteAutoPath { request });
+        } else {
+            request::cancel_and_release(&probe, request);
+        }
+        assert_eq!(probe.1.load(Ordering::Relaxed), 1);
+        owner.inspect(|world| {
+            let m = world.path_manager.as_ref().unwrap().queues().unwrap();
+            assert!(m.auto_paths.is_empty());
+            assert_eq!(m.free, [target]);
+            assert_eq!(m.node(target).passes, 4);
+            assert_eq!(m.spare_graphs.back(), Some(&machine));
+        });
+        assert_eq!(request::references(owner, request), Some(if complete { 2 } else { 1 }));
+        let route = request::record(owner, request);
+        assert_eq!(route.r.done, complete);
+        assert_eq!(route.path.len(), if complete { 5 } else { 0 });
+    }
+}
+
+#[test]
+fn group_replay_only_advances_the_saved_route_with_or_without_capture() {
+    use crate::world::game_hooks::WorldStore;
+    for capture in [false, true] {
+        let store = WorldStore::new(crate::World::new());
+        store.update(install);
+        let machines = store.update(crate::astar::graph_search::tests::graph_queue);
+        let request = request::from_record(&store, &RequestRecord::default());
+        let ids: [u32; 4] = with_manager(&store, |m, host| {
+            std::array::from_fn(|i| {
+                let n = m.new_node(host, if i == 1 { request } else { 0 }, 0);
+                m.node_mut(n).graph_machine = machines[i];
+                m.node_mut(n).passes = 1;
+                m.auto_paths.push_back(n);
+                n
+            })
+        })
+        .unwrap();
+        if capture {
+            store.shared().recording.attach(std::io::sink(), &[]).unwrap();
+        }
+        assert!(replay_graph(&store, request, Some(3)));
+        store.inspect(|world| {
+            let m = world.path_manager.as_ref().unwrap().queues().unwrap();
+            assert_eq!(m.auto_paths, [ids[0], ids[2], ids[3], ids[1]]);
+            assert_eq!(ids.map(|id| m.node(id).passes), [1, 3, 1, 1]);
+            assert_eq!(machines.map(|h| world.graph_searches.get(h).unwrap().goal().rev_limit), [15, 17, 15, 15]);
+        });
+    }
 }
 
 #[test]

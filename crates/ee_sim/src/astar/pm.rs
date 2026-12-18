@@ -1046,10 +1046,10 @@ impl PathManager {
     /// request can restore a separate goal walker, so check both holders
     /// before skipping the detached destructor path.
     fn finish_queued_request(&mut self, world: &mut crate::World, action: Expansion) -> bool {
-        let node = self.node_mut(action.node);
-        if node.unit != EE_PATH_NO_UNIT || world.graph_searches.get(action.machine).is_none_or(|s| s.goal().unit != 0) {
+        if !self.group_only(world, action.node) {
             return false;
         }
+        let node = self.node_mut(action.node);
         if !action.complete {
             node.passes = node.passes.wrapping_add(1);
         }
@@ -2308,18 +2308,98 @@ pub(crate) fn restore_completed(
     Some(handle)
 }
 
-/// Rebuild one freshly issued standalone request without spending another
-/// queue's update budget. Each resume must grow its normal per-pass limit.
-/// A completed request can still be waiting for the next weather sweep.
-pub(crate) fn replay_graph(owner: &crate::world::game_hooks::WorldStore, request: u64, pending: Option<i32>) -> bool {
-    with_manager(owner, |m, host| {
-        let Some(n) = m.auto_paths.iter().copied().find(|&n| m.node(n).request == request) else {
-            return pending.is_none();
+/// A group route has no walker to release. Keep its queue installed
+/// through completion, cancellation and replay unless ASRN needs a writer.
+impl PathManager {
+    fn group_only(&self, world: &crate::World, node: u32) -> bool {
+        let entry = self.node(node);
+        entry.unit == EE_PATH_NO_UNIT
+            && world.graph_searches.get(entry.graph_machine).is_some_and(|search| search.goal().unit == 0)
+    }
+
+    /// No part of the command is consumed on fallback. A pinned search
+    /// owns its own retirement, so nested cancellation only unlinks it.
+    fn settle_group(&mut self, world: &mut crate::World, request: u64, complete: bool) -> bool {
+        let Some(index) = self.auto_paths.iter().position(|&n| self.node(n).request == request) else {
+            return true;
         };
-        loop {
-            if Some(m.node(n).passes) == pending {
-                return true;
+        let node = self.auto_paths[index];
+        if self.active.contains(&(self.pool, node)) {
+            if !complete {
+                self.auto_paths.remove(index);
             }
+            return true;
+        }
+        if !self.group_only(world, node) {
+            return false;
+        }
+        if complete {
+            let Some(action) = Expansion::prepare(self, Queue::Graph, node, true) else { return false };
+            if action.advance(world).is_none() {
+                return false;
+            }
+            return self.finish_queued_request(world, action);
+        }
+        let machine = self.node(node).graph_machine;
+        self.auto_paths.remove(index);
+        let pending =
+            self.retire_in(world, MachineEnd::Release(Queue::Graph), machine, Some(node), Queue::Graph.room(self));
+        debug_assert!(pending.is_none());
+        true
+    }
+
+    /// Resume only this saved route. Each pass grows its normal limit and
+    /// moves it behind peers, without spending any other route's budget.
+    fn replay_group(
+        &mut self,
+        world: &mut crate::World,
+        request: u64,
+        pending: Option<i32>,
+    ) -> std::ops::ControlFlow<bool, u32> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let Some(mut index) = self.auto_paths.iter().position(|&n| self.node(n).request == request) else {
+            return Break(pending.is_none());
+        };
+        let n = self.auto_paths[index];
+        while Some(self.node(n).passes) != pending {
+            let Some(action) = Expansion::prepare(self, Queue::Graph, n, false) else { return Break(false) };
+            if !self.group_only(world, n) {
+                return Continue(n);
+            }
+            let Some((running, _)) = action.advance(world) else { return Continue(n) };
+            if !running {
+                let finished = self.finish_queued_request(world, action);
+                debug_assert!(finished);
+                return Break(pending.is_none());
+            }
+            let node = self.node_mut(n);
+            node.passes = node.passes.wrapping_add(1);
+            if index + 1 != self.auto_paths.len() {
+                self.auto_paths.remove(index);
+                index = self.auto_paths.len();
+                self.auto_paths.push_back(n);
+            }
+        }
+        Break(true)
+    }
+}
+
+/// A completed request can still be waiting for the next weather sweep.
+/// Retain the original reservation across any captured continuation.
+pub(crate) fn replay_graph(owner: &crate::world::game_hooks::WorldStore, request: u64, pending: Option<i32>) -> bool {
+    use std::ops::ControlFlow::{Break, Continue};
+    let Some((_, running, result)) =
+        prepare_path(owner, |world, m, _| m.replay_group(world, request, pending)).and_then(Prepared::into_manager)
+    else {
+        return false;
+    };
+    let n = match result {
+        Break(done) => return done,
+        Continue(n) => n,
+    };
+    let Some(action) = Detached::begin(owner, Claim::Resume(&running), None) else { return false };
+    action
+        .run(|m, host| loop {
             let Some(action) = Expansion::prepare(m, Queue::Graph, n, false) else {
                 return false;
             };
@@ -2330,9 +2410,11 @@ pub(crate) fn replay_graph(owner: &crate::world::game_hooks::WorldStore, request
             if !rotated {
                 return pending.is_none();
             }
-        }
-    })
-    .unwrap_or(false)
+            if Some(m.node(n).passes) == pending {
+                return true;
+            }
+        })
+        .unwrap_or(false)
 }
 
 /// Keep the existing queues when this world is already initialized.
@@ -2597,7 +2679,8 @@ impl PathManager {
     }
 }
 
-/// Run a manager operation without holding a world borrow across host calls.
+/// Detached fixture operations can model arbitrary callbacks.
+#[cfg(test)]
 pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
@@ -3420,6 +3503,16 @@ enum Opening<T> {
 
 fn opening<T>(world: &mut crate::World, input: Option<(PathCall, T)>) -> Opening<T> {
     let Some((call, data)) = input else { return Opening::Answer(None, None) };
+    if let PathCall::CancelAutoPathRequest { request } | PathCall::CompleteAutoPath { request } = call {
+        let Some(installed) = world.path_manager.as_mut() else { return Opening::Answer(None, None) };
+        if !installed.recording.active() {
+            let Some(claim) = installed.reserve() else { return Opening::Answer(None, None) };
+            let complete = matches!(call, PathCall::CompleteAutoPath { .. });
+            if claim.edit(world, |world, manager| manager.settle_group(world, request, complete)) == Some(true) {
+                return Opening::Answer(Some((PathReply::Done, data)), None);
+            }
+        }
+    }
     let operation = QueueOp::read(world, call);
     if let Some(op) = operation {
         let Some(installed) = world.path_manager.as_mut() else { return Opening::Answer(None, None) };
