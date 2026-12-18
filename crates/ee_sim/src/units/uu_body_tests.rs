@@ -146,9 +146,9 @@ impl ConstructionHost for Mock {
 
 impl SiteData for Mock {
     type SavedGroup = usize;
-    fn membership(&self, slot: usize, _: u64, unit: u64) -> Option<usize> {
+    fn membership(&self, slot: usize, member: SavedMember) -> Option<usize> {
         self.visited.borrow_mut().push(slot);
-        self.groups.get(&slot)?.contains(&unit).then_some(slot)
+        self.groups.get(&slot)?.contains(&member.unit).then_some(slot)
     }
     fn live_unit(&self, id: u32) -> u64 {
         u64::from(id)

@@ -541,7 +541,7 @@ pub struct UtilityResult {
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
     type SavedGroup;
-    fn membership(&self, slot: usize, player: u64, unit: u64) -> Option<Self::SavedGroup>;
+    fn membership(&self, slot: usize, member: SavedMember) -> Option<Self::SavedGroup>;
     fn live_unit(&self, id: u32) -> u64;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
@@ -565,10 +565,10 @@ pub trait SiteData {
 
 impl SiteData for crate::World {
     type SavedGroup = super::group_obj::G;
-    fn membership(&self, slot: usize, player: u64, unit: u64) -> Option<Self::SavedGroup> {
+    fn membership(&self, slot: usize, member: SavedMember) -> Option<Self::SavedGroup> {
         use super::group_obj::{contains, GroupRecords};
-        let group = std::ptr::with_exposed_provenance_mut(self.saved_group_at(player, slot as i64) as usize);
-        contains(self, group, unit).then_some(group)
+        let group = std::ptr::with_exposed_provenance_mut(self.saved_group_at(member.player, slot as i64) as usize);
+        contains(self, group, member.unit).then_some(group)
     }
 
     fn live_unit(&self, id: u32) -> u64 {
@@ -750,6 +750,12 @@ fn ceil(value: f32) -> i32 {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct SavedMember {
+    player: u64,
+    unit: u64,
+}
+
 /// Resolve the original roster once, then scan empty or unrelated slots in
 /// the same borrow. A membership change can replace any of the later groups.
 fn transfer_groups(h: &mut (impl UbHost + ?Sized), source: u64, replacement: Option<u64>) {
@@ -757,19 +763,22 @@ fn transfer_groups(h: &mut (impl UbHost + ?Sized), source: u64, replacement: Opt
     let mut roster = None;
     while !slots.is_empty() {
         let member = h.read_site(|site| {
-            let (player, unit) = match roster {
+            let member = match roster {
                 Some(pair) => pair,
                 None => {
                     let old = site.placement(source);
                     if replacement.is_some_and(|new| site.placement(new).player != old.player) {
                         return None;
                     }
-                    let pair = (old.player, if replacement.is_some() { source } else { old.complex });
+                    let pair = SavedMember {
+                        player: old.player,
+                        unit: if replacement.is_some() { source } else { old.complex },
+                    };
                     roster = Some(pair);
                     pair
                 }
             };
-            slots.find_map(|slot| site.membership(slot, player, unit).map(|group| (group, unit)))
+            slots.find_map(|slot| site.membership(slot, member).map(|group| (group, member.unit)))
         });
         let Some((group, unit)) = member else { break };
         h.update_group(group, unit, replacement);
