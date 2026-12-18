@@ -145,9 +145,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn unit_remove(&mut self, unit: u64) {
         eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, true);
     }
-    fn remove_cloak_effect(&mut self, unit: u64) {
-        crate::units::uu_cloak::remove_cloak_effect(&mut crate::units::uu_cloak::game::Cloak(self.world_owner()), unit);
-    }
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool {
         let mut out = [0.0f32; 2];
         let r = crate::units::landing::random_point_ahead_in(self.world_owner(), unit, &mut out);

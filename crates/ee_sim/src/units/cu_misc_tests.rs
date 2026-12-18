@@ -626,3 +626,36 @@ fn releasing_one_graphic_leaves_the_other_effects_and_tint_alone() {
     assert_eq!(cx.mFireEffect.mValue, 13);
     assert!(cx.mIsTinted);
 }
+
+#[test]
+fn cloak_removal_keeps_the_owner_and_ignores_negative_handles() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    for recycle in [false, true] {
+        let mut world = crate::World::new();
+        let mut piece = Box::new(Unit::new(true));
+        piece.complex.mCloaked = u32::MAX;
+        let (key, unit) = world.units_mut().insert(piece, true);
+        let next = |cleanup: &mut Cleanup, world: &mut crate::World| {
+            cleanup.advance(UnitStep::for_tick(world, unit), CleanupEnd::Single)
+        };
+        assert!(matches!(next(&mut Cleanup::ReleaseCloak, &mut world), CleanupCall::Done(None)));
+        assert_eq!(world.units().get(key).unwrap().complex.mCloaked, u32::MAX);
+        world.units_mut().get_mut(key).unwrap().complex.mCloaked = 8;
+        let mut cleanup = Cleanup::ReleaseCloak;
+        assert!(matches!(next(&mut cleanup, &mut world), CleanupCall::Commit));
+        assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(8))]));
+        assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 8);
+        if recycle {
+            let mut replacement = world.units_mut().remove(key).unwrap().unit;
+            replacement.complex.mCloaked = 12;
+            assert_eq!(world.units_mut().insert(replacement, true).1, unit);
+        }
+        assert!(matches!(next(&mut cleanup, &mut world), CleanupCall::Done(None)));
+        assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mCloaked, if recycle { 12 } else { 0 });
+        if !recycle {
+            assert!(matches!(next(&mut Cleanup::ReleaseCloak, &mut world), CleanupCall::Done(None)));
+            assert!(world.take_outputs().is_none());
+        }
+    }
+}

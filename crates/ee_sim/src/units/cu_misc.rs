@@ -170,6 +170,8 @@ enum Cleanup {
     #[cfg(not(test))]
     Tools,
     ClassEffect,
+    ReleaseCloak,
+    ClearCloak(crate::ids::UnitId),
     Release(AttachedEffect),
     Clear(AttachedEffect),
     Finish,
@@ -182,7 +184,6 @@ enum CleanupCall {
     Move(u64, f32),
     Idle,
     Commit,
-    Cloak,
     Done(Option<crate::world::ui_posts::IconRefresh>),
 }
 
@@ -236,9 +237,27 @@ impl Cleanup {
                     *self = Self::Finish;
                     match ReleaseForClass.resolve(step.world, unit) {
                         FireRelease::Fire => *self = Self::Release(AttachedEffect::Fire),
-                        FireRelease::Cloak => return CleanupCall::Cloak,
+                        FireRelease::Cloak => *self = Self::ReleaseCloak,
                         FireRelease::None => {}
                     }
+                }
+                Self::ReleaseCloak => {
+                    *self = Self::Finish;
+                    if let Some((key, handle)) = step.key.and_then(|key| {
+                        let handle = step.world.units().get(key)?.complex.mCloaked;
+                        (handle as i32 > 0).then_some((key, handle))
+                    }) {
+                        step.world.destroy_effect(crate::world::effects::EffectHandle(handle));
+                        *self = Self::ClearCloak(key);
+                        return CleanupCall::Commit;
+                    }
+                }
+                Self::ClearCloak(key) => {
+                    // The callback can replace the unit at the same address.
+                    if let Some(handle) = step.world.units().handle_of(key) {
+                        super::uc_body::UnitEdit::Cloaked(0).apply_in(step.world, handle);
+                    }
+                    *self = Self::Finish;
                 }
                 Self::Release(effect) => {
                     *self = Self::Clear(effect);
@@ -281,12 +300,6 @@ impl Cleanup {
                     h.action_changed(unit);
                 }
                 CleanupCall::Commit => {}
-                CleanupCall::Cloak => {
-                    h.remove_cloak_effect(unit);
-                    if matches!(destination, CleanupEnd::Single) {
-                        return true;
-                    }
-                }
                 CleanupCall::Done(panel) => {
                     if let Some(panel) = panel {
                         panel.deliver();
@@ -303,6 +316,11 @@ impl AttachedEffect {
     pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         Cleanup::Release(self).run(h, unit, CleanupEnd::Single);
     }
+}
+
+#[cfg(not(test))]
+pub fn remove_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    Cleanup::ReleaseCloak.run(&mut super::cu_body::game::Game::for_owner(owner), unit, CleanupEnd::Single);
 }
 
 /// Kill leaves the unit in place. Destructors still see the old goals
