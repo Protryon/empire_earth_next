@@ -337,7 +337,9 @@ mod tests {
         });
         let mut record = Record::default();
         own(&world, &mut record, effect.raw());
-        let words: Vec<_> = record.0.chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect();
+        let (words, trailing) = record.0.as_chunks::<4>();
+        assert!(trailing.is_empty());
+        let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
         assert_eq!(&words[6..9], &[3, 2f32.to_bits(), 1f32.to_bits()]);
         assert_eq!(words.last(), Some(&2));
     }
