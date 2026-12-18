@@ -197,14 +197,30 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
         let player = live.inspect(|world| world.player_handle(id(slot)));
         next_game::next_state_set_ai(live.as_ref(), CpHandle::from(player), &entry.id);
     }
+    // A real unit layer on another inactive seat must still round-trip
+    // and undergo full validation in the same archive.
+    live.update(|world| {
+        let cp = CpHandle::from(world.player_handle(id(2)));
+        let units = units_save::UnitsSave { memory_ms: 2000, ..Default::default() };
+        assert!(units_bind::units_load(world, cp, &units_save::encode(&units)));
+    });
     assert!(tick(&live, ReplyReplay::default()).is_empty());
     let bytes = AiCheckpoint::save(&live).unwrap();
     assert!(bytes.starts_with(b"EEAI\x06"));
     let mut legacy = bytes.clone();
-    legacy[4] = 5;
-    assert!(AiCheckpoint::decode(&legacy).is_err());
+    for version in 1..=5 {
+        legacy[4] = version;
+        assert_eq!(AiCheckpoint::decode(&legacy).err(), Some("invalid AI checkpoint seat"));
+    }
+    let mut corrupt = bytes.clone();
+    let units = corrupt.windows(4).position(|w| w == b"EENU").unwrap();
+    corrupt[units] = 0;
+    assert_eq!(AiCheckpoint::decode(&corrupt).unwrap().restore(&dormant(), None), Err("invalid AI unit state"));
     let active = install(&[2, 3]);
-    assert!(AiCheckpoint::decode(&bytes).unwrap().restore(&active, None).is_err());
+    assert_eq!(AiCheckpoint::decode(&bytes).unwrap().restore(&active, None), Err("missing AI unit state"));
+    let started = dormant();
+    started.update(|world| world.computer_player_mut(id(3)).unwrap().fields.mIsStarted = true);
+    assert_eq!(AiCheckpoint::decode(&bytes).unwrap().restore(&started, None), Err("missing AI unit state"));
 
     let restored = dormant();
     AiCheckpoint::decode(&bytes).unwrap().restore(&restored, None).unwrap();
@@ -215,9 +231,9 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
         set_active_in(world, player, true);
     });
     assert!(AiCheckpoint::save(&restored).is_err());
-    // The first tick is before the restored deadline. A micro callback
-    // would send an LLM request from player 3 if it had a unit layer.
+    // The first tick is before the restored deadline.
     assert!(tick(&restored, ReplyReplay::default()).is_empty());
+    restored.inspect(|world| assert!(!world.computer_player(id(3)).unwrap().fields.mIsStarted));
     assert!(tick(&restored, ReplyReplay::default()).is_empty());
     restored.inspect(|world| {
         assert!(world.computer_player(id(3)).unwrap().fields.mIsStarted);
@@ -272,6 +288,7 @@ fn legacy_checkpoints_keep_the_supplied_seed_and_explicit_zero_replaces_it() {
     start(&live);
     assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
     let bytes = AiCheckpoint::save(&live).unwrap();
+    assert!(bytes.starts_with(b"EEAI\x02"));
     let mut legacy = bytes[..bytes.len() - 4].to_vec();
     legacy[4] = 1;
     assert!(AiCheckpoint::decode(&bytes[..bytes.len() - 4]).is_err());
