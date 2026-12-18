@@ -1679,6 +1679,30 @@ pub(super) struct PendingLink {
 }
 
 impl PendingLink {
+    /// Attack retargeting clears the count before releasing the blocker.
+    /// Its destructor can inspect the old state and path, and may change
+    /// either. Clear both only after the link transfer has finished.
+    pub(super) fn reset_attack_path(
+        world: &mut crate::World,
+        unit: u64,
+        resume: Option<Self>,
+    ) -> Option<(Self, FinalRelease)> {
+        use super::{eu_more::record::UnitEdit, step::UnitStep};
+        if let Some(link) = resume {
+            link.finish(UnitStep::for_tick(world, unit));
+        } else {
+            UnitEdit::ClearCollisionCount.apply_in(world, unit);
+            let previous = Query::Blocking.get(world, unit) as u64;
+            let change = LinkChange { previous, next: 0, link: Link::BlockingUnit };
+            if let Some(pending) = Self::begin(UnitStep::for_tick(world, unit), change) {
+                return Some(pending);
+            }
+        }
+        UnitEdit::ClearCollisionState.apply_in(world, unit);
+        UnitStep::for_tick(world, unit).drop_path();
+        None
+    }
+
     pub(super) fn projectile(step: super::step::UnitStep<'_>, next: u64) -> Option<(Self, FinalRelease)> {
         let previous = Query::Owner.get(step.world, step.handle) as u64;
         Self::begin(step, LinkChange { previous, next, link: Link::Owner })

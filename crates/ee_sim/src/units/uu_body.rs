@@ -714,6 +714,7 @@ pub trait UbHost {
 
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
+    fn restart_action(&mut self, unit: u64, action: i64);
     fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>);
     fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]);
     fn reset_path(&mut self, unit: u64);
@@ -1193,9 +1194,7 @@ pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32) {
         (target, unit, owner)
     });
     h.assign_farm(unit, target, repair_owner);
-    h.start_action(unit, if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
-    let class = h.read_site(|r| r.unit_class(unit));
-    h.action_changed(class.handle, unit);
+    h.restart_action(unit, if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
 }
 
 /// `EERetargetAttack(unit, goal, target)`: the unit's attack goal moves on to the target and the attack restarts.
@@ -1209,9 +1208,7 @@ fn restart_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, [old, tar
         h.replace_goal_target(goal, [old, target]);
     }
     h.reset_path(unit);
-    h.start_action(unit, ACTION_CHECK_RANGE);
-    let class = h.read_site(|r| r.unit_class(unit));
-    h.action_changed(class.handle, unit);
+    h.restart_action(unit, ACTION_CHECK_RANGE);
 }
 
 /// `EEFindNewTargetNearOld(unit, target)`: another piece of a linked target (wall, gate), else the nearest living
@@ -1933,6 +1930,12 @@ pub mod game {
         fn action_changed(&mut self, class: u64, unit: u64) {
             crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit)
         }
+        fn restart_action(&mut self, unit: u64, action: i64) {
+            self.start_action(unit, action);
+            // Starting the action may change the unit's class. Resolve the
+            // class and its notification dispatch from one fresh snapshot.
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false);
+        }
         fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>) {
             use crate::units::{goal_calls, goals};
             let goal = if let Some(player) = repair_owner {
@@ -1952,11 +1955,14 @@ pub mod game {
             );
         }
         fn reset_path(&mut self, unit: u64) {
-            use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
-            self.records(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
-            cu_world::set_blocking_unit(&mut cu_body::game::Game::for_owner(self.owner), unit, 0);
-            self.records(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
-            waypoints::drop_path(self.owner, unit);
+            use crate::units::cu_world::PendingLink;
+            let mut resume = None;
+            while let Some((link, last)) =
+                self.records(|world| PendingLink::reset_attack_path(world, unit, resume.take()))
+            {
+                last.finish(self.owner);
+                resume = Some(link);
+            }
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
             crate::units::cu_small::ignore_target(
