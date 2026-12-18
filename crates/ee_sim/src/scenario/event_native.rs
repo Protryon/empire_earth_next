@@ -6,6 +6,13 @@ use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
+impl super::unit_change::UnitMutation for crate::units::cu_life::GraphicSwap {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, unit: u64) {
+        self.install(world, unit);
+    }
+}
+
 impl EventEffects for EeScenarioEvGame<'_> {
     fn loading(&mut self) -> bool {
         self.scene.view.map_or(self.native_restore, |w| w.loading_saved_game())
@@ -48,12 +55,14 @@ impl EventEffects for EeScenarioEvGame<'_> {
         }
     }
     fn swap_graphic(&mut self, progress: crate::units::cu_life::AnimationProgress, old: u64, model: NonZeroUsize) {
-        crate::units::cu_life::swap_graphic(
+        let unit = progress.unit;
+        let swap = crate::units::cu_life::swap_graphic(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             progress,
             old,
             model.get() as u64,
         );
+        self.scene.edit_unit(unit, swap);
     }
     fn obsolete(&mut self, target: TreeTarget<i32>) {
         target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology);
