@@ -197,6 +197,7 @@ impl ModelReader {
 
     /// Only standalone roots stay registered across changes of placement.
     /// Check store identity before treating a registry-local collision ID as ours.
+    #[cfg(not(test))]
     pub(crate) fn standalone_root(
         &self,
         handle: ModelHandle,
