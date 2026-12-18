@@ -25,7 +25,6 @@ pub(crate) struct Fake {
     pub corner_queries: usize,
     pub effects: BTreeSet<(i32, i32, i32)>,
     pub centers: Vec<(Vec<u32>, u32, bool)>,
-    pub load_words: Vec<u32>,
     pub draws: Vec<i32>,
     pub random_value: i32,
     pub ranges: Vec<(i32, f32)>,
@@ -51,7 +50,6 @@ impl Default for Fake {
             corner_queries: 0,
             effects: BTreeSet::new(),
             centers: Vec::new(),
-            load_words: Vec::new(),
             draws: Vec::new(),
             random_value: 0,
             ranges: Vec::new(),
@@ -109,17 +107,6 @@ impl Fake {
 }
 
 impl PlaceHost for Fake {
-    fn scope_open(&mut self, method: u32, _unit: Option<u64>) -> u64 {
-        u64::from(method == super::lists::EE_CP_PLCE_CENTER_LOAD)
-    }
-    fn scope_on(&mut self, scope: u64) -> bool {
-        scope != 0
-    }
-    fn scope_word(&mut self, scope: u64, word: u32) {
-        if scope != 0 {
-            self.load_words.push(word);
-        }
-    }
     fn player_id(&mut self) -> u32 {
         1
     }

@@ -563,33 +563,38 @@ pub fn load_into(f: &mut SaveFile, minor: u32, c: &mut super::lists::CpCenter) -
     r
 }
 
-/// `Save`: the ids of the valid resource units, the main building's id (-1: none) and the active flag; the first
-/// write error.
-pub fn save<H: PlaceHost + ?Sized>(h: &mut H, f: &mut SaveFile, c: u64) -> i32 {
-    let list = units(h, c);
-    let infos: Vec<_> = list.iter().map(|&u| h.unit(u)).collect();
-    let count = infos.iter().filter(|i| i.valid != 0).count() as u32;
-    let mut r = f.write_ulong(count);
-    if r != 0 {
-        return r;
-    }
-    let mut i = 0;
-    while i < infos.len() && r == 0 {
-        if infos[i].valid != 0 {
-            r = f.write_ulong(infos[i].id);
+/// Resolve live IDs before writing to the save stream, including a
+/// potentially stale main building. The stream never holds a world borrow.
+pub(super) fn save_record<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> super::lists::CpCenter {
+    let members = units(h, c)
+        .into_iter()
+        .filter_map(|u| {
+            let info = h.unit(u);
+            (info.valid != 0).then_some(info.id)
+        })
+        .collect();
+    let main = main_unit(h, c);
+    let main = if main == 0 {
+        u32::MAX
+    } else {
+        let info = h.unit(main);
+        if info.valid != 0 {
+            info.id
+        } else {
+            u32::MAX
         }
-        i += 1;
-    }
-    if r == 0 {
-        let main = main_unit(h, c);
-        let id = if main != 0 && h.unit(main).valid != 0 { h.unit(main).id } else { u32::MAX };
-        r = f.write_ulong(id);
-        if r == 0 {
-            let active = h.center_active(c);
-            r = f.write_bool(active);
+    };
+    super::lists::CpCenter { units: members, main, active: h.center_active(c) }
+}
+
+pub(super) fn save(f: &mut SaveFile, record: &super::lists::CpCenter) -> i32 {
+    for word in std::iter::once(record.units.len() as u32).chain(record.units.iter().copied()).chain([record.main]) {
+        let status = f.write_ulong(word);
+        if status != OK {
+            return status;
         }
     }
-    r
+    f.write_bool(record.active)
 }
 
 /// Restore each centre in order. Loading overwrites old IDs without

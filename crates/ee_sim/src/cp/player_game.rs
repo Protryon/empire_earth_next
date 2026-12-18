@@ -70,13 +70,6 @@ impl<'a> Cp<'a> {
     pub(super) fn cp_handle(&self) -> crate::ai::CpHandle {
         crate::ai::CpHandle(self.ctx.player)
     }
-    pub(super) fn read_fields<R>(&self, read: impl FnOnce(&EeCpFields) -> R) -> R {
-        self.select(super::Owner::Player(self.me()), |_, p| read(&p.computer().expect("computer player").fields))
-            .expect("registered player")
-    }
-    pub(super) fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
-        self.notify(EditFields(self.me(), edit))
-    }
     pub(crate) fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
         &self.ctx.session
     }
@@ -120,18 +113,6 @@ pub(crate) fn recipient<'a, R>(
 impl<'a> Cp<'a> {
     pub(crate) fn controller(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Self> {
         recipient(owner, pk::Recipient::Player(player), |_, _| ())?.computer.map(|(cp, ())| cp)
-    }
-}
-
-struct EditFields<F>(u64, F);
-
-impl<F: FnOnce(&mut EeCpFields) -> R, R> PlayerMutation for EditFields<F> {
-    type Output = R;
-    fn apply_in(self, world: &mut crate::World) -> R {
-        crate::units::player::with_player_mut_in(world, self.0, |p| {
-            (self.1)(&mut p.computer_mut().expect("computer player").fields)
-        })
-        .expect("registered player")
     }
 }
 
@@ -402,66 +383,34 @@ impl PlayerMutation for RecountPopulation<'_> {
     }
 }
 
-/// Capture the input before scanning nature and keep CPEV open while
-/// centre operations can call back into the player. No roster borrow escapes.
-struct GroupPass<'a> {
-    scope: Scope<'a>,
-    resources: Option<super::events::Resources>,
-    rebuild: bool,
-}
-
-impl<'a> GroupPass<'a> {
-    fn scan(
-        world: &crate::World,
-        owner: &'a dyn crate::world::game_hooks::GameWorld,
-        player: &crate::world::Player,
-        recording: &Arc<crate::app::capture::Recording>,
-        capture: bool,
-        rebuild: bool,
-    ) -> Self {
-        let method = if rebuild { cpev::REGROUP } else { cpev::UPDATE_GROUPS };
-        let event = pc::event_in(world, recording, player.as_handle(), method);
-        let resources = pg::group_resources(world, player, recording, capture);
-        let scope = Scope { owner, s: std::cell::RefCell::new(event), events: true };
-        Self { scope, resources, rebuild }
+/// Nature, placement and the final event digest use the same world.
+/// Grouping only adds holders. It never releases an existing centre.
+fn group_resources_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, rebuild: bool) {
+    let method = if rebuild { cpev::REGROUP } else { cpev::UPDATE_GROUPS };
+    let recording = &ctx.session.recording;
+    let event = pc::event_in(world, recording, ctx.player, method);
+    let player = world.player_by_handle(ctx.player).expect("registered player");
+    if let Some(resources) = pg::group_resources(world, player, recording, ctx.capture) {
+        pg::apply_groups(world, ctx, resources, rebuild);
     }
-
-    fn scheduled(world: &crate::World, cp: &Cp<'a>, rebuild: bool) -> Self {
-        let player = world.player_by_handle(cp.me()).expect("registered player");
-        Self::scan(world, cp.owner, player, &cp.session().recording, cp.ctx.capture, rebuild)
-    }
-
-    fn apply(&mut self, cp: &Cp<'_>) {
-        if let Some(resources) = self.resources.take() {
-            pg::apply_groups(cp, resources, self.rebuild);
-        }
+    if let Some(scope) = event {
+        scope.finish_event(world);
     }
 }
 
 pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    let (cp, mut pass) = Cp::with_inputs(owner, player, |world, p| {
+    owner.update(|world| {
+        let p = super::Owner::Player(player).select_in(world).expect("registered player");
+        let mut ctx = controller(world, p).expect("computer player");
+        ctx.capture = ctx.session.recording.active();
         let empty = p.computer().expect("computer player").fields.lists().centers.is_empty();
-        let recording = &p.ai_session().recording;
-        GroupPass::scan(world, owner, p, recording, recording.active(), empty)
+        group_resources_in(world, &ctx, empty);
+        // Retry at most once, after the previous event closes.
+        let p = world.player_by_handle(player).expect("registered player");
+        if p.computer().expect("computer player").fields.lists().centers.is_empty() {
+            group_resources_in(world, &ctx, true);
+        }
     });
-    pass.apply(&cp);
-    // A callback may have removed every centre. Read the current roster
-    // only after closing the previous event, and retry at most once.
-    let retry = cp
-        .select(super::Owner::Player(player), |world, p| {
-            pass.scope.finish_event(world);
-            p.computer()
-                .expect("computer player")
-                .fields
-                .lists()
-                .centers
-                .is_empty()
-                .then(|| GroupPass::scan(world, owner, p, &cp.session().recording, cp.ctx.capture, true))
-        })
-        .expect("registered player");
-    if let Some(mut retry) = retry {
-        retry.apply(&cp);
-    }
 }
 
 /// Ordinary player calls honor the live kind tag even during installation and teardown.
@@ -623,19 +572,12 @@ pub(crate) fn can_produce_in(
 // The units' events
 
 impl<Context> Cp<'_, Context> {
-    pub(crate) fn select<S: Selection, R>(
-        &self,
-        sel: S,
-        read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
-    ) -> Option<R> {
-        sel.read_for(self.owner, read)
-    }
     pub(super) fn read_unit<R>(
         &self,
         key: impl Into<UnitKey>,
         read: impl FnOnce(&crate::World, UnitView<'_>) -> R,
     ) -> Option<R> {
-        self.select(LiveUnit(key.into()), read)
+        LiveUnit(key.into()).read_for(self.owner, read)
     }
     /// Finish the notification and collect any reaction inputs before live
     /// placement, tracing or reflexes can reenter the player.
@@ -646,7 +588,7 @@ impl<Context> Cp<'_, Context> {
 
 enum UnitArrival<'a> {
     Placed(&'a Arc<crate::app::capture::Recording>),
-    Completed,
+    Completed(&'a EeCpPlaceCtx),
 }
 struct ArrivalNotice<'a> {
     kind: UnitArrival<'a>,
@@ -657,13 +599,13 @@ struct ArrivalNotice<'a> {
 /// Apply the notification and placement together. Adopting a completed
 /// building may call back into the game, so return it to the caller.
 impl PlayerMutation for ArrivalNotice<'_> {
-    type Output = Vec<u64>;
+    type Output = ();
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let Self { kind, player, unit } = self;
         if unit != 0 {
             let event = match kind {
                 UnitArrival::Placed(_) => 3,
-                UnitArrival::Completed => 4,
+                UnitArrival::Completed(_) => 4,
             };
             crate::ai::units_bind::unit_notice(player, event, unit).apply_in(world);
         }
@@ -673,14 +615,17 @@ impl PlayerMutation for ArrivalNotice<'_> {
                 if p.computer().expect("computer player").fields.mActive {
                     ops::unit_added(world, player.0, unit, recording);
                 }
-                Vec::new()
             }
-            UnitArrival::Completed => LiveUnit(unit.into())
-                .select_in(world)
-                .and_then(|u| u.class_in(world))
-                .filter(|c| c.land_building())
-                .map(|_| ops::building_centers(world, player.0))
-                .unwrap_or_default(),
+            UnitArrival::Completed(ctx) => {
+                if LiveUnit(unit.into())
+                    .select_in(world)
+                    .and_then(|u| u.class_in(world))
+                    .is_some_and(|c| c.land_building())
+                {
+                    let centers = ops::building_centers(world, player.0);
+                    pg::centers_adopt_in(world, ctx, &centers, unit);
+                }
+            }
         }
     }
 }
@@ -740,8 +685,7 @@ pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld,
     let (owner, player) = (cp.owner, cp.me());
     let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit));
     pk::own_unit_completed(owner, player, unit);
-    let centers = cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit });
-    pg::centers_adopt_in(&cp, &centers, unit);
+    cp.notify(ArrivalNotice { kind: UnitArrival::Completed(&cp.ctx), player: cp.cp_handle(), unit });
 }
 
 #[derive(Clone, Copy)]
@@ -817,20 +761,13 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
     }
 }
 
-/// Retain only the original ordered pairs and the recipient currently
-/// receiving them. Look up the next player after all callbacks for this one.
+/// Each roster scan and its adoptions finish before the base-player
+/// callback, which can change the next recipient.
 pub(crate) struct SwapNotifications {
     slots: std::ops::Range<usize>,
     pairs: Vec<(u64, u64)>,
-    current: Option<SwapRecipient>,
+    current: Option<u64>,
     scope: Option<EeCpPlaceScope>,
-}
-
-struct SwapRecipient {
-    player: u64,
-    computer: Option<EeCpPlaceCtx>,
-    remaining: std::ops::Range<usize>,
-    adopt: Option<(u64, Vec<u64>)>,
 }
 
 impl SwapNotifications {
@@ -839,44 +776,33 @@ impl SwapNotifications {
         Self { slots: 1..limit, pairs, current: None, scope: None }
     }
 
-    /// A computer's event surrounds its AI notification, adoptions and
-    /// base-player notification. Only the latter two need game callbacks.
     pub(crate) fn advance(&mut self, world: &mut crate::World) -> bool {
-        if self.current.is_none() {
-            if let Some(scope) = self.scope.take() {
-                scope.finish_event(world);
-            }
-            let Some((player, computer)) = self.slots.find_map(|slot| pk::Recipient::Slot(slot).select_in(world))
-            else {
-                return false;
-            };
-            let computer = computer.map(|p| controller(world, p).expect("registered computer player"));
-            if let Some(ctx) = &computer {
-                self.scope = pc::event_in(world, &ctx.session.recording, ctx.player, cpev::UNITS_SWAPPED);
-                if let Some(note) = self.scope.as_mut() {
-                    note.word(self.pairs.len() as u32);
-                }
-                crate::ai::units_bind::swaps_notice(crate::ai::CpHandle(ctx.player), &self.pairs).apply_in(world);
-            }
-            self.current = Some(SwapRecipient { player, computer, remaining: 0..self.pairs.len(), adopt: None });
+        if let Some(scope) = self.scope.take() {
+            scope.finish_event(world);
         }
-        let recipient = self.current.as_mut().unwrap();
-        if recipient.computer.is_some() {
-            recipient.adopt = ops::next_drop_site(world, recipient.player, &self.pairs, &mut recipient.remaining);
+        let Some((player, computer)) = self.slots.find_map(|slot| pk::Recipient::Slot(slot).select_in(world)) else {
+            return false;
+        };
+        if let Some(computer) = computer {
+            let mut ctx = controller(world, computer).expect("registered computer player");
+            self.scope = pc::event_in(world, &ctx.session.recording, ctx.player, cpev::UNITS_SWAPPED);
+            if let Some(note) = self.scope.as_mut() {
+                note.word(self.pairs.len() as u32);
+            }
+            crate::ai::units_bind::swaps_notice(crate::ai::CpHandle(ctx.player), &self.pairs).apply_in(world);
+            ctx.capture = ctx.session.recording.active();
+            let mut remaining = 0..self.pairs.len();
+            while let Some((new, centers)) = ops::next_drop_site(world, player, &self.pairs, &mut remaining) {
+                pg::centers_adopt_in(world, &ctx, &centers, new);
+            }
         }
+        self.current = Some(player);
         true
     }
 
     pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let recipient = self.current.as_mut().expect("pending swap notification");
-        if let Some((new, centers)) = recipient.adopt.take() {
-            let mut ctx = recipient.computer.clone().expect("computer adoption");
-            ctx.capture = ctx.session.recording.active();
-            pg::centers_adopt_in(&Cp { owner, ctx }, &centers, new);
-        } else {
-            pk::own_units_swapped(owner, recipient.player, &self.pairs);
-            self.current = None;
-        }
+        let player = self.current.take().expect("pending swap notification");
+        pk::own_units_swapped(owner, player, &self.pairs);
     }
 }
 
@@ -1483,7 +1409,6 @@ pub(crate) struct Update<'t> {
     saved: &'static str,
     start: ops::Start,
     choice: Option<CivilizationChoice<'t>>,
-    groups: Option<GroupPass<'t>>,
     cursor: ops::TurnCursor,
     strategy_scope: Option<&'static str>,
 }
@@ -1505,7 +1430,6 @@ impl<'t> Update<'t> {
             saved,
             start: ops::Start::new(starting),
             choice: None,
-            groups: None,
             cursor: Default::default(),
             strategy_scope: None,
             strategy: None,
@@ -1520,9 +1444,6 @@ impl<'t> Update<'t> {
         time: u32,
         scripts: crate::ai::next_game::ScriptInputs<'t>,
     ) -> Option<ops::TurnAction> {
-        if let Some(pass) = self.groups.take() {
-            pass.scope.finish_event(world);
-        }
         let player = self.cp.me();
         let cheat = |world: &crate::World, mask: i64| {
             self.cp.session().switches_for(world.data().clone()).cheat_on(
@@ -1540,8 +1461,7 @@ impl<'t> Update<'t> {
             let now = clock(world);
             let p = world.player_by_handle_mut(player).expect("registered player");
             if self.start.islands(&mut p.computer_mut().expect("computer player").fields, now) {
-                self.groups = Some(GroupPass::scheduled(world, &self.cp, true));
-                return Some(ops::TurnAction::Regroup);
+                group_resources_in(world, &self.cp.ctx, true);
             }
         }
         if self.start == ops::Start::Select {
@@ -1567,7 +1487,12 @@ impl<'t> Update<'t> {
             self.strategy_scope = Some(trace_manager(&self.cp, "next"));
             crate::ai::next_game::ensure_next_state(p);
         }
-        let action = self.cursor.next_in(world, player, time);
+        let action = loop {
+            match self.cursor.next_in(world, player, time) {
+                Some(ops::TurnAction::Regroup) => group_resources_in(world, &self.cp.ctx, false),
+                action => break action,
+            }
+        };
         if let Some(ops::TurnAction::Engine { population }) = action {
             if population {
                 RecountPopulation(&self.cp.ctx, None).apply_in(world);
@@ -1580,8 +1505,6 @@ impl<'t> Update<'t> {
             if let Some(strategy) = &mut self.strategy {
                 strategy.advance_in(world, self.cp.session(), time);
             }
-        } else if matches!(action, Some(ops::TurnAction::Regroup)) {
-            self.groups = Some(GroupPass::scheduled(world, &self.cp, false));
         } else {
             // A missing placement or technology tree skips the engine entirely.
             if let Some(outer) = self.strategy_scope.take() {
@@ -1600,7 +1523,7 @@ impl<'t> Update<'t> {
         let cp = &self.cp;
         match action {
             ops::TurnAction::Civilization(path) => return Some(TurnPause::Civilization(path)),
-            ops::TurnAction::Regroup => self.groups.as_mut().expect("prepared resources").apply(cp),
+            ops::TurnAction::Regroup => unreachable!("grouping finishes in the current world edit"),
             ops::TurnAction::Engine { .. } => {
                 if let Some(strategy) = &mut self.strategy {
                     if !strategy.issue(cp) {

@@ -223,31 +223,15 @@ pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> 
     r
 }
 
-/// `SetUnit`: the main building (the reference moved from the old one).
-pub fn set_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
+/// Regroup installs a capitol only on a freshly created centre. There
+/// is no previous main building to release at this point.
+pub fn set_initial_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
     let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT, Some(unit));
-    let main = with_center(h, c, |cc| cc.main);
-    let old = h.resolve(main);
-    if old != 0 {
-        h.unit_dereference(old);
-    }
+    assert_eq!(with_center(h, c, |cc| cc.main), EE_CP_LISTS_NONE);
     let handle = if unit != 0 { h.unit_handle(unit) } else { EE_CP_LISTS_NONE };
     with_center(h, c, |cc| cc.main = handle);
     if unit != 0 {
         h.unit_reference(unit);
-    }
-    state(h, &s, c);
-    close(h, s);
-}
-
-/// `ReleaseUnit`: the main building released when it is the unit.
-pub fn release_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_RELEASE_UNIT, Some(unit));
-    let main = with_center(h, c, |cc| cc.main);
-    let p = h.resolve(main);
-    if p == unit {
-        h.unit_dereference(p);
-        with_center(h, c, |cc| cc.main = EE_CP_LISTS_NONE);
     }
     state(h, &s, c);
     close(h, s);
@@ -267,30 +251,20 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i
     close(h, s);
 }
 
-/// `Save`.
-pub fn save<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32, f: &mut SaveFile) -> i32 {
-    let s = open(h, EE_CP_PLCE_CENTER_SAVE, None);
-    word(h, &s, i64::from(major));
-    word(h, &s, i64::from(minor));
-    state(h, &s, c);
-    let r = rc::save(h, f, c);
-    word(h, &s, i64::from(r));
-    close(h, s);
-    r
-}
-
-/// `Load` into a new centre: the read's result and the centre, which the caller lists loaded or not (as the C++
-/// pushed it).
-pub fn load<H: PlaceHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut SaveFile) -> (i32, Box<CpCenter>) {
-    let mut c = Box::<CpCenter>::default();
-    let s = open(h, EE_CP_PLCE_CENTER_LOAD, None);
-    word(h, &s, i64::from(major));
-    word(h, &s, i64::from(minor));
+/// Read a centre before listing it. A short read still contributes the
+/// partial centre and its capture words.
+pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, Box<CpCenter>) {
+    let mut c = new_center();
+    word(major);
+    word(minor);
     let r = rc::load_into(f, minor, &mut c);
-    word(h, &s, i64::from(r));
-    state_ref(h, &s, &c);
-    word(h, &s, if minor >= rc::CP_ACTIVE_FLAG_VERSION && r == OK { i64::from(c.active) } else { 2 });
-    close(h, s);
+    word(r as u32);
+    word(c.units.len() as u32);
+    for &id in &c.units {
+        word(id);
+    }
+    word(c.main);
+    word(if minor >= rc::CP_ACTIVE_FLAG_VERSION && r == OK { u32::from(c.active) } else { 2 });
     (r, c)
 }
 
@@ -301,24 +275,6 @@ pub fn load<H: PlaceHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut Sa
 pub fn adopt_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u64) {
     for &c in centers {
         adopt_drop_site(h, c, unit);
-    }
-}
-
-/// `ReleaseUnit` by every centre (`UnitTaken`).
-pub fn release_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u64) {
-    for &c in centers {
-        release_unit(h, c, unit);
-    }
-}
-
-/// `DeleteVectorContents(mResourceCenters)` on the centres taken from the lists: every centre's units dereferenced
-/// (not its main unit, as the destructor did), in order.
-pub fn delete_centers<H: PlaceHost + ?Sized>(h: &mut H, centers: Vec<Box<CpCenter>>) {
-    for c in centers {
-        for &id in &c.units {
-            let u = h.resolve(id);
-            h.unit_dereference(u);
-        }
     }
 }
 
