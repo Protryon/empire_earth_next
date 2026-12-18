@@ -151,7 +151,33 @@ impl Default for SharedWorld {
 #[must_use]
 pub(crate) struct PendingDraw(std::sync::Weak<SharedWorld>);
 
+/// A draw whose observer has run. Validate it against the World used for
+/// the next decision so replacement cannot occur between check and use.
+#[must_use]
+pub(crate) struct DeliveredDraw {
+    source: PendingDraw,
+    value: f32,
+}
+
+impl DeliveredDraw {
+    pub(crate) fn resume<R: Default>(self, world: &crate::World) -> ControlFlow<R, f32> {
+        if std::ptr::eq(self.source.0.as_ptr(), world.shared.as_ref()) {
+            ControlFlow::Continue(self.value)
+        } else {
+            ControlFlow::Break(R::default())
+        }
+    }
+}
+
 impl PendingDraw {
+    /// Use when the next phase already needs a World borrow.
+    #[track_caller]
+    pub(crate) fn deliver(self, owner: &dyn GameWorld) -> Option<DeliveredDraw> {
+        let session = self.0.upgrade()?;
+        let (value, _) = owner.commit_draw(&session)?;
+        Some(DeliveredDraw { source: self, value })
+    }
+
     /// Stop the continuation if an earlier callback or the draw observer
     /// installed a different world, even if it reused the original unit IDs.
     #[track_caller]
@@ -945,6 +971,19 @@ fn pending_draw_rejects_a_stale_session_before_and_after_delivery() {
     assert_eq!(store.inspect(|world| world.shared.random.seed()), expected.seed());
     expected.generate();
     assert_eq!(first.random.seed(), expected.seed());
+}
+
+#[test]
+fn delivered_draw_cannot_resume_after_replacement_even_if_the_old_session_survives() {
+    let store = WorldStore::default();
+    let original = store.shared();
+    let wait = store.inspect(crate::World::defer_gameplay_draw);
+    let delivered = wait.deliver(&store).unwrap();
+    let seed = original.random.seed();
+    store.update(|world| *world = crate::World::new());
+    let result: ControlFlow<Option<()>, f32> = store.inspect(|world| delivered.resume(world));
+    assert_eq!(result, ControlFlow::Break(None));
+    assert_ne!(seed, store.inspect(crate::World::gameplay_seed));
 }
 
 #[test]
