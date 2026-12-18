@@ -94,12 +94,8 @@ fn advance_started(
     capture.map_err(Error::Capture)?;
     crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick(), units.0.random);
     let log = units.after_effects().after_calamities();
-    let (completion, ai) = log.after_log(false, &input.processed);
-    if let Some(ai) = ai {
-        let scripts = input.scripts.ok_or(Error::MissingScripts)?;
-        let victory = input.round.as_ref().map(|round| round.victory);
-        ai.replay_round(store, scripts.catalog, scripts.civilizations, scripts.replies, victory).map_err(Error::Ai)?;
-    }
+    let victory = input.round.as_ref().map(|round| round.victory);
+    let completion = log.advance_ai(store, input.processed, input.scripts, victory)?;
     let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
     let manager = input.round.as_ref().map(|round| round.victory.manager);
     let result = if let Some(round) = input.round {
