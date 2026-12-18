@@ -335,22 +335,7 @@ pub(super) fn create_simple(world: &mut crate::World, class: u64, [x, y]: [i32; 
     super::eu_body::begin_move(world, unit, (i64::from(x), i64::from(y)), false);
     unit
 }
-#[cfg(not(test))]
-pub(super) fn regrow_forest(h: &mut OwnedGame<'_>, unit: u64, by: u64) {
-    use crate::astar::cm_world::Regrowth;
-    use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-    const TYPE_RES_EAGLE: u16 = 0x147;
-    let mut created: Option<(Regrowth, u64)> = None;
-    while let Some(tree) = h.records(|world| match created.take() {
-        None => Regrowth::begin(world, unit, by),
-        Some((tree, handle)) => tree.created(world, handle),
-    }) {
-        let tile = tree.tile;
-        let handle = create_from_slot(h.owner, crate::ids::ClassId::new(TYPE_RES_EAGLE), tile, 0)
-            .unwrap_or_else(|| create_unit(h.owner, 0, 0, tile, 0, false));
-        created = Some((tree, handle as u64));
-    }
-}
+
 /// Both kinds start with the RTS constructor's off-map, unlinked defaults.
 /// Publish the allocation before the EE constructors, which look it up again.
 fn new_record(complex: bool) -> Box<crate::world::Unit> {
