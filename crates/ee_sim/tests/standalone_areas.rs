@@ -690,7 +690,7 @@ fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
     }
 
     fn save(game: &Match, server: &Server, units: MatchUnits) -> Result<Vec<u8>, &'static str> {
-        game.store.update(World::take_outputs);
+        let _ = game.store.update(World::take_outputs);
         let sections = MatchSections { units, round: Some(&game.round), ai: false, terrain: false };
         MatchArchive::save(&game.store, server, sections)
     }
@@ -734,4 +734,28 @@ fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
         assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
         game.store.inspect(UnitArchive::capture).unwrap();
     }
+}
+
+#[test]
+fn area_capture_rejects_dangling_and_uncounted_aliases_without_claiming_a_holder() {
+    use ee_sim::tech::area_records::{AreaCheckpoint, AreaCheckpointError};
+    let (store, source, [morale, heal]) = session(None);
+    let owned = store.update(|world| {
+        // Deliberately omit the corresponding retain.
+        world.active_area_effects.items.push(heal);
+        assert_eq!(AreaCheckpoint::capture(world).unwrap_err(), AreaCheckpointError::InvalidReference);
+        world.active_area_effects.items.clear();
+        assert_eq!(world.units().holders(source), Some(3));
+        std::mem::take(&mut world.units_mut().get_mut(source).unwrap().complex.mAreaEffects.items)
+    });
+    for handle in owned {
+        store.shared().areas.release(&store, handle);
+    }
+    store.update(|world| {
+        world.active_area_effects.items.push(morale);
+        assert_eq!(AreaCheckpoint::capture(world).unwrap_err(), AreaCheckpointError::InvalidReference);
+        world.active_area_effects.items.clear();
+        assert_eq!(world.units().holders(source), Some(1));
+        AreaCheckpoint::capture(world).unwrap();
+    });
 }
