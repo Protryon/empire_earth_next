@@ -1571,6 +1571,7 @@ fn saved_removal_resolves_the_slot_after_notice_and_erases_after_final_release()
     let (key, victim) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (_, late) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     let kind = world.snapshot(victim).unit_type;
     let gr = live_group(&mut world, saved);
     gr.units = vec![victim, first];
