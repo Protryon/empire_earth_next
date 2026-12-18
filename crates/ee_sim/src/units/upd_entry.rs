@@ -24,14 +24,18 @@ impl UpdateTarget {
         sequence: crate::units::actions::ActionSequence,
     ) {
         let host = crate::units::unit_queries::ActionQueries { unit, class, owner };
+        // Installed owners lend the stream for the entire action. A script
+        // enters through a weak owner and needs to pin its initiating stream.
+        let installed = owner.gameplay_random();
         let snapshot = |t: crate::units::unit_queries::Target<'_>| {
             (
                 Self::from_unit(t.unit().expect("a live unit")),
-                t.world.shared.random.clone(),
+                installed.is_none().then(|| t.world.shared.random.clone()),
                 t.world.shared.recording.active().then(|| t.world.shared.recording.clone()),
             )
         };
-        let (target, random, capture) = host.inspect_target(snapshot);
+        let (target, pinned, capture) = host.inspect_target(snapshot);
+        let random = installed.or(pinned.as_deref()).expect("action stream");
         action_scope(
             target,
             |id| {
@@ -40,7 +44,7 @@ impl UpdateTarget {
                 }
             },
             |target| {
-                sequence.run(host, owner, &random, capture.as_deref(), target.id);
+                sequence.run(host, owner, random, capture.as_deref(), target.id);
             },
             || {
                 if let Some(owner) = &capture {

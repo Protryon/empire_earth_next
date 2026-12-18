@@ -269,10 +269,16 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     u.rts.mPlayer = PlayerId::new(1);
     u.unit.mComplexUnit = Some(ids[0]);
     u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
-    let Some(TimerAction::Refresh { owner, unit, heal }) = TICK.timers(&mut w, p, Resume::Start) else {
+    let retained = std::sync::Arc::strong_count(&w.shared);
+    let Some(TimerAction::Refresh { notice, unit, heal }) = TICK.timers(&mut w, p, Resume::Start) else {
         panic!("missing refresh")
     };
-    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared));
+    assert_eq!(std::sync::Arc::strong_count(&w.shared), retained);
+    // No UI was registered at the pause. Delivery resolves the live endpoint.
+    let ui = std::sync::Arc::new(crate::world::ui_posts::UiPosts::default());
+    w.shared.ui.register(&ui);
+    notice.deliver();
+    assert!(!ui.icon_bar_once());
     assert_eq!(w.player_by_handle(p).unwrap().saved.mHealTimer, 50.0);
     w.units_mut().get_mut(unit).unwrap().rts.mNext = Some(ids[2]);
     assert!(TICK.timers(&mut w, p, Resume::Refreshed { unit, heal }).is_none());

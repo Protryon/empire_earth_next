@@ -96,6 +96,7 @@ pub enum GraphicKind {
     Weather,
     Pair,
     Marching,
+    AreaIcon,
     Single,
 }
 /// Each object member is resolved after the preceding graphic has been delivered.
@@ -154,6 +155,7 @@ impl GraphicKind {
             0x2a | 0x3d => Self::Weather,            // rain and snow
             0x21 | 0x26 | 0x16 | 0x14 => Self::Pair, // tracers, shells, winter breath and smoke
             0x2d => Self::Marching,
+            kind if crate::world::graphic_effects::GraphicKind(kind).is_area_icon() => Self::AreaIcon,
             _ => Self::Single,
         }
     }

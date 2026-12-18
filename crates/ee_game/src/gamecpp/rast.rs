@@ -244,6 +244,12 @@ impl Rast {
     pub(crate) fn set_viewport(self, viewport: &GeViewport) {
         self.with_dx7_base(|d, base, gx| d.set_viewport(gx, base, viewport, self.screen));
     }
+    /// `SetViewport(viewport)` in the graphics system the caller holds (the raster table's replay).
+    pub(crate) fn set_viewport_in(self, g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
+        borrow_for_call(self.dx7, |d| {
+            borrow_for_call(self.ge, |base| d.set_viewport(&mut g.gx(), base, viewport, self.screen))
+        });
+    }
     /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn view_rectangle(self) -> GeRectangle {
@@ -323,17 +329,11 @@ pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraT
 // ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)
 
 /// `texture->SetStage...(value, -1)` for each setting, in order.
-pub(crate) fn set_texture_stages(texture: usize, settings: &[StageSetting]) {
-    // SAFETY: a live texture of the game's, not borrowed elsewhere during the calls
-    let texture = unsafe { cppobj::TextureShell::from_handle(texture) }.expect("a texture").get();
+pub(crate) fn set_texture_stages(texture: cppobj::TextureShell, settings: &[StageSetting]) {
+    let texture = texture.get();
     for &setting in settings {
         texture.set_stage(setting);
     }
-}
-
-/// `texture->Reference()`.
-pub(crate) fn tex_reference(texture: usize) {
-    super::reference_counted(texture);
 }
 
 /// The active and staged maps can coexist. Their drawing resources belong

@@ -81,17 +81,47 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
     super::trace_line::trace_out(me, Some("next"), event.to_bytes(), text.as_bytes());
 }
 
-/// Both contexts are Copy with no destructor across a Lua longjmp.
-type StateRef<'a> = Cp<'a, UnitsStateId>;
+/// A binding can keep a read-only owner and a generation across Lua
+/// calls. It cannot retain an editable player context.
+#[derive(Clone, Copy)]
+struct StateRef<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    token: &'a WorldRead<'static>,
+    ctx: UnitsStateId,
+}
+
+/// A concrete owner for just the Rust part of a mutating binding.
+/// Release it before result pushes, Lua argument reads or budget checks.
+struct CommandState<'a, C = UnitsStateId> {
+    source: Cp<'a, C>,
+    script: Option<crate::world::game_hooks::ScriptCommand>,
+}
+
+impl<'a, C: Copy> CommandState<'a, C> {
+    fn new(token: &WorldRead<'_>, owner: &'a dyn crate::world::game_hooks::GameWorld, ctx: C) -> Self {
+        Self { source: Cp { owner, ctx }, script: token.script_command(owner) }
+    }
+
+    fn state(&self) -> Cp<'_, C> {
+        let owner: &dyn crate::world::game_hooks::GameWorld = match &self.script {
+            Some(command) => command,
+            None => self.source.owner,
+        };
+        Cp { owner, ctx: self.source.ctx }
+    }
+}
 
 impl<'a> StateRef<'a> {
+    fn command(self) -> CommandState<'a> {
+        CommandState::new(self.token, self.owner, self.ctx)
+    }
+
     /// Resolve the Lua upvalue once. Further changes target this exact
     /// state generation, even if a callback later replaces the player.
     fn enter(l: LuaCtx<'a>, player: CpHandle, input: BindingInput<'_>) -> (Self, usize) {
-        let owner = l.owner();
-        let seat = Cp { ctx: player, owner };
-        let (ctx, n) = seat.notify(BindingEntry { player: seat.ctx, input });
-        (Self { ctx, owner }, n)
+        let (owner, token) = (l.owner(), l.token());
+        let (ctx, n) = CommandState::new(token, owner, player).state().notify(BindingEntry { player, input });
+        (Self { ctx, owner, token }, n)
     }
 
     /// The Lua arguments are plain IDs. Stage them and mark the call used
@@ -120,15 +150,15 @@ impl<'a> StateRef<'a> {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        self.select(self.ctx, f).expect("live UnitsState")
+        self.ctx.read_for(self.owner, f).expect("live UnitsState")
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
-        self.notify(ScanState(self.ctx, f))
+        self.command().state().notify(ScanState(self.ctx, f))
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        self.notify(EditState(self.ctx, f))
+        self.command().state().notify(EditState(self.ctx, f))
     }
 }
 
@@ -228,7 +258,7 @@ impl<'t> BindingWorld<'t> {
     fn time(self, l: LuaCtx<'_>) -> i32 {
         match self.world {
             Some(view) => view.game_time() as i32,
-            None if l.standalone() => crate::ai::lua_host::session(l).shared.clock.saved().mGameTime,
+            None if l.standalone() => crate::ai::lua_host::installed_time(l),
             None => 0,
         }
     }
@@ -652,7 +682,7 @@ impl StateRef<'_> {
         take: bool,
         select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
     ) -> i32 {
-        self.notify(UpdateHeld { key: self.ctx, count, take, select })
+        self.command().state().notify(UpdateHeld { key: self.ctx, count, take, select })
     }
 }
 
@@ -1137,7 +1167,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let filter = read_filter(l, s, 1);
     let limit = filter.limit;
     let room = opt_bool(l, 1, c"has_room", false);
-    let (tested, len) = s.notify(ResourceList { state: s.ctx, game: &g, filter, room });
+    let (tested, len) = s.command().state().notify(ResourceList { state: s.ctx, game: &g, filter, room });
     push_sorted(l, s, scan_cost(tested, len), limit);
     1
 }
@@ -1221,7 +1251,7 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>)
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        let (workers, room) = s.notify(ResourceRecord(g, u.handle()));
+        let (workers, room) = s.command().state().notify(ResourceRecord(g, u.handle()));
         set_int(l, c"workers", workers);
         set_bool(l, c"has_room", room);
         return;
@@ -1728,7 +1758,7 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Seat<'_>, s: StateRef) -> Option<[i3
                 Some(view) => (host_ops::map_size(world, true), view.num_players()),
                 None => (installed_danger_size(world), crate::ids::PlayerId::MAX_SLOTS as u64),
             };
-            danger_build(world, players, &g.me, st, size, g.game_time() as i32);
+            danger_build(world, players, &g.me, st, size, g.game_time_in(world) as i32);
         }
         Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
     })
@@ -1962,7 +1992,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
         if st.ids2.is_empty() {
             return Err(if reason == OK { BAD_ARGUMENT } else { reason });
         }
-        if !st.within_limits(st.ids2.len() as i32, g.game_time() as i32) {
+        if !st.within_limits(st.ids2.len() as i32, g.game_time_in(world) as i32) {
             return Err(LIMIT);
         }
         if g.t.view().is_none() {
@@ -1981,12 +2011,13 @@ fn trace_cmd(g: &Seat<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
     if !crate::ai::personality::trace_on(g.me.player().ai_session()) {
         return;
     }
-    let (hash, first) = s.with(|st| {
+    let (hash, first, now) = s.read(|world, st| {
         let mut hash: u32 = 2166136261;
         for &id in &st.ids2 {
             hash = (hash ^ id as u32).wrapping_mul(16777619);
         }
-        (hash, st.ids2.first().copied().unwrap_or(0))
+        let now = if g.t.view().is_none() { world.saved_physics().mGameTime as u32 } else { 0 };
+        (hash, st.ids2.first().copied().unwrap_or(0), now)
     });
     let text = format!(
         "{verb} n={count} a={a} b={b} ids={:08x} first={} result={} reason={}",
@@ -1995,7 +2026,7 @@ fn trace_cmd(g: &Seat<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
         if reason == OK { "ok" } else { "refused" },
         REASON_TEXT[reason as usize]
     );
-    g.trace_line(Some("next"), "next.cmd", text.as_bytes());
+    g.trace_line(now, Some("next"), "next.cmd", text.as_bytes());
 }
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
@@ -2267,7 +2298,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let (x, y) = (int_at(l, 3), int_at(l, 4));
     // The builder tests the base decision, including for a computer.
-    let offer = crate::units::player::PlayerEdit::run(g.world_owner(), g.me_ptr.0, |edit| {
+    let offer = crate::units::player::PlayerEdit::run(s.command().state().owner, g.me_ptr.0, |edit| {
         let tech =
             class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?.technology();
         let approved = crate::units::player_econ::game::approved_production(
@@ -2830,7 +2861,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         st.ids2.clear();
         st.ids2.push(id);
-        Some((id, st.within_limits(1, g.game_time() as i32)))
+        Some((id, st.within_limits(1, g.game_time_in(world) as i32)))
     }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
@@ -3387,7 +3418,7 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"choke_point", Binding::World(more::lua_choke_point)),
     (c"wall_path", Binding::World(more::lua_wall_path)),
     (c"wall_route", Binding::World(more::lua_wall_route)),
-    (c"wall_route_result", Binding::Local(more::lua_wall_route_result)),
+    (c"wall_route_result", Binding::World(more::lua_wall_route_result)),
     (c"wall_line", Binding::Local(more::lua_wall_line)),
     (c"wall_stretches", Binding::World(more::lua_wall_stretches)),
     (c"enemy_near", Binding::World(more::lua_enemy_near)),
@@ -3405,7 +3436,7 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"techs", Binding::World(more::lua_techs)),
     (c"epoch", Binding::World(more::lua_epoch)),
     (c"gatherers", Binding::World(lua_gatherers)),
-    (c"place", Binding::Local(more::lua_place)),
+    (c"place", Binding::World(more::lua_place)),
     (c"site_blocked", Binding::World(more::lua_site_blocked)),
     (c"build_unsafe", Binding::World(more::lua_build_unsafe)),
     (c"request_help", Binding::World(more::lua_request_help)),

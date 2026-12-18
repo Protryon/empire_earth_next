@@ -43,7 +43,7 @@ fn standalone_construction_levels_gate_terrain_only_after_startup() {
     level_ground(&mut world, class, 0, 16, 16, &mut z);
     assert_eq!(z, 9.);
     assert_eq!(world.map().unwrap().terrain.z(17, 17), 1.);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let tiles = [[16, 16], [17, 16]];
     assert!(!tiles_level(&world, &tiles));
     level_ground(&mut world, class, 0, 16, 16, &mut z);
@@ -59,7 +59,7 @@ fn standalone_construction_levels_gate_terrain_only_after_startup() {
 #[test]
 fn standalone_runway_uses_origin_height_and_heading() {
     let (mut world, _, _) = installed(0x42, 1);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
     level_runway(&mut world, [16, 17], 1, 1);
     let map = world.map().unwrap();

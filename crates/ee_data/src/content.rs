@@ -1066,7 +1066,15 @@ impl Content {
     /// None when the reader has no such text; the rules overrides are applied (EE-SIM --set).
     pub fn document(&mut self, name: &str) -> Res<Option<Node>> {
         let Some(text) = (self.read)(name) else { return Ok(None) };
-        let mut doc = parse_yaml_shared(&Rc::from(text)).map_err(|e| Failure::new(msg!(name, " ", &e.text)))?;
+        let mut doc = Self::parse_document(name, &text)?;
+        crate::rules::apply_overrides(name, &mut doc);
+        Ok(Some(doc))
+    }
+
+    /// Parse and validate a supplied document without consulting the
+    /// loading host's command-line overrides.
+    pub(crate) fn parse_document(name: &str, bytes: &[u8]) -> Res<Node> {
+        let doc = text::parse_yaml(bytes).map_err(|e| Failure::new(msg!(name, " ", &e.text)))?;
         if doc.kind != Kind::Map {
             fail!(name, ": the document is not a mapping");
         }
@@ -1082,8 +1090,7 @@ impl Content {
                 fail!(name, ": format ", shown, ", the game reads format ", FORMAT_VERSION);
             }
         }
-        crate::rules::apply_overrides(name, &mut doc);
-        Ok(Some(doc))
+        Ok(doc)
     }
 
     /// The key of the row of a table that the node names (its row position; dbtechtree and epochs: the tech id).

@@ -184,21 +184,19 @@ pub(crate) enum Release {
     /// `Release()` of a counted object (`GETexture*`, `GESurface*`).
     Counted(usize),
     /// `GETexture::Dereference()`: the texture manager's count.
-    Texture(usize),
+    Texture(ee_render::ge::cppobj::HeldTexture),
 }
 
 impl Release {
     fn run(self, gx: &mut dyn ee_render::dx7::api::Gx) {
-        // SAFETY: the handle was a live object when the release was made, and its reference is held until now
-        unsafe {
-            match self {
-                Release::Counted(handle) => {
-                    ee_render::ge::cppobj::Shared::from_handle(handle).expect("a reference-counted object").release(gx)
-                }
-                Release::Texture(handle) => {
-                    ee_render::ge::cppobj::TextureShell::from_handle(handle).expect("a texture").dereference(gx)
-                }
+        match self {
+            Release::Counted(handle) => {
+                // SAFETY: the handle was a live object when the release was made, and its reference is held until now
+                unsafe { ee_render::ge::cppobj::Shared::from_handle(handle) }
+                    .expect("a reference-counted object")
+                    .release(gx)
             }
+            Release::Texture(held) => held.dereference(gx),
         }
     }
 }

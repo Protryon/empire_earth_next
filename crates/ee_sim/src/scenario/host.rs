@@ -295,9 +295,13 @@ impl Host for EeScenarioHost<'_> {
         self.graphic(crate::world::outputs::ScenarioGraphic::Weather(graphic, tiles.to_vec()))
     }
     fn place_graphic(&mut self, graphic: usize, placement: super::effect::GraphicPlacement) {
-        use super::effect::GraphicTarget;
+        use super::effect::{GraphicKind, GraphicPlacement, GraphicTarget};
         use crate::world::outputs::ScenarioGraphic;
         let mut index = 0;
+        if let GraphicPlacement::Object { object, kind: GraphicKind::AreaIcon } = placement {
+            while self.scene.edit(|edit| edit.place_next_icon(object, graphic, &mut index)) {}
+            return;
+        }
         while let Some(target) = self.scene.records(|records| placement.next(&records, &mut index)) {
             match target {
                 GraphicTarget::Point(point) => {

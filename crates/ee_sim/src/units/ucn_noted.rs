@@ -508,8 +508,9 @@ impl<'a> ResourceSearch<'a> {
         let Self { unit, resource: wanted, kind, taken, farms } = self;
         let mut fallback: Option<(ResourceOrigin, u64)> = None;
         let mut ring: Option<(Note, ResourceSearch<'a>)> = None;
+        let installed = owner.gameplay_random();
         loop {
-            let (n, mut search, more, random) = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let (n, mut search, more, shuffle, pinned) = super::step::UnitStep::for_owner(owner, unit, |step| {
                 let world = step.world;
                 let (mut n, mut search) = if let Some((n, mut search)) = ring.take() {
                     // Each reach query (including any planet assignment) ends
@@ -564,8 +565,9 @@ impl<'a> ResourceSearch<'a> {
                 } else {
                     fixed.is_some() && search.result == 0 && taken.len() > 1
                 };
-                (n, search, more, shuffle.then(|| world.shared.random.clone()))
+                (n, search, more, shuffle, (shuffle && installed.is_none()).then(|| world.shared.random.clone()))
             });
+            let random = installed.or(pinned.as_deref()).filter(|_| shuffle);
             if more {
                 if let Some(random) = random {
                     super::uu_direct::ai_random_shuffle(search.tiles_for_shuffle(), |lo, hi| {

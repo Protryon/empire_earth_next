@@ -774,7 +774,8 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
         self.log(&[UNIT_SET_GOAL, unit, self.goal_of(goal.as_ptr()).ctor]);
     }
-    fn group_finish(&mut self, group: HostRef) {
+    fn finish_pending_group(&mut self, player: HostRef, group: HostRef) {
+        self.pending_push(player, group);
         self.log(&[FINISH, tag(group) as u32]);
     }
     fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {

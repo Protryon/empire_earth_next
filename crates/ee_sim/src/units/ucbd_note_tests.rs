@@ -115,24 +115,31 @@ fn an_off_note_reads_nothing_and_keeps_no_words() {
 fn note_finishes_on_its_original_step_source_and_stream() {
     use crate::app::capture::tests::recorded_on;
     use crate::combat::capture::records;
-    let first = crate::World::new();
-    let second = crate::World::new();
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
     let bytes = recorded_on("class-body", first.shared.recording.clone(), |owner| {
         let diagnostics = Default::default();
-        let clock = &first.shared.clock;
-        clock.publish();
+        first.shared.clock.publish();
         let pending = Note::for_session(1, &diagnostics, owner);
         let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |other| {
             let other_diagnostics = Default::default();
-            let other_clock = &second.shared.clock;
-            other_clock.publish();
-            other_clock.update(|s| s.mNumTicksDone = 55);
+            second.shared.clock.publish();
+            second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+                mNumTicksDone: 55,
+                ..second.shared.clock.saved()
+            });
             Note::for_session(7, &other_diagnostics, other).commit();
-            clock.update(|s| s.mNumTicksDone = 12);
+            first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+                mNumTicksDone: 12,
+                ..first.shared.clock.saved()
+            });
             pending.commit();
         });
         assert!(nested.is_empty());
-        clock.update(|s| s.mNumTicksDone = 13);
+        first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: 13,
+            ..first.shared.clock.saved()
+        });
         Note::for_session(2, &diagnostics, owner).commit();
     });
     let rows = records(&bytes).unwrap();

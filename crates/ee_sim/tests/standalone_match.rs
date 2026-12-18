@@ -41,11 +41,12 @@ fn source() -> (WorldStore, Server, OfflineRound) {
     Roster { seats: vec![seat], teams: vec![vec![human()]] }.install(&mut world).unwrap();
     let key = install_unit(&mut world);
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 37;
-    world.shared.clock.set_standalone_rate(4, 1.);
-    world.shared.clock.update(|clock| {
-        clock.mCurrentTick = 17;
-        clock.mNumTicksDone = 16;
-        clock.mTicksToProcess = 1;
+    world.set_standalone_rate(4, 1.);
+    world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mCurrentTick: 17,
+        mNumTicksDone: 16,
+        mTicksToProcess: 1,
+        ..world.shared.clock.saved()
     });
     world.shared.random.set_seed(741);
     world.start_offline_projectiles();

@@ -84,6 +84,10 @@ impl PlayerMutation for &mut Command<'_, '_> {
 }
 
 pub(super) fn exec(g: &Seat<'_>, state: StateRef, m: &EeAiUnitsMessage, selection: Option<CommandSelection>) {
+    // No Lua API may run until this program returns. Keep the store
+    // alive across selection, draws and slot restoration, never a borrow.
+    let command = state.command();
+    let state = command.state();
     let owner = state.owner;
     if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup) {
         return;

@@ -726,15 +726,8 @@ pub(super) fn apply_lighting(r: &mut Renderer, ops: &EeGfxRasterOps) {
     }
 }
 
-/// The raster table's `lighting`: the set-up `kind` applied under one renderer lock.
-pub(super) fn apply_lighting_kind(kind: EeGfxLighting) {
-    let ops = lighting_ops(kind);
-    ee_render::renderer::system::with_renderer(|r| apply_lighting(r, &ops));
-}
-
-/// [`apply_lighting_kind`] for a caller that holds the graphics system (the raster table's replay). The lighting's
+/// The raster table's `lighting`: the set-up `kind` applied in the graphics system the replay holds. The lighting's
 /// inputs are leaf reads (the environment, the settings, the viewport), which never take the system.
-#[allow(dead_code, reason = "the raster table's replay calls it once it holds the system (r4-gfx)")]
 pub(crate) fn apply_lighting_kind_in(g: &mut ee_render::renderer::system::System, kind: EeGfxLighting) {
     let ops = lighting_ops(kind);
     apply_lighting(g.renderer(), &ops);

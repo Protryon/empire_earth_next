@@ -15,7 +15,10 @@ fn debug(text: &str) {
 
 /// Keep the legacy RTS player slots in save order, including during staged loads.
 fn players(world: &crate::World) -> Vec<(usize, PlayerView<'_>)> {
-    let Some(w) = WorldView::from_world(world) else { return Vec::new() };
+    let Some(w) = WorldView::from_world(world) else {
+        // Native staging installs player records before a header exists.
+        return world.players().map(|(id, p)| (id.index(), PlayerView::from_player(p))).collect();
+    };
     (0..w.num_players() as usize).filter_map(|p| Some((p, w.player(p)?))).collect()
 }
 
@@ -87,6 +90,15 @@ fn register_areas(world: &mut crate::World, r: &mut EeAStarCmRecord, info: &cm_i
 pub struct RestoredRegions {
     info: cm_io::Loaded,
     counts: (u32, usize, usize),
+    registered: usize,
+}
+
+impl RestoredRegions {
+    /// A native candidate cannot use live repair's fallback serials. Each
+    /// saved row must identify a distinct, installed player area.
+    pub fn all_player_areas_matched(&self) -> bool {
+        self.counts == (0, 0, 0) && self.registered == self.info.towns.len() + self.info.herds.len()
+    }
 }
 
 impl EeAStarCmRecord {
@@ -98,8 +110,9 @@ impl EeAStarCmRecord {
     /// Decode the pending region block into the same world that staged it.
     pub fn restore_loaded_in(&mut self, world: &mut crate::World, block: &[u8]) -> Option<RestoredRegions> {
         let info = cm_io::read_regions(world, self, block)?;
+        let before = self.tables().areas.len();
         let counts = register_areas(world, self, &info);
-        Some(RestoredRegions { info, counts })
+        Some(RestoredRegions { info, counts, registered: self.tables().areas.len() - before })
     }
 
     /// A damaged block rebuilds the regions first. The original player registration
@@ -122,7 +135,7 @@ impl EeAStarCmRecord {
     }
 
     pub fn finish_region_restore(&mut self, restored: RestoredRegions) {
-        let RestoredRegions { info, counts: (unmatched, towns_left, herds_left) } = restored;
+        let RestoredRegions { info, counts: (unmatched, towns_left, herds_left), .. } = restored;
         let r = self;
         if info.unknown_owners != 0 {
             debug(&format!(

@@ -337,10 +337,9 @@ fn linked_reach(
 }
 
 // Resolve both positions and links against the same manager after direct pathfinding finishes.
-#[cfg(not(test))]
 fn linked_reach_in(world: &crate::World, unit: &crate::world::Unit, target: u64) -> bool {
-    use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint, world_view::RegisteredManager};
-    let Some(r) = RegisteredManager::in_world(world).record() else { return false };
+    use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint};
+    let Some(r) = crate::units::rec::order_terrain(world) else { return false };
     let continent = |unit: &crate::world::Unit| {
         let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
         if x as u32 >= r.width || y as u32 >= r.height {
@@ -876,6 +875,7 @@ impl ShotTrigger {
             Start(ShotTrigger),
             Install(crate::units::cu_world::ReloadTimer),
         }
+        let installed = owner.gameplay_random();
         let mut phase = Phase::Start(self);
         let mut frame = 0;
         let mut launch = None;
@@ -900,9 +900,10 @@ impl ShotTrigger {
                     }
                     Phase::Install(timer) => timer.commit(&mut step),
                 }?;
-                Some((reload, step.world.shared.random.clone()))
+                Some((reload, installed.is_none().then(|| step.world.shared.random.clone())))
             });
-            let Some((reload, random)) = draw else { return (frame, launch) };
+            let Some((reload, pinned)) = draw else { return (frame, launch) };
+            let random = installed.or(pinned.as_deref()).expect("reload stream");
             phase = Phase::Install(reload.sampled(random.generate()));
         }
     }

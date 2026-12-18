@@ -1170,10 +1170,49 @@ pub(super) fn register_plane_weight(world: &mut crate::World, unit: u64) {
         add_cargo_weight(world, AtcRef(id), weight);
     }
 }
-#[cfg(not(test))]
-pub(super) fn remove_cargo_weight(world: &mut crate::World, p: AtcId, unit: Unit) {
-    Traffic { world, control: AtcRef(p), planes: &mut Planes }.remove_weight(unit);
+/// Losing an airport may reroute or kill planes. Resume the selected
+/// controller after each delivery and clear collisions only at the end.
+struct TrafficLoss {
+    unit: u64,
+    airport: Option<OneController<Airports>>,
 }
+
+impl TrafficLoss {
+    fn begin(&self, world: &mut crate::World) -> Option<OneController<Airports>> {
+        let (unit, class) = super::rec::unit_and_class_in(world, self.unit)?;
+        let class = class?;
+        let control = AtcRef(controller(world, unit, i64::from(class.fields.mAirTrafficType))?);
+        let pointer = UnitPtrHandle::from_raw(self.unit as usize).as_ptr().cast();
+        if !class.fields.is_air_base() {
+            Traffic { world, control, planes: &mut Planes }.remove_weight(pointer);
+            return None;
+        }
+        Some(OneController {
+            source: Controller::Known(control),
+            phase: Airports { remove: Some(pointer), ..Default::default() },
+        })
+    }
+}
+
+impl TrafficJob for TrafficLoss {
+    type Output = ();
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Action> {
+        if self.airport.is_none() {
+            self.airport = self.begin(world);
+        }
+        if let Some(queue) = &mut self.airport {
+            queue.advance(world)?;
+        }
+        use super::cu_records::{Change, Field};
+        Change::Field(Field::ClearCollision).apply(world, self.unit);
+        Continue(())
+    }
+}
+
+pub(super) fn lose_unit(owner: &dyn GameWorld, unit: u64) {
+    TrafficLoss { unit, airport: None }.drive(owner);
+}
+
 /// Register an airport while its controller and unit generation are still borrowed.
 /// Taking a reference and accounting for capacity cannot dispatch unit callbacks.
 pub(crate) fn add_airport_in(world: &mut crate::World, p: AtcId, airport: Unit) {

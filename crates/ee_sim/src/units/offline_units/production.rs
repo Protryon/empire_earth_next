@@ -53,6 +53,20 @@ impl Job {
         {
             return Err("unsupported production technology");
         }
+        // Unit production uses the producer's own seat. Only research
+        // dispatches a tree event, which must reach the paying player.
+        // Check the explicit owner first, just as the running tree does.
+        if !data.mMakesUnit {
+            let fields = tech.tree_fields(tree);
+            let matches = if fields.mPlayer.is_null() {
+                fields.mPlayerIndex == i32::from(owner.raw())
+            } else {
+                fields.mPlayer.raw() as u64 == player.as_handle()
+            };
+            if !matches {
+                return Err("production owner mismatch");
+            }
+        }
         let product = data.mUnitClass;
         let class = u16::try_from(product).ok().map(ClassId::new).filter(|&id| world.class(id).is_some());
         let scale = if data.mMakesUnit {

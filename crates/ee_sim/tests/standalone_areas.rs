@@ -1,6 +1,7 @@
 //! The active area archive contains saved unit IDs and indices only. A
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, FileHandle, MemoryBuffer};
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{AreaEffectHandle, PlayerId, UnitId},
     tech::{
@@ -16,6 +17,34 @@ use ee_sim::{
     },
     World,
 };
+
+#[test]
+fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
+    use ee_sim::units::uu_ffi::units_near_in;
+    let mut w = World::new();
+    let mut map = Box::new(ee_sim::world::Map::new(1.));
+    map.rts.mSize = 8;
+    map.init_unit_regions(1, 8);
+    let mut add = |x: f32, y: f32| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.mTileX = x as i32;
+        u.rts.mTileY = y as i32;
+        u.physical_model.location.m[0][3] = x;
+        u.physical_model.location.m[1][3] = y;
+        let (_, handle) = w.units_mut().insert(u, false);
+        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        handle
+    };
+    let boundary = add(5.5, 3.);
+    let inside = add(3., 4.);
+    add(5., 5.);
+    w.install_map(map);
+    let center = [3., 3., 10.];
+    assert!(units_near_in(&w, center, 2.5).is_empty());
+    w.set_standalone_rate(2, 1.);
+    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary]);
+}
 
 fn load_areas(file: &mut impl ee_sim::tech::calamity_record::CalamityIo, target: &WorldStore) -> i32 {
     match EeAreaEffectRunning::load_from(file) {
@@ -261,9 +290,10 @@ impl Match {
             map.init_unit_regions(1, 1);
             map.unit_regions_mut().unwrap().add(0, 0, handle);
             world.install_map(map);
-            (target, world.scenario_mut().new_manager())
+            let manager = world.scenario_mut().new_manager();
+            world.set_standalone_rate(2, 1.);
+            (target, manager)
         });
-        store.shared().clock.set_standalone_rate(2, 1.);
         let victory =
             OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: None, wonders: 0 };
         let round = ee_sim::scenario::round::OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
@@ -272,7 +302,9 @@ impl Match {
 
     fn interval(&mut self, expected_hp: i32) -> EeAreaEffectRunning {
         use ee_sim::units::tick_driver::offline::{advance, Inputs};
-        self.store.shared().clock.update(|c| c.mTicksToProcess = 4);
+        self.store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 4, ..world.shared.clock.saved() })
+        });
         for tick in 1..=4 {
             let input = Inputs { round: Some(&mut self.round), scenario_game: true, ..Default::default() };
             assert_eq!(advance(&self.store, input).unwrap().unwrap().area_due, tick == 4);
@@ -305,7 +337,8 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
         let mut file = encode(&live.store);
         let mut replay = Match::new(radius, None);
         let shared = replay.store.shared();
-        shared.clock.update(|c| *c = live.store.shared().clock.saved());
+        let saved = live.store.shared().clock.saved();
+        replay.store.update(|world| world.install_legacy_physics(saved));
         shared.random.set_seed(live.store.shared().random.seed());
         file.state_mut().rewind();
         assert_eq!(
@@ -399,7 +432,9 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
     use ee_sim::tech::area_records::{AreaCheckpoint, AreaCheckpointError};
     use ee_sim::units::tick_driver::offline::{advance, Inputs};
     let step = |game: &mut Match| {
-        game.store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        game.store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        });
         let inputs = Inputs { round: Some(&mut game.round), scenario_game: true, ..Default::default() };
         advance(&game.store, inputs).unwrap().unwrap().area_due
     };
@@ -462,8 +497,8 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     let target = Match::new(2., None);
     target.retire();
     let shared = target.store.shared();
-    shared.clock.update(|clock| clock.mAreaEffectsClock = 875.);
     let second = target.store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mAreaEffectsClock: 875., ..world.shared.clock.saved() });
         let t = world.area_template(1).unwrap();
         let mut fields = t.fields;
         fields.mID += 1;
@@ -584,8 +619,10 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
     }
 
     let mut reference = fixture(true);
-    reference.store.update(World::start_offline_projectiles);
-    reference.store.shared().clock.update(|c| c.mTicksToProcess = 13);
+    reference.store.update(|world| {
+        world.start_offline_projectiles();
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 13, ..world.shared.clock.saved() })
+    });
     let mut uninterrupted = Server::default();
     let bytes = uninterrupted.checkpoint_turn(&reference.store).unwrap();
     let mut restored = [true, false].map(|media| (media, resume(&reference, &bytes, media)));

@@ -585,7 +585,7 @@ fn standalone_path_delivery_filters_the_installed_maps_edge() {
     map.rts.mL19560C = 10;
     map.rts.mL195610 = 8;
     world.install_map(map);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);

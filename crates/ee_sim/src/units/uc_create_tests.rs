@@ -7,14 +7,21 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0);
     assert_eq!(made, 70);
     assert_eq!(h.creation_reads, [(0, 1)]);
-    assert_eq!(h.allocations, [(1, 50, Placement::Tile([3, 4]))]);
+    assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [3, 4], initialize: true })]);
     assert_eq!(
         h.notices,
-        [
-            CreationEvent::SimpleCreated(70),
-            CreationEvent::Publish(Publication::Pending { player: 50, unit: 70 }),
-            CreationEvent::Release(70)
-        ]
+        [CreationEvent::Publish(Publication::Pending { player: 50, unit: 70 }), CreationEvent::Release(70)]
+    );
+}
+
+#[test]
+fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive() {
+    let mut h = Mock::default().allocating(70);
+    create_at_point(&mut h, 1, 50, [0.; 3], -10000, -10000, 0, 0.0);
+    assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [-10000, -10000], initialize: false })]);
+    assert_eq!(
+        h.notices,
+        [CreationEvent::Publish(Publication::Pending { player: 50, unit: 70 }), CreationEvent::Release(70),]
     );
 }
 
@@ -36,6 +43,22 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
 }
 
 #[test]
+fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
+    let mut world = crate::World::new();
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(id).unwrap().complex.mPlanetID = 9;
+    let orientation = GeOrientation { yaw: 1.5, pitch: 0.25, roll: -0.5 };
+    settle_complex(&mut world, class, unit, Some(orientation));
+    assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 9);
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mDomains = MOVEMENT_AIR as u8;
+    settle_complex(&mut world, class, unit, None);
+    let placed = &world.units().get(id).unwrap().complex;
+    assert_eq!(placed.mPlanetID, 1);
+    assert_eq!(placed.mOrientation, orientation);
+}
+
+#[test]
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
     let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0);
@@ -43,6 +66,12 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
     assert_eq!(h.orientation(80).yaw, YAW_PI);
     assert_eq!(h.planet_units, [80]);
+    assert!(h.notices.windows(3).any(|events| events
+        == [
+            CreationEvent::ComplexCreated(80),
+            CreationEvent::ClassMedia { player: 0, buttons: false },
+            CreationEvent::UnitMedia { unit: 80, foundation: false },
+        ]));
     assert!(h.notices.contains(&CreationEvent::Publish(Publication::Place {
         unit: 80,
         complex: 80,
@@ -63,7 +92,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     m[1][3] = 7.25;
     let mut h = Mock::default().complex(0).allocating(70);
     base_create_unit_at(&mut h, 1, m, 2, true, 0);
-    assert_eq!(h.allocations[0].2, Placement::Tile([-1, 7]));
+    assert_eq!(h.allocations[0].2, Placement::Tile { tile: [-1, 7], initialize: true });
     assert!(!h.notices.iter().any(|e| matches!(
         e,
         CreationEvent::ClassMedia { buttons: false, .. }
@@ -434,6 +463,41 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
         UnitStep::new(&mut world, handle, false).special_shot(true),
         SpecialShot::Flaming { class: projectile, player: 4 }
     );
+}
+
+#[test]
+fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
+    use crate::ids::{ClassId, PlayerId, TilePos};
+    use crate::world::{Map, Player, Unit, UnitClass};
+
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(1, 0, Some(index));
+    world.install_map(map);
+    let mut source = UnitClass::new();
+    source.links.mDeathClass = Some(ClassId::new(3));
+    let class = world.unit_classes_mut().insert(ClassId::new(2), source);
+    let death = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
+    let mut dying = Box::new(Unit::new(true));
+    dying.rts.mTile = Some(TilePos::new(1, 0));
+    dying.rts.mTileX = 1;
+    dying.rts.mTileY = 0;
+    dying.rts.mPlayer = PlayerId::new(1);
+    dying.unit.mUnitClass = Some(ClassId::new(2));
+    let (id, unit) = world.units_mut().insert(dying, true);
+    let query = crate::units::unit_queries::UnitQueries { class, unit };
+    let mut gaia = Box::new(Player::new());
+    gaia.rts.mPlayerID = 0;
+    world.set_player(PlayerId::new(0).unwrap(), gaia);
+    assert!(query.resolve(&world).dispatch().unwrap().immediate().is_none());
+    world.set_standalone_rate(2, 1.);
+    assert_eq!(query.resolve(&world).dispatch().unwrap().immediate(), Some((death, 0, [1, 0])));
+    world.units_mut().get_mut(id).unwrap().rts.mTile = None;
+    assert!(query.resolve(&world).dispatch().unwrap().immediate().is_none());
 }
 
 #[test]

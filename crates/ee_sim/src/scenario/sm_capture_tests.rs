@@ -16,7 +16,7 @@ struct Table {
     seed: u32,
     players: usize,
     files: Files,
-    clock: CaptureClock,
+    header: Option<Box<crate::world::view_tests::FakeWorld>>,
     physics: Option<super::super::entry::ScenarioPhysics>,
 }
 
@@ -77,7 +77,9 @@ impl CaptureWorld for Table {
     type Files = Files;
     fn source(&mut self) -> (crate::scenario::world_views::ScenarioContext<'_>, &mut Files) {
         {
-            let mut scene = crate::scenario::world_views::fixture_scene(None);
+            let mut scene = crate::scenario::world_views::fixture_scene(
+                self.header.as_deref().map(crate::world::WorldView::fixture),
+            );
             scene.physics = self.physics;
             (scene, &mut self.files)
         }
@@ -87,13 +89,13 @@ impl CaptureWorld for Table {
         self.seed
     }
     fn scene(&mut self) -> CaptureScene {
-        CaptureScene { manager: self.manager, cinematic: self.clock.cinematic, players: self.players }
+        CaptureScene { manager: self.manager, cinematic: self.header.as_ref().is_some_and(|w| w.fields.mInCinematic) }
     }
     fn player(&mut self, _: usize) -> u64 {
         0
     }
-    fn clock(&mut self, _weather: bool) -> CaptureClock {
-        self.clock
+    fn player_count(&mut self) -> usize {
+        self.players
     }
 }
 
@@ -340,7 +342,7 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
         unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
     });
-    w.clock.speed = 2.0;
+    w.header.get_or_insert_with(Default::default).rts.mGameSpeed = 2.0;
     effect_world(&mut w, eid.to_raw(), (0, 0));
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMEW"));

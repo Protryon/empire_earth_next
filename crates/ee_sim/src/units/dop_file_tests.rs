@@ -191,3 +191,102 @@ fn simple_image_waits_for_media_before_reference_and_tile() {
     assert_eq!(world.image(target).tile, tile);
     assert_eq!(world.units().holders(id), Some(before + 1));
 }
+
+fn image_world() -> crate::World {
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for y in 0..2 {
+        for x in 0..2 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    world.install_map(map);
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), Box::new(crate::world::Player::new()));
+    world
+}
+
+fn saved_image(complex: bool) -> Vec<u8> {
+    let mut file = BufferIo::writer();
+    file.write_u8(u8::from(complex)).unwrap();
+    file.write_u32(7).unwrap();
+    file.write_u32(1).unwrap();
+    if complex {
+        let fields = EeUnitsComplexDopFields {
+            mTileX: 0,
+            mTileY: 0,
+            mTransformation: ee_base::math::types::GeTransformation::IDENTITY,
+            ..sample()
+        };
+        ee_data::value_codecs::transform_write(&fields.mTransformation, &mut file).unwrap();
+        write_tail(&mut file, &fields, 64).unwrap();
+    }
+    file.bytes
+}
+
+#[test]
+fn native_images_preserve_file_order_and_complex_footprint_without_loading_media() {
+    let mut world = image_world();
+    let kind = crate::ids::ClassId::new(3);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTileSize = 2;
+    world.unit_classes_mut().insert(kind, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(kind);
+    unit.rts.mUnitID = 7;
+    let (key, source) = world.units_mut().insert(unit, false);
+    world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
+    let bytes = [saved_image(false), saved_image(true)].concat();
+    let mut input = bytes.as_slice();
+    let mut simple = read_image(&mut input, 0).unwrap();
+    let mut complex = read_image(&mut input, 0).unwrap();
+    assert!(input.is_empty());
+    assert_eq!(complex.appearance.unwrap().0, 64);
+    simple.install(&mut world).unwrap();
+    complex.install(&mut world).unwrap();
+    let first = simple.installed.unwrap();
+    let second = complex.installed.unwrap();
+    let image = world.doppelganger(second).unwrap();
+    assert_eq!(image.base.mUnit.raw() as u64, source);
+    assert_eq!(image.base.mTile, Some(0));
+    assert_eq!(image.complex.mFrame, 7);
+    assert_eq!(image.complex.mTransformation, ee_base::math::types::GeTransformation::IDENTITY);
+    assert!(image.complex.mModel.is_null() && image.complex.mIsFoundation);
+    let map = world.map().unwrap();
+    assert_eq!(map.tile(0, 0).unwrap().doppelgangers(), &[first, second]);
+    for (x, y) in [(0, 1), (1, 0), (1, 1)] {
+        assert_eq!(map.tile(x, y).unwrap().doppelgangers(), &[second]);
+    }
+    assert!(complex.install(&mut world).is_err());
+    assert_eq!(world.units().holders(key), Some(3));
+}
+
+#[test]
+fn missing_native_sources_leave_no_tile_image_or_ghost() {
+    let mut world = image_world();
+    for complex in [true, false] {
+        let bytes = saved_image(complex);
+        let mut image = read_image(&mut bytes.as_slice(), 0).unwrap();
+        image.install(&mut world).unwrap();
+        assert_eq!(image.installed, None);
+    }
+    assert!(world.map().unwrap().tile(0, 0).unwrap().doppelgangers().is_empty());
+    assert!(world.units().is_empty());
+}
+
+#[test]
+fn malformed_native_images_leave_the_stream_untouched() {
+    let mut bytes = saved_image(true);
+    for n in 0..bytes.len() {
+        let mut input = &bytes[..n];
+        assert!(read_image(&mut input, 0).is_err());
+        assert_eq!(input.len(), n);
+    }
+    *bytes.last_mut().unwrap() = 2;
+    let mut input = bytes.as_slice();
+    assert!(read_image(&mut input, 0).is_err());
+    assert_eq!(input, bytes);
+}

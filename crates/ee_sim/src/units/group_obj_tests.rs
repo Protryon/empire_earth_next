@@ -367,6 +367,9 @@ impl GroupHost for World {
         self.lists.entry((player, list)).or_default().push(group);
     }
     fn end_order(&mut self, group: u64, end: OrderEnd) {
+        if let OrderEnd::FinishPending(player) = end {
+            self.player_groups_push(player, GroupList::Pending, group);
+        }
         let goal = self.inspect(|world, _| end.goal(world, group));
         if goal != 0 {
             self.delete_goal(goal);
@@ -1056,9 +1059,8 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert!(world.units().get_by_handle(second).is_some());
         // The first pending owner needs no pause. The second one must
         // displace an earlier waiter before publishing this group.
-        request::register(world, 113, request::Attach::Group { group: 901, key: 7 });
-        let Some(RestorePause::Displaced(request::Attach::Group { group: 901, key: 7 })) = restore.advance(world)
-        else {
+        request::register(world, 113, request::Attach::Observe(Box::new(|_, _| {})));
+        let Some(RestorePause::Observe(_, 0)) = restore.advance(world) else {
             panic!("expected the previous owner of 113")
         };
         let mut waiting = request::begin_resolve(world);
@@ -1177,7 +1179,7 @@ fn active_groups_save_load_and_restore() {
         // the search resolved: the rebuilt request replaces the loaded one; the wait's group reference released
         let rebuilt = w.store_path(99, false, vec![]);
         let before = w.inspect(|world, _| references(world, r));
-        path_resolved(&mut w, r, 41, rebuilt);
+        assert!(w.update_world(|world| path_resolved(world, r, 41, rebuilt)).is_none());
         assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, rebuilt);
         assert_eq!(w.path_refs(loaded), 0);
         assert_eq!(w.inspect(|world, _| references(world, r)), before - 1);
@@ -1351,13 +1353,20 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     let unit = w.unit(0x10, 1, 7, 0);
     let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.selections[0] = group as u64;
-    sel::acknowledge_group(&mut w, PLAYER, group as u64);
+    sel::acknowledge_group(&mut w, PLAYER, group as u64, None);
     assert!(w.log.is_empty());
     add(&mut w, group, unit);
     w.log.clear();
     w.inspect(|world, _| world.shared.clock.set_presentation_ms(42));
-    sel::acknowledge_group(&mut w, PLAYER, group as u64);
-    sel::acknowledge_group(&mut w, PLAYER, group as u64);
+    let session = w.inspect(|world, _| world.shared.clone());
+    let random = session.random.as_ref();
+    random.set_seed(42);
+    sel::acknowledge_group(&mut w, PLAYER, group as u64, Some(random));
+    sel::acknowledge_group(&mut w, PLAYER, group as u64, Some(random));
+    let mut expected = ee_base::random::URandom::new(42);
+    expected.generate();
+    expected.generate();
+    assert_eq!(random.seed(), expected.seed);
     assert_eq!(w.log, ["sound Acknowledgement 0x10"]);
 }
 

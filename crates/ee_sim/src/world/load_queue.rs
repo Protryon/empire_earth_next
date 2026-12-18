@@ -7,6 +7,8 @@ use crate::tech::{
     area_records::AreaLinks,
 };
 #[cfg(not(test))]
+use crate::units::tick_driver::offline::Admission;
+#[cfg(not(test))]
 use crate::units::world_save::SavedSchedule;
 use crate::units::world_save::{Pending, StepRestore, WorldPause};
 use crate::{astar::pm, cp::save::PlayerRestore};
@@ -325,11 +327,12 @@ impl LoadQueue {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn server_records(
-        owner: &super::WorldStore,
+    pub(crate) fn server_records<'a>(
+        owner: &'a super::WorldStore,
         victory: Option<crate::units::game_over::OfflineVictory>,
-    ) -> impl Iterator<Item = RestoreRecord> + '_ {
-        Self::records(owner, Some(WorldFixup::ServerStart(victory)))
+        admission: Admission<'a>,
+    ) -> impl Iterator<Item = RestoreRecord> + 'a {
+        Self::records(owner, Some(WorldFixup::ServerStart(victory)), Some(admission))
     }
 
     /// Replay the multiplayer seed in the first repair edit, even on an
@@ -337,10 +340,19 @@ impl LoadQueue {
     /// Handle each yielded host record before advancing. Detach the next phase
     /// only after the last callback from the current phase has finished.
     pub fn records_for(owner: &dyn GameWorld) -> impl Iterator<Item = RestoreRecord> + '_ {
-        Self::records(owner, None)
+        Self::records(
+            owner,
+            None,
+            #[cfg(not(test))]
+            None,
+        )
     }
 
-    fn records(owner: &dyn GameWorld, mut resume: Option<WorldFixup>) -> impl Iterator<Item = RestoreRecord> + '_ {
+    fn records<'a>(
+        owner: &'a dyn GameWorld,
+        mut resume: Option<WorldFixup>,
+        #[cfg(not(test))] mut admission: Option<Admission<'a>>,
+    ) -> impl Iterator<Item = RestoreRecord> + 'a {
         enum Pause {
             Host(RestoreRecord),
             Outside(OutsideWorld),
@@ -369,7 +381,14 @@ impl LoadQueue {
                     } else {
                         match tasks.next() {
                             None => {
-                                tasks = world.fixups.take(phases.next()?);
+                                let Some(phase) = phases.next() else {
+                                    #[cfg(not(test))]
+                                    if let Some(turn) = admission.take() {
+                                        turn.after_repairs(world);
+                                    }
+                                    return None;
+                                };
+                                tasks = world.fixups.take(phase);
                                 continue;
                             }
                             Some(RestoreTask::Record(record)) => return Some(Pause::Host(record)),

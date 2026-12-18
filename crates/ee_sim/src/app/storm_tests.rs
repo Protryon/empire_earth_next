@@ -51,7 +51,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     }
     header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
     // An explicit game publication takes precedence over a standalone clock.
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     // Installed and published maps can diverge during editor transitions.
     world.install_map(Box::new(crate::world::Map::new(1.)));
     let session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -72,7 +72,8 @@ fn the_step_routes_moves_lingers_and_ends() {
     s.route.goal = [10, 0];
     let tick = |storm: &mut StormState, time| {
         owner.0.lock().unwrap().storms.add_state(1, 1, std::mem::take(storm));
-        let step = crate::world::environment::Storms::step_storms(owner, 1, time, recording, None).pop().unwrap();
+        let step =
+            crate::world::environment::Storms::step_storms(owner, 1, time, recording, random, None).pop().unwrap();
         if !step.expired {
             owner.0.lock().unwrap().storms.remove_storm(1, 0);
         }

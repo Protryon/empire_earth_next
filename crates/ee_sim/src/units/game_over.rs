@@ -178,7 +178,7 @@ impl OfflineVictory {
             num_players: world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1),
             local: self.local,
             wonders: self.wonders,
-            time_ms: world.shared.clock.saved().mGameTime as u32,
+            time_ms: world.saved_physics().mGameTime as u32,
         }
     }
 

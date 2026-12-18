@@ -287,6 +287,24 @@ impl TargetProfile {
             anti_air: class.is_some_and(|c| i64::from(c.fields.mAmmoType) == AMMO_ANTI_AIR),
         }
     }
+    /// Only regional searches demand an influence table. As in the game,
+    /// any other player's influence warrants a walk. Candidate checks below
+    /// decide which of those units are enemies.
+    fn search_in(self, world: &mut crate::World, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+        self.search(tile, scale, |player, area| {
+            let table = if world.standalone_match() {
+                crate::cp::influence::EeCpInfluence::ensure_installed(world)
+                    .and_then(|()| world.map()?.standalone_influence.as_deref())
+                    .map(|table| (table, table.region_size()))
+            } else {
+                crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
+            };
+            table.is_some_and(|(table, size)| {
+                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
+            })
+        })
+    }
+
     fn search(
         self,
         tile: Option<[i32; 2]>,
@@ -522,6 +540,7 @@ pub struct UtilityResult {
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
+    fn live_unit(&self, id: u32) -> u64;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
     fn part_left_out(&self, unit: u64) -> bool;
@@ -543,6 +562,9 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
+    fn live_unit(&self, id: u32) -> u64 {
+        super::ffi::UnitLookup::Live.resolve_in(self, id) as u64
+    }
     fn calamity_cast(&self, unit: u64) -> Option<Cast> {
         let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self).current_goal();
         let (target, technology) = match goal.record.map(|record| &record.state) {
@@ -646,7 +668,7 @@ pub trait SiteEdit: SiteData {
 }
 
 impl SiteEdit for crate::World {
-    type Refresh = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+    type Refresh = crate::world::ui_posts::IconRefresh;
     fn set_hit_points(&mut self, unit: u64, value: i32) -> Option<Self::Refresh> {
         super::eu_body::set_points_in(self, unit, i64::from(value))
     }
@@ -1163,10 +1185,12 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, cla
 }
 
 /// `EEWorkFarm(target, unit)`: the unit gathers from a built, whole farm, else builds or repairs it.
-pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, target: u64, unit: u64) {
-    let repair_owner = h.read_site(|r| {
+pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32) {
+    let (target, unit, repair_owner) = h.read_site(|r| {
+        let (target, unit) = (r.live_unit(farm), r.live_unit(worker));
         let health = r.health(target);
-        (!health.built || health.current != health.maximum).then(|| r.placement(target).player)
+        let owner = (!health.built || health.current != health.maximum).then(|| r.placement(target).player);
+        (target, unit, owner)
     });
     h.assign_farm(unit, target, repair_owner);
     h.start_action(unit, if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
@@ -1420,9 +1444,7 @@ impl HealthBatch {
         let mut records = Game::for_owner(owner);
         loop {
             let pending = post.map(|post| {
-                if let Some(ui) = post.ui.ui.current() {
-                    ui.icon_bar_once();
-                }
+                post.ui.deliver();
                 post.walk
             });
             post =
@@ -1457,7 +1479,7 @@ struct HealthWalk {
 
 pub(crate) struct HealthUpgrade {
     walk: HealthWalk,
-    ui: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    ui: crate::world::ui_posts::IconRefresh,
 }
 
 impl HealthUpgrade {
@@ -1700,13 +1722,15 @@ pub mod game {
         }
 
         fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
-            let (plan, random) = self.read_site(|world| {
+            let installed = self.owner.gameplay_random();
+            let (plan, pinned) = self.read_site(|world| {
                 let plan = ConversionPlan::read(world, unit, player_index);
-                let random = plan.needs_draw().then(|| world.shared.random.clone());
-                (plan, random)
+                let pinned = (plan.needs_draw() && installed.is_none()).then(|| world.shared.random.clone());
+                (plan, pinned)
             });
             plan.begin(player_index, conversion, |upgrades| {
-                if let Some(random) = random {
+                if upgrades.len() > 1 {
+                    let random = installed.or(pinned.as_deref()).expect("adaptation stream");
                     crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high));
                 }
             })
@@ -1808,8 +1832,8 @@ pub mod game {
             })
         }
 
-        fn refresh_health(&mut self, refresh: std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
-            crate::units::host_fwd::post_424(&refresh);
+        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh) {
+            refresh.deliver();
         }
         fn deselect(&mut self, source: Placement) {
             crate::units::selection::deselect_unit(
@@ -1943,21 +1967,11 @@ pub mod game {
         }
         fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
             use crate::units::uu_search;
-            let (publication, (target, [x, y], radius, goal)) = self.read_site(|world| {
-                (Some(uu_search::game::SearchSource::read(world)), site.search(world, unit, target))
+            let (search, target, goal) = self.read_site(|world| {
+                let (target, [x, y], radius, goal) = site.search(world, unit, target);
+                (uu_search::game::ScreenedSearch::around(world, (x, y), i32::from(radius)), target, goal)
             });
-            uu_search::game::find_new_target_screened(
-                self.owner,
-                publication,
-                &uu_search::TargetScreen::NearOld { target, range: 25.0 },
-                goal,
-                unit,
-                x,
-                y,
-                i32::from(radius),
-                1,
-                0,
-            );
+            search.run(self.owner, uu_search::TargetScreen::NearOld { target, range: 25.0 }, goal, unit, true);
         }
         fn ignores_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small};
@@ -2026,30 +2040,30 @@ pub mod game {
         Explore,
     }
 
-    impl crate::units::cu_records::RecordQuery for Search {
-        type Value = Option<crate::units::uu_search::game::PreparedSearch>;
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    impl Search {
+        pub(in crate::units) fn prepare(
+            self,
+            step: crate::units::step::UnitStep<'_>,
+        ) -> Option<crate::units::uu_search::game::PreparedSearch> {
+            let world = step.world;
             let (tile, scale) = match self {
                 Self::Explore if world.units().len() <= 1 => return None,
                 Self::Explore | Self::Nearby => (None, 1.),
                 Self::Near(tile, scale) => (Some(tile), scale),
             };
-            let (u, class) = crate::units::rec::unit_and_class_in(world, unit)?;
-            let plan = TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
-                let Some((table, size)) = crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
-                else {
-                    return false;
-                };
-                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
-            })?;
+            let key = step.key?;
+            let u = world.units().get(key)?;
+            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            let profile = TargetProfile::read(world, u, class);
+            let plan = profile.search_in(world, tile, scale)?;
+            let u = world.units().get(key)?;
+            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
             Some(crate::units::uu_search::game::PreparedSearch::read(world, u, class, plan))
         }
-    }
 
-    impl Search {
         pub(in crate::units) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
-            use crate::units::cu_records::RecordQuery;
-            self.live_in(owner, unit).map_or(0, |search| search.run(owner, unit))
+            crate::units::step::UnitStep::for_owner(owner, unit, |step| self.prepare(step))
+                .map_or(0, |search| search.run(owner, unit))
         }
     }
 

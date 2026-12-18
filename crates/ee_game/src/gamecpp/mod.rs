@@ -254,7 +254,6 @@ pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld,
 
 enum HostCmd<'a> {
     ReleaseCounted(P),
-    ReferenceCounted(P),
     FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
@@ -267,48 +266,43 @@ enum HostCmd<'a> {
 }
 
 fn exec_host(cmd: HostCmd<'_>) -> isize {
-    // SAFETY: each arm operates on live engine/GE/DX7/sim handles owned by the game globals or caller
-    unsafe {
-        match cmd {
-            HostCmd::ReleaseCounted(p) => {
-                crate::rts::graphics::release(crate::rts::graphics::Release::Counted(p));
-                0
-            }
-            HostCmd::ReferenceCounted(p) => {
-                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").reference();
-                0
-            }
-            HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
-            #[cfg(not(test))]
-            HostCmd::RastClear(surf, rect) => {
-                use ee_render::dx7::gx::RawHost;
-                let surface = ee_render::ge::cppobj::SurfaceShell::from_handle(surf).expect("a surface").surface();
-                crate::rts::graphics::with_lent_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
-                0
-            }
-            HostCmd::EffectQueuesDraw(kind) => {
-                ee_render::gfx::effect_obj::queues_draw(kind);
-                0
-            }
-            #[cfg(not(test))]
-            HostCmd::DeleteUiManager(mgr) => {
-                crate::screens::ui_make::ui_manager_delete(mgr);
-                0
-            }
-            #[cfg(not(test))]
-            HostCmd::UiEditorClearSelection => {
-                crate::screens::editor_form_ffi::sefm_call(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
-                    0,
-                    0,
-                    None,
-                );
-                0
-            }
-            HostCmd::MessageShow(title, text, flags) => {
-                ee_base::plat_core::message::show_message(title, text, flags);
-                0
-            }
+    match cmd {
+        HostCmd::ReleaseCounted(p) => {
+            crate::rts::graphics::release(crate::rts::graphics::Release::Counted(p));
+            0
+        }
+        HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
+        #[cfg(not(test))]
+        HostCmd::RastClear(surf, rect) => {
+            use ee_render::dx7::gx::RawHost;
+            // SAFETY: a live surface of the game's, held by the caller
+            let surface =
+                unsafe { ee_render::ge::cppobj::SurfaceShell::from_handle(surf) }.expect("a surface").surface();
+            crate::rts::graphics::with_lent_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
+            0
+        }
+        HostCmd::EffectQueuesDraw(kind) => {
+            ee_render::gfx::effect_obj::queues_draw(kind);
+            0
+        }
+        #[cfg(not(test))]
+        HostCmd::DeleteUiManager(mgr) => {
+            crate::screens::ui_make::ui_manager_delete(mgr);
+            0
+        }
+        #[cfg(not(test))]
+        HostCmd::UiEditorClearSelection => {
+            crate::screens::editor_form_ffi::sefm_call(
+                crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
+                0,
+                0,
+                None,
+            );
+            0
+        }
+        HostCmd::MessageShow(title, text, flags) => {
+            ee_base::plat_core::message::show_message(title, text, flags);
+            0
         }
     }
 }
@@ -331,11 +325,6 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
 pub(crate) fn release_counted(p: P) {
     exec_host(HostCmd::ReleaseCounted(p));
-}
-
-/// Increments a `UReferenceCounter`-backed object's reference count (`Reference()`).
-pub(crate) fn reference_counted(p: P) {
-    exec_host(HostCmd::ReferenceCounted(p));
 }
 
 /// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
@@ -820,11 +809,25 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
     records::at_head_mut::<ee_base::ts::ReadWriteLock>(lock, 0)
 }
 
+/// The game window's owner: None before the window is made and after it is deleted. `gGameWindow` publishes its
+/// address to the readers that still take one.
+static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWindow>> = std::sync::Mutex::new(None);
+
 /// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    // SAFETY: `gGameWindow` is null or the live window, which the game frees only after clearing it
-    unsafe { ee_render::ge::cppobj::WindowShell::from_handle(globals::get!(gGameWindow) as usize) }
+    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
+}
+
+/// Installs the game window (None: none), with its address in `gGameWindow`; the previous owner is returned.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn set_game_window(
+    window: Option<ee_render::ge::game_hosts::OwnedWindow>,
+) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
+    let address = window.as_ref().map_or(core::ptr::null_mut(), |window| window.shell().as_ptr().cast());
+    let mut owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+    globals::set!(gGameWindow, address);
+    std::mem::replace(&mut *owner, window)
 }
 
 /// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.
@@ -963,15 +966,6 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
     } else {
         0
     }
-}
-
-/// Reads a location goal's 3D point (`ee_sim::units::rust_goal::GoalAction::Location`).
-pub(crate) fn goal_location(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    goal: P,
-) -> ee_base::math::types::Ge3DPoint {
-    let [x, y, z] = owner.inspect(|world| ee_sim::units::goal_calls::visual_location_in(world, goal as u64));
-    ee_base::math::types::Ge3DPoint { x, y, z }
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.

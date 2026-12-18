@@ -1214,7 +1214,7 @@ mod tests {
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
         w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::new(owner));
         assert!(base_tiles(&w, 2, TYPE_DOCK).is_empty());
-        w.shared.clock.set_standalone_rate(2, 1.);
+        w.set_standalone_rate(2, 1.);
         assert!(base_tiles(&w, 1, TYPE_DOCK).is_empty());
         assert_eq!(
             base_tiles(&w, 2, TYPE_DOCK),

@@ -48,7 +48,7 @@ pub fn ee_gamecpp_capture_statistics_sweep(
     if !shared.recording.active() || crate::gamecpp::records::world_rts().mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world());
+    super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world(), &shared.random);
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());

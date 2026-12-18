@@ -100,7 +100,8 @@ impl CarrierHost for ClsGame<'_> {
             let mut host = super::cu_body::game::Game::for_owner(self.owner);
             super::cu_body::kill(&mut host, unit, true, false, false);
         }
-        let random = UnitStep::for_owner(self.owner, unit, |mut step| {
+        let installed = self.owner.gameplay_random();
+        let pinned = UnitStep::for_owner(self.owner, unit, |mut step| {
             let home = home_in(step.world, super::rec::unit_in(step.world, unit));
             if home == 0 {
                 return None;
@@ -109,20 +110,21 @@ impl CarrierHost for ClsGame<'_> {
             let base = super::rec::unit_in(step.world, home)?;
             let cruise = step.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
             let to = Ge3DPoint::new(base.rts.mTileX as f32 + 1.5, base.rts.mTileY as f32 + 1.5, cruise);
-            let random = step.world.shared.random.clone();
+            let random = installed.is_none().then(|| step.world.shared.random.clone());
             RouteEdit::Flight { from: Some(from), to, snap: true }.install(&mut step);
             Some(random)
         })?;
-        Some(random.generate())
+        Some(installed.or(pinned.as_deref()).expect("holding stream").generate())
     }
     fn finish_holding(&mut self, class: u64, unit: u64, side: cr::CircleSide) {
         RouteHeight::Holding(side).apply(self.owner, class, unit);
     }
     fn circling_side(&mut self, unit: u64) -> cr::CircleSide {
         use super::uu::PlacementReader;
+        let installed = self.owner.gameplay_random();
         let choice = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let world = step.world;
-            let space = super::rec::MapSource::Published.select(world).is_some_and(|map| map.terrain.is_space_map());
+            let space = super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map());
             if space {
                 let rates = super::unit_queries::UnitQueries { unit, class: 0 }
                     .resolve(world)
@@ -135,9 +137,12 @@ impl CarrierHost for ClsGame<'_> {
                     return Ok(side);
                 }
             }
-            Err(world.shared.random.clone())
+            Err(installed.is_none().then(|| world.shared.random.clone()))
         });
-        choice.unwrap_or_else(|random| cr::CircleSide::from_draw(random.generate()))
+        choice.unwrap_or_else(|pinned| {
+            let random = installed.or(pinned.as_deref()).expect("circling stream");
+            cr::CircleSide::from_draw(random.generate())
+        })
     }
 }
 

@@ -471,8 +471,10 @@ impl CondHost for ClsGame<'_> {
     fn attack_nearby(&mut self, unit: u64, _class: u64, request: cond::NearbyRequest) -> bool {
         // The timer and target profile refer to the same unit generation.
         // Only a search that ran resets the timer, even if it found no one.
-        let search = UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| {
-            request.plan(world, source).map(|plan| plan.prepare(world, unit))
+        let search = super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let source = step.key.and_then(|key| step.world.units().get(key));
+            let plan = request.plan(step.world, source)?;
+            Some(plan.prepare(step))
         });
         let result = search.map(|(kind, search)| (kind, search.map_or(0, |plan| plan.run(self.owner, unit))));
         uai_cond::attack_nearby(self, unit, request.goal, result)
