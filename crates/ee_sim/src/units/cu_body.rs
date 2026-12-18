@@ -1061,17 +1061,12 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     }
     clear_goal_queues(h, unit);
     #[cfg(not(test))]
-    super::cu_world::UnitEffects::death(unit).run(h.world_owner());
+    super::cu_misc::finish_kill_effects(h, unit);
     #[cfg(test)]
     {
         h.keep_strongest(unit);
         h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
         h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-    }
-    #[cfg(not(test))]
-    super::cu_misc::finish_kill_effects(h, unit);
-    #[cfg(test)]
-    {
         h.release_conversion_effect(unit);
         h.release_heal_effect(unit);
         h.write_record(unit, Change::Field(Field::Tinted(false)));
