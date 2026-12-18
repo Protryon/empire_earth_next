@@ -1,35 +1,9 @@
 //! The units' scene's models through the wgpu renderer (docs/progress/renderer-simplification-plan.md
-//! R3.4 / R4.1b). Around each scene block it asks [`scene_models`] / [`scene_shadows`] / [`scene_effects`] to record
-//! (true) and draw what was recorded (false). In between, each model draw ([`held::record`]) walks the renderer-owned
-//! [`ee_render::renderer::model_store::ModelStore`] directly (preloaded glTF hierarchies + synced procedural models).
+//! R3.4 / R4.1b). Around each scene block it asks [`held::scene_models`] / [`held::scene_shadows`] /
+//! [`held::scene_effects`] to record (true) and draw what was recorded (false). In between, each model draw
+//! ([`held::record`]) walks the renderer-owned [`ee_render::renderer::model_store::ModelStore`] directly (preloaded
+//! glTF hierarchies + synced procedural models).
 //! The draws are [`held`]'s, for callers that hold the graphics system.
-
-/// The ground shadows' block begins (true: record from now when the new renderer draws the ground shadows) or ends
-/// (false: what was recorded is drawn now, `Pass::Shadows`, before the effects' ground queue).
-pub fn scene_shadows(on: bool) {
-    #[cfg(not(test))]
-    ee_render::renderer::system::with_system(|g| held::scene_shadows(g, on));
-    #[cfg(test)]
-    let _ = on;
-}
-
-/// The units' scene's models' block begins (true: record from now when the new renderer draws the models) or ends
-/// (false: what was recorded is drawn now, `Pass::Models`, between the classic draws before and after it).
-pub fn scene_models(on: bool) {
-    #[cfg(not(test))]
-    ee_render::renderer::system::with_system(|g| held::scene_models(g, on));
-    #[cfg(test)]
-    let _ = on;
-}
-
-/// The effects' block begins (true: record quad batches and 3D effect models when the new renderer draws effects) or
-/// ends (false: what was recorded is drawn now, `Pass::Effects`, in submission order).
-pub fn scene_effects(on: bool) {
-    #[cfg(not(test))]
-    ee_render::renderer::system::with_system(|g| held::scene_effects(g, on));
-    #[cfg(test)]
-    let _ = on;
-}
 
 /// The renderer's texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load` asks, sampled
 /// with the stage it asks for: the raster table's `load_texture` (R4.5b step 5 part 2: the texture manager's
