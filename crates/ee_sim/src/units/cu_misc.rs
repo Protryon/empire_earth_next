@@ -393,14 +393,40 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
 }
 
 impl super::step::UnitStep<'_> {
-    pub(crate) fn set_disabled(mut self, away: bool, reason: i32) -> Option<(u64, i64)> {
-        if (Query::Disabled.get(self.world, self.handle) != 0) == away {
+    pub(crate) fn disable(mut self, reason: i32) -> Option<(u64, i64)> {
+        if Query::Disabled.get(self.world, self.handle) != 0 {
             return None;
         }
         let airport = Query::Class(ClassField::AirTrafficType).get(self.world, self.handle);
-        self.change(Change::Field(Field::Disabled(away)));
+        self.change(Change::Field(Field::Disabled(true)));
         self.change(Change::Field(Field::DisabledReason(reason as u32)));
         Some((self.handle, airport))
+    }
+
+    /// Adding an airport only retains it and updates capacity. Unlike removal,
+    /// it never dispatches aircraft actions, so the caller can keep its borrow.
+    pub(crate) fn enable(mut self, reason: i32) {
+        let unit = self.handle;
+        if Query::Disabled.get(self.world, unit) == 0 {
+            return;
+        }
+        self.change(Change::Field(Field::Disabled(false)));
+        self.change(Change::Field(Field::DisabledReason(reason as u32)));
+        if let Some((record, Some(class))) = super::rec::unit_and_class_in(self.world, unit) {
+            if class.fields.is_air_base() {
+                let traffic = i64::from(class.fields.mAirTrafficType);
+                if let Some(control) = super::atc::controller(self.world, record, traffic) {
+                    super::atc::add_airport_in(
+                        self.world,
+                        control,
+                        std::ptr::with_exposed_provenance_mut(unit as usize),
+                    );
+                }
+            }
+        }
+        if Query::HasCloakTime.get(self.world, unit) == 0 {
+            self.change(Change::Field(Field::Tinted(false)));
+        }
     }
 }
 
@@ -411,9 +437,16 @@ pub(crate) fn set_actor_disabled<H: CuHost + ?Sized>(
     away: bool,
     reason: i32,
 ) {
-    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| step.set_disabled(away, reason));
+    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| {
+        if away {
+            step.disable(reason)
+        } else {
+            step.enable(reason);
+            None
+        }
+    });
     if let Some(recipient) = change {
-        finish_disabled(h, recipient, away, reason);
+        finish_disabled(h, recipient, reason);
     }
 }
 
@@ -425,10 +458,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     let airport = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
     h.write_record(unit, Change::Field(Field::Disabled(away)));
     h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)));
-    finish_disabled(h, (unit, airport), away, reason as i32);
-}
-
-pub(crate) fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), away: bool, reason: i32) {
+    let reason = reason as i32;
     if airport != 0 && h.is_air_base(unit) {
         if h.read_record(unit, Query::Disabled) != 0 {
             h.atc_remove_airport(unit, airport);
@@ -442,6 +472,16 @@ pub(crate) fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u
         }
     } else if h.read_record(unit, Query::HasCloakTime) == 0 {
         h.write_record(unit, Change::Field(Field::Tinted(false)));
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), reason: i32) {
+    if airport != 0 && h.is_air_base(unit) {
+        h.atc_remove_airport(unit, airport);
+    }
+    if reason == 0x1a || reason == 0x1c {
+        h.write_records(unit, [Change::Field(Field::Tinted(true)), Change::Field(Field::TimeWarp)]);
     }
 }
 

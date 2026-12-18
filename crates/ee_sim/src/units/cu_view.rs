@@ -7,14 +7,6 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::goals;
 use crate::units::rec;
 
-fn pm<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-fn p(h: u64) -> *mut std::ffi::c_void {
-    pm(h)
-}
-
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 /// Keep the distinction between a missing viewer and an unowned unit.
@@ -174,14 +166,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
-    }
-    fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let Some(record) = step.world.units().get_by_handle(unit) else { return };
-            if let Some(control) = atc::controller(step.world, record, traffic_type) {
-                atc::add_airport_in(step.world, control, p(unit));
-            }
-        });
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
         atc::clear_airport_queue(self.world_owner(), unit, (queue as i32).into());
