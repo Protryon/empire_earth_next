@@ -136,6 +136,17 @@ impl<'a> StateRef<'a> {
         StateRef::enter(l, me, BindingInput::Open).0
     }
 
+    /// Snapshot the admitted standalone grid when opening the binding. A
+    /// published null map during loading still takes precedence.
+    fn on_order_map(l: LuaCtx<'a>, input: BindingWorld<'_>) -> (Self, Option<u64>) {
+        if input.world.is_some() || !l.standalone() {
+            return (Self::of(l, input.player), input.map().map(|map| map.handle()));
+        }
+        let mut map = None;
+        let (state, _) = Self::enter(l, input.player, BindingInput::InstalledOrderMap(&mut map));
+        (state, map)
+    }
+
     /// A Lua budget error can longjmp, so release World before charging.
     fn charged(l: LuaCtx<'a>, me: CpHandle, amount: i64) -> Self {
         let state = StateRef::enter(l, me, BindingInput::Call).0;
@@ -240,18 +251,6 @@ impl<'t> BindingWorld<'t> {
 
     fn map(self) -> Option<crate::world::MapView<'t>> {
         self.world.and_then(|w| w.map())
-    }
-
-    /// A published null map stays null during loading. Only admitted
-    /// standalone scripts can address the installed order grid directly.
-    fn order_map_handle(self, l: LuaCtx<'_>, s: StateRef<'_>) -> Option<u64> {
-        if self.world.is_some() {
-            return self.map().map(|map| map.handle());
-        }
-        if !l.standalone() {
-            return None;
-        }
-        s.read(|world, _| Some(crate::units::rec::MapSource::Order.select(world)?.as_handle()))
     }
 
     /// Published slots can still refer to staged players. Only fall back to
@@ -3247,11 +3246,11 @@ fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// can be placed, ring by ring; nil: none
 fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
+    let (s, map) = StateRef::on_order_map(l, input);
     let Some(g) = input.command_seat(l) else { return 0 };
     let unit_type = class_arg(l, s, 1);
     let Some(size) = s.read(|world, _| class_at(world, unit_type).map(|c| tile_size(&c))) else { return 0 };
-    let Some(handle) = input.order_map_handle(l, s) else { return 0 };
+    let Some(handle) = map else { return 0 };
     if !is_int(l, 2) || !is_int(l, 3) {
         return 0;
     }
@@ -3312,10 +3311,9 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.shore(x, y, {sea, land, max})` -> x, y, sea, land: the nearest explored land tile, ring by ring, that
 /// touches water (of the water body `sea` when given) and lies on the land mass `land` when given
 fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
+    let (s, map) = StateRef::on_order_map(l, input);
     let Some(me) = input.actor(l) else { return 0 };
-    let Some(map) = input.order_map_handle(l, s) else { return 0 };
+    let Some(map) = map else { return 0 };
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }

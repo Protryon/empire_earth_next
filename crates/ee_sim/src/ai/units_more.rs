@@ -1775,8 +1775,8 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
 /// whether five level tiles in a row lie on each)
 pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
-    let Some(published) = (1..=4).all(|i| is_int(l, i)).then(|| input.order_map_handle(l, s)).flatten() else {
+    let (s, map) = StateRef::on_order_map(l, input);
+    let Some(published) = map.filter(|_| (1..=4).all(|i| is_int(l, i))) else {
         l.push_boolean(true);
         l.create_table(0, 0);
         return 2;
