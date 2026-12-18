@@ -2348,20 +2348,64 @@ fn quiet_answer_uses_the_opening_edit_but_pending_delivery_precedes_the_consumer
     assert_eq!(probe.edits.load(Ordering::Relaxed), 2);
 }
 
+struct QueueProbe {
+    owner: Arc<TestOwner>,
+    writes: std::sync::atomic::AtomicUsize,
+}
+impl GameWorld for QueueProbe {
+    fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.owner.write(caller, edit);
+    }
+}
+
+#[test]
+fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (key, handle) = owner.update(|world| {
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.mUnitID = 17;
+        let (key, handle) = world.units_mut().insert(row, false);
+        assert_eq!(world.units_mut().add_holder(key), Some(2));
+        world.unit_ids.register(7, handle as usize);
+        assert!(world.unit_ids.unregister(7, handle as usize));
+        (key, handle)
+    });
+    let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    with_manager(&probe, |m, host| {
+        let n = m.take_node();
+        m.node_mut(n).unit = 7;
+        probe.writes.store(0, Ordering::Relaxed);
+        // Even an absent graph must return the retained walker for resumption.
+        let (end, unit) = m.finish_graph(host, 0, GraphTarget { unit: 0, request: 0 }, 7);
+        assert!(matches!(end, MachineEnd::Release(Queue::Graph)));
+        assert_eq!(unit, handle);
+        assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+
+        // The retained registry slot can differ from the current unit ID.
+        // Pin the active graph so cancellation does not retire its machine.
+        let graph = m.take_node();
+        m.node_mut(graph).unit = 17;
+        m.auto_paths.push_back(graph);
+        m.active.push((m.pool, graph));
+        m.cancel_node_auto_path(host, n);
+        assert!(m.auto_paths.is_empty());
+        assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+        m.active.pop();
+        m.node_mut(graph).unit = EE_PATH_NO_UNIT;
+        m.release_unit(host, n);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+    })
+    .unwrap();
+    assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+}
+
 #[test]
 fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Probe {
-        owner: Arc<TestOwner>,
-        writes: AtomicUsize,
-    }
-    impl GameWorld for Probe {
-        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
-            self.writes.fetch_add(1, Ordering::Relaxed);
-            self.owner.write(caller, edit);
-        }
-    }
-
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
     let unit = owner.update(|world| {
@@ -2379,7 +2423,7 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
         m.auto_paths.push_back(graph);
     })
     .unwrap();
-    let probe = Probe { owner: cell, writes: AtomicUsize::new(0) };
+    let probe = QueueProbe { owner: cell, writes: AtomicUsize::new(0) };
     for (call_kind, reply) in [
         (PathCall::PathGoal { unit }, PathReply::Goal(Some((9, 4)))),
         (PathCall::IsPathDone { unit }, PathReply::Flag(false)),
