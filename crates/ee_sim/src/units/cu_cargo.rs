@@ -606,6 +606,19 @@ enum ProductionQueue {
 }
 
 #[cfg(not(test))]
+enum Outcome {
+    Done(Option<ProductionNotice>),
+    StopResearch(u64),
+}
+
+#[cfg(not(test))]
+struct QueueTrace {
+    record: crate::app::capture_record::Record,
+    unit: u64,
+    size: Option<u32>,
+}
+
+#[cfg(not(test))]
 impl ProductionQueue {
     fn buy(mut step: UnitStep<'_>, technology: i64, front: bool) -> Option<ProductionNotice> {
         let unit = step.handle;
@@ -641,48 +654,54 @@ impl ProductionQueue {
         finish_paid_research(step.world, node).then_some(notice)
     }
 
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), source: impl Into<super::step::StepUnit>) {
+    fn settle(&mut self, step: UnitStep<'_>) -> (Outcome, Option<QueueTrace>) {
         use std::ops::ControlFlow::{Break, Continue};
-        enum Outcome {
-            Done(Option<ProductionNotice>),
-            StopResearch(u64),
-        }
-        let owner = h.world_owner();
         let mut trace = None;
-        let outcome = UnitStep::with_world(owner, source, |step| {
-            let unit = step.handle;
-            let world = step.world;
-            loop {
-                let step = UnitStep::for_tick(world, unit);
-                let refund = match &mut self {
-                    Self::Enqueue { technology, front, capture } => {
-                        if *capture && step.capture {
-                            let prefix = super::cu_more::research_prefix(
-                                step.world.shared.recording.clone(),
-                                long(*technology),
-                                *front,
-                                |query| query.get(step.world, unit),
-                            );
-                            trace = Some((prefix, unit));
-                        }
-                        break Outcome::Done(Self::buy(step, *technology, *front));
+        let unit = step.handle;
+        let world = step.world;
+        let outcome = loop {
+            let step = UnitStep::for_tick(world, unit);
+            let refund = match self {
+                Self::Enqueue { technology, front, capture } => {
+                    if *capture && step.capture {
+                        let prefix = super::cu_more::research_prefix(
+                            step.world.shared.recording.clone(),
+                            long(*technology),
+                            *front,
+                            |query| query.get(step.world, unit),
+                        );
+                        trace = Some(prefix);
                     }
-                    Self::Jit(jit) => match jit.advance(step) {
-                        Continue(node) => RefundTarget::Queued(node),
-                        Break(notice) => break Outcome::Done(notice),
-                    },
-                    Self::Cancel(cancel) => match cancel.advance(step) {
-                        Some(refund) => refund,
-                        None => break Outcome::Done(None),
-                    },
-                };
-                let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
-                super::cu_body::refund_order(world, unit, node, 1.);
-                if matches!(refund, RefundTarget::Current(_)) {
-                    break Outcome::StopResearch(unit);
+                    break Outcome::Done(Self::buy(step, *technology, *front));
                 }
+                Self::Jit(jit) => match jit.advance(step) {
+                    Continue(node) => RefundTarget::Queued(node),
+                    Break(notice) => break Outcome::Done(notice),
+                },
+                Self::Cancel(cancel) => match cancel.advance(step) {
+                    Some(refund) => refund,
+                    None => break Outcome::Done(None),
+                },
+            };
+            let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
+            super::cu_body::refund_order(world, unit, node, 1.);
+            if matches!(refund, RefundTarget::Current(_)) {
+                break Outcome::StopResearch(unit);
             }
+        };
+        let trace = trace.map(|record| {
+            // Without a refresh or pending output nothing can change the
+            // queue between the purchase and its capture.
+            let size = (matches!(outcome, Outcome::Done(None)) && !world.has_outputs())
+                .then(|| Query::QueueSize.get(world, unit) as u32);
+            QueueTrace { record, unit, size }
         });
+        (outcome, trace)
+    }
+
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), source: impl Into<super::step::StepUnit>) {
+        let owner = h.world_owner();
+        let (outcome, trace) = owner.update(|world| UnitStep::with_world(world, source, |step| self.settle(step)));
         match outcome {
             Outcome::Done(Some(notice)) => h.post_jit(notice),
             Outcome::Done(None) => {}
@@ -690,10 +709,10 @@ impl ProductionQueue {
                 super::tech_cases::ResearchChange::Cancel.run(owner, unit);
             }
         }
-        if let Some((mut record, unit)) = trace {
+        if let Some(QueueTrace { mut record, unit, size }) = trace {
             // A group refresh can reenter queue editing. Read the tail
             // from the original producer handle after that callback.
-            record.u32(h.read_record(unit, Query::QueueSize) as u32);
+            record.u32(size.unwrap_or_else(|| h.read_record(unit, Query::QueueSize) as u32));
             record.commit();
         }
     }
@@ -884,13 +903,6 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
     0
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum AdmissionResult {
-    Loaded(u64),
-    Garrison(u64),
-    Adjusted,
-}
-
 enum AdmissionRequest {
     Ready(Admission),
     /// Resolve the new base object’s aircraft link during the capacity check.
@@ -898,36 +910,28 @@ enum AdmissionRequest {
 }
 
 impl AdmissionRequest {
-    fn begin(self, mut step: UnitStep<'_>) -> Option<AdmissionResult> {
+    /// Return the affected unit on success. An adjustment changes only
+    /// the carrier. Boarding also prepares the passenger for map removal.
+    fn begin(self, mut step: UnitStep<'_>) -> Option<u64> {
         let admission = match self {
             Self::Ready(request) => request,
             Self::Fighter(created) => {
                 Admission::Load { cargo: super::rec::complex_handle_in(step.world, created), ignore_room: true }
             }
         };
-        let result = match admission {
-            Admission::Load { cargo, .. } => AdmissionResult::Loaded(cargo),
-            Admission::Garrison(cargo) => AdmissionResult::Garrison(cargo),
-            Admission::Adjust { .. } => AdmissionResult::Adjusted,
-        };
         if !admission.update(&mut step) {
             return None;
         }
-        let cargo = match result {
-            AdmissionResult::Loaded(cargo) => {
+        let cargo = match admission {
+            Admission::Load { cargo, .. } => {
                 retain_passenger(&mut step, cargo);
                 cargo
             }
-            AdmissionResult::Garrison(cargo) => cargo,
-            AdmissionResult::Adjusted => return Some(result),
+            Admission::Garrison(cargo) => cargo,
+            Admission::Adjust { .. } => return Some(step.handle),
         };
         super::cu_misc::prepare_departure(UnitStep::for_tick(step.world, cargo));
-        Some(result)
-    }
-
-    #[cfg(not(test))]
-    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<AdmissionResult> {
-        UnitStep::with_world(owner, unit, |step| self.begin(step))
+        Some(cargo)
     }
 }
 
@@ -941,7 +945,9 @@ fn retain_passenger(step: &mut UnitStep<'_>, cargo: u64) {
 
 #[cfg(not(test))]
 pub(super) fn load_fighter(h: &mut impl CuHost, unit: u64, created: u64) {
-    if let Some(AdmissionResult::Loaded(cargo)) = AdmissionRequest::Fighter(created).apply(h.world_owner(), unit) {
+    if let Some(cargo) =
+        TransferStep::Admit(AdmissionRequest::Fighter(created)).run(h.world_owner(), unit, TransferEnd::Plain)
+    {
         finish_load(h, unit, cargo, false);
     }
 }
@@ -1011,19 +1017,19 @@ impl Admission {
     fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            AdmissionRequest::Ready(self).apply(_h.world_owner(), unit).is_some()
+            TransferStep::Admit(AdmissionRequest::Ready(self)).run(_h.world_owner(), unit, TransferEnd::Plain).is_some()
         }
         #[cfg(test)]
         {
             self.update(&mut (_h, unit))
         }
     }
-    fn update(self, r: &mut impl AdmissionRecords) -> bool {
+    fn update(&self, r: &mut impl AdmissionRecords) -> bool {
         enum Population {
             Increase(i32),
             Set(i32),
         }
-        let (amount, mode) = match self {
+        let (amount, mode) = match *self {
             Self::Load { cargo, ignore_room } => {
                 let cost = r.cargo(cargo, Query::Class(ClassField::Weight));
                 let room = r.read(Query::CargoRoom);
@@ -1302,6 +1308,7 @@ enum TransferEnd<'a> {
 }
 
 enum TransferStep {
+    Admit(AdmissionRequest),
     Passenger { id: i64, location: [[f32; 4]; 4] },
     StartUnload { index: usize, location: [[f32; 4]; 4] },
     OnGround { passenger: Landing, location: [[f32; 4]; 4] },
@@ -1427,6 +1434,7 @@ impl TransferStep {
         use std::ops::ControlFlow;
         loop {
             let (release, next) = match self {
+                Self::Admit(request) => return ControlFlow::Break(request.begin(step)),
                 Self::Begin(request) => {
                     self = request.prepare(&mut step);
                     continue;
@@ -2068,76 +2076,94 @@ enum Transfer {
 }
 
 #[cfg(not(test))]
+struct CargoPass {
+    manifest: Option<Manifest>,
+    phase: Option<TransferStep>,
+    events: Option<super::player_events::EventBatch>,
+}
+
+#[cfg(not(test))]
+enum Callback {
+    Transfer(TransferCallback),
+    Search { placement: Placement, cargo: u64, index: usize },
+    Arrival(super::uu_cases::Attachment),
+    Event(super::player_events::EventBoundary),
+    Publish,
+}
+
+#[cfg(not(test))]
+impl CargoPass {
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        unit: u64,
+        end: &mut TransferEnd<'_>,
+    ) -> std::ops::ControlFlow<Option<u64>, Callback> {
+        use std::ops::ControlFlow::{Break, Continue};
+        loop {
+            if let Some(current) = self.phase.take() {
+                match current.advance(UnitStep::for_tick(world, unit), end) {
+                    Break(result) if self.manifest.is_none() => return Break(result),
+                    Break(_) if world.has_outputs() => return Continue(Callback::Publish),
+                    Break(_) => {}
+                    Continue((next, callback)) => {
+                        self.phase = Some(next);
+                        return Continue(Callback::Transfer(callback));
+                    }
+                }
+            }
+            let scan = self.manifest.as_mut().expect("passenger scan");
+            if let Some(batch) = &mut self.events {
+                return match batch.advance(world) {
+                    Some(event) => Continue(Callback::Event(event)),
+                    None => Break(None),
+                };
+            }
+            match scan.next(world, unit) {
+                UnloadAction::Arrival(target) => return Continue(Callback::Arrival(target)),
+                UnloadAction::Passenger(passenger) => {
+                    let plan = match scan {
+                        Manifest::Tile { transport: Some(transport), at, .. } => {
+                            ImmediateUnload::prepare_at(world, unit, passenger, *transport, Some(*at))
+                        }
+                        _ => ImmediateUnload::prepare(world, unit, passenger),
+                    };
+                    let Some(ImmediateUnload { cargo, index, placement }) = plan else { continue };
+                    if let Some(placement) = placement {
+                        return Continue(Callback::Search { placement, cargo, index: index as u32 as usize });
+                    }
+                    self.phase = Some(TransferStep::Remove { transport: Some(unit), cargo, kind: Removal::Release });
+                    if world.has_outputs() {
+                        return Continue(Callback::Publish);
+                    }
+                }
+                UnloadAction::Done => {
+                    if let Manifest::Stored { first } = scan {
+                        // A failed placement still returns the original missile.
+                        return Break(*first);
+                    }
+                    self.events = scan.failure(world, unit);
+                    if self.events.is_none() {
+                        return Break(None);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
 impl Transfer {
     fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut end: TransferEnd<'_>) -> Option<u64> {
-        use super::player_events::{EventBatch, EventBoundary};
         use std::ops::ControlFlow::{Break, Continue};
-        enum Callback {
-            Transfer(TransferCallback),
-            Search { placement: Placement, cargo: u64, index: usize },
-            Arrival(super::uu_cases::Attachment),
-            Event(EventBoundary),
-            Publish,
-        }
-        let (mut manifest, mut phase) = match self {
+        let (manifest, phase) = match self {
             Self::Single(step) => (None, Some(step)),
             Self::Manifest(manifest) => (Some(manifest), None),
         };
+        let mut pass = CargoPass { manifest, phase, events: None };
         let mut matrix = identity();
-        let mut events: Option<EventBatch> = None;
         loop {
-            let call = UnitStep::with_world(owner, unit, |step| {
-                let world = step.world;
-                loop {
-                    if let Some(current) = phase.take() {
-                        match current.advance(UnitStep::for_tick(world, unit), &mut end) {
-                            Break(result) if manifest.is_none() => return Break(result),
-                            Break(_) if world.has_outputs() => return Continue(Callback::Publish),
-                            Break(_) => {}
-                            Continue((next, callback)) => {
-                                phase = Some(next);
-                                return Continue(Callback::Transfer(callback));
-                            }
-                        }
-                    }
-                    let scan = manifest.as_mut().expect("passenger scan");
-                    if let Some(batch) = &mut events {
-                        return match batch.advance(world) {
-                            Some(event) => Continue(Callback::Event(event)),
-                            None => Break(None),
-                        };
-                    }
-                    match scan.next(world, unit) {
-                        UnloadAction::Arrival(target) => return Continue(Callback::Arrival(target)),
-                        UnloadAction::Passenger(passenger) => {
-                            let plan = match scan {
-                                Manifest::Tile { transport: Some(transport), at, .. } => {
-                                    ImmediateUnload::prepare_at(world, unit, passenger, *transport, Some(*at))
-                                }
-                                _ => ImmediateUnload::prepare(world, unit, passenger),
-                            };
-                            let Some(ImmediateUnload { cargo, index, placement }) = plan else { continue };
-                            if let Some(placement) = placement {
-                                return Continue(Callback::Search { placement, cargo, index: index as u32 as usize });
-                            }
-                            phase = Some(TransferStep::Remove { transport: Some(unit), cargo, kind: Removal::Release });
-                            if world.has_outputs() {
-                                return Continue(Callback::Publish);
-                            }
-                        }
-                        UnloadAction::Done => {
-                            if let Manifest::Stored { first } = scan {
-                                // A failed placement still returns the original missile.
-                                return Break(*first);
-                            }
-                            events = scan.failure(world, unit);
-                            if events.is_none() {
-                                return Break(None);
-                            }
-                        }
-                    }
-                }
-            });
+            let call = owner.update(|world| pass.advance(world, unit, &mut end));
             let callback = match call {
                 Break(result) => return result,
                 Continue(callback) => callback,
@@ -2146,11 +2172,11 @@ impl Transfer {
                 Callback::Transfer(transfer) => transfer.deliver(owner),
                 Callback::Search { placement, cargo, index } => {
                     // Only the tile walk reuses the previous placement.
-                    if !matches!(manifest, Some(Manifest::Tile { .. })) {
+                    if !matches!(pass.manifest, Some(Manifest::Tile { .. })) {
                         matrix = identity();
                     }
                     if placement.find(owner, &mut matrix) {
-                        phase = Some(manifest.as_mut().expect("passenger scan").placed(cargo, index, matrix));
+                        pass.phase = Some(pass.manifest.as_mut().expect("passenger scan").placed(cargo, index, matrix));
                     }
                 }
                 Callback::Arrival(target) => {
@@ -2470,16 +2496,24 @@ impl BuildOrder {
         }
     }
 
-    fn issue(self, owner: &dyn crate::world::game_hooks::GameWorld, action: BuildAction) -> Option<Repair> {
-        UnitStep::with_world(owner, self.source(), |step| self.prepare(step, action))
+    fn issue(self, world: &mut crate::World, action: BuildAction) -> Option<Repair> {
+        UnitStep::with_world(world, self.source(), |step| self.prepare(step, action))
     }
-    pub(super) fn append(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let _ = self.issue(owner, BuildAction::Append);
-    }
+
     #[cfg(not(test))]
-    pub(super) fn repair(mut self, h: &mut (impl CuHost + ?Sized)) {
-        let mut action = BuildAction::Repair;
-        while let Some(Repair { worker, target, finished }) = self.issue(h.world_owner(), action) {
+    pub(super) fn append(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        self.run(&mut super::cu_body::game::Game::for_owner(owner), BuildAction::Append);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn repair(self, h: &mut (impl CuHost + ?Sized)) {
+        self.run(h, BuildAction::Repair);
+    }
+
+    #[cfg(not(test))]
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), mut action: BuildAction) {
+        while let Some(Repair { worker, target, finished }) = h.world_owner().update(|world| self.issue(world, action))
+        {
             // Callbacks can replace either saved ID. Keep the resolved
             // handles, but re-read queue contents after each interruption.
             self = Self::Direct { unit: worker, target };
@@ -2518,7 +2552,7 @@ pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     #[cfg(test)]
     (h, unit).append(target);
     #[cfg(not(test))]
-    BuildOrder::Direct { unit, target }.append(h.world_owner());
+    BuildOrder::Direct { unit, target }.run(h, BuildAction::Append);
 }
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
