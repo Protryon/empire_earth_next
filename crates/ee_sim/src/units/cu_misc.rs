@@ -885,11 +885,19 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) 
 /// `LinkPart(previous)`: the unit unlinked from its previous part and linked after `previous` (both references
 /// counted).
 pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
-    unlink_previous(h, unit);
     #[cfg(not(test))]
-    crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| attach_part(&mut step, previous));
+    relink_part(h.world_owner(), unit, previous, false);
     #[cfg(test)]
     {
+        let old = h.read_record(unit, Query::PreviousPart) as u64;
+        if old != 0 {
+            let next = h.read_record(unit, Query::PreviousNext) as u64;
+            if next != 0 {
+                h.dereference(unit, next);
+            }
+            h.write_record(unit, Change::PreviousNext(false));
+            h.dereference(unit, old);
+        }
         h.write_record(unit, Change::Link(Link::PreviousPart, previous));
         if previous != 0 {
             h.reference_other(unit, previous);
@@ -899,17 +907,63 @@ pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
     }
 }
 
-/// An old link may invoke the last dereference, so complete all releases
-/// before borrowing the roster to install its replacement.
-pub(super) fn unlink_previous<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let old = h.read_record(unit, Query::PreviousPart) as u64;
-    if old != 0 {
-        let next = h.read_record(unit, Query::PreviousNext) as u64;
-        if next != 0 {
-            h.dereference(unit, next);
+enum PartLink {
+    Detach,
+    ClearNext(u64),
+    Install,
+}
+
+impl PartLink {
+    /// A final release runs its destructor before clearing the link. Keep
+    /// the original previous handle for its release, but resolve the link
+    /// to clear again after any destructor changed the chain.
+    fn advance(
+        &mut self,
+        mut step: super::step::UnitStep<'_>,
+        previous: u64,
+        deactivate: bool,
+    ) -> Option<super::cu_records::FinalRelease> {
+        use super::cu_records::FinalRelease;
+        loop {
+            match *self {
+                Self::Detach => {
+                    let old = Query::PreviousPart.get(step.world, step.handle) as u64;
+                    if old == 0 {
+                        *self = Self::Install;
+                        continue;
+                    }
+                    *self = Self::ClearNext(old);
+                    let next = Query::PreviousNext.get(step.world, step.handle) as u64;
+                    if let Some(last) = FinalRelease::take(step.world, next) {
+                        return Some(last);
+                    }
+                }
+                Self::ClearNext(old) => {
+                    *self = Self::Install;
+                    step.change(Change::PreviousNext(false));
+                    if let Some(last) = FinalRelease::take(step.world, old) {
+                        return Some(last);
+                    }
+                }
+                Self::Install => {
+                    attach_part(&mut step, previous);
+                    if deactivate {
+                        crate::app::active_ffi::queue_unit_in(step.world, step.handle, false);
+                    }
+                    return None;
+                }
+            }
         }
-        h.write_record(unit, Change::PreviousNext(false));
-        h.dereference(unit, old);
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn relink_part(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, previous: u64, deactivate: bool) {
+    let mut link = PartLink::Detach;
+    while let Some(last) =
+        super::step::UnitStep::for_owner(owner, unit, |step| link.advance(step, previous, deactivate))
+    {
+        last.finish(owner);
     }
 }
 

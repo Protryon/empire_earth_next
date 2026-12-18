@@ -380,6 +380,36 @@ fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
 }
 
 #[test]
+fn relinking_parts_preserves_links_until_their_last_release() {
+    use crate::units::step::UnitStep;
+    for last in [false, true] {
+        let mut world = crate::World::new();
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (a, old) = insert();
+        let (b, new) = insert();
+        let (piece, unit) = insert();
+        attach_part(&mut UnitStep::for_tick(&mut world, unit), old);
+        let mut link = PartLink::Detach;
+        if last {
+            world.units_mut().release_holder(a).unwrap();
+            world.units_mut().release_holder(piece).unwrap();
+            let next = link.advance(UnitStep::for_tick(&mut world, unit), new, false).unwrap();
+            assert_eq!(next.unit, unit);
+            assert_eq!(world.units().get(a).unwrap().complex.mNextPart, Some(piece));
+            let prev = link.advance(UnitStep::for_tick(&mut world, unit), new, false).unwrap();
+            assert_eq!(prev.unit, old);
+            assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
+            assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(a));
+        }
+        assert!(link.advance(UnitStep::for_tick(&mut world, unit), new, false).is_none());
+        assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
+        assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(b));
+        assert_eq!(world.units().get(b).unwrap().complex.mNextPart, Some(piece));
+        assert_eq!(world.units().holders(b), Some(2));
+    }
+}
+
+#[test]
 fn linked_parts_retain_both_generations_before_the_first_deactivation() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(3);
@@ -389,9 +419,8 @@ fn linked_parts_retain_both_generations_before_the_first_deactivation() {
     piece.unit.mUnitClass = Some(class);
     piece.rts.mUnitID = 77;
     let (id, unit) = world.units_mut().insert(Box::new(piece), false);
-    let mut step = crate::units::step::UnitStep::new(&mut world, unit, false);
-    attach_part(&mut step, previous);
-    crate::app::active_ffi::queue_unit_in(step.world, unit, false);
+    let step = crate::units::step::UnitStep::new(&mut world, unit, false);
+    assert!(PartLink::Detach.advance(step, previous, true).is_none());
     assert_eq!(world.units().get(id).unwrap().complex.mPreviousPart, Some(previous_id));
     assert_eq!(world.units().get(previous_id).unwrap().complex.mNextPart, Some(id));
     assert_eq!(world.units().holders(previous_id), Some(2));
