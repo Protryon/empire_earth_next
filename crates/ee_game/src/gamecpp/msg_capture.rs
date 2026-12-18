@@ -18,7 +18,8 @@ use ee_sim::app::capture::Recording;
 
 use ee_base::plat_core::utf8;
 use ee_sim::netmsg::capture::{
-    ee_netmsg_capture_sweep, EE_NETMSG_SWEEP_ITEM_ENGINE, EE_NETMSG_SWEEP_ITEM_GAME, EE_NETMSG_SWEEP_NMCU,
+    ee_netmsg_capture_sweep, lobby_extension, EE_NETMSG_SWEEP_ITEM_ENGINE, EE_NETMSG_SWEEP_ITEM_GAME,
+    EE_NETMSG_SWEEP_NMCU,
 };
 use ee_sim::netmsg::classes::EE_NETMSG_SELECT_UNITS;
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_import_fields, Member};
@@ -45,7 +46,7 @@ fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
 
 /// The message's members as Import filled them (0xffffffff for a type the factory does not build), and a box
 /// selection's unit ids.
-fn members(r: &mut Record, m: P) {
+fn members(r: &mut Record, m: P, extension: &[u8]) {
     let message_type = crate::lle::nemsg::message_type(m);
     r.u32(message_type as u32);
     r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
@@ -55,7 +56,12 @@ fn members(r: &mut Record, m: P) {
         return;
     }
     let class = super::mrecord::with_outgoing(m, |class, msg| {
-        for member in msg.members.iter().take(ee_netmsg_import_fields(class) as usize) {
+        let mut count = ee_netmsg_import_fields(class) as usize;
+        if !extension.is_empty() {
+            count -= 1;
+            assert!(matches!(&msg.members[count], Member::Fixed(value) if value.as_slice() == extension));
+        }
+        for member in msg.members.iter().take(count) {
             match member {
                 Member::Str(text) => {
                     r.u32(text.len() as u32);
@@ -87,12 +93,19 @@ pub(crate) fn record_import(recording: &Recording, m: P, data: &[u8], sweeping: 
         return;
     }
     let mut r = Record::default();
-    let size = crate::lle::nemsg::export_size(m);
-    r.u32(u32::from(crate::lle::nemsg::message_type(m)));
-    r.u32(size as u32);
-    r.bytes(&data[..data.len().min(size as usize)]);
-    exported_bytes(&mut r, m);
-    members(&mut r, m);
+    let ty = crate::lle::nemsg::message_type(m);
+    let extension = if sweeping { lobby_extension(ty) } else { &[] };
+    let size = crate::lle::nemsg::export_size(m) as usize;
+    r.u32(u32::from(ty));
+    r.u32((size - extension.len()) as u32);
+    r.bytes(&data[..data.len().min(size - extension.len())]);
+    // Verify the live codec's extra field on import and export. Only the
+    // synthetic C++ comparison uses the original prefix. Live NMIM stays whole.
+    let export = crate::lle::nemsg::export_msg_bytes(m);
+    let original = export.strip_suffix(extension).expect("lobby extension changed during export");
+    r.u32(original.len() as u32);
+    r.bytes(original);
+    members(&mut r, m, extension);
     r.commit_to(recording, if sweeping { MC_NMSW } else { MC_NMIM });
 }
 
@@ -125,7 +138,7 @@ pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: P) {
     r.u32(message_type as u32);
     r.u32(crate::lle::nemsg::export_size(m) as u32);
     let copy = exported_bytes(&mut r, m);
-    members(&mut r, m);
+    members(&mut r, m, &[]);
     r.commit_to(recording, MC_NMEX);
     release(build_game(recording, &copy, false));
 }
@@ -149,7 +162,7 @@ fn inputs(r: &mut Record, m: P) {
             engine_message(r, input);
         } else {
             exported(r, input);
-            members(r, input);
+            members(r, input, &[]);
         }
     }
 }
