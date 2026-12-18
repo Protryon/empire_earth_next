@@ -263,8 +263,8 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell) 
     let shared = owner.shared();
     // Read one entry per iteration. Repairs can append to this same queue
     // and must be able to borrow the receiving World before returning.
-    let mut i = 0;
-    while let Some(r) = owner.inspect(std::panic::Location::caller(), |world| world.restorables.at(i)) {
+    let mut repairs = ee_sim::units::dop_calls::RepairWalk::default();
+    while let Some(r) = owner.update(std::panic::Location::caller(), |world| repairs.advance(world)) {
         match r {
             Restorable::Effects(m) => {
                 // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
@@ -279,17 +279,16 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell) 
                 super::persist_parts::pch_repair(owner, &shared, helper);
             }
             Restorable::Doppelganger(r) => {
-                if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw()) {
+                if let Some(repair) = r.deliver(owner) {
                     let handle = repair.handle();
                     let frames = shared.graphics.lookup(handle).and_then(|row| {
                         let status = crate::preload_media::graphic_request(&shared.graphics, row, true);
                         (status == 0).then(|| shared.models.frame(shared.graphics.main(handle as u64), 0).count)
                     });
-                    repair.finish(owner, frames);
+                    repairs.model_loaded(repair, frames);
                 }
             }
         }
-        i += 1;
     }
 }
 
