@@ -206,8 +206,8 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
     }
 }
 
-fn advance(shot: &mut Shot<'_>, initial: Flight, timer: FlightTimer) {
-    if initial.tile_x != OFF_MAP {
+fn advance(shot: &mut Shot<'_>, tile_x: i32, timer: FlightTimer) {
+    if tile_x != OFF_MAP {
         shot.step_physics();
     }
     if matches!(timer, FlightTimer::Projectile) {
@@ -221,7 +221,7 @@ fn advance(shot: &mut Shot<'_>, initial: Flight, timer: FlightTimer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum FlightTimer {
+pub(crate) enum FlightTimer {
     Missile,
     Torpedo,
     Projectile,
@@ -248,15 +248,6 @@ impl FlightTimer {
     }
 }
 
-fn missile_update(shot: &mut Shot<'_>, start: ShotStart) {
-    advance(shot, start.flight, FlightTimer::Missile);
-}
-fn projectile_update(shot: &mut Shot<'_>, start: ShotStart) {
-    advance(shot, start.flight, FlightTimer::Projectile);
-}
-fn torpedo_update(shot: &mut Shot<'_>, start: ShotStart) {
-    advance(shot, start.flight, FlightTimer::Torpedo);
-}
 /// `EEUGHealUnit::Work`'s reads (plain; the target's fields 0 without one).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatHealWorkIn {
@@ -309,40 +300,44 @@ pub fn heal_work(i: &EeCombatHealWorkIn) -> EeCombatHealWorkOut {
     out
 }
 
-/// Nested action changes stay in the caller's CBSO record. Updates have
-/// independent records, even when an update triggers a change of action.
-#[cfg(not(test))]
-fn captured(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    scope: crate::combat::cg_query::CaptureScope,
-    do_update: bool,
-    func: u32,
-    class: u64,
-    unit: u64,
-    run: impl FnOnce(&mut Shot<'_>, ShotStart),
-) {
-    let (capture, outer) = scope.shot(do_update);
-    let mut shot = Shot { owner, unit, class, capture };
-    let (start, before) = shot.source().inspect_target_for(owner, |source| {
+/// Shot actions sample only the selected command's inputs. Updates only
+/// need the starting tile until physics and effects have run.
+pub(crate) struct ShotAction {
+    start: ShotStart,
+    before: u32,
+}
+
+impl ShotAction {
+    pub(crate) fn read(source: &crate::units::unit_queries::Target<'_>, capture: bool) -> Self {
+        use super::shot_view::Shot;
         let w = source.world;
-        let before = (outer && w.shared.recording.active())
-            .then(|| (w.shared.recording.clone(), source.view().map_or(0, |u| u.command_type())));
+        let before = if capture { source.view().map_or(0, |u| u.command_type()) } else { 0 };
         let flight = source.unit().map_or_else(Flight::default, |u| Flight::from_unit(w, u));
-        let impact =
-            if !do_update && flight.command == A_HIT_TARGET { shot.impact(&source) } else { Impact::default() };
-        let target = if !do_update && flight.command == A_SELECT_NEW_TARGET {
-            Shot::target(&source)
-        } else if !do_update && flight.command == A_SWITCH_TO_ATTACK_GROUND {
+        let impact = if flight.command == A_HIT_TARGET { Shot::impact(source) } else { Impact::default() };
+        let target = if flight.command == A_SELECT_NEW_TARGET {
+            Shot::target(source)
+        } else if flight.command == A_SWITCH_TO_ATTACK_GROUND {
             AttackTarget { goal: source.view().map_or(0, |u| u.goal_handle()), ..Default::default() }
         } else {
             AttackTarget::default()
         };
-        (ShotStart { flight, impact, target }, before)
-    });
-    run(&mut shot, start);
-    if let Some((recording, before)) = before {
-        use crate::combat::capture_units::game::{capture_shot_for, ShotCapture};
-        capture_shot_for(owner, &recording, ShotCapture { func, unit, before });
+        Self { start: ShotStart { flight, impact, target }, before }
+    }
+}
+
+pub(crate) struct ShotTick {
+    tile_x: i32,
+    before: u32,
+}
+
+impl ShotTick {
+    pub(crate) fn read(world: &crate::World, unit: &crate::world::Unit) -> Self {
+        let before = if world.shared.recording.active() {
+            crate::world::UnitView::from_world_handle(world, unit.as_handle()).map_or(0, |u| u.command_type())
+        } else {
+            0
+        };
+        Self { tile_x: unit.rts.mTileX, before }
     }
 }
 
@@ -350,21 +345,73 @@ fn captured(
 pub(crate) mod game {
     use super::*;
     use crate::combat::cg_query::*;
+    use crate::units::upd_entry::ActionEntry;
     use crate::world::game_hooks::GameWorld;
-    pub(crate) fn missile_action_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
-        captured(owner, scope, false, EE_COMBAT_SO_MISSILE_ACTION, class, unit, super::missile_action);
+
+    pub(crate) enum Action {
+        Missile,
+        Projectile,
     }
-    pub(crate) fn projectile_action_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
-        captured(owner, scope, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit, super::projectile_action);
+    impl ShotAction {
+        pub(crate) fn run(
+            self,
+            owner: &dyn GameWorld,
+            scope: CaptureScope,
+            class: u64,
+            unit: u64,
+            entry: &ActionEntry,
+            kind: Action,
+        ) {
+            let (capture, outer) = scope.shot(false);
+            let mut shot = Shot { owner, unit, class, capture, action: Some(entry) };
+            let func = match kind {
+                Action::Missile => {
+                    missile_action(&mut shot, self.start);
+                    EE_COMBAT_SO_MISSILE_ACTION
+                }
+                Action::Projectile => {
+                    projectile_action(&mut shot, self.start);
+                    EE_COMBAT_SO_PROJECTILE_ACTION
+                }
+            };
+            if outer {
+                finish(owner, entry.capture.as_deref(), func, unit, self.before);
+            }
+        }
     }
-    pub(crate) fn missile_update_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
-        captured(owner, scope, true, EE_COMBAT_SO_MISSILE_UPDATE, class, unit, super::missile_update);
+
+    impl ShotTick {
+        pub(crate) fn run(
+            self,
+            owner: &dyn GameWorld,
+            class: u64,
+            unit: u64,
+            recording: Option<&crate::app::capture::Recording>,
+            timer: FlightTimer,
+        ) {
+            let (capture, _) = CaptureScope::default().shot(true);
+            let mut shot = Shot { owner, unit, class, capture, action: None };
+            advance(&mut shot, self.tile_x, timer);
+            let func = match timer {
+                FlightTimer::Missile => EE_COMBAT_SO_MISSILE_UPDATE,
+                FlightTimer::Torpedo => EE_COMBAT_SO_TORPEDO_UPDATE,
+                FlightTimer::Projectile => EE_COMBAT_SO_PROJECTILE_UPDATE,
+            };
+            finish(owner, recording, func, unit, self.before);
+        }
     }
-    pub(crate) fn torpedo_update_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
-        captured(owner, scope, true, EE_COMBAT_SO_TORPEDO_UPDATE, class, unit, super::torpedo_update);
-    }
-    pub(crate) fn projectile_update_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
-        captured(owner, scope, true, EE_COMBAT_SO_PROJECTILE_UPDATE, class, unit, super::projectile_update);
+
+    fn finish(
+        owner: &dyn GameWorld,
+        recording: Option<&crate::app::capture::Recording>,
+        func: u32,
+        unit: u64,
+        before: u32,
+    ) {
+        if let Some(recording) = recording {
+            use crate::combat::capture_units::game::{capture_shot_for, ShotCapture};
+            capture_shot_for(owner, recording, ShotCapture { func, unit, before });
+        }
     }
 }
 #[cfg(test)]
