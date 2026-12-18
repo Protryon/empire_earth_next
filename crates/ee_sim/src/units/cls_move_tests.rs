@@ -275,8 +275,9 @@ impl MoveHost for Mock {
         });
         (index, obstacle, Default::default())
     }
-    fn last_attacker(&mut self, unit: u64) -> u64 {
-        self.u(unit).last_attacker
+    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
+        let u = self.u(unit);
+        (u.goal, u.last_attacker)
     }
     fn clear_last_attacker(&mut self, unit: u64) {
         self.u(unit).last_attacker = 0;

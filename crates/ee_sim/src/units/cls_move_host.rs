@@ -247,16 +247,16 @@ impl MoveHost for ClsGame<'_> {
             (index, obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording))
         })
     }
-    fn last_attacker(&mut self, unit: u64) -> u64 {
-        crate::units::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |w, u| w.units().handle_of_opt(u.and_then(|u| u.complex.mLastAttacker)))
+    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
+            let Some(u) = u else { return (0, 0) };
+            let goal = u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw);
+            (goal, world.units().handle_of_opt(u.complex.mLastAttacker))
+        })
     }
     fn clear_last_attacker(&mut self, unit: u64) {
-        let attacker = self.last_attacker(unit);
-        if attacker != 0 {
-            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, attacker);
-        }
-        self.edit_cx(unit, |cx| cx.mLastAttacker = None);
+        use super::cu_body::{game::Game, release_links, LinkSlot};
+        release_links(&mut Game::for_owner(self.owner), unit, &[LinkSlot::LastAttacker]);
     }
     fn begin_route(&mut self, (class, unit): (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| step.begin_route(class, attack))

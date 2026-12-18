@@ -366,7 +366,7 @@ pub trait MoveHost {
         dispatch: (u64, u64),
         count: i32,
     ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture);
-    fn last_attacker(&mut self, unit: u64) -> u64;
+    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64);
     fn clear_last_attacker(&mut self, unit: u64);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
@@ -973,8 +973,7 @@ fn flee_pursuer<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> Optio
 /// `EEUnitClass::FleeAttacker(unit)`: runs from the last attacker (else the pursuer; neither: `Flee`), then
 /// releases the last attacker.
 pub fn flee_attacker<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let old_goal = h.goal(unit);
-    let mut enemy = h.last_attacker(unit);
+    let (old_goal, mut enemy) = h.goal_and_attacker(unit);
     if enemy == 0 {
         enemy = h.pursuer_of(unit);
     }
