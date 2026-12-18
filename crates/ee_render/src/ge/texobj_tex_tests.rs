@@ -7,6 +7,7 @@
 //! surface creation, lock, copy or promotion) and a frame that does not fit its surface are read from the golden.
 
 use super::*;
+use crate::ge::cppobj::{testing, TextureShell};
 use crate::gestate::{PixelFormatId, SurfaceType};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,7 +37,7 @@ struct Surf {
 
 struct Obj {
     surf: Option<Surf>,
-    tex: *mut EeGeTexture,
+    tex: Option<TextureShell>,
     refs: u32,
     alive: bool,
 }
@@ -145,15 +146,8 @@ fn new_surface(desc: EeGeSurfaceDescription, screen: usize, levels: i32) -> usiz
     let s = with(|w| {
         w.serial += 1;
         let s = w.serial;
-        w.objects.insert(
-            s,
-            Obj {
-                surf: Some(Surf { desc, screen, next: 0, shift: 0 }),
-                tex: std::ptr::null_mut(),
-                refs: 1,
-                alive: true,
-            },
-        );
+        w.objects
+            .insert(s, Obj { surf: Some(Surf { desc, screen, next: 0, shift: 0 }), tex: None, refs: 1, alive: true });
         s
     });
     if levels > 1 {
@@ -217,16 +211,17 @@ fn new_texture(manager: usize) -> usize {
     let t = with(|w| {
         w.serial += 1;
         let t = w.serial;
-        w.objects.insert(t, Obj { surf: None, tex: std::ptr::null_mut(), refs: 1, alive: true });
+        w.objects.insert(t, Obj { surf: None, tex: None, refs: 1, alive: true });
         t
     });
-    let p = Box::into_raw(EeGeTexture::new(&FAKE, t, manager));
-    with(|w| w.objects.get_mut(&t).unwrap().tex = p);
+    let shell = testing::texture(EeGeTexture::new(&FAKE, t, manager));
+    with(|w| w.objects.get_mut(&t).unwrap().tex = Some(shell));
     t
 }
 
-fn tex(t: usize) -> *mut EeGeTexture {
-    with(|w| w.objects[&t].tex)
+/// The live texture `t`'s object, borrowed for the caller's statement.
+fn tex<'a>(t: usize) -> &'a mut EeGeTexture {
+    with(|w| w.objects[&t].tex).expect("a live texture").get()
 }
 
 fn base_dereference(t: usize) {
@@ -238,12 +233,13 @@ fn base_dereference(t: usize) {
     if gone {
         emit(format!("destroy {}", name(t)));
         with(|w| w.side += 1);
-        // SAFETY: a live texture of the world, from `EeGeTexture::new`, at its last reference
-        unsafe { Box::from_raw(tex(t)) }.destroy(&mut crate::ge::cppobj::outer_gx());
+        // a live texture of the world at its last reference
+        let shell = with(|w| w.objects[&t].tex).expect("a live texture");
+        testing::take_texture(shell).destroy(&mut crate::ge::cppobj::outer_gx());
         with(|w| {
             let o = w.objects.get_mut(&t).unwrap();
             o.alive = false;
-            o.tex = std::ptr::null_mut();
+            o.tex = None;
         });
         with(|w| w.side -= 1);
     }
@@ -251,14 +247,12 @@ fn base_dereference(t: usize) {
 
 /// The live texture `t`'s object, read.
 fn view<R>(t: usize, f: impl FnOnce(&EeGeTexture) -> R) -> R {
-    // SAFETY: a live texture of the world, not borrowed mutably
-    f(unsafe { &*tex(t) })
+    f(tex(t))
 }
 
 /// The live texture `t`'s object, changed.
 fn change<R>(t: usize, f: impl FnOnce(&mut EeGeTexture) -> R) -> R {
-    // SAFETY: a live texture of the world, not borrowed
-    f(unsafe { &mut *tex(t) })
+    f(tex(t))
 }
 
 /// A status as the driver writes it (0 for success).
@@ -402,8 +396,8 @@ impl TextureHost for Fake {
         new_texture(manager)
     }
     fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
-        // SAFETY: a live texture of the fake world, distinct from the caller's
-        unsafe { &mut *tex(texture) }
+        // a live texture of the fake world, distinct from the caller's
+        tex(texture)
     }
     fn texture_reference_count(&self, texture: usize) -> u32 {
         with(|w| w.objects[&texture].refs)
@@ -555,8 +549,7 @@ fn act(line: &str) {
         }
         "Dereference" => {
             emit(line.to_string());
-            // SAFETY: a live texture, not borrowed; the borrow ends with the read
-            unsafe { (*tex(t)).handles() }.dereference(&mut crate::ge::cppobj::outer_gx());
+            tex(t).handles().dereference(&mut crate::ge::cppobj::outer_gx());
         }
         "Reference" => {
             emit(line.to_string());
@@ -648,8 +641,7 @@ fn act(line: &str) {
         }
         "Promote" => {
             emit(line.to_string());
-            // SAFETY: a live texture, not borrowed; the borrow ends with the read
-            let r = code(unsafe { (*tex(t)).handles() }.promote());
+            let r = code(tex(t).handles().promote());
             emit(format!("= {r}"));
         }
         "Demote" => emit(line.to_string()),
@@ -793,12 +785,9 @@ fn quiet_world() {
 fn two_frames() -> (usize, usize) {
     let t = new_texture(MANAGER_BASE + 1);
     let f = new_texture(MANAGER_BASE + 1);
-    // SAFETY: live textures
-    unsafe {
-        (*tex(t)).frame_format = 0;
-        (*tex(t)).frame_count = 2;
-        (*tex(t)).frames = Some(vec![Some(t), Some(f)]);
-    }
+    tex(t).frame_format = 0;
+    tex(t).frame_count = 2;
+    tex(t).frames = Some(vec![Some(t), Some(f)]);
     (t, f)
 }
 
@@ -815,12 +804,9 @@ fn the_destructor_releases_the_frames_through_the_base_reference_count() {
 fn a_stage_setter_marks_only_the_frames_it_changes() {
     quiet_world();
     let (t, f) = two_frames();
-    // SAFETY: live textures
-    unsafe {
-        (*tex(f)).stage.alpha_mode = 4;
-        (*tex(t)).has_changed = false;
-        (*tex(f)).has_changed = false;
-    }
+    tex(f).stage.alpha_mode = 4;
+    tex(t).has_changed = false;
+    tex(f).has_changed = false;
     change(t, |x| x.set_stage(StageSetting::AlphaMode(4)));
     assert_eq!((view(t, |x| x.has_changed()), view(f, |x| x.has_changed())), (true, false));
 }
