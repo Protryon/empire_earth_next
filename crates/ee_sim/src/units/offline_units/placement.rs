@@ -35,8 +35,7 @@ pub(super) struct Placement {
 
 fn dimensions(map: &Map) -> Result<(usize, usize), &'static str> {
     let side = usize::try_from(map.size()).map_err(|_| "invalid map side")?;
-    if side == 0 || side > usize::from(u16::MAX) || map.grid_len() != side * side || map.standalone_influence.is_some()
-    {
+    if side == 0 || side > usize::from(u16::MAX) || map.grid_len() != side * side {
         return Err("unsupported unit terrain");
     }
     let Some(regions) = map.unit_regions_ref() else { return Ok((side, 0)) };
@@ -65,6 +64,11 @@ impl Placement {
         mut tile_only: Vec<SavedUnitId>,
         complete: bool,
     ) -> Result<Option<Self>, &'static str> {
+        if let Some(table) = world.map().and_then(|map| map.standalone_influence.as_deref()) {
+            if !complete || !table.matches_placement(world) {
+                return Err("influence table differs from unit placement");
+            }
+        }
         if placed.is_empty() && tile_only.is_empty() {
             if complete && !empty_lists(world) {
                 return Err("unit lists without placed units");
@@ -251,7 +255,10 @@ impl Placement {
             return Ok(());
         }
         let map = world.map().ok_or("missing destination map")?;
-        if dimensions(map)? != (self.side, self.region_size) || !empty_lists(world) {
+        if map.standalone_influence.is_some()
+            || dimensions(map)? != (self.side, self.region_size)
+            || !empty_lists(world)
+        {
             return Err("destination map does not match empty terrain");
         }
         let mut occupied = BTreeMap::new();
