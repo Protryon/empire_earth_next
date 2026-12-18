@@ -131,19 +131,17 @@ impl Pf {
 // A chunk is a Rust allocation reached by its handle, only through [`chunk`]: a shared reference. What a load or
 // a restore changes in it is an atomic or behind a lock.
 
-/// `EEPTGeneric<unsigned long>` (ee/EEPersistentTemplates.h): the seed chunk.
+/// All single-value chunks expose the tag as their first word for `tag_of`.
+/// Only the payload's save routine determines the on-disk representation.
 #[repr(C)]
-struct SeedChunk {
+struct TaggedChunk<T> {
     tag: i32,
-    value: AtomicU32,
+    value: T,
 }
 
-/// `EEPTRestorable<GE3DPoint>`: the camera chunk.
-#[repr(C)]
-struct CameraChunk {
-    tag: i32,
-    value: Mutex<Ge3DPoint>,
-}
+type SeedChunk = TaggedChunk<AtomicU32>;
+type CameraChunk = TaggedChunk<Mutex<Ge3DPoint>>;
+type MultiplayerChunk = TaggedChunk<Option<crate::physics::Physics>>;
 
 /// `EEPChecksum` (EEPersistent, ESChecksum; player/tech round 13: a Rust allocation): the tag, the Rust set (owned).
 #[repr(C)]
@@ -240,14 +238,9 @@ pub fn new_world(
     };
     Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as i32, snapshot: Mutex::new(snapshot), source })) as P
 }
-#[repr(C)]
-struct MultiplayerChunk {
-    tag: i32,
-    physics: Option<crate::physics::Physics>,
-}
 
 pub(super) fn new_multiplayer(physics: Option<crate::physics::Physics>) -> P {
-    Box::into_raw(Box::new(MultiplayerChunk { tag: PS_TAG_MULTIPLAYER as i32, physics })) as P
+    Box::into_raw(Box::new(MultiplayerChunk { tag: PS_TAG_MULTIPLAYER as i32, value: physics })) as P
 }
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
@@ -430,7 +423,7 @@ impl ChunkKind {
                 persist_world::save(&saved, major, minor, file, chunk.source, world)
             }
             Self::Multiplayer => {
-                parts::pmh_save(chunk::<MultiplayerChunk>(p).physics.as_ref(), major, minor, Pf(file), world)
+                parts::pmh_save(chunk::<MultiplayerChunk>(p).value.as_ref(), major, minor, Pf(file), world)
             }
             Self::Calamities => parts::pch_save(p, major, minor, Pf(file), world),
             Self::Object(kind) => {
