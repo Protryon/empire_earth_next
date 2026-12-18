@@ -296,11 +296,10 @@ fn admission_publishes_immediately_only_when_no_infection_must_run() {
     let (arena, u) = world();
     let source = InfectionSource { functor: 50, calamity: 9 };
     let pending = arena.update(|world| {
-        let (first, nothing) = Admission { origin: Origin::New(source, 0x20), target: 0 }.apply_in(world, None);
+        let (first, nothing) = create_in(world, source, 0x20, 0);
         assert!(nothing.is_none());
         assert!(world.contagions.helper(first).is_some());
-        let key = world.units().id_of_handle(u[0]);
-        let (second, pending) = Admission { origin: Origin::New(source, 0x20), target: u[0] }.apply_in(world, key);
+        let (second, pending) = create_in(world, source, 0x20, u[0]);
         assert!(world.contagions.helper(second).is_none());
         assert_eq!(world.contagions.next_id, second);
         pending.unwrap()
@@ -308,8 +307,7 @@ fn admission_publishes_immediately_only_when_no_infection_must_run() {
     assert_eq!(held(&arena, u[0]), (2, 0x20));
     let id = arena.update(|world| pending.finish(&mut world.contagions));
     arena.update(|world| {
-        let key = world.units().id_of_handle(u[0]);
-        let (_, nothing) = Admission { origin: Origin::Existing(id), target: u[0] }.apply_in(world, key);
+        let nothing = admit_target(world, id, u[0]);
         assert!(nothing.is_none());
         assert_eq!(world.contagions.helper(id).unwrap().units, [u[0]]);
     });
