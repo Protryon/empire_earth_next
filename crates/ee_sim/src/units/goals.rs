@@ -1730,7 +1730,7 @@ mod tests {
                 mGameTime: now as i32,
                 ..world.shared.clock.saved()
             });
-            world.shared.clock.publish();
+            world.publish_clock();
             let update = if reset { TimerUpdate::Restart { delay } } else { TimerUpdate::Extend { delay } };
             assert!(QueueCommand::Timer { index: 0, update }.apply(&mut world, unit));
             let current = world.units().get(id).unwrap().owned_goal_queue(0).unwrap();

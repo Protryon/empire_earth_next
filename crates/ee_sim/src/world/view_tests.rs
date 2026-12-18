@@ -998,7 +998,7 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     assert_eq!(world.game_time_ms(), 0);
     assert_eq!(world.simulation_time_ms(), 0);
     assert!(!world.standalone_match());
-    world.shared.clock.publish();
+    world.publish_clock();
     assert_eq!(world.simulation_time_ms(), 37_500);
     assert_eq!(world.game_time_ms(), 0);
     assert!(!world.standalone_match());

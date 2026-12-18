@@ -658,10 +658,10 @@ fn effect_clock_follows_the_retained_session_and_respects_publication() {
     let retained = WorldRead::records_only(&PublishedWorld::new(records, &world.shared));
     let scene = ScenarioContext::from(retained.view().unwrap());
     assert!(!capture_clock(&world, scene, false).running);
-    world.shared.clock.publish();
+    world.publish_clock();
     assert!(capture_clock(&world, scene, false).running);
     assert!(capture_clock(&replacement, scene, false).running);
-    world.shared.clock.retire();
+    world.retire_clock();
     assert!(!capture_clock(&world, scene, false).running);
 
     let offline = ScenarioContext {

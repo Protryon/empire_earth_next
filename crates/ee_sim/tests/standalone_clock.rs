@@ -98,7 +98,7 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
         assert!(target.checkpoint_clock().is_err());
         assert!(target.restore_clock(&bytes).is_err());
     };
-    target.shared.clock.publish();
+    target.publish_clock();
     rejected(&mut target);
     target.set_loaded_seed(Some(19));
     target.retire_clock();

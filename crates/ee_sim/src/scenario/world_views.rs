@@ -1936,7 +1936,7 @@ fn capture_clock(
         time: fields.mTimeOfDay,
         speed: w.game_speed(),
         running: if w.observes_clock(&world.shared.clock) {
-            world.shared.clock.published_time().game_ms().is_some() && world.saved_physics().mTimeOfDayRuns
+            world.clock_is_live() && world.saved_physics().mTimeOfDayRuns
         } else {
             w.physics().is_some_and(|r| r.mTimeOfDayRuns)
         },

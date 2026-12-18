@@ -34,8 +34,7 @@ impl World {
     /// The caller must pause all draws and load work during the snapshot.
     pub fn checkpoint_clock(&self) -> Result<Vec<u8>, &'static str> {
         self.check_pending_load()?;
-        let clock = &self.shared.clock;
-        let timing = self.sampled_timing().checkpoint_timing(clock.published_time.game_ms().is_some())?;
+        let timing = self.sampled_timing().checkpoint_timing()?;
         let image = ClockImage {
             timing,
             seed: self.shared.random.seed(),
@@ -59,7 +58,7 @@ impl World {
             return Err("inconsistent area clock");
         }
         self.check_pending_load()?;
-        self.try_update_timing(|state, published| state.restore_timing(published, image.timing))?;
+        self.try_update_timing(|state| state.restore_timing(image.timing))?;
         self.shared.random.set_seed(image.seed);
         self.shared.effect_random.set_random_seed(image.effects);
         self.shared.effect_random.jitter().seed = image.jitter;
@@ -68,21 +67,20 @@ impl World {
 }
 
 impl ClockState {
-    // Sample publication inside the same session guard as the state access.
-    fn require_unpublished(published: bool) -> Result<(), &'static str> {
-        if published {
+    fn require_unpublished(&self) -> Result<(), &'static str> {
+        if self.live {
             return Err("clock is published");
         }
         Ok(())
     }
 
-    fn checkpoint_timing(&self, published: bool) -> Result<StandaloneTiming, &'static str> {
-        Self::require_unpublished(published)?;
+    fn checkpoint_timing(&self) -> Result<StandaloneTiming, &'static str> {
+        self.require_unpublished()?;
         StandaloneTiming::checked(self.saved, self.standalone_speed.ok_or("standalone rate not installed")?)
     }
 
-    fn restore_timing(&mut self, published: bool, timing: StandaloneTiming) -> Result<(), &'static str> {
-        Self::require_unpublished(published)?;
+    fn restore_timing(&mut self, timing: StandaloneTiming) -> Result<(), &'static str> {
+        self.require_unpublished()?;
         self.saved = timing.saved;
         self.standalone_speed = Some(timing.speed);
         Ok(())
@@ -255,7 +253,7 @@ impl World {
             return Err("trailing native multiplayer bytes");
         }
         let timing = StandaloneTiming::checked(saved, speed)?;
-        self.try_update_timing(|state, published| state.restore_timing(published, timing))?;
+        self.try_update_timing(|state| state.restore_timing(timing))?;
         self.shared.random.set_seed(input.seed);
         Ok(counters)
     }
@@ -271,15 +269,16 @@ mod tests {
         let mut source = ClockState::default();
         source.configure_rate(16, 1.5, true);
         source.saved.mTicksToProcess = 7;
-        let mut target = ClockState::default();
-        assert_eq!(target.restore_timing(true, source.checkpoint_timing(false).unwrap()), Err("clock is published"));
+        let mut target = ClockState { live: true, ..Default::default() };
+        assert_eq!(target.restore_timing(source.checkpoint_timing().unwrap()), Err("clock is published"));
         assert!(target.standalone_speed.is_none());
         assert_eq!(target.saved, EeUnitsPhysicsSaved::default());
-        target.restore_timing(false, source.checkpoint_timing(false).unwrap()).unwrap();
+        target.live = false;
+        target.restore_timing(source.checkpoint_timing().unwrap()).unwrap();
         assert_eq!(target.saved, source.saved);
         assert_eq!(target.standalone_speed, source.standalone_speed);
         target.saved.mShiftModeClock = f32::INFINITY;
-        assert!(target.checkpoint_timing(false).is_err());
+        assert!(target.checkpoint_timing().is_err());
     }
 
     #[test]
@@ -293,7 +292,7 @@ mod tests {
         let image = world.checkpoint_clock().unwrap();
         assert_eq!(step.load(Ordering::Acquire), 91);
         world.update_physics(|saved| saved.mNumTicksDone = 10);
-        world.shared.clock.publish();
+        world.publish_clock();
         step.store(91, Ordering::Release);
         let mut invalid = image.clone();
         invalid[MAGIC.len()..MAGIC.len() + 4].copy_from_slice(&f32::NAN.to_le_bytes());

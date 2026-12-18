@@ -122,8 +122,10 @@ fn recording_access_is_independent_of_a_state_borrow() {
 fn interleaving_a_second_session_preserves_the_entire_input_trace() {
     fn start(seed: u32) -> WorldStore {
         let owner = WorldStore::default();
-        owner.shared().clock.publish();
-        owner.update(|world| world.fixups.restore_tick(7, seed));
+        owner.update(|world| {
+            world.publish_clock();
+            world.fixups.restore_tick(7, seed);
+        });
         owner
     }
 
@@ -682,11 +684,15 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
     }
 
     let live = Connected::default();
-    live.store.shared().clock.publish();
-    live.store.update(|world| world.fixups.restore_tick(7, 123));
+    live.store.update(|world| {
+        world.publish_clock();
+        world.fixups.restore_tick(7, 123);
+    });
     let mut replay = WorldStore::default();
-    replay.shared().clock.publish();
-    replay.update(|world| world.fixups.restore_tick(7, 123));
+    replay.update(|world| {
+        world.publish_clock();
+        world.fixups.restore_tick(7, 123);
+    });
     for unit in 10..18 {
         let (tick, seed) = advance(&live, unit);
         assert_eq!(advance(&replay, unit), (tick, seed));
@@ -696,8 +702,10 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
         assert!(live.store.update(World::take_outputs).is_none());
         if unit == 13 {
             replay = WorldStore::default();
-            replay.shared().clock.publish();
-            replay.update(|world| world.fixups.restore_tick(tick, seed));
+            replay.update(|world| {
+                world.publish_clock();
+                world.fixups.restore_tick(tick, seed);
+            });
         }
     }
 }

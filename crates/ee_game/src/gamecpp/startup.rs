@@ -563,7 +563,11 @@ pub fn ee_gamecpp_startup_threads(
         game_timer().clone(),
     );
     crate::gamecpp::globals::set!(gPhysics, physics.cast());
-    shared.clock.publish();
+    owner.update(std::panic::Location::caller(), |world| {
+        if std::sync::Arc::ptr_eq(&world.shared, &shared) {
+            world.publish_clock();
+        }
+    });
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&shared.preload));
     crate::sim_world::set_enforce_guard(true);
