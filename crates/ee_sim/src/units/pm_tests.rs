@@ -282,8 +282,16 @@ impl PmHost for World {
         })
     }
     fn place_on_ground(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn height_at(&mut self, _obj: u64, p: Ge3DPoint) -> f32 {
-        p.z
+    fn movement_end(&mut self, obj: u64, end: MovementEnd) {
+        let row = self.u(obj);
+        if matches!(end, MovementEnd::WaypointHeight) {
+            if let Some(p) = row.waypoints.first() {
+                row.cx.mHeight = p.z;
+            }
+        } else {
+            let pose = end.bob(row.location, &mut row.cx.mF220, row.class.bob_height, row.class.bob_pitch);
+            self.set_transformation(obj, &pose);
+        }
     }
     fn set_animation(&mut self, obj: u64, a: i32, _b: i32, paused: bool) {
         let u = self.u(obj);
@@ -741,6 +749,23 @@ fn a_blocker_on_the_waypoints_tile_blocks_the_land_step() {
     assert_eq!(io.y.to_bits(), (11.03f32 - 0.05).to_bits());
     // not slowed: no collision time
     assert_eq!(w.u(a).cx.mCollisionResolutionCount, 0.0);
+}
+
+#[test]
+fn retry_charges_the_models_fraction_once_after_sliding_along_a_blocked_tile() {
+    for kind in [Kind::Land, Kind::Hovercraft, Kind::Naval, Kind::SubmergedNaval, Kind::SeaAnimal, Kind::Spaceship] {
+        let mut w = World::new();
+        w.floor_tiles(0, 5, 0, 5);
+        let actor = w.add(at(1.5, 1.5, 0., 0.), 0.5);
+        w.u(actor).cx.mCollisionResolutionCount = 1.;
+        w.tiles.get_mut(&(2, 1)).unwrap().0 = 1;
+        let mut io = Ge3DPoint::new(2.5, 1.5, 0.);
+        let view = w.view_of(actor);
+        assert!(clip_step(&mut w.ctx(), kind, view, GeVector { x: 1., y: 0., z: 0. }, &mut io));
+        assert_eq!(io.x, 1.5);
+        let elapsed = if matches!(kind, Kind::Naval | Kind::Spaceship) { 25.0f32 * 0.33 } else { 25. };
+        assert_eq!(w.u(actor).cx.mCollisionResolutionCount, 1. + elapsed);
+    }
 }
 
 #[test]
@@ -1235,7 +1260,7 @@ fn push_axes_are_mutated_together_and_unchanged_zero_keeps_its_sign() {
     add_push(&mut w.ctx(), u, -2., 1.);
     assert_eq!((w.u(obj).cx.mPushVelocityX, w.u(obj).cx.mPushVelocityY), (1., -3.));
     w.u(obj).cx.mPushVelocityX = -0.;
-    clear_push(&mut w.ctx(), u);
+    clear_push(&mut w.u(u.obj).cx);
     assert_eq!(w.u(obj).cx.mPushVelocityX.to_bits(), (-0.0f32).to_bits());
     assert_eq!(w.u(obj).cx.mPushVelocityY, 0.);
 }

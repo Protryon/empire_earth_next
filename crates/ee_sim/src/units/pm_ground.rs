@@ -16,7 +16,7 @@
 )]
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
-use ee_base::math::um::{floor, um_arccos, um_arctan2, um_cos};
+use ee_base::math::um::{floor, um_arccos, um_arctan2};
 
 use crate::units::pm::*;
 
@@ -284,50 +284,32 @@ fn tile_clip_step(
     (result, slowed, tried_x, tried_y)
 }
 
-/// `EEPMLand::ClipStep` (a retried step counts a tick toward the collision time).
-pub(crate) fn land_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
-    let (mut result, slowed, tried_x, tried_y) = tile_clip_step(c, u, mv, io, Shore::Land);
+/// Return whether the step stands and whether it charged a retry. The
+/// submarine adjusts dive depth before the shared collision timer update.
+pub(super) fn terrain_clip(
+    c: &mut Ctx,
+    kind: Kind,
+    u: EeUnitsPmUnit,
+    mv: GeVector,
+    io: &mut Ge3DPoint,
+) -> (bool, bool) {
+    let shore = if matches!(kind, Kind::Land | Kind::Hovercraft) { Shore::Land } else { Shore::Water };
+    let (mut result, slowed, tried_x, tried_y) = tile_clip_step(c, u, mv, io, shore);
     if result {
         result = clip_step_base(c, mv, io);
     }
-    if slowed && (tried_x || tried_y) {
-        wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time);
+    if kind.is_submerged() {
+        io.z = c.h.location(u.obj).z();
+        if rd!(c, u, mCurrentPhysicsAction) == 0 {
+            c.h.adjust_dive_depth(u.obj, io);
+        }
     }
-    result
-}
-
-/// `EEPMNaval::ClipStep` (a retried step counts 0.33 tick).
-pub(crate) fn naval_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
-    let (mut result, slowed, tried_x, tried_y) = tile_clip_step(c, u, mv, io, Shore::Water);
-    if result {
-        result = clip_step_base(c, mv, io);
-    }
-    if slowed && (tried_x || tried_y) {
-        wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time * 0.33);
-    }
-    result
-}
-
-/// `EEPMSubmergedNaval::ClipStep`: the ship's test; the depth kept (the dive depth in physics action 0); a retried
-/// step counts a tick.
-pub(crate) fn sub_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
-    let (mut result, slowed, tried_x, tried_y) = tile_clip_step(c, u, mv, io, Shore::Water);
-    if result {
-        result = clip_step_base(c, mv, io);
-    }
-    io.z = c.h.location(u.obj).z();
-    if rd!(c, u, mCurrentPhysicsAction) == 0 {
-        c.h.adjust_dive_depth(u.obj, io);
-    }
-    if slowed && (tried_x || tried_y) {
-        wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time);
-    }
-    result
+    (result, slowed && (tried_x || tried_y))
 }
 
 /// `EEPMSpaceship::ClipStep`: terrain, edge and diagonal corners (units never block), retried without x, then y,
 /// else undone; a retried step counts 0.33 tick.
-pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+pub(super) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> (bool, bool) {
     let mut x = floor(io.x);
     let mut y = floor(io.y);
     let mut tried_x = false;
@@ -382,10 +364,7 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
     if result {
         result = clip_step_base(c, mv, io);
     }
-    if tried_x || tried_y {
-        wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time * 0.33);
-    }
-    result
+    (result, tried_x || tried_y)
 }
 
 // ---- EEPMNaval
@@ -414,29 +393,7 @@ pub(crate) fn naval_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     apply_bob(c, k, u);
 }
 
-/// `EEPMNaval::ApplyBob`: the bob phase advanced with game time, the pitch and depth from the class's bob.
-pub(crate) fn naval_apply_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
-    let yaw = heading(&t);
-    let original = rd!(c, u, mF220);
-    let mut phase = c.t.tick_time * 0.001_570_796_5 + original;
-    while phase > PI {
-        phase -= TWO_PI;
-    }
-    if phase != original {
-        wr!(c, u, mF220, phase);
-    }
-    let bob = (um_cos(HALF_PI - phase) + 1.0) * 0.5;
-    let class = c.h.class(u.obj);
-    let pitch = (bob - 0.5) * class.bob_pitch;
-    ypr(&mut t, yaw, pitch, 0.0);
-    let p = Ge3DPoint { x: t.x(), y: t.y(), z: -(class.bob_height * bob) };
-    set_position(&mut t, p);
-    c.h.set_transformation(u.obj, &t);
-}
-
-/// `EEPMNaval::Step1`: turned toward the unit it attacks or heals (or its goal location) while braking, bobbed; a
-/// ship with model parts only spins down.
+/// The braking ship turns toward its target unless its model has parts, in which case it only spins down.
 pub(crate) fn naval_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
@@ -825,7 +782,6 @@ pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit, p: crate::units::motion::E
             c.h.set_location_point(u.obj, l);
         }
     }
-    clear_push(c, u);
 }
 
 /// The tiles a unit's inner collision sphere covers (`Collide` of the submarine and the helicopter): the min and
@@ -1096,12 +1052,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
     c.set_has_arrived(u, distance);
     c.h.set_transformation(u.obj, &t);
-    if let Some(next) = c.h.waypoint_leg(u.obj).map(|leg| leg.target) {
-        let height = c.h.height_at(u.obj, next);
-        if rd!(c, u, mHeight) != height {
-            wr!(c, u, mHeight, height);
-        }
-    }
+    c.h.movement_end(u.obj, MovementEnd::WaypointHeight);
 }
 
 /// `EEPMSpaceship::Step1`: turned toward the unit it attacks or heals (or its goal location) while braking; against

@@ -775,7 +775,7 @@ pub trait PmHost {
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
-    fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
+    fn movement_end(&mut self, obj: u64, end: MovementEnd);
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool);
     /// `SetBlockingUnit(unit)` (0: none)
     fn set_blocking_unit(&mut self, obj: u64, blocker: u64);
@@ -874,16 +874,14 @@ pub(crate) fn add_push(c: &mut Ctx, u: EeUnitsPmUnit, dx: f32, dy: f32) {
     });
 }
 
-pub(crate) fn clear_push(c: &mut Ctx, u: EeUnitsPmUnit) {
-    write_cx(c, u, |cx| {
-        // An unchanged negative zero keeps its original sign bit.
-        if cx.mPushVelocityX != 0. {
-            cx.mPushVelocityX = 0.;
-        }
-        if cx.mPushVelocityY != 0. {
-            cx.mPushVelocityY = 0.;
-        }
-    });
+pub(super) fn clear_push(cx: &mut EeUnitsComplexUnitFields) {
+    // An unchanged negative zero keeps its original sign bit.
+    if cx.mPushVelocityX != 0. {
+        cx.mPushVelocityX = 0.;
+    }
+    if cx.mPushVelocityY != 0. {
+        cx.mPushVelocityY = 0.;
+    }
 }
 
 fn nudge_stationary(c: &mut Ctx, u: EeUnitsPmUnit) {
@@ -1182,12 +1180,70 @@ pub(crate) fn step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
 }
 
-pub(crate) fn apply_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    match k {
-        Kind::Naval => crate::units::pm_ground::naval_apply_bob(c, u),
-        Kind::Helicopter => crate::units::pm_air::heli_apply_bob(c, u),
-        _ => {}
+/// The final transform can move or retire a unit. Resolve its next
+/// waypoint or bob phase only after the transform callbacks return.
+#[derive(Clone, Copy)]
+pub enum MovementEnd {
+    Naval(f32),
+    Hover(f32),
+    WaypointHeight,
+}
+
+impl MovementEnd {
+    pub(super) fn bob(self, mut pose: GeTransformation, phase: &mut f32, height: f32, pitch: f32) -> GeTransformation {
+        use ee_base::math::um::{um_cos, um_sin};
+        let elapsed = match self {
+            Self::Naval(t) | Self::Hover(t) => t,
+            Self::WaypointHeight => unreachable!("not a bobbing model"),
+        };
+        let mut angle = elapsed * 0.001_570_796_5 + *phase;
+        while angle > PI {
+            angle -= TWO_PI;
+        }
+        if angle != *phase {
+            *phase = angle;
+        }
+        let mut p = position(&pose);
+        if matches!(self, Self::Naval(_)) {
+            let yaw = heading(&pose);
+            let bob = (um_cos(HALF_PI - angle) + 1.) * 0.5;
+            ypr(&mut pose, yaw, (bob - 0.5) * pitch, 0.);
+            p.z = -(height * bob);
+        } else {
+            let bob = (um_sin(angle) + 1.) * 0.5;
+            p.z = p.z - height * bob;
+        }
+        set_position(&mut pose, p);
+        pose
     }
+
+    #[cfg(not(test))]
+    fn advance(self, world: &mut crate::World, unit: u64) -> Option<GeTransformation> {
+        let (row, class) = super::rec::unit_and_class_in(world, unit)?;
+        if matches!(self, Self::WaypointHeight) {
+            let next = RouteLeg::read(row)?.target;
+            let class = class.map_or(0, crate::world::UnitClass::as_handle);
+            let height = super::ucn_noted::height_at_in(world, class, unit, [next.x, next.y, next.z]);
+            let cx = &mut super::rec::unit_mut_in(world, unit)?.complex;
+            if cx.mHeight != height {
+                cx.mHeight = height;
+            }
+            return None;
+        }
+        let pose = row.physical_model.location;
+        let (height, pitch) = class.map_or((0., 0.), |class| (class.fields.mBobHeight, class.fields.mBobPitch));
+        let phase = &mut super::rec::unit_mut_in(world, unit)?.complex.mF220;
+        Some(self.bob(pose, phase, height, pitch))
+    }
+}
+
+pub(crate) fn apply_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+    let end = match k {
+        Kind::Naval => MovementEnd::Naval(c.t.tick_time),
+        Kind::Helicopter => MovementEnd::Hover(c.t.tick_time),
+        _ => return,
+    };
+    c.h.movement_end(u.obj, end);
 }
 
 pub(crate) fn remove_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
@@ -1208,6 +1264,8 @@ pub(crate) fn move_unit(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, push: PushMotion
         Kind::Helicopter => crate::units::pm_air::heli_move(c, u, p),
         _ => unreachable!("model has no push phase"),
     }
+    #[cfg(test)]
+    c.h.with_cx_mut(u.obj, &mut clear_push);
 }
 
 pub(crate) fn collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
@@ -1241,15 +1299,20 @@ fn push_moving_with(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, o: EeUnitsPmUnit, pa
 
 /// `ClipStep(unit, move, io, out)`: whether the step stands (`io` moved back or slid when it does not).
 pub(crate) fn clip_step(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
-    match k {
-        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_clip_step(c, u, mv, io),
-        Kind::Naval => crate::units::pm_ground::naval_clip_step(c, u, mv, io),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_clip_step(c, u, mv, io),
-        Kind::Spaceship => crate::units::pm_ground::spaceship_clip_step(c, u, mv, io),
-        Kind::Helicopter => crate::units::pm_air::air_clip_step(c, u, mv, io),
-        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_clip_step(c, u, mv, io),
-        Kind::Projectile | Kind::Missile | Kind::Building => clip_step_base(c, mv, io),
+    let (moved, retried) = match k {
+        Kind::Land | Kind::Hovercraft | Kind::Naval | Kind::SubmergedNaval | Kind::SeaAnimal => {
+            super::pm_ground::terrain_clip(c, k, u, mv, io)
+        }
+        Kind::Spaceship => super::pm_ground::spaceship_clip_step(c, u, mv, io),
+        Kind::Helicopter => return super::pm_air::air_clip_step(c, u, mv, io),
+        Kind::Airplane | Kind::AirAnimal => return super::pm_air::airplane_clip_step(c, u, mv, io),
+        Kind::Projectile | Kind::Missile | Kind::Building => return clip_step_base(c, mv, io),
+    };
+    if retried {
+        let elapsed = if matches!(k, Kind::Naval | Kind::Spaceship) { c.t.tick_time * 0.33 } else { c.t.tick_time };
+        write_cx(c, u, |cx| cx.mCollisionResolutionCount += elapsed);
     }
+    moved
 }
 
 /// `TurnToward(unit, from, to, outA, outB, outC, facing)`: (the angle left, the new rate, the new heading).
@@ -1869,7 +1932,6 @@ fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool, p: crate::units:
     if stopped && c.h.idle_shuffle(u.obj) {
         c.h.set_animation(u.obj, 7, -1, true);
     }
-    clear_push(c, u);
 }
 
 #[derive(Debug, PartialEq)]
@@ -2379,6 +2441,10 @@ pub(super) enum StepStart {
     Contacts(EeUnitsPmTick, AfterMotion),
     #[cfg(not(test))]
     Push(EeUnitsPmTick, PushMotion),
+    #[cfg(not(test))]
+    Finish(EeUnitsPmTick, Option<GeTransformation>),
+    #[cfg(not(test))]
+    Pushed,
     Collapse(super::pm_ground::Collapse),
 }
 
@@ -2415,7 +2481,7 @@ impl StepStart {
         origin: StepOrigin,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
     ) -> Option<PhysicsStep> {
-        let mut host = super::pm_host::Game { owner, recording, aircraft: None };
+        let mut host = super::pm_host::Game { owner, recording, aircraft: None, ending: None };
         let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.
@@ -2440,15 +2506,25 @@ impl StepStart {
                 let unit = host.view(obj);
                 let mut context = Ctx { h: &mut host, t };
                 match origin.work {
-                    Some(input) => {
-                        step_action(&mut context, kind, unit, input);
-                        if input.checks_contacts(kind) {
-                            return Some(PhysicsStep::After { origin, tick: t, roll: true });
-                        }
-                    }
+                    Some(input) => step_action(&mut context, kind, unit, input),
                     None => step0(&mut context, kind, unit),
                 }
+                if let Some(end) = host.ending {
+                    return Some(PhysicsStep::Finish { origin, tick: t, end });
+                }
+                if origin.work.is_some_and(|w| w.checks_contacts(kind)) {
+                    return Some(PhysicsStep::After { origin, tick: t, roll: true });
+                }
             }
+            Self::Finish(t, pose) => {
+                if let Some(pose) = pose {
+                    host.set_transformation(obj, &pose);
+                }
+                if origin.work.is_some_and(|w| w.checks_contacts(kind)) {
+                    return Some(PhysicsStep::After { origin, tick: t, roll: true });
+                }
+            }
+            Self::Pushed => {}
             Self::Contacts(t, outcome) => {
                 let unit = host.view(obj);
                 match outcome.apply(&mut Ctx { h: &mut host, t }, kind, unit) {
@@ -2460,6 +2536,7 @@ impl StepStart {
             Self::Push(t, push) => {
                 let unit = host.view(obj);
                 move_unit(&mut Ctx { h: &mut host, t }, kind, unit, push);
+                return Some(PhysicsStep::Pushed(origin));
             }
         }
         None
@@ -2549,6 +2626,8 @@ enum PhysicsStep {
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
     Push { origin: StepOrigin, tick: EeUnitsPmTick, limit: PushLimit },
     Carrier { origin: StepOrigin, tick: EeUnitsPmTick, flight: AircraftStart },
+    Finish { origin: StepOrigin, tick: EeUnitsPmTick, end: MovementEnd },
+    Pushed(StepOrigin),
     Record(StepOrigin),
 }
 
@@ -2588,6 +2667,25 @@ impl PhysicsStep {
             Self::Carrier { origin, tick, mut flight } => {
                 flight.pose = step.carrier_pose(origin.aircraft().expect("aircraft continuation").animal);
                 return Some(ControlFlow::Continue((StepStart::Aircraft(tick, flight), origin)));
+            }
+            Self::Finish { origin, tick, end } => {
+                let pose = end.advance(step.world, unit);
+                if pose.is_none()
+                    && !step.world.has_outputs()
+                    && origin.work.is_some_and(|work| work.checks_contacts(origin.kind))
+                {
+                    return origin.contacts(step, tick, true, recording.is_some());
+                }
+                return Some(ControlFlow::Continue((StepStart::Finish(tick, pose), origin)));
+            }
+            Self::Pushed(origin) => {
+                if let Some(row) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+                    clear_push(&mut row.complex);
+                }
+                if step.world.has_outputs() {
+                    return Some(ControlFlow::Continue((StepStart::Pushed, origin)));
+                }
+                return origin.finish(step, recording.is_some());
             }
             Self::Record(origin) => return origin.finish(step, recording.is_some()),
         };
