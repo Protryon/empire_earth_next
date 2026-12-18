@@ -207,13 +207,14 @@ fn finish_failed_path(
         append_unit_waypoints(host, unit, &mut path);
         host.deliver_path(unit, PathDelivery::Failed(&path));
     } else {
-        let map = host.current_map();
-        host.prepare_bounded(map);
+        let map = host.prepare_detour();
         let count = path.len().min(10);
         let p = path[path.len() - count];
         let to = (um_floor(p.x), um_floor(p.y));
-        let from = host.path_position(unit, None).tile;
-        let size = host.map_extent(map);
+        // Cleanup may have moved the walker or replaced the terrain.
+        let current = host.path_position(unit, None);
+        let from = current.tile;
+        let size = if map == 0 { 0 } else { current.extent };
         let bounds = bounds_around(from, 26, size);
         let mut rec = Record::new(host, true);
         if rec.on {
@@ -413,12 +414,7 @@ pub(super) fn find_bounded_path(
     let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
     host.prepare_bounded(map);
     let machine = host.prepare_bounded(map);
-    let last = host.map_extent(map).wrapping_sub(1);
-    let low = |v: i32| if v.wrapping_sub(margin) > 0 { v.wrapping_sub(margin) } else { 0 };
-    let high = |v: i32| if v.wrapping_add(margin) < last { v.wrapping_add(margin) } else { last };
-    let bounds =
-        EePathBounds { top: low(raw_from.1), left: low(raw_from.0), right: high(raw_from.0), bottom: high(raw_from.1) };
-    let window = super::path_search::MarginWindow { bounds, limit: margin, tiles: [from, to] };
+    let window = super::path_search::MarginWindow { map, raw_from, limit: margin, tiles: [from, to] };
     host.bind_bounded(unit, kind, None, Some(window));
     if !host.run_bounded(None) {
         return (false, Vec::new());
