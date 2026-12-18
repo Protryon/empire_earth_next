@@ -165,6 +165,7 @@ pub(crate) fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32;
 
 /// `GetGoalLocation`: the target's position (`GetPosition`); a goal without a target leaves the point as it was (the
 /// original faulted).
+#[cfg(test)]
 pub fn location<H: GoalHost>(h: &mut H, goal: u64, inout: [u32; 3]) -> [u32; 3] {
     read_goal(h.session(), goal, |record| current_location(record, inout))
 }
@@ -193,6 +194,7 @@ fn patient_in(record: GoalRecord<'_>) -> (EeCombatHealGoal, u32) {
 }
 
 /// The patient's ID plus elapsed milliseconds, wrapping as a signed long.
+#[cfg(test)]
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     read_goal(h.session(), goal, checksum_in)
 }

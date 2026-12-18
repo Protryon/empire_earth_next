@@ -420,6 +420,7 @@ impl AttackSnapshot {
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
+#[cfg(test)]
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     read_goal(h.session(), goal, checksum_in)
 }

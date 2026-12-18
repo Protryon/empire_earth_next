@@ -153,9 +153,6 @@ pub trait GoalHost {
         })
         .unwrap_or_default()
     }
-    fn path_attempts(&mut self, goal: u64) -> i32 {
-        read_goal(self.session(), goal, |record| record.attempts)
-    }
     #[cfg(test)]
     fn firing_position(&mut self, attacker: u64, target: u64, point: &mut [f32; 3]) {
         panic!("unexpected firing position {attacker} {target} {point:?}")
