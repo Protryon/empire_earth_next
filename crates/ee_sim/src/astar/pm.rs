@@ -23,6 +23,7 @@
 
 use crate::astar::request;
 use std::collections::VecDeque;
+use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Weak};
 
@@ -1113,7 +1114,6 @@ impl PathManager {
     ) -> Option<(bool, (i32, i32))> {
         use super::path_search::ShortStep;
         use super::pm_bounded::try_short_path;
-        use std::ops::ControlFlow;
         let Some(generation) = self.live_generation(host) else {
             return self.during_callback(host, |host| try_short_path(host, request, ShortStep::Start, None));
         };
@@ -2388,16 +2388,11 @@ impl PathManager {
 /// Retain the original reservation across any captured continuation.
 pub(crate) fn replay_graph(owner: &crate::world::game_hooks::WorldStore, request: u64, pending: Option<i32>) -> bool {
     use std::ops::ControlFlow::{Break, Continue};
-    let Some((_, running, result)) =
-        prepare_path(owner, |world, m, _| m.replay_group(world, request, pending)).and_then(Prepared::into_manager)
-    else {
-        return false;
+    let (n, action) = match Detached::prepare(owner, Claim::New, |world, m| m.replay_group(world, request, pending)) {
+        Some(Continue(next)) => next,
+        Some(Break(done)) => return done,
+        None => return false,
     };
-    let n = match result {
-        Break(done) => return done,
-        Continue(n) => n,
-    };
-    let Some(action) = Detached::begin(owner, Claim::Resume(&running), None) else { return false };
     action
         .run(|m, host| loop {
             let Some(action) = Expansion::prepare(m, Queue::Graph, n, false) else {
@@ -2473,32 +2468,37 @@ impl Running {
         self.same_installation(installed) && installed.reserved.ptr_eq(&Arc::downgrade(&self.token))
     }
 
-    fn take(&self, world: &mut crate::World) -> Option<PathManager> {
-        let installed = world.path_manager.as_mut()?;
-        if !self.owns(installed) {
-            return None;
-        }
-        installed.manager.take()
-    }
-
-    fn restore(&self, world: &mut crate::World, m: PathManager) {
-        if let Some(installed) = world.path_manager.as_mut().filter(|i| self.owns(i)) {
+    /// Run the borrowed phase once. A completed operation or a panic
+    /// returns the queues before the edit ends. Only a pending callback
+    /// may carry them out, and only for the original installation.
+    fn advance<B, C>(
+        &self,
+        world: &mut crate::World,
+        body: impl FnOnce(&mut crate::World, &mut PathManager) -> ControlFlow<B, C>,
+    ) -> Option<ControlFlow<B, (C, PathManager)>> {
+        use ControlFlow::{Break, Continue};
+        let installed = world.path_manager.as_mut().filter(|i| self.owns(i))?;
+        let mut manager = installed.manager.take()?;
+        let result = catch_unwind(AssertUnwindSafe(|| body(world, &mut manager)));
+        let destination = world.path_manager.as_mut().filter(|i| self.owns(i));
+        let answer = match result {
+            Ok(Continue(next)) => return destination.map(|_| Continue((next, manager))),
+            Ok(Break(value)) => Ok(value),
+            Err(panic) => Err(panic),
+        };
+        if let Some(installed) = destination {
             debug_assert!(installed.manager.is_none());
-            installed.manager = Some(m);
+            installed.manager = Some(manager);
         }
+        Some(Break(resumed(answer)))
     }
 
-    /// Borrow the queue and remaining World fields together, restoring
-    /// the queue before the outer edit ends even if a fixture unwinds.
     fn edit<T>(
         &self,
         world: &mut crate::World,
         body: impl FnOnce(&mut crate::World, &mut PathManager) -> T,
     ) -> Option<T> {
-        let mut m = self.take(world)?;
-        let result = catch_unwind(AssertUnwindSafe(|| body(world, &mut m)));
-        self.restore(world, m);
-        Some(resumed(result))
+        self.advance(world, |world, m| ControlFlow::Break::<_, ()>(body(world, m)))?.break_value()
     }
 }
 
@@ -2524,39 +2524,47 @@ struct Detached<'a> {
 }
 
 impl<'a> Detached<'a> {
+    fn prepare<B, C>(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        claim: Claim<'_>,
+        body: impl FnOnce(&mut crate::World, &mut PathManager) -> ControlFlow<B, C>,
+    ) -> Option<ControlFlow<B, (C, Self)>> {
+        let ControlFlow::Continue(((), prepared)) = open_path(
+            owner,
+            claim,
+            |_| ControlFlow::Continue::<std::convert::Infallible, _>(()),
+            |world, running, _, _| running.advance(world, body),
+        );
+        let (host, running, outcome) = prepared?.into_manager()?;
+        Some(outcome.map_continue(|(next, manager)| (next, Self { host, running, manager })))
+    }
+
     fn begin(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         claim: Claim<'_>,
         after: Option<AfterCallback>,
     ) -> Option<Self> {
-        let std::ops::ControlFlow::Continue(((), prepared)) = open_path(
-            owner,
-            claim,
-            |_| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(()),
-            |world, running, _, _| {
-                let mut manager = running.take(world)?;
-                match after {
-                    Some(AfterCallback::Grow(action)) => action.grow_after_run(world, &mut manager),
-                    Some(AfterCallback::Graph { machine, search }) => world.graph_searches.restore(machine, *search),
-                    // Reset clears the old pool even without a new installation.
-                    Some(AfterCallback::Spare { pool, machine, search }) if manager.pool == pool => match search {
-                        ReleasedSearch::Graph(mut graph) => {
-                            graph.reset_spare();
-                            world.graph_searches.restore(machine, *graph);
-                            manager.spare_graphs.push_back(machine);
-                        }
-                        ReleasedSearch::Tile(tile) => {
-                            world.tile_searches.restore_spare(machine, *tile);
-                            manager.spare_paths.push_back(machine);
-                        }
-                    },
-                    Some(AfterCallback::Spare { .. }) | None => {}
-                }
-                Some(manager)
-            },
-        );
-        let (host, running, manager) = prepared?.into_manager()?;
-        Some(Self { host, running, manager })
+        let ControlFlow::Continue(((), action)) = Self::prepare(owner, claim, |world, manager| {
+            match after {
+                Some(AfterCallback::Grow(action)) => action.grow_after_run(world, manager),
+                Some(AfterCallback::Graph { machine, search }) => world.graph_searches.restore(machine, *search),
+                // Reset clears the old pool even without a new installation.
+                Some(AfterCallback::Spare { pool, machine, search }) if manager.pool == pool => match search {
+                    ReleasedSearch::Graph(mut graph) => {
+                        graph.reset_spare();
+                        world.graph_searches.restore(machine, *graph);
+                        manager.spare_graphs.push_back(machine);
+                    }
+                    ReleasedSearch::Tile(tile) => {
+                        world.tile_searches.restore_spare(machine, *tile);
+                        manager.spare_paths.push_back(machine);
+                    }
+                },
+                Some(AfterCallback::Spare { .. }) | None => {}
+            }
+            ControlFlow::Continue::<std::convert::Infallible, _>(())
+        })?;
+        Some(action)
     }
 
     fn run<T>(self, body: impl FnOnce(&mut PathManager, &mut PathServices<'a>) -> T) -> Option<T> {
@@ -3059,23 +3067,14 @@ impl<'a> PathUpdate<'a> {
             }
             Continue(None)
         };
-        let Continue(((), prepared)) = open_path(
-            self.owner,
-            Claim::Resume(&self.running),
-            |_| Continue::<std::convert::Infallible, _>(()),
-            |world, running, _, _| {
-                let finished =
-                    running.edit(world, |world, m| work.advance(world, m).map(|result| finish(world, m, result)))?;
-                Some(match finished {
-                    Some(result) => Break(result),
-                    None => Continue(running.take(world)?),
-                })
-            },
-        );
-        let (host, running, outcome) = prepared?.into_manager()?;
+        let outcome =
+            Detached::prepare(self.owner, Claim::Resume(&self.running), |world, m| match work.advance(world, m) {
+                Some(result) => Break(finish(world, m, result)),
+                None => Continue(()),
+            })?;
         match outcome {
             Break(result) => Some(result),
-            Continue(manager) => Detached { host, running, manager }.run_then(|m, host| work.run(m, host), finish),
+            Continue(((), action)) => action.run_then(|m, host| work.run(m, host), finish),
         }
     }
 
@@ -3280,7 +3279,7 @@ impl PathReply {
 /// lookup precedes the queue borrow. An empty queue never claims a warning.
 #[derive(Clone, Copy)]
 enum QueueOp {
-    CancelUnlisted,
+    NoWork,
     HasAutoPath(u64, u32),
     IsPathDone(u64, u32),
     PathGoal(u64, u32),
@@ -3291,7 +3290,21 @@ enum QueueOp {
 impl QueueOp {
     fn read(world: &crate::World, call: PathCall) -> Option<Self> {
         let id = |unit| if unit == 0 { EE_PATH_NO_UNIT } else { super::pm_host::unit_id_in(world, unit) };
+        let queues = world.path_manager.as_ref().and_then(Installed::queues);
         Some(match call {
+            // Empty queues need neither unit lookups nor release callbacks.
+            // Captured calls still open and finish their normal PMRQ scope.
+            PathCall::FreePaths | PathCall::CompletePath { .. }
+                if queues.is_some_and(|m| m.paths.is_empty() && m.auto_paths.is_empty()) =>
+            {
+                Self::NoWork
+            }
+            PathCall::RequestPendingPaths if queues.is_some_and(|m| m.pending.is_empty()) => Self::NoWork,
+            PathCall::CancelPaths { auto_paths, .. }
+                if queues.is_some_and(|m| m.paths.is_empty() && (!auto_paths || m.auto_paths.is_empty())) =>
+            {
+                Self::NoWork
+            }
             // Initial idle can cancel paths before the new unit joins the
             // roster. A nonnull unlisted unit cannot match any node (holds).
             // Keep stale handles on the normal diagnostic path, and still
@@ -3303,7 +3316,7 @@ impl QueueOp {
                         .get_by_handle(unit)
                         .is_some_and(|u| u.rts.mUnitID == crate::units::store::EE_UNIT_ID_UNLISTED) =>
             {
-                Self::CancelUnlisted
+                Self::NoWork
             }
             PathCall::HasAutoPath { unit } => Self::HasAutoPath(unit, id(unit)),
             PathCall::IsPathDone { unit } => Self::IsPathDone(unit, id(unit)),
@@ -3321,7 +3334,7 @@ impl QueueOp {
     fn apply(self, m: &mut PathManager) -> (PathReply, Option<u64>) {
         let missing = |unit, id, empty: bool| (!empty && unit != 0 && id == EE_PATH_NO_UNIT).then_some(unit);
         match self {
-            Self::CancelUnlisted => (PathReply::Done, None),
+            Self::NoWork => (PathReply::Done, None),
             Self::HasAutoPath(unit, id) => {
                 (PathReply::Flag(m.has_auto_path(unit, id)), missing(unit, id, m.auto_paths.is_empty()))
             }
@@ -3581,6 +3594,7 @@ fn run_prepared<'a, T>(
     begin: impl FnOnce(&mut crate::World) -> Opening<T>,
 ) -> Option<Completed<'a, T>> {
     use std::ops::ControlFlow::{Break, Continue};
+    let mut scope = None;
     let opened = open_path(
         owner,
         Claim::New,
@@ -3591,9 +3605,9 @@ fn run_prepared<'a, T>(
             Opening::Start(call, data, operation) => Continue((call, data, operation)),
         },
         |world, running, host, &(call, _, operation)| {
-            let (scope, action) = running.edit(world, |world, m| {
-                let mut scope = super::pm_capture::open_call(world, m, host, &call);
-                let action = if let Some(op) = operation {
+            running.advance(world, |world, m| {
+                scope = super::pm_capture::open_call(world, m, host, &call);
+                if let Some(op) = operation {
                     let (reply, missing) = op.apply(m);
                     if let Some(s) = &mut scope {
                         s.finish(world, m, Some((&call, &reply)));
@@ -3607,14 +3621,8 @@ fn run_prepared<'a, T>(
                     } else {
                         Continue(plan)
                     }
-                };
-                (scope, action)
-            })?;
-            let action = match action {
-                Break(reply) => Break(reply),
-                Continue(plan) => Continue((plan, running.take(world)?)),
-            };
-            Some((scope, action))
+                }
+            })
         },
     );
     let ((c, data, _), prepared) = match opened {
@@ -3625,7 +3633,7 @@ fn run_prepared<'a, T>(
         }
         Continue(detached) => detached,
     };
-    let (host, running, (mut scope, action)) = prepared?.into_manager()?;
+    let (host, running, action) = prepared?.into_manager()?;
     let reply = match action {
         Break((reply, missing)) => {
             missing.emit();

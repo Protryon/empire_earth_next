@@ -1066,8 +1066,8 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
     }
 }
 
-struct CountGroupEdits(Arc<TestOwner>, std::sync::atomic::AtomicUsize);
-impl GameWorld for CountGroupEdits {
+struct CountQueueEdits(Arc<TestOwner>, std::sync::atomic::AtomicUsize);
+impl GameWorld for CountQueueEdits {
     fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
         self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.0.write(caller, edit);
@@ -1079,7 +1079,7 @@ fn forced_group_completion_leaves_the_queue_front_and_pass_count_untouched() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
-    let probe = CountGroupEdits(cell.clone(), AtomicUsize::new(0));
+    let probe = CountQueueEdits(cell.clone(), AtomicUsize::new(0));
     let machine = owner.update(crate::astar::graph_search::tests::group_search);
     let request = request::from_record(owner, &RequestRecord::default());
     with_manager(&probe, |manager, host| {
@@ -1106,7 +1106,7 @@ fn quiet_group_settlement_returns_the_queues_and_request_in_one_edit() {
     for complete in [false, true] {
         let cell = install_for_test();
         let owner: &dyn GameWorld = cell.as_ref();
-        let probe = CountGroupEdits(cell.clone(), AtomicUsize::new(0));
+        let probe = CountQueueEdits(cell.clone(), AtomicUsize::new(0));
         let machine = owner.update(crate::astar::graph_search::tests::group_search);
         let request = request::from_record(owner, &RequestRecord::default());
         let target = with_manager(owner, |m, host| {
@@ -1714,6 +1714,45 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     run_fixups();
     assert_eq!(with_manager(owner, |m, _| m.pending.last().copied()), Some(Some(Pending { unit: 5, x: 7, y: 8 })));
     assert_eq!(with_manager(other, |m, _| m.pending.clone()), Some(vec![Pending { unit: 42, x: 8, y: 9 }]));
+}
+
+#[test]
+fn callback_preparation_never_transfers_stale_queues_or_loses_them_on_unwind() {
+    let mut world = crate::World::new();
+    install(&mut world);
+    let running = world.path_manager.as_mut().unwrap().reserve().unwrap();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        running.advance::<(), ()>(&mut world, |_, m| {
+            m.lcc = 31;
+            panic!("opening edit");
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(running.edit(&mut world, |_, m| m.lcc), Some(31));
+    let stale = running.advance(&mut world, |world, _| {
+        world.path_manager = None;
+        install(world);
+        ControlFlow::Continue::<(), _>(())
+    });
+    assert!(stale.is_none());
+    assert_eq!(world.path_manager.as_ref().unwrap().queues().unwrap().lcc, 0);
+}
+
+#[test]
+fn empty_queues_skip_detachment_and_missing_unit_diagnostics() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let owner = install_for_test();
+    let probe = CountQueueEdits(owner.clone(), AtomicUsize::new(0));
+    for command in [
+        PathCall::FreePaths,
+        PathCall::RequestPendingPaths,
+        PathCall::CompletePath { unit: 77 },
+        PathCall::CancelPaths { unit: 77, auto_paths: true },
+    ] {
+        assert_eq!(call(&probe, command), PathReply::Done);
+        assert_eq!(probe.1.swap(0, Ordering::Relaxed), 1);
+    }
+    assert!(!owner.0.lock().unwrap().reported_missing_path_unit);
 }
 
 #[test]
