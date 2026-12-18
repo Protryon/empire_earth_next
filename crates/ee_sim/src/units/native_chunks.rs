@@ -99,7 +99,7 @@ impl NativeChunks {
         let mut world = world;
         world.set_ai_seed(self.seed);
         let players = super::NativePlayers::read(&self.players, &self.header, objects, tech, &self.roster, engines)?;
-        let terrain = super::NativeTerrain::decode(&self.map, self.terrain_types()?)?;
+        let terrain = super::NativeTerrain::from_suffix(&self.map, self.terrain_types()?)?;
         let setup = players
             .stage(world, &self.header, &self.start, &self.physics)?
             .stage_terrain(terrain, &self.roster, &self.start)?
