@@ -675,3 +675,29 @@ fn effect_clock_follows_the_retained_session_and_respects_publication() {
     let admitted = ScenarioContext { offline_speed: Some(3.), ..offline };
     assert_eq!(capture_clock(&world, admitted, false).speed, 3.);
 }
+
+#[test]
+fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
+    use crate::ids::PlayerId;
+    use crate::scenario::trigger_members::OfflineTrigger;
+    use crate::world::{game_hooks::WorldStore, Player};
+
+    let mut world = crate::World::new();
+    let manager = world.scenario_mut().new_manager();
+    let slot = PlayerId::new(2).unwrap();
+    world.set_player(slot, Box::new(Player::new()));
+    let owner = WorldStore::new(world);
+    let scene = ScenarioContext {
+        owner: Some(&owner),
+        offline: Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false }),
+        ..Default::default()
+    };
+    let recipient = scene.roster_slot(2).unwrap();
+    let replacement = Box::new(Player::new());
+    let handle = replacement.as_handle();
+    let original = owner.update(|world| world.set_player(slot, replacement)).unwrap();
+    assert_ne!(original.as_handle(), handle);
+    assert_eq!(scene.edit(|phase| phase.roster_slot(2)), Some(handle));
+    assert_eq!(owner.inspect(|world| recipient.resolve(world)), Some(handle));
+    assert_eq!(scene.edit(|phase| phase.roster_slot(3)), None);
+}

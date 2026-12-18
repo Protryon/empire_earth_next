@@ -69,9 +69,6 @@ impl CaptureWorld for Game<'_> {
             cinematic: self.scene.cinematic(),
         }
     }
-    fn player(&mut self, index: usize) -> u64 {
-        self.scene.player(index).unwrap_or(0)
-    }
     fn player_count(&mut self) -> usize {
         self.scene.players()
     }
