@@ -90,7 +90,7 @@ pub(super) fn apply(
 static CHEATS: super::slots::Slots<EeAppCheats> = super::slots::Slots::new();
 pub(super) fn initialize() {
     let key = CHEATS.insert(EeAppCheats::new(&mut Host(None, None)));
-    let old = super::globals::swap!(gCheatCodes, key as *mut std::ffi::c_void);
+    let old = super::globals::swap!(gCheatCodes, core::ptr::without_provenance_mut(key));
     CHEATS.remove(old as usize);
 }
 pub(super) fn shutdown() {

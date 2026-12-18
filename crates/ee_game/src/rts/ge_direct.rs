@@ -4,8 +4,6 @@
 //! logical members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
 //! asserts them), a `GEScreen` a `cppobj::ScreenShell`; the C++ inline member each shim called is the statement here.
 
-use core::ffi::c_void;
-
 use ee_render::dx7::api::Gx;
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::RawHost;
@@ -255,7 +253,7 @@ pub(crate) fn mouse_new() {
     use ee_base::ts::ReentrantMutex;
     let desktop = ee_base::plat_winit::primary_display_size().unwrap_or_default();
     let owner = MICE.insert(MouseOwner { fields: super::mouse::initial_fields(desktop), input: ReentrantMutex::new() });
-    crate::gamecpp::globals::set!(gMouse, owner as *mut c_void);
+    crate::gamecpp::globals::set!(gMouse, core::ptr::without_provenance_mut(owner));
 }
 
 pub(crate) fn mouse_delete() {

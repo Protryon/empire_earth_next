@@ -992,6 +992,13 @@ impl<H: ServerHost> Server<H> {
         self.signal(EV_MAIN_EXIT);
         self.wait_event(EV_MAIN_FINISHED, WAIT_INFINITE);
     }
+    /// Local connection requests enter the same world callback as remote
+    /// requests. Take the reentrant tick lock first on both paths.
+    pub(crate) fn with_communications_tick<R>(&self, apply: impl FnOnce() -> R) -> R {
+        let _tick = self.sct_lock.lock();
+        apply()
+    }
+
     pub fn lock_send_communications_tick(&self) {
         self.sct_lock.enter();
     }
@@ -1207,11 +1214,12 @@ impl<H: ServerHost> Server<H> {
                 // Tick delivery holds this lock while entering the world. Take
                 // it first here too, before the host enters the world and
                 // re-enters the tick lock to update lobby slots.
-                let _tick = self.sct_lock.lock();
-                if self.game_state.load(SeqCst) == STATE_OPEN {
-                    self.mm().register_slot(self.msg_slot(m));
-                    self.host.process_system_message(m);
-                }
+                self.with_communications_tick(|| {
+                    if self.game_state.load(SeqCst) == STATE_OPEN {
+                        self.mm().register_slot(self.msg_slot(m));
+                        self.host.process_system_message(m);
+                    }
+                });
             }
             MSG_CLIENT_DISCONNECTION_NOTIFICATION => {
                 // Disconnect can also unregister a slot under the tick lock.

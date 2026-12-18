@@ -742,7 +742,20 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         self.1.inspect(std::panic::Location::caller(), |sim_world| player_send_to_slot(player, sim_world))
     }
     fn filter_player_input(&self, m: usize) -> bool {
-        logic::filter_input(&mut Frame::new(self.0, true).session(), m as u64, |edit| self.1.command(edit))
+        logic::filter_input(&mut Frame::new(self.0, true).session(), m as u64, |edit| {
+            // The host joins through the local input filter. A remote join
+            // already holds the tick lock while waiting for this same world.
+            if nemsg::message_type(m) == ee_net::net::server::MSG_CLIENT_CONNECTION_REQUEST {
+                return handles(self.0)
+                    .server
+                    .and_then(|server| server.with_communications_tick(|| self.1.command(edit)))
+                    .unwrap_or_else(|| {
+                        nemsg::release(m);
+                        false
+                    });
+            }
+            self.1.command(edit)
+        })
     }
     fn prepare_local_input(&self, m: usize) {
         logic::prepare_input(&mut Frame::new(self.0, true).session(), m as u64, |host| {

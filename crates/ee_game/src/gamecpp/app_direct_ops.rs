@@ -529,7 +529,7 @@ mod imp {
             g::get!(gMouse) as usize,
             ee_base::ts::ThreadPriority::Normal,
         );
-        g::set!(gGraphics, obj.raw() as *mut c_void);
+        g::set!(gGraphics, core::ptr::without_provenance_mut(obj.raw()));
     }
 
     pub(crate) fn scenario_manager_new(

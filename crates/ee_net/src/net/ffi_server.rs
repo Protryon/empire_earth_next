@@ -635,6 +635,10 @@ impl ServerId {
     pub fn start_waiting_for_reconnects(self, time: u32) -> Result<(), NetError> {
         self.op(|srv| srv.start_waiting_for_reconnects(time))
     }
+    /// Keep this transport and the tick guard alive until the edit returns.
+    pub fn with_communications_tick<R>(self, apply: impl FnOnce() -> R) -> Option<R> {
+        Some(self.live()?.with_communications_tick(apply))
+    }
     pub fn lock_send_communications_tick(self) -> Result<(), NetError> {
         self.op(|srv| srv.lock_send_communications_tick())
     }
@@ -902,6 +906,7 @@ mod tests {
 
     /// Every call on a handle that names no server: reads `None`, operations [`NetError::Gone`], nothing done.
     fn assert_gone(gone: ServerId) {
+        assert!(gone.with_communications_tick(|| panic!("retired server ran a world edit")).is_none());
         assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
         assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
         assert_eq!(gone.record_playback_mode(), None);
