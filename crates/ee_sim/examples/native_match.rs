@@ -8,6 +8,14 @@ use ee_sim::{
     units::{tick_driver::offline::InputTape, world_save::NativeChunks},
 };
 
+// Match EE-SIM's continued trace so ordinary diff tools can compare runs.
+fn print_sample(label: &str, sample: &ee_sim::units::world_save::NativeSample, inputs: u32) {
+    println!(
+        "{label} pt={} tick={} ms={} rng={:08x} oos={:08x} units={}/{:08x} ai={:08x} inputs={inputs}",
+        sample.completed, sample.tick, sample.ms, sample.rng, sample.oos, sample.units.0, sample.units.1, sample.ai
+    );
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paths = std::env::args_os().skip(1).collect::<Vec<_>>();
     let [root, archive, recording] = paths.as_slice() else {
@@ -23,7 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut tape = InputTape::at_save(&bytes, pt)?;
     let mut session = setup.into_session(Default::default())?;
     let mut replies = ReplyReplay::default();
-    println!("LOADED {:?}", session.sample());
+    let mut ct = 0_u64;
+    print_sample("LOADED", &session.sample(), session.processed_inputs());
     while let Some(mut batch) = tape.next_batch_or_end(pt)? {
         let (ticks, steps) =
             session.replay_batch(&mut batch, db.ai.scripts(&db.engines, &mut replies), Default::default())?;
@@ -40,7 +49,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if sample.completed != pt {
                 return Err(format!("expected PT {pt}, got {}", sample.completed).into());
             }
-            println!("CT {sample:?} inputs={}", session.processed_inputs());
+            ct += 1;
+            print_sample(&format!("CT {ct}"), &sample, session.processed_inputs());
         }
     }
     Ok(())
