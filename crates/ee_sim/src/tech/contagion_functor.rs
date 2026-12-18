@@ -176,9 +176,9 @@ pub struct Cast {
 impl ContagionFunctor {
     pub fn from_fields(class: &EeCalamityClassFields, fields: EeContagionFunctorFields) -> Self {
         let effects = match fields.mKind {
-            EE_CALAMITY_FUNCTOR_FIRE => [class.mGraphicEffect2 as usize, 0, 0],
-            EE_CALAMITY_FUNCTOR_MIND_CONTROL => [class.mGraphicEffect3 as usize, 0, 0],
-            EE_CALAMITY_FUNCTOR_AREA => [0, class.mGraphicEffect2 as usize, class.mGraphicEffect3 as usize],
+            EE_CALAMITY_FUNCTOR_FIRE => [class.mGraphicEffect2, 0, 0],
+            EE_CALAMITY_FUNCTOR_MIND_CONTROL => [class.mGraphicEffect3, 0, 0],
+            EE_CALAMITY_FUNCTOR_AREA => [0, class.mGraphicEffect2, class.mGraphicEffect3],
             _ => [0; 3],
         };
         Self { fields, effects }

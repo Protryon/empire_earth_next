@@ -342,15 +342,17 @@ pub(crate) fn gv_header_players() -> u32 {
 
 #[test]
 fn option_and_player_shims_preserve_widths_and_null_defaults() {
-    let mut options = EeAppOptionsFields { mEpochStart: -2, mLoadType: u32::MAX, ..Default::default() };
-    let o = core::ptr::from_mut(&mut options) as usize;
+    let o = global_objects::new_options();
+    global_objects::edit_options(o, |fields| {
+        fields.mEpochStart = -2;
+        fields.mLoadType = u32::MAX;
+    });
     assert_eq!(lo_epoch_start(o), -2);
     assert_eq!(lo_load_type(o), i64::from(u32::MAX));
     assert_eq!(lo_epoch_start(0), 0);
     assert!(!lo_multiplayer(0));
 
-    let mut player = EeAppOptionsPlayerFields::default();
-    let p = core::ptr::from_mut(&mut player) as usize;
+    let p = global_objects::opt_slot(o, 0);
     lp_set_kind(p, (1_u64 << 32) + 3);
     lp_set_loaded_type(p, -1);
     lp_set_is_ready(p, true);
@@ -359,6 +361,7 @@ fn option_and_player_shims_preserve_widths_and_null_defaults() {
     assert!(lp_is_ready(p));
     lp_set_is_ready(0, true);
     assert!(!lp_is_ready(0));
+    global_objects::delete_game_options(o);
 }
 
 #[test]

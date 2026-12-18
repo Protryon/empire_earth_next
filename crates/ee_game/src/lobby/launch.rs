@@ -524,7 +524,7 @@ pub(crate) mod session {
 /// process).
 pub(crate) fn local_address(protocol: usize, adapter: u32) -> usize {
     static ADDRESS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let address = *ADDRESS.get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::new())) as usize);
+    let address = *ADDRESS.get_or_init(crate::gamecpp::str_new);
     let local = ee_net::net::ffi_protocol::pr_local_address(protocol, adapter);
     crate::gamecpp::wstr::assign(address, &local);
     address

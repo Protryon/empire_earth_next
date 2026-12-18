@@ -1537,11 +1537,12 @@ pub fn fill_render_lists(
     }
     super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset(owner);
+    let sight = super::map::Sight::capture(player, sim_world);
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
     for [y, first, last] in rows {
         for x in first..=last {
             let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64, y as i64);
-            if !super::map::tile_visible_to(tile, player) && !free_camera {
+            if !sight.visible(tile) && !free_camera {
                 continue;
             }
             for first in super::map::tile_units(tile) {
@@ -1556,7 +1557,7 @@ pub fn fill_render_lists(
                     }
                 }
             }
-            if !super::map::tile_seen_by(tile, player) && !free_camera {
+            if !sight.seen(tile) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile) {
                     let image = dop::image(sim_world, d);
                     if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {

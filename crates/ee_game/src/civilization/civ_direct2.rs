@@ -364,9 +364,9 @@ pub(crate) fn cbh_close_form() -> i32 {
 fn print_builder_label(value: crate::civilization::civ_whole::LabelValue<'_>) {
     use crate::gamecpp::wstr;
     use crate::ui_host::scratch::WideSlot as S;
-    let format = wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchCBFormat) as usize);
+    let format = wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchCBFormat));
     let bytes = crate::civilization::civ_whole::format_label(&format, value);
-    wstr::assign(crate::ui_host::str_direct::scratch(S::kScratchCBString) as usize, &bytes);
+    wstr::assign(crate::ui_host::str_direct::scratch(S::kScratchCBString), &bytes);
 }
 
 pub(crate) fn cbh_print_float(value: f32) {
@@ -430,7 +430,7 @@ pub(crate) fn civf_chat() {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     use crate::ui_host::scratch::WideSlot as S;
     use ee_sim::message_ids::EEMessageID as M;
-    let text = crate::ui_host::str_direct::scratch_handle(S::kScratchCFText);
+    let text = crate::ui_host::str_direct::scratch(S::kScratchCFText);
     let m = new_record(M::kMessageInGameChat as u8, &[V::string(&crate::gamecpp::wstr::bytes(text as usize))]);
     crate::editor::es_direct::send_local(m);
 }

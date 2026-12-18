@@ -790,12 +790,6 @@ pub(crate) fn set_game_window(
     std::mem::replace(&mut *owner, window)
 }
 
-/// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.
-pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
-    // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
-    unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
-}
-
 /// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum EffectQueue {

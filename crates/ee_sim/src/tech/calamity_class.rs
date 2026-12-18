@@ -23,7 +23,6 @@
 
 use super::calamity_update::kind;
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
-use crate::world::unit_class_fields::{EeCxxGraphicEffect, EeCxxSoundObject};
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
 /// name of this record; 236 bytes on every target). Gap-free, from the file itself (36 records of 0xec bytes): the
@@ -456,14 +455,14 @@ pub struct EeCalamityClassFields {
     pub mMaximumInterval: f32,
     pub mSightBonus: f32,
     /// the record's effects +0x94..+0xa0
-    pub mGraphicEffect1: *mut EeCxxGraphicEffect,
-    pub mGraphicEffect2: *mut EeCxxGraphicEffect,
-    pub mGraphicEffect3: *mut EeCxxGraphicEffect,
-    pub mGraphicEffect4: *mut EeCxxGraphicEffect,
+    pub mGraphicEffect1: usize,
+    pub mGraphicEffect2: usize,
+    pub mGraphicEffect3: usize,
+    pub mGraphicEffect4: usize,
     /// the record's sounds +0xd4, +0xd8
-    pub mSound: *mut EeCxxSoundObject,
-    pub mSecondarySound: *mut EeCxxSoundObject,
-    pub mFunctor: *mut EeCxxContagionFunctor,
+    pub mSound: usize,
+    pub mSecondarySound: usize,
+    pub mFunctor: usize,
 }
 
 impl Default for EeCalamityClassFields {
@@ -525,20 +524,15 @@ impl Default for EeCalamityClassFields {
             mMinimumInterval: 0.0,
             mMaximumInterval: 0.0,
             mSightBonus: 0.0,
-            mGraphicEffect1: std::ptr::null_mut(),
-            mGraphicEffect2: std::ptr::null_mut(),
-            mGraphicEffect3: std::ptr::null_mut(),
-            mGraphicEffect4: std::ptr::null_mut(),
-            mSound: std::ptr::null_mut(),
-            mSecondarySound: std::ptr::null_mut(),
-            mFunctor: std::ptr::null_mut(),
+            mGraphicEffect1: 0,
+            mGraphicEffect2: 0,
+            mGraphicEffect3: 0,
+            mGraphicEffect4: 0,
+            mSound: 0,
+            mSecondarySound: 0,
+            mFunctor: 0,
         }
     }
-}
-
-/// `EEContagionFunctor` (opaque; rust/cbindgen.toml's rename)
-pub struct EeCxxContagionFunctor {
-    _opaque: [u8; 0],
 }
 
 /// What the C++ knows of the class's effects and sounds when it asks: which are set

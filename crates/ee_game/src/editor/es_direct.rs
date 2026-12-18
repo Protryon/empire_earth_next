@@ -1259,7 +1259,7 @@ pub fn cl_read_ulong(mut file: FileHandle, value: crate::ui_host::game_cpp::EeSc
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(mut file: FileHandle) -> i32 {
-    crate::gamecpp::wstr::with_handle(str_direct::scratch(S::kScratchChatLogString) as usize, |value| {
+    crate::gamecpp::wstr::with_handle(str_direct::scratch(S::kScratchChatLogString), |value| {
         value.load(&mut file).code()
     })
 }
@@ -1530,7 +1530,7 @@ pub fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::Lobb
 
 /// `validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
 pub fn validate_save_game(spec: FileHandle, sim_world: &ee_sim::World) -> bool {
-    let message = str_direct::scratch_handle(S::kScratchShimMessage);
+    let message = str_direct::scratch(S::kScratchShimMessage);
     crate::gamecpp::persist_save::validate(spec, message as usize, sim_world)
 }
 

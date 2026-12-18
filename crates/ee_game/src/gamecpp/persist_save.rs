@@ -388,8 +388,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &
 #[cfg(not(test))]
 pub(crate) fn error_message() -> P {
     static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *LOAD_SAVE_ERROR_MSG
-        .get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::from_bytes(b""))) as usize)
+    *LOAD_SAVE_ERROR_MSG.get_or_init(crate::gamecpp::str_new)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.

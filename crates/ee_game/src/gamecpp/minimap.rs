@@ -46,31 +46,32 @@ struct MiniMapIoHost<'a> {
     /// the world's map (its terrain and vertex colours); 0 outside a game
     map: P,
     player: P,
+    sight: Option<super::map::Sight>,
 }
 
 impl<'a> MiniMapIoHost<'a> {
-    fn new(world: &PublishedWorld, camera: &'a CameraTargets) -> Self {
+    fn new(world: &PublishedWorld, camera: &'a CameraTargets, sim_world: &ee_sim::World) -> Self {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
-        Self { map: world.map, player: world.current(), camera }
+        let player = world.current();
+        let sight = (player != 0).then(|| super::map::Sight::capture(player, sim_world));
+        Self { map: world.map, player, camera, sight }
     }
 }
 
 impl CellVisibility for MiniMapIoHost<'_> {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
-        let player = self.player;
         let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
-        tile == 0 || super::map::tile_seen_by(tile, player) || self.camera.free()
+        tile == 0 || self.sight.is_some_and(|s| s.seen(tile)) || self.camera.free()
     }
 }
 impl MiniMapHost for MiniMapIoHost<'_> {
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
-        let player = self.player;
         let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
         if tile == 0 {
             return None;
         }
-        let (visibility, sees_all) = super::map::player_tile_sight(tile, player);
+        let (visibility, sees_all) = self.sight?.word(tile);
         Some(tile_sight(visibility, sees_all, self.camera))
     }
     fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, sim_world: &ee_sim::World) {
@@ -162,7 +163,7 @@ fn redraw(world: PublishedWorld, minimap: &MiniMap, camera: &CameraTargets, sim_
     }
     let r = super::map::rts(world.map);
     minimap.visit(|map| {
-        let mut host = MiniMapIoHost::new(&world, camera);
+        let mut host = MiniMapIoHost::new(&world, camera, sim_world);
         map.layers.width = r.mL195614;
         map.layers.height = r.mL195610;
         map.layers.redraw(&mut host, sim_world);
@@ -221,7 +222,7 @@ fn redraw_pixels(rect: [i32; 4], sim_world: &ee_sim::World) {
         let camera = &sim_world.shared.camera;
         let recording = &sim_world.shared.recording;
         minimap.visit(|map| {
-            let mut host = MiniMapIoHost::new(&world, &camera);
+            let mut host = MiniMapIoHost::new(&world, camera, sim_world);
             map.layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
                 ee_app_capture_minimap_pixels(&recording, rect, bits, pitch);
             });

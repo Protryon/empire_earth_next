@@ -224,7 +224,7 @@ pub(crate) fn chat_line(t: &[u8]) {
     crate::editor::es_direct::add_chat_log(EeScreensShimText::of(t), 0);
 }
 pub(crate) fn sbt_chat_add_string() {
-    let value = crate::gamecpp::wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchSBTString) as usize);
+    let value = crate::gamecpp::wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchSBTString));
     chat_line(&value);
 }
 pub(crate) fn mf_chat_log_error(rec: &FormCallHead) {
@@ -238,7 +238,7 @@ pub(crate) fn sbt_text_length(rec: &FormCallHead) -> i64 {
 /// `SBC(call).mText += EEScratch<UWideString>(kScratchSBSuffix)`.
 pub(crate) fn sb_text_append_suffix(call: &mut BoxCallHead) {
     let mut text = call.text.bytes().to_vec();
-    let suffix = crate::gamecpp::wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchSBSuffix) as usize);
+    let suffix = crate::gamecpp::wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchSBSuffix));
     text.extend_from_slice(&suffix);
     call.text.assign_bytes(&text);
 }

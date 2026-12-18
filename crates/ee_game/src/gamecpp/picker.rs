@@ -177,9 +177,8 @@ struct Walk {
 
 #[derive(Clone, Copy)]
 struct Candidate {
-    viewer: P,
+    ally: bool,
     id: ee_sim::ids::UnitId,
-    owner: P,
     land_building: bool,
 }
 
@@ -220,9 +219,8 @@ impl PickHost for Walk {
                 };
                 Some((
                     Candidate {
-                        viewer: super::map::local_player(world),
+                        ally: super::map::player_is_ally(super::map::local_player(world), owner as P, world),
                         id: world.units().id_of_handle(u.as_handle())?,
-                        owner: owner as P,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory as usize),
                     },
                     EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX },
@@ -236,8 +234,7 @@ impl PickHost for Walk {
         if question == EeGfxPickQuestion::LandBuilding {
             return unit.land_building;
         }
-        let current = unit.viewer;
-        super::map::player_is_ally(current, unit.owner)
+        unit.ally
     }
 
     fn group_nonempty(&mut self, sim_world: &ee_sim::World) -> bool {
@@ -417,7 +414,7 @@ mod tests {
     fn a_ranked_pick_cannot_follow_a_recycled_slot() {
         let mut units = Units::new();
         let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
-        let hit = Candidate { viewer: 0, id, owner: 0, land_building: false };
+        let hit = Candidate { ally: true, id, land_building: false };
         assert_eq!(hit.carrier(&units), Some(handle as P));
         units.remove(id).unwrap();
         let (next, _) = units.insert(Box::new(Unit::new(false)), false);

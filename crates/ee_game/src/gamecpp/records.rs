@@ -120,33 +120,6 @@ pub(crate) fn with_upgrade<R>(
     world.upgrade(s as u64).map(read).expect("live class upgrade")
 }
 
-/// Copies of a player's `RTSPlayer` record and saved numbers, taken without the `World` borrow.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PresentedPlayer {
-    pub rts: EeUnitsRtsPlayerFields,
-    pub saved: EeUnitsPlayerSaved,
-}
-
-/// Player `pl`'s records for presentation reads (map sight, minimap, picking, effect visibility) that run from draw
-/// passes or inside a `World` borrow, where [`try_with_player`] would panic. Later: snapshot these facts in Pass 0
-/// and drop this read. Copies only; it never lends a reference.
-pub(crate) fn presented_player(pl: P) -> PresentedPlayer {
-    assert!(pl != 0, "presented_player: no player");
-    let player: *const Player = core::ptr::with_exposed_provenance(pl);
-    // SAFETY: validity: `pl` is a handle the game read from the World's roster or a unit's owner, the address of a
-    // `Box<Player>` the World keeps (never moved) until the player is removed between frames; it is aligned and of
-    // type `Player`. Exclusivity: no reference is made, only the two `Copy` records are read by value through raw
-    // field pointers, so no `&mut Player` held elsewhere is aliased by a reference from here. Concurrency: callers
-    // read under the world's read lock (the frame capture, `WorldScope::read`) or on the thread holding its write
-    // lock, so no player edit runs at the same time: the C++'s own rule for these reads.
-    unsafe {
-        PresentedPlayer {
-            rts: core::ptr::addr_of!((*player).rts).read(),
-            saved: core::ptr::addr_of!((*player).saved).read(),
-        }
-    }
-}
-
 /// A calamity's remembered tile (x, y).
 pub fn cal_tile(c: P) -> [u32; 2] {
     let t = with_calamity(c, |h| h.tail.mTilePlaceHolder1);
@@ -700,7 +673,7 @@ mod tests {
             assert_eq!(player_id(pl, sim_world), 3);
             assert_eq!(player_saved(pl, sim_world).mEnemies[2], 1);
             assert_eq!(with_player(pl, |p| p.fields.mShareBonus, sim_world), 7);
-            assert_eq!(presented_player(pl).rts.mPlayerID, 3);
+            assert_eq!(player_rts(pl, sim_world).mPlayerID, 3);
             // no player: None, not a dangling record
             assert_eq!(try_with_player(0, |p| p.rts.mPlayerID, sim_world), None);
             assert_eq!(try_with_player_mut(pl + 8, |p| p.rts.mPlayerID, sim_world), None);

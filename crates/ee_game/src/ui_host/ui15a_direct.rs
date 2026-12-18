@@ -77,13 +77,13 @@ pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_w
 
 /// `CEC.Load(EEShimText(file), kScratchCampaignEditorKept, true)`.
 pub(crate) fn cem_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept);
+    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
     crate::campaign::campaign_load(editor_campaign(), file.bytes(), err as usize, true, sim_world) as u32
 }
 
 /// `CEC.Save(kScratchCampaignEditorKept)`.
 pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept);
+    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
     crate::campaign::campaign_save(editor_campaign(), err as usize, sim_world) as u32
 }
 
@@ -373,7 +373,7 @@ pub(crate) fn rc_si_post_load() {
 /// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
 pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
     let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
-    let err = str_direct::scratch_handle(S::kScratchCampaignError);
+    let err = str_direct::scratch(S::kScratchCampaignError);
     crate::campaign::campaign_load(es_direct::active_campaign(), file, err as usize, false, sim_world)
 }
 
@@ -602,8 +602,8 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 
 /// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
 pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
-    let name = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchPgsFileName) as usize);
-    let err = str_direct::scratch_handle(S::kScratchPgsError);
+    let name = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchPgsFileName));
+    let err = str_direct::scratch(S::kScratchPgsError);
     crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false, sim_world) as u32
 }
 
@@ -1320,7 +1320,7 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
 
 pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64, sim_world: &ee_sim::World) {
     let name = crate::gamecpp::player_name(player as usize, sim_world);
-    let fmt = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchMFFormat) as usize);
+    let fmt = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchMFFormat));
     let text = format_str_ulong(&fmt, &name, time as u32);
     call.text.assign_bytes(&text);
 }
@@ -1967,7 +1967,7 @@ pub(crate) fn cem_lines_clear() {
     EDITOR_LINES.lock().unwrap().clear();
 }
 pub(crate) fn cem_list(sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept);
+    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
     // ListScenarioFiles appends, deduplicating against previous entries even if a later file fails.
     let mut lines = std::mem::take(&mut *EDITOR_LINES.lock().unwrap());
     let result =

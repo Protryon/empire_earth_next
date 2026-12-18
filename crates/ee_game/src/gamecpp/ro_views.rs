@@ -280,7 +280,7 @@ pub fn terrain_frame_starting(
     let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
         super::render_object::terrain_setup(g, owner, camera, sim_world);
-        let all_seen = super::records::presented_player(current).rts.mSeesAll || camera.free();
+        let all_seen = super::records::player_rts(current, sim_world).mSeesAll || camera.free();
         let live = sim_world.map_by_handle(map as u64).expect("frame map");
         owner.terrain_views.write(map).update_fog_of_war(&live.terrain, all_seen);
         live.tile_runs.as_slice().iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect()

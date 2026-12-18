@@ -131,30 +131,33 @@ pub(crate) fn tile_terrain_type(t: P) -> i32 {
     with_tile(t, |tile| tile.terrain_type() as i32)
 }
 
-/// Keep the visibility word and its player's override together when a caller
-/// needs both thresholds. A visibility of one is visible but not explored.
-pub(crate) fn player_tile_sight(tile: P, player: P) -> (u32, bool) {
-    let r = super::records::presented_player(player).rts;
-    (tile_visibility(tile, r.mPlayerID as usize), r.mSeesAll)
+/// Copy only the viewer facts needed throughout a terrain pass.
+#[derive(Clone, Copy)]
+pub(crate) struct Sight {
+    id: usize,
+    all: bool,
+}
+impl Sight {
+    pub(crate) fn capture(player: P, world: &ee_sim::World) -> Self {
+        super::records::with_player(player, |p| Self { id: p.rts.mPlayerID as usize, all: p.rts.mSeesAll }, world)
+    }
+    pub(crate) fn word(self, tile: P) -> (u32, bool) {
+        (tile_visibility(tile, self.id), self.all)
+    }
+    pub(crate) fn seen(self, tile: P) -> bool {
+        self.all || tile_visibility(tile, self.id) > 1
+    }
+    pub(crate) fn visible(self, tile: P) -> bool {
+        self.all || tile_visibility(tile, self.id) > 0
+    }
 }
 
-/// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn tile_visible_to(t: P, player: P) -> bool {
-    let (visibility, sees_all) = player_tile_sight(t, player);
-    visibility > 0 || sees_all
-}
-
-/// `player->IsAlly(other)`: the same player, or not its enemy.
-pub(crate) fn player_is_ally(player: P, other: P) -> bool {
-    use super::records::presented_player;
-    other == player || presented_player(player).saved.mEnemies[presented_player(other).rts.mPlayerID as usize] == 0
-}
-
-/// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.
-pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
-    let (visibility, sees_all) = player_tile_sight(t, player);
-    visibility > 1 || sees_all
+pub(crate) fn player_is_ally(player: P, other: P, world: &ee_sim::World) -> bool {
+    if player == other {
+        return true;
+    }
+    let Some(id) = super::records::try_with_player(other, |p| p.rts.mPlayerID as usize, world) else { return false };
+    super::records::try_with_player(player, |p| p.saved.mEnemies.get(id) == Some(&0), world).unwrap_or(false)
 }
 
 /// `tile->mDoppelgangers`: the doppelgangers seen on the tile.

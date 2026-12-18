@@ -200,9 +200,9 @@ impl Session {
                 linked: [0; 3],
             })]);
             if kind == FIRE {
-                spell.mGraphicEffect2 = effects.get(0) as *mut _;
+                spell.mGraphicEffect2 = effects.get(0);
             } else {
-                spell.mGraphicEffect1 = effects.get(0) as *mut _;
+                spell.mGraphicEffect1 = effects.get(0);
             }
         }
         if kind == DROP_OBJECT {

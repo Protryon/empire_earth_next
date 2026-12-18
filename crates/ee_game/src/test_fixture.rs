@@ -104,7 +104,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::tile_seen_by(c.h as usize, crate::gamecpp::map::local_player(sim_world)))
+            i64::from(gc::map::Sight::capture(gc::map::local_player(sim_world), sim_world).seen(c.h as usize))
         }
         Op::CanDelete => {
             if c.h == 0 {

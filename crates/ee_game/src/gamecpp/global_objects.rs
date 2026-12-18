@@ -313,7 +313,7 @@ const _: () = {
 fn next_key() -> usize {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(FIRST_KEY + 3 * STRIDE);
-    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
         n.checked_add(STRIDE).filter(|&k| k <= isize::MAX as usize)
     })
     .expect("record keys exhausted")
@@ -469,32 +469,34 @@ fn names(key: usize) -> Option<(&'static RwLock<Names>, usize)> {
     }
     None
 }
-pub(super) struct Strings<T>(RwLock<BTreeMap<usize, Arc<parking_lot::Mutex<T>>>>);
-impl<T> Strings<T> {
+pub(super) struct OwnedRecords<T>(RwLock<BTreeMap<usize, Arc<RwLock<T>>>>);
+impl<T> OwnedRecords<T> {
     const fn new() -> Self {
         Self(RwLock::new(BTreeMap::new()))
     }
     pub(super) fn insert(&self, value: T) -> usize {
         let key = next_key();
-        self.0.write().insert(key, Arc::new(parking_lot::Mutex::new(value)));
+        self.0.write().insert(key, Arc::new(RwLock::new(value)));
         key
     }
     pub(super) fn remove(&self, key: usize) {
         self.0.write().remove(&key);
     }
+    fn get(&self, key: usize) -> Arc<RwLock<T>> {
+        self.0.read().get(&key).cloned().expect("live record key")
+    }
     fn edit<R>(&self, key: usize, f: impl FnOnce(&mut T) -> R) -> R {
         let _access = STRINGS.exclusive();
-        let value = self.0.read().get(&key).cloned().expect("live text key");
-        let mut guard = value.lock();
-        f(&mut guard)
+        f(&mut self.get(key).write())
     }
 }
-pub(super) static WIDE: Strings<UWideString> = Strings::new();
-pub(super) static NARROW: Strings<UString> = Strings::new();
+pub(super) static CAPTURES: OwnedRecords<ee_sim::world::heads::CalamityHead> = OwnedRecords::new();
+pub(super) static CLASSES: OwnedRecords<ee_sim::tech::calamity_class::EeCalamityClassFields> = OwnedRecords::new();
+pub(super) static FUNCTORS: OwnedRecords<ee_sim::tech::contagion_functor::ContagionFunctor> = OwnedRecords::new();
+pub(super) static WIDE: OwnedRecords<UWideString> = OwnedRecords::new();
+pub(super) static NARROW: OwnedRecords<UString> = OwnedRecords::new();
 pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut UWideStringM) -> R) -> R {
-    if address < FIRST_KEY {
-        return edit_record(&STRINGS, address, 0, f);
-    }
+    assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
     if address.is_multiple_of(STRIDE) {
         return WIDE.edit(address, f);
     }
@@ -527,9 +529,7 @@ pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut UWideStringM) -> 
     })
 }
 pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut UString) -> R) -> R {
-    if address < FIRST_KEY {
-        return edit_record(&STRINGS, address, 0, f);
-    }
+    assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
     if address.is_multiple_of(STRIDE) {
         return NARROW.edit(address, f);
     }
@@ -636,11 +636,19 @@ pub fn world_fields(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::
 
 /// Read the calamity record at `c` (a `CalamityHead`, published by ee_sim or the game's staging).
 pub fn with_calamity<R>(c: usize, f: impl FnOnce(&ee_sim::world::heads::CalamityHead) -> R) -> R {
+    if c >= FIRST_KEY {
+        let _access = CALAMITIES.shared();
+        return f(&CAPTURES.get(c).read_recursive());
+    }
     read_record(&CALAMITIES, c, 0, f)
 }
 
 /// Change the calamity record at `c`.
 pub fn edit_calamity<R>(c: usize, f: impl FnOnce(&mut ee_sim::world::heads::CalamityHead) -> R) -> R {
+    if c >= FIRST_KEY {
+        let _access = CALAMITIES.exclusive();
+        return f(&mut CAPTURES.get(c).write());
+    }
     edit_record(&CALAMITIES, c, 0, f)
 }
 
@@ -656,7 +664,8 @@ pub fn calamity_links(c: usize) -> ee_sim::tech::calamity_record::EeCalamityLink
 
 /// A copy of the calamity class record at `kl`.
 pub fn calamity_class(kl: usize) -> ee_sim::tech::calamity_class::EeCalamityClassFields {
-    read_record(&CALAMITIES, kl, 0, |k: &ee_sim::tech::calamity_class::EeCalamityClassFields| *k)
+    let _access = CALAMITIES.shared();
+    *CLASSES.get(kl).read_recursive()
 }
 
 /// Change the calamity class record at `kl`.
@@ -664,12 +673,14 @@ pub fn edit_calamity_class<R>(
     kl: usize,
     f: impl FnOnce(&mut ee_sim::tech::calamity_class::EeCalamityClassFields) -> R,
 ) -> R {
-    edit_record(&CALAMITIES, kl, 0, f)
+    let _access = CALAMITIES.exclusive();
+    f(&mut CLASSES.get(kl).write())
 }
 
 /// A copy of the contagion functor at `fu` (a class's, made by `functor_new`).
 pub fn contagion_functor(fu: usize) -> ee_sim::tech::contagion_functor::ContagionFunctor {
-    read_record(&CALAMITIES, fu, 0, |f: &ee_sim::tech::contagion_functor::ContagionFunctor| *f)
+    let _access = CALAMITIES.shared();
+    *FUNCTORS.get(fu).read_recursive()
 }
 
 /// Change the contagion functor at `fu`.
@@ -677,7 +688,8 @@ pub fn edit_contagion_functor<R>(
     fu: usize,
     f: impl FnOnce(&mut ee_sim::tech::contagion_functor::ContagionFunctor) -> R,
 ) -> R {
-    edit_record(&CALAMITIES, fu, 0, f)
+    let _access = CALAMITIES.exclusive();
+    f(&mut FUNCTORS.get(fu).write())
 }
 
 /// Read the plain members of the game state at `st`.
@@ -1133,11 +1145,8 @@ mod tests {
 
     #[test]
     fn calamity_records_are_borrowed_one_writer_at_a_time() {
-        use ee_sim::tech::calamity_class::EeCalamityClassFields;
-        let record = Box::new(ee_sim::world::heads::CalamityHead::empty());
-        let class = Box::new(EeCalamityClassFields::default());
-        let c = &*record as *const ee_sim::world::heads::CalamityHead as usize;
-        let kl = &*class as *const EeCalamityClassFields as usize;
+        let c = CAPTURES.insert(ee_sim::world::heads::CalamityHead::empty());
+        let kl = CLASSES.insert(Default::default());
         edit_calamity(c, |h| h.links.mClass = kl as _);
         edit_calamity_class(kl, |k| k.mClassFlags = 5);
         assert_eq!(calamity_links(c).mClass as usize, kl);
@@ -1148,14 +1157,20 @@ mod tests {
         assert!(std::panic::catch_unwind(|| with_calamity(c, |_| edit_calamity_class(kl, |_| ()))).is_err());
         assert!(std::panic::catch_unwind(|| calamity_fields(0)).is_err());
         // the class's contagion functor is under the same lock
-        let functor = Box::new(ee_sim::tech::contagion_functor::ContagionFunctor::default());
-        let fu = &*functor as *const ee_sim::tech::contagion_functor::ContagionFunctor as usize;
+        let fu = FUNCTORS.insert(Default::default());
         edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);
         assert_eq!(contagion_functor(fu).fields.mUpdates, 3);
         assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| contagion_functor(fu))).is_err());
         CALAMITIES_HELD.with(|held| assert_eq!(held.get(), 0));
-        assert_eq!(class.mClassFlags, 5);
-        assert_eq!(functor.fields.mUpdates, 3);
+        CLASSES.remove(kl);
+        FUNCTORS.remove(fu);
+        CAPTURES.remove(c);
+        assert!(panics(|| {
+            calamity_class(kl);
+        }));
+        assert!(panics(|| {
+            calamity_fields(c);
+        }));
     }
 
     #[test]

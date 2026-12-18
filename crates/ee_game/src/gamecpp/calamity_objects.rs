@@ -79,7 +79,7 @@ fn puts(file: ee_base::fs::FileHandle, text: &str, sim_world: &mut ee_sim::World
 
 /// Allocate a blank calamity for deserialization, without loading class assets.
 pub fn blank_calamity() -> P {
-    ee_sim::world::heads::CalamityHead::empty().publish()
+    super::global_objects::CAPTURES.insert(ee_sim::world::heads::CalamityHead::empty())
 }
 
 /// `delete calamity`: the destructor's body, the object freed (Vecs dropped automatically).
@@ -100,8 +100,7 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P,
             Release::ReleaseSounds => release_sounds(c),
         }
     }
-    // Created by CalamityHead::publish, deleted once.
-    drop(super::take_boxed::<ee_sim::world::heads::CalamityHead>(c));
+    super::global_objects::CAPTURES.remove(c);
 }
 
 fn stop_sounds(handle: P) {
@@ -187,7 +186,7 @@ pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
 use ee_sim::tech::calamity_record::Calamities;
 use std::sync::Arc;
 
-/// Unique owner of the boxed record at its stable legacy address. Simulation
+/// Unique owner of the registered class and its media. Simulation
 /// reads use its ClassSnapshot rather than borrowing the native allocation.
 #[derive(Debug)]
 struct GameClass {
@@ -197,7 +196,7 @@ struct GameClass {
 
 impl GameClass {
     fn load(data: &EeCalamityData, table: Arc<ee_sim::world::graphic_effects::GraphicEffects>) -> Self {
-        let handle = Box::into_raw(Box::<EeCalamityClassFields>::default()) as P;
+        let handle = crate::gamecpp::global_objects::CLASSES.insert(Default::default());
         calamity_class_initialize(&table, handle, data);
         Self { handle, table }
     }
@@ -206,8 +205,7 @@ impl GameClass {
 impl Drop for GameClass {
     fn drop(&mut self) {
         release_class_media(&self.table, self.handle);
-        // SAFETY: GameClass::load allocates this record once. Only this owner frees it.
-        drop(super::take_boxed::<EeCalamityClassFields>(self.handle));
+        super::global_objects::CLASSES.remove(self.handle);
     }
 }
 
@@ -464,7 +462,7 @@ fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, k
             cc::Release::Functor => {
                 functor_delete(table, crate::gamecpp::records::calamity_class(kl).mFunctor as P);
                 {
-                    let value = std::ptr::null_mut();
+                    let value = 0;
                     crate::gamecpp::records::edit_calamity_class(kl, |r| r.mFunctor = value)
                 };
             }
@@ -514,20 +512,19 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
         if i < 4 {
             let e = table.get(id as u32);
             crate::gamecpp::records::edit_calamity_class(kl, |k| {
-                *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
-                    e as *mut _
+                *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] = e
             });
             if e != 0 {
                 table.retain(e);
             }
         } else if i == 4 {
             {
-                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32) as *mut _;
+                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32);
                 crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSound = value)
             };
         } else {
             {
-                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32) as *mut _;
+                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32);
                 crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSecondarySound = value)
             };
         }
@@ -537,7 +534,7 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
     let kind = cc::ee_calamity_class_functor_kind(d.mClassEnum);
     if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
         {
-            let value = functor_new(table, kl, kind) as *mut _;
+            let value = functor_new(table, kl, kind);
             crate::gamecpp::records::edit_calamity_class(kl, |r| r.mFunctor = value)
         };
     }
@@ -639,7 +636,7 @@ fn functor_new(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, ki
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         table.retain(functor.effects[0]);
     }
-    Box::into_raw(Box::new(functor)) as P
+    super::global_objects::FUNCTORS.insert(functor)
 }
 
 /// `delete functor` (none when NULL): the fire's burning effect released.
@@ -650,8 +647,7 @@ fn functor_delete(table: &ee_sim::world::graphic_effects::GraphicEffects, fu: P)
     if super::records::contagion_functor(fu).fields.mKind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         table.release(functor_effect(fu, 0));
     }
-    // SAFETY: made by `functor_new`, deleted once (the class's media list clears its pointer)
-    drop(super::take_boxed::<ContagionFunctor>(fu));
+    super::global_objects::FUNCTORS.remove(fu);
 }
 
 pub(super) fn cast(c: P) -> Cast {
@@ -678,7 +674,7 @@ mod tests {
         let db = &env.calamities;
         let mut class = Box::<EeCalamityClassFields>::default();
         class.mClassEnum = 26;
-        let handle = Box::into_raw(class).expose_provenance();
+        let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
         let row = GameClass { handle, table: env.graphic_effects().clone() };
         owner.calamity_classes.install(db, vec![Some(row)]);
         let c = owner.update(std::panic::Location::caller(), |world| {
@@ -711,7 +707,7 @@ mod tests {
         let owner = crate::sim_world::WorldCell::isolated();
         let mut fields = Box::<EeCalamityClassFields>::default();
         fields.mClassEnum = 13;
-        let class = std::ptr::from_mut(fields.as_mut()).expose_provenance();
+        let class = crate::gamecpp::global_objects::CLASSES.insert(*fields);
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mClass = class;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
@@ -743,7 +739,7 @@ mod tests {
         let mut fields = Box::<EeCalamityClassFields>::default();
         fields.mClassEnum = 15;
         let mut record = ee_sim::world::heads::CalamityHead::empty();
-        record.links.mClass = std::ptr::from_mut(fields.as_mut()).expose_provenance();
+        record.links.mClass = crate::gamecpp::global_objects::CLASSES.insert(*fields);
         record.links.mSound = 42;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
         for request in [OrderMedia::StartSecondary { handle }, OrderMedia::UpdateSecondary { handle }] {
@@ -776,7 +772,7 @@ mod tests {
         for kind in [3, 4, 9, 24] {
             let mut class = Box::<EeCalamityClassFields>::default();
             class.mClassEnum = kind;
-            let handle = Box::into_raw(class).expose_provenance();
+            let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
             rows.push(Some(GameClass { handle, table: env.graphic_effects().clone() }));
             let mut record = ee_sim::world::heads::CalamityHead::empty();
             record.links.mClass = handle;
@@ -806,7 +802,7 @@ mod tests {
         let db = &env.calamities;
         let mut class = Box::<EeCalamityClassFields>::default();
         class.mClassEnum = 20;
-        let handle = Box::into_raw(class).expose_provenance();
+        let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
         owner.calamity_classes.install(db, vec![Some(GameClass { handle, table: env.graphic_effects().clone() })]);
         let make = || {
             let mut record = ee_sim::world::heads::CalamityHead::empty();
@@ -838,7 +834,7 @@ mod tests {
         let install = |owner: &crate::sim_world::WorldCell| {
             let shared = owner.shared();
             let env = &shared.environment;
-            let handle = Box::into_raw(Box::<EeCalamityClassFields>::default()) as P;
+            let handle = crate::gamecpp::global_objects::CLASSES.insert(Default::default());
             let row = GameClass { handle, table: env.graphic_effects().clone() };
             owner.calamity_classes.install(&env.calamities, vec![None, Some(row)]);
             handle

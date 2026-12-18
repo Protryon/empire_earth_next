@@ -98,11 +98,6 @@ impl CalamityHead {
             tail: EeCalamityTail { mEffectGeneration: vec![0; 6], mTilePlaceHolder1: EeCalamityTile::default() },
         }
     }
-
-    /// Hand off a temporary copy to the legacy capture reader.
-    pub fn publish(self) -> usize {
-        Box::into_raw(Box::new(self)).expose_provenance()
-    }
 }
 
 use super::calamity_class as cc;
