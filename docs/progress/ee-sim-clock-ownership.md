@@ -308,9 +308,11 @@ would change checkpoint continuation.
 1. `TickDriver::admit` retains the data table before the first draw.
    In `World::start_physics_tick`, zero debt returns without drawing.
    Otherwise advance the f32 clock, derive integer game time, publish it,
-   and remember the pre-draw game-over flag. Release the borrow for
-   `random.generate()`. Resume on the same owner to write mTickRandom,
-   shift start times and subtract one from **current** debt. A terminal
+   and remember the pre-draw game-over flag. Take the draw in this edit
+   if `World::draw_before_delivery` succeeds. Otherwise release the borrow,
+   deliver pending outputs, call `random.generate()` and check the session
+   on return. Write mTickRandom, shift start times and subtract one from
+   **current** debt. A terminal
    tick consumes the draw and debt but skips active units and completion.
 2. Active-unit updates precede the civilization timer. Its notice can
    change the resource check. Preserve the strict warning and expiry
@@ -344,3 +346,39 @@ Run `standalone_clock`, `standalone_daylight`, `standalone_round`,
 Compare uninterrupted and restored checkpoint bytes and captures,
 including deferred restart, terminal tick debt, unit step numbers,
 RNG times, storm scheduling and scenario speed changes.
+
+## Moving the gameplay random stream into World
+
+The tick and wind draws now run during their respective World edits when
+nothing can observe the boundary. Both still advance the one generator in
+`SharedWorld.random`. Its `Arc<RandomStream>` and state mutex remain until
+the last caller outside World has migrated. Copying the seed into a second
+generator between edits would lose draws or resets made by reentrant code.
+
+A pending output can reseed the generator **before** the next draw. An
+observer receives the advanced seed **after** the draw and can draw again.
+`World::draw_before_delivery` checks pending outputs first. The stream then
+checks for tracing or a test observer while holding the same guard used to
+advance the generator. A refusal consumes nothing. The driver releases
+World before retrying. The ordering is exercised by
+`pending_output_can_reseed_before_both_tick_and_wind_draws` in
+`ee_sim/tests/physics_replay.rs` and
+`a_borrowed_draw_defers_traced_steps_without_changing_the_series` in
+`ee_base/src/random/mod.rs`.
+
+Remaining ownership work
+
+1. Route seed installation, restore and startup draws through explicit
+   session edits. Check the game paths in `rts/physics.rs`,
+   `gamecpp/message.rs` and `gamecpp/session_objs.rs`. A retained session
+   handle must never advance the replacement session.
+2. Move gameplay draws into the phases that use their results. Where an
+   output can run first, drain it and revalidate the session before the
+   edit. Separate the generator step from delivery of its diagnostic record
+   so tracing and test callbacks can run after release.
+3. Once no caller can advance a retained handle, put the generator directly
+   in World. Publish the seed only where an external reader needs it.
+   Preserve raw seed zero on restore and `RandomStream::generate_int`'s
+   wrapping bounds and `lrintf` conversion. The low-level generator's
+   integer conversion differs near the signed upper limit. Keep independent
+   effect streams separate.
