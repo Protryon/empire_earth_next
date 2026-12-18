@@ -664,6 +664,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 session = world_save::NativeSession::from_portable(fresh, &bytes, counters).unwrap_or_else(|error| {
                     panic!("portable resume failed for {} at CT {}: {error}", path.display(), expected.ct)
                 });
+                let encoded = session.portable_checkpoint().unwrap_or_else(|error| {
+                    panic!("portable resave failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                if encoded != bytes {
+                    let offset = encoded.iter().zip(&bytes).take_while(|(a, b)| a == b).count();
+                    panic!("portable resave differs in {} at CT {}, byte {offset}", path.display(), expected.ct);
+                }
                 eprintln!("Resumed portable session for {}", path.display());
             } else if portable && index == 0 {
                 let size = session.check_portable_checkpoint().unwrap_or_else(|error| {
