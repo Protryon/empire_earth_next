@@ -1,5 +1,5 @@
 //! Patrol numbers are shared by all players. The player list owns the route,
-//! each listed point holds a backlink, and installed goals add their own holds.
+//! each listed point holds a backlink, and towns and goals add their own holds.
 //! Point order is significant for both traversal and closest-point ties.
 use super::{PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
 use crate::units::{patrol_group::GroupFields, player_lists::PlayerList, select::EE_UNIT_TYPE_PATH_POINT};
@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Route {
     fields: GroupFields,
     points: Vec<SavedUnitId>,
+    // Towns are installed separately, before units. The numeric identifier
+    // survives vacant slots, allocator changes and route number zero.
+    towns: Vec<i32>,
     references: u32,
 }
 
@@ -17,6 +20,26 @@ struct Route {
 pub(super) struct Patrols {
     next: u32,
     lists: BTreeMap<PlayerId, Vec<Route>>,
+}
+
+fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<u64, &'static str> {
+    let player = world.player(seat).ok_or("missing patrol owner")?;
+    let lists = player.lists.as_deref().ok_or("missing patrol owner lists")?;
+    let mut found = None;
+    for &handle in &lists[PlayerList::Towns] {
+        if handle == 0 {
+            continue;
+        }
+        let town = &world.towns().get(handle).ok_or("missing patrol town")?.town;
+        if town.mTownID != id {
+            continue;
+        }
+        if town.mPlayer.raw() as u64 != player.as_handle() || found.is_some() {
+            return Err("ambiguous patrol town");
+        }
+        found = Some(handle);
+    }
+    found.ok_or("missing patrol town")
 }
 
 impl Patrols {
@@ -35,6 +58,19 @@ impl Patrols {
         let mut backlinks = 0;
         for (seat, p) in world.players().filter(|(seat, _)| player.is_none_or(|id| id == *seat)) {
             let Some(lists) = p.lists.as_deref() else { continue };
+            let mut links = BTreeMap::<u64, Vec<i32>>::new();
+            for &handle in &lists[PlayerList::Towns] {
+                if handle == 0 {
+                    continue;
+                }
+                let town = &world.towns().get(handle).ok_or("missing patrol town")?.town;
+                if let Some(group) = town.mPatrolGroup {
+                    if town_handle(world, seat, town.mTownID)? != handle {
+                        return Err("mismatched patrol town");
+                    }
+                    links.entry(group.to_raw()).or_default().push(town.mTownID);
+                }
+            }
             for &raw in &lists[PlayerList::Patrols] {
                 if player.is_some() {
                     return Err("patrols require a full unit archive");
@@ -56,7 +92,12 @@ impl Patrols {
                 let fields =
                     GroupFields { id: route.id(), is_loop: route.is_loop(), is_town_patrol: route.is_town_patrol() };
                 let references = route.references().try_into().map_err(|_| "too many patrol references")?;
-                saved.lists.entry(seat).or_default().push(Route { fields, points, references });
+                let mut towns = links.remove(&raw).unwrap_or_default();
+                towns.sort_unstable();
+                saved.lists.entry(seat).or_default().push(Route { fields, points, towns, references });
+            }
+            if !links.is_empty() {
+                return Err("unlisted town patrol");
             }
         }
         if player.is_none() {
@@ -82,15 +123,19 @@ impl Patrols {
             return Err("partial archive contains patrols");
         }
         let mut routes = BTreeMap::new();
+        let mut towns = BTreeSet::new();
         let mut points = BTreeMap::new();
         for (&owner, list) in &self.lists {
             for route in list {
                 let id = route.fields.id;
                 if id >= self.next
                     || route.points.is_empty()
-                    || routes.insert(id, (owner, route, 1 + route.points.len())).is_some()
+                    || routes.insert(id, (owner, route, 1 + route.points.len() + route.towns.len())).is_some()
                 {
                     return Err("invalid patrol route");
+                }
+                if !route.towns.is_sorted() || route.towns.iter().any(|&town| town <= 0 || !towns.insert(town)) {
+                    return Err("invalid patrol town");
                 }
                 for &point in &route.points {
                     let row = archive.rows.get(&point).ok_or("missing patrol point")?;
@@ -132,6 +177,14 @@ impl Patrols {
         if self.seats().any(|seat| world.player(seat).and_then(|p| p.lists.as_deref()).is_none()) {
             return Err("missing patrol owner lists");
         }
+        for (&seat, routes) in &self.lists {
+            for &id in routes.iter().flat_map(|route| &route.towns) {
+                let handle = town_handle(world, seat, id)?;
+                if world.towns().get(handle).unwrap().town.mPatrolGroup.is_some() {
+                    return Err("town already has a patrol");
+                }
+            }
+        }
         Ok(())
     }
 
@@ -143,6 +196,11 @@ impl Patrols {
                 let handles = keys.clone().map(|key| world.units().handle_of(key).unwrap()).collect();
                 let group = world.patrol_groups_mut().restore_listed(route.fields, handles);
                 world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Patrols].push(group.to_raw());
+                for &id in &route.towns {
+                    let handle = town_handle(world, seat, id).expect("validated patrol town");
+                    world.towns_mut().get_mut(handle).unwrap().town.mPatrolGroup = Some(group);
+                    world.patrol_groups_mut().get_raw_mut(group.to_raw()).unwrap().retain();
+                }
                 for key in keys {
                     world.units_mut().get_mut(key).unwrap().complex.mPatrolGroup = Some(group);
                 }
@@ -162,11 +220,21 @@ impl Patrols {
             file.write_u32(list.len() as u32)?;
             for route in list {
                 file.write_u32(route.fields.id)?;
-                file.write_u8(u8::from(route.fields.is_loop) | (u8::from(route.fields.is_town_patrol) << 1))?;
+                file.write_u8(
+                    u8::from(route.fields.is_loop)
+                        | (u8::from(route.fields.is_town_patrol) << 1)
+                        | (u8::from(!route.towns.is_empty()) << 2),
+                )?;
                 file.write_u32(route.references)?;
                 file.write_u32(route.points.len() as u32)?;
                 for point in &route.points {
                     file.write_u32(point.raw())?;
+                }
+                if !route.towns.is_empty() {
+                    file.write_u32(route.towns.len() as u32)?;
+                    for &town in &route.towns {
+                        file.write_i32(town)?;
+                    }
                 }
             }
         }
@@ -194,7 +262,7 @@ impl Patrols {
                 let flags = file.read_u8().map_err(|_| "missing patrol flags")?;
                 let references = file.read_u32().map_err(|_| "missing patrol references")?;
                 let n = file.read_u32().map_err(|_| "missing patrol length")? as usize;
-                if flags > 3 || n == 0 || n > remaining {
+                if flags > 7 || n == 0 || n > remaining {
                     return Err("invalid patrol data");
                 }
                 remaining -= n;
@@ -203,7 +271,17 @@ impl Patrols {
                 for _ in 0..n {
                     points.push(SavedUnitId::new(file.read_u32().map_err(|_| "missing patrol point")?));
                 }
-                list.push(Route { fields, points, references });
+                let mut towns = Vec::new();
+                if flags & 4 != 0 {
+                    let count = file.read_u32().map_err(|_| "missing patrol town count")?;
+                    if count == 0 || count >= references {
+                        return Err("invalid patrol town count");
+                    }
+                    for _ in 0..count {
+                        towns.push(file.read_i32().map_err(|_| "missing patrol town")?);
+                    }
+                }
+                list.push(Route { fields, points, towns, references });
             }
             lists.insert(owner, list);
         }
