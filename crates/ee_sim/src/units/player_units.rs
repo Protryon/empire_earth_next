@@ -752,7 +752,7 @@ struct RemovalFacts {
     wonder: bool,
     hero: bool,
     clearing: bool,
-    game_screen: bool,
+    update_forest: bool,
 }
 
 impl Removal {
@@ -777,7 +777,10 @@ impl Removal {
                 && u.complex != 0
                 && super::player_views::unit_info(world, u.complex).ai_kind == AI_KIND_HERO,
             clearing: state.as_ref().is_some_and(|v| v.clearing()),
-            game_screen: state.is_some_and(|v| v.game_screen_active()),
+            update_forest: state.map_or_else(
+                || u.tree && super::rec::standalone_orders(world) && super::rec::order_terrain(world).is_some(),
+                |v| v.game_screen_active(),
+            ),
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
@@ -869,7 +872,7 @@ impl Removal {
                     return (!facts.clearing && (u.blocks_tile || u.category == CATEGORY_GATE))
                         .then_some(RemovalCall::Wall)
                 }
-                Self::Forest => return (u.tree && facts.game_screen).then_some(RemovalCall::Forest),
+                Self::Forest => return (u.tree && facts.update_forest).then_some(RemovalCall::Forest),
             };
         }
     }
@@ -1530,7 +1533,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         && unit.complex != 0
                         && self.h.unit_info(unit.complex).ai_kind == AI_KIND_HERO;
                     let info =
-                        RemovalFacts { unit, wonder, hero, clearing: state.clearing, game_screen: state.game_screen };
+                        RemovalFacts { unit, wonder, hero, clearing: state.clearing, update_forest: state.game_screen };
                     step.decide(info, &mut saved.borrow_mut(), &mut fields.borrow_mut())
                 }
                 #[cfg(not(test))]
