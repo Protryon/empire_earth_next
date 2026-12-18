@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::capture::Recording;
-use std::cell::RefCell;
 use std::sync::{atomic::Ordering, Arc};
 
 use crate::app::capture_record::Record;
@@ -50,7 +49,7 @@ pub(super) enum Kind {
 
 /// The outermost active query owns the record through nested calls.
 pub struct Query {
-    record: Option<(Arc<Recording>, RefCell<Record>)>,
+    record: Option<(Arc<Recording>, Record)>,
 }
 
 impl Query {
@@ -68,7 +67,7 @@ impl Query {
             .map(|stream| {
                 let mut record = Record::for_recording(CNTQ, stream.clone());
                 record.u32(kind as u32);
-                (stream.clone(), RefCell::new(record))
+                (stream.clone(), record)
             });
         Query { record }
     }
@@ -76,17 +75,17 @@ impl Query {
     pub fn on(&self) -> bool {
         self.record.is_some()
     }
-    pub fn i(&self, v: i64) {
-        if let Some((_, record)) = &self.record {
-            record.borrow_mut().i32(v as i32);
+    pub fn i(&mut self, v: i64) {
+        if let Some((_, record)) = &mut self.record {
+            record.i32(v as i32);
         }
     }
-    pub fn tile(&self, x: i64, y: i64) {
+    pub fn tile(&mut self, x: i64, y: i64) {
         self.i(x);
         self.i(y);
     }
     /// An area as its serial and type, -1 -1 for none.
-    pub(super) fn area_in(&self, world: &crate::World, h: u64) {
+    pub(super) fn area_in(&mut self, world: &crate::World, h: u64) {
         if !self.on() {
             return;
         }
@@ -100,19 +99,19 @@ impl Query {
             self.i(i64::from(area_type));
         }
     }
-    pub fn shorts(&self, v: &[u16]) {
+    pub fn shorts(&mut self, v: &[u16]) {
         self.i(v.len() as i64);
         for &s in v {
             self.i(s as i64);
         }
     }
-    pub fn points(&self, v: &[(i32, i32)]) {
+    pub fn points(&mut self, v: &[(i32, i32)]) {
         self.i(v.len() as i64);
         for &(x, y) in v {
             self.tile(x as i64, y as i64);
         }
     }
-    pub(super) fn areas_in(&self, world: &crate::World, v: &[u64]) {
+    pub(super) fn areas_in(&mut self, world: &crate::World, v: &[u64]) {
         if !self.on() {
             return;
         }
@@ -121,7 +120,7 @@ impl Query {
             self.area_in(world, h);
         }
     }
-    pub(super) fn state_in(&self, world: &crate::World, r: &EeAStarCmRecord) {
+    pub(super) fn state_in(&mut self, world: &crate::World, r: &EeAStarCmRecord) {
         if self.on() {
             let d = cm_io::capture_digest_in(world, r);
             self.i(d as i64);
@@ -134,7 +133,7 @@ impl Drop for Query {
     fn drop(&mut self) {
         if let Some((owner, record)) = self.record.take() {
             owner.continent_query.store(false, Ordering::Relaxed);
-            record.into_inner().commit();
+            record.commit();
         }
     }
 }
@@ -166,10 +165,10 @@ mod tests {
             let mut manager = EeAStarCmRecord::new();
             manager.tables_mut().recording = Some(owner.clone());
             {
-                let q = Query::new(&manager, Kind::Continent);
+                let mut q = Query::new(&manager, Kind::Continent);
                 q.tile(1, 2);
                 {
-                    let inner = Query::new(&manager, Kind::PathAreaAt);
+                    let mut inner = Query::new(&manager, Kind::PathAreaAt);
                     assert!(!inner.on());
                     inner.i(7);
                 }
@@ -183,13 +182,35 @@ mod tests {
     }
 
     #[test]
+    fn suspended_query_resumes_its_own_record_after_another_world_runs() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        let first = crate::World::new();
+        let second = crate::World::new();
+        let expected = |values: [i32; 3]| {
+            let bytes: Vec<_> = values.into_iter().flat_map(i32::to_le_bytes).collect();
+            record_bytes(CNTQ, &bytes)
+        };
+        let outer = recorded_on("outer", first.shared.recording.clone(), |_| {
+            let mut q = Query::in_world(&first, Kind::RandomArea);
+            q.i(7);
+            let inner = recorded_on("other", second.shared.recording.clone(), |_| {
+                Query::in_world(&second, Kind::HillAt).tile(4, 2);
+            });
+            assert_eq!(inner, expected([Kind::HillAt as i32, 4, 2]));
+            assert!(!Query::in_world(&first, Kind::HillAt).on());
+            q.i(3);
+        });
+        assert_eq!(outer, expected([Kind::RandomArea as i32, 7, 3]));
+    }
+
+    #[test]
     fn movement_and_wall_queries_keep_their_wire_numbers() {
         use crate::app::capture::{record_bytes, tests::recorded};
         let bytes = recorded(|owner| {
             let mut manager = EeAStarCmRecord::new();
             manager.tables_mut().recording = Some(owner.clone());
             for kind in [Kind::CanGetTo, Kind::ConnectedForUnit, Kind::UpdateWallUnit] {
-                let query = Query::new(&manager, kind);
+                let mut query = Query::new(&manager, kind);
                 query.tile(-1, 7);
             }
         });
