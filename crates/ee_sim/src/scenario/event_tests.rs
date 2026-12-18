@@ -479,6 +479,31 @@ fn reentrant_research_uses_the_replacement_tree_for_the_next_event_slot() {
 }
 
 #[test]
+fn only_a_standalone_tree_linked_in_both_directions_can_supply_an_event_actor_by_slot() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.objects.mTechnologies = Some(tree);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, player);
+    let actor = |w: &crate::World| EventActor::from_tree(w, tree, None).player;
+    assert_eq!(actor(&world), 0);
+    world.set_standalone_rate(16, 1.);
+    assert_eq!(actor(&world), world.player_handle(slot));
+    world.player_mut(slot).unwrap().objects.mTechnologies = None;
+    assert_eq!(actor(&world), 0);
+    world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+    let header = crate::world::view_tests::FakeWorld::default();
+    crate::world::game_hooks::GameSession::publish(
+        &mut world,
+        crate::world::WorldView::fixture(&header).fixture_records(),
+    );
+    assert_eq!(actor(&world), 0);
+}
+
+#[test]
 fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let mut world = crate::World::new();
     let tree = world.tech_mut().new_tree();
@@ -1188,4 +1213,59 @@ fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
     assert!(matches!(run(&mut world, false), EventAction::Return(9)));
     let outputs = world.take_outputs().unwrap();
     assert!(matches!(&outputs[..], [Output::ScenarioSound(sound)] if sound.get() == 27));
+}
+
+fn compiled_event(id: u32, indices: &[i32]) -> Vec<u8> {
+    let mut bytes = vec![0; 100];
+    bytes.extend_from_slice(&id.to_le_bytes());
+    bytes.extend_from_slice(&(indices.len() as u32).to_le_bytes());
+    for index in indices {
+        bytes.extend_from_slice(&index.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn compiled_events_keep_sparse_rows_repeated_effects_and_fresh_suppression_state() {
+    let mut effects = [0; 176];
+    effects[96..100].copy_from_slice(&(-3.25f32).to_le_bytes());
+    effects[156] = 1;
+    let rows = [compiled_event(0, &[]), compiled_event(27, &[1, 0, 1])].concat();
+    let mut world = crate::World::new();
+    let gate = world.tech().events.suppress();
+    EvTable::from_compiled(&rows, &effects).unwrap().install_in(world.tech_mut());
+    let table = &world.tech().events;
+    assert!(!table.enabled());
+    drop(gate);
+    assert!(table.enabled());
+    assert_eq!(table.event_by_id(0).unwrap().mNumEffects, 0);
+    let event = table.event_by_id(1).unwrap();
+    assert_eq!((event.mID, event.mNumEffects), (27, 3));
+    assert_eq!(event.effects, [1, 0, 1]);
+    assert!(table.event_by_id(27).is_none());
+    let effect = table.effect_by_index(1).unwrap();
+    assert_eq!((effect.mValue, effect.mRunOnLoad), (-3.25, 1));
+}
+
+#[test]
+fn compiled_events_reject_partial_rows_unbounded_lists_and_out_of_table_indices() {
+    let mut effects = [0; 88];
+    let mut row = compiled_event(0, &[0]);
+    for n in 0..row.len() {
+        assert!(EvTable::from_compiled(&row[..n], &effects).is_err());
+    }
+    for n in 0..effects.len() {
+        assert!(EvTable::from_compiled(&row, &effects[..n]).is_err());
+    }
+    for bad in [-1, 1, i32::MAX] {
+        assert!(EvTable::from_compiled(&compiled_event(1, &[0, bad]), &effects).is_err());
+    }
+    effects[68] = 2;
+    assert!(EvTable::from_compiled(&row, &effects).is_err());
+    effects[68] = 0;
+    effects[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(EvTable::from_compiled(&row, &effects).is_err());
+    effects[8..12].fill(0);
+    row[104..108].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(EvTable::from_compiled(&row, &effects).is_err());
 }

@@ -143,6 +143,9 @@ impl ConstructionHost for Mock {
 }
 
 impl SiteData for Mock {
+    fn live_unit(&self, id: u32) -> u64 {
+        u64::from(id)
+    }
     fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
         self.cast
     }
@@ -985,6 +988,58 @@ fn conversion_clears_only_the_new_queue_even_without_a_source_wall() {
 }
 
 #[test]
+fn standalone_target_search_builds_influence_when_needed_and_tracks_region_changes() {
+    use crate::cp::influence::InfluenceChange;
+    use crate::ids::{ClassId, PlayerId, TileNodeHandle, TilePos};
+    use crate::world::{Map, Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let other = PlayerId::new(5).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 5;
+    world.set_player(other, player);
+    let class = ClassId::new(2);
+    let mut row = UnitClass::new();
+    row.fields.mInfluence = 7;
+    world.unit_classes_mut().insert(class, row);
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 18;
+    map.reserve_tiles(1);
+    map.reset_grid(18 * 18);
+    let (idx, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(2, 2, Some(idx));
+    map.init_unit_regions(6, 3);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mIsValid = true;
+    unit.rts.mPlayer = Some(other);
+    unit.rts.mTile = Some(TilePos::new(2, 2));
+    unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+    unit.rts.mTileX = 2;
+    unit.rts.mTileY = 2;
+    unit.unit.mUnitClass = Some(class);
+    let (_, handle) = world.units_mut().insert(unit, false);
+    map.unit_regions_mut().unwrap().add(0, 0, handle);
+    world.install_map(map);
+
+    let profile = TargetProfile { tile: [3, 2], player_id: 1, range: 2., attacks: true, ..Default::default() };
+    assert_eq!(profile.search_in(&mut world, None, 1.), None);
+    world.set_standalone_rate(2, 1.);
+    let air = TargetProfile { anti_air: true, ..profile };
+    assert_eq!(air.search_in(&mut world, None, 1.), Some(TargetSearch::AlongList([3, 2])));
+    assert!(world.map().unwrap().standalone_influence.is_none());
+    assert_eq!(
+        profile.search_in(&mut world, None, 1.),
+        Some(TargetSearch::Regions { tile: [3, 2], area: [4, 1, 5, 0], scale: 1. })
+    );
+    let own = TargetProfile { player_id: 5, ..profile };
+    assert_eq!(own.search_in(&mut world, None, 1.), None);
+    assert!(InfluenceChange::Leave.prepare_in(&mut world, handle).is_none());
+    assert!(InfluenceChange::Enter(11, 2).prepare_in(&mut world, handle).is_none());
+    assert_eq!(profile.search_in(&mut world, None, 1.), None);
+    assert!(profile.search_in(&mut world, Some([11, 2]), 1.).is_some());
+}
+
+#[test]
 fn inactive_influence_skips_the_walk_but_nearby_anti_air_still_uses_the_list() {
     let mut profile = TargetProfile { attacks: true, range: 2., tile: [1, -2], ..Default::default() };
     assert_eq!(
@@ -1151,9 +1206,9 @@ fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
         v.maximum = 8;
         v.current = 7;
     });
-    work_farm(&mut h, 60, UNIT);
+    work_farm(&mut h, 60, UNIT as u32);
     h.vitals.get_mut(&60).unwrap().current = 8;
-    work_farm(&mut h, 60, UNIT);
+    work_farm(&mut h, 60, UNIT as u32);
     assert_eq!(h.assigned, [(UNIT, 60, Some(PLAYER)), (UNIT, 60, None)]);
     assert_eq!(h.actions, [(UNIT, ACTION_MOVE_TO_REPAIR_SITE), (UNIT, ACTION_MOVE_TO_RESOURCE)]);
 }

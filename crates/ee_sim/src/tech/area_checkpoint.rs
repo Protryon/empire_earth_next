@@ -84,6 +84,11 @@ impl From<ee_base::fs::Error> for Error {
 }
 
 impl AreaCheckpoint {
+    #[cfg(not(test))]
+    pub(crate) fn elapsed_ms(&self) -> f32 {
+        self.elapsed_ms
+    }
+
     pub fn capture(world: &World) -> Result<Self, Error> {
         if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);
@@ -97,7 +102,7 @@ impl AreaCheckpoint {
                 units.insert(ids.saved(world, unit.as_handle())?, c);
             }
         }
-        let mut checkpoint = Self { elapsed_ms: world.shared.clock.saved().mAreaEffectsClock, ..Self::default() };
+        let mut checkpoint = Self { elapsed_ms: world.saved_physics().mAreaEffectsClock, ..Self::default() };
         let mut slots = BTreeMap::new();
         let mut collect = |items: &[AreaEffectHandle]| -> Result<Vec<u32>, Error> {
             items

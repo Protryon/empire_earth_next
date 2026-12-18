@@ -243,7 +243,7 @@ impl Session {
             );
             GameSession::publish(&mut world, publication);
         } else {
-            world.shared.clock.set_standalone_rate(20, 1.);
+            world.set_standalone_rate(20, 1.);
         }
         world.set_player(seat, player);
         let classes = header.spells.iter().map(|row| Some(ClassSnapshot::read(address(row) as u64, row))).collect();

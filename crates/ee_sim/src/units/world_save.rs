@@ -25,6 +25,66 @@ use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
 use std::fmt::Write as _;
 
+#[path = "native_header.rs"]
+mod native_header;
+pub use native_header::NativeHeader;
+
+#[path = "native_complex.rs"]
+mod native_complex;
+pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
+
+#[path = "native_queues.rs"]
+mod native_queues;
+
+#[path = "native_player.rs"]
+mod native_player;
+pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
+
+#[cfg(not(test))]
+#[path = "native_classes.rs"]
+mod native_classes;
+
+#[cfg(not(test))]
+#[path = "native_setup.rs"]
+mod native_setup;
+#[cfg(not(test))]
+pub use native_setup::{NativeSetup, NativeTerrain};
+
+#[path = "native_technology.rs"]
+mod native_technology;
+pub use native_technology::{NativeResearch, NativeTechnologies};
+
+#[path = "native_events.rs"]
+mod native_events;
+
+#[path = "native_groups.rs"]
+mod native_groups;
+
+#[path = "native_patrols.rs"]
+mod native_patrols;
+
+#[path = "native_player_state.rs"]
+mod native_player_state;
+pub use native_player_state::{NativeGroup, NativePlayerState};
+
+#[path = "native_computer.rs"]
+mod native_computer;
+pub use native_computer::{NativeComputer, NativePlayers};
+
+#[path = "native_centers.rs"]
+mod native_centers;
+
+#[path = "native_contacts.rs"]
+mod native_contacts;
+
+#[path = "native_roster.rs"]
+mod native_roster;
+pub use native_roster::{NativeRoster, NativeSeats};
+
+#[path = "native_ghosts.rs"]
+mod native_ghosts;
+pub(super) use native_ghosts::native_target;
+
 const OK: i32 = 0;
 
 /// Feature flags in the order checked by the save and restore passes.
@@ -301,6 +361,16 @@ impl SavedOrder {
 
 /// `LoadForests`: each forest's renewal and its tiles.
 fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
+    match read_forests(h) {
+        Ok(forests) => {
+            h.after_load(Pending::Forests(forests));
+            OK
+        }
+        Err(error) => error,
+    }
+}
+
+fn read_forests<H: SaveIo + ?Sized>(h: &mut H) -> Result<Vec<ForestRenewal>, i32> {
     let mut forests = Vec::new();
     let mut count: u32 = 0;
     let mut result = h.read_ulong(&mut count);
@@ -327,9 +397,10 @@ fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
         i += 1;
     }
     if result == OK {
-        h.after_load(Pending::Forests(forests));
+        Ok(forests)
+    } else {
+        Err(result)
     }
-    result
 }
 
 /// The save records a roster index and deadline. The loaded game supplies
@@ -352,6 +423,59 @@ impl SavedSchedule {
     }
 }
 
+/// The current native world chunk through PathRunning. The rest begins
+/// with area effects. Unit order, forest timers and AI deadlines stay
+/// staged until the caller has restored their matching roster and map.
+pub struct NativeStart {
+    pub area_ids: super::player_areas::AreaIds,
+    pub teams: Vec<Vec<u32>>,
+    pub speed: f32,
+    pub time_of_day: f32,
+    pub population_limit: u32,
+    pub units: Pending,
+    pub forests: Vec<ForestRenewal>,
+    pub schedule: SavedSchedule,
+    pub paths: crate::astar::pm::RunningState,
+}
+
+impl NativeStart {
+    /// Read a current game save (0.283+), consuming nothing on failure.
+    pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
+        let mut file = super::save_prim::NativeFields(bytes);
+        let word = |file: &mut super::save_prim::NativeFields<'_>| {
+            file.take().map(u32::from_le_bytes).ok_or("truncated native world")
+        };
+        let mut teams = Vec::new();
+        for _ in 0..word(&mut file)? {
+            let mut players = Vec::new();
+            for _ in 0..word(&mut file)? {
+                players.push(word(&mut file)?);
+            }
+            teams.push(players);
+        }
+        // Wonders, daylight, spare byte, zoom, population cap, speed,
+        // victory and rule flags, town/herd counters and Carbon flag.
+        let settings = file.take::<32>().ok_or("missing world settings")?;
+        let time_of_day = f32::from_le_bytes(settings[4..8].try_into().unwrap());
+        let population_limit = u32::from_le_bytes(settings[13..17].try_into().unwrap());
+        let speed = f32::from_le_bytes(settings[17..21].try_into().unwrap());
+        let area_ids = super::player_areas::AreaIds {
+            town: i32::from_le_bytes(settings[25..29].try_into().unwrap()),
+            herd: u16::from_le_bytes(settings[29..31].try_into().unwrap()),
+        };
+        if !speed.is_finite() || speed <= 0. || !time_of_day.is_finite() {
+            return Err("invalid world clock");
+        }
+        let units = OrderSection::Units.read(&mut file).map_err(|_| "invalid world unit order")?;
+        let forests = read_forests(&mut file).map_err(|_| "invalid forest timers")?;
+        let schedule = SavedSchedule { next_player: word(&mut file)?, next_time: word(&mut file)? };
+        let paths =
+            crate::astar::pm::RunningState::read_native(&mut file.0).map_err(|_| "invalid path manager record")?;
+        *bytes = file.0;
+        Ok(Self { area_ids, teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
+    }
+}
+
 /// `LoadAISchedule`.
 fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
     let (mut next, mut time): (u32, u32) = (0, 0);
@@ -368,6 +492,21 @@ fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
 /// `LoadGhosts`: the record layout depends on the version of the save.
 fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds: bool) -> i32 {
     let has_scale = h.has(SaveFeature::GhostScale);
+    match read_ghosts(h, has_resources, has_kinds, has_scale) {
+        Ok(records) => {
+            h.install_ghosts(records);
+            OK
+        }
+        Err(code) => code,
+    }
+}
+
+fn read_ghosts(
+    h: &mut (impl SaveIo + ?Sized),
+    has_resources: bool,
+    has_kinds: bool,
+    has_scale: bool,
+) -> Result<Vec<EeUnitsWorldGhost>, i32> {
     let mut records = Vec::new();
     let mut count: u32 = 0;
     let mut result = h.read_ulong(&mut count);
@@ -420,9 +559,10 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
         i += 1;
     }
     if result == OK {
-        h.install_ghosts(records);
+        Ok(records)
+    } else {
+        Err(result)
     }
-    result
 }
 
 /// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part while the ones before it
@@ -1169,13 +1309,16 @@ pub(crate) enum GhostRequest {
     Create(GhostInit),
 }
 
+fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
+    world.world_save_ghosts.made.iter().find_map(|&handle| {
+        let unit = world.units().get_by_handle(handle as u64)?;
+        (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle as u64, unit))
+    })
+}
+
 pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
-    for &handle in &world.world_save_ghosts.made {
-        if let Some(u) = world.units().get_by_handle(handle as u64) {
-            if u.rts.mUnitID == id {
-                return GhostRequest::Ready(GhostHandle::new(handle as u64, u));
-            }
-        }
+    if let Some(ghost) = made_ghost(world, id) {
+        return GhostRequest::Ready(ghost);
     }
     match GhostInit::lookup(world, id) {
         Some(init) => init.begin(world),

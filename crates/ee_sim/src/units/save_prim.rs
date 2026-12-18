@@ -20,6 +20,11 @@ pub enum Primitive<'a> {
 }
 /// Save sections interleave these fields with their own domain-specific work.
 pub trait SaveIo {
+    /// In-memory readers can reject oversized runs before allocating them.
+    fn remaining_bytes(&self) -> Option<usize> {
+        None
+    }
+
     fn transfer(&mut self, field: Primitive<'_>) -> i32;
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
         self.transfer(Primitive::ReadU32(v))
@@ -52,6 +57,69 @@ pub trait SaveIo {
         self.transfer(Primitive::WriteU16(v))
     }
 }
+/// Strict reader for standalone imports of current little-endian saves.
+/// Only commit the resulting values once the enclosing record is complete.
+pub(crate) struct NativeFields<'a>(pub &'a [u8]);
+
+impl<'a> NativeFields<'a> {
+    pub(crate) fn number(&mut self) -> Result<u32, &'static str> {
+        self.take().map(u32::from_le_bytes).ok_or("truncated native field")
+    }
+    pub(crate) fn flag(&mut self) -> Result<bool, &'static str> {
+        match self.take() {
+            Some([0]) => Ok(false),
+            Some([1]) => Ok(true),
+            _ => Err("invalid saved flag"),
+        }
+    }
+    pub(crate) fn text(&mut self) -> Result<&'a [u8], &'static str> {
+        let len = self.number()? as usize;
+        let (value, tail) = self.0.split_at_checked(len).ok_or("truncated native string")?;
+        if value.last() != Some(&0) {
+            return Err("unterminated native string");
+        }
+        self.0 = tail;
+        Ok(&value[..len - 1])
+    }
+}
+
+impl NativeFields<'_> {
+    pub(crate) fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (field, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(*field)
+    }
+
+    fn read(&mut self, field: Primitive<'_>) -> Option<()> {
+        use Primitive::*;
+        match field {
+            ReadU16(v) => *v = u16::from_le_bytes(self.take()?),
+            ReadU32(v) => *v = u32::from_le_bytes(self.take()?),
+            ReadI32(v) => *v = i32::from_le_bytes(self.take()?),
+            ReadF32(v) => *v = f32::from_le_bytes(self.take()?),
+            ReadBool(v) => {
+                *v = match self.take()? {
+                    [0] => false,
+                    [1] => true,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+impl SaveIo for NativeFields<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        i32::from(self.read(field).is_none())
+    }
+}
+
 impl SaveIo for crate::units::player_save::SaveCtx {
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         use ee_base::fs::{FsFile, FsWrite};
@@ -76,6 +144,20 @@ pub trait FilePrims {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32;
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32;
 }
+impl FilePrims for NativeFields<'_> {
+    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
+        let Some((bytes, rest)) = self.0.split_at_checked(data.len()) else { return 1 };
+        data.copy_from_slice(bytes);
+        self.0 = rest;
+        *read = bytes.len() as u32;
+        0
+    }
+
+    fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {
+        1
+    }
+}
+
 impl FilePrims for crate::units::player_save::SaveCtx {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
         match self.file().read_text(data) {

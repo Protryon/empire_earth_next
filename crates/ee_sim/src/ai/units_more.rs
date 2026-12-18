@@ -497,11 +497,12 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         push_cost(l, &g, Some(node), if class >= 0 { class } else { TYPE_CITIZEN }, 5);
         // Keep both decisions in order, including any cap initialized by
         // the first. Return plain booleans before writing the Lua table.
-        let [producible, affordable] = crate::units::player::PlayerEdit::run(g.world_owner(), me_ptr.0, |edit| {
-            [false, true].map(|afford| {
-                crate::cp::player_game::can_produce_in(edit.world, me_ptr.0, (did, first, 1), afford, 3, None)
-            })
-        });
+        let [producible, affordable] =
+            crate::units::player::PlayerEdit::run(s.command().state().owner, me_ptr.0, |edit| {
+                [false, true].map(|afford| {
+                    crate::cp::player_game::can_produce_in(edit.world, me_ptr.0, (did, first, 1), afford, 3, None)
+                })
+            });
         set_bool(l, c"producible", producible);
         set_bool(l, c"affordable", affordable);
         set_bool(l, c"citizen_upgrade", citizen_upgrade);
@@ -885,7 +886,7 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let state = StateRef::charged(l, me_ptr, COST_CALL);
-    let line = state.notify(crate::ai::chat::Poll);
+    let line = state.command().state().notify(crate::ai::chat::Poll);
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);
@@ -948,7 +949,7 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
         l.pop(1);
         let extra = table_text(l, 1, c"extra");
-        state.notify(crate::ai::llm::ClientConfig {
+        state.command().state().notify(crate::ai::llm::ClientConfig {
             url,
             key,
             model,
@@ -965,7 +966,7 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if kind == LUA_TSTRING {
         let prompt = l.to_cstr(1).map_or(&[][..], |s| s.to_bytes());
         let system = l.to_cstr(2).map(|s| s.to_bytes());
-        let seq = state.notify(crate::ai::llm::Submit { player, system, prompt });
+        let seq = state.command().state().notify(crate::ai::llm::Submit { player, system, prompt });
         if seq == 0 {
             l.push_nil();
         } else {
@@ -994,9 +995,9 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     let improvement = int_at(l, 2);
-    if !crate::units::player::refs_of(g.world_owner(), me_ptr.0)
-        .is_some_and(|refs| refs.economy(|e| e.can_buy(unit_type, improvement, None)))
-    {
+    let affordable = crate::units::player::refs_of(s.command().state().owner, me_ptr.0)
+        .is_some_and(|refs| refs.economy(|e| e.can_buy(unit_type, improvement, None)));
+    if !affordable {
         return result(l, CANNOT_AFFORD, 0, 0);
     }
     exec(
@@ -1108,7 +1109,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some((target, receiver)) = recipient(input, s, other).filter(|(p, _)| p.handle() != g.me.handle()) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
-    s.notify(world_ops::GiveTribute {
+    s.command().state().notify(world_ops::GiveTribute {
         from: me_ptr,
         sender: g.me.id() as i32,
         to: target.handle(),
@@ -1242,8 +1243,19 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let order = DiplomacyOrder { input, sender: g.me.id(), other: other as u32, ally };
-    let Some(pending) = s.notify(order) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    pending.finish(g.world_owner(), |map| map.expect("published stance").request_redraw());
+    let changed = {
+        let command = s.command();
+        let state = command.state();
+        if let Some(pending) = state.notify(order) {
+            pending.finish(state.owner, |map| map.expect("published stance").request_redraw());
+            true
+        } else {
+            false
+        }
+    };
+    if !changed {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
     trace_cmd(&g, s, "diplomacy", OK, 1, other, i32::from(!ally));
     result(l, OK, 1, 0)
 }
@@ -1277,8 +1289,9 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Some((c.handle(), count, fields.mGarrisonPopulation))
     });
     let done = grant.is_some_and(|(unit, count, population)| {
+        let command = s.command();
         crate::units::cu_cargo::add_garrison(
-            &mut crate::units::cu_body::game::Game::for_owner(g.world_owner()),
+            &mut crate::units::cu_body::game::Game::for_owner(command.state().owner),
             unit,
             i64::from(count),
             i64::from(population),
@@ -1368,7 +1381,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = state.notify(crate::ai::next_game::NearbyEnemy(&g, [x, y]));
+    let near = state.command().state().notify(crate::ai::next_game::NearbyEnemy(&g, [x, y]));
     l.push_boolean(near);
     1
 }
@@ -1381,7 +1394,7 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 0;
     };
     let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
-    let kind = state.notify(SiteCheck(&g, SiteTarget::Resource(id)));
+    let kind = state.command().state().notify(SiteCheck(&g, SiteTarget::Resource(id)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1400,7 +1413,7 @@ pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 0;
     }
     let tile = [int_at(l, 1), int_at(l, 2)];
-    let kind = state.notify(SiteCheck(&g, SiteTarget::Building(tile)));
+    let kind = state.command().state().notify(SiteCheck(&g, SiteTarget::Building(tile)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1410,8 +1423,8 @@ pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.place(type, mode, {x =, y =, first =, last =, units = {ids}, site = index})` -> x, y, gap: a building site
 /// by one of build()'s rules; nil: none
-pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
+pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
     let unit_type = class_arg(l, s, 1);
     let mode: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
@@ -1448,7 +1461,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     l.charge(COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50);
     let request =
         crate::cp::placement::SiteRequest { class: unit_type, mode, at: [x, y], first, last, site: site - 1, units };
-    let found = world_ops::place(l.owner(), me_ptr, request);
+    let found = world_ops::place(&s.command(), me_ptr, request);
     if found.found == 0 {
         return 0;
     }
@@ -1872,7 +1885,10 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.push_nil();
         return 1;
     }
-    let Some(flags) = s.notify(PrepareRoute { key: s.ctx, input, enemy: enemy as usize }) else {
+    // The coordinate reads must still follow admission. Release this
+    // command before touching Lua and resume with a fresh guard below.
+    let flags = s.command().state().notify(PrepareRoute { key: s.ctx, input, enemy: enemy as usize });
+    let Some(flags) = flags else {
         l.push_nil();
         return 1;
     };
@@ -1888,8 +1904,8 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.wall_route_result(handle)` -> nil while it runs, the tiles {{x, y}, ...} when done (empty: no way), false for
 /// a handle it does not hold (read already, or a loaded game)
-pub(super) fn lua_wall_route_result(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
+pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
     let state = if is_int(l, 1) {
         let h = int_at(l, 1) as i64;
@@ -1927,8 +1943,17 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
         bottom: from.1.max(to.1),
         right: from.0.max(to.0),
     };
-    let path =
-        crate::astar::pm_entry::find_path(s.owner, unit, map, from, to, window, 1, 0x32, Some(TilePlan::wall_pather()));
+    let path = crate::astar::pm_entry::find_path(
+        s.command().state().owner,
+        unit,
+        map,
+        from,
+        to,
+        window,
+        1,
+        0x32,
+        Some(TilePlan::wall_pather()),
+    );
     s.with_mut(|st| {
         let v = &mut st.tiles;
         v.clear();
@@ -1980,7 +2005,7 @@ fn route_request(
     use crate::astar::modifier_obj::GraphPlanner;
     use crate::astar::request;
     let r = request::request_path(
-        s.owner,
+        s.command().state().owner,
         enemy as i32 as i64,
         (i64::from(from[0]), i64::from(from[1])),
         (i64::from(to[0]), i64::from(to[1])),
@@ -2008,5 +2033,5 @@ fn route_state(s: StateRef, handle: i64) -> i64 {
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
 fn route_take(s: StateRef, handle: i64) {
-    s.notify(TakeRoute(s.ctx, handle));
+    s.command().state().notify(TakeRoute(s.ctx, handle));
 }

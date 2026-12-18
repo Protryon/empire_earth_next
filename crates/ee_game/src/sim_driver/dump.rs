@@ -83,7 +83,7 @@ pub(super) fn checksum() -> Option<Checksum> {
     };
     let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
     gc::records::physics_obj(handle as usize).members.mLastOutOfSynchChecksum = saved;
-    let (units, count) = owner.inspect(std::panic::Location::caller(), |world| {
+    let (units, count, physics, ai) = owner.inspect(std::panic::Location::caller(), |world| {
         let mut sum = 0u32;
         let mut count = 0u32;
         let mut current = world.units().first_placed();
@@ -92,9 +92,8 @@ pub(super) fn checksum() -> Option<Checksum> {
             count = count.wrapping_add(1);
             current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next as u64));
         }
-        (sum, count)
+        (sum, count, world.saved_physics(), ee_sim::ai::checksum(world))
     });
-    let physics = session.clock.saved();
     let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
@@ -104,8 +103,7 @@ pub(super) fn checksum() -> Option<Checksum> {
         x8(i64::from(checksum)),
         count,
         x8(i64::from(units)),
-        // SAFETY: the simulation thread's read (the CT's line)
-        x8(i64::from(owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum))),
+        x8(i64::from(ai)),
         gc::records::physics_obj(handle as usize).members.mInputMessagesProcessed,
     );
     Some(Checksum {

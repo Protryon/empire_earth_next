@@ -26,9 +26,8 @@ use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick, ee_gamecpp_fx_doppelganger,
     ee_gamecpp_fx_emitter_sound, ee_gamecpp_fx_farm_doppelganger, ee_gamecpp_fx_farm_drop_site,
     ee_gamecpp_fx_farm_opacity, ee_gamecpp_fx_glow_area, ee_gamecpp_fx_goal_count, ee_gamecpp_fx_goal_facts,
-    ee_gamecpp_fx_goal_location, ee_gamecpp_fx_goal_player, ee_gamecpp_fx_goal_step, ee_gamecpp_fx_goal_unit_location,
-    ee_gamecpp_fx_ground_at, ee_gamecpp_fx_ground_point, ee_gamecpp_fx_icons_selected, ee_gamecpp_fx_memory_file_data,
-    ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds, ee_gamecpp_fx_set_area_effects,
+    ee_gamecpp_fx_goal_player, ee_gamecpp_fx_goal_step, ee_gamecpp_fx_ground_at, ee_gamecpp_fx_ground_point,
+    ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds,
     ee_gamecpp_fx_sound_object_load, ee_gamecpp_fx_sound_object_unload, ee_gamecpp_fx_sound_release,
     ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build, ee_gamecpp_fx_wall_gate_posts,
     ee_gamecpp_fx_wall_piece,
@@ -145,13 +144,6 @@ fn tile_blocked(x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
 }
-fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
-    let unit = ask_effect_unit(ask);
-    super::records::read_unit_in(ask.owner, super::records::UnitKey::Handle(unit as P), |world, u| {
-        Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
-    })
-    .expect("live complex unit")
-}
 fn glow_rows() -> u32 {
     super::gfxops_direct::glow_rows()
 }
@@ -196,9 +188,6 @@ fn world() -> EeGfxEffectWorld {
             animation_sound: ee_gamecpp_fx_part_sound,
             effect_visibility,
             tile_blocked,
-            area_effects,
-            set_area_effects: ee_gamecpp_fx_set_area_effects,
-            icons_selected: ee_gamecpp_fx_icons_selected,
             ground_point: ee_gamecpp_fx_ground_at,
             glow_area: ee_gamecpp_fx_glow_area,
             glow_rows,
@@ -243,11 +232,6 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
 pub(crate) fn current() -> Option<&'static EeGfxEffectManager> {
     manager_in(super::records::g_fields().mEffectManager as P)
 }
-fn goal_current_player(owner: &dyn GameWorld) -> u32 {
-    owner.inspect(|world| {
-        ee_sim::world::WorldView::from_world(world).expect("live marker world").current_player_index() as u32
-    })
-}
 fn goal_player_count(owner: &dyn GameWorld) -> u32 {
     owner.inspect(|world| ee_sim::world::WorldView::from_world(world).expect("live marker world").num_players() as u32)
 }
@@ -266,15 +250,11 @@ fn manager_world() -> EeGfxManagerWorld {
         damaged_tick: ee_gamecpp_fx_damaged_tick,
         current,
         goals: EeGfxGoalHost {
-            current_player: goal_current_player,
             player_count: goal_player_count,
             player: ee_gamecpp_fx_goal_player,
             unit: ee_gamecpp_fx_goal_facts,
             goal_count: ee_gamecpp_fx_goal_count,
             goal: ee_gamecpp_fx_goal_step,
-            goal_location: ee_gamecpp_fx_goal_location,
-            unit_location: ee_gamecpp_fx_goal_unit_location,
-            target: super::effect_host::goal_target,
             ground: super::effect_host::goal_ground,
         },
         memory_file,
@@ -498,21 +478,24 @@ mod tests {
 
     #[test]
     fn admitted_effect_time_is_independent_of_later_creation_and_both_display_rates() {
-        let clock = ee_sim::units::physics_save::SessionClock::default();
-        clock.update(|saved| {
-            saved.mGameTime = -1;
-            saved.mGameClock = 50.25;
-            saved.mTickSeconds = 0.125;
+        use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+        let mut world = ee_sim::World::new();
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mGameTime: -1,
+            mGameClock: 50.25,
+            mTickSeconds: 0.125,
+            ..Default::default()
         });
-        let admitted = clock.saved().into();
-        clock.update(|saved| {
-            saved.mGameTime = 201;
-            saved.mGameClock = 201.5;
-            saved.mTickSeconds = 0.25;
+        let admitted = world.physics_snapshot(None).into();
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mGameTime: 201,
+            mGameClock: 201.5,
+            mTickSeconds: 0.25,
+            ..Default::default()
         });
         let wind = Ge3DPoint::new(1., 2., 3.);
         let frame = effect_frame(admitted, 2, wind, 1.5, 1.25);
-        let created = effect_frame(clock.saved().into(), 3, Ge3DPoint::default(), 2., 1.);
+        let created = effect_frame(world.physics_snapshot(None).into(), 3, Ge3DPoint::default(), 2., 1.);
         assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
         assert_eq!(
             (frame.tick_seconds, frame.viewer, frame.wind, frame.speed, frame.world_speed),

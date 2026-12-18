@@ -1423,27 +1423,56 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
     let mut casts = ActiveCasts::default();
     let first = activate_fixture(&mut casts, kind::HURRICANE, 11);
     let second = activate_fixture(&mut casts, kind::VOLCANO, 12);
-    let count = casts.active_count();
     let db = Calamities::default();
     let mut single = ReleaseScope::Keep(0);
-    assert_eq!(single.slots(), Some(0..1));
+    let mut links = single.begin(&casts).unwrap();
+    assert_eq!(links.links, 0..1);
+    assert!(links.next_stop(&casts, true).is_none());
     single.finish(&db, &mut casts);
-    let nested = activate_fixture(&mut casts, kind::LOGIC_BOMB, 13);
-    assert_eq!(casts.active_handles(), [first, second, nested]);
     let class = ClassSnapshot { handle: 14, kind: kind::TIME_WARP, ..Default::default() };
     db.replace_classes(vec![Some(class)]);
     let mut head = Box::new(CalamityHead::empty());
     head.links.mClass = 14;
     let mut restored = RepairedCasts(vec![None, Some(head)]);
     let next = restored.handles()[1] as usize;
-    let mut replace = ReleaseScope::Replace { count, restored: Some(&mut restored) };
-    assert_eq!(replace.slots(), Some(0..2));
+    let mut replace = ReleaseScope::Replace { count: 0, restored: Some(&mut restored) };
+    let mut pass = replace.begin(&casts).unwrap();
+    assert!(matches!(pass.next_stop(&casts,true),
+        Some(StopEvent::Dispatch { slot: 0, snapshot: (h, ..), observe: true }) if h == first));
+    let nested = activate_fixture(&mut casts, kind::LOGIC_BOMB, 13);
+    assert_eq!(casts.active_handles(), [first, second, nested]);
+    assert!(matches!(pass.next_stop(&casts,false),
+        Some(StopEvent::Dispatch { slot: 1, snapshot: (h, ..), observe: false }) if h == second));
+    assert!(pass.next_stop(&casts, true).is_none());
+    assert_eq!(pass.links, 0..2);
     replace.finish(&db, &mut casts);
     assert_eq!(casts.active_handles(), [nested, next]);
     assert_eq!(restored.handles(), [0, 0]);
 
     ReleaseScope::Retire { slot: 0, handle: nested }.finish(&db, &mut casts);
     assert_eq!(casts.active_handles(), [next]);
+}
+
+#[test]
+fn stopping_resamples_live_spells_once_and_skips_unobserved_special_orders() {
+    use crate::tech::calamity_update::kind;
+    let mut casts = ActiveCasts::default();
+    activate_fixture(&mut casts, kind::SPECIAL_ATTACK, 1);
+    let spell = activate_fixture(&mut casts, kind::PLAGUE, 2);
+    let mut quiet = ReleaseScope::Replace { count: 0, restored: None }.begin(&casts).unwrap();
+    assert!(matches!(quiet.next_stop(&casts, false), Some(StopEvent::Dispatch { slot: 1, observe: false, .. })));
+    assert_eq!(quiet.links, 0..2);
+    let mut pass = ReleaseScope::Retire { slot: 1, handle: spell }.begin(&casts).unwrap();
+    assert!(matches!(pass.next_stop(&casts, true), Some(StopEvent::Observe(h)) if h == spell));
+    casts.edit_order(1, spell, |head| head.fields.mTimeAlive = 500.);
+    let Some(StopEvent::Dispatch { slot, snapshot, observe: false }) = pass.next_stop(&casts, true) else {
+        panic!("a single Stopping observation must precede the live spell read");
+    };
+    assert_eq!(slot, 1);
+    assert_eq!(snapshot.2.mTimeAlive, 0.);
+    assert_eq!(casts.order(slot).unwrap().2.mTimeAlive, 500.);
+    assert!(pass.next_stop(&casts, true).is_none());
+    assert_eq!(pass.links, 1..2);
 }
 
 #[test]
@@ -1555,11 +1584,11 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     });
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut tick = CalamityTick::begin(&db, 3.);
-    let Some(unit_tick::Next::Outside((handle, kind, fields, _), Some(random))) = tick.sweep(&owner) else {
+    let Some(unit_tick::Next::Outside((handle, kind, fields, _))) = tick.sweep(&owner, &rng) else {
         panic!("expected the hurricane before the second sight cast");
     };
     assert_eq!((tick.slot, handle, kind, fields.mTimeAlive), (1, expected, kind::HURRICANE, 0.));
-    assert!(std::sync::Arc::ptr_eq(&rng, &random));
+    assert_eq!(std::sync::Arc::strong_count(&rng), 2);
     let state = owner.0.lock().unwrap();
     assert_eq!(state.1, 1);
     assert_eq!([0, 1, 2].map(|i| state.0.active_casts.order(i).unwrap().2.mTimeAlive), [3., 0., 0.]);
@@ -1678,14 +1707,14 @@ fn the_first_cast_edit_resets_viewers_once_even_on_an_empty_tick() {
     let db = world.shared.environment.calamities.clone();
     let store = WorldStore::new(world);
     let mut tick = CalamityTick::begin(&db, 1.);
-    assert!(tick.sweep(&store).is_none());
+    assert!(tick.sweep(&store, &store.shared().random).is_none());
     store.update(|world| {
         assert!(world.player(nature).unwrap().fields.mEarthquakeShaken);
         assert!(!world.player(last).unwrap().fields.mEarthquakeShaken);
         world.player_mut(last).unwrap().fields.mEarthquakeShaken = true;
     });
-    assert!(tick.sweep(&store).is_none());
+    assert!(tick.sweep(&store, &store.shared().random).is_none());
     assert!(store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
-    assert!(CalamityTick::begin(&db, 1.).sweep(&store).is_none());
+    assert!(CalamityTick::begin(&db, 1.).sweep(&store, &store.shared().random).is_none());
     assert!(!store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
 }

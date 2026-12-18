@@ -22,26 +22,73 @@ impl RecordUpdate for RestoreImage {
         use super::dm_body::Records;
         let saved = TakeImage.apply(world, d);
         let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world).unwrap_or_default();
-        super::dm_dop::Links { unit: Some(unit), ..Default::default() }.apply(world, d);
-        if unit != 0 {
-            let _ = super::step::UnitStep::for_tick(world, unit).retain();
-        }
+        bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
-        super::dm_dop::Links { player: Some(player), ..Default::default() }.apply(world, d);
-        let image = world.image(d);
-        let linked = unit != 0 && player != 0;
-        if linked && !image.complex && image.tile != 0 {
-            if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
-                if let Some(tile) =
-                    map.array_index_of_handle(image.tile).and_then(|i| map.tile_by_array_index_mut(i as usize))
-                {
-                    tile.add_doppelganger(id);
-                }
-            }
-        }
+        let (linked, image) = bind_viewer(world, d, player);
         let media = super::dm_dop::ImageMedia::read(world, image.unit, image.complex);
         (saved.model, super::dm_dop::RestoredImage { linked, complex: image.complex, media })
     }
+}
+
+fn bind_source(world: &mut crate::World, d: u64, unit: u64) {
+    super::dm_dop::Links { unit: Some(unit), ..Default::default() }.apply(world, d);
+    if unit != 0 {
+        let _ = super::step::UnitStep::for_tick(world, unit).retain();
+    }
+}
+
+fn bind_viewer(world: &mut crate::World, d: u64, player: u64) -> (bool, super::dm_body::Image) {
+    use super::dm_body::Records;
+    super::dm_dop::Links { player: Some(player), ..Default::default() }.apply(world, d);
+    let image = world.image(d);
+    let linked = image.unit != 0 && player != 0;
+    if linked && !image.complex && image.tile != 0 {
+        if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
+            if let Some(tile) =
+                map.array_index_of_handle(image.tile).and_then(|i| map.tile_by_array_index_mut(i as usize))
+            {
+                tile.add_doppelganger(id);
+            }
+        }
+    }
+    (linked, image)
+}
+
+/// Native staging has no renderer. A missing source would be freed during
+/// live repair, so skip it before allocation. The saved frame remains intact
+/// until presentation has a model with an actual frame count.
+pub(super) fn install_native(
+    world: &mut crate::World,
+    tile: u32,
+    source: crate::ids::SavedUnitId,
+    viewer: crate::ids::PlayerId,
+    appearance: Option<EeUnitsComplexDopFields>,
+) -> Result<Option<crate::ids::DoppelgangerId>, &'static str> {
+    use super::dop_records::{ModelView, NewImage, RecordEdit};
+    let map = world.map().ok_or("missing native image map")?;
+    let anchor = map.tile_by_array_index(tile as usize).ok_or("missing native image tile")?.as_handle();
+    let player = world.player(viewer).ok_or("missing native image viewer")?.as_handle();
+    let Some(record) = world.units().get_by_saved(source) else { return Ok(None) };
+    let unit = record.as_handle();
+    if let Some(state) = appearance {
+        let class = record.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("missing native image class")?;
+        if !(1..=map.size()).contains(&i64::from(class.fields.mTileSize))
+            || map.tile(i64::from(state.mTileX), i64::from(state.mTileY)).is_none()
+        {
+            return Err("invalid native image footprint");
+        }
+    }
+    let d = NewImage::Saved(appearance.is_some()).apply(world, 0).id;
+    super::dm_dop::Links { tile: Some(anchor), ..Default::default() }.apply(world, d);
+    bind_source(world, d, unit);
+    bind_viewer(world, d, player);
+    if let Some(state) = appearance {
+        RecordEdit::Model(ModelView::Decoded(state)).apply(world, d);
+        PlaceModel { model: GraphicObjectHandle::NONE, last: u32::MAX }
+            .apply(world, d)
+            .ok_or("missing native image")?;
+    }
+    Ok(doppelganger_id(d))
 }
 
 /// Read both serialized links while clearing the saved model index. A failed

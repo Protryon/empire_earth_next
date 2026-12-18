@@ -43,6 +43,7 @@ chain's expectations).
 import argparse
 import concurrent.futures
 import io
+import os
 import pathlib
 import shutil
 import subprocess
@@ -440,6 +441,35 @@ def expect_check(path, outcomes, out=sys.stdout):
     return bad
 
 
+def native(a):
+    """Exercise native reconstruction on the eight retained seed-2 archives."""
+    build = a.root.resolve() / "build"
+    data = a.data_root.resolve() if a.data_root else build / "data-root" / "Data"
+    saves = [build / "rust_oracle" / f"{a.name}-{setting}" / f"save-2-{second}.ees"
+             for second in (1000, 1900) for setting in ("oracle", "late", "space", "next")]
+    for path in [data / "ai" / "ais.json", *saves]:
+        if not path.is_file():
+            sys.exit(f"native: missing {path}")
+    env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data))
+    env.setdefault("CARGO_TARGET_DIR", str(ROOT / "build" / "rust"))
+    cmd = ["cargo", "test", "--locked", "-p", "ee_sim", "--test", "standalone_native_terrain", "--", "--nocapture"]
+    # A renamed, filtered or skipped fixture must never produce a green archive check.
+    with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
+        seen = []
+        marker = b"Checking native mesh and route from "
+        for line in run.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+            if line.startswith(marker):
+                seen.append(line[len(marker):].rstrip(b"\r\n"))
+        if run.wait():
+            return 1
+    if seen != [str(path).encode() for path in saves]:
+        sys.exit(f"native: expected all {len(saves)} saves in order, saw {len(seen)}")
+    print(f"native: PASS ({len(saves)} saves)")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -457,6 +487,10 @@ def main():
         c.add_argument("name")
         c.add_argument("--root", help="the checkout holding BASE (default: this one)")
         c.add_argument("--seeds", default="2-7")
+    n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
+    n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
+    n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
+    n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")
     s.add_argument("name")
     s.add_argument("--exe", default=str(ROOT / "build" / "game" / ("EE-SIM.exe" if sys.platform == "win32" else "ee-sim")))
@@ -475,6 +509,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == "selftest":
         return selftest()
+    if a.cmd == "native":
+        return native(a)
     if a.cmd == "saveload":
         return saveload(a)
     if a.cmd == "run":

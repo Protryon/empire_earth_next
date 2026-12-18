@@ -88,10 +88,16 @@ impl PlayerQuery for TotalPopulation {
         total
     }
 }
+/// The grant and wonder walks use the same slot range as registration.
+/// Without an active standalone match, staged records must wait for
+/// publication. Empty slots retain their indices in either roster.
 pub(super) struct Players;
 impl PlayerQuery for Players {
     type Output = u32;
     fn read(self, w: &crate::World, _: u64) -> u32 {
+        if w.standalone_match() {
+            return crate::app::active::player_limit(w) as u32;
+        }
         WorldView::from_world(w).map_or(0, |v| v.num_players() as u32)
     }
 }
@@ -99,6 +105,9 @@ pub(super) struct PlayerAt(pub u32);
 impl PlayerQuery for PlayerAt {
     type Output = u64;
     fn read(self, w: &crate::World, _: u64) -> u64 {
+        if w.standalone_match() {
+            return crate::app::active::player_at(w, self.0 as usize).unwrap_or(0);
+        }
         WorldView::from_world(w)
             .filter(|v| u64::from(self.0) < v.num_players())
             .and_then(|v| v.player(self.0 as usize))

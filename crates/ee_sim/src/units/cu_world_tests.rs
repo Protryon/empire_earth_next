@@ -139,6 +139,25 @@ fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
 }
 
 #[test]
+fn replacement_walk_rechecks_the_live_slot_and_sees_appended_queues() {
+    let mut unit = crate::world::Unit::new(true);
+    let pairs = [(1, 2), (3, 4)];
+    super::super::goals::grow_unit_goal_queues(&mut unit, 2);
+    unit.owned_goal_queue_mut(1).unwrap().goals.extend([11, 12]);
+    let mut walk = ReplacementWalk::default();
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((11, pairs[0])));
+    unit.owned_goal_queue_mut(1).unwrap().goals[0] = 99;
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((12, pairs[0])));
+    super::super::goals::grow_unit_goal_queues(&mut unit, 3);
+    unit.owned_goal_queue_mut(2).unwrap().goals.push(0);
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((12, pairs[1])));
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((0, pairs[0])));
+    // A null entry remains distinct from the end of the queue.
+    unit.owned_goal_queue_mut(2).unwrap().goals.clear();
+    assert_eq!(walk.next(Some(&unit), &pairs), None);
+}
+
+#[test]
 fn replace_units_renames_the_build_targets_once_using_the_first_match() {
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1, 0])
@@ -152,17 +171,49 @@ fn replace_units_renames_the_build_targets_once_using_the_first_match() {
 
 #[test]
 fn the_sight_moves_or_is_added_and_removed() {
-    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1).answer(Trace::Read(Query::HitPoints), 0, 0, 5);
-    sight_moved(&mut h, U, 2, 3, 4, 5);
-    let m = h.log.iter().find(|e| e.0 == Trace::MoveSightCircle).unwrap();
-    assert_eq!(m.4, [2.5, 3.5, 4.5, 5.5]);
-    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
-    sight_moved(&mut h, U, OFF_MAP, OFF_MAP, 4, 5);
-    assert_eq!(h.ops(), [Trace::Read(Query::Class(ClassField::TileSize)), Trace::SightReady, Trace::SightOn]);
-    // a dead unit: on at the new tile, off at the old
-    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
-    sight_moved(&mut h, U, 2, 3, 4, 5);
-    assert_eq!(&h.ops()[2..], [Trace::Read(Query::HitPoints), Trace::SightOn, Trace::SightOff]);
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut w = crate::World::new();
+    let player = PlayerId::new(1).unwrap();
+    let mut owner = Box::new(Player::new());
+    owner.rts.mSaveVisMap = true;
+    owner.rts.mPlayerID = 1;
+    w.set_player(player, owner);
+    let handle = w.player_handle(player);
+    let class = ClassId::new(1);
+    let mut fields = UnitClass::new();
+    fields.fields.mTileSize = 1;
+    w.unit_classes_mut().insert(class, fields);
+    let mut u = Box::new(Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.mPlayer = Some(player);
+    u.unit.mUnitClass = Some(class);
+    u.unit.mHitPoints = 5;
+    u.complex.mSight = 3.;
+    let (key, unit) = w.units_mut().insert(u, true);
+    let plan = |world: &crate::World, from, to| SightChange::Move { from, to }.plan(world, unit);
+    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [2.5, 3.5, 4.5, 5.5, 3.] }));
+    w.class_mut(class).unwrap().fields.mTileSize = 4;
+    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [4., 5., 6., 7., 3.] }));
+    assert_eq!(
+        plan(&w, (OFF_MAP as i32, OFF_MAP as i32), (4, 5)),
+        Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: None })
+    );
+    assert_eq!(
+        plan(&w, (2, 3), (OFF_MAP, OFF_MAP)),
+        Some(SightPlan::Footprint { at: Some((2, 3)), on: false, remove: None })
+    );
+    w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert_eq!(
+        plan(&w, (2, 3), (4, 5)),
+        Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: Some((2, 3)) })
+    );
+    w.sight_updates_enabled = false;
+    assert_eq!(plan(&w, (2, 3), (4, 5)), None);
+    assert_eq!(
+        SightChange::Toggle { at: Some((2, 3)), on: false }.plan(&w, unit),
+        Some(SightPlan::Footprint { at: Some((2, 3)), on: false, remove: None })
+    );
 }
 
 #[test]
@@ -1037,6 +1088,72 @@ fn continent_checks_defer_flight_with_the_targets_current_tile() {
 }
 
 #[test]
+fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet() {
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+    use crate::ids::ClassId;
+    use crate::world::{Map, Unit, UnitClass};
+    let mut w = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.terrain.set_is_space(4, 3, true);
+    map.reserve_tiles(2);
+    map.reset_grid(64);
+    for y in [2, 4] {
+        let (idx, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(4, y, Some(idx));
+    }
+    w.install_map(map);
+    let mut cm = EeAStarCmRecord::new();
+    cm.width = 8;
+    cm.height = 8;
+    let mut ids = vec![0; 64];
+    let mut areas = vec![0];
+    let mut subs = vec![0];
+    for (index, y) in [(1, 2), (2, 4)] {
+        let (id, area) = w.areas_mut().alloc(Table::PathAreas);
+        let rec = &mut w.areas_mut().path_area_mut(id).unwrap().rec;
+        rec.id = index;
+        rec.surface_region = index + 4;
+        let (_, sub) = w.areas_mut().alloc(Table::PathSubSectors);
+        let rec = &mut w.areas_mut().sub_mut(sub).unwrap().rec;
+        rec.path_area_id = index;
+        rec.is_stale = false;
+        ids[4 * 8 + y] = index;
+        areas.push(area);
+        subs.push(sub);
+    }
+    cm.sub_sector_ids = Some(ids.into());
+    cm.tables_mut().tables[Table::PathAreas as usize] = areas;
+    cm.tables_mut().tables[Table::PathSubSectors as usize] = subs;
+    let mut add = |id, y| {
+        let class = ClassId::new(id);
+        w.unit_classes_mut().insert(class, UnitClass::new());
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = 4;
+        unit.rts.mTileY = y;
+        unit.unit.mUnitClass = Some(class);
+        let (key, h) = w.units_mut().insert(unit, false);
+        w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        (key, h)
+    };
+    let (_, actor) = add(1, 2);
+    let (key, target) = add(2, 4);
+    w.set_standalone_rate(2, 1.);
+    assert_eq!(Continent::target(&w, actor, target), Continent::Different(false));
+    crate::astar::pm::install_standalone(&mut w, cm);
+    assert_eq!(Continent::target(&w, actor, target), Continent::Different(true));
+    w.class_mut(ClassId::new(2)).unwrap().fields.mUnitType = UNIT_TYPE_SPACE_DOCK as u32;
+    for planet in [5, 6] {
+        w.units_mut().get_mut(key).unwrap().complex.mPlanetID = planet;
+        assert_eq!(Continent::target(&w, actor, target), Continent::Different(planet != 5));
+    }
+    w.class_mut(ClassId::new(1)).unwrap().fields.mDomains = MOVEMENT_SPACE as u8;
+    assert_eq!(Continent::target(&w, actor, target), Continent::Different(false));
+}
+
+#[test]
 fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     use crate::ids::ClassId;
     let mut world = crate::World::new();
@@ -1323,4 +1440,28 @@ fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missi
     install.deliver(owner);
     assert!(owner.update(|w| pass.advance(w)).is_none());
     assert_eq!(owner.inspect(|w| w.units().get(id).unwrap().complex.mNumAreaEffects), 1);
+}
+
+#[test]
+fn area_icon_retirement_requires_the_same_live_count_and_generation() {
+    use super::PendingAreaIcon;
+    let mut world = crate::World::new();
+    let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for count in [0, u32::MAX, 1 << 31] {
+        world.units_mut().get_mut(id).unwrap().complex.mNumAreaEffects = count;
+        assert!(PendingAreaIcon::read(&world, id).is_none());
+    }
+    world.units_mut().get_mut(id).unwrap().complex.mNumAreaEffects = 2;
+    let pending = PendingAreaIcon::read(&world, id).unwrap();
+    let stale = PendingAreaIcon::read(&world, id).unwrap();
+    pending.consume(&mut world);
+    stale.consume(&mut world);
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 1);
+    let retired = PendingAreaIcon::read(&world, id).unwrap();
+    let unit = world.units_mut().remove(id).unwrap().unit;
+    let (next, _) = world.units_mut().insert(unit, false);
+    retired.consume(&mut world);
+    assert_eq!(world.units().get(next).unwrap().complex.mNumAreaEffects, 1);
+    PendingAreaIcon::read(&world, next).unwrap().consume(&mut world);
+    assert_eq!(world.units().get(next).unwrap().complex.mNumAreaEffects, 0);
 }

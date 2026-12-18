@@ -822,17 +822,19 @@ mod tests {
 
     #[test]
     fn worker_status_is_a_single_copy_even_before_header_publication() {
-        let clock = ee_sim::units::physics_save::SessionClock::default();
-        clock.update(|saved| {
-            saved.mGameTime = -25;
-            saved.mGameClock = 12.5;
-            saved.mNumTicksDone = u32::MAX;
-            saved.mAveragePhysicsUpdateTime = 7;
-            saved.mGameOver = true;
+        let mut world = ee_sim::World::new();
+        let clock = world.shared.clock.clone();
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: -25,
+            mGameClock: 12.5,
+            mNumTicksDone: u32::MAX,
+            mAveragePhysicsUpdateTime: 7,
+            mGameOver: true,
+            ..Default::default()
         });
         assert!(clock.snapshot().is_none());
         let status = PhysicsStatus::sample(&clock);
-        clock.update(|saved| *saved = Default::default());
+        world.install_legacy_physics(Default::default());
         assert_eq!((status.game_ms, status.game_clock, status.ticks), (-25, 12.5, u32::MAX));
         assert!(status.game_over);
         assert_eq!(status.average_ms, 7);

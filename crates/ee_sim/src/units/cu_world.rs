@@ -91,28 +91,105 @@ pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     }
 }
 
+/// A replacement can rewrite the current slot, append goals or remove
+/// an entire queue. Retain the indices and the goal's identity, never a
+/// reference into a queue, across that callback.
+#[derive(Default)]
+struct ReplacementWalk {
+    queue: usize,
+    index: usize,
+    pair: usize,
+    previous: Option<u64>,
+}
+
+trait ReplacementQueues {
+    fn count(&mut self) -> usize;
+    fn goal(&mut self, slot: (usize, usize)) -> Option<u64>;
+    fn changed(&mut self, slot: (usize, usize), goal: u64) -> bool;
+}
+
+impl ReplacementQueues for Option<&crate::world::Unit> {
+    fn count(&mut self) -> usize {
+        self.map_or(0, |u| u.goal_queues().len())
+    }
+    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
+        self.as_ref()?.owned_goal_queue(queue)?.goal(index)
+    }
+    fn changed(&mut self, (queue, index): (usize, usize), goal: u64) -> bool {
+        self.and_then(|u| u.owned_goal_queue(queue)).is_some_and(|q| q.goal(index) != Some(goal))
+    }
+}
+
+#[cfg(test)]
+impl<H: CuHost + ?Sized> ReplacementQueues for (&mut H, u64) {
+    fn count(&mut self) -> usize {
+        self.0.goal_queue_count(self.1)
+    }
+    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
+        (index < self.0.queue_goal_count(self.1, queue)).then(|| self.0.queue_goal_at(self.1, (queue, index)))
+    }
+    fn changed(&mut self, slot: (usize, usize), goal: u64) -> bool {
+        self.0.goal_changed(self.1, goal, slot)
+    }
+}
+
+impl ReplacementWalk {
+    fn next(&mut self, mut queues: impl ReplacementQueues, pairs: &[(u64, u64)]) -> Option<(u64, (u64, u64))> {
+        if let Some(goal) = self.previous.take() {
+            if !queues.changed((self.queue, self.index), goal) && self.pair < pairs.len() {
+                let pair = pairs[self.pair];
+                self.pair += 1;
+                self.previous = Some(goal);
+                return Some((goal, pair));
+            }
+            self.index += 1;
+        }
+        while self.queue < queues.count() {
+            if let Some(goal) = queues.goal((self.queue, self.index)) {
+                self.previous = Some(goal);
+                self.pair = 1;
+                return Some((goal, pairs[0]));
+            }
+            self.queue += 1;
+            self.index = 0;
+        }
+        None
+    }
+}
+
 /// `ReplaceUnits(pairs)`: the replaced units (old -> new) swapped in the goals, the cargo and parts, and the build
 /// queue. Each build target uses the first matching pair.
 pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)]) {
     if pairs.is_empty() {
         return;
     }
-    let mut i = 0;
-    while i < h.goal_queue_count(unit) {
-        let mut j = 0;
-        while j < h.queue_goal_count(unit, i) {
-            let goal = h.queue_goal_at(unit, (i, j));
-            for &(old, new) in pairs {
-                h.goal_replace(unit, goal, (old, new));
-                if h.goal_changed(unit, goal, (i, j)) {
-                    break;
-                }
-            }
-            j += 1;
+    let mut walk = ReplacementWalk::default();
+    #[cfg(not(test))]
+    let cargo = loop {
+        use std::ops::ControlFlow::{Break, Continue};
+        let owner = h.world_owner();
+        let source = super::unit_queries::UnitQueries { unit, class: 0 };
+        let next = source.inspect_target_for(owner, |t| {
+            let Some((goal, pair)) = walk.next(t.unit(), pairs) else {
+                return Break(Query::CargoCount.get(t.world, unit) > 0 || Query::Container.get(t.world, unit) != 0);
+            };
+            let record = super::goal_obj::GoalRecord::in_world(t.world, goal);
+            let call = record.prepare(goal, super::rust_goal::GoalAction::ReplaceUnit).2;
+            Continue((call, pair))
+        });
+        match next {
+            Break(cargo) => break cargo,
+            Continue((call, pair)) => call.replace_for(owner, unit, pair),
         }
-        i += 1;
-    }
-    if h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0 {
+    };
+    #[cfg(test)]
+    let cargo = {
+        while let Some((goal, pair)) = walk.next((&mut *h, unit), pairs) {
+            h.goal_replace(unit, goal, pair);
+        }
+        h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0
+    };
+    if cargo {
         for &(old, new) in pairs {
             #[cfg(not(test))]
             if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit) {
@@ -141,34 +218,49 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
     }
 }
 
-/// `SightMoved(old x, old y, new x, new y)`: the line of sight moved from the old tile to the new one (added or
-/// removed when either is off the map); the tiles as the original's `unsigned long`s read as `long`s (the off-map
-/// tile is -10000).
-pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, nx: i64, ny: i64) {
-    let s = &mut S { h, unit };
-    let large = s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1;
-    if !s.h.sight_ready(s.unit) {
-        return;
-    }
-    if ox == OFF_MAP {
-        s.h.sight_on(s.unit, (nx, ny));
-        return;
-    }
-    if nx != OFF_MAP {
-        if s.h.read_record(s.unit, Query::HitPoints) > 0 {
-            let offset = if !large {
-                0.5
-            } else {
-                s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) as i32 as f32 * 0.5
-            };
-            let at = |v: i64| v as i32 as f32 + offset;
-            let mut f = [at(ox), at(oy), at(nx), at(ny)];
-            s.h.move_sight_circle(unit, &mut f);
-            return;
+/// A dead unit adds the new footprint before clearing the old one.
+/// Delivering the first change can replace the player or unit, so only
+/// retain the old coordinates for the second lookup.
+pub(super) enum SightChange {
+    Toggle { at: Option<(u32, u32)>, on: bool },
+    Move { from: (i32, i32), to: (i64, i64) },
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum SightPlan {
+    Circle { player: u64, path: [f32; 5] },
+    Footprint { at: Option<(u32, u32)>, on: bool, remove: Option<(u32, u32)> },
+}
+
+impl SightChange {
+    pub(super) fn plan(self, world: &crate::World, unit: u64) -> Option<SightPlan> {
+        let (from, to) = match self {
+            Self::Toggle { at, on } => return Some(SightPlan::Footprint { at, on, remove: None }),
+            Self::Move { from, to } => (from, to),
+        };
+        let (player, radius) = super::uu_cases::View(world).sight_source(unit)?;
+        let old = (from.0 as u32, from.1 as u32);
+        let new = (to.0 as u32, to.1 as u32);
+        if i64::from(from.0) == OFF_MAP {
+            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: None });
         }
-        s.h.sight_on(s.unit, (nx, ny));
+        if to.0 == OFF_MAP {
+            return Some(SightPlan::Footprint { at: Some(old), on: false, remove: None });
+        }
+        if Query::HitPoints.get(world, unit) <= 0 {
+            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: Some(old) });
+        }
+        let size = Query::Class(ClassField::TileSize).get(world, unit);
+        let offset = if size > 1 { size as i32 as f32 * 0.5 } else { 0.5 };
+        let path = [
+            from.0 as f32 + offset,
+            from.1 as f32 + offset,
+            to.0 as i32 as f32 + offset,
+            to.1 as i32 as f32 + offset,
+            radius,
+        ];
+        Some(SightPlan::Circle { player, path })
     }
-    s.h.sight_off(s.unit, (ox, oy));
 }
 
 /// `IsPassableBy(other)`: whether a unit may pass this gate (closed and locked rules, the Trojan horse) or tile
@@ -226,12 +318,16 @@ impl Continent {
         }
         if domains & MOVEMENT_SPACE != 0
             || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
-            || !super::rec::MapSource::Published.select(world).is_some_and(|map| map.terrain.is_space_map())
+            || !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map())
         {
             return Self::Different(false);
         }
-        let manager =
-            crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+        // The standalone terrain may be installed before its planet graph.
+        // Until then no separate surface has been identified.
+        let Some(manager) = super::rec::order_terrain(world) else {
+            assert!(world.standalone_match(), "live continent manager");
+            return Self::Different(false);
+        };
         let current = manager.unit_region_id_in(world, unit, PATH_NON_SPACE);
         let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
         Self::Different(current != manager.region_id_in(world, point, PATH_NON_SPACE))
@@ -251,8 +347,12 @@ pub(crate) fn different_planet(world: &crate::World, unit: u64, other: u64) -> b
         return true;
     }
     let planet = Query::Planet.get(world, other);
-    let manager =
-        crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+    // Flight has already failed reachability. Only an identified home
+    // planet can override it for a dock, turret or orbital station.
+    let Some(manager) = super::rec::order_terrain(world) else {
+        assert!(world.standalone_match(), "live continent manager");
+        return true;
+    };
     i64::from(manager.unit_region_id_in(world, unit, crate::astar::cm_unit::PATH_NON_SPACE)) != planet
 }
 
@@ -648,6 +748,33 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
             s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(radius)));
             if s.h.read_record(s.unit, FloatField::Radius) < 0.05 {
                 s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(0.05)));
+            }
+        }
+    }
+}
+
+/// One live marching or square icon may consume one pending retirement.
+/// The effect list determines their order, independently of drawing.
+/// Keep the signed test used by the original icon step, including on load.
+#[must_use]
+pub(crate) struct PendingAreaIcon {
+    unit: crate::ids::UnitId,
+    count: u32,
+}
+
+impl PendingAreaIcon {
+    pub fn read(world: &crate::World, unit: crate::ids::UnitId) -> Option<Self> {
+        let count = world.units().get(unit)?.complex.mNumAreaEffects;
+        ((count as i32) > 0).then_some(Self { unit, count })
+    }
+
+    /// Commit immediately after the read. A stale decision may never write
+    /// another unit's counter or undo a subsequent change.
+    pub fn consume(self, world: &mut crate::World) {
+        if let Some(unit) = world.units_mut().get_mut(self.unit) {
+            let count = &mut unit.complex.mNumAreaEffects;
+            if *count == self.count {
+                *count -= 1;
             }
         }
     }
@@ -1772,11 +1899,18 @@ pub fn find_passenger<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64) -> u64 
 /// `UnloadCargoByID(id, location)`: the cargo unit of an id unloaded at the location; what `UnloadCargoAt` answers,
 /// or 0.
 pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
-    let index = h.read_record(unit, Query::PassengerIndex(id));
-    if index < 0 {
-        0
-    } else {
-        h.unload_cargo_at_index(unit, index, location)
+    #[cfg(not(test))]
+    {
+        super::cu_cargo::unload_by_id(h.world_owner(), unit, id, location)
+    }
+    #[cfg(test)]
+    {
+        let index = h.read_record(unit, Query::PassengerIndex(id));
+        if index < 0 {
+            0
+        } else {
+            h.unload_cargo_at_index(unit, index, location)
+        }
     }
 }
 

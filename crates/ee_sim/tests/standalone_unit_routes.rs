@@ -1326,7 +1326,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     configure(&mut world);
     // Only the issuing session has a map. A new tile search during
     // restore would leave the two staging points at their zero defaults.
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut map = Box::new(ee_sim::world::Map::new(1.));
     map.rts.mSize = 32;
     map.reserve_tiles(2);
@@ -1557,4 +1557,133 @@ fn nested_transport_rejects_cycles_and_broken_links_before_any_restore() {
     }
     archive.restore(&mut world).unwrap();
     assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
+}
+
+// Exercise the production decoder, including the three legacy variable
+// words that precede the optional water state and bob phase.
+fn check_ship_encoding(bytes: &[u8]) {
+    let mut row = vec![0x83];
+    for word in [7_i32, -3, 1] {
+        row.extend_from_slice(&word.to_le_bytes());
+    }
+    let water = row.len();
+    row.push(2);
+    let phase = row.len();
+    row.extend_from_slice(&(-0.625_f32).to_le_bytes());
+    let at = bytes.windows(row.len()).position(|w| w == row).expect("ship movement row");
+    for end in water..row.len() {
+        assert!(UnitArchive::decode(&bytes[..at + end]).is_err());
+    }
+    for count in [4, 0x40, 0x84, 0xff] {
+        let mut invalid = bytes.to_vec();
+        invalid[at] = count;
+        assert!(UnitArchive::decode(&invalid).is_err());
+    }
+    let mut invalid = bytes.to_vec();
+    invalid[at + water] = 4;
+    assert!(UnitArchive::decode(&invalid).is_err());
+    for angle in [f32::NAN, f32::INFINITY, 100.] {
+        let mut invalid = bytes.to_vec();
+        invalid[at + phase..at + row.len()].copy_from_slice(&angle.to_le_bytes());
+        assert!(UnitArchive::decode(&invalid).is_err());
+    }
+}
+
+#[test]
+fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
+    use ee_sim::{
+        ids::{ActionHandle, TileNodeHandle, TilePos},
+        unit_ids::EEUnitCategory,
+        units::{
+            group::EE_MOVEMENT_SEA,
+            placement::{link_in, HEAD},
+            pm, script,
+            uu_ffi::can_stand_on_in,
+        },
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    let configure = |world: &mut World| {
+        world.set_standalone_rate(2, 1.);
+        let mut map = Box::new(ee_sim::world::Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(3);
+        map.reset_grid(64);
+        map.init_unit_regions(2, 4);
+        for x in 2..=4 {
+            let (slot, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, 3, Some(slot));
+            let tile = map.tile_mut(x as i64, 3).unwrap();
+            tile.set_terrain_type(1);
+            tile.set_ai_value(x as i8 - 3);
+        }
+        world.install_map(map);
+        worker_content(world, true);
+        let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.fields.mTerrainTypes[1] = true;
+        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Naval as i32).cast());
+    };
+    for initialized in [false, true] {
+        let (mut source, key) = issued_route();
+        configure(&mut source);
+        let action = script::action_id(b"Advance");
+        let command = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        let original = unit.as_handle();
+        unit.rts.mTile = Some(TilePos::new(3, 3));
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 3;
+        unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        unit.tile_node = Some(Default::default());
+        link_in(&mut source, original, HEAD);
+        source.units_mut().add_holder(key);
+        let map = source.map_mut().unwrap();
+        map.tile_mut(3, 3).unwrap().add_unit_raw(original);
+        map.unit_regions_mut().unwrap().add(0, 0, original);
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mCommand = ActionHandle::from_u64(command);
+        cx.mCurrentPhysicsAction = 3;
+        cx.mVelocity = 0.75;
+        cx.mUnitVariables = vec![7, -3, 1];
+        cx.mWaterState = 2;
+        cx.mF220 = -0.625;
+        if initialized {
+            cx.mGrowth = 1.;
+            cx.mExitingUnitID = -1;
+            cx.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+        }
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        check_ship_encoding(&bytes);
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = prepared();
+        configure(&mut target);
+        archive.install(&mut target).unwrap();
+        let ship = target.units().get_by_saved(saved()).unwrap();
+        assert_eq!(ship.complex.mF220, -0.625);
+        assert_eq!(ship.complex.mWaterState, 2);
+        assert_eq!(ship.complex.mExitingUnitID == -1, initialized);
+        assert_eq!(ship.complex.mVelocity, 0.75);
+        assert_eq!(ship.complex.mUnitVariables, [7, -3, 1]);
+        assert_eq!(script::registered_command(&target, ship.complex.mCommand), Some(action as u32));
+        assert_ne!(ship.complex.mCommand, ActionHandle::from_u64(command));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        let rebound = ship.as_handle();
+        assert_ne!(original, rebound);
+        let map = target.map().unwrap();
+        assert_eq!(map.tile(3, 3).unwrap().units(), &[rebound]);
+        assert_eq!(map.unit_regions_ref().unwrap().region(0, 0).unwrap(), &[rebound]);
+        // Water state 2 admits the positive flag and forbids the negative one.
+        let store = ee_sim::world::game_hooks::WorldStore::new(target);
+        assert!(!can_stand_on_in(&store, [2, 3], rebound));
+        assert!(can_stand_on_in(&store, [4, 3], rebound));
+        source.units_mut().get_mut(key).unwrap().complex.mWaterState = 7;
+        assert!(UnitArchive::capture(&source).is_err());
+        let mut wrong = prepared();
+        configure(&mut wrong);
+        wrong.unit_classes_mut().get_mut(ClassId::new(18)).unwrap().links.mPhysicsModel =
+            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        assert!(archive.install(&mut wrong).is_err());
+        assert!(wrong.units().get_by_saved(saved()).is_none());
+    }
 }

@@ -41,10 +41,6 @@ mod stubs {
         unreachable!("UnGetModel: no C++ in the tests")
     }
 
-    pub(crate) fn cx_location(_: P) -> ee_base::math::types::GeTransformation {
-        unreachable!("CxLocation: no C++ in the tests")
-    }
-
     pub(crate) fn pw_cx_set_placement(_: P, _: &ee_base::math::types::GeTransformation) {
         unreachable!("SetLocation: no C++ in the tests")
     }
@@ -300,12 +296,6 @@ mod imp {
     pub(crate) fn un_get_model(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         unit_model_in(crate::sim_world::cell(), p) as i64
-    }
-
-    /// `CxLocation`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_location(p: P) -> GeTransformation {
-        *location(p)
     }
 
     // ---- the loaded ghosts' units and the gather goals' units (player/tech round 13: were EESaveLoad.cpp's Pw cases)

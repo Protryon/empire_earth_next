@@ -529,7 +529,20 @@ impl MemberSource {
                 complex
             }
         };
-        let member = records.snapshot(unit);
+        self.prepare_resolved(world, records, g, unit, records.snapshot(unit))
+    }
+
+    /// Native loading can resolve the unit before its stored HP fraction
+    /// has been converted. Use the projected record for the same Add rules.
+    pub(super) fn prepare_resolved(
+        self,
+        world: &World,
+        records: &impl GroupRecords,
+        g: G,
+        unit: u64,
+        member: GroupUnit,
+    ) -> Result<Addition, AddedMember> {
+        use AddedMember::Done;
         if matches!(self, Self::Selected { .. }) && member.active_group != 0 {
             return Err(AddedMember::RemoveForFill { unit, old: member.active_group });
         }
@@ -2762,6 +2775,9 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
 pub enum OrderEnd {
     Clear,
     Finish,
+    /// A smart farmers order transfers its initial reference to this player's
+    /// pending list before any goal destructor can inspect the group.
+    FinishPending(u64),
     Validated(u64),
 }
 
@@ -2769,7 +2785,7 @@ impl OrderEnd {
     pub(super) fn goal(self, world: &World, group: u64) -> u64 {
         match self {
             Self::Validated(goal) => goal,
-            Self::Clear | Self::Finish => group_in(world, group as G).goal,
+            Self::Clear | Self::Finish | Self::FinishPending(_) => group_in(world, group as G).goal,
         }
     }
 
@@ -2784,6 +2800,9 @@ impl OrderEnd {
         if let Some(goal) = released {
             super::goal_obj::dealloc_in(world, goal);
         } else {
+            if let Self::FinishPending(player) = self {
+                group_lists_mut(world, player).pending.push(group);
+            }
             let goal = self.goal(world, group);
             if let Some(pending) = super::goal_obj::PendingDelete::prepare(world, goal) {
                 return Some(pending);

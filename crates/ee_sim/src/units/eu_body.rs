@@ -488,7 +488,7 @@ fn can_gather(
     use crate::units::rec::player_handle_in;
     let player = unit.rts.mPlayer.and_then(|id| world.player(id));
     if !visible {
-        if crate::world::WorldView::from_world(world).is_none_or(|w| w.rts().get().mMap.is_null()) {
+        if !movement_map_ready(world) {
             return false;
         }
         let tile = world.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)));

@@ -1869,15 +1869,19 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
     if player == 0 {
         return;
     }
+    let installed = owner.gameplay_random();
     let mut phase = FreeUnitPower::Tick;
     use std::ops::ControlFlow::{Break, Continue};
     while let Some(action) = super::player::PlayerEdit::run(owner, player, |edit| {
-        phase
-            .advance(edit.world, edit.player)
-            .map(|result| result.map_continue(|cursor| (cursor, edit.world.shared.random.clone())))
+        phase.advance(edit.world, edit.player).map(|result| {
+            result.map_continue(|cursor| (cursor, installed.is_none().then(|| edit.world.shared.random.clone())))
+        })
     }) {
         phase = match action {
-            Continue((cursor, random)) => FreeUnitPower::Drawn(cursor, random.generate()),
+            Continue((cursor, pinned)) => {
+                let random = installed.or(pinned.as_deref()).expect("free unit stream");
+                FreeUnitPower::Drawn(cursor, random.generate())
+            }
             Break(FreeUnitAction::Produce(cursor, order)) => {
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),

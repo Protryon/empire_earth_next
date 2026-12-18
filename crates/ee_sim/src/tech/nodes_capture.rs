@@ -16,8 +16,8 @@ use crate::tech::store::TechStore;
 use crate::app::capture;
 use crate::tech::capture_rec::{self, node_bytes, tag, tree_bytes, Bytes};
 use crate::tech::nodes::{
-    apply_prerequisite, epoch_research, node_research, research_with_trace, update_counter, EeTechNodeDataFields,
-    EeTechNodeFields, EeTechTreeFields, TechHost, Tree,
+    apply_prerequisite, apply_research, research_with_trace, update_counter, EeTechNodeDataFields, EeTechNodeFields,
+    EeTechTreeFields, ResearchTarget, TechHost, Tree,
 };
 
 /// `EETechCaptureNode`: the node's state with its tree's.
@@ -34,58 +34,51 @@ fn epoch_state(store: &TechStore, r: &mut Bytes, t: Tree, e: TechNodeId) {
     r.i32(f.mRequiredSOL as i64).i32(f.mCurrentSOL as i64).u32(f.mIsCountingSOL as u32);
 }
 
-fn epoch_id(store: &TechStore, n: TechNodeId) -> Option<i32> {
-    let id = store.node_data(n).expect("loaded technology").fields.mID;
-    store.is_epoch_id(id).then_some(id)
+#[derive(Default)]
+pub(super) struct TargetTrace {
+    epoch: bool,
+    bytes: Bytes,
 }
 
-/// A direct epoch request keeps the requested id even for a member. A
-/// virtual request derives its kind from the same record as the TNRS prefix.
+impl TargetTrace {
+    pub(super) fn begin(&mut self, s: &TechStore, t: Tree, n: TechNodeId, epoch: Option<i32>) {
+        self.epoch = epoch.is_some();
+        self.bytes.u32(u32::from(self.epoch)).i32(s.tree_fields(t.0).mPlayerIndex.into());
+        if let Some(id) = epoch {
+            self.bytes.i32(id.into());
+        }
+        self.state(s, t, n);
+    }
+
+    fn state(&mut self, s: &TechStore, t: Tree, n: TechNodeId) {
+        if self.epoch {
+            epoch_state(s, &mut self.bytes, t, n);
+        } else {
+            node_state(s, &mut self.bytes, t, n);
+        }
+    }
+}
+
 fn research_target<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
     n: TechNodeId,
-    requested: Option<i32>,
+    target: ResearchTarget,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
     let recording = h.active_recording();
-    let mut r = Bytes::default();
-    let epoch = match requested {
-        Some(id) if recording.is_none() => Some(id),
-        _ => h.read_store(|s, _| {
-            let epoch = requested.or_else(|| epoch_id(s, n));
-            if recording.is_some() {
-                r.u32(u32::from(epoch.is_some())).i32(s.tree_fields(t.0).mPlayerIndex.into());
-                if let Some(id) = epoch {
-                    r.i32(id.into());
-                    epoch_state(s, &mut r, t, n);
-                } else {
-                    node_state(s, &mut r, t, n);
-                }
-            }
-            epoch
-        }),
-    };
-    let result = match epoch {
-        Some(id) => epoch_research(h, t, n, id, unit),
-        None => node_research(h, n, unit),
-    };
-    if let Some(owner) = recording {
-        r.i32(result.into());
-        h.read_store(|s, _| {
-            if epoch.is_some() {
-                epoch_state(s, &mut r, t, n);
-            } else {
-                node_state(s, &mut r, t, n);
-            }
-        });
-        owner.commit(tag(b"TNRS"), &r.0);
+    let mut trace = recording.as_ref().map(|_| TargetTrace::default());
+    let result = apply_research(h, t, n, target, unit, trace.as_mut());
+    if let Some((owner, mut trace)) = recording.zip(trace) {
+        trace.bytes.i32(result.into());
+        h.read_store(|s, _| trace.state(s, t, n));
+        owner.commit(tag(b"TNRS"), &trace.bytes.0);
     }
     result
 }
 
 pub fn research_node<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
-    research_target(h, t, n, None, unit)
+    research_target(h, t, n, ResearchTarget::Virtual, unit)
 }
 
 pub fn research_epoch<H: TechHost + ?Sized>(
@@ -95,7 +88,7 @@ pub fn research_epoch<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    research_target(h, t, e, Some(id), unit)
+    research_target(h, t, e, ResearchTarget::Epoch(id), unit)
 }
 
 /// The prefix is sampled under the edit that changes the node. The
@@ -466,15 +459,18 @@ mod tests {
         store.node_data_mut(epoch).unwrap().fields.mID = 0;
         let node = store.prepare_node(epoch);
         store.node_data_mut(node).unwrap().fields.mID = 1000;
+        store.lists_mut(epoch).unwrap().nodes.insert(1000, node);
         let mut expected = Vec::new();
-        for (n, is_epoch) in [(node, false), (epoch, true)] {
+        // Directing the epoch to research its member nests the member
+        // record inside an epoch request carrying the member's ID.
+        for (n, request) in [(node, None), (epoch, Some(0)), (node, None), (epoch, Some(1000))] {
             let fields = store.fields(n);
             let data = &store.node_data(n).unwrap().fields;
             let mut state = node_bytes(fields, Some(data), Some(store.tree_fields(tree)), store.epoch_count());
             let mut row = Bytes::default();
-            row.u32(u32::from(is_epoch)).i32(2);
-            if is_epoch {
-                row.i32(0);
+            row.u32(u32::from(request.is_some())).i32(2);
+            if let Some(id) = request {
+                row.i32(id.into());
                 state
                     .i32(fields.mRequiredSOL.into())
                     .i32(fields.mCurrentSOL.into())
@@ -492,6 +488,8 @@ mod tests {
             for n in [node, epoch] {
                 assert_eq!(bound.walk_in(&owner).research_node_now(n), tree::RESULT_REFUSED);
             }
+            let mut walk = bound.walk_in(&owner);
+            assert_eq!(research_epoch(&mut walk, Tree(tree), epoch, 1000, None), tree::RESULT_REFUSED);
         });
         assert_eq!(bytes, expected);
     }
@@ -502,9 +500,9 @@ mod tests {
         let h = World::new(&[]);
         let data = EeTechNodeDataFields { mID: 1, ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
-        assert_eq!(h.read_store(|s, _| epoch_id(s, n)), Some(1));
+        assert_eq!(h.read_store(|s, _| ResearchTarget::Virtual.epoch_id(s, n)), Some(1));
         let data = EeTechNodeDataFields { mID: 1001, ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
-        assert!(h.read_store(|s, _| epoch_id(s, n)).is_none());
+        assert!(h.read_store(|s, _| ResearchTarget::Virtual.epoch_id(s, n)).is_none());
     }
 }

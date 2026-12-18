@@ -55,11 +55,6 @@ pub struct EeGfxEffect2DHost<'a> {
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, location: Ge3DPoint, frame: u32, changed: bool, part0: bool),
     /// `gWorld.IsTileBlocked`
     pub tile_blocked: fn(x: i32, y: i32) -> bool,
-    /// Current number of effects on the unit.
-    pub area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
-    pub set_area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, count: i32),
-    /// the unit's type is in its player's active group (a town centre or capitol also with 0x23 or 0x29 there)
-    pub icons_selected: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
     /// the ground under a point on a map tile (`GetGroundPoint`; `has` false off the map)
     pub ground_point: fn(at: Ge3DPoint) -> EeGfx2DPoint,
     /// the visible terrain and the unit's tile; its visible rows
@@ -183,16 +178,6 @@ pub trait Effect2DHost {
         EeGfxIconUnit::default()
     }
     fn area_effect(&mut self, _kind: i32, _x: f32, _y: f32, _player: u32) -> bool {
-        false
-    }
-    fn area_effects(&mut self) -> i32 {
-        0
-    }
-    fn set_area_effects(&mut self, _count: i32) {}
-    fn icons_selected(&mut self) -> bool {
-        false
-    }
-    fn icons_visible(&mut self, _selected: bool) -> bool {
         false
     }
     fn ground_point(&mut self, _at: Ge3DPoint) -> EeGfx2DPoint {
@@ -371,21 +356,6 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
                 .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
                 .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
                 .is_some()
-        })
-    }
-    fn area_effects(&mut self) -> i32 {
-        (self.area_effects)(self.call)
-    }
-    fn set_area_effects(&mut self, count: i32) {
-        (self.set_area_effects)(self.call, count)
-    }
-    fn icons_selected(&mut self) -> bool {
-        (self.icons_selected)(self.call)
-    }
-    fn icons_visible(&mut self, selected: bool) -> bool {
-        self.unit.with_views(|v| {
-            effect_views::icons_owner(v.world, v.source(), v.player())
-                && (selected || ee_sim::app::ghosts::count_in(v.world) != 0)
         })
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {

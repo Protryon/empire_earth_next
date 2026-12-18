@@ -270,7 +270,7 @@ fn emit_trail_if_due(world: &mut crate::World, class: u64, unit: u64) -> bool {
     if let Some(id) = world.units().id_of_handle(unit) {
         let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
         if time > 0 {
-            let step = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mTickTimeMs);
+            let step = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
             world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
             return false;
         }
@@ -287,9 +287,7 @@ impl UnitEdit {
     pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> Option<()> {
         let id = world.units().id_of_handle(handle)?;
         let tick_seconds = match self {
-            Self::AdvanceWheels | Self::AdvanceOrbitals => {
-                world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds)
-            }
+            Self::AdvanceWheels | Self::AdvanceOrbitals => world.simulation_clock().map_or(0., |p| p.mTickSeconds),
             _ => 0.,
         };
         let u = world.units_mut().get_mut(id)?;
@@ -873,15 +871,8 @@ pub trait UcHost {
     fn centre_move(&mut self, unit: u64) -> super::uc_create::CentreMove {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
     }
+    #[cfg(test)]
     fn initialize_health(&mut self, class: u64, unit: u64) {
-        #[cfg(not(test))]
-        if let Some(panel) = super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-            UnitEdit::HealDelayFrom(class).apply_in(step.world, step.handle);
-            restore_health_in(step.world, step.handle)
-        }) {
-            panel.deliver();
-        }
-        #[cfg(test)]
         panic!("unexpected health restoration for {class} {unit}");
     }
     #[cfg(test)]
@@ -1261,7 +1252,7 @@ pub trait UcHost {
             u.complex.mSound?;
             let audio = crate::units::audio::UnitAudio::read(target.world, unit);
             audio.sample()?;
-            let tick = target.world.shared.clock.simulation_snapshot().map_or(0, |p| p.mNumTicksDone);
+            let tick = target.world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
             let id = u.rts.mUnitID;
             if id % 3 != tick % 3 {
                 return None;
@@ -1481,12 +1472,8 @@ pub trait UnitActionHost: UcHost {
         }
     }
 
+    #[cfg(test)]
     fn set_land_planet(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_cloak::game::set_land_planet(self.action_owner(), unit);
-        }
-        #[cfg(test)]
         panic!("unexpected planet assignment for unit {unit}");
     }
 
@@ -1649,18 +1636,19 @@ impl super::step::UnitStep<'_> {
         crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
     }
 
+    /// Heal delay and health precede the loadout. A selected unit may
+    /// need its panel refreshed before the next class lookup.
+    pub(super) fn initialize_health(&mut self, class: u64) -> Option<crate::world::ui_posts::IconRefresh> {
+        UnitEdit::HealDelayFrom(class).apply_in(self.world, self.handle);
+        let maximum = crate::world::UnitView::from_world_handle(self.world, self.handle)?.stats()?.max_hit_points();
+        super::eu_body::set_points_in(self.world, self.handle, maximum)
+    }
+
     pub(super) fn initialize_loadout(&mut self, class: u64) {
         for edit in [UnitEdit::RememberMaxHitPoints, UnitEdit::Velocity(0.), UnitEdit::LoadoutFrom(class)] {
             edit.apply_in(self.world, self.handle);
         }
     }
-}
-
-/// Resolve maximum health and the resulting activation and selection in
-/// one edit. The caller notifies the selected panel after this borrow.
-fn restore_health_in(world: &mut crate::World, unit: u64) -> Option<crate::world::ui_posts::IconRefresh> {
-    let maximum = crate::world::UnitView::from_world_handle(world, unit)?.stats()?.max_hit_points();
-    super::eu_body::set_points_in(world, unit, maximum)
 }
 
 /// Staged players can have a gameplay ID different from their table slot.
@@ -1934,8 +1922,23 @@ pub(crate) mod game {
         fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
             use crate::units::uc_create::Placement;
             match placement {
-                Placement::Tile(tile) => {
-                    self.records.records(|world| crate::units::eu_more::create_simple(world, class, tile, player))
+                Placement::Tile { tile, initialize } => {
+                    let (unit, refresh) = self.records.records(|world| {
+                        let unit = crate::units::eu_more::create_simple(world, class, tile, player);
+                        let refresh = if initialize {
+                            crate::units::uck_dispatch::game::initialize_simple(world, class, unit)
+                        } else {
+                            None
+                        };
+                        (unit, refresh)
+                    });
+                    if let Some((panel, resource)) = refresh {
+                        panel.deliver();
+                        if resource {
+                            self.edit_unit(unit, UnitEdit::ResourceFrom(class));
+                        }
+                    }
+                    unit
                 }
                 Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
                     self.placement_owner(),

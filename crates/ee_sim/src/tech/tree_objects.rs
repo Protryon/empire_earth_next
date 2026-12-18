@@ -55,14 +55,28 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
     tree.map_or(0, |t| t.to_raw() as usize)
 }
 
-/// An explicitly assigned player can be staged outside the installed roster.
-pub fn tree_owner_in(world: &crate::World, id: TechTreeId) -> u64 {
+/// Staged live trees carry an explicit player. A standalone tree can
+/// instead be linked by slot, provided the player points back to this
+/// tree. This needs neither terrain nor a published roster.
+pub(crate) fn attached_player_in(world: &crate::World, id: TechTreeId) -> u64 {
     let tree = world.tech().tree_fields(id);
     let handle = tree.mPlayer.raw() as u64;
+    if handle != 0 || !world.standalone_match() {
+        return handle;
+    }
+    crate::ids::PlayerId::from_index(tree.mPlayerIndex as usize)
+        .and_then(|slot| world.player(slot))
+        .filter(|p| p.objects.mTechnologies == Some(id))
+        .map_or(0, |p| p.as_handle())
+}
+
+/// Queries which also permit lookup through the active roster.
+pub fn tree_owner_in(world: &crate::World, id: TechTreeId) -> u64 {
+    let handle = attached_player_in(world, id);
     if handle != 0 {
         handle
     } else {
-        Roster::Slot(tree.mPlayerIndex as usize).resolve(world)
+        Roster::Slot(world.tech().tree_fields(id).mPlayerIndex as usize).resolve(world)
     }
 }
 

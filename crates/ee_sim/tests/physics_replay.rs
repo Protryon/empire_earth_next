@@ -10,10 +10,18 @@ use ee_sim::ids::PlayerId;
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::world::effects::EffectHandle;
-use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
 use ee_sim::world::Player;
 use ee_sim::World;
 use physics::{Driver, Event, AMBIENT, DECAY_MS, TICKS};
+
+fn set_fixture_clock(store: &WorldStore, edit: impl FnOnce(&mut ee_sim::units::physics_save::EeUnitsPhysicsSaved)) {
+    store.update(|world| {
+        let mut saved = world.shared.clock.saved();
+        edit(&mut saved);
+        world.install_legacy_physics(saved);
+    });
+}
 
 #[test]
 fn first_tick_consumes_only_its_own_pending_seed_before_any_random_draw() {
@@ -256,9 +264,8 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         seat.rts.mPlayerID = 1;
         world.set_player(PlayerId::new(1).unwrap(), seat);
         let store = WorldStore::new(world);
-        let shared = store.shared();
-        shared.clock.set_rate(2, 1.);
-        shared.clock.update(|clock| clock.mTicksToProcess = 2);
+        store.update(|world| world.set_physics_rate(2, 1.));
+        set_fixture_clock(&store, |clock| clock.mTicksToProcess = 2);
         store
     }
 
@@ -313,7 +320,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         assert_eq!(other_shared.clock.saved().mNumTicksDone, n);
     }
     for (time, replaced) in [(12_000, false), (13_000, true)] {
-        restored.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        set_fixture_clock(&restored, |clock| clock.mTicksToProcess = 1);
         let (tick, capture) = TickDriver::begin(restored.as_ref(), time)
             .unwrap()
             .civilization(CivilizationInputs::default())
@@ -345,18 +352,17 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
 
 #[test]
 fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
-    use ee_sim::units::player_tick::PlayerTick;
+    use ee_sim::units::player_tick::UnitUpdates;
 
     let store = WorldStore::new(World::new());
     let shared = store.shared();
     store.update(|world| world.collision_settings.set_unit(16));
-    let tick = PlayerTick { game_time: 0, elapsed: 0.0, tick_ms: 16 };
     shared.trace_draws(Default::default(), i32::MAX);
     let trace = shared.random.trace_units().unwrap();
     for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
         store.update(|world| active_set_list_in(world, StepList::Update, ids));
         trace.set_unit(42);
-        let mut updates = tick.update_units(None, &shared.recording);
+        let mut updates = UnitUpdates::new(None, &shared.recording);
         let mut phases = 0;
         while let Some(phase) = updates.run(&store) {
             store.update(|world| phase.prepare(world));
@@ -377,9 +383,8 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
 
     fn session(clock_ms: f32) -> (WorldStore, usize) {
         let store = WorldStore::new(World::new());
-        let shared = store.shared();
-        shared.clock.set_rate(2, 1.);
-        shared.clock.update(|clock| {
+        store.update(|world| world.set_physics_rate(2, 1.));
+        set_fixture_clock(&store, |clock| {
             clock.mTicksToProcess = 1;
             clock.mAreaEffectsClock = clock_ms;
         });
@@ -422,8 +427,8 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     let store = WorldStore::new(World::new());
     store.update(ee_sim::astar::pm::install);
     let shared = store.shared();
-    shared.clock.set_rate(2, 1.);
-    shared.clock.update(|clock| {
+    store.update(|world| world.set_physics_rate(2, 1.));
+    set_fixture_clock(&store, |clock| {
         clock.mTicksToProcess = 1;
         clock.mAreaEffectsClock = 1800.;
         clock.mShiftModeClock = 0.;
@@ -438,7 +443,7 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     assert!(ee_sim::astar::pm::PathUpdate::begin(&store).is_some(), "path queues still held during area check");
     assert_eq!(shared.clock.saved().mAreaEffectsClock, 300.);
     assert_eq!(shared.clock.saved().mShiftModeClock, 0.);
-    shared.clock.update(|clock| clock.mShiftModeClock = 3700.);
+    set_fixture_clock(&store, |clock| clock.mShiftModeClock = 3700.);
     let players = area.after_area();
     assert!(players.shift_due);
     assert_eq!(shared.clock.saved().mShiftModeClock, 200.);
@@ -454,27 +459,74 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     assert!(TickDriver::begin(&store, 11).is_none());
 }
 
+fn through_log(store: &dyn GameWorld, rate: u32, start: u32) -> ee_sim::units::tick_driver::TickCompletion<'_> {
+    store.update(|world| {
+        world.set_physics_rate(rate, 1.);
+        let mut saved = world.shared.clock.saved();
+        saved.mTicksToProcess = 1;
+        world.install_legacy_physics(saved);
+    });
+    let tick = TickDriver::begin(store, start).unwrap();
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    let (storms, _) = resources.after_civilization().weather(0., 0., None);
+    let (paths, _) = storms.advance_storms();
+    let (after, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+    let (completion, ai) = after.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
+    completion
+}
+
+#[test]
+fn final_delivery_precedes_tick_completion() {
+    struct Connected(WorldStore);
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if let ee_sim::world::outputs::Output::ProposeReplant { .. } = output {
+                    set_fixture_clock(&self.0, |saved| {
+                        assert_eq!(saved.mNumTicksDone, 0);
+                        saved.mGameStarted = true;
+                    });
+                }
+            }
+        }
+    }
+    let owner = Connected(WorldStore::default());
+    let completion = through_log(&owner, 2, 11);
+    owner.0.update(|world| world.request_replant(17));
+    assert!(completion.finish(23));
+    let saved = owner.0.shared().clock.saved();
+    assert_eq!(saved.mNumTicksDone, 1);
+    assert!(!saved.mGameStarted);
+}
+
+#[test]
+fn stale_completion_cannot_consume_the_replacement_start_notification() {
+    let store = WorldStore::default();
+    let completion = through_log(&store, 2, 11);
+    store.update(|world| {
+        *world = World::new();
+        world.mark_game_started(&world.shared.clone());
+    });
+    assert!(!completion.finish(23));
+    let replacement = store.inspect(|world| world.shared.clock.saved());
+    assert!(replacement.mGameStarted);
+    assert_eq!(replacement.mNumTicksDone, 0);
+}
+
 #[test]
 fn interleaved_completions_keep_the_session_that_admitted_each_tick() {
-    fn through_log(store: &WorldStore, rate: u32, start: u32) -> ee_sim::units::tick_driver::TickCompletion<'_> {
-        let clock = &store.shared().clock;
-        clock.set_rate(rate, 1.);
-        clock.update(|s| s.mTicksToProcess = 1);
-        let tick = TickDriver::begin(store, start).unwrap();
-        let (resources, _) = tick.civilization(CivilizationInputs::default());
-        let (storms, _) = resources.after_civilization().weather(0., 0., None);
-        let (paths, _) = storms.advance_storms();
-        let (after, capture) = paths.after_weather().after_area().update_units(None);
-        capture.unwrap();
-        let (completion, ai) = after.after_effects().after_calamities().after_log(false, &0);
-        assert!(ai.is_none());
-        completion
-    }
     let first = WorldStore::new(World::new());
     let second = WorldStore::new(World::new());
     let a = through_log(&first, 2, 11);
     let b = through_log(&second, 4, 20);
-    first.shared().clock.update(|saved| saved.mGameStarted = true);
+    set_fixture_clock(&first, |saved| saved.mGameStarted = true);
     assert!(!b.finish(27));
     assert!(first.shared().clock.saved().mGameStarted);
     assert_eq!(second.shared().clock.saved().mTickWorkSum, 7);
@@ -493,8 +545,8 @@ fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
     let store = WorldStore::new(World::new());
     store.update(|world| active_set_list_in(world, StepList::Activate, &AMBIENT));
     let shared = store.shared();
-    shared.clock.set_rate(2, 1.);
-    shared.clock.update(|clock| {
+    store.update(|world| world.set_physics_rate(2, 1.));
+    set_fixture_clock(&store, |clock| {
         clock.mTicksToProcess = 1;
         clock.mGameStarted = true;
         clock.mGameOver = true;
@@ -515,27 +567,27 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     let first = Driver::new(37);
     let other = Driver::new(37);
     for driver in [&first, &other] {
-        driver.store.shared().clock.update(|clock| clock.mGameClock = 240_000.);
+        set_fixture_clock(&driver.store, |clock| clock.mGameClock = 240_000.);
     }
     let shared = first.store.shared();
     let untouched = other.store.shared();
     let seed = untouched.random.seed();
     let tick = TickDriver::begin(first.store.as_ref(), 5).unwrap();
     assert_eq!(tick.clock_ms(), 241_000.);
-    assert!(tick.civilization_pending());
+    assert!(tick.needs_civilization_inputs());
     let mut observer = Player::new();
     observer.rts.mObserverMode = true;
     let (resources, notice) =
-        tick.civilization(CivilizationInputs { server: true, local: Some(&observer), ..Default::default() });
+        tick.civilization(CivilizationInputs { server: true, ..Default::default() }.with_local(Some(&observer)));
     assert!(!notice.blink);
     assert_eq!(notice.notice, Some(CivNotice::Warning));
     assert!(shared.clock.saved().mResourceTimerPending);
-    shared.clock.update(|clock| clock.mGameClock = 264_000.);
+    set_fixture_clock(&first.store, |clock| clock.mGameClock = 264_000.);
     let weather = resources.after_civilization();
     assert!(weather.resources_due);
     assert!(!weather.manufacturing_notice(4, None));
     assert!(!shared.clock.saved().mResourceTimerPending);
-    shared.clock.update(|clock| clock.mGameTime = 265_000);
+    set_fixture_clock(&first.store, |clock| clock.mGameTime = 265_000);
     let (storms, result) = weather.weather(0., 0., Some(WeatherManager::ClockOnly { deadline: 265_000 }));
     let (paths, update) = storms.advance_storms();
     assert!(update.is_none());
@@ -573,8 +625,8 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     use ee_sim::world::heads::CalamityHead;
     let store = WorldStore::new(World::new());
     let shared = store.shared();
-    shared.clock.set_rate(2, 1.);
-    shared.clock.update(|clock| clock.mTicksToProcess = 1);
+    store.update(|world| world.set_physics_rate(2, 1.));
+    set_fixture_clock(&store, |clock| clock.mTicksToProcess = 1);
     let tick = TickDriver::begin(&store, 5000).unwrap();
     let (resources, _) = tick.civilization(CivilizationInputs::default());
     let (storms, _) = resources.after_civilization().weather(0., 0., None);
@@ -584,7 +636,7 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     capture.unwrap();
 
     let before = shared.clock.saved();
-    shared.clock.update(|clock| {
+    set_fixture_clock(&store, |clock| {
         clock.mGameTime = -1;
         clock.mTickTime = 125.;
         clock.mTickSeconds = 0.125;
@@ -593,7 +645,7 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     assert_eq!((sampled.game_time, sampled.game_time_bits), (-1, u32::MAX));
     assert_eq!((sampled.tick_time, sampled.tick_seconds), (125., 0.125));
     assert_eq!(sampled.game_clock, before.mGameClock);
-    shared.clock.update(|clock| *clock = before);
+    set_fixture_clock(&store, |clock| *clock = before);
 
     let db = &shared.environment.calamities;
     let sight = ClassSnapshot { handle: 1, kind: 25, lifetime: 500., ..Default::default() };
@@ -607,10 +659,10 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
 
     // Delivery changes the elapsed time and installs a cast. A second
     // cast arriving after the sample must still get that same 250 ms.
-    shared.clock.update(|clock| clock.mTickTime = 250.);
+    set_fixture_clock(&store, |clock| clock.mTickTime = 250.);
     assert_eq!(activate(250.).1, 0);
     let phase = units.after_effects();
-    shared.clock.update(|clock| {
+    set_fixture_clock(&store, |clock| {
         clock.mTickTime = 120.;
         clock.mGameTime = 750;
     });
@@ -622,7 +674,7 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     // the new game time only once the simulation finishes the sweep.
     let log = phase.after_calamities();
     assert_eq!(store.inspect(|w| w.active_casts.active_handles()), [survivor]);
-    shared.clock.update(|clock| clock.mGameTime = 800);
+    set_fixture_clock(&store, |clock| clock.mGameTime = 800);
     assert_eq!(log.time(), 750);
     let (completion, ai) = log.after_log(false, &0);
     assert!(ai.is_none());
@@ -698,6 +750,8 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     use ee_sim::netmsg::bodies::replay::{Error, Supplement};
     let stray = || Turn { message_fields: &[Supplement::Chat(b"orphan")], ..Default::default() };
     assert!(batch(0).checkpoint(&stray()).is_err());
+    // Debt takes precedence even when the incoming fields are malformed.
+    assert!(matches!(server.step(store, Some(batch(1)), stray()).tick, Err(ServerError::OutstandingTicks)));
     assert!(matches!(server.step(store, None, stray()).tick, Err(ServerError::Input(Error::Count))));
     assert_eq!(shared.clock.saved(), before);
     assert_eq!(server.cursor.pending_daylight, [DaylightCommand::Snap]);
@@ -741,14 +795,36 @@ fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
 }
 
 #[test]
+fn player_timing_is_fixed_in_the_first_sweep_edit() {
+    use ee_sim::units::player_tick::UnitUpdates;
+    let driver = Driver::new(123);
+    let store = driver.store.as_ref();
+    let shared = store.shared();
+    let slot = PlayerId::new(1).unwrap();
+    let remaining = || store.inspect(|world| world.player(slot).unwrap().saved.mHealTimer);
+    let before = remaining();
+    let mut updates = UnitUpdates::new(None, &shared.recording);
+    let start = updates.run(store).unwrap();
+    set_fixture_clock(store, |clock| clock.mTickTimeMs = 125);
+    store.update(|world| start.prepare(world));
+    assert_eq!(remaining(), before);
+    set_fixture_clock(store, |clock| clock.mTickTimeMs = 250);
+    while let Some(phase) = updates.run(store) {
+        store.update(|world| phase.prepare(world));
+    }
+    updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
+    assert_eq!(remaining(), before - 125.);
+}
+
+#[test]
 fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
-    use ee_sim::units::player_tick::PlayerTick;
+    use ee_sim::units::player_tick::UnitUpdates;
     let driver = Driver::new(123);
     let store = driver.store.as_ref();
     let unit = AMBIENT[0];
     store.update(|world| active_set_list_in(world, StepList::Update, &[unit]));
     let shared = store.shared();
-    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None, &shared.recording);
+    let mut updates = UnitUpdates::new(None, &shared.recording);
     shared.trace_draws(Default::default(), i32::MAX);
     let trace = shared.random.trace_units().unwrap();
     let mut entered = false;
@@ -772,11 +848,11 @@ fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
 #[test]
 #[should_panic(expected = "foreign unit recording")]
 fn a_sweep_cannot_record_a_second_session_with_the_same_unit_ids() {
-    use ee_sim::units::player_tick::PlayerTick;
+    use ee_sim::units::player_tick::UnitUpdates;
     let first = Driver::new(123);
     let second = Driver::new(123);
     let shared = first.store.shared();
-    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None, &shared.recording);
+    let mut updates = UnitUpdates::new(None, &shared.recording);
     let phase = updates.run(second.store.as_ref()).unwrap();
     second.store.update(|world| phase.prepare(world));
 }
@@ -786,11 +862,103 @@ fn weak_script_access_cannot_consume_a_physics_tick() {
     let driver = Driver::new(321);
     let weak = std::sync::Arc::downgrade(&driver.store);
     let shared = driver.store.shared();
-    shared.clock.update(|clock| clock.mTicksToProcess = 1);
+    set_fixture_clock(&driver.store, |clock| clock.mTicksToProcess = 1);
     let before = shared.clock.saved();
     let seed = shared.random.seed();
     assert!(TickDriver::begin(&weak, 42).is_none());
     assert_eq!(shared.clock.saved(), before);
     assert_eq!(shared.random.seed(), seed);
     assert!(TickDriver::begin(driver.store.as_ref(), 42).is_some());
+}
+
+#[test]
+fn tick_keeps_the_manufacturing_delay_installed_before_the_draw() {
+    use std::sync::Arc;
+    let driver = Driver::new(37);
+    let store = &driver.store;
+    let shared = store.shared();
+    let weak = Arc::downgrade(store);
+    shared.random.set_trace(Some(Arc::new(move |_, _| {
+        weak.upgrade().unwrap().update(|world| world.install_data(Arc::default()));
+    })));
+    let tick = TickDriver::begin(store.as_ref(), 5).unwrap();
+    shared.random.set_trace(None);
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    // The original table delays manufacturing until 264s. The empty replacement has no delay.
+    assert!(!resources.after_civilization().resources_due);
+    assert!(shared.clock.saved().mResourceTimerPending);
+}
+
+#[test]
+fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
+    use std::sync::Arc;
+
+    for (replace, enabled) in [(false, false), (false, true), (true, false)] {
+        let store = Arc::new(WorldStore::default());
+        let shared = store.shared();
+        store.update(|world| {
+            world.set_physics_rate(2, 1.);
+            world.admit_live_batch(1);
+        });
+        let during_draw = Arc::downgrade(&store);
+        shared.random.set_trace(Some(Arc::new(move |_, _| {
+            during_draw.upgrade().unwrap().update(|world| {
+                let mut saved = world.shared.clock.saved();
+                assert_eq!((saved.mGameTime, saved.mTicksToProcess), (500, 1));
+                if replace {
+                    *world = World::new();
+                    world.admit_live_batch(7);
+                } else {
+                    saved.mCivTimerRuns = enabled;
+                    saved.mTicksToProcess = 4;
+                    saved.mTickStartTime = 12;
+                    world.install_legacy_physics(saved);
+                }
+            });
+        })));
+        let tick = TickDriver::begin(store.as_ref(), 14);
+        shared.random.set_trace(None);
+        let saved = store.inspect(|world| world.shared.clock.saved());
+        if replace {
+            assert!(tick.is_none());
+            assert_eq!((saved.mGameTime, saved.mTicksToProcess), (0, 7));
+            assert_eq!(shared.clock.saved().mTicksToProcess, 1);
+        } else {
+            let tick = tick.unwrap();
+            assert_eq!(tick.clock_ms(), 500.);
+            assert_eq!(tick.needs_civilization_inputs(), enabled);
+            set_fixture_clock(&store, |clock| clock.mCivTimerRuns = false);
+            let (_, timer) = tick.civilization(CivilizationInputs { local_pending: true, ..Default::default() });
+            assert!(!timer.blink);
+            assert_eq!((saved.mPreviousTickStartTime, saved.mTickStartTime, saved.mTicksToProcess), (12, 14, 3));
+        }
+    }
+}
+
+#[test]
+fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
+    let store = WorldStore::default();
+    store.update(|world| {
+        world.set_standalone_rate(2, 1.);
+        world.admit_live_batch(1);
+        world.storms.install_manager(1);
+    });
+    let tick = TickDriver::begin(&store, 10).unwrap();
+    let weather = tick.civilization(CivilizationInputs::default()).0.after_civilization();
+    let original = store.shared().random.seed();
+    store.update(|world| {
+        *world = World::new();
+        world.storms.install_manager(1);
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTimeOfDayRuns: true,
+            ..world.shared.clock.saved()
+        });
+    });
+    let before = store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed()));
+    let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+    let (storms, sample) = weather.weather(0.1, 0.25, Some(manager));
+    assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
+    assert!(storms.advance_storms().1.is_none());
+    assert_eq!(store.shared().random.seed(), original);
+    assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed())), before);
 }

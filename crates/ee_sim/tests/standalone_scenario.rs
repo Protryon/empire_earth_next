@@ -1,4 +1,5 @@
 //! Exercise production scenario scheduling without a renderer or game output sink.
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     app::options_fields::EeAppOptionsFields,
     ids::PlayerId,
@@ -193,7 +194,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         let id = world.scenario_mut().new_manager();
         header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
         let publication = publish(&mut world, &header);
-        world.shared.clock.update(|clock| clock.mGameTime = 200);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.shared.clock.saved() });
         world.shared.clock.publish();
         for slot in 1..=2 {
             let mut player = Box::<Player>::default();
@@ -286,7 +287,7 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     fields.set_rectangle(EeScenarioAreaRect { mLeft: 1., mRight: 3., mTop: 1., mBottom: 3. });
     store.manager_mut(active).unwrap().lists.list_mut(Areas).push(area);
     assert!(AreaCache::for_manager(&mut world, empty, 0).is_none());
-    world.shared.clock.update(|clock| clock.mCurrentTick = 10);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 10, ..world.shared.clock.saved() });
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
     assert_eq!(cache.center(), (2, 2));
     assert!(cache.contains_tile((3, 3)));
@@ -299,11 +300,11 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     // 3000 unread ticks, even when a map slot disappears in the meantime.
     world.units_mut().get_mut(key).unwrap().rts.mTileX = 0;
     world.map_mut().unwrap().set_grid_slot(1, 2, None);
-    world.shared.clock.update(|clock| clock.mCurrentTick = 3009);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 3009, ..world.shared.clock.saved() });
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
     assert!(!cache.contains_unit(id));
     assert_eq!(cache.refresh_tiles(), (tiles, 3009));
-    world.shared.clock.update(|clock| clock.mCurrentTick = 6009);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 6009, ..world.shared.clock.saved() });
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
     assert_eq!(cache.refresh_tiles(), (vec![(1, 1), (2, 1), (2, 2)], 6009));
 }
@@ -615,10 +616,10 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 2 << 16));
     use ee_sim::scenario::round::{OfflineInputs, OfflineRound};
     use ee_sim::units::game_over::OfflineVictory;
-    session.shared().clock.update(|c| c.mTickSeconds = 0.5);
     // A staged map must not opt into a standalone match merely because
     // the path manager has been installed. Its island excludes the source.
     session.update(|w| {
+        w.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..w.shared.clock.saved() });
         let mut installed = EeAStarCmRecord::new();
         installed.width = 4;
         installed.height = 4;
@@ -628,8 +629,8 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
         assert!(ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).is_none());
     });
     assert_eq!(input.evaluate(&session, 0), unavailable);
-    session.shared().clock.set_standalone_rate(2, 1.);
     session.update(|w| {
+        w.set_standalone_rate(2, 1.);
         let cache = ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).unwrap();
         assert!(cache.contains_tile((0, 0)));
         assert!(!cache.contains_tile((1, 1)));
@@ -783,7 +784,7 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         human.rts.mObserverMode = false;
         human.kind.mKind = EeUnitsPlayerKindTag::Human;
         world.set_player(slot, human);
-        world.shared.clock.update(|clock| clock.mTickSeconds = 0.5);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.shared.clock.saved() });
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let original = store.new_element(Triggers);
@@ -842,8 +843,8 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     use ee_sim::units::game_over::OfflineVictory;
     use std::sync::Arc;
     let mut world = World::new();
-    world.shared.clock.set_standalone_rate(2, 1.);
-    world.shared.clock.update(|c| c.mGameTime = 12_345);
+    world.set_standalone_rate(2, 1.);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12_345, ..world.shared.clock.saved() });
     world.shared.random.set_seed(17);
     let local = PlayerId::new(1).unwrap();
     let mut human = Box::new(Player::new());
@@ -903,12 +904,13 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     let slots = [PlayerId::new(2).unwrap(), PlayerId::new(5).unwrap()];
     let weak = Arc::downgrade(&owner);
     owner.shared().random.set_trace(Some(Arc::new(move |_, _| {
-        weak.upgrade().unwrap().inspect(|w| {
-            let clock = &w.shared.clock;
-            let slot = if clock.saved().mGameTime == 12_345 { slots[0] } else { slots[1] };
+        weak.upgrade().unwrap().update(|w| {
+            let mut clock = w.physics_snapshot(None);
+            let slot = if clock.mGameTime == 12_345 { slots[0] } else { slots[1] };
             let f = &w.player(slot).unwrap().computer().unwrap().fields;
             assert_eq!((f.mAttackFrequencyMin, f.mAttackFrequencyMax), (2, 5));
-            clock.update(|c| c.mGameTime += 1_000);
+            clock.mGameTime += 1_000;
+            w.install_legacy_physics(clock);
         });
     })));
     let options = EeAppOptionsFields {
@@ -1037,7 +1039,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     player.buckets[5].first = handle as usize;
     player.buckets[5].count = 1;
     world.set_player(slot, player);
-    world.shared.clock.update(|c| c.mTickSeconds = 0.5);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.shared.clock.saved() });
     let store = world.scenario_mut();
     let id = store.new_manager();
     let speaker = store.new_element(Objects);

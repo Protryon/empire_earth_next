@@ -914,6 +914,14 @@ impl GoalCall {
         self.run_in(owner, targets, &mut EeUnitsGoalIo::default(), &host)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn replace_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, pair: (u64, u64)) {
+        debug_assert!(matches!(self.action, GoalAction::ReplaceUnit));
+        let mut io = EeUnitsGoalIo::default();
+        io.i[0] = unit as i64;
+        self.run_in(owner, pair, &mut io, &EeUnitsGoalHost::default());
+    }
+
     fn run_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,

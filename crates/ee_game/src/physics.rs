@@ -68,6 +68,7 @@ impl TimerRestart {
         self.0.store(u64::from(now) + 1, Ordering::Release);
     }
 
+    #[cfg(test)]
     fn pending(&self) -> bool {
         self.0.load(Ordering::Acquire) != 0
     }
@@ -76,14 +77,12 @@ impl TimerRestart {
         self.0.store(0, Ordering::Release);
     }
 
-    fn apply(&self, saved: &mut EeUnitsPhysicsSaved) {
-        if let Some(now) = self.0.swap(0, Ordering::AcqRel).checked_sub(1) {
-            saved.restart_timer(now as i32);
-        }
+    fn take(&self) -> Option<i32> {
+        self.0.swap(0, Ordering::AcqRel).checked_sub(1).map(|now| now as i32)
     }
 }
 
-/// The RTS fields remain the prefix. The worker shares its saved record with its own session.
+/// The RTS fields remain the prefix. The worker observes the timing published by its own World.
 #[repr(C)]
 pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
@@ -122,31 +121,37 @@ fn lists<'a>(p: P) -> &'a mut Lists {
 }
 
 impl EePhysicsObject {
-    /// Tick, save and partial load are the only consumers of the restart
-    /// timestamps. Take the input under the same guard as the snapshot.
-    fn timing_snapshot(&self) -> EeUnitsPhysicsSaved {
-        let restart = &self.members.restart;
-        if !restart.pending() {
-            return self.shared.clock.saved();
+    /// A save and a tick both serialize the input take with the snapshot.
+    /// A load already owns the destination and calls timing_snapshot_in.
+    fn timing_snapshot(&self) -> Result<EeUnitsPhysicsSaved, i32> {
+        self.owner.update(std::panic::Location::caller(), |world| self.timing_snapshot_in(world))
+    }
+
+    fn timing_snapshot_in(&self, world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
+        if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
+            return Err(ee_base::fs::Error::Failed.code());
         }
-        self.shared.clock.update(|saved| {
-            restart.apply(saved);
-            *saved
-        })
+        Ok(world.physics_snapshot(self.members.restart.take()))
     }
 
-    fn install_loaded_clock(&self, loaded: EeUnitsPhysicsSaved) {
-        self.shared.clock.update(|saved| {
-            // A load commits its copy even on a short read. As before, a
-            // start during RTS I/O is superseded by that commit.
-            self.members.restart.discard();
-            *saved = loaded;
-        });
+    fn install_loaded_clock(&self, world: &mut ee_sim::World, loaded: EeUnitsPhysicsSaved) -> Result<(), i32> {
+        if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
+            return Err(ee_base::fs::Error::Failed.code());
+        }
+        // Commit even on a short read. A start during RTS I/O is
+        // superseded by this commit. A later start remains pending.
+        self.members.restart.discard();
+        world.install_legacy_physics(loaded);
+        Ok(())
     }
 
-    fn reset_clock(&self, world: &mut ee_sim::World, start: i32, previous: i32) {
+    fn reset_clock(&self, world: &mut ee_sim::World, start: i32, previous: i32) -> bool {
+        if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
+            return false;
+        }
         self.members.restart.discard();
         world.reset_physics(start, previous);
+        true
     }
 
     /// The worker has finished and the global has been cleared. Release the save
@@ -342,9 +347,6 @@ mod sys {
     pub fn physics_save(_: usize, _: usize) -> i32 {
         panic!("no engine in the tests")
     }
-    pub fn physics_set_speed(_: usize, _: f32) {
-        panic!("no engine in the tests")
-    }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
@@ -381,12 +383,34 @@ pub(crate) fn show_dialog(
     #[cfg(test)]
     panic!("no world in the tests");
 }
-/// `RTSPhysics::SetSpeed` (rts physics.rs)
-fn set_speed(p: P, speed: f32) {
-    sys::physics_set_speed(p, speed)
+/// The timer may call back before returning its actual frequency. Sample
+/// the receiving worker's multiplier afterwards, without entering World.
+#[cfg(not(test))]
+fn program_rate(p: usize, interval: f32) -> (u32, f32) {
+    let frequency = sys::physics_set_speed(p, interval);
+    let header = object(p).owner.publication();
+    let records = ee_sim::world::WorldRead::records_only(&header);
+    (frequency, records.view().expect("published RTS header").game_speed())
 }
 
-/// `RTSPhysics::HandleMessage` (rts physics.rs): the engine's messages (the timer, the speed, the quit)
+#[cfg(test)]
+fn program_rate(_: usize, _: f32) -> (u32, f32) {
+    panic!("no engine in the tests")
+}
+
+/// Init, the batch driver and RecordFrames hold the receiving world's
+/// frame guard. Admit a rate even for an idle batch or unchanged interval.
+pub(crate) fn set_frame_rate(
+    p: usize,
+    owner: &crate::sim_world::WorldCell,
+    receiver: &ee_sim::world::game_hooks::SharedWorld,
+    interval: f32,
+) {
+    let (frequency, speed) = program_rate(p, interval);
+    owner.update(std::panic::Location::caller(), |world| world.admit_timer_rate(receiver, frequency, speed));
+}
+
+/// Dispatch the base timer and quit messages.
 fn rts_handle_message(p: P, message: u32) {
     sys::physics_handle_message(p, message as u32)
 }
@@ -598,11 +622,9 @@ pub(crate) fn hud_game_clock() -> f32 {
 }
 
 fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
-    if !std::sync::Arc::ptr_eq(&physics.shared, &destination.shared) {
-        return Err(ee_base::fs::Error::Failed.code());
-    }
+    let saved = physics.timing_snapshot_in(destination)?;
     destination.set_loaded_seed(None);
-    Ok(physics.timing_snapshot())
+    Ok(saved)
 }
 
 /// Read the trailing network counters before committing the pending seed.
@@ -637,7 +659,7 @@ pub(crate) fn load_multiplayer(
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
-    object(p).install_loaded_clock(saved);
+    owner.update(std::panic::Location::caller(), |world| object(p).install_loaded_clock(world, saved))?;
     HUD_CLOCK.store(saved.mGameClock);
     if result != 0 {
         return Err(result);
@@ -651,18 +673,24 @@ pub(crate) fn load_multiplayer(
 /// `EEPhysics::Save`: the physics record preceding the network counters.
 pub fn physics_save(p: usize, file: ee_base::fs::FileHandle) -> i32 {
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
-    let saved = object(p).timing_snapshot();
+    let saved = match object(p).timing_snapshot() {
+        Ok(saved) => saved,
+        Err(status) => return status,
+    };
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
 /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
 fn init(p: P) {
-    {
-        let _guard = gc::WorldReadGuard::acquire();
-        let start = time() as i32;
-        let previous = time() as i32;
-        let owner = object(p).owner;
-        owner.update(std::panic::Location::caller(), |world| object(p).reset_clock(world, start, previous));
+    // Keep Init's existing frame guard until the rate is committed. As
+    // in the tick driver, take queue locks inside the frame, never inside
+    // the simulation edit. Both locks are released before the timer runs.
+    let _guard = gc::WorldReadGuard::acquire();
+    let start = time() as i32;
+    let previous = time() as i32;
+    let owner = object(p).owner;
+    if !owner.update(std::panic::Location::caller(), |world| object(p).reset_clock(world, start, previous)) {
+        return;
     }
     HUD_CLOCK.store(0.0);
     clear_server_messages(p);
@@ -675,7 +703,8 @@ fn init(p: P) {
     h(O::LoadSaveClear, p, &[]);
     drop(save);
     h(O::SetInputMessages, p, &[0]);
-    set_speed(p, crate::gamecpp::records::physics_rts(p).mSpeed);
+    let receiver = object(p).shared.clone();
+    set_frame_rate(p, owner, &receiver, object(p).rts.mSpeed);
 }
 
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
@@ -854,16 +883,12 @@ fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::
         put(file, &text);
         next = read_unit_in(owner, UnitKey::Id(id), UnitDump::following);
     }
-    let r = p;
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as i32));
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as i32));
-    put(
-        file,
-        &format!(
-            "OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n",
-            frame.owner.inspect(std::panic::Location::caller(), ee_sim::astar::world_view::continent_checksum) as i32
-        ),
-    );
+    let (timing, continents) = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        (world.saved_physics(), ee_sim::astar::world_view::continent_checksum(world))
+    });
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", timing.mNumTicksDone as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", timing.mCurrentTick as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continents as i32));
     put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
     put(
         file,
@@ -890,7 +915,7 @@ fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* Number of CT Physics Ticks To Process: {} *******\n",
-            get!(r, mTicksToProcess) as i32
+            timing.mTicksToProcess as i32
         ),
     );
 }
@@ -951,7 +976,9 @@ pub(crate) fn post_daylight(command: DaylightCommand) {
 }
 
 fn apply_daylight(p: P, command: DaylightCommand) {
-    if let Some(hour) = object(p).shared.clock.update(|saved| command.apply(saved)) {
+    // Commit before waiting for the writer. A concurrent scenario may
+    // restart the cycle before we project the snapped hour.
+    if let Some(hour) = object(p).shared.clock.deliver_daylight(command) {
         gc::world_write_lock(true);
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, hour);
         gc::world_write_lock(false);
@@ -1037,7 +1064,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         crate::sim_driver::dump::dump_state(&path);
     }
     report_statistics(p, frame);
-    let mut saved = object(p).timing_snapshot();
+    let Ok(mut saved) = object(p).timing_snapshot() else { return };
     if saved.mTicksToProcess == 0 {
         drain_input(p, frame);
         serve_load_save_requests(p, frame);
@@ -1067,13 +1094,14 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 // still reads the current slot after any preceding callback.
 fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let view = frame.world;
-    let inputs = if tick.civilization_pending() {
+    let inputs = if tick.needs_civilization_inputs() {
         CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
             scenario_editor: crate::screens::ui_objects::in_scenario_editor(),
             scenario_game: options().mIsScenarioGame,
-            local: view.current_player().map(|p| p.player()),
+            ..Default::default()
         }
+        .with_local(view.current_player().map(|p| p.player()))
     } else {
         CivilizationInputs::default()
     };
@@ -1111,7 +1139,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     let view = frame.world;
     // The log can open on this tick. Sample its state after advancing it.
     let game_log = object(p).shared.log.clone();
-    crate::game_log::ee_game_log_tick(frame.owner, &game_log, tick_log.time(), &view);
+    crate::game_log::ee_game_log_tick(frame.owner, &game_log, &tick_log, &view);
     let (completion, ai_tick) = tick_log.after_log(game_log.is_open(), &object(p).members.mInputMessagesProcessed);
     #[cfg(test)]
     let _ = ai_tick;
@@ -1211,7 +1239,10 @@ fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, 
 fn drain_input(p: P, frame: PhysicsFrame<'_>) {
     use ee_sim::netmsg::batch::{Framing, Removal, Step, TickAdvance, TickHeader};
     let physics = object(p);
-    let shared = physics.shared.clone();
+    let shared = frame.owner.shared();
+    if !std::ptr::eq(physics.owner, frame.owner) || !std::sync::Arc::ptr_eq(&physics.shared, &shared) {
+        return;
+    }
     let queue_lock = physics.rts.mServerMessageQueueLock.clone().expect("live server queue lock");
     let _queue = queue_lock.lock();
     while crate::rts::physics::server_queue_len(p) > 0 {
@@ -1253,12 +1284,12 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
         }
         gc::net::global().increment_cts();
         let ticks = ne_get(message, 1, 1) as u8;
-        let advance = shared.clock.update(|saved| TickAdvance::admit(saved, ticks));
+        let advance = frame.owner.update(std::panic::Location::caller(), |world| world.admit_live_batch(ticks));
         let net = gc::net::global();
         net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
         net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
         let divisor = ne_get(message, 4, 1) as u8;
-        set_speed(p, TickAdvance::speed(divisor));
+        set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor));
         let batch = advance.batch(divisor, ne_get(message, 0, 4) as u32);
         crate::lle::nemsg::release(message);
         for position in batch {
@@ -1627,14 +1658,15 @@ mod tests {
 
     #[test]
     fn start_input_does_not_wait_for_clock_access_and_is_consumed_once() {
-        let physics = EePhysicsObject::default();
+        let store = ee_sim::world::game_hooks::WorldStore::new(ee_sim::World::new());
+        let physics = EePhysicsObject { shared: store.shared(), ..Default::default() };
         let other = EePhysicsObject::default();
         let input = &physics.members.restart;
         let clock = &physics.shared.clock;
         std::thread::scope(|scope| {
             let (tx, rx) = std::sync::mpsc::channel();
-            let ack = clock.update(|saved| {
-                saved.mTickStartTime = 17;
+            let ack = store.update(|world| {
+                assert_eq!(world.physics_snapshot(Some(17)).mTickStartTime, 17);
                 scope.spawn(move || {
                     input.submit(0);
                     input.submit(u32::MAX);
@@ -1642,20 +1674,21 @@ mod tests {
                 });
                 rx.recv_timeout(std::time::Duration::from_secs(5))
             });
-            ack.expect("start must not wait for clock access");
+            ack.expect("start must not wait for the receiving World");
         });
         assert_eq!(clock.saved().mTickStartTime, 17);
-        assert_eq!(other.timing_snapshot().mTickStartTime, 0);
-        let snapshot = physics.timing_snapshot();
+        assert_eq!(other.shared.clock.saved().mTickStartTime, 0);
+        let sample = || store.update(|world| physics.timing_snapshot_in(world)).unwrap();
+        let snapshot = sample();
         assert_eq!((snapshot.mTickStartTime, snapshot.mPreviousTickStartTime), (-1, -1));
         assert!(!input.pending());
-        clock.update(|saved| saved.mTicksToProcess = 1);
-        clock.begin_tick(&physics.shared.random, 13).unwrap();
-        clock.finish_tick(15);
-        let after = physics.timing_snapshot();
+        store.update(|world| world.admit_live_batch(1));
+        assert!(store.update(|world| PhysicsTick::begin(world, 13)).is_some());
+        store.update(|world| world.finish_physics_tick(15));
+        let after = sample();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime, after.mTickGapSum), (13, -1, 14));
         input.submit(0);
-        assert_eq!(physics.timing_snapshot().mTickStartTime, 0);
+        assert_eq!(sample().mTickStartTime, 0);
     }
 
     #[test]
@@ -1664,7 +1697,7 @@ mod tests {
         let physics = EePhysicsObject { shared: world.shared.clone(), ..Default::default() };
         let input = &physics.members.restart;
         input.submit(41);
-        let save = physics.timing_snapshot();
+        let save = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((save.mTickStartTime, save.mPreviousTickStartTime, save.mTicksToProcess), (41, 41, 0));
         input.submit(73);
         assert!(begin_load(&physics, &mut ee_sim::World::new()).is_err());
@@ -1673,14 +1706,23 @@ mod tests {
         // The transfer fails after writing just the first timestamp.
         loaded.mTickStartTime = 100;
         input.submit(84);
-        physics.install_loaded_clock(loaded);
-        let after = physics.timing_snapshot();
+        assert!(physics.install_loaded_clock(&mut ee_sim::World::new(), loaded).is_err());
+        assert!(input.pending());
+        physics.install_loaded_clock(&mut world, loaded).unwrap();
+        let after = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime), (100, 73));
         input.submit(93);
-        assert_eq!(physics.timing_snapshot().mTickStartTime, 93);
+        assert_eq!(physics.timing_snapshot_in(&mut world).unwrap().mTickStartTime, 93);
         input.submit(94);
-        physics.reset_clock(&mut world, 111, 112);
-        let reset = physics.timing_snapshot();
+        let mut other = ee_sim::World::new();
+        other.set_loaded_seed(Some(17));
+        assert!(!physics.reset_clock(&mut other, 111, 112));
+        assert!(input.pending());
+        assert_eq!(other.shared.clock.saved(), Default::default());
+        other.restore_loaded_seed();
+        assert_eq!(other.shared.random.seed(), 17);
+        assert!(physics.reset_clock(&mut world, 111, 112));
+        let reset = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((reset.mTickStartTime, reset.mPreviousTickStartTime), (111, 112));
     }
 

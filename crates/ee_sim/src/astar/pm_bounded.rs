@@ -6,10 +6,9 @@
 //! `path_splice.rs`'s). The PMSP records (TEST ONLY) are written here in the C++'s layout and committed through
 //! the host. The bounded machine, its goal and modifiers, the units and the C++ vectors stay the host's.
 
-use crate::astar::path_search::{BoundedBudget, TileResult, TileWalker};
+use crate::astar::path_search::{BoundedBudget, ShortPath, ShortStep, TileResult, TileWalker};
 use crate::astar::path_splice::{
-    append_waypoints, bounds_around, detour_join_count, join_paths, short_path_revs, trim_index, um_floor,
-    EePathBounds, EePathPoint,
+    append_waypoints, bounds_around, detour_join_count, join_paths, trim_index, um_floor, EePathBounds, EePathPoint,
 };
 use crate::astar::pm::PathHost;
 use crate::astar::pm_host::PathDelivery;
@@ -162,12 +161,15 @@ fn join(
 /// `FinishPath`: a failed path unless the goal accepted the nearest tile and did not take it. No unit (a request's
 /// search): nothing to apply.
 pub fn finish_path(host: &mut dyn PathHost, machine: u64, walker: TileWalker) {
-    match host.tile_result(machine, walker) {
-        None => (),
-        Some(TileResult::Found { unit, points }) => host.deliver_path(unit, PathDelivery::Found(&points)),
-        Some(TileResult::Failed { unit, points, position }) => {
-            finish_failed_path(host, machine, unit, points, position)
-        }
+    if let Some(result) = host.tile_result(machine, walker) {
+        deliver(host, machine, result);
+    }
+}
+
+pub(super) fn deliver(host: &mut dyn PathHost, machine: u64, result: TileResult) {
+    match result {
+        TileResult::Found { unit, points } => host.deliver_path(unit, PathDelivery::Found(&points)),
+        TileResult::Failed { unit, points, position } => finish_failed_path(host, machine, unit, points, position),
     }
 }
 
@@ -262,44 +264,85 @@ fn finish_failed_path(
 
 /// `TryShortPath`: a short bounded search toward `to` (a few steps, more with the queue and the distance), its
 /// result given to the unit; `to` becomes the tile reached. The goal's took-nearest flag.
-pub fn try_short_path(
+pub(super) fn try_short_path(
     host: &mut dyn PathHost,
-    unit: u64,
-    map: u64,
-    kind: i64,
-    from: (i32, i32),
-    to: &mut (i32, i32),
-    queued: i32,
-) -> bool {
-    let machine = host.prepare_bounded(map);
-    host.bind_bounded(unit, kind, None, None);
-    // (the original's search node held the unit; a request's search has none)
-    let held = unit != 0;
-    if held {
-        host.unit_reference(unit, true);
-    }
-    let revs = short_path_revs(queued, from, *to);
-    host.bounded_window([from, *to], BoundedBudget::Short(revs));
-    let size = host.map_extent(map);
-    let bounds = bounds_around(from, revs.wrapping_add(1), size);
-    let mut rec = Record::new(host, true);
-    if rec.on {
-        rec.u32(KIND_SHORT_PATH);
-        for v in [queued, from.0, from.1, to.0, to.1, size, revs] {
-            rec.i32(v);
+    request: ShortPath,
+    step: ShortStep,
+    lifetimes: Option<(&std::sync::Weak<()>, &std::sync::Weak<()>)>,
+) -> Option<(bool, (i32, i32))> {
+    let retired = || lifetimes.is_some_and(|(manager, _)| manager.strong_count() == 0);
+    let cleared = || lifetimes.is_some_and(|(_, slot)| slot.strong_count() == 0);
+    let ShortPath { unit, spec, tiles: [from, to], queued } = request;
+    // A reset normally drops the goal itself. During ASRN the machine
+    // was detached, so the callback could retire only its slot. Its
+    // original handle is still private and must be discarded first.
+    let abort = |host: &mut dyn PathHost, detached: Option<u64>| {
+        if retired() {
+            return true;
         }
-        rec.bounds(&bounds);
+        if !cleared() {
+            return false;
+        }
+        if let Some(machine) = detached {
+            host.delete_tile(machine);
+        }
+        if unit != 0 && !retired() {
+            host.unit_reference(unit, false);
+        }
+        true
+    };
+    let machine = match step {
+        ShortStep::Start => {
+            let machine = host.prepare_bounded(spec.map);
+            if retired() || cleared() {
+                return None;
+            }
+            host.bind_bounded(unit, spec.kind, None, None);
+            if retired() || cleared() {
+                return None;
+            }
+            if unit != 0 {
+                host.unit_reference(unit, true);
+            }
+            let revs = request.revs();
+            host.bounded_window([from, to], BoundedBudget::Short(revs));
+            let size = host.map_extent(spec.map);
+            let bounds = bounds_around(from, revs.wrapping_add(1), size);
+            let mut rec = Record::new(host, true);
+            if rec.on {
+                rec.u32(KIND_SHORT_PATH);
+                for v in [queued, from.0, from.1, to.0, to.1, size, revs] {
+                    rec.i32(v);
+                }
+                rec.bounds(&bounds);
+            }
+            rec.commit(host);
+            if abort(host, None) {
+                return None;
+            }
+            if !host.run_bounded(Some(bounds)) || abort(host, Some(machine)) {
+                return None;
+            }
+            finish_path(host, machine, TileWalker::Short(unit));
+            machine
+        }
+        ShortStep::Deliver(machine, result) => {
+            deliver(host, machine, result);
+            machine
+        }
+    };
+    if abort(host, None) {
+        return None;
     }
-    rec.commit(host);
-    host.run_bounded(Some(bounds));
-    finish_path(host, machine, TileWalker::Short(unit));
-    let (result, tile) = host.short_result(machine, unit);
-    *to = tile;
+    let result = host.short_result(machine, unit);
     host.reset_bounded();
-    if held {
+    if retired() {
+        return None;
+    }
+    if unit != 0 {
         host.unit_reference(unit, false);
     }
-    result
+    Some(result)
 }
 
 /// `FindPath(unit, map, ...)`: a bounded search of at most 200 steps (a window around `from` when `bounds` is
@@ -344,7 +387,9 @@ pub fn find_path(
             b[0] = last;
         }
     }
-    host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] }));
+    if !host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] })) {
+        return;
+    }
     {
         let (path, visited) = host.bounded_path(out_visited.is_some());
         out_path.extend(path);
@@ -377,7 +422,9 @@ pub fn find_bounded_path(
         EePathBounds { top: low(raw_from.1), left: low(raw_from.0), right: high(raw_from.0), bottom: high(raw_from.1) };
     let window = super::path_search::MarginWindow { bounds, limit: margin, tiles: [from, to] };
     host.bind_bounded(unit, kind, None, Some(window));
-    host.run_bounded(None);
+    if !host.run_bounded(None) {
+        return (false, Vec::new());
+    }
     let (path, tile) = host.finish_bounded(machine);
     let reached = tile == to;
     let out: Vec<EePathPoint> = if reached { path.iter().rev().copied().collect() } else { Vec::new() };

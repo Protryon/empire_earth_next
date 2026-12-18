@@ -129,7 +129,7 @@ fn free_unit_power_visits_sparse_installed_enemies_and_rechecks_diplomacy() {
     let (_, unit) = world.units_mut().insert(lost, true);
     let scan = |world: &crate::World, pass: &mut DeathPass| pass.next_enemy_in(world, unit, true);
     assert_eq!(scan(&world, &mut DeathPass::default()), None, "staged slots");
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut pass = DeathPass::default();
     assert_eq!(scan(&world, &mut pass), Some(world.player_handle(first)));
     world.player_mut(last).unwrap().saved.mEnemies[1] = 0;
@@ -382,6 +382,11 @@ fn start_production_starts_the_first_available_entry() {
 #[test]
 fn aircraft_admission_precedes_the_citizen_draw() {
     let mut host = Mock::default()
+        .answer(Trace::Read(Query::Built), 0, 1)
+        .answer(Trace::Read(Query::Technology(0)), 0, 300)
+        .answer(Trace::ResearchNode, 0, 40)
+        .answer(Trace::NodeAvailable, 40, 1)
+        .answer(Trace::CanProduce, 0, 1)
         .answer(Trace::NodeMakesUnit, 40, 1)
         .answer(Trace::NodeUnitClass, 40, 12)
         .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
@@ -391,10 +396,45 @@ fn aircraft_admission_precedes_the_citizen_draw() {
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::UnsignedType)), 120, UNIT_TYPE_CITIZEN)
         .answer(Trace::Random, 0, bits(0.5))
         .sequence(Trace::Read(Query::AtcCargoRoom(0)), 120, &[3, 4]);
-    assert_eq!(Product::start(&mut host, 1, 40), None);
+    start_production(&mut host, 1);
     assert_eq!(host.count(Trace::Random), 0);
-    assert_eq!(Product::start(&mut host, 1, 40), Some((1.5, true)));
+    assert_eq!(host.count(Trace::PlayEffect), 0);
+    assert_eq!(host.count(Trace::SetRemoveProduction), 0);
+    start_production(&mut host, 1);
     assert_eq!(host.count(Trace::Random), 1);
+    let ops = host.ops();
+    let at = |op| ops.iter().position(|&x| x == op).unwrap();
+    assert!(at(Trace::Random) < at(Trace::PlayEffect));
+    assert!(at(Trace::PlayEffect) < at(Trace::SetProductionTime));
+    assert!(at(Trace::SetProductionTime) < at(Trace::SetRemoveProduction));
+}
+
+#[test]
+fn production_notifications_precede_refunds_and_final_queue_removal() {
+    let mut host = Mock::default()
+        .answer(Trace::Read(Query::Built), 0, 1)
+        .sequence(Trace::Read(Query::Technology(0)), 0, &[300, 301, 301])
+        .sequence(Trace::ResearchNode, 0, &[40, 41, 41])
+        .answer(Trace::NodeAvailable, 41, 1)
+        .answer(Trace::CanProduce, 0, 1);
+    let Some(ProductionPause::Notice(_, refund)) = ProductionPhase::Start.advance(&mut (&mut host, 1)) else {
+        panic!("missing removal notice")
+    };
+    assert_eq!(host.count(Trace::SetRemoveProduction), 1);
+    assert_eq!(host.count(Trace::RefundTechnology), 0);
+    let Some(ProductionPause::Play { technology: 301, time, .. }) = refund.advance(&mut (&mut host, 1)) else {
+        panic!("missing next order")
+    };
+    assert_eq!(host.count(Trace::RefundTechnology), 1);
+    assert_eq!(host.count(Trace::Read(Query::Built)), 2);
+    assert_eq!(host.count(Trace::SetProductionTime), 0);
+    let Some(ProductionPause::Notice(_, remove)) = ProductionPhase::SetTime(time).advance(&mut (&mut host, 1)) else {
+        panic!("missing start notice")
+    };
+    assert_eq!(host.count(Trace::SetProductionTime), 1);
+    assert_eq!(host.count(Trace::SetRemoveProduction), 1);
+    assert!(remove.advance(&mut (&mut host, 1)).is_none());
+    assert_eq!(host.count(Trace::SetRemoveProduction), 2);
 }
 
 #[test]
@@ -830,4 +870,27 @@ fn displacement_drops_the_path_before_even_a_rejected_idle_change() {
     let row = world.units().get(id).unwrap();
     assert!(row.waypoints.as_ref().unwrap().is_empty());
     assert_eq!(row.complex.mCollisionResolutionCount, 0.);
+}
+
+#[test]
+fn invalidated_building_unloads_buttons_only_when_built_or_clearing_a_foundation() {
+    let mut w = crate::World::new();
+    let slot = crate::ids::ClassId::new(1);
+    let mut building = crate::world::UnitClass::new();
+    building.fields.mCategory = 2;
+    w.unit_classes_mut().insert(slot, building);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(slot);
+    unit.complex.mIsBuilt = false;
+    unit.complex.mIsFoundation = true;
+    let (id, handle) = w.units_mut().insert(unit, true);
+    assert!(!UnloadButtons.resolve(&w, handle));
+    w.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
+    assert!(UnloadButtons.resolve(&w, handle));
+    w.units_mut().get_mut(id).unwrap().complex.mIsBuilt = false;
+    w.shared.begin_shutdown();
+    assert!(UnloadButtons.resolve(&w, handle));
+    w.units_mut().get_mut(id).unwrap().complex.mIsFoundation = false;
+    assert!(!UnloadButtons.resolve(&w, handle));
 }

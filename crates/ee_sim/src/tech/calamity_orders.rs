@@ -117,48 +117,57 @@ impl RetiringEffect {
 
 /// SightOffHere can move the caster or change its complex unit. Keep the
 /// original caster generation, but sample the part, sight and tile again.
-pub(super) fn change_sight(owner: &dyn crate::world::game_hooks::GameWorld, caster: u64, bonus: f32, starting: bool) {
+pub(super) struct SightChange {
+    key: crate::ids::UnitId,
+    starting: bool,
     #[cfg(not(test))]
-    use crate::units::sight_host::PreparedSight;
-    use crate::units::{step::StepUnit, unit_queries::UnitQueries};
+    before: Option<(crate::units::sight_host::PreparedSight, [u32; 2])>,
+}
 
-    let source = UnitQueries { unit: caster, class: 0 };
-    #[cfg(not(test))]
-    let mut prepared = None;
-    let Some(key) = source.inspect_link_for(owner, |world, unit| {
-        let unit = unit?;
+impl SightChange {
+    pub(super) fn prepare(world: &crate::World, caster: u64, starting: bool) -> Option<Self> {
+        let key = rec::unit_id_in(world, caster)?;
+        let unit = world.units().get(key)?;
         if !starting && unit.unit.mHitPoints <= 0 {
             return None;
         }
         #[cfg(not(test))]
-        {
+        let before = {
             let part = world.units().handle_of_opt(unit.unit.mComplexUnit);
-            prepared = PreparedSight::complex(world, part, None);
-        }
-        world.units().id_of_handle(caster)
-    }) else {
-        return;
-    };
-    #[cfg(not(test))]
-    if let Some((sight, tile)) = prepared.take() {
-        sight.run(owner, tile, false);
+            crate::units::sight_host::PreparedSight::complex(world, part, None)
+        };
+        Some(Self {
+            key,
+            starting,
+            #[cfg(not(test))]
+            before,
+        })
     }
 
-    UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
-        let units = step.world.units_mut();
-        let part = units.get(key).and_then(|u| u.unit.mComplexUnit);
-        let Some(unit) = part.and_then(|id| units.get_mut(id)) else { return };
-        let sight = &mut unit.complex.mSight;
-        *sight = if starting { *sight + bonus } else { *sight - bonus };
+    pub(super) fn apply(self, owner: &dyn GameWorld, bonus: f32) {
         #[cfg(not(test))]
-        {
-            let handle = unit.as_handle();
-            prepared = PreparedSight::complex(step.world, handle, None);
+        if let Some((sight, tile)) = self.before {
+            sight.run(owner, tile, false);
         }
-    });
-    #[cfg(not(test))]
-    if let Some((sight, tile)) = prepared {
-        sight.run(owner, tile, true);
+        let key = self.key;
+        #[cfg(not(test))]
+        let mut after = None;
+        UnitStep::for_owner(owner, crate::units::step::StepUnit::Retained(key), |step| {
+            let units = step.world.units_mut();
+            let part = units.get(key).and_then(|u| u.unit.mComplexUnit);
+            let Some(unit) = part.and_then(|id| units.get_mut(id)) else { return };
+            let sight = &mut unit.complex.mSight;
+            *sight = if self.starting { *sight + bonus } else { *sight - bonus };
+            #[cfg(not(test))]
+            {
+                let handle = unit.as_handle();
+                after = crate::units::sight_host::PreparedSight::complex(step.world, handle, None);
+            }
+        });
+        #[cfg(not(test))]
+        if let Some((sight, tile)) = after {
+            sight.run(owner, tile, true);
+        }
     }
 }
 
@@ -430,17 +439,23 @@ mod tests {
         let (part, handle) = world.units_mut().insert(caster, false);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let sight = || owner.0.lock().unwrap().units().get(parent).unwrap().complex.mSight;
-        change_sight(&owner, handle, 1.5, true);
+        let change = |starting| {
+            let prepared = SightChange::prepare(&owner.0.lock().unwrap(), handle, starting);
+            if let Some(change) = prepared {
+                change.apply(&owner, 1.5);
+            }
+        };
+        change(true);
         assert_eq!(sight(), 7.75);
         owner.0.lock().unwrap().units_mut().get_mut(parent).unwrap().unit.mHitPoints = 1;
-        change_sight(&owner, handle, 1.5, false);
+        change(false);
         assert_eq!(sight(), 7.75);
         {
             let mut world = owner.0.lock().unwrap();
             world.units_mut().get_mut(parent).unwrap().unit.mHitPoints = 0;
             world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 1;
         }
-        change_sight(&owner, handle, 1.5, false);
+        change(false);
         assert_eq!(sight(), 6.25);
     }
 

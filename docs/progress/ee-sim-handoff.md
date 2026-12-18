@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 232, 2026-12-17. Simulation checkpoint `cd4de582b8`. Fetch `origin/rust`
+Round 244, 2026-12-18. Simulation checkpoint `30498bbc92`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -176,6 +176,12 @@ removed from the count before measuring round 65.
 | 227–228 (`4660cfa15f`) | 0 | 0 | 0 | 0 | 0 |
 | 229–230 (`d81069ae46`) | 0 | 0 | 0 | 0 | 0 |
 | 231–232 (`cd4de582b8`) | 0 | 0 | 0 | 0 | 0 |
+| 233–234 (`e60521ebff`) | 0 | 0 | 0 | 0 | 0 |
+| 235–236 (`2d1b682e58`) | 0 | 0 | 0 | 0 | 0 |
+| 237–238 (`1913c15af5`) | 0 | 0 | 0 | 0 | 0 |
+| 239–240 (`90d165a5ea`) | 0 | 0 | 0 | 0 | 0 |
+| 241–242 (`c92c54f836`) | 0 | 0 | 0 | 0 | 0 |
+| 243–244 (`30498bbc92`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -650,6 +656,12 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 227–228 | 19 | 42 | 61 | 1,107 |
 | 229–230 | 19 | 42 | 61 | 1,107 |
 | 231–232 | 19 | 42 | 61 | 1,106 |
+| 233–234 | 19 | 42 | 61 | 1,110 |
+| 235–236 | 18 | 43 | 61 | 1,111 |
+| 237–238 | 17 | 43 | 60 | 1,107 |
+| 239–240 | 17 | 43 | 60 | 1,111 |
+| 241–242 | 18 | 44 | 62 | 1,113 |
+| 243–244 | 18 | 44 | 62 | 1,117 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1704,6 +1716,102 @@ opponent reward checks use the installed roster. Research and epoch
 counters resume from saved selections. Gate terrain restoration still
 excludes routes that depend on changing gate ownership.
 
+## Rounds 233–234
+
+Speed changes require the receiving World. Clock completion rejects a
+replaced session. Weather and terrain sampling borrow the admitted random
+stream. Standalone combat now considers installed influence, visibility
+and terrain. Paid research and moving surface ships resume in a fresh
+session. Native probes restore weather, time, RNG and route history on
+eight saves. Full player restoration remains open.
+
+A release comparison caught a missing full route at tick 9. Publishing
+the short search moves its manager out. Save the pool before that move
+so a reset cannot silently cancel the continuation. The first corrected
+profiles were units and effects. No golden changed.
+
+## Rounds 235–236
+
+World owns the physics clock and exact standalone speed. Retained readers
+observe a copy. The four observation lock sites still serialize publication,
+retirement, reads and commits. The five timer calls in the driver share one
+direct update site. A retired session cannot spend debt in a replacement
+World. Activation publishes time, releases the borrow for the observed draw,
+then checks the session before continuing.
+
+The native reader stages class upgrades and neutral unit state including
+movement and attack orders. Full roster installation remains open. A new
+path regression requires ASRN 4 followed by 1 after resetting a live pool.
+The old publication order fails the assertion with only operation 4.
+
+## Rounds 237–238
+
+Calamity shutdown walks stops and releases in one pass, retaining the
+original release prefix and resampling after observed callbacks. The
+direct inspect count fell by one. Path saves hold their reservation across
+output. A pool reset releases pending walkers up to each destructor.
+
+The standalone server checks debt and applies daylight at the end of load
+repairs. It samples scenario speed after the batch even on an idle turn.
+Installed Lua dispatch samples time before each job. Native player decoding
+validates all seats against supplied object, technology and AI catalogs.
+This stages the records. Installing classes, binding references and starting
+the controllers still require work.
+
+The compiler boundary probe now identifies the five private timer callers,
+eight SessionClock saved reads, one snapshot and one retained daylight
+sample. Concrete WorldStore calls include five inspections and eight edits.
+UnitStep has 188 for_owner callers. These figures overlap across helpers.
+
+## Rounds 239–240
+
+Direct standalone turns initialize the round and pending projectiles
+during the first activation edit. Civilization input demand is sampled
+after activation outputs. The owner check still guards timer commits.
+Check area timing before applying a turn save so inconsistent archives
+cannot change the destination RNG.
+
+Under units and combat the driver alone asks for tick authority. All 27
+stream checks use gameplay_random, including group orders from an admitted
+Lua command. A script command can borrow the stream and has no authority
+to advance time. Its two new store branches remain in the boundary audit.
+
+The compiler reports 179 UnitStep callers and seven concrete store edits.
+Goal reads rose from 26 to 30 while cast and gather decisions stopped
+fetching the target, class and unit independently. The native probe now
+constructs class databases in fresh Worlds from compiled inputs.
+
+## Rounds 241–242
+
+The simulation owns area icon retirement and the standalone checkpoint
+includes queued icons and their holders. Connected play still uses the
+manager to decide admission. Moving the lifetime logic added one direct
+inspection and one edit. The compiler counts 176 UnitStep callers, five
+saved-clock reads and 62 unit record reads. Timer callers remain at five.
+
+The private native loader restores identities and player chains before
+binding resource centers and staging orders. The eight real saves include
+two Guard Towers whose range level is two after one legal purchase.
+Reject impossible levels and duplicate IDs. The loader cannot yet resume
+a complete game. See [native save coverage](ee-sim-native-replay.md).
+
+## Rounds 243–244
+
+Only scoped Lua commands can write to the standalone arena. A weak VM
+handle retains read access. Tick admission takes its table snapshot under
+the first World borrow, before an observed random draw. AI decisions and
+game log headers use explicit database inputs. Connected icons now apply
+detail filters to projection, retaining simulated counters at low detail.
+
+The private loader installs the terrain before binding saved patrols,
+orders, holders and computer strategy state. A missing resource ID below
+its owner's allocation cursor can represent depletion. Retain the live
+loader's empty link and reject never-issued IDs.
+
+The direct count remains 62. The compiler reports 175 UnitStep callers,
+31 controller selections and 55 utility reads. Scenario edits rose to 37.
+The store has three write_at callers after removing the weak VM edit.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1764,6 +1872,56 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 243–244 evidence.** At `30498bbc92` the Linux Rust gate passed
+9,853 tests with 8 ignored. The simulation suite passed 5,463 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched. The standalone native test processed
+all eight seed-2 archives with matching data at 1,000 and 1,900 seconds.
+
+**Rounds 241–242 evidence.** At `c92c54f836` the Linux Rust gate passed
+9,816 tests with 8 ignored. The simulation suite passed 5,428 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched. The standalone native test processed
+all eight seed-2 archives with matching data at 1,000 and 1,900 seconds.
+
+**Rounds 239–240 evidence.** At `90d165a5ea` the Linux Rust gate passed
+9,802 tests with 8 ignored. The simulation suite passed 5,413 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched.
+
+**Rounds 237–238 evidence.** At `1913c15af5` the Linux Rust gate passed
+9,782 tests with 8 ignored. The simulation suite passed 5,398 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched.
+
+**Rounds 235–236 evidence.** At `2d1b682e58` the Linux Rust gate passed
+9,763 tests with 8 ignored. The simulation suite passed 5,380 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched.
+
+**Rounds 233–234 evidence.** At `e60521ebff` the Linux Rust gate passed
+9,746 tests with 8 ignored. The simulation suite passed 5,363 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched.
 
 **Rounds 231–232 evidence.** At `cd4de582b8` the Linux Rust gate passed
 9,691 tests with 8 ignored. The simulation suite passed 5,309 with 1 ignored.

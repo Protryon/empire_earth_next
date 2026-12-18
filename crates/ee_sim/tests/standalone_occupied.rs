@@ -20,8 +20,11 @@ fn player(n: u8) -> PlayerId {
 
 fn generated(occupied: bool) -> WorldStore {
     let mut world = World::new();
-    world.shared.clock.set_standalone_rate(4, 1.);
-    world.shared.clock.update(|s| s.mCurrentTick = 171);
+    world.set_standalone_rate(4, 1.);
+    world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mCurrentTick: 171,
+        ..world.shared.clock.saved()
+    });
     world.shared.random.set_seed(544);
     world.start_offline_projectiles();
     let seats = [1, 2].map(|n| {
@@ -127,7 +130,7 @@ fn absent_placement_must_not_advance_clock_or_rng() {
     let bytes = MatchArchive::save(&source, &Server::default(), sections(MatchUnits::All)).unwrap();
     let mut archive = MatchArchive::decode(&bytes).unwrap();
     let target = WorldStore::new(World::new());
-    target.shared().clock.set_standalone_rate(2, 1.);
+    target.update(|world| world.set_standalone_rate(2, 1.));
     target.shared().random.set_seed(999);
     let before = target.inspect(World::checkpoint_clock).unwrap();
     assert!(archive.restore_turn(&target, None).is_err());

@@ -1,5 +1,6 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
         llm::{ClientConfig, LlmRequest, LlmRequestId, ReplyCheckpoint, ReplyReplay},
@@ -47,13 +48,24 @@ fn session_with_micro(
     micro: Option<&str>,
     test_spawn: bool,
 ) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
+    let module = micro.map(|body| {
+        format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
+    });
+    session_with_module(header, module, test_spawn)
+}
+
+fn session_with_module(
+    header: Option<&mut Header>,
+    module: Option<Vec<u8>>,
+    test_spawn: bool,
+) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
     world.ai_session().configure(Inputs { llm_available: true, test_spawn, ..Default::default() });
     let mut modules = LuaModules::default();
     modules.insert(
         r"ai\probe.lua".into(),
-        Some(if let Some(body) = micro {
-            format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
+        Some(if let Some(source) = module {
+            source
         } else {
             br#"
         return {
@@ -290,13 +302,13 @@ fn session_with_micro(
         ..Default::default()
     };
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&units)));
-    let store = Arc::new(WorldStore::new(world));
     if publication.is_some() {
-        store.shared().clock.set_rate(2, 1.);
-        store.shared().clock.publish();
+        world.set_physics_rate(2, 1.);
+        world.shared.clock.publish();
     } else {
-        store.shared().clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
     }
+    let store = Arc::new(WorldStore::new(world));
     next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
@@ -311,7 +323,9 @@ fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
 }
 
 fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickCompletion<'_>, AiTick<'_>) {
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+    });
     let (tick, capture) = TickDriver::begin(store, start)
         .unwrap()
         .civilization(CivilizationInputs::default())
@@ -349,6 +363,84 @@ fn record(tick: u64, id: LlmRequestId, answer: &[u8]) -> Vec<u8> {
 
 fn answer(store: &WorldStore, id: LlmRequestId) -> ReplyReplay {
     ReplyReplay::from_capture(&record(store.inspect(World::tick_count), id, b"ready")).unwrap()
+}
+
+#[test]
+fn installed_script_observes_dispatch_time_on_load_and_each_micro_call() {
+    let module = br#"
+        local opened = ai.time()
+        return {
+            step = function() return {} end,
+            micro = function(info, memory)
+                memory.opened = opened
+                memory.now = ai.time()
+                memory.scheduled = info.time
+            end
+        }
+    "#;
+    let (store, player, _) = session_with_module(None, Some(module.to_vec()), false);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    for now in [777, 1555] {
+        let (end, ai) = turn(&store, 0);
+        // A restored game clock can differ from the already scheduled turn.
+        let scheduled = store.update(|world| {
+            let saved = world.saved_physics();
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: now, ..saved });
+            saved.mGameTime
+        });
+        assert_ne!(now, scheduled);
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(1);
+        let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (key, value) in [("opened", 777), ("now", now), ("scheduled", scheduled)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Int(i64::from(value)))),
+                "{values:?}"
+            );
+        }
+    }
+    retire(&store, player);
+}
+
+#[test]
+fn installed_micro_matches_published_inbox_and_metadata_edits() {
+    let script = r#"
+        local line, sender = ai.chat()
+        memory.line = line
+        memory.sender = sender
+        memory.empty = ai.chat() == nil and #ai.events() == 0
+        ai.reflex({danger = false, memory_ms = 47000})
+        memory.duration = ai.config({})
+    "#;
+    let mut header = Box::<Header>::default();
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let dispatch = |header: Option<&mut Header>| {
+        let (store, player, _) = session_with_micro(header, Some(script), false);
+        store.update(|world| ee_sim::ai::chat::push(world, 7, b"hold"));
+        let (end, ai) = turn(&store, 1000);
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(1001);
+        let saved = script_save(&store, player);
+        retire(&store, player);
+        saved
+    };
+    let installed = dispatch(None);
+    let live = dispatch(Some(&mut header));
+    assert_eq!(installed.units, live.units);
+    let state = next_save::decode(&installed.strategy, 0).unwrap();
+    assert_eq!(state.memory, next_save::decode(&live.strategy, 0).unwrap().memory);
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for (key, value) in [
+        ("line", Value::Str(b"hold".to_vec())),
+        ("sender", Value::Int(7)),
+        ("empty", Value::Bool(true)),
+        ("duration", Value::Int(47_000)),
+    ] {
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), value)), "{values:?}");
+    }
 }
 
 #[test]
@@ -445,7 +537,9 @@ fn config(enabled: bool) -> ClientConfig {
 fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs, Scripts};
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+    });
     let scripts = Scripts { catalog: &catalog, civilizations: &Default::default(), replies };
     let input = TickInputs { scripts: Some(scripts), ..Default::default() };
     assert!(advance(store, input).unwrap().is_some());
@@ -631,7 +725,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     let (resumed, other, _) = session(None);
     assert!(resumed.inspect(|world| ee_sim::world::WorldView::from_world(world).is_none()));
     assert_ne!(player, other);
-    resumed.shared().clock.update(|current| *current = clock);
+    resumed.update(|world| world.install_legacy_physics(clock));
     resumed.shared().random.set_seed(seed);
     let cp = CpHandle::from(other);
     assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
@@ -1053,7 +1147,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let (resumed, restored) = match_with_attack(8.);
     let cp = CpHandle::from(restored);
     assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
-    resumed.shared().clock.update(|clock| *clock = original.shared().clock.saved());
+    resumed.update(|world| world.install_legacy_physics(original.shared().clock.saved()));
     resumed.shared().random.set_seed(original.shared().random.seed());
     resumed.update(|world| {
         let before = checkpoint::save(world, slot).unwrap();
@@ -1238,6 +1332,68 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
             );
         }
         retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        units::{cls_carrier_host::ee_units_cr_circle_side, kinds::EE_OBJECT_COMPLEX_UNIT},
+        world::{Map, Unit, UnitClass, UnitClassUpgrade},
+    };
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 12;
+    map.terrain.create_flat_mesh(6, 6);
+    map.terrain.set_is_space(6, 6, true);
+    map.reserve_tiles(144);
+    map.reset_grid(144);
+    for y in 0..12 {
+        for x in 0..12 {
+            let (idx, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(idx));
+        }
+    }
+    world.install_map(map);
+    graph::install(&mut world, 12);
+    world.set_standalone_rate(2, 1.);
+    let id = ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane as u32;
+    class.fields.mDomains = 1;
+    world.unit_classes_mut().insert(id, class);
+    let mut stats = UnitClassUpgrade::new(Some(id));
+    stats.fields.mMaxVelocity = 2.;
+    stats.fields.mMaxAngularVelocity = 1.;
+    stats.fields.mTerrainMask = 1 << 12;
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTileY = 6;
+    unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mUnitClass = Some(id);
+    unit.physical_model.location = ee_base::math::types::GeTransformation::IDENTITY;
+    unit.physical_model.location.m[1][3] = 6.5;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let store = WorldStore::new(world);
+    store.shared().random.set_seed(123);
+    for (x, side) in [(0, Some(0)), (11, Some(1)), (5, None)] {
+        store.update(|world| {
+            let plane = world.units_mut().get_mut(key).unwrap();
+            plane.rts.mTileX = x;
+            plane.physical_model.location.m[0][3] = x as f32 + 0.5;
+            plane.complex.mCurrentPhysicsOrder = 99;
+        });
+        ee_units_cr_circle_side(&store, handle);
+        let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
+        if let Some(chosen) = side {
+            assert_eq!(order, chosen);
+            assert_eq!(store.shared().random.seed(), 123);
+        } else {
+            assert!(order <= 1);
+            assert_ne!(store.shared().random.seed(), 123);
+        }
     }
 }
 
@@ -1645,24 +1801,68 @@ fn run_order_with_manifest(store: &Arc<WorldStore>, player: u64, accepted: bool,
     }
 }
 
+fn prepare_group_actor(store: &WorldStore, worker: u64) {
+    use ee_sim::ids::{ClassId, TilePos};
+    store.update(|world| {
+        let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
+        class.mCanAttackGround = true;
+        let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
+        actor.rts.mTile = Some(TilePos::new(14, 14));
+        actor.rts.mTileX = 14;
+        actor.rts.mTileY = 14;
+    });
+}
+
+#[test]
+fn lua_group_orders_borrow_the_stream_only_after_admission() {
+    for order in [
+        "memory.invalid = ai.heal({0x01000001}, 0x02000004); memory.ok = ai.heal({0x01000001}, 0x01000002)",
+        "memory.invalid = ai.attack_ground({0x01000001}, 1, 1); memory.ok = ai.attack_ground({0x01000001}, 16, 15)",
+    ] {
+        let (store, player, worker) = citizen_with_micro(32, false, Some(order));
+        add_producer(&store, player, true);
+        prepare_group_actor(&store, worker);
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        let shared = store.shared();
+        let stream = Arc::downgrade(&shared.random);
+        let refs = stream.strong_count();
+        let arena = Arc::downgrade(&store);
+        shared.random.set_seed(41);
+        shared.random.set_trace(Some(Arc::new(move |_, _| {
+            // A draw must be able to reenter after the group read. No
+            // draw-specific Arc is needed while the command owns its store.
+            assert_eq!(stream.strong_count(), refs);
+            arena.upgrade().unwrap().inspect(|world| assert!(world.player_by_handle(player).is_some()));
+        })));
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        shared.random.set_trace(None);
+        // Refused orders consume nothing. A single-member selection still
+        // draws exactly once, for the attacker or the acknowledgement.
+        let mut expected = ee_base::random::URandom::new(41);
+        expected.generate();
+        assert_eq!(shared.random.seed(), expected.seed);
+        end.finish(501);
+        let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (key, result) in [("invalid", "refused"), ("ok", "ok")] {
+            assert!(
+                values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Str(result.as_bytes().to_vec()))),
+                "{values:?}"
+            );
+        }
+        retire(&store, player);
+    }
+}
+
 #[test]
 fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
-    use ee_sim::{
-        ids::{ClassId, TilePos},
-        units::group_obj,
-        world::GoalKind,
-    };
+    use ee_sim::{units::group_obj, world::GoalKind};
     for width in [28, 30, 32] {
         let (store, player, worker) = citizen_session(width, false);
         let target = add_producer(&store, player, true);
-        store.update(|world| {
-            let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
-            class.mCanAttackGround = true;
-            let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
-            actor.rts.mTile = Some(TilePos::new(14, 14));
-            actor.rts.mTileX = 14;
-            actor.rts.mTileY = 14;
-        });
+        prepare_group_actor(&store, worker);
         run_order_probe(&store, player, true);
         store.inspect(|world| {
             if width == 28 {
@@ -1999,6 +2199,37 @@ fn installed_unload_sets_a_destination_without_releasing_cargo_early() {
 }
 
 #[test]
+fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
+    let script = r#"
+        local ids = {0x01000001}
+        ai.take(ids)
+        ai.garrison_fill(0x01000002, 2)
+        for i = 1, 32 do
+            ai.place(33, "ring", {x=6, y=6, last=30})
+        end
+        ai.release(ids)
+    "#;
+    let (store, player, worker, carrier) = boarding_fixture(script, true);
+    let weak = Arc::downgrade(&store);
+    let (end, ai) = turn(&store, 500);
+    let catalog =
+        [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison: true, ..Default::default() }];
+    let seed = store.shared().random.seed();
+    ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+    end.finish(501);
+    // Every attempted site search costs over 22,000 of the 300,000
+    // instructions. The worker stays detached when the final charge fails.
+    store.inspect(|world| {
+        assert!(world.units().get_by_handle(worker).unwrap().complex.mIsDetachedFromAI);
+        assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.mGarrisonCount, 2);
+        assert_eq!(world.shared.random.seed(), seed);
+    });
+    retire(&store, player);
+    drop(store);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
 fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
     for allowed in [false, true] {
         let (store, player, _, carrier) = boarding_fixture(
@@ -2256,8 +2487,8 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
         defender.saved.mEnemies[5] = 0;
     });
     let hit = |time, hostile, danger| {
-        store.shared().clock.update(|c| c.mGameTime = time);
         store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() });
             world.player_by_handle_mut(player).unwrap().saved.mEnemies[5] = u32::from(hostile);
             let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
             assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
@@ -2325,12 +2556,15 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         let state = units_save::UnitsSave { reflex_naval_flee: true, ..Default::default() };
         assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
     });
-    for (time, expected) in [(1100, 1), (1200, 1), (5100, 2)] {
-        store.shared().clock.update(|clock| clock.mGameTime = time);
+    for (time, expected) in [(1100, &[1100][..]), (1200, &[1100][..]), (5100, &[1100, 5100][..])] {
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() })
+        });
         run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
         store.inspect(|world| {
             let owner = world.player_by_handle(player).unwrap();
-            assert_eq!(owner.computer().unwrap().fields.lists().zones.len(), expected);
+            let zones = &owner.computer().unwrap().fields.lists().zones;
+            assert_eq!(zones.iter().map(|zone| zone.time).collect::<Vec<_>>(), expected);
             let queue = world.units().get_by_handle(worker).unwrap().owned_goal_queue(0).unwrap();
             assert!(queue.goals.iter().any(|&key| matches!(
                 &world.goals().get_raw(key).unwrap().state,
@@ -2789,13 +3023,15 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
             Roster { seats: vec![human, ai], teams: vec![] }
         };
         roster.install(&mut world).unwrap();
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         world.shared.clock.publish();
         Arc::new(WorldStore::new(world))
     }
 
     fn step(store: &Arc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
-        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        });
         let inputs = offline::Inputs { scripts: Some(opponent.scripts()), ..Default::default() };
         offline::advance(store, inputs).unwrap().unwrap();
         drop(store.update(World::take_outputs));
@@ -2818,7 +3054,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     let seats = live.inspect(Roster::capture).unwrap().encode().unwrap();
     assert!(offline::AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
     let resumed = roster(Some(&seats));
-    resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    resumed.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
     resumed.shared().random.set_seed(live.shared().random.seed());
     let saved = offline::AiCheckpoint::decode(&bytes).unwrap();
     let mut restored = Opponent::install(&resumed, Some(&saved)).unwrap();
@@ -2910,7 +3146,9 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         let scripts =
             Scripts { catalog: &catalog, civilizations: &Default::default(), replies: &mut ReplyReplay::default() };
-        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        });
         let input = TickInputs { scripts: Some(scripts), round: Some(&mut round), ..Default::default() };
         assert_eq!(advance(&store, input).unwrap().unwrap().result, Some(0));
         for explored in [false, true] {
@@ -3194,8 +3432,10 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         })
     };
     for (store, handle) in [(&live, actor), (&resumed, copy)] {
-        store.update(|world| prepare_walker(world, handle));
-        store.shared().clock.set_standalone_rate(10, 1.);
+        store.update(|world| {
+            prepare_walker(world, handle);
+            world.set_standalone_rate(10, 1.);
+        });
         store.shared().random.set_seed(37);
     }
     let (mut a, mut b) = (ReplyReplay::default(), ReplyReplay::default());
@@ -3247,9 +3487,9 @@ fn installed_citizen_walks_after_a_scripted_move() {
         .install(world)
         .unwrap();
         prepare_walker(world, worker);
+        world.set_standalone_rate(10, 1.);
     });
     let clock = &store.shared().clock;
-    clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
     let mut changes = Vec::new();
     let mut idle = None;
@@ -3570,8 +3810,8 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = drive;
         place_actor(world, worker, [7, 8]);
         place_actor(world, carrier, [8, 8]);
+        world.set_standalone_rate(10, 1.);
     });
-    store.shared().clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
     let mut loaded = None;
     let mut commands = Vec::new();
@@ -3637,7 +3877,7 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
         world.units_mut().get_by_handle_mut(worker).unwrap().complex.mSight = 1.;
     });
     ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true);
-    store.shared().clock.set_standalone_rate(10, 1.);
+    store.update(|world| world.set_standalone_rate(10, 1.));
     let mut replies = ReplyReplay::default();
     let mut active = Vec::new();
     let mut commands = Vec::new();
@@ -3723,8 +3963,8 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
         row.mBlocksTile = true;
         place_actor(world, worker, [7, 8]);
         place_actor(world, building, [8, 8]);
+        world.set_standalone_rate(10, 1.);
     });
-    store.shared().clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
     play(&store, 1, &mut replies);
     let goal = store.inspect(|world| {

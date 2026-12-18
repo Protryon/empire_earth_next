@@ -367,6 +367,9 @@ impl GroupHost for World {
         self.lists.entry((player, list)).or_default().push(group);
     }
     fn end_order(&mut self, group: u64, end: OrderEnd) {
+        if let OrderEnd::FinishPending(player) = end {
+            self.player_groups_push(player, GroupList::Pending, group);
+        }
         let goal = self.inspect(|world, _| end.goal(world, group));
         if goal != 0 {
             self.delete_goal(goal);
@@ -1350,13 +1353,20 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     let unit = w.unit(0x10, 1, 7, 0);
     let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.selections[0] = group as u64;
-    sel::acknowledge_group(&mut w, PLAYER, group as u64);
+    sel::acknowledge_group(&mut w, PLAYER, group as u64, None);
     assert!(w.log.is_empty());
     add(&mut w, group, unit);
     w.log.clear();
     w.inspect(|world, _| world.shared.clock.set_presentation_ms(42));
-    sel::acknowledge_group(&mut w, PLAYER, group as u64);
-    sel::acknowledge_group(&mut w, PLAYER, group as u64);
+    let session = w.inspect(|world, _| world.shared.clone());
+    let random = session.random.as_ref();
+    random.set_seed(42);
+    sel::acknowledge_group(&mut w, PLAYER, group as u64, Some(random));
+    sel::acknowledge_group(&mut w, PLAYER, group as u64, Some(random));
+    let mut expected = ee_base::random::URandom::new(42);
+    expected.generate();
+    expected.generate();
+    assert_eq!(random.seed(), expected.seed);
     assert_eq!(w.log, ["sound Acknowledgement 0x10"]);
 }
 

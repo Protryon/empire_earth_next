@@ -60,7 +60,11 @@ fn roster(w: P, count: usize) -> Vec<u64> {
     (0..count).map(|i| super::records::world_player(w, i) as u64).collect()
 }
 
-pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
+pub fn ee_gamecpp_world_record_statistics(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    w: P,
+    random: &ee_base::random::RandomStream,
+) {
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
     let fields = *super::records::opt_mut(options);
@@ -94,7 +98,7 @@ pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks:
         recording: record_context(w),
     };
     let players = roster(w, count);
-    let sheet = owner.inspect(|arena| ScoreSheet::capture(arena, &players, settings));
+    let sheet = owner.inspect(|arena| ScoreSheet::capture(arena, &players, settings, random));
     stats_history::with(|s| s.tail.end_time = sheet.end_time());
     let scores = sheet.calculate();
     let players = roster(w, count);

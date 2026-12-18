@@ -60,6 +60,62 @@ impl DbUnitSet {
     }
 }
 
+// Unit-set membership recurses through both referenced sets. Reject cycles
+// before the class loader can begin following malformed links.
+pub(crate) fn check_native_sets(sets: &[DbUnitSet]) -> Result<(), &'static str> {
+    #[derive(Clone, Copy)]
+    struct Expansion {
+        depth: usize,
+        size: usize,
+    }
+    fn visit(
+        sets: &[DbUnitSet],
+        index: usize,
+        work: &mut [Option<Expansion>],
+        active: usize,
+    ) -> Result<Expansion, &'static str> {
+        if active >= 64 {
+            return Err("native unit sets nested too deeply");
+        }
+        if let Some(cached) = work[index] {
+            if cached.depth == 0 {
+                return Err("cyclic native unit set");
+            }
+            // A preceding root may have visited this entire subtree.
+            if active + cached.depth > 64 {
+                return Err("native unit sets nested too deeply");
+            }
+            return Ok(cached);
+        }
+        work[index] = Some(Expansion { depth: 0, size: 0 });
+        let row = &sets[index];
+        let mut tree = Expansion { depth: 1, size: 1 };
+        for link in [row.mIncludedSet, row.mExcludedSet] {
+            if link > 0 {
+                let slot = link as usize;
+                if sets.get(slot).is_none_or(|set| set.mID <= 0) {
+                    return Err("unresolved native unit set");
+                }
+                let child = visit(sets, slot, work, active + 1)?;
+                tree.depth = tree.depth.max(child.depth + 1);
+                tree.size += child.size;
+                if tree.size > 4096 {
+                    return Err("native unit set expansion exceeds limit");
+                }
+            }
+        }
+        work[index] = Some(tree);
+        Ok(tree)
+    }
+    let mut work = vec![None; sets.len()];
+    for (index, set) in sets.iter().enumerate() {
+        if set.mID > 0 {
+            visit(sets, index, &mut work, 0)?;
+        }
+    }
+    Ok(())
+}
+
 /// A unit set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitSet {
@@ -344,6 +400,39 @@ pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_depth_includes_cached_children_in_both_directions() {
+        for count in [64, 65] {
+            for reverse in [false, true] {
+                let mut rows = vec![DbUnitSet::default()];
+                for id in 1..=count {
+                    let link = if reverse {
+                        id - 1
+                    } else if id == count {
+                        0
+                    } else {
+                        id + 1
+                    };
+                    rows.push(record(id, &[], &[], link, 0));
+                }
+                let expected = if count == 64 { Ok(()) } else { Err("native unit sets nested too deeply") };
+                assert_eq!(check_native_sets(&rows), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn native_exclusions_count_toward_cycles_and_expanded_size() {
+        let mut rows = vec![DbUnitSet::default(), record(1, &[], &[], 0, 1)];
+        assert_eq!(check_native_sets(&rows), Err("cyclic native unit set"));
+        rows[1].mExcludedSet = 0;
+        for id in 2..=13 {
+            rows.push(record(id, &[], &[], id - 1, id - 1));
+        }
+        assert_eq!(check_native_sets(&rows[..13]), Ok(()));
+        assert_eq!(check_native_sets(&rows), Err("native unit set expansion exceeds limit"));
+    }
 
     fn record(id: i32, families: &[u32], types: &[i32], inc: i32, exc: i32) -> DbUnitSet {
         let mut r = DbUnitSet { mID: id, mIncludedSet: inc, mExcludedSet: exc, ..DbUnitSet::default() };

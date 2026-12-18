@@ -237,11 +237,17 @@ impl PlayerEdit<'_> {
         // removal erases only the first match, including duplicate powers.
         let player = self.resolve(player);
         let other = self.resolve(other);
-        let lists = self
-            .world
-            .player_by_handle_mut(player)
-            .and_then(|p| p.lists.as_deref_mut())
-            .expect("live player for mLists");
+        // A minimal installed seat may never have held a relationship.
+        // Its first incoming sight power creates the list on demand.
+        let installed = self.world.standalone_match();
+        let seat = self.world.player_by_handle_mut(player).expect("live relationship owner");
+        if installed && seat.lists.is_none() {
+            if !add {
+                return;
+            }
+            seat.lists = Some(Box::default());
+        }
+        let lists = seat.lists.as_deref_mut().expect("live player for mLists");
         if add {
             lists[list].push(other)
         } else {

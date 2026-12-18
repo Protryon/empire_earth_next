@@ -295,7 +295,6 @@ fn aircraft_unload_assigns_the_queried_planet_before_activation() {
 
 #[test]
 fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
-    use crate::units::step::StepUnit;
     use crate::world::game_hooks::{GameWorld, TestOwner};
     let mut world = crate::World::new();
     let (actor, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -312,8 +311,11 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
     let holders = world.units().holders(second).unwrap();
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
     for id in [11, 12, 12] {
-        UnitStep::for_owner(owner, StepUnit::Live(10), |mut step| step.queue_build(id));
+        let order = BuildOrder::Linked { part: 10, target: id };
+        order.append(owner);
     }
+    let repair = BuildOrder::Direct { unit: worker, target };
+    assert_eq!(repair.issue(owner, BuildAction::Repair), Some((worker, target)));
     UnitStep::for_owner(owner, worker, |mut step| {
         let queue = &step.world.units().get(linked).unwrap().complex;
         assert_eq!(queue.mCitizenBuildQueue, [Some(first), Some(second)]);
@@ -324,6 +326,18 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
         assert_eq!(queue.mCitizenBuildQueue, [Some(second), Some(first)]);
         assert!(!queue.mHasShiftQueuedBuild);
         assert_eq!(step.world.units().holders(second), Some(holders + 1));
+    });
+    // A farm assignment uses the named unit even when it has a complex
+    // link. It must not set the group command's shift flag.
+    let farm = BuildOrder::Live { unit: 10, target: 12 };
+    for _ in 0..2 {
+        farm.append(owner);
+    }
+    owner.inspect(|world| {
+        let queue = &world.units().get(actor).unwrap().complex;
+        assert_eq!(queue.mCitizenBuildQueue, [Some(second)]);
+        assert!(!queue.mHasShiftQueuedBuild);
+        assert_eq!(world.units().holders(second), Some(holders + 2));
     });
 }
 
@@ -618,7 +632,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     world.standalone_options =
         Some(crate::app::options_fields::EeAppOptionsFields { mIsScenarioGame: true, ..Default::default() });
     check(&world, false); // Staged data alone cannot authorize an order.
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     check(&world, true);
     world.tech_mut().fields_mut(node).mIsAllowed = false;
     assert!(matches!(order.resolve(&world, unit), Eligibility::Disallowed));
@@ -736,14 +750,17 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     world.units_mut().set_holders(b, 1);
     let request = TransferStep::Begin(CargoTransfer::Replace { old, new });
     let ControlFlow::Continue((phase, TransferCallback::Release(release))) =
-        request.advance(UnitStep::for_tick(&mut world, unit), None)
+        request.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain)
     else {
         panic!("expected final release")
     };
     assert_eq!(release.unit, old);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a)]);
     world.units_mut().get_mut(a).unwrap().complex.mContainer = Some(other);
-    assert!(matches!(phase.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(None)));
+    assert!(matches!(
+        phase.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain),
+        ControlFlow::Break(None)
+    ));
     assert_eq!(world.units().holders(other), Some(1));
     assert_eq!(world.units().holders(carrier), Some(3));
     assert_eq!(world.units().holders(b), Some(2));
@@ -751,7 +768,10 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     assert_eq!(world.units().get(a).unwrap().complex.mContainer, None);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
     let release = TransferStep::Remove { transport: None, cargo: new, kind: Removal::Release };
-    assert!(matches!(release.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(None)));
+    assert!(matches!(
+        release.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain),
+        ControlFlow::Break(None)
+    ));
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
     assert_eq!(world.units().holders(carrier), Some(2));
     assert_eq!(world.units().holders(b), Some(1));
@@ -767,11 +787,11 @@ fn replacing_a_part_takes_the_last_matching_cargo_slot() {
     world.units_mut().set_holders(carrier, 2);
     world.units_mut().get_mut(carrier).unwrap().complex.mCargo.extend([Some(a), Some(a)]);
     let pass = TransferStep::Begin(CargoTransfer::Relink { old, new });
-    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), Some(old)).is_break());
+    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::CheckPart(old)).is_break());
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a), Some(b)]);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
     let pass = TransferStep::ReleaseContainer { cargo: new, swap: None };
-    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), None).is_break());
+    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain).is_break());
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
 }
 
@@ -861,7 +881,7 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
     let mut phase = TransferStep::StartUnload { index: 0, location: &destination };
     let mut events = vec![];
     loop {
-        match phase.advance(UnitStep::for_tick(&mut world, unit), None) {
+        match phase.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain) {
             ControlFlow::Break(retained) => {
                 assert_eq!(retained, None);
                 break;
@@ -913,9 +933,16 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
     passenger.complex.mPreviousPart = Some(carrier);
     world.units_mut().set_holders(id, 2);
     let location = identity();
-    let start = TransferStep::StartUnload { index: 0, location: &location };
+    world.units_mut().get_mut(id).unwrap().rts.mUnitID = u32::MAX - 1;
+    let missing = TransferStep::Passenger { id: -2, location: &location };
+    assert!(matches!(
+        missing.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain),
+        ControlFlow::Break(None)
+    ));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(id)]);
+    let start = TransferStep::Passenger { id: i64::from(u32::MAX - 1), location: &location };
     let ControlFlow::Continue((ground, TransferCallback::Place { lift: None, .. })) =
-        start.advance(UnitStep::for_tick(&mut world, unit), None)
+        start.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain)
     else {
         panic!("expected initial placement")
     };
@@ -926,15 +953,18 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
     world.unit_classes_mut().insert(class, aircraft);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
     let ControlFlow::Continue((lifted, TransferCallback::Place { lift, .. })) =
-        ground.advance(UnitStep::for_tick(&mut world, unit), None)
+        ground.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain)
     else {
         panic!("expected cruise adjustment")
     };
     assert_eq!(lift, Some(23.5));
     assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 1);
+    let mut orders = super::super::ucb_release::ReleaseOrders::Return;
+    let mut end = TransferEnd::Land { yaw: 0.75, orders: &mut orders };
     assert!(
-        matches!(lifted.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(Some(handle)) if handle == cargo)
+        matches!(lifted.advance(UnitStep::for_tick(&mut world, unit), &mut end), ControlFlow::Break(Some(handle)) if handle == cargo)
     );
+    assert_eq!(world.units().get(id).unwrap().complex.mOrientation.yaw, 0.75);
     assert_eq!(world.units().holders(id), Some(1));
 }
 

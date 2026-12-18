@@ -13,6 +13,7 @@ use crate::world::game_hooks::GameWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectError {
+    MissingSession,
     MissingManager,
     MissingEffect,
     MissingObject(u32),
@@ -547,16 +548,15 @@ pub fn apply_offline_with_inputs(
     time_of_day: &mut f32,
     inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
+    let session = owner.tick_session().ok_or(EffectError::MissingSession)?;
     let mut effect = TimedEffect::new(id, cinematic);
     loop {
         let next = owner.update(|world| {
             world.bind_offline_round(Some(*victory));
-            effect
-                .advance(world, victory, time_of_day, inputs, None)
-                .map(|next| next.map(|call| (call, world.shared.clone())))
+            effect.advance(world, victory, time_of_day, inputs, None)
         })?;
-        let Some((call, session)) = next else { return Ok(()) };
-        let Some(more) = call.run(owner, &session, inputs) else { return Ok(()) };
+        let Some(call) = next else { return Ok(()) };
+        let Some(more) = call.run(owner, session, inputs) else { return Ok(()) };
         effect = more;
     }
 }
@@ -835,7 +835,7 @@ impl TimedEffect {
                 let previous = speed
                     .as_deref()
                     .copied()
-                    .or_else(|| world.shared.clock.standalone_speed())
+                    .or_else(|| world.standalone_speed())
                     .filter(|s| s.is_finite() && *s > 0.)
                     .ok_or(unsupported)?;
                 let next = super::cinematic_speed(&e);
