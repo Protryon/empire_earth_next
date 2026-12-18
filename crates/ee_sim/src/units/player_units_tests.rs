@@ -1359,6 +1359,30 @@ fn newborn_placement_requires_an_active_map_and_an_installed_roster() {
 }
 
 #[test]
+fn foundation_defers_town_admission_until_completion_on_the_current_roster() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.install_map(Box::new(crate::world::Map::new(1.)));
+    world.set_standalone_rate(16, 1.);
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    world.player_by_handle_mut(player).unwrap().lists = Some(Box::default());
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mComplexUnit = Some(id);
+    u.complex.mIsFoundation = true;
+    assert_eq!(note_placement(UnitStep::for_tick(&mut world, unit), player), Some((unit, true)));
+
+    world.units_mut().get_mut(id).unwrap().complex.mIsFoundation = false;
+    assert_eq!(placement_work(&world, player), PlacementWork::Roster);
+    world.native_restore = true;
+    assert_eq!(placement_work(&world, player), PlacementWork::Skip);
+    world.native_restore = false;
+    world.player_by_handle_mut(player).unwrap().lists = None;
+    assert_eq!(placement_work(&world, player), PlacementWork::Skip);
+}
+
+#[test]
 fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callbacks() {
     use crate::units::step::UnitStep;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
