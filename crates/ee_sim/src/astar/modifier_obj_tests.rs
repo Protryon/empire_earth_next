@@ -1,30 +1,10 @@
 use super::*;
 use crate::astar::continent_grid::TilePoint;
 
-fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
-    owner.inspect(|world| register(world, kind))
-}
+use std::sync::Mutex;
 
 fn session() -> impl GameWorld {
     crate::world::game_hooks::TestOwner(Mutex::new(crate::World::new()))
-}
-
-fn ptr_of(m: &Modifier) -> *const c_void {
-    handle(m) as *const c_void
-}
-
-#[test]
-fn a_modifier_lives_until_its_last_reference() {
-    let owner: &dyn GameWorld = &session();
-    let m = new(owner, Kind::WallsDoNotBlock);
-    assert_eq!(Arc::strong_count(&m), 1);
-    let m2 = lookup(owner, handle(&m)).unwrap();
-    assert_eq!(Arc::strong_count(&m), 2);
-    drop(m2);
-    assert_eq!(Arc::strong_count(&m), 1);
-    // null is no modifier
-    assert!(lookup(owner, 0).is_none());
-    assert!(TileModifier::resolve(&crate::World::new(), ptr::null()).is_none());
 }
 
 #[test]
@@ -33,17 +13,12 @@ fn attackable_modifiers_hold_both_units_until_the_search_returns() {
     let [(a, unit), (b, target), (c, other)] =
         owner.update(|w| std::array::from_fn(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false)));
     let holders = || owner.inspect(|w| [a, b, c].map(|id| w.units().holders(id).unwrap()));
-    let key = owner.update(|w| AttackModifier::retain(w, unit, target)).search(owner, |plan| {
-        assert!(owner.inspect(|world| world.path_modifiers.0.lock().unwrap().is_empty()));
-        let modifier = owner.inspect(|world| plan.register(world));
-        let key = handle(&modifier);
-        assert!(lookup(owner, key).is_some());
+    owner.update(|w| AttackModifier::retain(w, unit, target)).search(owner, |plan| {
+        assert!(matches!(plan.0, Kind::Attackable { unit: walker, .. } if walker == unit));
         assert_eq!(holders(), [2, 2, 1]);
         owner.update(|w| AttackModifier::retain(w, unit, other)).search(owner, |_| assert_eq!(holders(), [3, 2, 2]));
         assert_eq!(holders(), [2, 2, 1]);
-        key
     });
-    assert!(lookup(owner, key).is_none());
     assert_eq!(holders(), [1, 1, 1]);
 }
 
@@ -59,32 +34,37 @@ fn attackable_search_releases_both_units_on_unwind() {
 }
 
 #[test]
-fn the_machine_types_modifiers_and_their_goals() {
-    let world = crate::World::new();
-    let g = Arc::new(Mutex::new(EeAStarPathGoalRec::new()));
-    assert!(new_for_machine(&world, 1, false, &g).is_none());
-    let plain = new_for_machine(&world, 2, false, &g).unwrap();
-    let bounded = new_for_machine(&world, 0x10, true, &g).unwrap();
-    assert_eq!(plain.kind, Kind::PlainSea);
-    assert!(Arc::ptr_eq(plain.goal.lock().unwrap().as_ref().unwrap(), &g));
-    assert!(plain.bounded_goal.lock().unwrap().is_none());
-    assert_eq!(bounded.kind, Kind::BoundedSpace);
-    assert!(Arc::ptr_eq(bounded.bounded_goal.lock().unwrap().as_ref().unwrap(), &g));
-    // a plain modifier is no bounded one: the bounded goal's attach gets none
-    let other = Arc::new(Mutex::new(EeAStarPathGoalRec::new()));
-    assert!(plain.attach(&other, false));
-    assert!(Arc::ptr_eq(plain.goal.lock().unwrap().as_ref().unwrap(), &other));
-    assert!(!plain.attach(&other, true));
-    assert!(bounded.attach(&other, true));
-    assert!(Arc::ptr_eq(bounded.goal.lock().unwrap().as_ref().unwrap(), &other));
-    assert!(Arc::ptr_eq(bounded.bounded_goal.lock().unwrap().as_ref().unwrap(), &other));
+fn machine_policies_take_walker_and_bounds_from_each_expansion() {
+    assert!(new_for_machine(1, false).is_none());
+    let mut goal = EeAStarPathGoalRec::new();
+    for (machine, bounded, kind) in [
+        (2, false, Kind::PlainSea),
+        (2, true, Kind::BoundedSea),
+        (0x10, false, Kind::PlainSpace),
+        (0x10, true, Kind::BoundedSpace),
+    ] {
+        let plan = new_for_machine(machine, bounded).unwrap();
+        goal.unit = 11;
+        goal.is_bounded = bounded;
+        goal.avoid_units = true;
+        goal.goal_bounds.left = 5;
+        let first = plan.inputs(&goal);
+        goal.unit = 12;
+        goal.avoid_units = false;
+        goal.goal_bounds.left = 9;
+        let second = plan.inputs(&goal);
+        assert_eq!(first.kind, kind);
+        assert_eq!(first.is_bounded, bounded);
+        assert_eq!((first.unit, first.avoid_units, first.goal_bounds.left), (11, true, 5));
+        assert_eq!((second.unit, second.avoid_units, second.goal_bounds.left), (12, false, 9));
+    }
 }
 
 #[test]
 fn the_flat_costs() {
-    let owner: &dyn GameWorld = &session();
     let world = crate::World::new();
-    let query = |kind| TileModifier { world: &world, modifier: new(owner, kind), map: 0 };
+    let goal = EeAStarPathGoalRec::new();
+    let query = |kind| TilePlan(kind).inputs(&goal).query(&world);
     let a = query(Kind::Attackable { unit: 0, range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
@@ -102,27 +82,24 @@ fn the_flat_costs() {
 }
 
 #[test]
-fn the_attackable_modifier_moves_the_goal_onto_a_node_in_range() {
-    let owner: &dyn GameWorld = &session();
+fn the_attackable_modifier_moves_only_the_goal_it_borrows() {
     let mut goal = EeAStarPathGoalRec::new();
     goal.destination = TilePoint { x: 10, y: 10 };
-    goal.goal = TilePoint { x: 10, y: 10 };
-    let g = Arc::new(Mutex::new(goal));
-    let m = new(owner, Kind::Attackable { unit: 0, range_squared: 9.0 });
-    m.attach(&g, false);
-    m.attach(&g, true);
-    assert!(m.check_node(None));
-    assert!(!m.check_node(Some((14, 10))), "16 is out of range");
-    assert_eq!(g.lock().unwrap().destination, TilePoint { x: 10, y: 10 });
-    assert!(m.check_node(Some((13, 10))), "9 is in range");
-    assert_eq!(g.lock().unwrap().destination, TilePoint { x: 13, y: 10 });
-    assert_eq!(g.lock().unwrap().goal, TilePoint { x: 13, y: 10 });
-    // the plain bounded ones only test for the end
-    let s = new(owner, Kind::BoundedSea);
-    assert!(s.check_node(None));
-    assert!(!s.check_node(Some((1, 1))));
-    let storm = new(owner, Kind::Storm(StormShaper { max_steps: 0, ..Default::default() }));
-    assert!(storm.check_node(Some((1, 1))), "no steps left");
+    goal.goal = goal.destination;
+    let other = goal;
+    let m = TilePlan(Kind::Attackable { unit: 0, range_squared: 9.0 });
+    assert!(m.check_node(&mut goal, None));
+    assert!(!m.check_node(&mut goal, Some((14, 10))), "16 is out of range");
+    assert_eq!(goal.destination, TilePoint { x: 10, y: 10 });
+    assert!(m.check_node(&mut goal, Some((13, 10))), "9 is in range");
+    assert_eq!(goal.destination, TilePoint { x: 13, y: 10 });
+    assert_eq!(goal.goal, TilePoint { x: 13, y: 10 });
+    assert_eq!(other.goal, TilePoint { x: 10, y: 10 });
+    let s = TilePlan(Kind::BoundedSea);
+    assert!(s.check_node(&mut goal, None));
+    assert!(!s.check_node(&mut goal, Some((1, 1))));
+    let storm = TilePlan(Kind::Storm(StormShaper { max_steps: 0, ..Default::default() }));
+    assert!(storm.check_node(&mut goal, Some((1, 1))), "no steps left");
 }
 
 #[test]
@@ -151,41 +128,17 @@ fn the_saved_route_planners_come_back() {
 }
 
 #[test]
-fn a_modifier_unregisters_without_borrowing_the_world_again() {
-    let owner: &dyn GameWorld = &session();
-    let m = new(owner, Kind::WallsDoNotBlock);
-    let key = handle(&m);
-    let registry = owner.inspect(|world| world.path_modifiers.0.clone());
-    assert!(registry.lock().unwrap().contains_key(&key));
-    owner.update(|_| drop(m));
-    assert!(!registry.lock().unwrap().contains_key(&key));
-    assert!(lookup(owner, key).is_none());
-}
-
-#[test]
-fn a_different_world_cannot_resolve_a_live_modifier() {
-    let owner: &dyn GameWorld = &session();
-    let m = new(owner, Kind::WallPather);
-    let key = handle(&m);
-    let other = crate::World::new();
-    assert!(!other.path_modifiers.0.lock().unwrap().contains_key(&key));
-    assert!(Arc::ptr_eq(&lookup(owner, key).unwrap(), &m));
-}
-
-#[test]
-fn tile_query_keeps_the_modifier_alive_only_in_its_own_world() {
-    let owner: &dyn GameWorld = &session();
-    let m = new(owner, Kind::WallsDoNotBlock);
-    let handle = ptr_of(&m);
-    let other = crate::World::new();
-    assert!(TileModifier::resolve(&other, handle).is_none());
-    owner.inspect(|w| {
-        let query = TileModifier::resolve(w, handle).unwrap();
-        drop(m);
-        assert_eq!(query.cost(0, 0, 1, 1, 0, 0), 14);
-        assert!(lookup_in(w, handle as u64).is_some());
-    });
-    assert!(lookup(owner, handle as u64).is_none());
+fn storm_query_uses_the_search_origin_even_after_the_goal_is_reused() {
+    let mut goal = EeAStarPathGoalRec::new();
+    goal.start = TilePoint { x: 3, y: 5 };
+    let plan = TilePlan::storm(AStarRect::default(), AStarRect::default(), 3, true, false);
+    let inputs = plan.inputs(&goal);
+    goal.start = TilePoint { x: 9, y: 12 };
+    let Kind::Storm(policy) = inputs.kind else { unreachable!() };
+    let old = storm_state(&policy, inputs.start);
+    let new = storm_state(&policy, plan.inputs(&goal).start);
+    assert_eq!((old.start_x, old.start_y), (3, 5));
+    assert_eq!((new.start_x, new.start_y), (9, 12));
 }
 
 #[test]
@@ -248,11 +201,10 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
 #[test]
 fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
     let owner: &dyn GameWorld = &session();
-    let shaper =
-        owner.inspect(|w| TilePlan::storm(AStarRect::default(), AStarRect::default(), 3, true, false).register(w));
+    let shaper = TilePlan::storm(AStarRect::default(), AStarRect::default(), 3, true, false);
     owner.inspect(|w| {
         let random = &w.shared.random;
-        let query = TileModifier::resolve(w, ptr_of(&shaper)).unwrap();
+        let query = shaper.inputs(&EeAStarPathGoalRec::new()).query(w);
         let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
         assert_eq!(random.generate().to_bits(), expected.generate().to_bits());
         let other = crate::World::new();

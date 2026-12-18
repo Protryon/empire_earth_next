@@ -175,9 +175,8 @@ pub struct World {
     pub(crate) path_waits: crate::astar::request::Waits,
     /// Graph machines keyed by path manager request handles.
     pub(crate) graph_searches: crate::astar::graph_search::Searches,
-    /// Tile searches, their shared bounded machine, and active modifier handles.
+    /// Tile searches and their shared bounded machine.
     pub(crate) tile_searches: crate::astar::path_search::Searches,
-    pub(crate) path_modifiers: crate::astar::modifier_obj::Registry,
     pub(crate) reported_missing_path_unit: bool,
     pub(crate) path_manager: Option<crate::astar::pm::Installed>,
     /// Non-owning registration. The engine owns the record for its entire lifetime.
@@ -327,7 +326,6 @@ impl World {
             path_waits: Default::default(),
             graph_searches: Default::default(),
             tile_searches: Default::default(),
-            path_modifiers: Default::default(),
             reported_missing_path_unit: false,
             path_manager: None,
             continent_record: Default::default(),
@@ -410,7 +408,6 @@ impl World {
         self.path_waits = Default::default();
         self.graph_searches = Default::default();
         self.tile_searches = Default::default();
-        self.path_modifiers = Default::default();
         self.path_requests.clear();
         self.reported_missing_path_unit = false;
         self.cm_loaded_regions.clear();
