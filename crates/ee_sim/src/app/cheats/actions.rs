@@ -63,7 +63,7 @@ impl CheatAction {
                 Pending::Upgrade { player, slot, index, mut count } => {
                     let refs = crate::units::player::refs_of(owner, player)?;
                     while count != 0 {
-                        refs.economy(|e| e.apply(owner, slot.index as i32, index, false));
+                        refs.apply_improvement(slot.index as i32, index, false);
                         count = count.wrapping_sub(1);
                     }
                     Resume::AfterUpgrade { player, slot, index }

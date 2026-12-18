@@ -68,7 +68,7 @@ impl TimerAction {
             Self::Apply { key, improvement } => {
                 #[cfg(not(test))]
                 if let Some(refs) = super::player::refs_of(owner, player) {
-                    refs.economy(|e| e.apply(owner, key as i32, improvement as i32, false));
+                    refs.apply_improvement(key as i32, improvement as i32, false);
                 }
                 #[cfg(test)]
                 let _ = improvement;
