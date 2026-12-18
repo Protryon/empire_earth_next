@@ -60,7 +60,12 @@ pub(super) struct AnimationSnapshot {
 
 impl AnimationSnapshot {
     pub(super) fn sample(world: &crate::World, class: u64, unit: u64) -> Self {
-        let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
+        // A published header keeps its own timing even during startup.
+        // Only an explicit standalone rate supplies an unpublished clock.
+        let tick = match crate::world::WorldView::from_world(world) {
+            Some(view) => Some(view.tick_ms() as u32),
+            None => world.standalone_physics().map(|clock| clock.mTickTimeMs as u32),
+        };
         Self::read(world, world.units().get_by_handle(unit), class, tick)
     }
 
