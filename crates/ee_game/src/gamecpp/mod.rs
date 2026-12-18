@@ -831,20 +831,42 @@ pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
 }
 
-/// Draws queued graphic effects of `kind` (`queues_draw`).
-pub(crate) fn effect_queues_draw(kind: u32) {
-    ee_render::renderer::system::with_system(|g| effect_queues_draw_in(g, kind));
+/// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum EffectQueue {
+    /// Pass 2: with the ground shadows.
+    Ground,
+    /// Pass 3: EEE3DGoal's 2D text overlay (R3.7 in-world 2D), with the unit labels.
+    Labels,
+    /// Pass 4: with the terrain.
+    Terrain,
+    /// Pass 5: with the units.
+    Units,
+    /// Pass 6: with the water.
+    Water,
 }
 
-/// [`effect_queues_draw`] for a caller that holds the graphics system: the effects' block and queue `kind` drawn in
-/// it, nothing locking.
-pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, kind: u32) {
-    // Queue 3 is EEE3DGoal's 2D text overlay (R3.7 in-world 2D); queues 2, 4, 5, 6 are 3D effects (R3.6).
-    let record = kind != 3;
+impl EffectQueue {
+    /// `queues_draw`'s pass number.
+    fn pass(self) -> u32 {
+        match self {
+            Self::Ground => 2,
+            Self::Labels => 3,
+            Self::Terrain => 4,
+            Self::Units => 5,
+            Self::Water => 6,
+        }
+    }
+}
+
+/// Draws the effects of `queue` (`queues_draw`) in the graphics system the caller holds. The 3D queues are drawn in
+/// the effects' scene block; the labels' queue is 2D and is not.
+pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, queue: EffectQueue) {
+    let record = queue != EffectQueue::Labels;
     if record {
         ro_models::held::scene_effects(g, true);
     }
-    ee_render::gfx::effect_obj::queues_draw(g, kind);
+    ee_render::gfx::effect_obj::queues_draw(g, queue.pass());
     if record {
         ro_models::held::scene_effects(g, false);
     }

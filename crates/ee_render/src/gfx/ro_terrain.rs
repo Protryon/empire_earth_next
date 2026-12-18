@@ -228,11 +228,11 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
 }
 
 /// The terrain mesh's draws (the game's, over the frame's snapshot).
-pub struct EeGfxTerrainScene<'a> {
+pub struct EeGfxTerrainScene<'a, C> {
     /// the terrain (`Draw(mesh, screen, gOrthographicView)`: the terrain pass, with its highlights, grid and lines)
-    pub draw_terrain: &'a dyn Fn(),
+    pub draw_terrain: &'a dyn Fn(&mut C),
     /// the effects of render queue 2, batched per texture (`DrawPass4`)
-    pub draw_effects: &'a dyn Fn(),
+    pub draw_effects: &'a dyn Fn(&mut C),
 }
 
 /// `RenderScene` (0x5131a4): the states the original set around its draws, the terrain and the ground effects (the
@@ -240,9 +240,14 @@ pub struct EeGfxTerrainScene<'a> {
 ///
 /// Its states are three draw lists, each replayed before the draw that follows it (`drawn` as
 /// `ro_units::render_scene`'s).
-pub fn render_scene(s: &EeGfxTerrainScene<'_>, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
+/// `cx` is what the draws are made in (the game's held graphics system), handed to `drawn` and the scene's draws.
+pub fn render_scene<C>(
+    cx: &mut C,
+    s: &EeGfxTerrainScene<'_, C>,
+    mut drawn: impl FnMut(&mut C, bool, &mut dyn FnMut(&mut DrawList)),
+) {
     let (mut alpha_ref, mut alpha_testing) = (0.0, 0);
-    drawn(true, &mut |l| {
+    drawn(cx, true, &mut |l| {
         alpha_ref = l.get_alpha_ref();
         alpha_testing = l.get_alpha_testing();
         l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
@@ -269,8 +274,8 @@ pub fn render_scene(s: &EeGfxTerrainScene<'_>, mut drawn: impl FnMut(bool, &mut 
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
     });
-    (s.draw_terrain)();
-    drawn(false, &mut |l| {
+    (s.draw_terrain)(cx);
+    drawn(cx, false, &mut |l| {
         l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
         l.set_zbuffer(ZBUFFER_DISABLED);
         l.depth_range(0.0, 0.0);
@@ -279,8 +284,8 @@ pub fn render_scene(s: &EeGfxTerrainScene<'_>, mut drawn: impl FnMut(bool, &mut 
         l.set_zcompare(COMPARE_LESS);
         l.set_zcompare(COMPARE_LESS_EQUAL);
     });
-    (s.draw_effects)();
-    drawn(false, &mut |l| {
+    (s.draw_effects)(cx);
+    drawn(cx, false, &mut |l| {
         l.depth_range(0.0, 1.0);
         l.set_alpha_testing(alpha_testing);
         l.set_alpha_ref(alpha_ref);
@@ -508,8 +513,10 @@ mod tests {
     fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
         let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: 1, ..LogRaster::default() };
         let log = std::cell::RefCell::new(Vec::new());
-        let host = || log.borrow_mut().push("host");
-        render_scene(&EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |draws, f| x.drawn(draws, f));
+        let host = |_: &mut LogRaster| log.borrow_mut().push("host");
+        render_scene(&mut x, &EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |x, draws, f| {
+            x.drawn(draws, f)
+        });
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("sky") || c.starts_with("rear")).count(), 0);
         assert!(x.calls.contains(&"lighting SceneFog".to_string()));
         assert_eq!(x.calls[x.calls.len() - 2], "alphatest 1");

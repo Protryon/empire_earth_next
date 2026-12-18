@@ -3201,3 +3201,45 @@ It is `Sync` (internal locks) because three parties use it:
     - The effect sweep's `Case` is a struct, and `GraphicEffect::set_kind` takes a `GraphicKind`.
   - Still locking per call: the effects' steps, set-ups and loads (`call_op`, `step_at`), the effect manager's
     update, `ro_media::live` (the terrain views, `shadow_model`), `raster_direct::reference` (an effect's begin).
+
+### Step (d), state at handoff (lane r4-gx, 2026-12-17, tip after 04217c2963)
+
+**Done.** The render-object passes take the graphics system once per arm and hand `&mut System` down:
+- In `rts/render_objects.rs` `pass`:
+  - the terrain preamble (sky and terrain placement, `Pass::Sky`);
+  - Terrain, GroundShadows, Water and Units RenderScene;
+  - Effects FrameStarting (r4-gfx's `queue_effects(g, ..)`) and SceneStarting;
+  - Units FrameDone and UI SceneStarting.
+- The gfx scenes `EeGfxTerrainScene<'_, C>` and `EeGfxShadowScene<'_, C>` take a caller context. Their raster replays are `drawn_in(g, ..)`.
+- Effect queues: `effect_queues_draw_in(g, EffectQueue::..)`, with the queue kind typed.
+- Scene blocks: `ro_models::held::scene_*`. Depth clears: `Rast::clear_z_on(gx, ..)`. The units' draw: r4-gfx's `ru_draw(g, ..)`.
+- `ro_models`' locking wrappers are gone: the eight draw wrappers, the three scene-block wrappers and `effect_queues_draw`.
+- The lobby frame (`render_iced_lobby`) holds the system across the frame.
+- The TextureLibrary and the ModelCache live in `media::GameMedia` (r4-dx7). The System's renderer is built with its textures.
+
+**Left: global entry points still called.**
+- `rts/graphics.rs` `render()` (game frame) takes the system per phase: `frame::begin`, `iced_ui::draw_frame`, `draw_pointer` and `frame::end`. The render-object passes between them each take it again (the `with_system` arms in `render_objects::pass`). Next: one `with_system` around the frame, then pass `g` into `pass`.
+- Water FrameStarting keeps `rast::scene` per call, so the world-terrain lock stays outside the system.
+- `with_renderer`:
+  - `ro_views`: `te_sky_meshes` and `te_terrain_frame` (four calls; FrameStarting);
+  - `render_object`: `frame_clocks_and_camera` (two) and `terrain_setup`;
+  - `rast::scene` (via `scene_in`);
+  - `ee_render`'s `gfx/raster_direct.rs`: raster tables and scene state.
+- `with_system`:
+  - raster replays in `effect_host` (volcano build), `screens/ui15a_direct` (arrow model) and `screens/obj_direct` (reference arrow);
+  - `ee_render`'s `gfx/raster.rs` `drawn` and `gfx/draw_list.rs`;
+  - `gx::ffi` re-exports `with_renderer`, and its `lock()` user.
+- `RawGx` (the unit GX that locks per call) is lent by `rts/graphics.rs` `with_lent_gx`:
+  - `gamecpp`: `app_direct_ops` (5), `gfxops_direct` (3), `startup` (4), `utilities` (2), `graphics`, `mod`, `render_to` and `texture_manager`;
+  - `screens/input_direct`;
+  - the `Release` queue's run.
+- `RawGx` is also used directly by `rast::with_dx7` / `with_dx7_base` and by `raster_restore_all`. `restore_surfaces` runs after the system is let go.
+- r4-ge's 153d3c4f4e changes `Release` to `Surface(HeldSurface)` and the trait to `Option<RasterizerId>`.
+- r4-dx7 asks that the Renderer keep the `Arc<ModelCache>` beside the textures when it is built from GameMedia. `raster_tables()` still reads `media::current().models` (TODO in `renderer/mod.rs`).
+
+**Agreed order.**
+1. `render()` holds the system for the whole game frame, and `pass` takes `g`. The FrameStarting callers above (`te_*`, `frame_clocks_and_camera`, `terrain_setup`) take `g`. Water FrameStarting's terrain lock moves before the frame's hold, or reads the scene from `g`.
+2. The remaining replay sites take `g` from their caller, or run under one `with_system` at their entry. Then `gfx::raster::drawn` (the locking form) goes.
+3. Retire `with_lent_gx` / `RawGx`: start-up, mode change and capture take the System from the frame driver or the start-up owner. `rast::with_dx7` takes a `gx`.
+4. The frame driver (`run_aoc` / `run_sim`) owns the `System` and the `GameMedia` (the Renderer keeps both Arcs) and hands them down.
+5. Delete the `OnceLock`, `lock()`, `with_system` / `with_renderer` and `gx::ffi`'s re-exports. Also delete `media::current()` / `install()`.

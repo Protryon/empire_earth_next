@@ -81,7 +81,7 @@ fn ru_units_effects(g: &mut System) {
     // Flush any R3.7 unit/object bars recorded right before effects pass 5.
     #[cfg(not(test))]
     crate::rts::frame::flush_world2d(g);
-    super::effect_queues_draw_in(g, 5);
+    super::effect_queues_draw_in(g, super::EffectQueue::Units);
 }
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
@@ -130,7 +130,7 @@ pub fn ee_gamecpp_ru_frame_done(g: &mut System, session: &ee_sim::world::game_ho
     if !super::ro_views::snapshot().in_cinematic {
         ee_gamecpp_ru_draw(g, session, true);
     }
-    super::effect_queues_draw_in(g, 3);
+    super::effect_queues_draw_in(g, super::EffectQueue::Labels);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
     #[cfg(not(test))]
     crate::rts::frame::flush_world2d(g);

@@ -11,6 +11,7 @@
 use core::sync::atomic::{AtomicI32, Ordering};
 
 use crate::gamecpp::{render_object, ro_misc, ro_units, ro_views};
+use ee_render::renderer::system::with_system;
 
 /// A render object, by the byte the graphics object's list holds (in the order the game posts them).
 #[repr(u8)]
@@ -79,31 +80,28 @@ pub fn pass(
     use RenderPass::*;
     if which == RenderScene && kind == Terrain {
         #[cfg(not(test))]
-        {
-            ro_views::te_place_sky();
-            ro_views::te_place_terrain();
-            ee_render::renderer::system::with_system(|g| super::frame::run_pass(g, ee_render::renderer::Pass::Sky));
-        }
+        with_system(|g| {
+            ro_views::te_place_sky(g);
+            ro_views::te_place_terrain(g);
+            super::frame::run_pass(g, ee_render::renderer::Pass::Sky);
+        });
     }
     match (kind, which) {
-        (Effects, FrameStarting) => {
-            ee_render::renderer::system::with_system(|g| render_object::queue_effects(g, owner, session))
-        }
-        (Effects, SceneStarting) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
+        (Effects, FrameStarting) => with_system(|g| render_object::queue_effects(g, owner, session)),
+        (Effects, SceneStarting) => with_system(ro_misc::ee_gamecpp_ov_effects_scene_starting),
         (Terrain, FrameStarting) => ro_views::terrain_frame_starting(owner, session),
-        (Terrain, RenderScene) => ro_views::terrain_render_scene(),
+        (Terrain, RenderScene) => with_system(ro_views::terrain_render_scene),
         (GroundShadows, FrameStarting) => {
             render_object::frame_clocks_and_camera(owner, &session.camera);
             render_object::fill_render_lists(owner, session);
         }
-        (GroundShadows, RenderScene) => ro_views::ground_shadows_render_scene(),
+        (GroundShadows, RenderScene) => {
+            let quad = ee_render::gfx::shadows::shadow_model();
+            with_system(|g| ro_views::ground_shadows_render_scene(g, quad));
+        }
         (Units, FrameStarting) => render_object::fill_render_lists(owner, session),
-        (Units, RenderScene) => {
-            ee_render::renderer::system::with_system(|g| ro_units::ee_gamecpp_ru_draw(g, session, false))
-        }
-        (Units, FrameDone) => {
-            ee_render::renderer::system::with_system(|g| ro_units::ee_gamecpp_ru_frame_done(g, session))
-        }
+        (Units, RenderScene) => with_system(|g| ro_units::ee_gamecpp_ru_draw(g, session, false)),
+        (Units, FrameDone) => with_system(|g| ro_units::ee_gamecpp_ru_frame_done(g, session)),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock (read and written back: no lock is held across the other)
@@ -112,9 +110,9 @@ pub fn pass(
             crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(&mut clock, now);
             crate::gamecpp::rast::scene(|s| s.terrain_water = clock);
         }
-        (Water, RenderScene) => ro_views::water_render_scene(owner),
+        (Water, RenderScene) => with_system(|g| ro_views::water_render_scene(g, owner)),
         (UserInterface, FrameStarting) => ro_views::ui_frame_starting(owner),
-        (UserInterface, SceneStarting) => ro_views::ui_scene_starting(&session.camera),
+        (UserInterface, SceneStarting) => with_system(|g| ro_views::ui_scene_starting(g, &session.camera)),
         _ => {}
     }
 }
