@@ -41,6 +41,7 @@ mod native_queues;
 
 #[path = "native_graphics.rs"]
 mod native_graphics;
+pub use native_graphics::{NativeGraphics, NativeModel};
 
 #[path = "native_player.rs"]
 mod native_player;

@@ -75,9 +75,7 @@ struct Catalog {
     effects: Vec<u8>,
     area_effects: Vec<u8>,
     calamities: Vec<u8>,
-    graphics: Vec<u8>,
-    sound_rows: Vec<u8>,
-    geometry: native_geometry::GeometryTable,
+    graphics: world_save::NativeGraphics,
     graphic_effects: Vec<u8>,
     engines: Vec<manifest::Entry>,
     data: Arc<SimulationData>,
@@ -93,9 +91,7 @@ impl Catalog {
         use ee_sim::tech::civ::CivDatabase;
         let mut world = World::new();
         world.install_data(self.data.clone());
-        world
-            .install_native_graphics(&self.graphics, &self.sound_rows, |_, f| self.geometry.get(f.mMediaIndex))
-            .unwrap();
+        world.install_native_graphics(&self.graphics).unwrap();
         // Match the default effect detail of the reference EE-SIM session.
         world.shared.graphic_effects.set_detail(2);
         world.install_native_calamity_templates(&self.calamities, &self.graphic_effects).unwrap();
@@ -836,9 +832,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             effects,
             area_effects,
             calamities,
-            geometry: native_geometry::GeometryTable::read(&root, &graphics, &sound_rows),
-            sound_rows,
-            graphics,
+            graphics: native_geometry::read(&root, &graphics, &sound_rows),
             graphic_effects,
             engines: manifest.entries,
             data,

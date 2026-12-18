@@ -6,10 +6,13 @@ use crate::{
     geom::{
         graphic::GraphicGeometry,
         graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicTable, GRAPHIC_NAMES},
+        model_library::ModelTree,
     },
     World,
 };
-use ee_data::tables::{graphic_object_fields, DbGraphicObject, DbSound, EeDataGraphicObjectFields};
+use ee_data::tables::{
+    graphic_object_fields, DbGraphicObject, DbSound, EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES as PARTS,
+};
 
 type Names = [Box<[u8]>; GRAPHIC_NAMES];
 
@@ -37,27 +40,44 @@ fn sound_slots(sound_rows: &[u8]) -> Result<u32, &'static str> {
     Ok(count)
 }
 
-impl World {
-    /// Decode the compiled dbgraphics rows, resolving geometry only for
-    /// populated rows. The lookup runs during setup and is never retained.
-    pub fn install_native_graphics(
-        &mut self,
+/// Immutable model facts from the input data. Incomplete models can
+/// supply a launch radius but cannot participate in triangle collisions.
+pub enum NativeModel {
+    Mesh(ModelTree),
+    Radius(f32),
+}
+
+struct Definition {
+    names: Box<Names>,
+    fields: EeDataGraphicObjectFields,
+    geometry: GraphicGeometry,
+    shared: Option<usize>,
+    animations: [Option<usize>; PARTS],
+}
+
+/// Shared by independent matches. Only indices survive compilation.
+/// Each installation creates a separate collision registry and media handles.
+pub struct NativeGraphics {
+    models: Vec<ModelTree>,
+    rows: Vec<Option<Definition>>,
+}
+
+impl NativeGraphics {
+    pub fn read(
         graphics: &[u8],
         sound_rows: &[u8],
-        mut geometry: impl FnMut(&Names, &EeDataGraphicObjectFields) -> GraphicGeometry,
-    ) -> Result<(), &'static str> {
-        if !self.data().media.is_empty() || !self.unit_classes().is_empty() || self.shared.graphic_effects.count() != 0
-        {
-            return Err("graphics must precede native class and effect links");
-        }
+        mut decode: impl FnMut(&[u8], &[(u32, i32)]) -> Option<NativeModel>,
+    ) -> Result<Self, &'static str> {
+        use std::collections::BTreeMap;
+        let mut models = Vec::new();
+        let mut cache = BTreeMap::new();
         let slots = sound_slots(sound_rows)?;
         let mut file = NativeFields(graphics);
         let count = file.number()? as usize;
         if count == 0 || count > file.0.len() / (4 * (1 + GRAPHIC_NAMES) + DbGraphicObject::SIZE) {
             return Err("invalid native graphic count");
         }
-        let mut table = GraphicTable::default();
-        let mut handles = Vec::with_capacity(count);
+        let mut rows = Vec::with_capacity(count);
         for _ in 0..count {
             name(&mut file)?; // unused row label
             let mut names: Box<Names> = Box::new(std::array::from_fn(|_| Box::default()));
@@ -66,8 +86,7 @@ impl World {
             }
             let (bytes, rest) = file.0.split_at_checked(DbGraphicObject::SIZE).ok_or("truncated graphic record")?;
             file.0 = rest;
-            let mut record =
-                EeGameGraphicObject { file_name_hash: fnv(FNV_BASIS, &names[0]) as u32, ..Default::default() };
+            let mut record = EeGameGraphicObject::default();
             let sounds = graphic_object_fields(&DbGraphicObject::from_bytes(bytes), &mut record.fields);
             for k in 0..sounds.sound1.len() {
                 if sounds.sound1[k] >= slots {
@@ -77,16 +96,77 @@ impl World {
                     record.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            let definition = if record.fields.mMediaIndex == 0 {
-                GraphicGeometry::default()
-            } else {
-                geometry(&names, &record.fields)
-            };
-            let allocation = GraphicAllocation { record, names, parts: Default::default() };
-            handles.push(table.push_with_geometry(allocation, &self.shared.collision, definition));
+            let fields = record.fields;
+            if fields.mMediaIndex == 0 {
+                rows.push(None);
+                continue;
+            }
+            let parts = std::array::from_fn(|i| names[3 + 2 * i].as_ref());
+            let mut selected = BTreeMap::new();
+            let geometry = GraphicGeometry::assemble(&names[0], parts, &fields, |name, frames| {
+                if name.is_empty() {
+                    return GraphicGeometry::default();
+                }
+                let (index, geometry) =
+                    cache.entry((name.to_vec(), frames.to_vec())).or_insert_with(|| match decode(name, frames) {
+                        Some(NativeModel::Mesh(tree)) => {
+                            let geometry = GraphicGeometry::from_model(tree.info());
+                            let index = models.len();
+                            models.push(tree);
+                            (Some(index), geometry)
+                        }
+                        Some(NativeModel::Radius(radius)) => {
+                            (None, GraphicGeometry { initial_radius: Some(radius), ..Default::default() })
+                        }
+                        None => (None, GraphicGeometry::default()),
+                    });
+                selected.insert(name.to_vec(), *index);
+                geometry.clone()
+            });
+            let shared = selected.get(names[0].as_ref()).copied().flatten();
+            let animations = parts.map(|part| if part.is_empty() { shared } else { selected[part] });
+            rows.push(Some(Definition { names, fields, geometry, shared, animations }));
         }
         if !file.0.is_empty() {
             return Err("extra native graphic bytes");
+        }
+        Ok(Self { models, rows })
+    }
+
+    pub fn model_count(&self) -> usize {
+        self.models.len()
+    }
+}
+
+impl World {
+    pub fn install_native_graphics(&mut self, graphics: &NativeGraphics) -> Result<(), &'static str> {
+        if !self.data().media.is_empty() || !self.unit_classes().is_empty() || self.shared.graphic_effects.count() != 0
+        {
+            return Err("graphics must precede native class and effect links");
+        }
+        let models: Vec<_> = graphics.models.iter().map(|tree| tree.install(self)).collect();
+        let mut table = GraphicTable::default();
+        let mut handles = Vec::with_capacity(graphics.rows.len());
+        for row in &graphics.rows {
+            let mut allocation = GraphicAllocation {
+                record: Default::default(),
+                names: Box::new(Default::default()),
+                parts: Default::default(),
+            };
+            let geometry = if let Some(row) = row {
+                allocation.names = row.names.clone();
+                let record = &mut allocation.record;
+                record.file_name_hash = fnv(FNV_BASIS, &row.names[0]) as u32;
+                record.fields = row.fields;
+                record.mModel = row.shared.map(|i| models[i]);
+                record.mModels = row.animations.map(|index| index.map(|i| models[i]));
+                allocation.collect_model_tags(&self.shared.models);
+                row.geometry.clone()
+            } else {
+                allocation.record.fields.mMediaIndex = 0;
+                GraphicGeometry::default()
+            };
+            handles.push(table.push_with_geometry(allocation, &self.shared.collision, geometry));
         }
         let mut data = (**self.data()).clone();
         data.media = handles;
@@ -121,21 +201,21 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     sounds.extend(0u32.to_le_bytes());
     sounds.extend(DbSound::zeroed().to_bytes());
     let mut world = World::new();
-    assert!(world.install_native_graphics(&bytes, &sounds[0..sounds.len() - 1], |_, _| panic!()).is_err());
-    assert!(world.install_native_graphics(&bytes[..bytes.len() - 1], &sounds, |_, _| panic!()).is_err());
+    assert!(NativeGraphics::read(&bytes, &sounds[0..sounds.len() - 1], |_, _| panic!()).is_err());
+    assert!(NativeGraphics::read(&bytes[..bytes.len() - 1], &sounds, |_, _| panic!()).is_err());
     assert!(world.data().media.is_empty());
     let mut requests = 0;
-    world
-        .install_native_graphics(&bytes, &sounds, |names, fields| {
-            requests += 1;
-            assert_eq!(&*names[0], b"ship");
-            assert_eq!(fields.mMediaIndex, 37);
-            GraphicGeometry::default()
-        })
-        .unwrap();
+    let definitions = NativeGraphics::read(&bytes, &sounds, |name, _| {
+        requests += 1;
+        assert_eq!(name, b"ship");
+        Some(NativeModel::Radius(1.5))
+    })
+    .unwrap();
+    world.install_native_graphics(&definitions).unwrap();
     assert_eq!(requests, 1);
     assert_eq!(world.data().media_handle(0), 0);
     let handle = world.data().media_handle(1);
+    assert_eq!(world.shared.graphics.initial_radius(handle as u64), Some(1.5));
     let fields = world.shared.graphics.fields(handle as u64).unwrap();
     assert_eq!(
         (fields.mStartFrames[13], fields.mFrameCounts[13], fields.mFrameTimes[13], fields.mHoldTimes[13]),
@@ -144,6 +224,6 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     assert_eq!(fields.mSound1Frames[13], 11);
     assert_eq!(fields.mSound2Frames[13], u32::MAX);
     assert_eq!(world.shared.sounds.handle(0), 0);
-    assert!(world.install_native_graphics(&bytes, &sounds, |_, _| panic!()).is_err());
+    assert!(world.install_native_graphics(&definitions).is_err());
     assert_eq!(world.data().media_handle(1), handle);
 }
