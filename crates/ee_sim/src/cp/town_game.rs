@@ -65,18 +65,6 @@ pub fn merge_in(owner: &dyn GameWorld, town: u64, other: u64) {
     });
 }
 
-/// Restart only recomputes geometry flags. Unlike a patrol refresh it cannot
-/// create or retire units, so the player roster can retain the same world.
-pub(crate) fn update_near_water_in(world: &mut crate::World, town: u64) {
-    let Some(mut fields) = world.towns().get(town).map(|t| t.town) else { return };
-    let mut phase = TownPhase { world, town, transition: (false, false), patrol: None };
-    Town::new(&mut phase, &mut fields).update_near_water();
-    if let Some(town) = world.towns_mut().get_mut(town) {
-        town.town.mNearWater = fields.mNearWater;
-        town.town.mNearMapEdge = fields.mNearMapEdge;
-    }
-}
-
 /// `new EETown(player, id)` in `owner`.
 pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32) -> u64 {
     edit_town_in(owner, AreaEdit::Create(player), |phase, fields| {

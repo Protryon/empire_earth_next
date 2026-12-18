@@ -156,6 +156,17 @@ fn slots(world: &crate::World, player: u64) -> &[u64] {
     &world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner")[PlayerList::Towns]
 }
 
+/// Restart each occupied town after FinishLoad. Near-water checks only
+/// update the town record, so the player's slot order stays fixed.
+pub(super) fn restart(world: &mut crate::World, player: u64) {
+    for index in (0..slots(world, player).len()).rev() {
+        let town = slots(world, player)[index];
+        if town != 0 {
+            crate::cp::town_world::update_near_water_in(world, town);
+        }
+    }
+}
+
 fn slots_mut(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
     &mut world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live town owner")
         [PlayerList::Towns]
