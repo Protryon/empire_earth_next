@@ -393,14 +393,53 @@ impl UnitGraphic {
 
     #[cfg(not(test))]
     pub(super) fn create(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let id = self.id();
-        let pending = super::step::UnitStep::with_world(owner, unit, |step| {
-            let (target, created) = Attachment::reserve(step, id);
-            self.change(created).map(|change| (target, change))
-        });
-        if let Some((target, change)) = pending {
-            target.commit(&mut super::eu_more::Game::for_owner(owner), change);
-        }
+        Installation::Graphic(self).run(owner, unit);
+    }
+}
+
+#[cfg(not(test))]
+enum Installation {
+    Graphic(UnitGraphic),
+    Wall { completed_by: Option<u64> },
+}
+
+#[cfg(not(test))]
+impl Installation {
+    /// Reserve the graphic with the wall eligibility check. A created effect
+    /// can replace the unit during delivery, so commit its handle by generation.
+    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let mut first = true;
+        let mut pending: Option<(Attachment, super::uc_body::UnitEdit)> = None;
+        while owner.update(|world| {
+            if std::mem::take(&mut first) {
+                let graphic = match self {
+                    Self::Graphic(graphic) => Some(graphic),
+                    Self::Wall { completed_by } => completed_by
+                        .filter(|&player| super::uu_world_ops::needs_energy_wall(&mut View(world), unit, player))
+                        .map(|_| UnitGraphic::EnergyWall { gate: false }),
+                };
+                if let Some(graphic) = graphic {
+                    let (target, created) = Attachment::reserve(UnitStep::for_tick(world, unit), graphic.id());
+                    pending = graphic.change(created).map(|change| (target, change));
+                    if world.has_outputs() {
+                        return pending.is_some() || matches!(self, Self::Wall { .. });
+                    }
+                }
+            }
+            if let Some((target, change)) = pending.take() {
+                target.commit(world, change);
+                if world.has_outputs() {
+                    return matches!(self, Self::Wall { .. });
+                }
+            }
+            if let Self::Wall { completed_by } = self {
+                if completed_by.is_none() && View(world).is_wall_not_tower(unit) {
+                    crate::units::player_lists::register_site(world, unit);
+                }
+                UnitStep::for_tick(world, unit).ensure_paid();
+            }
+            false
+        }) {}
     }
 }
 
@@ -528,20 +567,8 @@ mod game {
         fn pay(&mut self, class: u64, player: u64) {
             host_fwd::pay_class(self.0, player, class);
         }
-        fn space_energy_wall(&mut self, unit: u64) {
-            crate::units::uu_body::space_energy_wall(
-                &mut crate::units::uu_body::game::Game::for_owner(self.0),
-                unit,
-                false,
-            );
-        }
-        fn finish_wall(&mut self, unit: u64, foundation: bool) {
-            UnitStep::with_world(self.0, unit, |step| {
-                if foundation && View(step.world).is_wall_not_tower(unit) {
-                    crate::units::player_lists::register_site(step.world, unit);
-                }
-                step.ensure_paid();
-            });
+        fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>) {
+            Installation::Wall { completed_by }.run(self.0, unit);
         }
         fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32) -> u64 {
             let shape = read_records_in(self.0, |view| {
