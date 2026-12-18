@@ -1120,14 +1120,30 @@ impl Plan {
 
     /// A previous assignment may still owe an output callback. Keep its
     /// selected member and tile stable until reachability can be tested.
-    pub(super) fn check_target(&mut self, check: impl FnOnce(u64, (i32, i32)) -> bool) {
+    /// A standalone runner can retain outputs through the entire tick.
+    /// Crossing the edit boundary once is sufficient even if they remain.
+    pub(super) fn prepare<R: AgRecords>(
+        &mut self,
+        records: &mut R,
+        outputs_pending: bool,
+        check: impl FnOnce(&mut R, u64, (i32, i32)) -> bool,
+    ) -> Option<(u64, bool)> {
+        let resuming = self.pending.is_some();
+        let location = self.advance(records);
+        if resuming || !outputs_pending {
+            self.check_target(|unit, tile| check(records, unit, tile));
+        }
+        location
+    }
+
+    fn check_target(&mut self, check: impl FnOnce(u64, (i32, i32)) -> bool) {
         if let Some((unit, MemberOrder::Gather { tile, reachable, .. })) = &mut self.pending {
             *reachable = Some(check(*unit, *tile));
         }
     }
     /// Prepare the next command or request a formation goal location. The
     /// caller publishes the unload flag before resolving the location.
-    pub(super) fn advance(&mut self, r: &impl AgRecords) -> Option<(u64, bool)> {
+    fn advance(&mut self, r: &impl AgRecords) -> Option<(u64, bool)> {
         if matches!(self.pending, Some((_, MemberOrder::Gather { reachable: None, .. }))) {
             return None;
         }
