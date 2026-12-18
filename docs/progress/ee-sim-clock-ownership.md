@@ -366,17 +366,23 @@ World before retrying. The ordering is exercised by
 `a_borrowed_draw_defers_traced_steps_without_changing_the_series` in
 `ee_base/src/random/mod.rs`.
 
+Construction, RTS restore and the loading message install their raw seed
+through `World::install_gameplay_seed`. This happens as soon as the RTS
+seed word arrives, preserving partial loads. The transport holds only a
+weak session identity for the startup draw. `World::advance_start_draw`
+checks the recipient and advances once. `DrawNotice::deliver` runs after
+releasing World and the transport table, before protocol startup. Tests in
+`gamecpp/session_objs.rs` cover disconnect from the observer and stale
+transport rejection. Tests in `gamecpp/message.rs` cover raw zero and
+stale seed delivery.
+
 Remaining ownership work
 
-1. Route seed installation, restore and startup draws through explicit
-   session edits. Check the game paths in `rts/physics.rs`,
-   `gamecpp/message.rs` and `gamecpp/session_objs.rs`. A retained session
-   handle must never advance the replacement session.
-2. Move gameplay draws into the phases that use their results. Where an
+1. Move gameplay draws into the phases that use their results. Where an
    output can run first, drain it and revalidate the session before the
-   edit. Separate the generator step from delivery of its diagnostic record
-   so tracing and test callbacks can run after release.
-3. Once no caller can advance a retained handle, put the generator directly
+   edit. Use the split draw and delivery path so tracing and test callbacks
+   can run after release.
+2. Once no caller can advance a retained handle, put the generator directly
    in World. Publish the seed only where an external reader needs it.
    Preserve raw seed zero on restore and `RandomStream::generate_int`'s
    wrapping bounds and `lrintf` conversion. The low-level generator's

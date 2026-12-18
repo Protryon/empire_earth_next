@@ -594,7 +594,9 @@ impl SessHost for session_objs::Frame {
         // gWorld.mStartTime = the start message's first member
         let start = crate::lle::netrecord::value(m as usize, 0) as u32;
         crate::gamecpp::records::with_world_fields_mut(|r| r.mStartTime = start as i32);
-        self.start_draw();
+        if let Some(owner) = crate::sim_world::installed_cell() {
+            self.start_draw(owner);
+        }
         protocol_0(&mut protocol);
         ee_net::net::ffi_protocol::pr_status(protocol);
     }

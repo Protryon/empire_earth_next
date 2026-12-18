@@ -146,8 +146,29 @@ impl Default for SharedWorld {
     }
 }
 
-#[cfg(not(test))]
 impl crate::World {
+    /// Construction, loading and the start message all install the raw
+    /// protocol seed, including zero. A stale recipient cannot seed a new game.
+    pub fn install_gameplay_seed(&mut self, recipient: &SharedWorld, seed: u32) -> bool {
+        if !std::ptr::eq(self.shared.as_ref(), recipient) {
+            return false;
+        }
+        self.shared.random.set_seed(seed);
+        true
+    }
+
+    /// The network start message discards its integer result, but still
+    /// advances the series exactly once. Deliver the trace before starting
+    /// the protocol, outside both the session table and World borrow.
+    pub fn advance_start_draw<'a>(&mut self, recipient: &'a SharedWorld) -> Option<ee_base::random::DrawNotice<'a>> {
+        if !std::ptr::eq(self.shared.as_ref(), recipient) {
+            return None;
+        }
+        let (_, notice) = recipient.random.begin_draw();
+        Some(notice)
+    }
+
+    #[cfg(not(test))]
     /// Draw while the gameplay phase owns World. A pending output can
     /// reenter and consume or reset the stream. In that case, or when a
     /// draw itself has an observer, the driver draws only after release.

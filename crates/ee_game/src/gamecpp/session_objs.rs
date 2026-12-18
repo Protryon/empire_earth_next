@@ -153,7 +153,6 @@ pub(crate) fn clear_communications() {
 
 struct Session {
     world: Weak<SharedWorld>,
-    random: Arc<ee_base::random::RandomStream>,
     farms: Option<Arc<FarmTransport>>,
     net: Net,
     role: Role,
@@ -186,7 +185,6 @@ impl Sessions {
     fn insert(&mut self, comms: CommsId, role: Role, shared: &Arc<SharedWorld>) -> P {
         let session = Session {
             world: Arc::downgrade(shared),
-            random: shared.random.clone(),
             net: Net { comms: Some(comms), server: None, client: None },
             role,
             closing: false,
@@ -460,10 +458,14 @@ impl Frame {
 
     /// Draw only from the game that registered this transport. A trace
     /// observer may inspect the session table or trigger a disconnect.
-    pub(super) fn start_draw(&self) {
-        let random = sessions().live.get(&self.comms).map(|s| s.random.clone());
-        if let Some(random) = random {
-            random.generate_int(0, i32::MAX);
+    pub(super) fn start_draw(&self, owner: &crate::sim_world::WorldCell) {
+        let Some(shared) = self.message_world(&owner.shared()) else { return };
+        let notice = {
+            let _guard = super::WorldReadGuard::acquire();
+            owner.update(std::panic::Location::caller(), |world| world.advance_start_draw(&shared))
+        };
+        if let Some(notice) = notice {
+            notice.deliver();
         }
     }
 
@@ -887,20 +889,30 @@ mod tests {
 
     #[test]
     fn start_draw_releases_session_table_and_ignores_retired_transports() {
-        let owner = Arc::new(SharedWorld::default());
+        let owner = Arc::new(crate::sim_world::WorldCell::isolated());
+        let shared = owner.shared();
         let comms = CommsId::new(0);
-        let session = sessions().insert(comms, Role::Client(client_record()), &owner);
+        let session = sessions().insert(comms, Role::Client(client_record()), &shared);
         let frame = Frame::new(session, false);
-        let random = &owner.random;
+        let random = &shared.random;
         let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
-        random.set_trace(Some(Arc::new(move |_, _| {
+        let replacement = crate::sim_world::WorldCell::isolated();
+        let other_seed = replacement.shared().random.seed();
+        frame.start_draw(&replacement);
+        assert_eq!(replacement.shared().random.seed(), other_seed);
+        assert_eq!(random.seed(), expected.seed);
+
+        let observed = owner.clone();
+        random.set_trace(Some(Arc::new(move |stream, seed| {
             assert_eq!(handles(session).comms, Some(comms));
+            observed.inspect(std::panic::Location::caller(), |world| assert_eq!(world.shared.random.seed(), seed));
+            stream.set_trace(None);
+            sessions().live.remove(&session);
         })));
-        frame.start_draw();
-        random.set_trace(None);
+        frame.start_draw(&owner);
         assert_eq!(random.seed(), expected.next_in_series());
-        sessions().live.remove(&session);
-        frame.start_draw();
+        assert!(handles(session).comms.is_none());
+        frame.start_draw(&owner);
         assert_eq!(random.seed(), expected.seed);
     }
 
