@@ -1289,6 +1289,7 @@ fn tree_removal_needs_an_active_match_and_its_forest_grid() {
     class.fields.mIsTree = true;
     world.unit_classes_mut().insert(kind, class);
     let mut tree = Box::new(crate::world::Unit::new(false));
+    tree.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     tree.unit.mUnitClass = Some(kind);
     let (_, handle) = world.units_mut().insert(tree, false);
     world.set_standalone_rate(2, 1.);
