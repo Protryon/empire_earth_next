@@ -1084,7 +1084,7 @@ impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
 
 /// Each kill may change the manifest and replacement lists. Account for
 /// that death before choosing the next passenger from the live tail.
-enum CargoLoss {
+pub(super) enum CargoLoss {
     Garrison(u64),
     Passengers { killed: Option<u64> },
 }
@@ -1102,7 +1102,7 @@ impl CargoLoss {
         }
     }
 
-    fn advance(self, step: UnitStep<'_>) -> Option<u64> {
+    pub(super) fn advance(&self, step: UnitStep<'_>) -> Option<u64> {
         use super::cu_records::RecordQuery;
         if let Some(count) = self.count(|swap| swap.resolve(step.world, step.handle)) {
             count.apply(step.world, step.handle);
@@ -1115,11 +1115,14 @@ impl CargoLoss {
         Some(units.handle_of_opt(*tail))
     }
 
+    #[cfg(not(test))]
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        super::cu_world::UnitRelease::Cargo { loss: self, dying: false }.run_release(h, unit.into());
+    }
+
+    #[cfg(test)]
     fn finish(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         loop {
-            #[cfg(not(test))]
-            let next = UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step));
-            #[cfg(test)]
             let next = {
                 if let Some(count) = self.count(|swap| h.read_record(unit, swap)) {
                     h.record_death(unit, count);
