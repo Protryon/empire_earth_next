@@ -1,3 +1,43 @@
+# Renderer unsafe audit after batches 26 through 29
+
+The renderer library now declares `#![forbid(unsafe_code)]`. This includes its
+unit tests. The scan from [Idiomatic Rust](../idiomatic.md) finds zero explicit
+unsafe blocks, zero raw pointer type matches and zero suspect mutable return
+lifetimes in `crates/ee_render`. The previous counts including tests were
+10, 11 and 8. The lint covers this crate. Platform code, wgpu and other
+dependencies have their own safety boundaries.
+
+## How the remaining operations work
+
+- A copyable window, screen or manager shell carries a unique key. Its owner
+  retires the entry on teardown. An edit guard pins the object, and Rust ties
+  references to that guard. A key cannot be reused after retirement.
+  HUD, scenario and activation code read the published dimensions without
+  taking an exclusive edit on the window.
+- Texture and surface headers track the existing GE reference counts under a
+  table lock. The last release checks for a live edit before changing the
+  count. It removes the entry and unlocks the table before running the
+  destructor, which can release more objects. Explicit releases still need GX.
+- The guards reject conflicting edits immediately. Capture handles and drop
+  the guard before calling a host that may edit the same texture. Nested
+  manager calls reborrow the active manager. The golden replay uses the same
+  rule when a mock host calls back into its caller.
+- The rasterizer owns both halves directly under its reentrant lock. The
+  checked cells still allow activation to enter the other half.
+- GX returns a byte offset into locked storage. The pixel data stays behind
+  scoped borrows. Some trace and identity tests still compare numeric addresses.
+  These values never grant access to storage.
+- The presenter gives wgpu a strong reference to the winit window. Win32
+  and AppKit create surfaces on the window thread. The surface retains the
+  target until it is dropped.
+
+The runtime checks can still expose invalid call sequences as panics.
+The table locks protect lookup and retirement. They are released before
+callbacks and do not replace GX serialization or the manager's operation lock.
+The cost of the new lookups has not been measured on production hardware.
+
+---
+
 # Renderer unsafe audit, batch 24
 
 At the integration of batches 22 through 24, `crates/ee_render/src` contains
@@ -53,7 +93,7 @@ test checks the returned address against the pixel allocation and reads its firs
 byte through a slice. The texture replay owns its manager as a box through the
 matching free operation.
 
-## Remaining sites
+## Remaining sites at batch 24
 
 | File under `crates/ee_render/src` | Blocks | Assumption and follow-up |
 | --- | ---: | --- |
