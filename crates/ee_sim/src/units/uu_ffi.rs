@@ -1074,10 +1074,10 @@ pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], 
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub fn compute_sound_in(owner: &dyn GameWorld, volume: f32, at: [f32; 3]) -> [f32; 3] {
-    let (camera, assets) = super::uu_cases::read_records_in(owner, |view| {
-        (super::audio::sound_camera(view.0, Some(at)), view.0.shared.clone())
+    let (camera, targets, recording) = super::uu_cases::read_records_in(owner, |view| {
+        (super::audio::sound_camera(view.0, Some(at)), view.0.shared.camera.clone(), view.0.shared.recording.clone())
     });
-    super::audio::project_audio(&assets, camera, volume, at)
+    super::audio::project_audio(&targets, &recording, camera, volume, at)
 }
 
 /// `EEEditorCanPlace` (72).

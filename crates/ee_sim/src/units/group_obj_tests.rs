@@ -338,10 +338,10 @@ impl GroupHost for World {
             remove_unit(self, group, member);
         }
     }
-    fn post_selection(&mut self, _: &crate::world::game_hooks::SharedWorld) {
+    fn post_selection(&mut self, _: &crate::world::ui_posts::UiTarget) {
         self.log.push("post selection".into());
     }
-    fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
+    fn post_saved_group(&mut self, _: &crate::world::ui_posts::UiTarget, index: i32) {
         self.log.push(format!("post saved {index}"));
         if let Some((slot, group)) = self.switch_on_notice.take() {
             self.hot_keys[slot] = group;
@@ -396,11 +396,7 @@ impl GroupHost for World {
     fn goal_moves_together(_: &crate::World, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn refresh_outlines(
-        &mut self,
-        group: G,
-        update: SelectionRefresh,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    fn refresh_outlines(&mut self, group: G, update: SelectionRefresh) -> Option<crate::world::ui_posts::UiTarget> {
         if let SelectionRefresh::Restore = update {
             let saved = self.inspect(|world, records| saved_selection(world, records, group))?;
             set_saved_group_in(self, raw_of(group), saved);

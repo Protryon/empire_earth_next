@@ -297,14 +297,14 @@ mod live {
             #[cfg(test)]
             let _ = (unit, points);
         }
-        fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
-            if let Some(ui) = owner.ui.current() {
+        fn post_selection(&mut self, owner: &crate::world::ui_posts::UiTarget) {
+            if let Some(ui) = owner.current() {
                 ui.icon_bar_once();
             }
         }
-        fn post_saved_group(&mut self, owner: &crate::world::game_hooks::SharedWorld, index: i32) {
+        fn post_saved_group(&mut self, owner: &crate::world::ui_posts::UiTarget, index: i32) {
             // (the C++ tests `gUserInterface != NULL` first)
-            if let Some(ui) = owner.ui.current() {
+            if let Some(ui) = owner.current() {
                 ui.saved_group(i64::from(index));
             }
         }

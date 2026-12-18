@@ -464,10 +464,13 @@ fn sound_visibility_keeps_the_scheduled_frame_without_a_live_unit() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.physical_model.frame = 13;
     let (id, _) = world.units_mut().insert(unit, false);
-    let view = SoundView::read(&world.units().get(id).unwrap().physical_model);
+    let view = SoundView::read(&world, &world.units().get(id).unwrap().physical_model);
     world.units_mut().remove(id);
     assert_eq!(view.frame, 13);
-    assert!(!view.visible(&world.shared));
+    let session = std::sync::Arc::downgrade(&world.shared);
+    drop(world);
+    assert!(session.upgrade().is_none());
+    assert!(!view.visible());
 }
 
 #[test]

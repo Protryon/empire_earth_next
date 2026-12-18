@@ -569,7 +569,8 @@ pub fn ee_gamecpp_startup_threads(
         }
     });
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
-    register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&shared.preload));
+    let preload = shared.preload.clone();
+    register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&preload));
     crate::sim_world::set_enforce_guard(true);
 }
 

@@ -69,9 +69,20 @@ impl PendingChat {
 /// complete during teardown, but must not enter the replacement UI's queue.
 #[derive(Debug, Default)]
 pub struct UiRegistration {
-    target: Arc<Endpoint<UiPosts>>,
+    target: UiTarget,
     pending: Mutex<PendingChat>,
     group: RwLock<Weak<PanelReset>>,
+}
+
+/// A delayed post follows the originating UI registration across replacements.
+/// It retains neither the current UI nor any simulation records.
+#[derive(Debug, Clone, Default)]
+pub struct UiTarget(Arc<Endpoint<UiPosts>>);
+
+impl UiTarget {
+    pub(crate) fn current(&self) -> Option<Arc<UiPosts>> {
+        self.0.current()
+    }
 }
 
 /// The current main group owns this flag. An old simulation update can never
@@ -93,7 +104,7 @@ impl PanelReset {
 /// Resolve the current UI on delivery. Reentry can replace it before the
 /// post, and even a disconnected edit must pause at the same point.
 #[derive(Debug)]
-pub struct IconRefresh(Arc<Endpoint<UiPosts>>);
+pub struct IconRefresh(UiTarget);
 
 impl IconRefresh {
     pub(crate) fn deliver(self) {
@@ -112,6 +123,10 @@ impl UiRegistration {
 
     pub fn chat_time(&self) -> u32 {
         self.pending.lock().unwrap().display_ms
+    }
+
+    pub(crate) fn target(&self) -> UiTarget {
+        self.target.clone()
     }
 
     pub(crate) fn icon_refresh(&self) -> IconRefresh {
@@ -143,11 +158,11 @@ impl UiRegistration {
     }
 
     pub fn register(&self, posts: &Arc<UiPosts>) {
-        self.target.register(posts);
+        self.target.0.register(posts);
     }
 
     pub fn unregister(&self, posts: &Arc<UiPosts>) {
-        self.target.unregister(posts);
+        self.target.0.unregister(posts);
     }
 
     /// Release the registration lock before acquiring either TS queue lock.
@@ -389,6 +404,25 @@ mod tests {
         }
         assert!(ui.pending.lock().unwrap().entries.is_empty());
         scheduler.shutdown();
+    }
+
+    #[test]
+    fn pending_posts_follow_replacement_without_keeping_the_session_alive() {
+        let world = crate::World::new();
+        let session = Arc::downgrade(&world.shared);
+        let target = world.shared.ui.target();
+        assert!(target.current().is_none());
+        let first = Arc::new(UiPosts::default());
+        let second = Arc::new(UiPosts::default());
+        world.shared.ui.register(&first);
+        assert!(Arc::ptr_eq(&target.current().unwrap(), &first));
+        world.shared.ui.register(&second);
+        world.shared.ui.unregister(&first);
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(Arc::ptr_eq(&target.current().unwrap(), &second));
+        drop(second);
+        assert!(target.current().is_none());
     }
 
     #[test]

@@ -711,6 +711,8 @@ fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32
 /// Capture the physical frame with the active voice. Camera and model
 /// lookups run after the unit borrow and only on ticks requiring visibility.
 struct SoundView {
+    camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
+    models: crate::geom::model_library::ModelReader,
     location: ee_base::math::types::GeTransformation,
     scale: f32,
     model: Option<crate::geom::model_handle::ModelHandle>,
@@ -719,8 +721,10 @@ struct SoundView {
 }
 
 impl SoundView {
-    fn read(model: &crate::world::UnitPhysicalModel) -> Self {
+    fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
+            camera: world.shared.camera.clone(),
+            models: world.shared.models.clone(),
             location: model.location,
             scale: model.scale,
             model: model.model,
@@ -729,14 +733,14 @@ impl SoundView {
         }
     }
 
-    fn visible(&self, shared: &crate::world::game_hooks::SharedWorld) -> bool {
+    fn visible(&self) -> bool {
         use crate::geom::visibility::{frame_visible, volumes_visible};
-        let (viewport, ortho) = shared.camera.projection();
+        let (viewport, ortho) = self.camera.projection();
         match &self.built {
             Some(volumes) => volumes_visible(&self.location, self.scale, volumes, &viewport, ortho),
             None => self
                 .model
-                .and_then(|id| shared.models.info(id))
+                .and_then(|id| self.models.info(id))
                 .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, &viewport, ortho)),
         }
     }
@@ -1299,7 +1303,7 @@ pub trait UcHost {
                 #[cfg(not(test))]
                 model: super::host_fwd::UnitModel::linked(target.world, Some(u)),
                 #[cfg(not(test))]
-                view: SoundView::read(&u.physical_model),
+                view: SoundView::read(target.world, &u.physical_model),
             })
         })
     }
@@ -1841,7 +1845,7 @@ pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u6
     }
     if id % 21 != tick % 21 {
         #[cfg(not(test))]
-        let visible = view.visible(&model.assets);
+        let visible = view.visible();
         #[cfg(test)]
         let visible = h.sound_in_view(unit);
         if !visible {

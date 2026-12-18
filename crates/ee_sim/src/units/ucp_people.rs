@@ -891,7 +891,7 @@ pub mod game {
         epoch: Option<i32>,
         id: u32,
         data: Arc<ee_data::tables::SimulationData>,
-        assets: Arc<crate::world::game_hooks::SharedWorld>,
+        assets: Arc<crate::tech::area_records::AreaRecords>,
     }
 
     impl RemovalSource {
@@ -902,7 +902,7 @@ pub mod game {
                 .and_then(|u| u.player_in(world))
                 .and_then(|p| p.player().objects.mTechnologies)
                 .map(|id| world.tech().tree_fields(id).mCurrentEpoch);
-            Self { epoch, id: view.map_or(0, |u| u.id()), data: world.data.clone(), assets: world.shared.clone() }
+            Self { epoch, id: view.map_or(0, |u| u.id()), data: world.data.clone(), assets: world.shared.areas.clone() }
         }
 
         /// A missing tree uses epoch zero for audio, but does not play that epoch's effects.

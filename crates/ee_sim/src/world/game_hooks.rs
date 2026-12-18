@@ -22,7 +22,7 @@ pub struct SharedWorld {
     pub recording: Arc<Recording>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub ui: super::ui_posts::UiRegistration,
-    pub preload: super::preload::PreloadQueue,
+    pub preload: Arc<super::preload::PreloadQueue>,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub(super) effect_resources: std::sync::OnceLock<Arc<EffectResources>>,
