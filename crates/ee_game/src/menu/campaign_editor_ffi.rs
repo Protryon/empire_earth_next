@@ -6,10 +6,8 @@ use crate::menu::campaign_editor::*;
 use crate::menu::campaign_model_ffi;
 use crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_EXTENSION;
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, Ffi};
 use crate::ui_host::{game_calls, texts_calls};
-use crate::ui_runtime::ui_objects_ffi;
 
 struct Editor;
 
@@ -24,17 +22,16 @@ const IDS_NONE: u32 = 20009;
 const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
 impl CampaignEditorHost for Editor {
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::close_form();
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
         if op == EE_SCREENS_GAME_CE_CHANGED {
             // the edit box's first line against the model's field (`UWideString` `!=`)
             let edit = self.control(a, ControlOp::EditText).text();
             let field = campaign_model_ffi::text(EE_SCREENS_TEXT_CE_FIELD, b, sim_world).unwrap_or_default();
             return (edit != field) as u32;
-        }
-        if op == EE_SCREENS_OP_CLOSE_FORM {
-            // Pop asynchronously, after any pending modal, as the UI thread did for CloseForm(NULL).
-            ui_objects_ffi::post_if_ui(0x419);
-            return 0;
         }
         // The posted save and the two scenario editor startup calls use the game's event queue.
         campaign_model_ffi::call(op, sim_world)

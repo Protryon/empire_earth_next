@@ -356,7 +356,7 @@ impl Form {
                 return control_call(form, control, call).value();
             }
         }
-        if let Some(r) = crate::ui_runtime::ui_objects_ffi::screens(op, a, b, sim_world) {
+        if let Some(r) = crate::ui_runtime::ui_objects_ffi::screens(op, a, b) {
             return r;
         }
         if let Some(r) = crate::ui_host::ui_direct::screens(op, a, b) {
@@ -519,6 +519,13 @@ impl Form {
 }
 
 impl crate::menu::custom_campaign::CustomCampaignHost for Form {
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::open_form(id, world);
+    }
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::close_form();
+    }
+
     fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_OP_TRIGGER, form, control, trigger, event, sim_world);
     }
@@ -552,8 +559,8 @@ impl MenuHost for Form {
     fn pop(&mut self, sim_world: &mut ee_sim::World) {
         crate::iced_ui::nav_pop(sim_world);
     }
-    fn switch_to(&mut self, form: u32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_OP_SWITCH, form, 0, 0, 0, sim_world);
+    fn switch_to(&mut self, form: u32, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::switch_to(form);
     }
     fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0, sim_world);
@@ -568,7 +575,7 @@ impl MenuHost for Form {
         self.op(EE_SCREENS_OP_CLOSE_EVENT, form, event, 0, 0, sim_world);
     }
     fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_OP_OPEN_FORM, form, 0, 0, 0, sim_world);
+        crate::ui_runtime::ui_objects_ffi::open_form(form, sim_world);
     }
     fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
@@ -705,7 +712,7 @@ pub fn ee_screens_event(event: u32, form: usize, entity: usize, sim_world: &mut 
     if let Some(result) = crate::menu::diplomacy_ffi::dispatch(&mut host, event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::input::camera_ffi::dispatch(&mut host, event, sim_world) {
+    if let Some(result) = crate::input::camera_ffi::dispatch(event, sim_world) {
         return result;
     }
     if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {

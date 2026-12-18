@@ -14,7 +14,9 @@ use super::setup::Command;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::lobby::lobby_form::*;
+#[cfg(test)]
 use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_OP_TRIGGER};
+#[cfg(test)]
 use crate::menu::settings_form::{
     EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_SET_CHECKBOX,
     EE_SCREENS_OP_TRIGGER_HERE,
@@ -160,6 +162,31 @@ pub enum ControlOp {
     None,
 }
 
+impl TryFrom<LobbyCall> for ControlOp {
+    type Error = ();
+
+    fn try_from(request: LobbyCall) -> Result<Self, ()> {
+        Ok(match request {
+            LobbyCall::Show { control, mode } => Self::Show { control, shown: mode != 0 },
+            LobbyCall::Trigger { control, trigger, event, .. } | LobbyCall::TriggerHere { control, trigger, event } => {
+                Self::SetTrigger { control, trigger: trigger.trigger(), event }
+            }
+            LobbyCall::HasTrigger { control, trigger } => Self::HasTrigger { control, trigger: trigger.trigger() },
+            LobbyCall::Checkbox(control) => Self::Checked(control),
+            LobbyCall::SetCheckbox { control, checked } => Self::SetChecked { control, checked },
+            LobbyCall::ComboClear(control) => Self::Clear(control),
+            LobbyCall::ComboSelect { control, line } => Self::Pick { control, line },
+            LobbyCall::TypeSelect { control, line: Some(line) } => Self::Select { control, line },
+            LobbyCall::TypeSelect { line: None, .. } => Self::None,
+            LobbyCall::ComboLines(control) => Self::Lines(control),
+            LobbyCall::RemoveFirstLine(control) => Self::DeleteLine { control, line: 0 },
+            _ => return Err(()),
+        })
+    }
+}
+
+/// Decode the original trace words for compatibility tests only.
+#[cfg(test)]
 impl TryFrom<(u32, [u32; 4])> for ControlOp {
     type Error = ();
 

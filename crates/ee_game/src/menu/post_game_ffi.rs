@@ -1,15 +1,12 @@
 //! The post-game summary reads statistics and dispatches game effects without a toolkit form.
 
-use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
 use crate::menu::post_game::{
     EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_PGS_CLOSE,
     EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_NAME,
 };
 use crate::menu::post_game_calls;
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_host::{game_calls, game_texts, sgvw, texts_calls};
-use crate::ui_runtime::ui_objects_ffi;
 
 pub(crate) struct GameHost;
 
@@ -26,11 +23,15 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
 }
 
 impl PostGameHost for GameHost {
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::open_form(id, world);
+    }
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::close_form();
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         match op {
-            EE_SCREENS_OP_OPEN_FORM | EE_SCREENS_OP_CLOSE_FORM => {
-                ui_objects_ffi::screens(op, a, b, sim_world).unwrap_or(0)
-            }
             EE_SCREENS_GAME_PGS_PAGE => {
                 let begun = sgvw::begin();
                 let page = Ffi.gv_pgs_page() as u32;

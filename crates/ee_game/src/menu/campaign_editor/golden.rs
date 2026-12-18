@@ -9,6 +9,7 @@
 //! host call, and compares every line. The driver relinked over `EEScreens.cpp` and this crate prints the same file,
 //! and the same on seeds 1-4 (2-4 at ten times the size).
 
+use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use std::collections::BTreeMap;
 
 use super::*;

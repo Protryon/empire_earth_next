@@ -2,7 +2,7 @@
 //! (`EE_SCREENS_GA_OP_*` with its field in i0, the protocol its golden replays); here each is run as one or more
 //! one-statement C++ cases of `ee_screenscpp_ga` (`Actions/EEARust.cpp`), keyed `op << 8 | field` (an op without
 //! fields: the op itself). The sequences the C++ host's compound cases ran (the network's server and client swaps,
-//! the migration, the editor's quick save and load, the camera's follow, the chat box's scrolling, the map's and the
+//! the migration, the editor's quick save and load, the chat box's scrolling, the map's and the
 //! group's points) are here, in the original's order, with the C++ objects they needed in between (a file spec, a
 //! memory file, a message, the chat box) handed back and forth as pointers or kept in the host's file statics.
 
@@ -30,7 +30,7 @@ fn migration_keeps_slot_flags_and_compares_handles_even_for_an_empty_slot() {
 }
 
 /// The ops whose field (i0) picks a case: their C++ key is `op << 8 | field`.
-const FIELD_OPS: [u32; 13] = [
+const FIELD_OPS: [u32; 11] = [
     EE_SCREENS_GA_OP_UNIT,
     EE_SCREENS_GA_OP_CLASS,
     EE_SCREENS_GA_OP_GROUP,
@@ -39,8 +39,6 @@ const FIELD_OPS: [u32; 13] = [
     EE_SCREENS_GA_OP_MAP,
     EE_SCREENS_GA_OP_TECH,
     EE_SCREENS_GA_OP_CALAMITY,
-    EE_SCREENS_GA_OP_CAMERA,
-    EE_SCREENS_GA_OP_MINI_MAP,
     EE_SCREENS_GA_OP_SCROLL,
     EE_SCREENS_GA_OP_NET,
     EE_SCREENS_GA_OP_EDITOR,
@@ -73,11 +71,22 @@ pub const EE_SCREENS_GAH_K_CLASS_TILE_SIZE: u32 = EE_SCREENS_GA_OP_TECH << 8 | 1
 // the screen point (f0, f1) into the world (f3..f5); the world's transformation of f3..f5 into f0..f2
 pub const EE_SCREENS_GAH_A_SCREEN_TO_WORLD: u32 = EE_SCREENS_GA_OP_CALAMITY << 8 | 100;
 pub const EE_SCREENS_GAH_A_TRANSFORM: u32 = EE_SCREENS_GA_OP_CALAMITY << 8 | 101;
-// the camera: SetZoom(f0), SetMode(i1), MoveTo the unit `p` (both ends, no location), Update(f0)
-pub const EE_SCREENS_GAH_CAM_SET_ZOOM: u32 = EE_SCREENS_GA_OP_CAMERA << 8 | 100;
-pub const EE_SCREENS_GAH_CAM_SET_MODE: u32 = EE_SCREENS_GA_OP_CAMERA << 8 | 101;
-pub const EE_SCREENS_GAH_CAM_MOVE_TO: u32 = EE_SCREENS_GA_OP_CAMERA << 8 | 102;
-pub const EE_SCREENS_GAH_CAM_UPDATE: u32 = EE_SCREENS_GA_OP_CAMERA << 8 | 103;
+/// The camera object must be focused in mode 3 and updated once before
+/// returning to mode 2. Switching back early loses the new target.
+#[derive(Debug, PartialEq)]
+pub(super) enum FollowStep {
+    SetZoom(f32),
+    SetMode(i32),
+    Focus(core::num::NonZeroUsize),
+    MarkChanged,
+    Update(f32),
+}
+
+pub(super) fn follow_steps(unit: core::num::NonZeroUsize) -> [FollowStep; 6] {
+    use FollowStep::*;
+    [SetZoom(0.0), SetMode(3), Focus(unit), MarkChanged, Update(0.0), SetMode(2)]
+}
+
 // the network's (only a LAN or WON game reaches these)
 /// The lobby's chat box (a `UITextLabel*`); `p` a chat box: `mText` appended, its scroll bar, its slider's maximum
 /// and current value, its starting display line set to i1.
@@ -381,15 +390,6 @@ pub fn ee_screens_gah_run<C: GaCpp>(
             h.c.cpp(EE_SCREENS_GAH_A_SCREEN_TO_WORLD, h.r, 0, &mut [0; 8], &mut fl, sim_world);
             h.c.cpp(EE_SCREENS_GAH_A_TRANSFORM, h.r, 0, &mut [0; 8], &mut fl, sim_world);
             f[..3].copy_from_slice(&fl[..3]);
-            0
-        }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_FOLLOW) => {
-            h.set_f(EE_SCREENS_GAH_CAM_SET_ZOOM, 0.0, sim_world);
-            h.k(EE_SCREENS_GAH_CAM_SET_MODE, 0, 3, sim_world);
-            h.net_on(EE_SCREENS_GAH_CAM_MOVE_TO, p, sim_world);
-            h.net(EE_SCREENS_GA_OP_CAMERA << 8 | EE_SCREENS_GA_CAM_CHANGED as u32, sim_world);
-            h.set_f(EE_SCREENS_GAH_CAM_UPDATE, 0.0, sim_world);
-            h.k(EE_SCREENS_GAH_CAM_SET_MODE, 0, 2, sim_world);
             0
         }
         (EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_EDGES) => {
@@ -853,20 +853,9 @@ mod tests {
 
     #[test]
     fn camera_follow_in_the_original_order() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake::default();
-        run(&mut fake, EE_SCREENS_GA_OP_CAMERA, 4, &[EE_SCREENS_GA_CAM_FOLLOW], &[], sim_world);
-        assert_eq!(
-            fake.log,
-            [
-                (EE_SCREENS_GAH_CAM_SET_ZOOM, 0, 0, 0),
-                (EE_SCREENS_GAH_CAM_SET_MODE, 0, 3, 0),
-                (EE_SCREENS_GAH_CAM_MOVE_TO, 4, 0, 0),
-                (EE_SCREENS_GA_OP_CAMERA << 8 | EE_SCREENS_GA_CAM_CHANGED as u32, 0, 0, 0),
-                (EE_SCREENS_GAH_CAM_UPDATE, 0, 0, 0),
-                (EE_SCREENS_GAH_CAM_SET_MODE, 0, 2, 0),
-            ]
-        );
+        use FollowStep::*;
+        let unit = core::num::NonZeroUsize::new(4).unwrap();
+        assert_eq!(follow_steps(unit), [SetZoom(0.0), SetMode(3), Focus(unit), MarkChanged, Update(0.0), SetMode(2)]);
     }
 
     #[test]

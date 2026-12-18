@@ -1,5 +1,5 @@
 //! The game screens' host calls that were the original's dispatcher chain under `ee_screenscpp_call`
-//! (`UI Events/EEScreens.cpp`: `_ChatCall`, `_MainGameCall`, `_CameraCall`,
+//! (`UI Events/EEScreens.cpp`: `_ChatCall`, `_MainGameCall`,
 //! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, `_DebugSoundCall`, and the root's
 //! multi-statement cases) in Rust over one-statement C++ shims (UI lane round 9; the shims are `ee_screenscpp_sc_*`
 //! in `EEScreens.cpp`). `game_calls_more.rs` asks [`call`] for the ops it does not have.
@@ -9,10 +9,6 @@ use crate::hud::main_game::{
     EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, EE_SCREENS_GAME_MG_ENTITY_GROUP, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED,
     EE_SCREENS_GAME_MG_POINTER, EE_SCREENS_GAME_MG_SET_CAMERA_MODE, EE_SCREENS_GAME_MG_SET_HIDDEN_MODE,
     EE_SCREENS_GAME_MG_SET_UI_STATE, EE_SCREENS_GAME_MG_SHOW_DIALOG, EE_SCREENS_GAME_MG_ZOOM_STYLE,
-};
-use crate::input::camera::{
-    EE_SCREENS_GAME_CAM_COS, EE_SCREENS_GAME_CAM_FREEZE, EE_SCREENS_GAME_CAM_MOUSE_PRESENT,
-    EE_SCREENS_GAME_CAM_MOUSE_VALUE,
 };
 use crate::input::hot_keys::EE_SCREENS_GAME_HK_SHIFT;
 use crate::lobby::lobby_form::{
@@ -113,22 +109,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.sc_mg_zoom_style(sim_world);
             0
         }
-        // the camera's (camera.rs): the mouse's axes, the world's camera
-        EE_SCREENS_GAME_CAM_FREEZE => {
-            c.sc_cam_freeze(a != 0);
-            0
-        }
-        EE_SCREENS_GAME_CAM_MOUSE_PRESENT => {
-            c.sc_mouse_entity_clear();
-            c.sc_mouse_entity_load(a);
-            c.sc_mouse_entity_present() as u32
-        }
-        EE_SCREENS_GAME_CAM_MOUSE_VALUE => {
-            c.sc_mouse_entity_clear();
-            c.sc_mouse_entity_load(a);
-            (if b != 0 { c.sc_mouse_entity_normalized() } else { c.sc_mouse_entity_value() }) as u32
-        }
-        EE_SCREENS_GAME_CAM_COS => c.sc_cam_cos(float(a)).to_bits(),
         // the post-game summary's (post_game.rs)
         EE_SCREENS_GAME_PGS_SET_PAGE => {
             c.sc_pgs_set_page(a as i32);
@@ -391,21 +371,6 @@ mod tests {
     }
 
     #[test]
-    fn the_mouse_axes_and_the_camera_take_their_floats_as_bits() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        f.answer("sc_mouse_entity_present", &[1]).answer("sc_mouse_entity_normalized", &[-1]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_MOUSE_PRESENT, 2, 0, 0, sim_world), Some(1));
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_MOUSE_VALUE, 3, 1, 0, sim_world), Some(u32::MAX));
-        let calls = f.calls();
-        assert!(calls.starts_with("sc_mouse_entity_clear()\nsc_mouse_entity_load(2)\nsc_mouse_entity_present()"));
-        assert!(calls.contains("sc_mouse_entity_load(3)\nsc_mouse_entity_normalized()"));
-        let mut f = Fake::default();
-        f.answer("sc_cam_cos", &[0]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_COS, 0, 0, 0, sim_world), Some(0));
-    }
-
-    #[test]
     fn the_debug_sound_is_the_first_selected_units_of_its_kind() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
@@ -451,7 +416,6 @@ mod tests {
             EE_SCREENS_GAME_MG_SET_HIDDEN_MODE,
             EE_SCREENS_GAME_MG_SET_CAMERA_MODE,
             EE_SCREENS_GAME_MG_ZOOM_STYLE,
-            EE_SCREENS_GAME_CAM_FREEZE,
             EE_SCREENS_GAME_PGS_SET_PAGE,
             EE_SCREENS_GAME_PGS_PROTOCOL,
             EE_SCREENS_GAME_PGS_SCI_DELETE,

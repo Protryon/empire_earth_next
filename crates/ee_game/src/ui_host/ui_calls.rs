@@ -252,7 +252,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
                 pause_graphics(c);
             }
             c.gfx_wait_50a();
-            c.gfx_release_scene(world_cell, sim_world);
+            c.gfx_release_scene(sim_world, world_cell);
             if resume {
                 c.gfx_post_resume();
             }

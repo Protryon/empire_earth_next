@@ -26,3 +26,9 @@ Run `cargo test -p ee_game --lib input::` and `cargo test -p ee_game --lib short
 ## Remaining work
 
 World mouse modes still call the original form host for picks, cursor updates and placement operations. Shortcut registration still stores numeric event handles. A later change can move registration and pointer gestures onto typed owners while preserving dispatch order, selection callbacks, and the golden traces. The tribute dialog retains its separate Shift query.
+
+## Camera input
+
+Camera gestures now call typed `CameraHost` methods directly. The active camera supplies zoom and free-camera state. Wheel and keyboard zoom retain separate enable flags. Mouse queries resolve the requested axis directly, removing the shared cached axis and the clear, load and read sequence. The HUD and editor use `View` when resetting their independent grab states.
+
+The menu dispatcher still passes original camera event IDs at the boundary. Six read codes remain test-only for replaying recorded game-view queries. The original camera golden file is unchanged. New tests cover negative normalized wheel motion, missing devices, separate key and wheel settings, clamping, and the zoom mode reset sequence. Run `cargo test -p ee_game --lib input::camera` and `cargo test -p ee_game --lib ui_host::game_view` alongside the live build check.

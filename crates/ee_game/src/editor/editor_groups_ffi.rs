@@ -132,9 +132,9 @@ pub(crate) fn create(
     drop(previous);
 
     let obj = match tab {
-        TAB_MAP => TabObj::Map(ee_screens_semp_new(form, index, sim_world)),
-        TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, index)),
-        TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(form, index, sim_world)),
+        TAB_MAP => TabObj::Map(mount_map(form as usize, index)),
+        TAB_ELEVATION => TabObj::Elevation(mount_elevation(form as usize, index)),
+        TAB_TERRAIN => TabObj::Terrain(mount_terrain(form as usize, index, sim_world)),
         TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, index, sim_world)),
         TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, index, sim_world))),
         TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form as usize, index, sim_world)),
@@ -194,20 +194,29 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32, sim_world: &mut ee_s
     match obj {
         TabObj::Map(t) => refresh_files(t),
         TabObj::Elevation(t) if slot == EE_SCREENS_SEFM_GROUP_LEAVE => t.canvas.cancel(),
+        TabObj::Elevation(t) if slot == EE_SCREENS_SEFM_GROUP_UPDATE => {
+            t.update(&mut CanvasHost, sim_world);
+            t.canvas.tick(sim_world);
+        }
         TabObj::Elevation(t) => {
-            let what =
-                if slot == EE_SCREENS_SEFM_GROUP_UPDATE { EE_SCREENS_SEEL_UPDATE } else { EE_SCREENS_SEEL_MOUSE_MOVE };
-            ee_screens_seel_call(t, what, x, y, sim_world);
+            t.mouse_move(&mut CanvasHost, [x, y], sim_world);
+            t.canvas.input([x, y], None, sim_world);
         }
-        TabObj::Terrain(t) => {
-            let what = match slot {
-                EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SETN_UPDATE,
-                EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SETN_LEAVE,
-                EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SETN_ENTER,
-                _ => EE_SCREENS_SETN_MOUSE_MOVE,
-            };
-            ee_screens_setn_call(t, what, x, y, sim_world);
-        }
+        TabObj::Terrain(t) => match slot {
+            EE_SCREENS_SEFM_GROUP_UPDATE => {
+                t.update(&mut CanvasHost, sim_world);
+                t.canvas.tick(sim_world);
+            }
+            EE_SCREENS_SEFM_GROUP_LEAVE => {
+                t.canvas.cancel();
+                t.leave(&mut CanvasHost, sim_world);
+            }
+            EE_SCREENS_SEFM_GROUP_ENTER => t.enter(&mut CanvasHost, sim_world),
+            _ => {
+                t.mouse_move(&mut CanvasHost, [x, y], sim_world);
+                t.canvas.input([x, y], Some(t), sim_world);
+            }
+        },
         TabObj::Units(t) => {
             let event = match slot {
                 EE_SCREENS_SEFM_GROUP_UPDATE => UnitEvent::Update,

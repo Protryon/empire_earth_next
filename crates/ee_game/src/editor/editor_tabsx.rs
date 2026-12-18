@@ -1,42 +1,10 @@
-//! Map, elevation and scenario operations that still use the editor statement hosts.
+//! Scenario operations still using the editor statement hosts and the map seed generator.
 
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
 use crate::editor::editor_calls as calls;
 use crate::editor::editor_sefmx::*;
-
-// ---- the map tab's statements (`ee_screenscpp_sempx`; p0 the object, p1 the form, p2 the tab)
-/// `EETerrainTable::Get(i0) != NULL`, its `mIsInEditor`, `mID`, `mNameID`.
-pub const EE_SCREENS_SEMPX_TERRAIN_EXISTS: u32 = 0;
-pub const EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR: u32 = 1;
-pub const EE_SCREENS_SEMPX_TERRAIN_ID: u32 = 2;
-pub const EE_SCREENS_SEMPX_TERRAIN_NAME: u32 = 3;
-/// `(new EESEARust(kSEABlankMap, NULL, i0, i1, i2))->Dereference()`, `(kSEARandomMap, NULL, i0, i1)`.
-pub const EE_SCREENS_SEMPX_BLANK_MAP: u32 = 21;
-pub const EE_SCREENS_SEMPX_RANDOM_MAP: u32 = 22;
-/// Draw one seed from a time-seeded generator.
-pub const EE_SCREENS_SEMPX_RANDOM_DRAW: u32 = 24;
-pub const EE_SCREENS_SEMPX_SEED_SET: u32 = 25;
-pub const EE_SCREENS_SEMPX_SEED: u32 = 26;
-// ---- the elevation tab's statements (`ee_screenscpp_seelx`; p0 the object, p1 the form)
-/// `gMouse->mPosition`'s x, y into f0; the form p0 is its manager's current form.
-pub const EE_SCREENS_SEELX_MOUSE_X: u32 = 9;
-pub const EE_SCREENS_SEELX_MOUSE_Y: u32 = 10;
-pub const EE_SCREENS_SEELX_IS_CURRENT: u32 = 11;
-/// The view rectangle holds (f0, f1); the editor p0's brush group's `mIsHighlightShown = i0 != 0`, its
-/// `SetHighlight(f0, f1, i0 != 0)`; `EEPointUnitOrTile(GE2DPoint(f0, f1), sSeelxTile, sSeelxPoint, false)`, the
-/// point's x, y into f0; `EEPointUnitOrTileXY(GE2DPoint(f0, f1), sSeelxTile, sSeelxX, sSeelxY, false)`, the tile's x,
-/// y.
-pub const EE_SCREENS_SEELX_VIEW_HOLDS: u32 = 12;
-pub const EE_SCREENS_SEELX_HIGHLIGHT_SHOWN: u32 = 13;
-pub const EE_SCREENS_SEELX_SET_HIGHLIGHT: u32 = 14;
-pub const EE_SCREENS_SEELX_POINT: u32 = 15;
-pub const EE_SCREENS_SEELX_POINT_X: u32 = 16;
-pub const EE_SCREENS_SEELX_POINT_Y: u32 = 17;
-pub const EE_SCREENS_SEELX_TILE: u32 = 18;
-pub const EE_SCREENS_SEELX_TILE_X: u32 = 19;
-pub const EE_SCREENS_SEELX_TILE_Y: u32 = 20;
 
 // ---- the editor events' statements (`ee_screenscpp_sex`; p0 the object, p1 the form)
 /// `gWorld.mScenarioManager->mShowDebugIDs`, set to i0 != 0.
@@ -76,13 +44,6 @@ fn on(x: &mut Sefmx, op: u32, c: usize, q: usize, sim_world: &mut ee_sim::World)
     st(x, op, [c, q, 0], [0; 4], [0.0; 4], sim_world)
 }
 
-/// A statement's float answer (f0).
-fn fl(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], sim_world: &mut ee_sim::World) -> f32 {
-    let mut f = [0.0; 4];
-    x(op, p, &mut { a }, &mut f, sim_world);
-    f[0]
-}
-
 /// A making statement: the object's handle, from i0 (low 32 bits) and i1 (high).
 fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4], sim_world: &mut ee_sim::World) -> usize {
     let (mut a, mut f) = (a, f);
@@ -95,89 +56,6 @@ pub(crate) fn map_seed(seed: u32) -> i32 {
     let mut random =
         ee_base::random::LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     random.generate_int(0, 1_000_000)
-}
-
-/// Resolve visible terrain table IDs and submit map and seed actions.
-pub fn semp(y: &mut Sefmx, op: u32, i: &mut [i32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
-    use crate::editor::editor_map::*;
-    let ii = *i;
-    let none = [0.0f32; 4];
-    let at = |k: i32| [k, 0, 0, 0];
-    Some(match op {
-        EE_SCREENS_SEMP_OP_TERRAIN => {
-            if st(y, EE_SCREENS_SEMPX_TERRAIN_EXISTS, [0; 3], at(ii[0]), none, sim_world) == 0
-                || st(y, EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR, [0; 3], at(ii[0]), none, sim_world) == 0
-            {
-                return Some(0);
-            }
-            i[1] = st(y, EE_SCREENS_SEMPX_TERRAIN_ID, [0; 3], at(ii[0]), none, sim_world);
-            i[2] = st(y, EE_SCREENS_SEMPX_TERRAIN_NAME, [0; 3], at(ii[0]), none, sim_world);
-            1
-        }
-        EE_SCREENS_SEMP_OP_BLANK_MAP => st(y, EE_SCREENS_SEMPX_BLANK_MAP, [0; 3], ii, none, sim_world),
-        EE_SCREENS_SEMP_OP_RANDOM_MAP => st(y, EE_SCREENS_SEMPX_RANDOM_MAP, [0; 3], ii, none, sim_world),
-        EE_SCREENS_SEMP_OP_SEED_DRAW => {
-            let seed = on(y, EE_SCREENS_SEMPX_RANDOM_DRAW, 0, 0, sim_world);
-            st(y, EE_SCREENS_SEMPX_SEED_SET, [0; 3], at(seed), none, sim_world);
-            on(y, EE_SCREENS_SEMPX_SEED, 0, 0, sim_world)
-        }
-        EE_SCREENS_SEMP_OP_SEED_SET => st(y, EE_SCREENS_SEMPX_SEED_SET, [0; 3], ii, none, sim_world),
-        _ => return None,
-    })
-}
-
-// ------------------------------------------------------------------------------------------ the elevation tab
-
-/// Read the active editor pointer or update the highlight.
-pub fn seel(
-    y: &mut Sefmx,
-    op: u32,
-    p: [usize; 3],
-    i: &[i32; 4],
-    f: &mut [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> i32 {
-    use crate::editor::editor_elevation::*;
-    let out = p[0];
-    let ii = *i;
-    let ff = *f;
-    let none = [0.0f32; 4];
-    let at = |k: i32| [k, 0, 0, 0];
-    match op {
-        EE_SCREENS_SEEL_OP_MOUSE => {
-            f[0] = fl(y, EE_SCREENS_SEELX_MOUSE_X, [0; 3], [0; 4], sim_world);
-            f[1] = fl(y, EE_SCREENS_SEELX_MOUSE_Y, [0; 3], [0; 4], sim_world);
-            on(y, EE_SCREENS_SEELX_IS_CURRENT, out, 0, sim_world)
-        }
-        EE_SCREENS_SEEL_OP_HIGHLIGHT => {
-            let editor = out;
-            let at_point = [ff[0], ff[1], 0.0, 0.0];
-            if st(y, EE_SCREENS_SEELX_VIEW_HOLDS, [0; 3], [0; 4], at_point, sim_world) == 0 {
-                st(y, EE_SCREENS_SEELX_HIGHLIGHT_SHOWN, [editor, 0, 0], at(0), none, sim_world);
-            } else if ii[0] == crate::editor::editor_terrain::EE_SCREENS_SEEL_HIGHLIGHT_POINT {
-                st(y, EE_SCREENS_SEELX_POINT, [0; 3], [0; 4], at_point, sim_world);
-                st(y, EE_SCREENS_SEELX_HIGHLIGHT_SHOWN, [editor, 0, 0], at(1), none, sim_world);
-                let px = fl(y, EE_SCREENS_SEELX_POINT_X, [0; 3], [0; 4], sim_world);
-                let py = fl(y, EE_SCREENS_SEELX_POINT_Y, [0; 3], [0; 4], sim_world);
-                st(
-                    y,
-                    EE_SCREENS_SEELX_SET_HIGHLIGHT,
-                    [editor, 0, 0],
-                    at((ii[1] != 0) as i32),
-                    [px, py, 0.0, 0.0],
-                    sim_world,
-                );
-            } else {
-                st(y, EE_SCREENS_SEELX_TILE, [0; 3], [0; 4], at_point, sim_world);
-                st(y, EE_SCREENS_SEELX_HIGHLIGHT_SHOWN, [editor, 0, 0], at(1), none, sim_world);
-                let tx = on(y, EE_SCREENS_SEELX_TILE_X, 0, 0, sim_world) as i32 as f32;
-                let ty = on(y, EE_SCREENS_SEELX_TILE_Y, 0, 0, sim_world) as i32 as f32;
-                st(y, EE_SCREENS_SEELX_SET_HIGHLIGHT, [editor, 0, 0], at(0), [tx, ty, 0.0, 0.0], sim_world);
-            }
-            0
-        }
-        _ => 0,
-    }
 }
 
 // ------------------------------------------------------------------------------------------- the editor's events
@@ -628,81 +506,6 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, sim_world:
             _ => return None,
         }
     })
-}
-
-/// The map tab's random seed lives in the UI record.
-#[cfg(not(test))]
-fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
-    let ui = || crate::ui_runtime::ui_objects::ui().expect("gUserInterface");
-    match op {
-        EE_SCREENS_SEMPX_SEED_SET => ui().set_seed(i[0] as u32),
-        EE_SCREENS_SEMPX_SEED => return Some(ui().seed() as i32),
-        _ => return None,
-    }
-    Some(0)
-}
-
-#[cfg(not(test))]
-pub fn sempx(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
-    crate::editor::editor_sefmx_direct::sempx(op, i, sim_world).or_else(|| sempx_record(op, i)).unwrap_or(0)
-}
-
-/// The elevation tab's picks (once EEUIFSEElevation.cpp's sSeelxPoint, sSeelxX, sSeelxY): the ground point's x and
-/// y, the tile's.
-#[cfg(not(test))]
-static SEELX_PICK: std::sync::Mutex<(f32, f32, i32, i32)> = std::sync::Mutex::new((0.0, 0.0, 0, 0));
-
-/// Elevation and terrain share the game view's ground and tile picks, mouse and brush highlight.
-#[cfg(not(test))]
-pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
-    let pick = || *SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
-    match op {
-        EE_SCREENS_SEELX_IS_CURRENT => (crate::ui_runtime::world_stack::current_form_ptr() as usize == p[0]) as i32,
-        EE_SCREENS_SEELX_VIEW_HOLDS => {
-            let mut side = |op: u32| fl(&mut cpp, op, [0; 3], [0; 4], sim_world);
-            let (l, t) = (side(EE_SCREENS_SEFMX_VIEW_LEFT), side(EE_SCREENS_SEFMX_VIEW_TOP));
-            let (r, b) = (side(EE_SCREENS_SEFMX_VIEW_RIGHT), side(EE_SCREENS_SEFMX_VIEW_BOTTOM));
-            // GERectangle::Contains: the edges included
-            (f[0] >= l && f[0] <= r && f[1] >= t && f[1] <= b) as i32
-        }
-        EE_SCREENS_SEELX_HIGHLIGHT_SHOWN => {
-            crate::editor::editor_form_ffi::update_model(p[0], |m| m.brush.shown = i[0] != 0);
-            0
-        }
-        EE_SCREENS_SEELX_SET_HIGHLIGHT => {
-            crate::editor::editor_form_ffi::update_model(p[0], |m| m.brush.highlight(f[0], f[1], i[0] != 0));
-            0
-        }
-        EE_SCREENS_SEELX_POINT => {
-            let at = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
-            let mut tile = core::ptr::null_mut();
-            let mut point = ee_base::math::types::Ge3DPoint::default();
-            crate::gamecpp::utilities::point_unit_or_tile(&at, &mut tile, &mut point, false, sim_world);
-            let mut k = SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
-            (k.0, k.1) = (point.x, point.y);
-            0
-        }
-        EE_SCREENS_SEELX_POINT_X => {
-            f[0] = pick().0;
-            0
-        }
-        EE_SCREENS_SEELX_POINT_Y => {
-            f[0] = pick().1;
-            0
-        }
-        EE_SCREENS_SEELX_TILE => {
-            let at = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
-            let mut tile = core::ptr::null_mut();
-            let (mut x, mut y): (i32, i32) = (0, 0);
-            crate::gamecpp::utilities::point_tile_xy(&at, &mut tile, &mut x, &mut y, false, sim_world);
-            let mut k = SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
-            (k.2, k.3) = (x, y);
-            0
-        }
-        EE_SCREENS_SEELX_TILE_X => pick().2 as i32,
-        EE_SCREENS_SEELX_TILE_Y => pick().3 as i32,
-        _ => cpp(EE_SCREENS_SEFMX_SEELX + op, p, i, f, sim_world),
-    }
 }
 
 #[cfg(not(test))]

@@ -61,8 +61,10 @@ fn the_tribute_and_the_hud_sends() {
     assert_eq!((m.kind, ints(&m)), (MSG_SELECT_UNIT, vec![-1]));
     let m = icon_bar(Order::Remove(id(42)));
     assert_eq!((m.kind, ints(&m)), (MSG_REMOVE_UNIT_FROM_SELECTED_GROUP, vec![42]));
-    let m = portrait(EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY, || 77, 5).unwrap();
+    let m = portrait(ee_sim::ids::SavedUnitId::new(77), Cancellation::Research(5));
     assert_eq!((m.kind, ints(&m)), (MSG_REMOVE_TECHNOLOGY, vec![77, 5, 1, 0]));
+    let m = portrait(ee_sim::ids::SavedUnitId::new(u32::MAX), Cancellation::Improvement(6));
+    assert_eq!((m.kind, ints(&m)), (MSG_REMOVE_IMPROVEMENT, vec![i64::from(u32::MAX), 6]));
     let m = status_button(EE_SCREENS_SB_SEND_EXCHANGE, 7, 0).unwrap();
     assert_eq!((m.kind, ints(&m)), (MSG_EXCHANGE_RESOURCES, vec![1, 3, 0]));
     assert_eq!(ints(&status_button(EE_SCREENS_SB_SEND_PATROL, 0, 0).unwrap()), vec![-1]);

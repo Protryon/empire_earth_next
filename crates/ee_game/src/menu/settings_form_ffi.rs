@@ -139,6 +139,10 @@ pub(crate) fn act(control: u32, act: crate::menu::settings_model::SettingsAct, s
 }
 
 impl SettingsHost for SettingsSession {
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::close_form();
+    }
+
     fn group(&mut self, _form: Option<u32>, group: u32, enable: bool) {
         with_settings(|m| m.groups.insert(group, enable));
     }

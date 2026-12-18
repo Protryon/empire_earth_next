@@ -14,14 +14,13 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::lobby::lobby_form::{
-    LobbyHost, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_GAME_LE_RULE, EE_SCREENS_LE_RULE_DIFFICULTIES,
-    EE_SCREENS_LE_RULE_DIFFICULTY_NAME, EE_SCREENS_LE_RULE_ENGINES, EE_SCREENS_LE_RULE_GENERATORS,
-    EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, EE_SCREENS_LE_RULE_RESOURCE_LEVELS,
-    EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS, EE_SCREENS_LE_RULE_SPEED_NAME,
-    EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM, EE_SCREENS_LE_RULE_UNIT_STEP,
-    EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE,
-    EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY, EE_SCREENS_TEXT_LE_ENGINE,
-    EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, LE_FORM_LOBBY,
+    LobbyCall, LobbyHost, LobbyText, EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME,
+    EE_SCREENS_LE_RULE_ENGINES, EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES,
+    EE_SCREENS_LE_RULE_MAP_SIZE_NAME, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME,
+    EE_SCREENS_LE_RULE_SPEEDS, EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_UNIT_MAXIMUM,
+    EE_SCREENS_LE_RULE_UNIT_MINIMUM, EE_SCREENS_LE_RULE_UNIT_STEP, EE_SCREENS_LE_RULE_VARIANTS,
+    EE_SCREENS_LE_RULE_VARIANT_NAME, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM,
+    EE_SCREENS_LE_SOURCE_LOBBY, LE_FORM_LOBBY,
 };
 pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
@@ -356,7 +355,7 @@ fn utf8(bytes: Vec<u8>) -> String {
 }
 
 fn rule(host: &mut impl LobbyHost, rule_id: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
-    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RULE, rule_id, arg, 0, 0, sim_world)
+    host.call(LE_FORM_LOBBY, LobbyCall::Rule { table: rule_id, index: arg }, sim_world)
 }
 
 fn player_rgb(color_index: u32) -> [u8; 3] {
@@ -407,9 +406,8 @@ impl Snapshot {
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
         let engine_count = rule(host, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world);
-        let engine_options: Vec<String> = (0..engine_count)
-            .map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_ENGINE, i, sim_world)))
-            .collect();
+        let engine_options: Vec<String> =
+            (0..engine_count).map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(i), sim_world))).collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for slot in 0..VISIBLE_SLOTS {
@@ -459,10 +457,9 @@ impl Snapshot {
             .collect();
 
         let map_types: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_GENERATORS, 0, sim_world))
-            .map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, i, sim_world)))
+            .map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::GeneratorDisplay(i), sim_world)))
             .collect();
-        let found_gen =
-            host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_LE_SOURCE_LOBBY, 0, 0, 0, sim_world);
+        let found_gen = host.call(LE_FORM_LOBBY, LobbyCall::FindGenerator(EE_SCREENS_LE_SOURCE_LOBBY), sim_world);
         let map_type_sel = if found_gen & 0x8000_0000 == 0 { (found_gen & 0x7fff_ffff) as usize } else { 0 };
 
         let resources: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0, sim_world))

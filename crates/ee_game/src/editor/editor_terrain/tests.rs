@@ -3,7 +3,8 @@ use super::*;
 /// 8, 9; colour types 2, 9 (no table), 1; the last ambient-only with unit class 44).
 #[derive(Default)]
 struct Rec {
-    log: Vec<String>,
+    log: Vec<TerrainChange>,
+    picks: Vec<(usize, [f32; 2], BrushPick)>,
     current: bool,
 }
 
@@ -13,25 +14,19 @@ impl Rec {
     }
 }
 
-impl SeplHost for Rec {
-    fn op(
-        &mut self,
-        op: u32,
-        p: [usize; 3],
-        i: &mut [i32; 4],
-        f: &mut [f32; 4],
-        _sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        match op {
-            EE_SCREENS_SEEL_OP_MOUSE => {
-                *f = [5.0, 6.0, 0.0, 0.0];
-                i32::from(self.current)
-            }
-            _ => {
-                self.log.push(format!("{op} {:#x} {:#x} {i:?} {f:?}", p[0], p[1]));
-                0
-            }
-        }
+impl TerrainHost for Rec {
+    fn post(&mut self, change: TerrainChange, _: &mut ee_sim::World) {
+        self.log.push(change);
+    }
+}
+
+impl BrushHost for Rec {
+    fn current_mouse(&self, _: usize) -> Option<[f32; 2]> {
+        self.current.then_some([5., 6.])
+    }
+
+    fn highlight(&mut self, form: usize, at: [f32; 2], pick: BrushPick, _: &ee_sim::World) {
+        self.picks.push((form, at, pick));
     }
 }
 
@@ -135,13 +130,13 @@ fn mouse_and_check() {
     let t = tab(&mut h);
     h.log.clear();
     t.update(&mut h, sim_world);
-    assert_eq!(h.log[0], "906 0x50 0x0 [1, 1, 0, 0] [5.0, 6.0, 0.0, 0.0]");
+    assert_eq!(h.picks[0], (0x50, [5., 6.], BrushPick::Ground { centered: true }));
     t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
     t.mouse_move(&mut h, [1.0, 2.0], sim_world);
-    assert_eq!(h.log[1], "906 0x50 0x0 [1, 0, 0, 0] [1.0, 2.0, 0.0, 0.0]");
+    assert_eq!(h.picks[1], (0x50, [1., 2.], BrushPick::Ground { centered: false }));
     h.current = false;
     t.update(&mut h, sim_world);
-    assert_eq!(h.log.len(), 2);
+    assert_eq!(h.picks.len(), 2);
     let hidden = TerrainRow::ALL
         .into_iter()
         .filter(|row| !row.visible(TerrainPaintMode::Bulldozer))
@@ -168,7 +163,7 @@ fn model_picks_publish_terrain_and_colour_without_reading_controls() {
     t.pick_colour(u32::MAX);
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 3), Some(true)));
     assert_eq!(h.log.len(), 2);
-    assert!(h.log.iter().all(|entry| entry.starts_with("1021 ")));
+    assert_eq!(h.log, [TerrainChange::Unload(7), TerrainChange::Load(9)]);
     for mode in [TerrainPaintMode::Terrain, TerrainPaintMode::Bulldozer] {
         assert_eq!(TerrainPaintMode::from_radio(mode.control_id()), Some(mode));
     }
@@ -200,6 +195,5 @@ fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls()
     t.enter(&mut h, sim_world);
     t.leave(&mut h, sim_world);
     assert_eq!(h.log.len(), 2);
-    assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{LOAD}, 7,")));
-    assert!(h.log[1].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{UNLOAD}, 7,")));
+    assert_eq!(h.log, [TerrainChange::Load(7), TerrainChange::Unload(7)]);
 }

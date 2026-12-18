@@ -229,12 +229,14 @@ pub const EE_SCREENS_TEXT_CAMPAIGN: u32 = 8; // (0..3) gCampaignAOCRoman, ..Paci
 
 pub const EE_SCREENS_OP_PUSH: u32 = 0x101; // (form)
 pub const EE_SCREENS_OP_POP: u32 = 0x102;
+#[cfg(test)]
 pub const EE_SCREENS_OP_SWITCH: u32 = 0x103; // (form)
 pub const EE_SCREENS_OP_OPEN_EVENT: u32 = 0x104; // (form, event)
 pub const EE_SCREENS_OP_SHOW: u32 = 0x105; // (control, mode)
 pub const EE_SCREENS_OP_HOT_KEY: u32 = 0x106; // (key, modifier 1, modifier 2, event)
 pub const EE_SCREENS_OP_CLOSE_EVENT: u32 = 0x107; // (form, event)
 pub const EE_SCREENS_OP_TRIGGER: u32 = 0x108; // (form, control, trigger, event): SetTriggerEvent
+#[cfg(test)]
 pub const EE_SCREENS_OP_OPEN_FORM: u32 = 0x109; // (form): gUserInterface->OpenForm
 pub const EE_SCREENS_OP_ENTITY_INDEX: u32 = 0x10a; // -> the event's entity's control index
 pub const EE_SCREENS_TEXT_EDIT: u32 = 3; // (control) an edit box's first line; put: its text

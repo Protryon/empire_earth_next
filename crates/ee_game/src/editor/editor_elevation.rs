@@ -1,14 +1,34 @@
 //! Scenario editor elevation controls and the world painting canvas.
-use crate::editor::editor_players::SeplHost;
-/// -> whether the form p0 is its manager's current form; the mouse's position into f0, f1.
-pub const EE_SCREENS_SEEL_OP_MOUSE: u32 = 905;
-/// The brush highlight of the form p0 at the tile under (f0, f1) when the view holds it (shown), else hidden; i0
-/// `EE_SCREENS_SEEL_HIGHLIGHT_POINT` (the terrain tab's): at the map point there, centred by i1.
-pub const EE_SCREENS_SEEL_OP_HIGHLIGHT: u32 = 906;
+/// Elevation snaps to the selected tile. The terrain palette follows the
+/// actual ground point and centers the brush except when bulldozing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BrushPick {
+    Tile,
+    Ground { centered: bool },
+}
 
-/// The tab's members (`ee_screens_seel_call`).
-pub const EE_SCREENS_SEEL_UPDATE: u32 = 1;
-pub const EE_SCREENS_SEEL_MOUSE_MOVE: u32 = 2;
+impl BrushPick {
+    pub(super) fn project(
+        self,
+        [x, y]: [f32; 2],
+        [left, top, right, bottom]: [f32; 4],
+        tile: impl FnOnce() -> [i32; 2],
+        ground: impl FnOnce() -> [f32; 2],
+    ) -> Option<([f32; 2], bool)> {
+        if !(x >= left && x <= right && y >= top && y <= bottom) {
+            return None;
+        }
+        Some(match self {
+            Self::Tile => (tile().map(|n| n as f32), false),
+            Self::Ground { centered } => (ground(), centered),
+        })
+    }
+}
+
+pub(super) trait BrushHost {
+    fn current_mouse(&self, form: usize) -> Option<[f32; 2]>;
+    fn highlight(&mut self, form: usize, at: [f32; 2], pick: BrushPick, world: &ee_sim::World);
+}
 
 const IDS_PAINT_HILLS: u32 = 30465;
 const IDS_PAINT_CLIFFS: u32 = 30466;
@@ -232,19 +252,6 @@ impl ElevationRow {
     }
 }
 
-fn call<H: SeplHost + ?Sized>(
-    h: &mut H,
-    op: u32,
-    p: [usize; 3],
-    i: [i32; 4],
-    f: [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> (i32, [f32; 4]) {
-    let (mut i, mut f) = (i, f);
-    let r = h.op(op, p, &mut i, &mut f, sim_world);
-    (r, f)
-}
-
 #[derive(Default)]
 pub struct ElevationTab {
     form: usize,
@@ -263,17 +270,14 @@ impl ElevationTab {
         }
     }
 
-    /// `Update`: the highlight follows the mouse while the editor is the current form.
-    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let (current, f) = call(h, EE_SCREENS_SEEL_OP_MOUSE, [self.form, 0, 0], [0; 4], [0.0; 4], sim_world);
-        if current != 0 {
-            self.mouse_move(h, [f[0], f[1]], sim_world);
+    pub(super) fn update(&self, host: &mut impl BrushHost, world: &ee_sim::World) {
+        if let Some(at) = host.current_mouse(self.form) {
+            self.mouse_move(host, at, world);
         }
     }
 
-    /// `MouseMove(location)`: the brush highlight on the tile under it inside the game view, else hidden.
-    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, at: [f32; 2], sim_world: &mut ee_sim::World) {
-        call(h, EE_SCREENS_SEEL_OP_HIGHLIGHT, [self.form, 0, 0], [0; 4], [at[0], at[1], 0.0, 0.0], sim_world);
+    pub(super) fn mouse_move(&self, host: &mut impl BrushHost, at: [f32; 2], world: &ee_sim::World) {
+        host.highlight(self.form, at, BrushPick::Tile, world);
     }
 }
 

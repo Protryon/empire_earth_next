@@ -11,9 +11,7 @@
 use crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER;
 use crate::input::hot_keys::EE_SCREENS_GAME_HK_SHIFT;
 use crate::menu::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_SHOW};
-use crate::menu::settings_form::{
-    EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CLOSE_FORM, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_TRIGGER_HERE,
-};
+use crate::menu::settings_form::{EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_TRIGGER_HERE};
 
 // ---- the events (EEScreenEvent::mEvent)
 
@@ -81,6 +79,13 @@ const HIDDEN: u32 = 0;
 
 /// The toolkit's and the game's calls of the diplomacy form, on the event's form.
 pub trait DiplomacyHost {
+    #[cfg(not(test))]
+    fn close_screen(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn close_screen(&mut self, world: &mut ee_sim::World) {
+        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, world);
+    }
+
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     /// Player `index` of the world (`gWorld.GetPlayer`); `None` for an empty entry.
@@ -398,7 +403,7 @@ fn ok<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         }
         i += 1;
     }
-    op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world);
+    h.close_screen(sim_world);
 }
 
 /// `EEUIEDSClearTribute`: the pending tributes given back, every tribute button at 0.
@@ -425,7 +430,7 @@ pub fn dispatch<H: DiplomacyHost + ?Sized>(h: &mut H, event: u32, sim_world: &mu
         EE_SCREENS_DS_CANCEL => {
             if op(h, EE_SCREENS_GAME_MG_HAS_PLAYER, 0, sim_world) != 0 {
                 refund(h, sim_world);
-                op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world);
+                h.close_screen(sim_world);
             }
         }
         _ => return None,

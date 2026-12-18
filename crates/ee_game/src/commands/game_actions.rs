@@ -262,10 +262,6 @@ pub const EE_SCREENS_GA_OP_WORLD_UNIT: u32 = 24;
 pub const EE_SCREENS_GA_OP_TECH: u32 = 25;
 /// The calamities (i0 `EE_SCREENS_GA_A_*`).
 pub const EE_SCREENS_GA_OP_CALAMITY: u32 = 26;
-/// The camera (i0 `EE_SCREENS_GA_CAM_*`).
-pub const EE_SCREENS_GA_OP_CAMERA: u32 = 27;
-/// The mini map (i0 `EE_SCREENS_GA_MM_*`).
-pub const EE_SCREENS_GA_OP_MINI_MAP: u32 = 28;
 /// The edge scroll (i0 `EE_SCREENS_GA_S_*`).
 pub const EE_SCREENS_GA_OP_SCROLL: u32 = 29;
 /// The screens, the lobby and the network (i0 `EE_SCREENS_GA_N_*`, i1.. the arguments).
@@ -400,26 +396,6 @@ pub const EE_SCREENS_GA_A_DEFAULT_TARGET: i64 = 1;
 pub const EE_SCREENS_GA_A_ORDER_AT_CURSOR: i64 = 2;
 /// `CanCastAt(i1, (f0, f1, f2), i2, i3, i4, i5)` (the point written back).
 pub const EE_SCREENS_GA_A_CAN_CAST: i64 = 3;
-
-// the camera's
-/// `SetLocation((f0, f1, f2), false, true)`.
-pub const EE_SCREENS_GA_CAM_SET_LOCATION: i64 = 0;
-/// `SetZoom(GetZoom())`.
-pub const EE_SCREENS_GA_CAM_KEEP_ZOOM: i64 = 1;
-pub const EE_SCREENS_GA_CAM_CHANGED: i64 = 2;
-/// The camera object `p` (an `EEUnit*`) followed: zoom 0, mode 3, `MoveTo`, changed, `Update(0)`, mode 2.
-pub const EE_SCREENS_GA_CAM_FOLLOW: i64 = 3;
-/// `mZoom` into f0.
-pub const EE_SCREENS_GA_CAM_ZOOM: i64 = 4;
-/// `Scroll(f0, f1)`.
-pub const EE_SCREENS_GA_CAM_SCROLL: i64 = 5;
-/// `gCameraFollowing = false`.
-pub const EE_SCREENS_GA_CAM_FOLLOWING_OFF: i64 = 6;
-
-// the mini map's
-/// `gMiniMapTransformation.Apply(mPoint)` into f0, f1.
-pub const EE_SCREENS_GA_MM_APPLY: i64 = 0;
-pub const EE_SCREENS_GA_MM_REFRESH: i64 = 1;
 
 // the edge scroll's
 /// The side scroll speed setting into f0.
@@ -604,8 +580,25 @@ const ANIMAL_ID_HUNTED: i64 = 1000;
 const SHIFT: u32 = 1;
 const CONTROL: u32 = 2;
 
+/// Camera and minimap changes are applied to the dispatch session, even
+/// when the UI has switched to a different screen since posting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ViewCommand {
+    SetLocation([f32; 3]),
+    PreserveZoom,
+    MarkChanged,
+    Follow(NonZeroUsize),
+    Scroll { dx: f32, dy: f32 },
+    StopFollowing,
+    RefreshMinimap,
+}
+
 /// The host (`ee_screenscpp_ga`, `action_record`).
 pub trait GaHost {
+    fn change_view(&mut self, command: ViewCommand, world: &mut ee_sim::World);
+    fn camera_zoom(&mut self, world: &mut ee_sim::World) -> f32;
+    fn minimap_point(&mut self, action: &mut EeScreensGaFields, world: &mut ee_sim::World) -> (f32, f32);
+
     /// The lasso rectangle is copied into a new selection message.
     fn select_units(
         &mut self,
@@ -748,10 +741,6 @@ impl<'a, H: GaHost> Ga<'a, H> {
     fn editor(&mut self, field: i64, p: usize, arg: i64, sim_world: &mut ee_sim::World) -> i64 {
         self.op(EE_SCREENS_GA_OP_EDITOR, p, &[field, arg], sim_world)
     }
-    fn camera(&mut self, field: i64, p: usize, fl: &[f32], sim_world: &mut ee_sim::World) -> (i64, [f32; 8]) {
-        let (ret, _, f) = self.call(EE_SCREENS_GA_OP_CAMERA, p, &[field], fl, sim_world);
-        (ret, f)
-    }
     fn scroll(&mut self, field: i64, sim_world: &mut ee_sim::World) -> (i64, [f32; 8]) {
         let (ret, _, f) = self.call(EE_SCREENS_GA_OP_SCROLL, 0, &[field], &[], sim_world);
         (ret, f)
@@ -833,10 +822,6 @@ impl<'a, H: GaHost> Ga<'a, H> {
         let (_, i, _) = self.map(EE_SCREENS_GA_M_CLOSEST, &[], &[x, y], sim_world);
         (i[0], i[1])
     }
-    fn mini_map_point(&mut self, sim_world: &mut ee_sim::World) -> (f32, f32) {
-        let (_, _, f) = self.call(EE_SCREENS_GA_OP_MINI_MAP, 0, &[EE_SCREENS_GA_MM_APPLY], &[], sim_world);
-        (f[0], f[1])
-    }
     #[allow(clippy::too_many_arguments)]
     fn path_to(
         &mut self,
@@ -854,7 +839,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
         )
     }
     fn camera_to(&mut self, p: [f32; 3], sim_world: &mut ee_sim::World) {
-        self.camera(EE_SCREENS_GA_CAM_SET_LOCATION, 0, &p, sim_world);
+        self.h.change_view(ViewCommand::SetLocation(p), sim_world);
     }
 
     // ---- the kinds' constructors, destructor and runs ----
@@ -1693,15 +1678,15 @@ impl<'a, H: GaHost> Ga<'a, H> {
         let r = self.get();
         if r.mUnitID == -1 {
             self.camera_to(r.mLocation, sim_world);
-            self.camera(EE_SCREENS_GA_CAM_KEEP_ZOOM, 0, &[], sim_world);
-            self.camera(EE_SCREENS_GA_CAM_CHANGED, 0, &[], sim_world);
+            self.h.change_view(ViewCommand::PreserveZoom, sim_world);
+            self.h.change_view(ViewCommand::MarkChanged, sim_world);
         } else {
-            let unit = self.world_unit(r.mUnitID as i64, sim_world);
-            if unit != 0 && self.unit(unit, EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0 && {
-                let complex = self.unit(unit, EE_SCREENS_GA_U_COMPLEX, sim_world) as usize;
+            let Some(unit) = NonZeroUsize::new(self.world_unit(r.mUnitID as i64, sim_world)) else { return };
+            if self.unit(unit.get(), EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0 && {
+                let complex = self.unit(unit.get(), EE_SCREENS_GA_U_COMPLEX, sim_world) as usize;
                 self.cplx_class(complex, EE_SCREENS_GA_C_TYPE, sim_world) == EE_SCREENS_GA_TYPE_CAMERA_OBJECT
             } {
-                self.camera(EE_SCREENS_GA_CAM_FOLLOW, unit, &[], sim_world);
+                self.h.change_view(ViewCommand::Follow(unit), sim_world);
             }
         }
     }
@@ -1759,10 +1744,10 @@ impl<'a, H: GaHost> Ga<'a, H> {
         let x = i[0] as f32 + 0.5;
         let y = i[1] as f32 + 0.5;
         let z = self.mesh_z(x, y, sim_world);
-        self.camera(EE_SCREENS_GA_CAM_CHANGED, 0, &[], sim_world);
+        self.h.change_view(ViewCommand::MarkChanged, sim_world);
         self.camera_to([x, y, z], sim_world);
-        self.call(EE_SCREENS_GA_OP_MINI_MAP, 0, &[EE_SCREENS_GA_MM_REFRESH], &[], sim_world);
-        self.camera(EE_SCREENS_GA_CAM_FOLLOWING_OFF, 0, &[], sim_world);
+        self.h.change_view(ViewCommand::RefreshMinimap, sim_world);
+        self.h.change_view(ViewCommand::StopFollowing, sim_world);
     }
 
     // ---- the mini map (EEAMiniMap) ----
@@ -1800,7 +1785,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
         let queue = modifiers & SHIFT != 0;
         let run = (modifiers >> 1) & 1 != 0;
         let (_, _, c) = self.call(EE_SCREENS_GA_OP_GROUP, 0, &[EE_SCREENS_GA_G_CENTER], &[], sim_world);
-        let (lx, ly) = point.unwrap_or_else(|| self.mini_map_point(sim_world));
+        let (lx, ly) = point.unwrap_or_else(|| self.h.minimap_point(self.r, sim_world));
         let mut x = trunc_long(lx) as i64;
         let mut y = trunc_long(ly) as i64;
         if self.map_tile(x, y, sim_world).is_none() {
@@ -1823,7 +1808,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
     /// `CenterCamera`: the camera on the clicked mini map point, a point off the map clamped to the nearest tile and
     /// into the mesh's side planes.
     fn mini_map_center(&mut self, point: Option<(f32, f32)>, sim_world: &mut ee_sim::World) {
-        let (mut lx, mut ly) = point.unwrap_or_else(|| self.mini_map_point(sim_world));
+        let (mut lx, mut ly) = point.unwrap_or_else(|| self.h.minimap_point(self.r, sim_world));
         let y = floor(ly) as i64;
         let x = floor(lx) as i64;
         if self.map_tile(x, y, sim_world).is_none() {
@@ -1857,8 +1842,8 @@ impl<'a, H: GaHost> Ga<'a, H> {
             }
         }
         self.camera_to([target.x, target.y, target.z], sim_world);
-        self.camera(EE_SCREENS_GA_CAM_KEEP_ZOOM, 0, &[], sim_world);
-        self.camera(EE_SCREENS_GA_CAM_CHANGED, 0, &[], sim_world);
+        self.h.change_view(ViewCommand::PreserveZoom, sim_world);
+        self.h.change_view(ViewCommand::MarkChanged, sim_world);
     }
 
     // ---- the edge scroll (EEAScroll) ----
@@ -1868,10 +1853,10 @@ impl<'a, H: GaHost> Ga<'a, H> {
         let (_, f) = self.scroll(EE_SCREENS_GA_S_SPEED, sim_world);
         let max = f[0] + 0.5;
         let min = SCROLL_MINIMUM_SPEED_FACTOR * max;
-        let (_, z) = self.camera(EE_SCREENS_GA_CAM_ZOOM, 0, &[], sim_world);
+        let zoom = self.h.camera_zoom(sim_world);
         let r = self.get();
         let elapsed = r.mElapsed as f32;
-        let scale = (z[0] + 0.5) * elapsed * SCROLL_SCALE_FACTOR;
+        let scale = (zoom + 0.5) * elapsed * SCROLL_SCALE_FACTOR;
         let acceleration = if r.mAccelerate { elapsed * SCROLL_ACCELERATION_FACTOR * max } else { max + max };
         let mut dx = 0.0f32;
         let mut dy = 0.0f32;
@@ -1918,7 +1903,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
         SCROLL_VELOCITY_X.store(vx.to_bits(), Relaxed);
         SCROLL_VELOCITY_Y.store(vy.to_bits(), Relaxed);
         if dx != 0.0 || dy != 0.0 {
-            self.camera(EE_SCREENS_GA_CAM_SCROLL, 0, &[dx, dy], sim_world);
+            self.h.change_view(ViewCommand::Scroll { dx, dy }, sim_world);
         }
     }
 

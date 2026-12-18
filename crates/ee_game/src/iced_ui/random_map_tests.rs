@@ -170,13 +170,17 @@ impl LobbyHost for FakeLobbyHost {
         ee_sim::tech::tech_ids::EpochTitles::sequential(3, 300)
     }
 
-    fn call(&mut self, _form: u32, op: u32, a: u32, b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        if op == EE_SCREENS_GAME_LE_FIND_GENERATOR {
-            return 1;
-        }
-        if op != EE_SCREENS_GAME_LE_RULE {
-            return 0;
-        }
+    fn call(
+        &mut self,
+        _form: u32,
+        request: crate::lobby::lobby_form::LobbyCall,
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
+        let (a, b) = match request {
+            LobbyCall::FindGenerator(_) => return 1,
+            LobbyCall::Rule { table, index } => (table, index),
+            _ => return 0,
+        };
         let rules: &[(u32, u32)] = &[
             (EE_SCREENS_LE_RULE_ENGINES, 2),
             (EE_SCREENS_LE_RULE_MAP_SIZES, 3),
@@ -199,19 +203,28 @@ impl LobbyHost for FakeLobbyHost {
         rules.iter().find(|&&(k, _)| k == a).map_or(0, |&(_, v)| v)
     }
 
-    fn text(&mut self, _form: u32, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_LE_ENGINE => format!("Eng{arg}").into_bytes(),
-            EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => format!("Map{arg}").into_bytes(),
+    fn close_form(&mut self) {
+        panic!("unexpected lobby close while reading snapshot")
+    }
+    fn text_checked(
+        &mut self,
+        _form: u32,
+        field: crate::lobby::lobby_form::LobbyText,
+        _sim_world: &mut ee_sim::World,
+    ) -> Option<Vec<u8>> {
+        Some(match field {
+            LobbyText::Engine(arg) => format!("Eng{arg}").into_bytes(),
+            LobbyText::GeneratorDisplay(arg) => format!("Map{arg}").into_bytes(),
             _ => Vec::new(),
-        }
+        })
     }
-
-    fn text_checked(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        Some(self.text(form, which, arg, sim_world))
-    }
-
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
+    fn put_text(
+        &mut self,
+        _form: u32,
+        _target: crate::lobby::lobby_form::TextTarget,
+        _text: &[u8],
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
         self.mutations += 1;
         0
     }

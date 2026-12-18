@@ -5,7 +5,7 @@
 
 use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
 use crate::menu::main_game_options::{EE_SCREENS_GAME_GO_USER_PAUSE, EE_SCREENS_GO_OPEN};
-use crate::menu::menus::{EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_SWITCH};
+use crate::menu::menus::{EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_SHOW};
 use crate::menu::save_load::{
     EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
 };
@@ -146,6 +146,13 @@ const IDS_NORMAL_ZOOM_MODE: u32 = 8615;
 
 /// The toolkit's and the game's calls of the main game form's events, on the event's form.
 pub trait MainGameHost {
+    #[cfg(not(test))]
+    fn switch_screen(&mut self, id: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn switch_screen(&mut self, id: u32, world: &mut ee_sim::World) {
+        self.call(crate::menu::menus::EE_SCREENS_OP_SWITCH, id, 0, world);
+    }
+
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text into the game.
@@ -168,7 +175,7 @@ fn f32_of(bits: u32) -> f32 {
 /// `EEUIEMGDisplayOptions`: the in-game options menu with its open event.
 fn display_options<H: MainGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     h.call(EE_SCREENS_OP_OPEN_EVENT, MG_FORM_OPTIONS, EE_SCREENS_GO_OPEN, sim_world);
-    h.call(EE_SCREENS_OP_SWITCH, MG_FORM_OPTIONS, 0, sim_world);
+    h.switch_screen(MG_FORM_OPTIONS, sim_world);
 }
 
 /// The ghost units cleared, the mode, the pointer and the cursor lock reset (the cancel's and Escape's common part).
@@ -294,7 +301,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
         EE_SCREENS_MG_DISPLAY_CHAT | EE_SCREENS_MG_DISPLAY_DIPLOMACY => {
             if op(h, EE_SCREENS_GAME_MG_HAS_PLAYER, sim_world) != 0 {
                 let form = if event == EE_SCREENS_MG_DISPLAY_CHAT { MG_FORM_CHAT } else { MG_FORM_DIPLOMACY };
-                h.call(EE_SCREENS_OP_SWITCH, form, 0, sim_world);
+                h.switch_screen(form, sim_world);
             }
         }
         EE_SCREENS_MG_DISPLAY_OPTIONS => display_options(h, sim_world),
@@ -395,7 +402,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
         EE_SCREENS_MG_BEHAVIOR_GUARD => unit_behavior(h, 2, sim_world),
         EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE => unit_behavior(h, 5, sim_world),
         EE_SCREENS_MG_PREVIOUS_MESSAGES => {
-            h.call(EE_SCREENS_OP_SWITCH, MG_FORM_CHAT_LOG, 0, sim_world);
+            h.switch_screen(MG_FORM_CHAT_LOG, sim_world);
         }
         _ if (EE_SCREENS_MG_FORMATION..EE_SCREENS_MG_FORMATION + 8).contains(&event) => {
             formation_change(h, event - EE_SCREENS_MG_FORMATION, sim_world)

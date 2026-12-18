@@ -17,7 +17,6 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
-use ee_base::lle_enums::MouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::UString;
 use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
@@ -602,23 +601,6 @@ pub(crate) fn sc_mg_entity_group(form: usize, group: u32, sim_world: &mut ee_sim
 /// `static_cast<EEUnit*>(unit->mTileNode->mNext)`.
 pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
     r::unit_tile_next(unit, sim_world)
-}
-
-const SCREENS_AXES: [u32; 4] =
-    [MouseEntity::XAxis as u32, MouseEntity::YAxis as u32, MouseEntity::MiddleButton as u32, MouseEntity::ZAxis as u32];
-
-pub(crate) static SCREEN_AXIS: CachedBinding = CachedBinding::empty();
-
-pub(crate) fn sc_mouse_entity_load(axis: u32) {
-    SCREEN_AXIS.bind_mouse(SCREENS_AXES[(axis & 3) as usize]);
-}
-
-pub(crate) fn sc_mouse_entity_value() -> i64 {
-    i64::from(SCREEN_AXIS.value())
-}
-
-pub(crate) fn sc_mouse_entity_normalized() -> i64 {
-    i64::from(SCREEN_AXIS.normalized_value())
 }
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {

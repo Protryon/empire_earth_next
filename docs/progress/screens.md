@@ -29,7 +29,7 @@ The directory split relocates behavior. The measurable reductions below come fro
 - [Scripted editor commands](../../crates/ee_game/src/sim_driver/sed_steps.rs) parse words without borrowing a world. The simulation driver and the live fixture enqueue a request and wait outside the world gate. The UI thread supplies the session and mutable world when executing the command. Previously, the waiting driver held the writer, preventing the UI from processing the very first `tab 0` command.
 - The game still uses a process-wide frame lock and world gate. Neither this migration nor the zero global-access census implies independent windows or isolated application runtimes.
 
-## Measurements
+## Measurements at 1f1647c564
 
 These are source matches from `tools/port/unsafe_census.py`. It excludes separate test files but counts inline tests, comments and some strings. The six C-style measures overlap. A plain integer parameter can be appropriate, and a compatibility helper can hide many callers.
 
@@ -47,9 +47,25 @@ These are source matches from `tools/port/unsafe_census.py`. It excludes separat
 
 Across the two crates the sum fell from 4,044 to 3,947. The production simulation has nine blocks in AI and two in legacy record access. The remaining two handle shared reads and custom standalone header writes. The game still has 39 blocks. Global World and shared session lookup counts remain zero under the repository scan.
 
+## Removing legacy dispatch after 1f1647c564
+
+The next pass changed [navigation](screens-menus.md#navigation-after-1f1647c564), [camera input](screens-input.md#camera-input), [camera and minimap commands](screens-commands.md), [lobby requests](screens-lobby.md), [portrait actions](screens-hud.md) and [editor map and terrain tools](screens-editor.md). It removed the shared mouse-axis cache and the global editor pick mutex. Numeric form IDs still identify destinations. Existing controller traits changed, so Rust callers implementing their own hosts need to migrate.
+
+| Game source matches | At 1f1647c564 | After |
+| --- | ---: | ---: |
+| Functions with at least three plain integer parameters | 433 | 415 |
+| Integer dispatch signatures | 735 | 698 |
+| Raw pointer parameters | 138 | 135 |
+| Names starting with `ee_` | 386 | 380 |
+| Raw pointer casts | 193 | 193 |
+| C primitive type mentions | 556 | 550 |
+| **Sum** | **2,441** | **2,371** |
+
+This pass removes 70 more matches. Game and simulation together have 3,877, down 167 from the original 4,044. Unsafe counts are unchanged from the first pass. Run `python3 -I tools/port/unsafe_census.py --ratchet 1f1647c564` to compare.
+
 ## Remaining work
 
-1. Replace the integer calls shared by the editor, menu and HUD with domain operations. The editor still has 208 integer dispatch signatures, the menu 145, the HUD 104 and the shared UI adapters 87. Keep the reference traces at the test boundary.
+1. Replace the integer calls shared by the editor, menu and HUD with domain operations. At the first checkpoint the editor had 208 integer dispatch signatures, the menu 145, the HUD 104 and the shared UI adapters 87. Keep the reference traces at the test boundary.
 2. Remove the raw form and control handles at the game service boundary. Continue with the unchecked reference constructors in `gamecpp/records.rs` and the live header projections in `world/view.rs`. Their lifetime contracts still require manual review.
 3. Migrate the remaining game service shims as their callers move to typed operations. Remove an adapter when its last production caller is gone and its replay exercises the replacement.
 4. Move the remaining controller decisions that express simulation rules into the simulation crate. Retain host-specific audio, windowing and connection effects in the game.
@@ -68,7 +84,7 @@ cargo build --release -p ee_game --bins
 
 The 65 text fixtures from the old directory were checked by Git blob ID. All originals are present byte for byte. The simulation, editor and LAN checks exercise the actual release executables. See [the simulation driver](../../tools/sim_oracle.py), [editor script](../../tools/sim_editor/script.txt) and [LAN harness](../../tools/harness/lan_game.py).
 
-## Runtime verification
+## Runtime verification at 1f1647c564
 
 The workspace check covered tests and examples. The simulation suite passed 5,801 tests with one ignored. Game and renderer suites passed 3,217 with three ignored. Formatting and the unsafe census ratchet passed. Compiler warnings remain.
 
@@ -76,3 +92,19 @@ The workspace check covered tests and examples. The simulation suite passed 5,80
 - Two LAN clients connected, exchanged staging chat and started the game. Both reached tick 801. This was a short two-client run.
 - The [editor replay notes](screens-editor.md#thread-ownership-during-replay) explain six fixes found by exercising the full game. The reference for same-format comparisons is `24e0368695`, before the world access rewrite. Use seed 2, `--cheats all`, `--editor-script tools/sim_editor/script.txt` and a separate `--editor-out` path per build. Compare the two output files with `cmp`.
 - The isolated form replay completed, then the full release replay finished at step 1557. All 9,358 output lines matched the same-format build byte for byte. The older checked-in reference still differs on 154 chunk hashes after the harness's standard normalization. All chunk sizes, result codes and other lines match. The reference was left unchanged. See [the save header example](screens-editor.md#save-format-and-the-checked-in-reference).
+
+## LAN loading and the graphics queue
+
+During repeated two-client launches a peer sometimes stopped updating on the splash screen after generating its map. Either the host or the joiner could be affected. A successful launch did not rule this out. A thread dump showed the network worker inside [load_main_screen](../../crates/ee_game/src/gamecpp/message.rs), holding the world writer while waiting for the graphics pause request. The [graphics worker](../../crates/ee_game/src/gamecpp/graphics.rs) was processing an earlier scene message and waiting for that writer. The UI and physics threads also waited for the writer.
+
+[World startup](../../crates/ee_game/src/gamecpp/world.rs) now releases the previous scene and initializes the new one directly with the world it owns. The preload worker requests graphics resume only after that edit completes. The [clear-game path](../../crates/ee_game/src/gamecpp/startup.rs) also performs its release before waiting for the graphics queue. The graphics worker no longer accepts an initialization message. Graphics release messages still exist for callers outside the edit, including the [preloader](../../crates/ee_game/src/preload.rs) before it takes the writer to clear the world.
+
+For regression testing, repeat two-client launches with both staging chat and gameplay enabled. Check that each side leaves the splash screen and advances its physics tick. The launch notification alone arrives too early to prove either of those conditions.
+
+## Verification after the dispatch and loading changes
+
+The game and renderer suites passed 3,221 tests with three ignored. The simulation crate was unchanged in this pass. The workspace check including tests and examples, formatting, unsafe ratchet and C interface classification passed. Compiler warnings remain.
+
+Three concurrent two-client LAN runs passed after the scene fix. Both clients exchanged staging chat and advanced through 15 seconds of play in each run. Final host and joiner ticks were 802 and 808, 808 and 800, and 800 and 800. The third pair ran under a diagnostic launcher. These are short launch checks.
+
+The 45-minute simulation again matched all 3,086 trace records. The ten-minute save matched all 2,400 subsequent records after reload. All 9,358 editor replay lines matched the same-format reference. No historical fixtures changed.

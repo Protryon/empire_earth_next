@@ -23,7 +23,7 @@ pub(crate) struct ActionData {
     pub(crate) upgrade_owner: Option<UpgradeOwner>,
     // Standalone minimap commands do not have a queue identity.
     pub(crate) owner: usize,
-    point: Ge2DPoint,
+    pub(crate) point: Ge2DPoint,
     pub edges: GeRectangle,
     poll: TimePoll,
     pub text: Vec<u8>,
@@ -572,16 +572,6 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_ACTION => r.data.owner as i64,
-        x if x == ga_k(EE_SCREENS_GA_OP_MINI_MAP, EE_SCREENS_GA_MM_APPLY) => {
-            #[cfg(not(test))]
-            {
-                let pt = r.data.point;
-                let m = crate::gamecpp::global_objects::minimap_transformation().m;
-                f[0] = pt.y * m[0][1] + pt.x * m[0][0] + m[0][3];
-                f[1] = pt.x * m[1][0] + pt.y * m[1][1] + m[1][3];
-            }
-            0
-        }
         x if x == ga_k(EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_EDGES) => {
             let GeRectangle { bottom, left, right, top } = r.data.edges;
             f[..4].copy_from_slice(&[bottom, left, right, top]);

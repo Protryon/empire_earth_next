@@ -1125,12 +1125,6 @@ pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     }
 }
 
-/// Posts `0x504` (release scene) to the graphics thread.
-pub(crate) fn graphics_release_scene() {
-    #[cfg(not(test))]
-    scenario_host::graphics_post(0x504, 0);
-}
-
 /// Clears the scenario editor selection if active.
 pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]

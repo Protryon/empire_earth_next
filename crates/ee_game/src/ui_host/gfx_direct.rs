@@ -69,7 +69,7 @@ pub fn post_set_rasterizer(screen: i32) {
 
 /// The UI holds the world writer. Finish teardown here after drawing stops
 /// so the graphics queue never waits for the caller's own lock.
-pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+pub fn release_scene(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     crate::gamecpp::render_object::release_scene(owner, sim_world);
 }
 

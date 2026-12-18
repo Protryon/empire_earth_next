@@ -59,9 +59,9 @@ pub fn rc_texture_resolution(value: i32) {
     crate::gamecpp::preferences::apply_texture_resolution(value);
 }
 
-/// The grab scroll released (`ee_screens_camera_grab_reset(0)`).
+/// Release grab scrolling for the HUD.
 pub fn mfb_release_grab_scroll() {
-    crate::input::camera_ffi::ee_screens_camera_grab_reset(0);
+    crate::input::camera_ffi::reset_grab(crate::input::camera::View::Game);
 }
 
 /// `&gWorld` (gamecpp global_objects.rs' storage).

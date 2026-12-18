@@ -23,6 +23,13 @@ pub(crate) fn opened(sim_world: &mut ee_sim::World) {
 }
 
 impl OptionsHost for Form {
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> u32 {
+        crate::ui_runtime::ui_objects_ffi::open_form(id, world)
+    }
+    fn close_screen(&mut self, _world: &mut ee_sim::World) -> u32 {
+        crate::ui_runtime::ui_objects_ffi::close_form()
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
         self.op(op, a, b, c, 0, sim_world)
     }

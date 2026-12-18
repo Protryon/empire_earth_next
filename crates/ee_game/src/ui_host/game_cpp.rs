@@ -1469,12 +1469,6 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
     @sim_world: &ee_sim::World; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;
-    fn sc_mouse_entity_clear() = es_direct::sc_mouse_entity_clear;
-    fn sc_mouse_entity_load(axis: u32) = ui15a_direct::sc_mouse_entity_load;
-    fn sc_mouse_entity_present() -> bool = es_direct::sc_mouse_entity_present;
-    fn sc_mouse_entity_value() -> i64 = ui15a_direct::sc_mouse_entity_value;
-    fn sc_mouse_entity_normalized() -> i64 = ui15a_direct::sc_mouse_entity_normalized;
-    fn sc_cam_cos(angle: f32) -> f32 = ee_base::math::um::um_cos;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;

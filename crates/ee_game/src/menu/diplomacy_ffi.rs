@@ -18,6 +18,10 @@ pub(crate) fn set_checked(control: u32, checked: bool) {
 }
 
 impl DiplomacyHost for Form {
+    fn close_screen(&mut self, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::close_form();
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         use crate::menu::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_SHOW};
         use crate::menu::settings_form::{

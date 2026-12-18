@@ -7,23 +7,18 @@ pub(crate) use draft::MapDraft;
 pub(crate) use rows::{MapKind, MapRow};
 
 use crate::editor::editor_form::SharedEditorModel;
-use crate::editor::editor_players::SeplHost;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MapAction {
+    Blank { width: i32, height: i32, terrain: i32 },
+    Random { size: i32, style: i32 },
+}
 
-// ---- the shared maker's additions (`SeplMake`, `ee_screenscpp_sepl`)
+pub(super) trait MapHost {
+    fn create(&mut self, action: MapAction);
+    fn draw_seed(&mut self) -> i32;
+    fn set_seed(&mut self, seed: i32);
+}
 
-// ---- the tab's host (`ee_screenscpp_semp`)
-
-/// -> the terrain tables' count (`EETerrainTable::GetNumTables`) / whether table i0 is one of the editor's (not
-/// NULL, `mIsInEditor`), its id into i1 and its name string into i2.
-pub const EE_SCREENS_SEMP_OP_TERRAIN_COUNT: u32 = 500;
-pub const EE_SCREENS_SEMP_OP_TERRAIN: u32 = 501;
-/// The blank map action (width i0, height i1, terrain id i2) / the random map action (size i0, style i1) made.
-pub const EE_SCREENS_SEMP_OP_BLANK_MAP: u32 = 511;
-pub const EE_SCREENS_SEMP_OP_RANDOM_MAP: u32 = 512;
-/// -> a new seed (`URandomIntegers` seeded with the time, 0..1000000) given to the user interface / the user
-/// interface's seed set to i0.
-pub const EE_SCREENS_SEMP_OP_SEED_DRAW: u32 = 513;
-pub const EE_SCREENS_SEMP_OP_SEED_SET: u32 = 514;
 // the language's strings (`ee/EEStringIDs.h`; a unit test reads them)
 const IDS_MAP_WIDTH: u32 = 20013;
 const IDS_SE_MAP_MAP_HEIGHT: u32 = 20001;
@@ -168,23 +163,6 @@ pub fn kind_controls(id: u32) -> &'static [u32] {
     }
 }
 
-fn call<H: SeplHost + ?Sized>(
-    h: &mut H,
-    op: u32,
-    p: [usize; 3],
-    i: [i32; 4],
-    f: [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> (i32, [i32; 4], [f32; 4]) {
-    let (mut i, mut f) = (i, f);
-    let r = h.op(op, p, &mut i, &mut f, sim_world);
-    (r, i, f)
-}
-
-fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p0: usize, a: i32, b: i32, sim_world: &mut ee_sim::World) -> i32 {
-    call(h, op, [p0, 0, 0], [a, b, 0, 0], [0.0; 4], sim_world).0
-}
-
 /// One blank-map elevation import. The base name is in the game's encoding, without an extension.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapElevation {
@@ -203,23 +181,11 @@ pub struct MapTab {
 }
 
 impl MapTab {
-    pub(crate) fn from_tables<H: SeplHost + ?Sized>(
-        h: &mut H,
-        model: SharedEditorModel,
-        sim_world: &mut ee_sim::World,
-    ) -> Self {
-        let mut t = MapTab { model, terrains: Vec::new() };
-        let mut names = Vec::new();
-        let n = op(h, EE_SCREENS_SEMP_OP_TERRAIN_COUNT, 0, 0, 0, sim_world);
-        for k in 0..n.max(0) {
-            let (ok, i, _) = call(h, EE_SCREENS_SEMP_OP_TERRAIN, [0; 3], [k, 0, 0, 0], [0.0; 4], sim_world);
-            if ok != 0 {
-                t.terrains.push(i[1]);
-                names.push(i[2] as u32);
-            }
-        }
-        t.model.lock().map_mut().terrain_names = names;
-        t
+    pub(super) fn from_tables(model: SharedEditorModel, rows: impl IntoIterator<Item = (i32, u32, bool)>) -> Self {
+        let (terrains, names) =
+            rows.into_iter().filter(|&(id, _, visible)| id >= 0 && visible).map(|(id, name, _)| (id, name)).unzip();
+        model.lock().map_mut().terrain_names = names;
+        Self { model, terrains }
     }
 }
 
@@ -266,34 +232,37 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct Rec {
-        ops: Vec<(u32, usize, [i32; 4])>,
-
-        values: std::collections::BTreeMap<usize, i32>,
+    #[derive(Debug, PartialEq, Eq)]
+    enum Step {
+        Create(MapAction),
+        Draw,
+        Seed(i32),
     }
 
-    impl SeplHost for Rec {
-        fn op(
-            &mut self,
-            op: u32,
-            p: [usize; 3],
-            i: &mut [i32; 4],
-            _f: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            match op {
-                EE_SCREENS_SEMP_OP_TERRAIN_COUNT => return 3,
-                EE_SCREENS_SEMP_OP_TERRAIN => {
-                    i[1] = 100 + i[0];
-                    i[2] = 7;
-                    return (i[0] != 1) as i32;
-                }
-                _ => {}
-            }
-            self.ops.push((op, p[0], *i));
-            self.values.get(&p[0]).copied().unwrap_or_default()
+    #[derive(Default)]
+    struct Rec(Vec<Step>);
+
+    impl MapHost for Rec {
+        fn create(&mut self, action: MapAction) {
+            self.0.push(Step::Create(action));
         }
+        fn draw_seed(&mut self) -> i32 {
+            self.0.push(Step::Draw);
+            9876
+        }
+        fn set_seed(&mut self, seed: i32) {
+            self.0.push(Step::Seed(seed));
+        }
+    }
+
+    #[test]
+    fn terrain_names_keep_picker_order_and_skip_hidden_and_invalid_rows() {
+        let tab = MapTab::from_tables(
+            SharedEditorModel::default(),
+            [(11, 22, true), (21, 42, false), (-1, 33, true), (5, 8, true)],
+        );
+        assert_eq!(tab.terrains, [11, 5]);
+        assert_eq!(tab.model.lock().map.terrain_names, [22, 8]);
     }
 
     #[test]
@@ -335,11 +304,36 @@ mod tests {
     }
 
     #[test]
-    fn draft_creation_uses_only_world_actions_and_keeps_the_request_stable() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut h = Rec::default();
-        let tab = MapTab::from_tables(&mut h, SharedEditorModel::default(), sim_world);
+    fn random_map_publishes_seed_before_reentrant_submission() {
+        struct Reentrant(SharedEditorModel);
+        impl MapHost for Reentrant {
+            fn draw_seed(&mut self) -> i32 {
+                self.0.lock().map_mut().styles.push("Next".into());
+                4242
+            }
 
+            fn set_seed(&mut self, _: i32) {
+                panic!("a random request draws its own seed");
+            }
+
+            fn create(&mut self, action: MapAction) {
+                assert_eq!(action, MapAction::Random { size: 0, style: 0 });
+                let m = self.0.lock();
+                assert_eq!(m.map.text(ID_SEED_LABEL, &mut |_| unreachable!()), "4242");
+                assert_eq!(m.map.styles, ["Next"]);
+            }
+        }
+
+        let model = SharedEditorModel::default();
+        model.lock().map_mode = MapMode::Random;
+        let tab = MapTab::from_tables(model.clone(), []);
+        tab.create_from_model(&mut Reentrant(model));
+    }
+
+    #[test]
+    fn draft_creation_uses_only_world_actions_and_keeps_the_request_stable() {
+        let mut h = Rec::default();
+        let tab = MapTab::from_tables(SharedEditorModel::default(), [(100, 7, true), (101, 7, false), (102, 7, true)]);
         assert_eq!(tab.terrains, [100, 102]);
 
         {
@@ -369,12 +363,8 @@ mod tests {
                 draft.edit(id, text.into());
             }
         }
-        h.ops.clear();
-        tab.create_from_model(&mut h, sim_world);
-        assert_eq!(
-            h.ops,
-            [(EE_SCREENS_SEMP_OP_BLANK_MAP, 0, [50, 60, 102, 0]), (EE_SCREENS_SEMP_OP_SEED_DRAW, 0, [0; 4]),]
-        );
+        tab.create_from_model(&mut h);
+        assert_eq!(h.0, [Step::Create(MapAction::Blank { width: 50, height: 60, terrain: 102 }), Step::Draw]);
         tab.model.lock().map_mut().pick(ID_ELEVATION_FILE, 0);
         assert_eq!(
             tab.model.lock().map_elevation,
@@ -386,15 +376,11 @@ mod tests {
                 land_cutoff: 40
             })
         );
-        for (mode, seed_call) in [
-            (MapMode::Seeded, (EE_SCREENS_SEMP_OP_SEED_SET, 0, [4321, 0, 0, 0])),
-            (MapMode::Random, (EE_SCREENS_SEMP_OP_SEED_DRAW, 0, [0; 4])),
-        ] {
+        for (mode, seed_call) in [(MapMode::Seeded, Step::Seed(4321)), (MapMode::Random, Step::Draw)] {
             tab.model.lock().map_mode = mode;
-            h.ops.clear();
-            h.values.insert(0, 9876);
-            tab.create_from_model(&mut h, sim_world);
-            assert_eq!(h.ops, [seed_call, (EE_SCREENS_SEMP_OP_RANDOM_MAP, 0, [2, 1, 0, 0])]);
+            h.0.clear();
+            tab.create_from_model(&mut h);
+            assert_eq!(h.0, [seed_call, Step::Create(MapAction::Random { size: 2, style: 1 })]);
             assert!(tab.model.lock().map_elevation.is_none());
         }
         assert_eq!(tab.model.lock().map.text(ID_SEED_LABEL, &mut |_| unreachable!()), "9876");

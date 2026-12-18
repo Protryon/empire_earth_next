@@ -7,26 +7,18 @@ mod rows;
 use crate::editor::editor_form::SharedEditorModel;
 pub(crate) use rows::TerrainRow;
 
-use crate::editor::editor_elevation::{EE_SCREENS_SEEL_OP_HIGHLIGHT, EE_SCREENS_SEEL_OP_MOUSE};
-use crate::editor::editor_players::SeplHost;
+use super::editor_elevation::{BrushHost, BrushPick};
+use super::editor_setnx::{Tables, Terrain};
 
-/// Highlight the terrain tile at the mouse point.
-pub const EE_SCREENS_SEEL_HIGHLIGHT_POINT: i32 = 1;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TerrainChange {
+    Load(i32),
+    Unload(i32),
+}
 
-use crate::editor::editor_setnx::{Tables, Terrain};
-
-pub const EE_SCREENS_SETN_OP_POST: u32 = 1021;
-
-/// The tab's members (`ee_screens_setn_call`).
-pub const EE_SCREENS_SETN_UPDATE: u32 = 1;
-pub const EE_SCREENS_SETN_MOUSE_MOVE: u32 = 2;
-pub const EE_SCREENS_SETN_ENTER: u32 = 3;
-pub const EE_SCREENS_SETN_LEAVE: u32 = 4;
-/// The type list's and the colour list's selection-changed events (the list at p).
-#[cfg(test)]
-pub const EE_SCREENS_SETN_TYPE_CHANGE: u32 = 5;
-#[cfg(test)]
-pub const EE_SCREENS_SETN_COLOR_CHANGE: u32 = 6;
+pub(super) trait TerrainHost {
+    fn post(&mut self, change: TerrainChange, world: &mut ee_sim::World);
+}
 
 /// The gate's reads (`ee_screens_setn_get`): the selected terrain, the terrains' count and ids, the colour types'.
 pub const EE_SCREENS_SETN_GET_SELECTED: u32 = 1;
@@ -48,8 +40,6 @@ const ID_TYPE_LIST: u32 = 0xcc;
 const ID_COLOR_LABEL: u32 = 0xce;
 const ID_COLOR_LIST: u32 = 0xcf;
 
-const LOAD: i32 = 0x408;
-const UNLOAD: i32 = 0x409;
 /// Painting mode shared by the editor, its paint area and the legacy radio callbacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TerrainPaintMode {
@@ -85,23 +75,6 @@ pub(crate) struct TerrainSelection {
 }
 
 pub(crate) const PALETTE_ROWS: usize = 5;
-
-fn call<H: SeplHost + ?Sized>(
-    h: &mut H,
-    op: u32,
-    p: [usize; 3],
-    i: [i32; 4],
-    f: [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> (i32, [i32; 4], [f32; 4]) {
-    let (mut i, mut f) = (i, f);
-    let r = h.op(op, p, &mut i, &mut f, sim_world);
-    (r, i, f)
-}
-
-fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], i: [i32; 4], sim_world: &mut ee_sim::World) -> i32 {
-    call(h, op, p, i, [0.0; 4], sim_world).0
-}
 
 /// The paint area's action (`CreatePaintAction`): none, a terrain (its id, the colour type's id), the bulldozer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -167,46 +140,42 @@ impl TerrainTab {
         self.ramps = self.colours.iter().map(|&(index, _)| ramp(index)).collect();
     }
 
-    fn post<H: SeplHost + ?Sized>(&self, h: &mut H, message: i32, terrain: usize, sim_world: &mut ee_sim::World) {
-        op(h, EE_SCREENS_SETN_OP_POST, [self.form, 0, 0], [message, self.terrains[terrain].id, 0, 0], sim_world);
-    }
-
-    pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(super) fn enter<H: TerrainHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.model.lock().terrain_active = true;
         let selected = self.model.lock().terrain.kind;
         self.refresh_preview();
         if let Some(s) = selected {
-            self.post(h, LOAD, s as usize, sim_world);
+            h.post(TerrainChange::Load(self.terrains[s as usize].id), sim_world);
         }
     }
 
     /// The selected preview persists when the tab closes, but the list no longer shows thumbnails.
-    pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(super) fn leave<H: TerrainHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let selected = self.model.lock().terrain.kind;
         if let Some(s) = selected {
             if (s as usize) < self.terrains.len() {
-                self.post(h, UNLOAD, s as usize, sim_world);
+                h.post(TerrainChange::Unload(self.terrains[s as usize].id), sim_world);
             }
         }
         self.model.lock().terrain_active = false;
     }
 
     /// `SelectTerrain(line)`: the old terrain unloaded, the new one loaded (none out of range).
-    pub fn select_terrain<H: SeplHost + ?Sized>(&self, h: &mut H, line: u32, sim_world: &mut ee_sim::World) {
+    pub(super) fn select_terrain<H: TerrainHost + ?Sized>(&self, h: &mut H, line: u32, sim_world: &mut ee_sim::World) {
         let old = self.model.lock().terrain.kind;
         if let Some(old) = old {
-            self.post(h, UNLOAD, old as usize, sim_world);
+            h.post(TerrainChange::Unload(self.terrains[old as usize].id), sim_world);
         }
         if (line as usize) < self.terrains.len() {
             self.model.lock().terrain.kind = Some(line);
-            self.post(h, LOAD, line as usize, sim_world);
+            h.post(TerrainChange::Load(self.terrains[line as usize].id), sim_world);
         } else {
             self.model.lock().terrain.kind = None;
         }
     }
 
     /// The iced lists supply the chosen row directly. The type list also selects its default colour.
-    pub(crate) fn pick_type<H: SeplHost + ?Sized>(&self, h: &mut H, row: u32, sim_world: &mut ee_sim::World) {
+    pub(super) fn pick_type<H: TerrainHost + ?Sized>(&self, h: &mut H, row: u32, sim_world: &mut ee_sim::World) {
         if let Some(&set) = self.sets.get(row as usize) {
             {
                 let mut model = self.model.lock();
@@ -228,26 +197,15 @@ impl TerrainTab {
         }
     }
 
-    /// `Update`: the highlight follows the mouse while the editor is the current form.
-    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let (current, _, f) = call(h, EE_SCREENS_SEEL_OP_MOUSE, [self.form, 0, 0], [0; 4], [0.0; 4], sim_world);
-        if current != 0 {
-            self.mouse_move(h, [f[0], f[1]], sim_world);
+    pub(super) fn update(&self, host: &mut impl BrushHost, world: &ee_sim::World) {
+        if let Some(at) = host.current_mouse(self.form) {
+            self.mouse_move(host, at, world);
         }
     }
 
-    /// `MouseMove(location)`: the brush highlight at the map point under it inside the game view (centred unless
-    /// the bulldozer is checked), else hidden.
-    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, at: [f32; 2], sim_world: &mut ee_sim::World) {
-        let bulldozer = self.model.lock().terrain.mode == TerrainPaintMode::Bulldozer;
-        call(
-            h,
-            EE_SCREENS_SEEL_OP_HIGHLIGHT,
-            [self.form, 0, 0],
-            [EE_SCREENS_SEEL_HIGHLIGHT_POINT, i32::from(!bulldozer), 0, 0],
-            [at[0], at[1], 0.0, 0.0],
-            sim_world,
-        );
+    pub(super) fn mouse_move(&self, host: &mut impl BrushHost, at: [f32; 2], world: &ee_sim::World) {
+        let centered = self.model.lock().terrain.mode != TerrainPaintMode::Bulldozer;
+        host.highlight(self.form, at, BrushPick::Ground { centered }, world);
     }
 
     /// `CreatePaintAction`'s choice: the terrain radio checked, a terrain with its colour type (the selected one, else

@@ -1144,32 +1144,27 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn call(
             &mut self,
             _form: u32,
-            _op: u32,
-            _a: u32,
-            _b: u32,
-            _c: u32,
-            _d: u32,
+            _request: crate::lobby::lobby_form::LobbyCall,
             _sim_world: &mut ee_sim::World,
         ) -> u32 {
             0
         }
-        fn text(&mut self, _form: u32, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-            Vec::new()
+        fn close_form(&mut self) {
+            panic!("unexpected lobby close while reading snapshot")
         }
         fn text_checked(
             &mut self,
             _form: u32,
-            _which: u32,
-            _arg: u32,
+            field: crate::lobby::lobby_form::LobbyText,
             _sim_world: &mut ee_sim::World,
         ) -> Option<Vec<u8>> {
+            let _ = field;
             None
         }
         fn put_text(
             &mut self,
             _form: u32,
-            _which: u32,
-            _arg: u32,
+            _target: crate::lobby::lobby_form::TextTarget,
             _text: &[u8],
             _sim_world: &mut ee_sim::World,
         ) -> u32 {

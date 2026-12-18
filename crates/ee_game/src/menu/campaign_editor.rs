@@ -12,7 +12,6 @@ use crate::menu::menus::{
     EE_SCREENS_GAME_CREATE_EDITOR, EE_SCREENS_GAME_START_EDITOR, EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_STRING,
 };
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 
 // ---- the events (EEScreenEvent::mEvent; the editor is form 24)
 
@@ -336,6 +335,13 @@ pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> Control
 
 /// The toolkit's and the model's calls, on the event's form. Texts are the game's UTF-8 bytes.
 pub trait CampaignEditorHost {
+    #[cfg(not(test))]
+    fn close_screen(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn close_screen(&mut self, world: &mut ee_sim::World) {
+        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, world);
+    }
+
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
     fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
@@ -641,7 +647,7 @@ fn show_editor<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim
 }
 
 fn close_form<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    h.call(EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
+    h.close_screen(sim_world);
 }
 
 /// One of the editor's events; `None` for another form's, else its `ProcessEvent` result (a callback's is 0).

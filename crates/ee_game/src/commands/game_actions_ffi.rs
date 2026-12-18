@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use ee_base::fs::FileHandle;
 use ee_sim::world::game_hooks::SharedWorld;
 
-use crate::commands::game_actions::{EeScreensGaFields, EeScreensGaValue, Ga, GaEditorCall, GaHost};
+use crate::commands::game_actions::{EeScreensGaFields, EeScreensGaValue, Ga, GaEditorCall, GaHost, ViewCommand};
 use crate::commands::game_actions_host::{ee_screens_gah_run, GaCpp};
 
 mod sys {
@@ -360,10 +360,6 @@ fn record_case(
             crate::gamecpp::session_objs::clear_communications();
             0
         }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_FOLLOWING_OFF) => {
-            screen.action_session().camera.set_following(false);
-            0
-        }
         // the communications' state (the network engine's) and the client's and server's plain tails (only a LAN
         // game reaches these)
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_IS_SERVER) => crate::gamecpp::net::global().is_server() as i64,
@@ -401,45 +397,6 @@ fn record_case(
         // the edge scroll's speed (the preferences' settings record: GetSideScrollSpeed)
         (EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_SPEED) => {
             f[0] = crate::gamecpp::global_objects::with_settings(|prefs| prefs.mSideScrollSpeed);
-            0
-        }
-        // the camera's and the mini map's Rust calls (as the inline members make them)
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_SET_LOCATION) => {
-            let at = ee_base::math::types::Ge3DPoint::new(f[0], f[1], f[2]);
-            screen.action_camera(sim_world).set_location(at, false, true, sim_world);
-            0
-        }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_KEEP_ZOOM) => {
-            let zoom = screen.action_session().camera.zoom();
-            screen.action_camera(sim_world).set_zoom(zoom, sim_world);
-            0
-        }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_CHANGED) => {
-            screen.action_camera(sim_world).set_changed();
-            0
-        }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_ZOOM) => {
-            f[0] = screen.action_session().camera.zoom();
-            0
-        }
-        (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_SCROLL) => {
-            screen.action_camera(sim_world).scroll(f[0], f[1], sim_world);
-            0
-        }
-        _ if key == EE_SCREENS_GAH_CAM_SET_ZOOM => {
-            screen.action_camera(sim_world).set_zoom(f[0], sim_world);
-            0
-        }
-        _ if key == EE_SCREENS_GAH_CAM_SET_MODE => {
-            screen.action_camera(sim_world).set_mode(i[1] as i32, sim_world);
-            0
-        }
-        _ if key == EE_SCREENS_GAH_CAM_UPDATE => {
-            crate::gamecpp::camera_host::update(screen.action_owner(), screen.action_session(), f[0], sim_world);
-            0
-        }
-        (EE_SCREENS_GA_OP_MINI_MAP, EE_SCREENS_GA_MM_REFRESH) => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(sim_world);
             0
         }
         // The world's unit i0, references and releases.
@@ -518,7 +475,58 @@ fn tech(key: u32, i: &[i64; 8], sim_world: &ee_sim::World) -> Option<i64> {
     })(sim_world))
 }
 
+fn minimap_matrix() -> [f32; 6] {
+    let m = crate::gamecpp::global_objects::minimap_transformation().m;
+    [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
+}
+
 impl GaHost for CommandContext<'_> {
+    fn change_view(&mut self, command: ViewCommand, world: &mut ee_sim::World) {
+        use super::game_actions_host::{follow_steps, FollowStep};
+        match command {
+            ViewCommand::SetLocation([x, y, z]) => {
+                let at = ee_base::math::types::Ge3DPoint::new(x, y, z);
+                self.action_camera(world).set_location(at, false, true, world);
+            }
+            ViewCommand::PreserveZoom => {
+                let zoom = self.action_session().camera.zoom();
+                self.action_camera(world).set_zoom(zoom, world);
+            }
+            ViewCommand::MarkChanged => self.action_camera(world).set_changed(),
+            ViewCommand::Follow(unit) => {
+                for step in follow_steps(unit) {
+                    match step {
+                        FollowStep::SetZoom(zoom) => self.action_camera(world).set_zoom(zoom, world),
+                        FollowStep::SetMode(mode) => self.action_camera(world).set_mode(mode, world),
+                        FollowStep::Focus(unit) => {
+                            let target = crate::gamecpp::records::complex_of(unit.get(), world);
+                            self.action_camera(world).focus_unit(target, world);
+                        }
+                        FollowStep::MarkChanged => self.action_camera(world).set_changed(),
+                        FollowStep::Update(dt) => {
+                            crate::gamecpp::camera_host::update(self.action_owner(), self.action_session(), dt, world);
+                        }
+                    }
+                }
+            }
+            ViewCommand::Scroll { dx, dy } => self.action_camera(world).scroll(dx, dy, world),
+            ViewCommand::StopFollowing => self.action_session().camera.set_following(false),
+            ViewCommand::RefreshMinimap => {
+                crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(world);
+            }
+        }
+    }
+
+    fn camera_zoom(&mut self, _: &mut ee_sim::World) -> f32 {
+        self.action_session().camera.zoom()
+    }
+
+    fn minimap_point(&mut self, action: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
+        let p = action.data.point;
+        let [x, y] = crate::hud::mini_map::apply(&minimap_matrix(), [p.x, p.y]);
+        (x, y)
+    }
+
     fn select_units(
         &mut self,
         _: &mut EeScreensGaFields,
@@ -606,9 +614,9 @@ pub(crate) fn run_minimap(
     session: &SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let m = crate::gamecpp::global_objects::minimap_transformation().m;
+    let matrix = minimap_matrix();
     dispatch_queued(owner, crate::sim_world::WorldScope::outputs(sim_world), session, |h| {
-        Ga::hud_minimap(h, action, [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]], sim_world)
+        Ga::hud_minimap(h, action, matrix, sim_world)
     });
 }
 
@@ -825,11 +833,6 @@ fn direct_case(
             f[0] = out.x;
             f[1] = out.y;
             f[2] = out.z;
-            0
-        }
-        EE_SCREENS_GAH_CAM_MOVE_TO => {
-            let cx = crate::gamecpp::records::complex_of(p, sim_world);
-            screen.action_camera(sim_world).focus_unit(cx, sim_world);
             0
         }
         EE_SCREENS_GAH_N_POST_PAUSE => {

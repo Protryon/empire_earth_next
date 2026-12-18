@@ -41,9 +41,9 @@ use crate::menu::save_load::{
     EE_SCREENS_TEXT_SCENARIO_EXTENSION,
 };
 use crate::menu::settings_form::{
-    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CLOSE_FORM, EE_SCREENS_OP_COMBO_CLEAR,
-    EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_RAND, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_SRAND_TIME,
-    EE_SCREENS_OP_TRIGGER_HERE, EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT, EE_SCREENS_TEXT_LIST_DATA,
+    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT,
+    EE_SCREENS_OP_RAND, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_SRAND_TIME, EE_SCREENS_OP_TRIGGER_HERE,
+    EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT, EE_SCREENS_TEXT_LIST_DATA,
 };
 
 // ---- the events (EEScreenEvent::mEvent): form 26's, form 4's lobby screens, the boot question's answers
@@ -386,17 +386,198 @@ impl Default for LobbyForm {
     }
 }
 
+/// Requests from the lobby controller. The shared menu host and the
+/// original trace adapter encode these as their existing four-word calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyCall {
+    Show { control: u32, mode: u32 },
+    ComboSelect { control: u32, line: u32 },
+    TriggerHere { control: u32, trigger: Fire, event: u32 },
+    Trigger { form: u32, control: u32, trigger: Fire, event: u32 },
+    Lock(u32),
+    Rule { table: u32, index: u32 },
+    IsServer,
+    PlayerInfo { field: u32, slot: u32, value: u32 },
+    FormVisible(u32),
+    SetCheckbox { control: u32, checked: bool },
+    HasTrigger { control: u32, trigger: Fire },
+    ComboClear(u32),
+    TypeSelect { control: u32, line: Option<u32> },
+    ComboLines(u32),
+    CurrentFormIs(u32),
+    FindGenerator(u32),
+    Checkbox(u32),
+    RemoveFirstLine(u32),
+    FormListSelected { list_form: u32, control: u32 },
+    Xfer { slot: u32, transfer: u32 },
+    SetOption { option: u32, value: u32 },
+    OpenEvent { form: u32, event: u32 },
+    Pop,
+    ApplySaved,
+    HeaderPlayers,
+    FullPlayer(u32),
+    DifficultyLevels(u32),
+    SendOption { option: u32, value: u32 },
+    BootRefuse(u32),
+    BootFree,
+    StartServer { humans: u32, players: u32 },
+    SrandTime,
+    Rand,
+    StartLoading { humans: u32, seed: u32 },
+    SaveLastOptions,
+    LobbyRejoin,
+    IsClient,
+    Disconnect,
+    RemoveHost,
+    EntityIndex,
+    Push(u32),
+    RandomMapOptions,
+}
+
+impl LobbyCall {
+    pub(crate) fn host_fields(self) -> (u32, [u32; 4]) {
+        match self {
+            Self::Show { control, mode } => (EE_SCREENS_OP_SHOW, [control, mode, 0, 0]),
+            Self::ComboSelect { control, line } => (EE_SCREENS_OP_COMBO_SELECT, [control, line, 0, 0]),
+            Self::TriggerHere { control, trigger, event } => {
+                (EE_SCREENS_OP_TRIGGER_HERE, [control, trigger.trigger(), event, 0])
+            }
+            Self::Trigger { form, control, trigger, event } => {
+                (EE_SCREENS_OP_TRIGGER, [form, control, trigger.trigger(), event])
+            }
+            Self::Lock(value) => (EE_SCREENS_GAME_LE_LOCK, [value, 0, 0, 0]),
+            Self::Rule { table, index } => (EE_SCREENS_GAME_LE_RULE, [table, index, 0, 0]),
+            Self::IsServer => (EE_SCREENS_GAME_IS_SERVER, [0, 0, 0, 0]),
+            Self::PlayerInfo { field, slot, value } => (EE_SCREENS_GAME_LE_PLAYER_INFO, [field, slot, value, 0]),
+            Self::FormVisible(value) => (EE_SCREENS_OP_LE_FORM_VISIBLE, [value, 0, 0, 0]),
+            Self::SetCheckbox { control, checked } => (EE_SCREENS_OP_SET_CHECKBOX, [control, u32::from(checked), 0, 0]),
+            Self::HasTrigger { control, trigger } => (EE_SCREENS_OP_LE_HAS_TRIGGER, [control, trigger.trigger(), 0, 0]),
+            Self::ComboClear(value) => (EE_SCREENS_OP_COMBO_CLEAR, [value, 0, 0, 0]),
+            Self::TypeSelect { control, line } => {
+                (EE_SCREENS_OP_LE_TYPE_SELECT, [control, u32::from(line.is_some()), line.unwrap_or(0), 0])
+            }
+            Self::ComboLines(value) => (EE_SCREENS_OP_LE_COMBO_LINES, [value, 0, 0, 0]),
+            Self::CurrentFormIs(value) => (EE_SCREENS_OP_CURRENT_FORM_IS, [value, 0, 0, 0]),
+            Self::FindGenerator(value) => (EE_SCREENS_GAME_LE_FIND_GENERATOR, [value, 0, 0, 0]),
+            Self::Checkbox(value) => (EE_SCREENS_OP_CHECKBOX, [value, 0, 0, 0]),
+            Self::RemoveFirstLine(value) => (EE_SCREENS_OP_LE_COMBO_DELETE_LINE, [value, 0, 0, 0]),
+            Self::FormListSelected { list_form, control } => {
+                (EE_SCREENS_OP_FORM_LIST_SELECTED, [list_form, control, 0, 0])
+            }
+            Self::Xfer { slot, transfer } => (EE_SCREENS_GAME_LE_XFER, [slot, transfer, 0, 0]),
+            Self::SetOption { option, value } => (EE_SCREENS_GAME_LE_SET_OPTION, [option, value, 0, 0]),
+            Self::OpenEvent { form, event } => (EE_SCREENS_OP_OPEN_EVENT, [form, event, 0, 0]),
+            Self::Pop => (EE_SCREENS_OP_POP, [0, 0, 0, 0]),
+            Self::ApplySaved => (EE_SCREENS_GAME_LE_APPLY_SAVED, [0, 0, 0, 0]),
+            Self::HeaderPlayers => (EE_SCREENS_GAME_LE_HEADER_PLAYERS, [0, 0, 0, 0]),
+            Self::FullPlayer(value) => (EE_SCREENS_GAME_LE_FULL_PLAYER, [value, 0, 0, 0]),
+            Self::DifficultyLevels(value) => (EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS, [value, 0, 0, 0]),
+            Self::SendOption { option, value } => (EE_SCREENS_GAME_LE_SEND_OPTION, [option, value, 0, 0]),
+            Self::BootRefuse(value) => (EE_SCREENS_GAME_LE_BOOT_REFUSE, [value, 0, 0, 0]),
+            Self::BootFree => (EE_SCREENS_GAME_LE_BOOT_FREE, [0, 0, 0, 0]),
+            Self::StartServer { humans, players } => (EE_SCREENS_GAME_LE_START_SERVER, [humans, players, 0, 0]),
+            Self::SrandTime => (EE_SCREENS_OP_SRAND_TIME, [0, 0, 0, 0]),
+            Self::Rand => (EE_SCREENS_OP_RAND, [0, 0, 0, 0]),
+            Self::StartLoading { humans, seed } => (EE_SCREENS_GAME_LE_START_LOADING, [humans, seed, 0, 0]),
+            Self::SaveLastOptions => (EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, [0, 0, 0, 0]),
+            Self::LobbyRejoin => (EE_SCREENS_GAME_LE_LOBBY_REJOIN, [0, 0, 0, 0]),
+            Self::IsClient => (EE_SCREENS_GAME_LE_IS_CLIENT, [0, 0, 0, 0]),
+            Self::Disconnect => (EE_SCREENS_GAME_LE_DISCONNECT, [0, 0, 0, 0]),
+            Self::RemoveHost => (EE_SCREENS_GAME_LE_REMOVE_HOST, [0, 0, 0, 0]),
+            Self::EntityIndex => (EE_SCREENS_OP_ENTITY_INDEX, [0, 0, 0, 0]),
+            Self::Push(value) => (EE_SCREENS_OP_PUSH, [value, 0, 0, 0]),
+            Self::RandomMapOptions => (EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, [0, 0, 0, 0]),
+        }
+    }
+}
+
+/// Text lookups used by random map setup and the file picker. Only the
+/// adapter to the shared menu host needs to encode control and line numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyText {
+    Engine(u32),
+    GeneratorDisplay(u32),
+    GeneratorName(u32),
+    MapDisplay(u32),
+    MapType,
+    CheckLabel(u32),
+    MissingFiles,
+    SelectedFile(u32),
+    SavedExtension,
+    ScenarioExtension,
+    SavedName,
+    ScenarioName,
+}
+
+impl LobbyText {
+    pub(crate) fn host_fields(self) -> (u32, u32) {
+        match self {
+            Self::Engine(index) => (EE_SCREENS_TEXT_LE_ENGINE, index),
+            Self::GeneratorDisplay(index) => (EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, index),
+            Self::GeneratorName(index) => (EE_SCREENS_TEXT_LE_GENERATOR_NAME, index),
+            Self::MapDisplay(source) => (EE_SCREENS_TEXT_LE_MAP_DISPLAY, source),
+            Self::MapType => (EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY),
+            Self::CheckLabel(control) => (EE_SCREENS_TEXT_LE_CHECK_LABEL, control),
+            Self::MissingFiles => (EE_SCREENS_TEXT_LE_MISSING, 0),
+            Self::SelectedFile(line) => (EE_SCREENS_TEXT_LIST_DATA, LE_LOAD_LIST << 16 | line),
+            Self::SavedExtension => (EE_SCREENS_TEXT_SAVED_EXTENSION, 0),
+            Self::ScenarioExtension => (EE_SCREENS_TEXT_SCENARIO_EXTENSION, 0),
+            Self::SavedName => (EE_SCREENS_TEXT_LOAD_SAVED_NAME, 0),
+            Self::ScenarioName => (EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0),
+        }
+    }
+}
+
+/// Destinations for text supplied by the lobby controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextTarget {
+    Label(u32),
+    Append(u32),
+    Insert { control: u32, line: u32 },
+    Message,
+    MapType,
+    SendMapType(u32),
+    CheckLoad,
+    OpenHeader(u32),
+    BootQuestion,
+    SavedName,
+    ScenarioName,
+    FileList,
+}
+
+impl TextTarget {
+    pub(crate) fn host_fields(self) -> (u32, u32) {
+        match self {
+            Self::Label(control) => (EE_SCREENS_TEXT_LABEL, control),
+            Self::Append(control) => (EE_SCREENS_TEXT_COMBO_APPEND, control),
+            Self::Insert { control, line } => (EE_SCREENS_TEXT_COMBO_INSERT, control << 16 | line),
+            Self::Message => (EE_SCREENS_TEXT_MESSAGE, 1),
+            Self::MapType => (EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY),
+            Self::SendMapType(line) => (EE_SCREENS_TEXT_LE_SEND_MAP_TYPE, line),
+            Self::CheckLoad => (EE_SCREENS_TEXT_LE_CHECK_LOAD, 0),
+            Self::OpenHeader(load_type) => (EE_SCREENS_TEXT_LE_OPEN_HEADER, load_type),
+            Self::BootQuestion => (EE_SCREENS_TEXT_LE_BOOT_QUESTION, 0),
+            Self::SavedName => (EE_SCREENS_TEXT_LOAD_SAVED_NAME, 0),
+            Self::ScenarioName => (EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0),
+            Self::FileList => (EE_SCREENS_TEXT_FILE_LIST, LE_FORM_LOAD << 16 | LE_LOAD_LIST),
+        }
+    }
+}
+
 /// The toolkit's and the game's calls of the lobby. `form` names the form a call acts on ([`LE_FORM_EVENT`]: the
 /// event's). Texts are the game's UTF-8 bytes.
 pub trait LobbyHost {
     fn epoch_titles(&self, sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles;
-    /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` on `form` with up to four arguments and an answer.
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
-    fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
+    /// Execute a controller request on the specified form.
+    fn call(&mut self, form: u32, request: LobbyCall, sim_world: &mut ee_sim::World) -> u32;
+    fn close_form(&mut self);
+    fn text(&mut self, form: u32, field: LobbyText, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.text_checked(form, field, sim_world).unwrap_or_default()
+    }
     /// A text of the game, `None` when the host says it is missing.
-    fn text_checked(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
+    fn text_checked(&mut self, form: u32, field: LobbyText, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
     /// A text into the game; the host's answer.
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
+    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
     /// A resource string.
     fn string(&mut self, id: u32) -> Vec<u8>;
     /// A combo box's `GetCurrentSelection`: whether it has one, and the value it wrote either way.
@@ -408,20 +589,17 @@ pub trait LobbyHost {
 
 // ---- small helpers over the host
 
-fn op<H: LobbyHost + ?Sized>(h: &mut H, form: u32, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
-    h.call(form, op, a, b, 0, 0, sim_world)
-}
 fn show<H: LobbyHost + ?Sized>(h: &mut H, form: u32, control: u32, mode: u32, sim_world: &mut ee_sim::World) {
-    op(h, form, EE_SCREENS_OP_SHOW, control, mode, sim_world);
+    h.call(form, LobbyCall::Show { control, mode }, sim_world);
 }
 fn label<H: LobbyHost + ?Sized>(h: &mut H, form: u32, control: u32, text: &[u8], sim_world: &mut ee_sim::World) {
-    h.put_text(form, EE_SCREENS_TEXT_LABEL, control, text, sim_world);
+    h.put_text(form, TextTarget::Label(control), text, sim_world);
 }
 fn select<H: LobbyHost + ?Sized>(h: &mut H, form: u32, control: u32, line: u32, sim_world: &mut ee_sim::World) {
-    op(h, form, EE_SCREENS_OP_COMBO_SELECT, control, line, sim_world);
+    h.call(form, LobbyCall::ComboSelect { control, line }, sim_world);
 }
 fn append<H: LobbyHost + ?Sized>(h: &mut H, form: u32, control: u32, text: &[u8], sim_world: &mut ee_sim::World) {
-    h.put_text(form, EE_SCREENS_TEXT_COMBO_APPEND, control, text, sim_world);
+    h.put_text(form, TextTarget::Append(control), text, sim_world);
 }
 /// A control's trigger event (0: none) on a named form or on the event's.
 fn trigger<H: LobbyHost + ?Sized>(
@@ -433,9 +611,9 @@ fn trigger<H: LobbyHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) {
     if form == LE_FORM_EVENT {
-        h.call(form, EE_SCREENS_OP_TRIGGER_HERE, control, fire.trigger(), event, 0, sim_world);
+        h.call(form, LobbyCall::TriggerHere { control, trigger: fire, event }, sim_world);
     } else {
-        h.call(form, EE_SCREENS_OP_TRIGGER, form, control, fire.trigger(), event, sim_world);
+        h.call(form, LobbyCall::Trigger { form, control, trigger: fire, event }, sim_world);
     }
 }
 /// Keep each lock paired with its release at the point where we enter
@@ -451,7 +629,7 @@ impl OptionsLock {
             Self::Read => EE_SCREENS_LE_READ_LOCK,
             Self::Write => EE_SCREENS_LE_WRITE_LOCK,
         };
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, request, 0, world);
+        h.call(LE_FORM_LOBBY, LobbyCall::Lock(request), world);
     }
 
     fn release<H: LobbyHost + ?Sized>(self, h: &mut H, world: &mut ee_sim::World) {
@@ -459,7 +637,7 @@ impl OptionsLock {
             Self::Read => EE_SCREENS_LE_READ_UNLOCK,
             Self::Write => EE_SCREENS_LE_WRITE_UNLOCK,
         };
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, request, 0, world);
+        h.call(LE_FORM_LOBBY, LobbyCall::Lock(request), world);
     }
 }
 pub(crate) fn read_options<H: LobbyHost + ?Sized, R>(
@@ -489,16 +667,16 @@ fn write_options<H: LobbyHost + ?Sized>(
     );
 }
 fn rule<H: LobbyHost + ?Sized>(h: &mut H, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
-    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RULE, which, arg, sim_world)
+    h.call(LE_FORM_LOBBY, LobbyCall::Rule { table: which, index: arg }, sim_world)
 }
 fn is_server<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
-    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_IS_SERVER, 0, 0, sim_world) != 0
+    h.call(LE_FORM_LOBBY, LobbyCall::IsServer, sim_world) != 0
 }
 fn message<H: LobbyHost + ?Sized>(h: &mut H, text: &[u8], sim_world: &mut ee_sim::World) {
-    h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_MESSAGE, 1, text, sim_world);
+    h.put_text(LE_FORM_LOBBY, TextTarget::Message, text, sim_world);
 }
 fn player_info<H: LobbyHost + ?Sized>(h: &mut H, field: u32, slot: u32, value: u32, sim_world: &mut ee_sim::World) {
-    h.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_PLAYER_INFO, field, slot as u32, value, 0, sim_world);
+    h.call(LE_FORM_LOBBY, LobbyCall::PlayerInfo { field, slot: slot as u32, value }, sim_world);
 }
 fn lobby_player<H: LobbyHost + ?Sized>(h: &mut H, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
     h.player(EE_SCREENS_LE_SOURCE_LOBBY, index as u32, sim_world)
@@ -566,7 +744,7 @@ pub fn show_player<H: LobbyHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) {
     const F: u32 = LE_FORM_LOBBY;
-    if op(h, F, EE_SCREENS_OP_LE_FORM_VISIBLE, F, 0, sim_world) == 0 {
+    if h.call(F, LobbyCall::FormVisible(F), sim_world) == 0 {
         return;
     }
     let c = context_view(h, host, sim_world);
@@ -583,12 +761,13 @@ pub fn show_player<H: LobbyHost + ?Sized>(
     if flags == LE_INFO_READY || flags == LE_SHOW_ALL {
         show(h, F, slot.wrapping_add(LE_READY), plan.ready[0] as u32, sim_world);
         show(h, F, slot.wrapping_add(LE_READY_BITMAP), plan.ready[1] as u32, sim_world);
-        op(h, F, EE_SCREENS_OP_SET_CHECKBOX, slot.wrapping_add(LE_READY), p.r.is_ready as u32, sim_world);
+        h.call(F, LobbyCall::SetCheckbox { control: slot.wrapping_add(LE_READY), checked: p.r.is_ready }, sim_world);
     }
     if flags == LE_INFO_COLOUR || flags == LE_SHOW_ALL {
         show(h, F, slot.wrapping_add(LE_COLOUR), plan.colour[0] as u32, sim_world);
         show(h, F, slot.wrapping_add(LE_COLOUR_LABEL), plan.colour[1] as u32, sim_world);
-        if op(h, F, EE_SCREENS_OP_LE_HAS_TRIGGER, slot.wrapping_add(LE_COLOUR), Fire::RightUp.trigger(), sim_world) != 0
+        if h.call(F, LobbyCall::HasTrigger { control: slot.wrapping_add(LE_COLOUR), trigger: Fire::RightUp }, sim_world)
+            != 0
         {
             if let Some(c) = s.lock().unwrap().colours.get_mut(slot as usize) {
                 *c = p.r.color;
@@ -657,7 +836,7 @@ fn fill_player_types<H: LobbyHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) {
     const F: u32 = LE_FORM_LOBBY;
-    op(h, F, EE_SCREENS_OP_COMBO_CLEAR, control, 0, sim_world);
+    h.call(F, LobbyCall::ComboClear(control), sim_world);
     for &line in players::player_type_lines(menu) {
         let text = match line {
             EE_SCREENS_LOBBY_LINE_NAME => p.name.clone(),
@@ -670,7 +849,7 @@ fn fill_player_types<H: LobbyHost + ?Sized>(
     }
     // LobbySelectPlayerType: the line without firing the box's change event
     let line = players::player_type_line(menu, p.r.kind);
-    h.call(F, EE_SCREENS_OP_LE_TYPE_SELECT, control, line.is_some() as u32, line.unwrap_or(0) as u32, 0, sim_world);
+    h.call(F, LobbyCall::TypeSelect { control, line }, sim_world);
 }
 
 /// `LobbyShowRowControls`: the ready, team, colour and bonus pairs (label, control); an editable team box gets its
@@ -707,9 +886,9 @@ fn show_name<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPlay
 /// `LobbyFillEngineBox`: the engines past the box's lines appended.
 fn fill_engine_box<H: LobbyHost + ?Sized>(h: &mut H, control: u32, sim_world: &mut ee_sim::World) {
     let count = rule(h, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world);
-    let mut k = op(h, LE_FORM_LOBBY, EE_SCREENS_OP_LE_COMBO_LINES, control, 0, sim_world);
+    let mut k = h.call(LE_FORM_LOBBY, LobbyCall::ComboLines(control), sim_world);
     while k < count {
-        let text = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_ENGINE, k, sim_world);
+        let text = h.text(LE_FORM_LOBBY, LobbyText::Engine(k), sim_world);
         append(h, LE_FORM_LOBBY, control, &text, sim_world);
         k += 1;
     }
@@ -733,7 +912,7 @@ fn show_engine<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPl
     if !ok || selection != engine {
         select(h, F, slot + LE_ENGINE, engine, sim_world);
     }
-    let text = h.text(F, EE_SCREENS_TEXT_LE_ENGINE, engine, sim_world);
+    let text = h.text(F, LobbyText::Engine(engine), sim_world);
     label(h, F, slot + LE_ENGINE_LABEL, &text, sim_world);
 }
 
@@ -801,7 +980,7 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
     let g = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
     let ready = host.r.is_ready;
     let server = is_server(h, sim_world);
-    if op(h, F, EE_SCREENS_OP_CURRENT_FORM_IS, F, 0, sim_world) == 0 {
+    if h.call(F, LobbyCall::CurrentFormIs(F), sim_world) == 0 {
         return;
     }
     const FLAGS: [(u32, u32, u32); EE_SCREENS_LOBBY_FLAGS] = [
@@ -814,7 +993,7 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
     ];
     let flags = [o.record_games, o.custom_civs, o.reveal_map, o.lock_teams, o.lock_speed, o.cheat_codes];
     let (type_selected, type_selection) = h.selection(F, LE_GAME_TYPE);
-    let found = op(h, F, EE_SCREENS_GAME_LE_FIND_GENERATOR, source, 0, sim_world);
+    let found = h.call(F, LobbyCall::FindGenerator(source), sim_world);
     let (epoch_selected, _) = h.selection(F, LE_EPOCH_START);
     let mut v = EeScreensLobbyOptionsView {
         load_type: o.load_type as i32,
@@ -836,7 +1015,7 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
         checked: [false; EE_SCREENS_LOBBY_FLAGS],
     };
     for (i, f) in FLAGS.iter().enumerate() {
-        v.checked[i] = op(h, F, EE_SCREENS_OP_CHECKBOX, f.0, 0, sim_world) != 0;
+        v.checked[i] = h.call(F, LobbyCall::Checkbox(f.0), sim_world) != 0;
     }
     let plan = options::show_options(&v);
     if plan.set_type_line {
@@ -859,11 +1038,11 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
     if plan.set_map_line {
         select(h, F, LE_MAP_TYPE, plan.map_line as u32, sim_world);
     }
-    let text = h.text(F, EE_SCREENS_TEXT_LE_MAP_DISPLAY, source, sim_world);
+    let text = h.text(F, LobbyText::MapDisplay(source), sim_world);
     label(h, F, LE_MAP_TYPE_LABEL, &text, sim_world);
     show_map_row(h, plan.map_rows, LE_MAP_TYPE_LABEL0, LE_MAP_TYPE, LE_MAP_TYPE_LABEL, sim_world);
     if plan.scenario_info {
-        let text = h.text(F, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+        let text = h.text(F, LobbyText::MapType, sim_world);
         label(h, F, LE_SCENARIO_INFO, &text, sim_world);
         show(h, F, LE_SCENARIO_INFO, LE_SHOWN, sim_world);
         show(h, F, LE_SCENARIO_INFO_LABEL, LE_SHOWN, sim_world);
@@ -921,9 +1100,9 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
     // codes row follows the plan (a multiplayer game keeps it as it is)
     for (i, f) in FLAGS.iter().enumerate() {
         if plan.set_checked[i] {
-            op(h, F, EE_SCREENS_OP_SET_CHECKBOX, f.0, flags[i] as u32, sim_world);
+            h.call(F, LobbyCall::SetCheckbox { control: f.0, checked: flags[i] }, sim_world);
         }
-        let text = h.text_checked(F, EE_SCREENS_TEXT_LE_CHECK_LABEL, f.0, sim_world).unwrap_or_default();
+        let text = h.text_checked(F, LobbyText::CheckLabel(f.0), sim_world).unwrap_or_default();
         label(h, F, f.2, &text, sim_world);
         let row = if i == 0 {
             EE_SCREENS_LOBBY_ROW_HIDDEN
@@ -945,7 +1124,7 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
             show(h, F, f.2, if edit_row { LE_HIDDEN } else { LE_SHOWN }, sim_world);
         }
     }
-    op(h, F, EE_SCREENS_OP_SET_CHECKBOX, LE_CHECK_VICTORY, 1, sim_world);
+    h.call(F, LobbyCall::SetCheckbox { control: LE_CHECK_VICTORY, checked: true }, sim_world);
     show(h, F, LE_CHECK_VICTORY, LE_HIDDEN, sim_world);
     show(h, F, LE_BITMAP_VICTORY, LE_HIDDEN, sim_world);
     show(h, F, LE_LABEL_VICTORY, LE_HIDDEN, sim_world);
@@ -993,16 +1172,16 @@ fn update_epoch_end<H: LobbyHost + ?Sized>(
     }
     let epochs = titles.count;
     let first = if selection == epochs as u32 { 0 } else { selection as i32 }; // random: every epoch
-    let limit = epochs.wrapping_sub(op(h, F, EE_SCREENS_OP_LE_COMBO_LINES, LE_EPOCH_END, 0, sim_world) as i32);
+    let limit = epochs.wrapping_sub(h.call(F, LobbyCall::ComboLines(LE_EPOCH_END), sim_world) as i32);
     if first > limit {
         for _ in limit..first {
-            op(h, F, EE_SCREENS_OP_LE_COMBO_DELETE_LINE, LE_EPOCH_END, 0, sim_world);
+            h.call(F, LobbyCall::RemoveFirstLine(LE_EPOCH_END), sim_world);
         }
     } else if first < limit {
         let mut i = limit - 1;
         while i >= first {
             let text = h.string(titles.title_id(i) as u32);
-            h.put_text(F, EE_SCREENS_TEXT_COMBO_INSERT, LE_EPOCH_END << 16, &text, sim_world);
+            h.put_text(F, TextTarget::Insert { control: LE_EPOCH_END, line: 0 }, &text, sim_world);
             i -= 1;
         }
     }
@@ -1011,7 +1190,7 @@ fn update_epoch_end<H: LobbyHost + ?Sized>(
 /// `LobbyUpdateForm`: the end epoch, the local slots' (and the host's option) events, the form enabled.
 pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_LOBBY;
-    if op(h, F, EE_SCREENS_OP_LE_FORM_VISIBLE, F, 0, sim_world) == 0 {
+    if h.call(F, LobbyCall::FormVisible(F), sim_world) == 0 {
         return;
     }
     read_options(
@@ -1104,12 +1283,12 @@ fn set_game_option_events<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_s
 /// host clears the slot's transfer.
 pub fn show_transfer_progress<H: LobbyHost + ?Sized>(h: &mut H, slot: u8, progress: u8, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_LOBBY;
-    if op(h, F, EE_SCREENS_OP_LE_FORM_VISIBLE, F, 0, sim_world) == 0 || slot == 0 || slot >= 16 {
+    if h.call(F, LobbyCall::FormVisible(F), sim_world) == 0 || slot == 0 || slot >= 16 {
         return;
     }
     let control = slot as u32 + LE_TRANSFER;
     if progress != 100 && progress != 0 {
-        if op(h, F, EE_SCREENS_OP_CURRENT_FORM_IS, F, 0, sim_world) != 0 {
+        if h.call(F, LobbyCall::CurrentFormIs(F), sim_world) != 0 {
             label(h, F, control, &number(progress as i64), sim_world);
             show(h, F, control, LE_SHOWN, sim_world);
         }
@@ -1152,7 +1331,7 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_world:
     }
     let generators = rule(h, EE_SCREENS_LE_RULE_GENERATORS, 0, sim_world);
     for j in 0..generators {
-        let text = h.text(F, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, j, sim_world);
+        let text = h.text(F, LobbyText::GeneratorDisplay(j), sim_world);
         append(h, F, LE_MAP_TYPE, &text, sim_world);
     }
     let levels = rule(h, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0, sim_world);
@@ -1234,14 +1413,9 @@ fn check_start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) 
     let mut load_ok = true;
     if o.load_type != 0 {
         let directory: &[u8] = if o.load_type == 2 { b"Saved Games\\" } else { b"Scenarios\\" };
-        let file = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
-        let outcome = h.put_text(
-            LE_FORM_LOBBY,
-            EE_SCREENS_TEXT_LE_CHECK_LOAD,
-            0,
-            &[&file[..], b"\0", directory].concat(),
-            sim_world,
-        );
+        let file = h.text(LE_FORM_LOBBY, LobbyText::MapType, sim_world);
+        let outcome =
+            h.put_text(LE_FORM_LOBBY, TextTarget::CheckLoad, &[&file[..], b"\0", directory].concat(), sim_world);
         load_problem(h, outcome, sim_world);
         load_ok = outcome == EE_SCREENS_LE_LOAD_OK;
     }
@@ -1274,7 +1448,7 @@ fn load_problem<H: LobbyHost + ?Sized>(h: &mut H, outcome: u32, sim_world: &mut 
     let text = match outcome {
         EE_SCREENS_LE_LOAD_NOT_FOUND => h.string(LE_IDS_NOT_FOUND),
         EE_SCREENS_LE_LOAD_READ_ERROR => h.string(LE_IDS_READ_ERROR),
-        EE_SCREENS_LE_LOAD_MISMATCH => h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MISSING, 0, sim_world),
+        EE_SCREENS_LE_LOAD_MISMATCH => h.text(LE_FORM_LOBBY, LobbyText::MissingFiles, sim_world),
         _ => return,
     };
     message(h, &text, sim_world);
@@ -1296,15 +1470,17 @@ fn find_file<H: LobbyHost + ?Sized>(
     write_options(
         h,
         |h, sim_world| {
-            let selection =
-                op(h, LE_FORM_LOAD, EE_SCREENS_OP_FORM_LIST_SELECTED, LE_FORM_LOAD + 1, LE_LOAD_LIST, sim_world);
+            let selection = h.call(
+                LE_FORM_LOAD,
+                LobbyCall::FormListSelected { list_form: LE_FORM_LOAD + 1, control: LE_LOAD_LIST },
+                sim_world,
+            );
             if selection != u32::MAX {
-                let picked = h.text(LE_FORM_LOAD, EE_SCREENS_TEXT_LIST_DATA, LE_LOAD_LIST << 16 | selection, sim_world);
+                let picked = h.text(LE_FORM_LOAD, LobbyText::SelectedFile(selection), sim_world);
                 let file = [&picked[..], extension].concat();
                 let outcome = h.put_text(
                     LE_FORM_LOBBY,
-                    EE_SCREENS_TEXT_LE_OPEN_HEADER,
-                    load_type,
+                    TextTarget::OpenHeader(load_type),
                     &[&file[..], b"\0", directory].concat(),
                     sim_world,
                 );
@@ -1318,23 +1494,17 @@ fn find_file<H: LobbyHost + ?Sized>(
                             }
                             p.r.transfer = h.call(
                                 LE_FORM_LOBBY,
-                                EE_SCREENS_GAME_LE_XFER,
-                                i as u32,
-                                p.r.transfer as u32,
-                                0,
-                                0,
+                                LobbyCall::Xfer { slot: i as u32, transfer: p.r.transfer as u32 },
                                 sim_world,
                             ) as u32;
                             put_lobby_player(h, i, &p, sim_world);
                         }
-                        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, LE_OPTION_LOAD_TYPE, load_type, sim_world);
-                        h.put_text(
+                        h.call(
                             LE_FORM_LOBBY,
-                            EE_SCREENS_TEXT_LE_MAP_TYPE,
-                            EE_SCREENS_LE_SOURCE_LOBBY,
-                            &file,
+                            LobbyCall::SetOption { option: LE_OPTION_LOAD_TYPE, value: load_type },
                             sim_world,
                         );
+                        h.put_text(LE_FORM_LOBBY, TextTarget::MapType, &file, sim_world);
                         apply_saved_game_options(h, sim_world);
                         result = rebuild_players(h, s, sim_world);
                         done = true;
@@ -1350,8 +1520,8 @@ fn find_file<H: LobbyHost + ?Sized>(
         sim_world,
     );
     if done {
-        op(h, LE_FORM_LOAD, EE_SCREENS_OP_OPEN_EVENT, LE_FORM_LOAD, 0, sim_world);
-        op(h, LE_FORM_LOAD, EE_SCREENS_OP_POP, 0, 0, sim_world);
+        h.call(LE_FORM_LOAD, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: 0 }, sim_world);
+        h.call(LE_FORM_LOAD, LobbyCall::Pop, sim_world);
         refresh(h, s, sim_world);
     }
     (result == 0).then_some(name)
@@ -1360,7 +1530,7 @@ fn find_file<H: LobbyHost + ?Sized>(
 /// `LobbyApplySavedGameOptions`: the loaded header's options (a copy: `EEGameOptions`' assignment checks each value)
 /// into the lobby options, sent.
 fn apply_saved_game_options<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_APPLY_SAVED, 0, 0, sim_world);
+    h.call(LE_FORM_LOBBY, LobbyCall::ApplySaved, sim_world);
 }
 
 /// One saved slot's fields into a slot taking it.
@@ -1436,7 +1606,7 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_w
             let mut p = humans.pop().unwrap();
             keep_human(&mut p, &saved);
             put_lobby_player(h, p.r.slot, &p, sim_world);
-            let count = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_HEADER_PLAYERS, 0, 0, sim_world) as i32;
+            let count = h.call(LE_FORM_LOBBY, LobbyCall::HeaderPlayers, sim_world) as i32;
             for j in 1..16i32 {
                 if j < count.wrapping_sub(1) {
                     let saved = h.player(EE_SCREENS_LE_SOURCE_HEADER, j as u32, sim_world);
@@ -1474,7 +1644,7 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, sim_w
     let result = if !humans.is_empty() || out_of_slots { LE_LOAD_ERROR } else { 0 };
     if result == 0 {
         for j in 0..16 {
-            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_FULL_PLAYER, j, 0, sim_world);
+            h.call(LE_FORM_LOBBY, LobbyCall::FullPlayer(j), sim_world);
             let p = lobby_player(h, j as u32, sim_world);
             let host = lobby_player(h, 0, sim_world);
             show_player(h, s, &p, &host, LE_SHOW_ALL, sim_world);
@@ -1523,10 +1693,10 @@ fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: i32, selection: u32, 
             update_epoch_end(h, &titles, sim_world);
         }
         if change.set_difficulty {
-            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS, m.value as u32, 0, sim_world);
+            h.call(LE_FORM_LOBBY, LobbyCall::DifficultyLevels(m.value as u32), sim_world);
         }
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SEND_OPTION, m.option as u32, m.value as u32, sim_world);
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, m.option as u32, m.value as u32, sim_world);
+        h.call(LE_FORM_LOBBY, LobbyCall::SendOption { option: m.option as u32, value: m.value as u32 }, sim_world);
+        h.call(LE_FORM_LOBBY, LobbyCall::SetOption { option: m.option as u32, value: m.value as u32 }, sim_world);
     }
 }
 /// A check box option's event: its state, under the write lock.
@@ -1534,7 +1704,7 @@ fn change_flag<H: LobbyHost + ?Sized>(h: &mut H, option: i32, control: u32, sim_
     write_options(
         h,
         |h, sim_world| {
-            let checked = op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0, sim_world);
+            let checked = h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world);
             change_option(h, option, checked, sim_world);
         },
         sim_world,
@@ -1646,7 +1816,7 @@ fn change_player_type<H: LobbyHost + ?Sized>(
                     if ask {
                         h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p, sim_world);
                         let text = h.string(LE_IDS_BOOT);
-                        h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_BOOT_QUESTION, 0, &text, sim_world);
+                        h.put_text(LE_FORM_LOBBY, TextTarget::BootQuestion, &text, sim_world);
                     } else {
                         put_lobby_player(h, p.r.slot, &p, sim_world);
                         let host = lobby_player(h, 0, sim_world);
@@ -1668,14 +1838,14 @@ fn change_ready<H: LobbyHost + ?Sized>(h: &mut H, control: u32, s: &Mutex<LobbyF
         |h, sim_world| {
             let mut p = lobby_player(h, control.wrapping_sub(LE_READY) as u32, sim_world);
             let checked = |h: &mut H, sim_world: &mut ee_sim::World| {
-                op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0, sim_world) != 0
+                h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world) != 0
             };
             if checked(h, sim_world) != p.r.is_ready {
                 if checked(h, sim_world) && !is_color_unique(h, p.r.color, sim_world) {
                     let text = h.string(LE_IDS_COLOR_TAKEN);
                     message(h, &text, sim_world);
                     let now = checked(h, sim_world);
-                    op(h, LE_FORM_EVENT, EE_SCREENS_OP_SET_CHECKBOX, control, !now as u32, sim_world);
+                    h.call(LE_FORM_EVENT, LobbyCall::SetCheckbox { control, checked: !now }, sim_world);
                 } else if is_server(h, sim_world) {
                     for i in 0..16 {
                         p = lobby_player(h, i, sim_world);
@@ -1729,9 +1899,9 @@ fn boot_yes<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
             p.r.team = 0;
             p.r.engine = 0; // port: kEECPChoiceClassic
             h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p, sim_world);
-            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_BOOT_REFUSE, p.r.kind as u32, 0, sim_world);
+            h.call(LE_FORM_LOBBY, LobbyCall::BootRefuse(p.r.kind as u32), sim_world);
             put_lobby_player(h, p.r.slot, &p, sim_world);
-            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_BOOT_FREE, 0, 0, sim_world);
+            h.call(LE_FORM_LOBBY, LobbyCall::BootFree, sim_world);
         },
         sim_world,
     );
@@ -1741,7 +1911,7 @@ fn boot_yes<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 fn boot_no<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let p = h.player(EE_SCREENS_LE_SOURCE_BOOT, 0, sim_world);
     select(h, LE_FORM_LOBBY, (p.r.slot as u32).wrapping_add(LE_TYPE), 0, sim_world);
-    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_BOOT_FREE, 0, 0, sim_world);
+    h.call(LE_FORM_LOBBY, LobbyCall::BootFree, sim_world);
 }
 
 /// `EEUIELEStart`: the game started when the checks pass: the server closed to new players, start loading sent with
@@ -1761,11 +1931,15 @@ fn start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
                         players = players.wrapping_add(1);
                     }
                 }
-                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_START_SERVER, humans as u32, players as u32, sim_world);
-                op(h, LE_FORM_LOBBY, EE_SCREENS_OP_SRAND_TIME, 0, 0, sim_world);
-                let seed = op(h, LE_FORM_LOBBY, EE_SCREENS_OP_RAND, 0, 0, sim_world);
-                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_START_LOADING, humans as u32, seed, sim_world);
-                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, 0, 0, sim_world);
+                h.call(
+                    LE_FORM_LOBBY,
+                    LobbyCall::StartServer { humans: humans as u32, players: players as u32 },
+                    sim_world,
+                );
+                h.call(LE_FORM_LOBBY, LobbyCall::SrandTime, sim_world);
+                let seed = h.call(LE_FORM_LOBBY, LobbyCall::Rand, sim_world);
+                h.call(LE_FORM_LOBBY, LobbyCall::StartLoading { humans: humans as u32, seed }, sim_world);
+                h.call(LE_FORM_LOBBY, LobbyCall::SaveLastOptions, sim_world);
                 show(h, LE_FORM_EVENT, LE_START, LE_HIDDEN, sim_world);
             }
         },
@@ -1779,21 +1953,21 @@ fn open_load<H: LobbyHost + ?Sized>(h: &mut H, scenario: bool, sim_world: &mut e
     const F: u32 = LE_FORM_EVENT;
     let (extension, directory, name, load) = if scenario {
         (
-            h.text(F, EE_SCREENS_TEXT_SCENARIO_EXTENSION, 0, sim_world),
+            h.text(F, LobbyText::ScenarioExtension, sim_world),
             &b"data\\Scenarios\\"[..],
-            h.text(F, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0, sim_world),
+            h.text(F, LobbyText::ScenarioName, sim_world),
             EE_SCREENS_LE_LOAD_SCENARIO,
         )
     } else {
         (
-            h.text(F, EE_SCREENS_TEXT_SAVED_EXTENSION, 0, sim_world),
+            h.text(F, LobbyText::SavedExtension, sim_world),
             &b"data\\Saved Games\\"[..],
-            h.text(F, EE_SCREENS_TEXT_LOAD_SAVED_NAME, 0, sim_world),
+            h.text(F, LobbyText::SavedName, sim_world),
             EE_SCREENS_LE_LOAD_SAVED_GAME,
         )
     };
     let parts = [&extension[..], b"\0", directory, b"\0", &name[..]].concat();
-    h.put_text(F, EE_SCREENS_TEXT_FILE_LIST, LE_FORM_LOAD << 16 | LE_LOAD_LIST, &parts, sim_world);
+    h.put_text(F, TextTarget::FileList, &parts, sim_world);
     trigger(h, F, LE_LOAD_CANCEL, Fire::ButtonUp, EE_SCREENS_LE_CANCEL_LOAD, sim_world);
     trigger(h, F, LE_LOAD_LOAD, Fire::ButtonUp, load, sim_world);
     trigger(h, F, LE_LOAD_LIST, Fire::DoubleClick, load, sim_world);
@@ -1956,14 +2130,14 @@ fn change_team<H: LobbyHost + ?Sized>(
 }
 
 fn cancel<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    let close = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, sim_world) != 0;
-    if op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_IS_CLIENT, 0, 0, sim_world) != 0 {
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_DISCONNECT, 0, 0, sim_world);
+    let close = h.call(LE_FORM_LOBBY, LobbyCall::LobbyRejoin, sim_world) != 0;
+    if h.call(LE_FORM_LOBBY, LobbyCall::IsClient, sim_world) != 0 {
+        h.call(LE_FORM_LOBBY, LobbyCall::Disconnect, sim_world);
     } else {
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_REMOVE_HOST, 0, 0, sim_world);
+        h.call(LE_FORM_LOBBY, LobbyCall::RemoveHost, sim_world);
     }
     if close {
-        op(h, LE_FORM_LOBBY, EE_SCREENS_OP_CLOSE_FORM, 0, 0, sim_world);
+        h.close_form();
     }
 }
 
@@ -1971,11 +2145,11 @@ fn change_map_type<H: LobbyHost + ?Sized>(h: &mut H, selection: u32, sim_world: 
     write_options(
         h,
         |h, sim_world| {
-            let name = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_GENERATOR_NAME, selection, sim_world);
-            let current = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+            let name = h.text(LE_FORM_LOBBY, LobbyText::GeneratorName(selection), sim_world);
+            let current = h.text(LE_FORM_LOBBY, LobbyText::MapType, sim_world);
             if options::map_type_changed(&name, &current) {
-                h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE, selection, &name, sim_world);
-                h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, &name, sim_world);
+                h.put_text(LE_FORM_LOBBY, TextTarget::SendMapType(selection), &name, sim_world);
+                h.put_text(LE_FORM_LOBBY, TextTarget::MapType, &name, sim_world);
             }
         },
         sim_world,
@@ -1993,22 +2167,18 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
     if !is_lobby_event(event) {
         return false;
     }
-    let entity =
-        |h: &mut H, sim_world: &mut ee_sim::World| op(h, LE_FORM_EVENT, EE_SCREENS_OP_ENTITY_INDEX, 0, 0, sim_world);
+    let entity = |h: &mut H, sim_world: &mut ee_sim::World| h.call(LE_FORM_EVENT, LobbyCall::EntityIndex, sim_world);
     match event {
         EE_SCREENS_LE_CANCEL_LOAD => {
-            op(h, LE_FORM_EVENT, EE_SCREENS_OP_OPEN_EVENT, LE_FORM_LOAD, 0, sim_world);
-            op(h, LE_FORM_EVENT, EE_SCREENS_OP_POP, 0, 0, sim_world);
+            h.call(LE_FORM_EVENT, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: 0 }, sim_world);
+            h.call(LE_FORM_EVENT, LobbyCall::Pop, sim_world);
             write_options(
                 h,
                 |h, sim_world| {
                     let load_type = s.lock().unwrap().cancel_load_type;
-                    op(
-                        h,
+                    h.call(
                         LE_FORM_LOBBY,
-                        EE_SCREENS_GAME_LE_SET_OPTION,
-                        LE_OPTION_LOAD_TYPE,
-                        load_type as u32,
+                        LobbyCall::SetOption { option: LE_OPTION_LOAD_TYPE, value: load_type as u32 },
                         sim_world,
                     );
                 },
@@ -2020,14 +2190,13 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
             let saved = event == EE_SCREENS_LE_LOAD_SAVED_GAME;
             let extension = h.text(
                 LE_FORM_EVENT,
-                if saved { EE_SCREENS_TEXT_SAVED_EXTENSION } else { EE_SCREENS_TEXT_SCENARIO_EXTENSION },
-                0,
+                if saved { LobbyText::SavedExtension } else { LobbyText::ScenarioExtension },
                 sim_world,
             );
             let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
             if let Some(name) = find_file(h, s, directory, &extension, if saved { 2 } else { 1 }, sim_world) {
-                let which = if saved { EE_SCREENS_TEXT_LOAD_SAVED_NAME } else { EE_SCREENS_TEXT_LOAD_SCENARIO_NAME };
-                h.put_text(LE_FORM_EVENT, which, 0, &name, sim_world);
+                let target = if saved { TextTarget::SavedName } else { TextTarget::ScenarioName };
+                h.put_text(LE_FORM_EVENT, target, &name, sim_world);
             }
         }
         EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME => open_load(h, false, sim_world),
@@ -2054,22 +2223,16 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                 h,
                 |h, sim_world| {
                     let control = entity(h, sim_world);
-                    let checked = op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0, sim_world) != 0;
+                    let checked = h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world) != 0;
                     if checked != h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).victory {
-                        op(
-                            h,
+                        h.call(
                             LE_FORM_LOBBY,
-                            EE_SCREENS_GAME_LE_SEND_OPTION,
-                            LE_OPTION_VICTORY,
-                            checked as u32,
+                            LobbyCall::SendOption { option: LE_OPTION_VICTORY, value: checked as u32 },
                             sim_world,
                         );
-                        op(
-                            h,
+                        h.call(
                             LE_FORM_LOBBY,
-                            EE_SCREENS_GAME_LE_SET_OPTION,
-                            LE_OPTION_VICTORY,
-                            checked as u32,
+                            LobbyCall::SetOption { option: LE_OPTION_VICTORY, value: checked as u32 },
                             sim_world,
                         );
                     }
@@ -2092,14 +2255,18 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                                 } else {
                                     EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME
                                 };
-                                op(h, LE_FORM_EVENT, EE_SCREENS_OP_OPEN_EVENT, LE_FORM_LOAD, open, sim_world);
-                                op(h, LE_FORM_EVENT, EE_SCREENS_OP_PUSH, LE_FORM_LOAD, 0, sim_world);
+                                h.call(
+                                    LE_FORM_EVENT,
+                                    LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: open },
+                                    sim_world,
+                                );
+                                h.call(LE_FORM_EVENT, LobbyCall::Push(LE_FORM_LOAD), sim_world);
                                 let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).load_type;
                                 s.lock().unwrap().cancel_load_type = load_type;
                             }
                             EE_SCREENS_GAME_TYPE_RANDOM_MAP => {
-                                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SEND_OPTION, 0, 0, sim_world);
-                                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, sim_world);
+                                h.call(LE_FORM_LOBBY, LobbyCall::SendOption { option: 0, value: 0 }, sim_world);
+                                h.call(LE_FORM_LOBBY, LobbyCall::RandomMapOptions, sim_world);
                                 let host = lobby_player(h, 0, sim_world);
                                 show_game_options(h, EE_SCREENS_LE_SOURCE_COPY, &host, sim_world);
                                 for i in 0..16 {

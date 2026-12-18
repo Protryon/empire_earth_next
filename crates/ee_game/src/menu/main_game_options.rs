@@ -5,17 +5,14 @@
 
 use std::sync::Mutex;
 
-use crate::menu::menus::{
-    EE_SCREENS_OP_CLOSE_EVENT, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_OPEN_FORM, EE_SCREENS_OP_SHOW,
-};
+use crate::menu::menus::{EE_SCREENS_OP_CLOSE_EVENT, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_SHOW};
 use crate::menu::save_load::{
     EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
     EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SL_LOAD_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_GAME,
     EE_SCREENS_SL_SAVE_SCREEN_SCENARIO,
 };
 use crate::menu::settings_form::{
-    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_GAME_PAUSE, EE_SCREENS_GS_IN_GAME_OPEN, EE_SCREENS_OP_CLOSE_FORM,
-    EE_SCREENS_OP_TRIGGER_HERE,
+    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_GAME_PAUSE, EE_SCREENS_GS_IN_GAME_OPEN, EE_SCREENS_OP_TRIGGER_HERE,
 };
 
 // ---- the events (EEScreenEvent::mEvent): form 28's, the main game form's briefing, the questions' answers
@@ -119,6 +116,19 @@ impl Default for MainGameOptions {
 
 /// The toolkit's and the game's calls of the menu, on the event's form (none for a posted event or an answer).
 pub trait OptionsHost {
+    #[cfg(not(test))]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> u32;
+    #[cfg(test)]
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> u32 {
+        self.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, 0, world)
+    }
+    #[cfg(not(test))]
+    fn close_screen(&mut self, world: &mut ee_sim::World) -> u32;
+    #[cfg(test)]
+    fn close_screen(&mut self, world: &mut ee_sim::World) -> u32 {
+        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, world)
+    }
+
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text into the game.
@@ -220,11 +230,11 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
     };
     let mut result: i32 = 0;
     match event {
-        EE_SCREENS_GO_RETURN_TO_GAME => result = op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world) as i32,
+        EE_SCREENS_GO_RETURN_TO_GAME => result = h.close_screen(sim_world) as i32,
         EE_SCREENS_GO_RESIGN => ask(h, GO_IDS_RESIGN, EE_SCREENS_GO_RESIGN_YES, sim_world),
         EE_SCREENS_GO_RESIGN_YES => {
             op(h, EE_SCREENS_GAME_GO_RESIGN, 0, sim_world);
-            op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world);
+            h.close_screen(sim_world);
         }
         EE_SCREENS_GO_RESTART => ask(h, GO_IDS_RESTART, EE_SCREENS_GO_RESTART_YES, sim_world),
         EE_SCREENS_GO_RESTART_YES => {
@@ -252,10 +262,10 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
                     op(h, EE_SCREENS_GAME_GO_REQUEST_PAUSE, 0, sim_world);
                 }
             }
-            result = op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world) as i32;
+            result = h.close_screen(sim_world) as i32;
         }
         EE_SCREENS_GO_PREVIOUS_MESSAGES => {
-            op(h, EE_SCREENS_OP_OPEN_FORM, GO_FORM_CHAT_LOG, sim_world);
+            h.open_screen(GO_FORM_CHAT_LOG, sim_world);
         }
         EE_SCREENS_GO_LOAD_SCENARIO => {
             // the first press posts the event again; its later runs load (a single player host's)
@@ -272,7 +282,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         }
         EE_SCREENS_GO_SETTINGS => {
             h.call(EE_SCREENS_OP_OPEN_EVENT, GO_FORM_SETTINGS, EE_SCREENS_GS_IN_GAME_OPEN, 0, sim_world);
-            result = op(h, EE_SCREENS_OP_OPEN_FORM, GO_FORM_SETTINGS, sim_world) as i32;
+            result = h.open_screen(GO_FORM_SETTINGS, sim_world) as i32;
         }
         EE_SCREENS_GO_EXIT => ask(h, GO_IDS_QUIT, EE_SCREENS_GO_EXIT_YES, sim_world),
         EE_SCREENS_GO_EXIT_YES => {

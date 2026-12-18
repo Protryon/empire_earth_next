@@ -40,3 +40,9 @@ cargo test -p ee_game --lib lobby::
 - `typed_setup_commands_match_legacy_lobby_effects` compares host output order, option values, seat changes, server state and difficulty for all 23 actions across the typed and compatibility paths. The original 1,917-case lobby recording remains a separate reference for the compatibility path.
 
 On 2026-12-18 the focused run of `iced_ui::random_map::`, `lobby::lobby_form::`, `lobby::setup_model::` and `lobby::options::` passed all 41 tests on Linux. This includes the typed command comparison, the original recordings and pixel tests. The wider `lobby::` filter above also exercises multiplayer code.
+
+## Typed lobby host
+
+The second pass replaces the lobby's numeric call and text signatures with `LobbyCall`, `LobbyText` and `TextTarget`. These types carry the inputs for each operation. A type menu carries an optional line, a checkbox carries a Boolean and a trigger carries a `Fire` value. The live host translates model operations directly to `ControlOp`. Closing the form calls the UI runtime directly. Labels, list insertions and appends update the model without packing a control and a line together.
+
+The shared menu host still consumes numeric codes for forwarded game operations and for text outside the model. The controller still uses numeric form IDs, option indices, rule table IDs and legacy posted events. The original four-word decoder now serves as a test reference. `typed_model_operations_match_the_original_host_words` compares every model operation with that reference and verifies that a server query stays outside the model.

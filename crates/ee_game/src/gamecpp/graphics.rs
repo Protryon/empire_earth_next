@@ -106,12 +106,9 @@ pub fn ee_gamecpp_gfx_handle_message(
         0x509 => {
             super::render_object::letterbox(true, p1 as u32);
         }
-        0x503 => {
-            super::render_object::initialise_scene(&session.camera);
-        }
         0x504 => {
-            // Startup posts a release even for the first scene. The sender can
-            // hold the world writer while waiting for the next pause acknowledgement.
+            // An empty scene has no effect references to release. Avoid a
+            // redundant writer acquisition before the next queue barrier.
             if super::render_object::scene_initialised() {
                 owner.command(|world| super::render_object::release_scene(owner, world));
             }

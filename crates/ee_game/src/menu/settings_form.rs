@@ -56,6 +56,7 @@ pub const EE_SCREENS_OP_LIST_CLEAR: u32 = 0x12c; // (control)
 pub const EE_SCREENS_OP_LABEL_NUMBER: u32 = 0x12e; // (control, value) UITextLabel::SetText(long)
 pub const EE_SCREENS_OP_CONTROL_ID: u32 = 0x130; // (control) -> GetId
 pub const EE_SCREENS_OP_TRIGGER_HERE: u32 = 0x131; // (control, trigger, event) on the event's form
+#[cfg(test)]
 pub const EE_SCREENS_OP_CLOSE_FORM: u32 = 0x133; // gUserInterface->CloseForm(NULL)
 pub const EE_SCREENS_OP_DISPLAY_CHANGED: u32 = 0x134; // gUserInterface->PostDisplayChanged(false)
 pub const EE_SCREENS_OP_RESIZE_MENU: u32 = 0x135; // ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)
@@ -211,6 +212,13 @@ pub struct EeScreensSettingsRecord {
 /// The toolkit's and the engine's calls the settings form makes, each one call (controls are the event's form's,
 /// by index; texts are UTF-8 bytes; a missing control answers 0 and takes nothing).
 pub trait SettingsHost {
+    #[cfg(not(test))]
+    fn close_screen(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn close_screen(&mut self, world: &mut ee_sim::World) {
+        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, world);
+    }
+
     fn group(&mut self, form: Option<u32>, group: u32, enable: bool);
     fn background(&mut self, form: Option<u32>, id: u32, visible: bool);
     fn checkbox(&mut self, control: u32) -> bool;
@@ -894,7 +902,7 @@ pub fn dispatch<H: SettingsHost>(
             }
             host.call_with(EE_SCREENS_GAME_MOUSE_SENSITIVITY, bits(s.mouse_sensitivity), 0, sim_world);
             host.call_with(EE_SCREENS_GAME_LEFT_HANDED, !s.right_hand_mouse_orientation as u32, 0, sim_world);
-            host.call(EE_SCREENS_OP_CLOSE_FORM, sim_world);
+            host.close_screen(sim_world);
             let music = lock(state).music_file.clone();
             host.set_music_file(&music);
         }
@@ -924,7 +932,7 @@ pub fn dispatch<H: SettingsHost>(
                 && old.width == new.width
                 && before.anti_aliasing == after.anti_aliasing
             {
-                host.call(EE_SCREENS_OP_CLOSE_FORM, sim_world);
+                host.close_screen(sim_world);
             } else {
                 host.call(EE_SCREENS_OP_DISPLAY_CHANGED, sim_world);
             }

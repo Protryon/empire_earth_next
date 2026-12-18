@@ -843,7 +843,7 @@ pub(crate) fn ee_gamecpp_world_start_game(
     let map_seed = crate::gamecpp::records::state_record(st).mRandomSeed;
     set_ui_seed(map_seed);
     super::world_set_map(owner, w, crate::gamecpp::records::state_record(st).mMap as P, sim_world);
-    super::graphics_release_scene();
+    super::render_object::release_scene(owner, sim_world);
     super::app_direct_ops::w_set_effect_manager(
         crate::gamecpp::records::state_record(st).mEffectManager as P,
         sim_world,
@@ -1078,9 +1078,10 @@ pub(crate) fn ee_gamecpp_world_start_game(
     super::music_io::request_start();
     super::ambient_io::game_set_enabled_by_preference();
     super::ambient_io::game_restart();
-    super::graphics_release_scene();
-    #[cfg(not(test))]
-    super::scenario_host::graphics_post(0x503, 0);
+    // Complete scene setup before releasing the startup writer. The LAN
+    // load response can immediately take that writer and wait for a graphics
+    // pause. A queued scene edit ahead of the pause would need the same writer.
+    super::render_object::initialise_scene(&sim_world.shared.camera);
     super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset(owner);
     super::picker::lock_default(false);

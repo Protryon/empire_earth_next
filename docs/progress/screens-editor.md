@@ -35,6 +35,14 @@ The viewport model records the requested state immediately and applies changes o
 
 Run `cargo check -p ee_game --lib --tests` and `cargo test -p ee_game --lib editor`. The tests exercise tab selection, typed quick commands, panel toggling, queue ownership, trigger-save identity, viewport coordinates, selection and preservation of the load event handle. The retired test-only event interpreter also simulated map and terrain controls. Those controls use the editor map and terrain model tests now. The editor replay uses the same commands as the live editor for its selection, group, view, quick-save and trigger-report steps.
 
+## Map, terrain and elevation
+
+The follow-up against `1f1647c564` replaced the `semp` and `sempx` operation tables with a typed map request. The picker collects terrain IDs and localized names together in database order, skipping absent, hidden and negative-ID rows. The map model releases its lock before calling the host. Blank creation captures elevation and runs before drawing the next seed. Random creation publishes the drawn seed before the world action. Seeded creation passes the entered value before running the same action.
+
+The paint tools share a canvas host. Each mouse update reads the pointer and viewport, checks the inclusive edges, and projects either an integer tile corner or a continuous terrain point. Centering applies to the terrain brush and is disabled for bulldozing. Projection results live in the current call. This removes the global `SEELX_PICK` mutex and the `seel` and `seelx` statement tables. The form publishes visibility and highlight geometry in one model edit after projection. The terrain loader converts `TerrainChange` to its existing message numbers only when posting to the load thread.
+
+Across the 13 changed map, elevation, terrain, group and statement-host files, the six source indicators fell from 63 to 32, including a reduction from 34 to 18 integer dispatch signatures. Tests cover projection bounds and direction, terrain resource order, invalid picker entries, callback reentry and seed sequencing. The scripted terrain digest still reads a numbered compatibility interface.
+
 ## Remaining work
 
 The general scenario event codes, brush and map control IDs, trigger statement hosts and game action handles remain. The editor still shares the game event registry with keyboard bindings. Selection and load commands still carry numeric handles at those boundaries. Future conversions can target one live action family at a time while exercising the scripted editor and checking the resulting model and world state.
@@ -45,7 +53,7 @@ The release script exposed six problems with lock scopes and world access.
 
 - The first tab request waited on the UI queue while holding the world writer. Both the simulation driver and fixture now parse without a world. Only the UI execution closure receives the mutable world.
 - During startup, changing the default scenario used to drop the gate with a store edit in progress. Another thread could then hold the gate waiting for that store. The preload worker now sets the default scenario after the edit and its gate have both ended.
-- On map replacement, the paused renderer received a pair of scene messages that needed to take the writer. A new UI pause could wait for the renderer from inside the next edit. The editor now releases and initializes the scene using its current world while drawing is paused. It then requests resume. Ordinary game startup retains its graphics messages.
+- On map replacement, the paused renderer received a pair of scene messages that needed to take the writer. A new UI pause could wait for the renderer from inside the next edit. The editor now releases and initializes the scene using its current world while drawing is paused. It then requests resume. The later [LAN loading fix](screens.md#lan-loading-and-the-graphics-queue) applies the same ownership rule to ordinary game startup.
 - The editor media worker needs a read scope covering both the placement class and player lookup, and a write scope around technology reload. The worker retains these guards across the corresponding group of statements. Starting a separate edit to process the lock operation itself used to release a writer with a reader still active.
 - At step 550, the unit tab reporter tried to borrow the world again while measuring ghost count. It now reads the preview count directly from the world passed into the UI command.
 - The first form-state read at step 1451 drained the loader twice. A queue barrier requires a worker that can acquire the world. The driver now waits once before queuing the UI read. A short regression script can be made by concatenating lines 1–6 and 1451–1557 of the original script.

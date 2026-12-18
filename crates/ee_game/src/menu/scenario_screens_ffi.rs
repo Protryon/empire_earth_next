@@ -24,6 +24,16 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
 }
 
 impl ScenarioHost for Form {
+    fn open_screen(&mut self, _from: u32, id: u32, world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::open_form(id, world);
+    }
+    fn close_screen(&mut self, _from: u32, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::close_form();
+    }
+    fn open_main_game(&mut self, _from: u32, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::open_main_game();
+    }
+
     fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         // a model-backed screen's controls whose op names the control (`a`), not the form: its model's
         use crate::menu::menus::EE_SCREENS_OP_SHOW;

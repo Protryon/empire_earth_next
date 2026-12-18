@@ -16,7 +16,7 @@ use crate::commands::game_actions::{
 use crate::hud::icon_bar::Order;
 use crate::hud::main_form::EeScreensMainFormIo;
 use crate::hud::main_game::*;
-use crate::hud::portrait::{EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT, EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY};
+use crate::hud::portrait::Cancellation;
 use crate::hud::status_button::*;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::*;
@@ -170,12 +170,15 @@ pub(crate) fn icon_bar(order: Order) -> Msg {
     Msg { kind, values }
 }
 
-/// The portrait's own ops: the cancels of the unit `id`'s research (`b` the tech) and improvement (`b` its kind).
-pub(crate) fn portrait(op: u32, id: impl FnOnce() -> i64, b: i64) -> Option<Msg> {
-    match op {
-        EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY => msg(MSG_REMOVE_TECHNOLOGY, &[int(id()), long(b), flag(1), flag(0)]),
-        EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT => msg(MSG_REMOVE_IMPROVEMENT, &[int(id()), long(b)]),
-        _ => None,
+/// Research cancellation includes two additional wire flags. Improvement
+/// cancellation contains only the selected unit and improvement.
+pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> Msg {
+    let id = int(i64::from(unit.raw()));
+    match action {
+        Cancellation::Research(technology) => {
+            Msg { kind: MSG_REMOVE_TECHNOLOGY, values: vec![id, long(technology), flag(1), flag(0)] }
+        }
+        Cancellation::Improvement(attribute) => Msg { kind: MSG_REMOVE_IMPROVEMENT, values: vec![id, long(attribute)] },
     }
 }
 

@@ -28,7 +28,6 @@ use crate::hud::attributes::EeScreensHudUnit;
 use crate::hud::icon_bar::IconUnit;
 use crate::hud::main_form::*;
 use crate::hud::main_group::*;
-use crate::hud::portrait::*;
 use crate::hud::status_button::*;
 use crate::hud::upgrade::*;
 use crate::input::hot_keys::*;
@@ -350,18 +349,20 @@ impl IconUnit {
     }
 }
 
-/// The portrait's own ops (`EEUICPortrait::RustOp`, `op` without `EE_SCREENS_HC_CLASS`): its reads of the unit `a`
-/// (an `EEComplexUnit*`).
-pub(crate) fn portrait(op: u32, a: i64, sim_world: &ee_sim::World) -> Option<i64> {
-    let t = &WorldScope::borrowed(sim_world, None);
-    {
-        Some(match op {
-            EE_SCREENS_PT_OP_LOCAL => unit(t, a).is_some_and(|u| is_local(t, &u)) as i64,
-            EE_SCREENS_PT_OP_PRODUCTION => unit(t, a).map_or(0, |u| u.complex_fields().mProductionTime as i64),
-            EE_SCREENS_PT_OP_RESEARCH => unit(t, a).map_or(0, |u| u.current_research()),
-            _ => return None,
-        })
-    }
+/// The portrait resolves the selected complex unit on each read.
+pub(crate) fn portrait_local(handle: i64, world: &ee_sim::World) -> bool {
+    let scope = WorldScope::borrowed(world, None);
+    unit(&scope, handle).is_some_and(|u| is_local(&scope, &u))
+}
+
+pub(crate) fn portrait_production(handle: i64, world: &ee_sim::World) -> i32 {
+    let scope = WorldScope::borrowed(world, None);
+    unit(&scope, handle).map_or(0, |u| u.complex_fields().mProductionTime as i32)
+}
+
+pub(crate) fn portrait_research(handle: i64, world: &ee_sim::World) -> i64 {
+    let scope = WorldScope::borrowed(world, None);
+    unit(&scope, handle).map_or(0, |u| u.current_research())
 }
 
 /// The improvement button's host (`ee_screenscpp_upgrade`): the selection's reads.

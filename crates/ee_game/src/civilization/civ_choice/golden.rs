@@ -105,6 +105,9 @@ impl World {
 }
 
 impl CivChoiceHost for World {
+    fn close_screen(&mut self) {
+        self.out.push("  closeform 0".into());
+    }
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_TRIGGER_HERE => self.out.push(format!("  trigger {a} {b} {}", screen(c))),
@@ -158,7 +161,6 @@ impl CivChoiceHost for World {
                     self.out.push(format!("  execute {body}"));
                 }
             }
-            EE_SCREENS_OP_CLOSE_FORM => self.out.push("  closeform 0".into()),
             EE_SCREENS_OP_POP => self.out.push("  pop".into()),
             other => panic!("unexpected op {other:#x}"),
         }
