@@ -182,12 +182,21 @@ pub struct ProductionSite {
     human: bool,
 }
 
-pub enum ProductPlacement {
-    Ground(ProductionSite),
-    Docked(bool),
-}
-
 impl ProductionSite {
+    fn ground(&self, producer: u64, made: u64, point: [f32; 3], face: bool, rings: i32) -> FindPlacement {
+        let [x, y] = self.tile.map(|v| v as u32);
+        FindPlacement {
+            point,
+            unit: 0,
+            class: made,
+            x,
+            y,
+            size: self.size,
+            rings,
+            flags: [!self.human, false, face, false],
+            target: producer,
+        }
+    }
     fn read(world: &crate::World, producer: UnitQueries, made: u64) -> Self {
         let target = producer.resolve(world);
         Self {
@@ -279,6 +288,13 @@ impl Inheritance {
     }
 }
 
+/// Resolve the location callback before placing the inherited order. The
+/// callback may replace the goal, so check its current kind after placement.
+pub enum OrderStep<'a> {
+    Inspect([f32; 3]),
+    Place { producer: u64, to: [i32; 2], adjusted: &'a mut [[f32; 4]; 4] },
+}
+
 pub enum Adjustment {
     Place([f32; 3]),
     Gather(u64),
@@ -367,26 +383,22 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     #[cfg(test)]
     fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite;
     #[cfg(not(test))]
-    fn placement_site(
+    fn place_product(
         &mut self,
         producer: UnitQueries,
         made: u64,
         orientation: ([f32; 3], bool),
+        rings: i32,
         placement: &mut [[f32; 4]; 4],
-    ) -> ProductPlacement;
+    ) -> bool;
     fn creation_sound(&mut self, producer: u64, created: u64);
     fn next_order(&mut self, producer: u64, queue: usize, index: &mut usize, created: u64) -> Inheritance;
     fn inherit_build_target(&mut self, created: u64, target: u64);
     fn copy_order(&mut self, queued: u64, created: u64, board: bool) -> u64;
-    fn adjust_order(&mut self, created: u64, goal: u64, seed: Option<[f32; 3]>) -> Adjustment;
+    fn adjust_order(&mut self, created: u64, goal: u64, step: OrderStep<'_>) -> Adjustment;
     fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute>;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
-    /// The recorded line goes from the created unit to the goal, including both ends.
-    fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement>;
-    fn set_goal_location(&mut self, goal: u64, [x, y, z]: [f32; 3]) {
-        crate::units::goal_calls::location_goal_set_point_for(self.action_owner(), goal, [x, y, z]);
-    }
 }
 /// `ProduceUnit(unit, made, arg)` of class `class`: whether `made` was produced (see the module).
 pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, made: u64, arg: bool) -> bool {
@@ -411,40 +423,22 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             }
         };
         #[cfg(not(test))]
-        let site = h.placement_site(producer, made, (goal_point, have_goal_point), &mut placement);
+        let placed = h.place_product(producer, made, (goal_point, have_goal_point), rings, &mut placement);
         #[cfg(test)]
-        let site = {
+        let placed = {
             let site = h.production_site(producer, made);
             let domains = i64::from(site.domains);
             if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) != 0 {
-                ProductPlacement::Docked(h.dock_ship_placement(
+                h.dock_ship_placement(
                     goal_point,
                     made,
                     unit,
                     have_goal_point,
                     domains & MOVEMENT_SEA != 0,
                     &mut placement,
-                ))
+                )
             } else {
-                ProductPlacement::Ground(site)
-            }
-        };
-        let placed = match site {
-            ProductPlacement::Docked(placed) => placed,
-            ProductPlacement::Ground(site) => {
-                let [x, y] = site.tile.map(|v| v as u32);
-                let find = FindPlacement {
-                    point: goal_point,
-                    unit: 0,
-                    class: made,
-                    x,
-                    y,
-                    size: site.size,
-                    rings,
-                    flags: [!site.human, false, have_goal_point, false],
-                    target: unit,
-                };
-                h.find_placement(&find, &mut placement)
+                h.find_placement(&site.ground(unit, made, goal_point, have_goal_point, rings), &mut placement)
             }
         };
         if !placed {
@@ -500,19 +494,12 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             if goal == 0 {
                 continue;
             }
-            let mut adjustment = h.adjust_order(created, goal, Some(goal_position));
+            let mut adjustment = h.adjust_order(created, goal, OrderStep::Inspect(goal_position));
             if let Adjustment::Place(point) = adjustment {
                 goal_position = point;
                 let to = [floor(point[0]), floor(point[1])];
-                if let Some(find) = h.order_placement(unit, created, to) {
-                    if h.find_placement(&find, &mut adjusted) {
-                        let at = [adjusted[0][3], adjusted[1][3], adjusted[2][3]];
-                        h.set_goal_location(goal, at);
-                    }
-                }
-                // The location and placement callbacks may have changed the order.
-                // Only the attack conversion is still pending.
-                adjustment = h.adjust_order(created, goal, None);
+                adjustment =
+                    h.adjust_order(created, goal, OrderStep::Place { producer: unit, to, adjusted: &mut adjusted });
             }
             if let Adjustment::Gather(gather) = adjustment {
                 goal = gather;
@@ -590,28 +577,65 @@ pub(crate) mod game {
         crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
         Some(target)
     }
+    fn place(world: &crate::World, request: FindPlacement, matrix: &mut [[f32; 4]; 4]) -> bool {
+        let mut transform = ee_base::math::types::GeTransformation { m: *matrix };
+        let found = crate::units::uu_ffi::place_at(&mut crate::units::uu_cases::View(world), request, &mut transform);
+        *matrix = transform.m;
+        found
+    }
+
+    fn order_placement(world: &crate::World, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
+        use crate::units::uu::PlacementReader;
+        let view = &mut crate::units::uu_cases::View(world);
+        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
+        let line = crate::units::uu_line::tile_line_recorded(
+            crate::app::capture_record::Record::commit,
+            &capture,
+            from,
+            to,
+            true,
+            true,
+        );
+        let map = view.map_handle();
+        let at = order_tile(line, |point| {
+            let tile = view.tile_handle(map, point);
+            crate::units::uu_ffi::stand_check(view, point, created, tile)
+        })?;
+        let radius = rec::unit_and_class_in(view.0, created)
+            .and_then(|(_, class)| class)
+            .map_or(0., |class| class.fields.mOuterCollisionSphere);
+        let origin = rec::unit_in(view.0, producer).map_or([0.; 3], |u| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        });
+        Some(FindPlacement::for_order(created, origin, radius, at))
+    }
+
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
-        fn placement_site(
+        fn place_product(
             &mut self,
             producer: UnitQueries,
             made: u64,
             (point, face): ([f32; 3], bool),
+            rings: i32,
             placement: &mut [[f32; 4]; 4],
-        ) -> ProductPlacement {
+        ) -> bool {
             use crate::units::eu_more::UnitRecords;
             self.records.records(|world| {
                 let site = ProductionSite::read(world, producer, made);
                 let domains = i64::from(site.domains);
                 if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) == 0 {
-                    return ProductPlacement::Ground(site);
+                    let request = site.ground(producer.unit, made, point, face, rings);
+                    return place(world, request, placement);
                 }
-                ProductPlacement::Docked(crate::units::uu_ffi::dock_ship_placement_in(
+                crate::units::uu_ffi::dock_ship_placement_in(
                     world,
                     point,
                     (made, producer.unit),
                     (face, domains & MOVEMENT_SEA != 0),
                     placement,
-                ))
+                )
             })
         }
 
@@ -697,10 +721,22 @@ pub(crate) mod game {
             }
             goal
         }
-        fn adjust_order(&mut self, created: u64, goal: u64, seed: Option<[f32; 3]>) -> Adjustment {
+        fn adjust_order(&mut self, created: u64, goal: u64, step: OrderStep<'_>) -> Adjustment {
             let owner = self.records.owner;
             use crate::units::eu_more::UnitRecords;
             let (location, gather) = self.records.records(|world| {
+                let seed = match step {
+                    OrderStep::Inspect(point) => Some(point),
+                    OrderStep::Place { producer, to, adjusted } => {
+                        if order_placement(world, producer, created, to)
+                            .is_some_and(|request| place(world, request, adjusted))
+                        {
+                            let at = [adjusted[0][3], adjusted[1][3], adjusted[2][3]];
+                            crate::units::goal_calls::location_goal_set_point_in(world, goal, at);
+                        }
+                        None
+                    }
+                };
                 let order = goal_obj::GoalRecord::in_world(world, goal);
                 match order.base.map(|g| g.kind) {
                     Some(GOAL_LOCATION) => {
@@ -760,34 +796,6 @@ pub(crate) mod game {
             if let Some(plan) = plan {
                 crate::units::uca_air::carrier_aircraft(self, carrier, plan);
             }
-        }
-        fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
-            use crate::units::uu::PlacementReader;
-            crate::units::uu_cases::read_records_in(self.records.owner, |view| {
-                let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
-                let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
-                let line = crate::units::uu_line::tile_line_recorded(
-                    crate::app::capture_record::Record::commit,
-                    &capture,
-                    from,
-                    to,
-                    true,
-                    true,
-                );
-                let map = view.map_handle();
-                let at = order_tile(line, |point| {
-                    let tile = view.tile_handle(map, point);
-                    crate::units::uu_ffi::stand_check(view, point, created, tile)
-                })?;
-                let radius = rec::unit_and_class_in(view.0, created)
-                    .and_then(|(_, class)| class)
-                    .map_or(0., |class| class.fields.mOuterCollisionSphere);
-                let origin = rec::unit_in(view.0, producer).map_or([0.; 3], |u| {
-                    let m = &u.physical_model.location.m;
-                    [m[0][3], m[1][3], m[2][3]]
-                });
-                Some(FindPlacement::for_order(created, origin, radius, at))
-            })
         }
     }
     impl UcRust for crate::units::uc_body::game::SessionGame<'_> {

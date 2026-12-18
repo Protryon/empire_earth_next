@@ -145,7 +145,18 @@ impl Production for Mock {
         }
         goal
     }
-    fn adjust_order(&mut self, created: u64, goal: u64, seed: Option<[f32; 3]>) -> Adjustment {
+    fn adjust_order(&mut self, created: u64, goal: u64, step: OrderStep<'_>) -> Adjustment {
+        let seed = match step {
+            OrderStep::Inspect(point) => Some(point),
+            OrderStep::Place { producer, to, adjusted } => {
+                if let Some(find) = self.order_placement(producer, created, to) {
+                    if self.find_placement(&find, adjusted) {
+                        self.set_goal_location(goal, [adjusted[0][3], adjusted[1][3], adjusted[2][3]]);
+                    }
+                }
+                None
+            }
+        };
         match (self.goal_type(goal), seed) {
             (GOAL_LOCATION, Some(mut point)) => {
                 self.read_goal_location(goal, &mut point);
@@ -201,6 +212,8 @@ impl Production for Mock {
     fn create_carrier_aircraft(&mut self, created: u64) {
         assert!(!self.paratrooper_bomber(created))
     }
+}
+impl Mock {
     fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
         self.lines.push((created, to));
         let at = order_tile(vec![(1, 0), (3, 0), (4, 0)], |[x, y]| self.standable.contains(&(x, y)))?;

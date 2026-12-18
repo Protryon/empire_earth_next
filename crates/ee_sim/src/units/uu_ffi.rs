@@ -556,23 +556,29 @@ impl PlacementSource {
                 Self::At(p, t) => (p, t),
                 Self::Remains(source) => source.placement(reader.0)?,
             };
-            let session = Session::from_world(reader.0);
-            let search = uu::PlacementSearch::read(reader, p);
-            let unit_id = session.unit_id(reader.0, p.unit);
-            let target_id = session.unit_id(reader.0, p.target);
-            let n = Note::for_session(10, Some(session));
-            let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
-            n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
-            n.i(i64::from(p.flags[0]))
-                .i(i64::from(p.flags[1]))
-                .i(i64::from(p.flags[2]))
-                .i(i64::from(p.flags[3]))
-                .i(target_id);
-            let found = uu::find_placement(&mut reader.0, search, &mut t);
-            n.b(found).m(&t.m);
+            let found = place_at(reader, p, &mut t);
             Some((found, p, t))
         })
     }
+}
+
+/// Keep site selection and the recorded search on the same map.
+pub(super) fn place_at(
+    reader: &mut super::uu_cases::View<'_>,
+    p: super::uc_produce::FindPlacement,
+    t: &mut GeTransformation,
+) -> bool {
+    let session = Session::from_world(reader.0);
+    let search = uu::PlacementSearch::read(reader, p);
+    let unit_id = session.unit_id(reader.0, p.unit);
+    let target_id = session.unit_id(reader.0, p.target);
+    let n = Note::for_session(10, Some(session));
+    let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
+    n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
+    n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).i(target_id);
+    let found = uu::find_placement(&mut reader.0, search, t);
+    n.b(found).m(&t.m);
+    found
 }
 
 /// Squared distance from the tile centre to the nearest footprint tile.
