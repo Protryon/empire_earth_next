@@ -107,6 +107,7 @@ impl StormSchedule {
                 manager,
                 requests,
                 include_land,
+                None,
                 Some(world.shared.effect_handles.last_reserved()),
             )
         })
@@ -118,11 +119,12 @@ impl StormSchedule {
         manager: usize,
         requests: &[(u32, u64)],
         include_land: bool,
+        pending: Option<&BTreeSet<crate::ids::SavedUnitId>>,
         sequence: Option<u32>,
     ) -> Result<Vec<u8>> {
         let (enabled, records) = world.storms.checkpoint_storms(manager).ok_or(Error::Failed)?;
         self.validate(world, &records)?;
-        let land = if include_land { pm::land::capture(world, true)? } else { None };
+        let land = if include_land { pm::land::capture(world, true, pending)? } else { None };
         let pending = Continuation::capture(world, &records, requests, land.is_some())?;
 
         let mut file = MemoryBuffer::new(2048, true, 1);

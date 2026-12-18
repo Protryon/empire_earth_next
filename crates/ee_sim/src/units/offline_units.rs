@@ -267,6 +267,10 @@ impl UnitArchive {
         self.player.is_none() && self.rows.contains_key(&id)
     }
 
+    pub(super) fn pending_walkers(&self) -> Option<&BTreeSet<SavedUnitId>> {
+        self.player.is_none().then_some(&self.walkers)
+    }
+
     pub fn player(&self) -> Option<PlayerId> {
         self.player
     }

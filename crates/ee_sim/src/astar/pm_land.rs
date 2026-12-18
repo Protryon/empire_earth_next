@@ -280,10 +280,14 @@ pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::Save
 /// Save all pending searches and completed surface waypoints. Reject graph
 /// requests here. Their owners belong in the combined storm checkpoint.
 pub fn checkpoint(world: &World) -> Result<Vec<u8>> {
-    capture(world, false)?.ok_or(Error::Failed)
+    capture(world, false, None)?.ok_or(Error::Failed)
 }
 
-pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
+pub(crate) fn capture(
+    world: &World,
+    graphs: bool,
+    pending: Option<&BTreeSet<crate::ids::SavedUnitId>>,
+) -> Result<Option<Vec<u8>>> {
     let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
     let m = installed.queues().ok_or(Error::AlreadyExists)?;
     if !supported(m, graphs) {
@@ -291,7 +295,14 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
     }
     let mut roster = BTreeMap::new();
     for (key, unit) in world.units().iter() {
-        let active = unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty());
+        // A complete unit archive already owns delivered waypoints and the
+        // lifetime request counter. Only queued searches need a second
+        // binding to a land or sea machine. Other turn formats still need
+        // every delivered route here, including those with no live search.
+        let active = match pending {
+            Some(ids) => ids.contains(&crate::ids::SavedUnitId::new(unit.rts.mUnitID)),
+            None => unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty()),
+        };
         if active {
             let id = unit.rts.mUnitID;
             let walker = walker(world, id).ok_or(Error::Failed)?;
