@@ -306,7 +306,7 @@ impl Match {
             map.init_unit_regions(1, 1);
             map.unit_regions_mut().unwrap().add(0, 0, handle);
             world.install_map(map);
-            let manager = world.scenario_mut().new_manager();
+            let manager = ee_sim::scenario::stream::new_offline_manager(world.scenario_mut());
             world.set_standalone_rate(2, 1.);
             (target, manager)
         });
@@ -684,7 +684,6 @@ fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
                 unit.unit.mUnitClass = Some(id);
                 unit.unit.mStats = stats;
             }
-            world.start_offline_projectiles();
         });
         game
     }
