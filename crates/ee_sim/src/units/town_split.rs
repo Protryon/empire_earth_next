@@ -175,17 +175,15 @@ fn slots_mut(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
 /// Copy fields, hulls and area payloads together. Neither game records nor
 /// the World borrow need to outlive the snapshot when file IO starts.
 pub(super) fn archive(world: &crate::World) -> (i32, Vec<Vec<SavedTown>>) {
+    use super::player::PlayerQuery;
+    use super::player_views::{PlayerAt, Players};
+
     let counter = world.area_ids.town;
-    if !world.standalone_match() && crate::world::WorldView::from_world(world).is_none() {
-        return (counter, Vec::new());
-    }
     // Preserve holes, including the neutral slot, in the saved seat order.
-    let players = (0..crate::app::active::player_limit(world))
+    let players = (0..Players.read(world, 0))
         .map(|index| {
-            let Some(lists) = crate::app::active::player_at(world, index)
-                .and_then(|player| world.player_by_handle(player))
-                .and_then(|p| p.lists.as_deref())
-            else {
+            let player = PlayerAt(index).read(world, 0);
+            let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else {
                 return Vec::new();
             };
             lists[PlayerList::Towns]
