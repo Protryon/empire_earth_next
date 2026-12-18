@@ -528,12 +528,59 @@ impl PathManager {
         &mut self.nodes[n as usize]
     }
 
-    fn unit_id(host: &mut dyn PathHost, unit: u64) -> u32 {
-        if unit == 0 {
-            EE_PATH_NO_UNIT
-        } else {
-            host.path_unit_id(unit, None)
+    /// Resolve the unit and acquire any queue references only if this
+    /// manager survived the preceding release. Keep the queues detached.
+    pub(super) fn path_unit_id(
+        &mut self,
+        host: &mut dyn PathHost,
+        unit: u64,
+        binding: Option<request::NodeRequests>,
+    ) -> u32 {
+        if unit == 0 && binding.is_none() {
+            return EE_PATH_NO_UNIT;
         }
+        #[cfg(test)]
+        if host.uses_fixture_units() {
+            return host.path_unit_id(unit, binding);
+        }
+        let generation = self.installation.clone();
+        let mut saved = Weak::new();
+        let destination = Destination::callback(generation.as_ref(), &mut saved);
+        let mut result = None;
+        self.publish(host.session(), destination, |world, _| {
+            result = Some(super::pm_host::bind_unit(world, unit, binding));
+            None::<()>
+        });
+        let Some((id, missing)) = result else {
+            return EE_PATH_NO_UNIT;
+        };
+        missing.emit();
+        id
+    }
+
+    /// Graph completion can reenter. Admit the next tile request only
+    /// against the generation that still owns this queue.
+    pub(super) fn begin_unit_path(
+        &mut self,
+        host: &mut dyn PathHost,
+        walker: PathWalker,
+        origin: PathOrigin,
+    ) -> Option<UnitStart> {
+        #[cfg(test)]
+        if host.uses_fixture_units() {
+            return host.begin_unit_path(walker, origin);
+        }
+        let generation = self.installation.clone();
+        let mut saved = Weak::new();
+        let destination = Destination::callback(generation.as_ref(), &mut saved);
+        let mut admitted = None;
+        self.publish(host.session(), destination, |world, _| {
+            admitted = UnitStart::admit(world, walker, origin);
+            None::<()>
+        });
+        let (start, missing) = admitted?;
+        missing.emit();
+        Some(start)
     }
 
     /// Whether node `n` holds `unit` (whose id is `id`): `(*it)->mUnit == inUnit`.
@@ -630,13 +677,15 @@ impl PathManager {
     fn new_node(&mut self, host: &mut dyn PathHost, request: u64, unit: u64) -> u32 {
         let n = self.take_node();
         self.release_unit(host, n);
-        let node = self.node_mut(n);
-        if node.request != 0 || request != 0 || unit != 0 {
-            let binding = request::NodeRequests { previous: node.request, next: request };
-            node.unit = host.path_unit_id(unit, Some(binding));
+        let previous = self.node(n).request;
+        if previous != 0 || request != 0 || unit != 0 {
+            let binding = request::NodeRequests { previous, next: request };
+            let id = self.path_unit_id(host, unit, Some(binding));
+            let node = self.node_mut(n);
+            node.unit = id;
             node.request = request;
         }
-        node.reset_search();
+        self.node_mut(n).reset_search();
         n
     }
 
@@ -874,11 +923,11 @@ impl PathManager {
     }
 
     /// `FindPath(EEComplexUnit*)`: the unit's queued tile search.
-    fn find_path(&self, host: &mut dyn PathHost, unit: u64) -> Option<u32> {
+    fn find_path(&mut self, host: &mut dyn PathHost, unit: u64) -> Option<u32> {
         if self.paths.is_empty() || unit == 0 {
             return None;
         }
-        let id = Self::unit_id(host, unit);
+        let id = self.path_unit_id(host, unit, None);
         self.find_in(&self.paths, unit, id).map(|i| self.paths[i])
     }
 
@@ -909,7 +958,7 @@ impl PathManager {
         if self.auto_paths.is_empty() {
             return;
         }
-        let id = Self::unit_id(host, unit);
+        let id = self.path_unit_id(host, unit, None);
         if let Some(i) = self.find_in(&self.auto_paths, unit, id) {
             self.dequeue(host, Queue::Graph, i);
         }
@@ -937,7 +986,7 @@ impl PathManager {
         if self.paths.is_empty() {
             return false;
         }
-        let id = walker.unwrap_or_else(|| Self::unit_id(host, unit));
+        let id = walker.unwrap_or_else(|| self.path_unit_id(host, unit, None));
         let Some(i) = self.find_in(&self.paths, unit, id) else { return false };
         self.dequeue(host, Queue::Tile, i);
         true
@@ -948,7 +997,7 @@ impl PathManager {
         if self.auto_paths.is_empty() {
             return;
         }
-        let id = Self::unit_id(host, unit);
+        let id = self.path_unit_id(host, unit, None);
         if let Some(i) = self.find_in(&self.auto_paths, unit, id) {
             self.complete_search(host, Queue::Graph, self.auto_paths[i]);
         }
@@ -1202,7 +1251,7 @@ impl PathManager {
             return;
         }
         let Some(input) =
-            host.begin_unit_path(PathWalker::Handle(unit), PathOrigin::Explicit { from, to, graph: use_graph })
+            self.begin_unit_path(host, PathWalker::Handle(unit), PathOrigin::Explicit { from, to, graph: use_graph })
         else {
             return;
         };
@@ -1229,7 +1278,7 @@ impl PathManager {
                 // Graph callbacks can replace both the unit's goal and its path.
                 let origin = PathOrigin::AfterGraph { endpoints: input.endpoints, attempt };
                 let Some(UnitStart { search: UnitSearch::Tile(request), .. }) =
-                    host.begin_unit_path(PathWalker::Handle(unit), origin)
+                    self.begin_unit_path(host, PathWalker::Handle(unit), origin)
                 else {
                     return;
                 };
@@ -1265,7 +1314,8 @@ impl PathManager {
             // Machine allocation can reenter, so only now retain the walker.
             self.release_unit(host, n);
             if unit != 0 {
-                self.node_mut(n).unit = host.path_unit_id(unit, Some(request::NodeRequests::default()));
+                let id = self.path_unit_id(host, unit, Some(request::NodeRequests::default()));
+                self.node_mut(n).unit = id;
             }
             let node = self.node_mut(n);
             node.path_machine = machine;
@@ -1297,7 +1347,7 @@ impl PathManager {
     }
 
     fn resume_unit_path(&mut self, host: &mut dyn PathHost, walker: PathWalker, origin: PathOrigin) {
-        let Some(input) = host.begin_unit_path(walker, origin) else { return };
+        let Some(input) = self.begin_unit_path(host, walker, origin) else { return };
         self.start_unit_path(host, input, PathOptions::RESUME);
     }
 

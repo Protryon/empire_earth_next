@@ -254,25 +254,21 @@ pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
 }
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
-fn unit_id(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+pub(super) fn bind_unit(
+    world: &mut crate::World,
     h: u64,
     binding: Option<super::request::NodeRequests>,
-) -> u32 {
-    let (id, missing) = UnitStep::with_world(owner, h, |step| {
-        if let Some(requests) = binding {
-            requests.apply(step.world);
-        }
-        let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
-        let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
-        if binding.is_some() && h != 0 {
-            let mut step = step;
-            step.retain();
-        }
-        (id, missing)
-    });
-    missing.emit();
-    id
+) -> (u32, MissingUnit) {
+    if let Some(requests) = binding {
+        requests.apply(world);
+    }
+    let mut step = UnitStep::for_tick(world, h);
+    let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
+    let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
+    if binding.is_some() && h != 0 {
+        step.retain();
+    }
+    (id, missing)
 }
 
 pub(super) fn unit_id_in(world: &crate::World, h: u64) -> u32 {
@@ -531,6 +527,7 @@ impl UnitStart {
 /// installs its points first and resolves the current goal only after reset.
 #[derive(Clone, Copy)]
 pub enum PathDelivery<'a> {
+    Discard,
     Found(&'a [EePathPoint]),
     Failed(&'a [EePathPoint]),
     Detour { points: &'a [EePathPoint], replace: bool },
@@ -540,6 +537,7 @@ pub enum PathDelivery<'a> {
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
+    #[cfg(test)]
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
     #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64;
@@ -547,13 +545,14 @@ pub trait PathUnits {
     fn recording(&mut self) -> bool;
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
-    fn drop_path(&mut self, unit: u64);
     fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
+    #[cfg(test)]
     fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart>;
 }
 impl PathUnits for PathServices<'_> {
+    #[cfg(test)]
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32 {
-        unit_id(self.owner, unit, binding)
+        super::pm::PathManager::default().path_unit_id(self, unit, binding)
     }
     #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64 {
@@ -573,16 +572,6 @@ impl PathUnits for PathServices<'_> {
             PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points)
         })
     }
-    fn drop_path(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::waypoints::drop_path(self.owner, unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
-    }
     fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>) {
         #[cfg(not(test))]
         crate::units::waypoints::deliver_path(self.owner, unit, delivery);
@@ -591,19 +580,28 @@ impl PathUnits for PathServices<'_> {
             self.owner.update(|world| PathPosition::complete(world, unit));
         }
     }
+    #[cfg(test)]
     fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart> {
+        super::pm::PathManager::default().begin_unit_path(self, walker, origin)
+    }
+}
+
+impl UnitStart {
+    pub(super) fn admit(
+        world: &mut crate::World,
+        walker: PathWalker,
+        origin: PathOrigin,
+    ) -> Option<(Self, MissingUnit)> {
         let source = match walker {
             PathWalker::Handle(h) => StepUnit::Handle(h),
             PathWalker::Saved(id) => StepUnit::Saved(id),
         };
-        let (start, missing) = UnitStep::with_world(self.owner, source, |step| {
+        UnitStep::with_world(world, source, |step| {
             if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
                 return None;
             }
-            UnitStart::prepare(step, origin)
-        })?;
-        missing.emit();
-        Some(start)
+            Self::prepare(step, origin)
+        })
     }
 }
 struct PathRoute {

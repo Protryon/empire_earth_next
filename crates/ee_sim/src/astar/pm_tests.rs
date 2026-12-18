@@ -2369,9 +2369,9 @@ fn waypoint_probes_distinguish_pending_tile_and_automatic_paths() {
         world.units_mut().insert(u, false).1
     });
     let read = || {
-        UnitStep::with_world(owner, unit, |mut step| {
-            [WaypointProbe::Empty, WaypointProbe::Advance, WaypointProbe::Last].map(|probe| probe.check(&mut step))
-        })
+        let mut world = cell.0.lock().unwrap();
+        let mut step = UnitStep::for_tick(&mut world, unit);
+        [WaypointProbe::Empty, WaypointProbe::Advance, WaypointProbe::Last].map(|probe| probe.check(&mut step))
     };
     assert_eq!(read(), [Some(false), Some(true), Some(true)]);
     with_manager(owner, |manager, host| {
@@ -3155,15 +3155,15 @@ impl crate::astar::pm_host::PathUnits for Fake {
             first: self.waypoints.first().map(|p| (p.x, p.y)),
         }
     }
-    fn drop_path(&mut self, _: u64) {
-        self.calls += 1;
-        self.dropped += 1;
-        self.waypoints.clear();
-    }
-    fn deliver_path(&mut self, unit: u64, delivery: crate::astar::pm_host::PathDelivery<'_>) {
+    fn deliver_path(&mut self, _: u64, delivery: crate::astar::pm_host::PathDelivery<'_>) {
         use crate::astar::pm_host::PathDelivery;
-        if matches!(delivery, PathDelivery::Detour { replace: true, .. }) {
-            self.drop_path(unit);
+        if matches!(delivery, PathDelivery::Detour { replace: true, .. } | PathDelivery::Discard) {
+            self.calls += 1;
+            self.dropped += 1;
+            self.waypoints.clear();
+            if matches!(delivery, PathDelivery::Discard) {
+                return;
+            }
         }
         if !matches!(delivery, PathDelivery::AfterReset) {
             self.calls += 1;

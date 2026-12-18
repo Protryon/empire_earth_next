@@ -643,6 +643,10 @@ impl UnitStep<'_> {
                 points
             }
             PathDelivery::AfterReset => return Snap::prepare(self, true),
+            PathDelivery::Discard => {
+                self.drop_path();
+                return Snap::Ready(None);
+            }
         };
         let mut path = points.iter().map(|p| [p.x, p.y, p.z]).collect();
         let found = matches!(delivery, PathDelivery::Found(_));
@@ -942,8 +946,17 @@ mod game {
         }
     }
 
-    pub fn drop_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        UnitStep::with_world(owner, unit, |mut step| step.drop_path());
+    pub fn drop_path(world: &mut crate::World, unit: u64) {
+        UnitStep::for_tick(world, unit).drop_path();
+    }
+
+    /// Kill cancels the searches before clearing any route left by callbacks.
+    pub fn cancel_and_drop(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        pm::call_then(
+            owner,
+            |_| (PathCall::CancelPaths { unit, auto_paths: true }, ()),
+            |world, _| drop_path(world, unit),
+        );
     }
 
     /// Publish the path and prepare the goal callback together. Resolving a
