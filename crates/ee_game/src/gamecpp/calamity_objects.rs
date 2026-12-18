@@ -265,6 +265,17 @@ pub fn calamity_load_classes(
 #[derive(Default)]
 pub(crate) struct ClassResources(std::sync::Mutex<Vec<Option<GameClass>>>);
 
+#[cfg(test)]
+pub(super) fn install_test_class(owner: &crate::sim_world::WorldCell, kind: i32) -> cc::ClassSnapshot {
+    let shared = owner.shared();
+    let env = &shared.environment;
+    let fields = cc::EeCalamityClassFields { mClassEnum: kind, mID: 0, ..Default::default() };
+    let handle = super::global_objects::CLASSES.insert(fields);
+    let row = GameClass { handle, table: env.graphic_effects().clone() };
+    owner.calamity_classes.install(&env.calamities, vec![Some(row)]);
+    cc::ClassSnapshot::read(handle as u64, &super::records::calamity_class(handle))
+}
+
 impl ClassResources {
     fn install(&self, db: &Calamities, rows: Vec<Option<GameClass>>) {
         let snapshots = rows
@@ -705,9 +716,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia::*;
         let owner = crate::sim_world::WorldCell::isolated();
-        let mut fields = Box::<EeCalamityClassFields>::default();
-        fields.mClassEnum = 13;
-        let class = crate::gamecpp::global_objects::CLASSES.insert(*fields);
+        let class = install_test_class(&owner, 13).handle as usize;
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mClass = class;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
@@ -736,10 +745,9 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
-        let mut fields = Box::<EeCalamityClassFields>::default();
-        fields.mClassEnum = 15;
+        let class = install_test_class(&owner, 15).handle as usize;
         let mut record = ee_sim::world::heads::CalamityHead::empty();
-        record.links.mClass = crate::gamecpp::global_objects::CLASSES.insert(*fields);
+        record.links.mClass = class;
         record.links.mSound = 42;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
         for request in [OrderMedia::StartSecondary { handle }, OrderMedia::UpdateSecondary { handle }] {

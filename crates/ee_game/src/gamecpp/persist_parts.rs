@@ -1223,20 +1223,15 @@ mod tests {
 
     #[test]
     fn saving_a_registered_storm_archives_its_id_without_changing_the_live_checksum() {
-        use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
         use ee_sim::world::{heads::CalamityHead, Unit};
-
-        let mut fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
-        let class = std::ptr::from_mut(&mut fields).expose_provenance();
-        let snapshot = ClassSnapshot { handle: class as u64, kind: 4, ..Default::default() };
-        // The save reads the target's ID from the game's World, its owner.
-        let world = crate::sim_world::cell();
+        let world = &crate::sim_world::WorldCell::isolated();
+        let snapshot = crate::gamecpp::calamity_objects::install_test_class(world, 4);
+        let class = snapshot.handle as usize;
         let caller = std::panic::Location::caller();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
         let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
         let db = world.shared().environment.calamities.clone();
-        db.replace_classes(vec![Some(snapshot)]);
         let mut storm = Box::new(CalamityHead::empty());
         storm.links.mClass = class;
         storm.links.mTargetUnit = target as usize;
@@ -1290,13 +1285,10 @@ mod tests {
     #[test]
     fn pre_030_contagions_do_not_resolve_casters_or_publish_helper_links() {
         let sim_world = &mut ee_sim::World::new();
-        use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
         let owner = crate::sim_world::WorldCell::isolated();
         let helper = new_calamities();
-        let db = ee_sim::tech::calamity_record::Calamities::default();
-        let mut class = EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() };
-        let handle = std::ptr::from_mut(&mut class).expose_provenance();
-        db.replace_classes(vec![Some(ClassSnapshot { handle: handle as u64, kind: 7, ..Default::default() })]);
+        let db = owner.shared().environment.calamities.clone();
+        let handle = crate::gamecpp::calamity_objects::install_test_class(&owner, 7).handle as usize;
         let mut plague = ee_sim::world::heads::CalamityHead::empty();
         plague.links.mClass = handle;
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
