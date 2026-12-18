@@ -287,7 +287,7 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32) -> u32 {
 /// Technology reads can share one world borrow after player choice and
 /// its capture have returned. Empty selections always fail, and only a
 /// group choice may stop at its first match.
-pub(super) trait ConditionHost: Host + super::object_effects::ObjectEffects {
+pub(super) trait ConditionHost: Host {
     fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool;
 }
 
@@ -355,7 +355,7 @@ impl Evaluation {
         }
     }
 
-    pub(super) fn resolve(self, host: &mut impl ConditionHost) -> bool {
+    pub(super) fn resolve(self, host: &mut (impl ConditionHost + super::object_effects::ObjectEffects)) -> bool {
         match self {
             Self::Ready(result) => result,
             Self::Object(index) => host.evaluate_object(index).unwrap_or(false),
@@ -385,8 +385,32 @@ fn game_matches(c: &EeScenarioCondition, time_ms: f32, day: f32, difficulty: i32
     c.uses_elapsed_time || c.uses_hour
 }
 
+impl EeScenarioCondition {
+    /// A random controller may shuffle, a random attribute draws a resource,
+    /// and checking a computer's population limit can initialize its cap.
+    pub(super) fn fixed_players(self) -> bool {
+        let fixed = |slot: u32| {
+            matches!(
+                PlayerSelector::from(slot as i32),
+                PlayerSelector::Nature | PlayerSelector::Seat(_) | PlayerSelector::ByController { random: false, .. }
+            )
+        };
+        fixed(self.player)
+            && match self.kind {
+                EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY => true,
+                EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY => fixed(self.other_player),
+                EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
+                    !matches!(self.attribute, 0 | 8)
+                        && (!self.uses_player_attribute
+                            || (fixed(self.other_player) && !matches!(self.other_attribute, 0 | 8)))
+                }
+                _ => false,
+            }
+    }
+}
+
 /// The player conditions (attribute, technology, diplomacy) for any or all of the chosen players.
-fn evaluate_players<H: ConditionHost>(host: &mut H, c: &EeScenarioCondition) -> bool {
+pub(super) fn evaluate_players<H: ConditionHost>(host: &mut H, c: &EeScenarioCondition) -> bool {
     let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true);
     let any = chosen == -1;
     if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY {

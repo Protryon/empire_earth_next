@@ -449,6 +449,9 @@ impl TriggerCheck {
                 }
                 let value = match check {
                     Condition::Ready(result) if seed.is_none() => result,
+                    Condition::Players(c) if seed.is_none() && c.fixed_players() => {
+                        super::world_views::fixed_player_condition(world, scene, &c)
+                    }
                     Condition::Chat { needle, message } if seed.is_none() => {
                         super::object_reads::chat_contains(needle, message)
                     }
