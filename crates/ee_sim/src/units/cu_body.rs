@@ -1876,6 +1876,7 @@ pub(super) enum CommandChange {
     Special { unit: u64, attack: bool },
     Movement { unit: u64, command: MovementCommand },
     Start { unit: u64, action: i32 },
+    Defend { unit: u64, part: u64 },
     Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
     Camouflage { unit: u64, command: super::cu_misc::CamouflageCommand },
@@ -1883,21 +1884,7 @@ pub(super) enum CommandChange {
 
 #[cfg(not(test))]
 impl CommandChange {
-    /// The selected defender starts the command, but after camouflage the
-    /// hit part may point at a different complex unit.
-    pub(super) fn defend(owner: &dyn crate::world::game_hooks::GameWorld, part: u64, unit: u64, action: i32) {
-        Self::Start { unit, action }.run_with_recipient(owner, Some(ActionRecipient::Part(part)));
-    }
-
     pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        self.run_with_recipient(owner, None);
-    }
-
-    fn run_with_recipient(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mut recipient: Option<ActionRecipient>,
-    ) {
         use super::cu_misc::CamouflageCommand;
         use super::step::{StepUnit, UnitStep};
         use super::uh_body::OrderAction;
@@ -1916,10 +1903,12 @@ impl CommandChange {
             Self::Created { unit, .. }
             | Self::Special { unit, .. }
             | Self::Movement { unit, .. }
+            | Self::Defend { unit, .. }
             | Self::Start { unit, .. }
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
         let mut request = Some(self);
+        let mut recipient = None;
         let mut install = None;
         loop {
             let result = UnitStep::for_owner(owner, source, |mut step| {
@@ -1984,6 +1973,14 @@ impl CommandChange {
                         step.initialize_loadout(class);
                         install = Some(super::uc_create::ACTION_IDLE as i32);
                         Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
+                    }
+                    Some(Self::Defend { part, .. }) => {
+                        // The selected defender starts the command, but after
+                        // camouflage the hit part may point at a different unit.
+                        recipient = Some(ActionRecipient::Part(part));
+                        let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
+                        install = Some(action as i32);
+                        Some(CamouflageCommand::Requested(action as u32))
                     }
                     Some(Self::Start { action, .. }) => {
                         install = Some(action);

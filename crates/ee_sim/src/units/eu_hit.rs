@@ -169,18 +169,19 @@ impl Impact {
     }
 }
 
+/// Damage after morale and modifiers, with the defender's original health
+/// and the resolved attacker used to check for tracers.
+struct HealthChange {
+    hit_points: i32,
+    damage: i32,
+    source: Option<u64>,
+}
+
 trait Combatant {
     fn defense(&mut self, hit: Hit) -> (Defense, i32);
     fn forward(&mut self, previous: u64, hit: Hit);
     fn remember_enemy(&mut self, attacker: u64) -> Option<u64>;
-    fn resolve_hit(
-        &mut self,
-        hit: Hit,
-        initial: i32,
-        damage: i32,
-        source: Option<u64>,
-        complex: bool,
-    ) -> (Damage, bool);
+    fn resolve_hit(&mut self, hit: Hit, change: HealthChange, complex: bool) -> (Damage, bool);
     fn impact(&mut self, sparks: bool);
     fn kill(&mut self);
     fn finish_damage(&mut self, damage: Damage, complex: bool);
@@ -200,7 +201,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
         return;
     }
     let source = if complex && hit.attacker != 0 { h.remember_enemy(hit.attacker) } else { None };
-    let (outcome, tracers) = h.resolve_hit(hit, points, damage, source, complex);
+    let (outcome, tracers) = h.resolve_hit(hit, HealthChange { hit_points: points, damage, source }, complex);
     match outcome {
         Damage::Survived(_) => h.impact(!tracers),
         Damage::Killed(_) => h.kill(),
@@ -289,27 +290,25 @@ pub mod game {
         }
     }
 
-    const UNDER_ATTACK: i32 = 2018;
-
-    fn idle_defender(world: &crate::World, unit: u64) -> Option<u64> {
-        const IDLE: u32 = 5000;
+    fn idle_defender(world: &crate::World, unit: u64) -> Option<crate::units::cu_body::CommandChange> {
+        use crate::unit_ids::EEUnitActionID;
         let (_, cx) = rec::UnitKey::ComplexOf(unit).resolve(world)?;
         let action = crate::ids::ActionHandle::opt_u64(cx.complex.mCommand);
-        if crate::units::script::action_kind_in(&world.scripts, action) != Some(IDLE) {
+        if crate::units::script::action_kind_in(&world.scripts, action) != Some(EEUnitActionID::kActionIdle as u32) {
             return None;
         }
         let class = world.class(cx.unit.mUnitClass?)?;
-        (crate::units::script::class_action(world, class, UNDER_ATTACK) != 0).then(|| cx.as_handle())
+        (crate::units::script::class_action(world, class, EEUnitActionID::kActionUnderAttack as i32) != 0)
+            .then(|| crate::units::cu_body::CommandChange::Defend { unit: cx.as_handle(), part: unit })
     }
 
     fn health_after_hit(
         w: &crate::World,
         unit: u64,
-        hit_points: i32,
-        damage: i32,
-        source: Option<u64>,
+        change: HealthChange,
     ) -> (i32, bool, Option<crate::units::ucx_transports::UnloadPassengers>) {
         use crate::units::cu_records::{Query, RecordQuery};
+        let HealthChange { hit_points, damage, source } = change;
         let tracers = source
             .and_then(|unit| rec::unit_and_class_in(w, unit))
             .and_then(|(_, class)| class)
@@ -412,18 +411,11 @@ pub mod game {
                 }
             };
             if let Some(defender) = idle {
-                crate::units::cu_body::CommandChange::defend(self.owner, self.unit, defender, UNDER_ATTACK);
+                defender.run(self.owner);
             }
             Some(target.attacker)
         }
-        fn resolve_hit(
-            &mut self,
-            hit: Hit,
-            initial: i32,
-            damage: i32,
-            source: Option<u64>,
-            complex: bool,
-        ) -> (Damage, bool) {
+        fn resolve_hit(&mut self, hit: Hit, change: HealthChange, complex: bool) -> (Damage, bool) {
             use crate::cp::player_game::{DamageResponse, DamageTaken};
             use crate::units::{
                 eu_more::Game,
@@ -435,7 +427,8 @@ pub mod game {
                 Unload(crate::units::ucx_transports::UnloadPassengers),
                 Finish(Damage, bool),
             }
-            let mut initial = Some(initial);
+            let damage = change.damage;
+            let mut initial = Some(change);
             let mut points = 0;
             let mut tracers = false;
             let mut records = Game::for_owner(self.owner);
@@ -445,9 +438,9 @@ pub mod game {
                 let work = records.records(|world| {
                     // Read the attacker and defender after any reaction. Keep the
                     // formula result across unload callbacks, which can change both.
-                    if let Some(hit_points) = initial.take() {
+                    if let Some(change) = initial.take() {
                         let unload;
-                        (points, tracers, unload) = health_after_hit(world, self.unit, hit_points, damage, source);
+                        (points, tracers, unload) = health_after_hit(world, self.unit, change);
                         if let Some(unload) = unload {
                             return Work::Unload(unload);
                         }
