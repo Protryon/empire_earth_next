@@ -320,3 +320,30 @@ fn braking_installs_the_stop_and_heading_before_requesting_a_new_goal() {
     assert_eq!(plane.complex.mOrientation, center.orientation());
     assert_eq!(plane.waypoints.as_deref().unwrap().front().unwrap().location, [1.25, 1.75, 4.]);
 }
+
+#[test]
+fn route_control_tracks_the_current_waypoint_and_plane_kind() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (key, plane) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut step = UnitStep::for_tick(&mut world, plane);
+    let plane = step.world.units_mut().get_mut(key).unwrap();
+    plane.waypoints = Some(Box::default());
+    plane.complex.mCurrentPhysicsOrder = 9;
+    plane.complex.mIsCommandable = true;
+    let point = [1.5, 2.5, 7.];
+    step.append_waypoint(point, true);
+    assert!(!step.holding_route(0, Ge3DPoint::default(), 0));
+    assert_eq!(step.route_height_point(RouteHeight::Flight), Some(point));
+    assert!(step.world.units().get(key).unwrap().complex.mIsCommandable);
+    assert_eq!(step.route_height_point(RouteHeight::Spaceship), Some(point));
+    let aircraft = step.world.units().get(key).unwrap();
+    assert!(!aircraft.complex.mIsCommandable);
+    assert_eq!(aircraft.complex.mCurrentPhysicsOrder, 9);
+    step.drop_path();
+    step.world.units_mut().get_mut(key).unwrap().complex.mIsCommandable = true;
+    assert_eq!(step.route_height_point(RouteHeight::Holding(CircleSide::Right)), None);
+    let aircraft = step.world.units().get(key).unwrap();
+    assert!(!aircraft.complex.mIsCommandable);
+    assert_eq!(aircraft.complex.mCurrentPhysicsOrder, 1);
+}

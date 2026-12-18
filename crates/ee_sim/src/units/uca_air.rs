@@ -248,6 +248,7 @@ pub trait UcaRust: UcHost {
     fn refuel(&mut self, unit: u64, class: u64);
     fn takeoff_animation(&mut self, unit: u64);
     fn update_flight_height(&mut self, class: u64, unit: u64);
+    fn install_holding(&mut self, class: u64, unit: u64, position: [f32; 3]);
     fn queue_landing(&mut self, field: Airfield, unit: u64) -> i32;
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool);
     fn attack_profile(&mut self, unit: u64, enemy: u64) -> AttackProfile;
@@ -679,16 +680,7 @@ pub fn spaceship_holding<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) 
     if field.home == 0 && !h.assign_airport(atc, unit, AirportChoice::Holding) {
         h.kill(unit);
     }
-    let home = h.home(unit);
-    if home == 0 {
-        return;
-    }
-    h.drop_path(unit);
-    let [x, y] = h.tile_xy(home);
-    let z = h.class_profile(class).cruise;
-    h.path_toward(unit, position, [x as f32 + 1.5, y as f32 + 1.5, z], true);
-    h.edit_unit(unit, UnitEdit::Commandable(false));
-    h.update_flight_height(class, unit);
+    h.install_holding(class, unit, position);
 }
 
 /// `EEHelicopterPathToGoal(class, unit)`: the path to the goal when preparing to move (an attack aims at the drop

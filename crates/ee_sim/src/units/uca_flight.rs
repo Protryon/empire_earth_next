@@ -220,7 +220,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         );
     }
     fn update_flight_height(&mut self, class: u64, unit: u64) {
-        crate::units::cls_carrier_host::RouteHeight::Flight.apply(self.records.owner, class, unit);
+        use crate::units::{cls_carrier::RouteHeight, cls_move_host::RoutePlan};
+        RoutePlan::Height(class, RouteHeight::Flight).apply(self.records.owner, unit);
+    }
+    fn install_holding(&mut self, class: u64, unit: u64, [x, y, z]: [f32; 3]) {
+        use crate::units::cls_move_host::RoutePlan;
+        RoutePlan::SpaceshipHolding(class, ee_base::math::types::Ge3DPoint::new(x, y, z))
+            .apply(self.records.owner, unit);
     }
     fn queue_landing(&mut self, field: Airfield, unit: u64) -> i32 {
         field.control.map_or(0, |id| atc::host_queue_request(self.records.owner, id, p(field.home), p(unit), 1))

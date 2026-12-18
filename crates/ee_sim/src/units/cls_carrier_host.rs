@@ -69,7 +69,6 @@ impl CarrierHost for ClsGame<'_> {
     }
     fn start_holding(&mut self, class: u64, unit: u64) -> Option<f32> {
         use super::{
-            cls_move::RouteEdit,
             cu_records::{Link, Query},
             cu_world,
             step::UnitStep,
@@ -103,21 +102,12 @@ impl CarrierHost for ClsGame<'_> {
         let installed = self.owner.gameplay_random();
         let pinned = UnitStep::for_owner(self.owner, unit, |mut step| {
             let home = home_in(step.world, super::rec::unit_in(step.world, unit));
-            if home == 0 {
-                return None;
-            }
-            step.drop_path();
-            let base = super::rec::unit_in(step.world, home)?;
-            let cruise = step.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
-            let to = Ge3DPoint::new(base.rts.mTileX as f32 + 1.5, base.rts.mTileY as f32 + 1.5, cruise);
-            let random = installed.is_none().then(|| step.world.shared.random.clone());
-            RouteEdit::Flight { from: Some(from), to, snap: true }.install(&mut step);
-            Some(random)
+            step.holding_route(class, from, home).then(|| installed.is_none().then(|| step.world.shared.random.clone()))
         })?;
         Some(installed.or(pinned.as_deref()).expect("holding stream").generate())
     }
     fn finish_holding(&mut self, class: u64, unit: u64, side: cr::CircleSide) {
-        RouteHeight::Holding(side).apply(self.owner, class, unit);
+        super::cls_move_host::RoutePlan::Height(class, cr::RouteHeight::Holding(side)).apply(self.owner, unit);
     }
     fn circling_side(&mut self, unit: u64) -> cr::CircleSide {
         use super::uu::PlacementReader;
@@ -143,36 +133,6 @@ impl CarrierHost for ClsGame<'_> {
             let random = installed.or(pinned.as_deref()).expect("circling stream");
             cr::CircleSide::from_draw(random.generate())
         })
-    }
-}
-
-/// Both flight transitions sample the first surviving waypoint. A holding
-/// pattern also takes control of the plane after the random draw, even
-/// when the route has since been cleared.
-pub(super) enum RouteHeight {
-    Flight,
-    Holding(cr::CircleSide),
-}
-
-impl RouteHeight {
-    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-        use super::uc_body::UnitEdit;
-        super::step::UnitStep::for_owner(owner, unit, |step| {
-            let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else { return };
-            if let Self::Holding(side) = self {
-                side.apply(&mut plane.complex);
-                plane.complex.mIsCommandable = false;
-            }
-            let Some(point) = plane.waypoints.as_deref().and_then(|path| path.front()).map(|wp| wp.location) else {
-                return;
-            };
-            let value = super::ucn_noted::height_at_in(step.world, class, unit, point);
-            let edit = match self {
-                Self::Flight => UnitEdit::FlightHeight(value),
-                Self::Holding(_) => UnitEdit::Height(value),
-            };
-            edit.apply_in(step.world, unit);
-        });
     }
 }
 

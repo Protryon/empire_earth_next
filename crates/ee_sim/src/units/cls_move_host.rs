@@ -21,6 +21,8 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// A deck correction and its new route belong to the same aircraft generation.
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
+    Height(u64, super::cls_carrier::RouteHeight),
+    SpaceshipHolding(u64, Ge3DPoint),
     Dock(u64),
     ReturnToAirport(u64),
     Land(super::cls_carrier::Landing),
@@ -38,6 +40,18 @@ impl RoutePlan {
             let class = match self {
                 Self::Edit(route) => {
                     route.install(&mut step);
+                    return None;
+                }
+                Self::Height(class, mode) => {
+                    step.update_route_height(class, mode);
+                    return None;
+                }
+                Self::SpaceshipHolding(class, from) => {
+                    let home = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| u.complex.mHomeBase);
+                    let home = step.world.units().handle_of_opt(home);
+                    if step.holding_route(class, from, home) {
+                        step.update_route_height(class, super::cls_carrier::RouteHeight::Spaceship);
+                    }
                     return None;
                 }
                 Self::Land(landing) => {
