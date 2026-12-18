@@ -351,12 +351,12 @@ pub(crate) fn present_graphic(
 ) {
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
-        Load(id) => return crate::preload_media::effect_media(environment, id, true),
-        Unload(id) => return crate::preload_media::effect_media(environment, id, false),
+        Load(id) => return crate::preload_media::effect_media(environment, id.handle(), true),
+        Unload(id) => return crate::preload_media::effect_media(environment, id.handle(), false),
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
         Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),
         Unit(id, unit) => (id, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 }),
     };
-    super::fx_world::create(ee_sim::world::graphic_effects::GraphicEffectId::from_handle(graphic), site);
+    super::fx_world::create(Some(graphic), site);
 }

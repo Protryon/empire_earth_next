@@ -326,14 +326,14 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
         object: 0,
         linked: [u32::MAX; 3],
     })]);
-    let row = records.get(0);
-    records.retain(row);
+    let row = records.id(0).unwrap();
+    records.retain(row.handle());
     assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
     assert_eq!(graphic_kind(records, row), GraphicKind::Single);
-    assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
-    records.release(row);
-    assert_eq!(graphic_kind(records, 0), GraphicKind::Single);
+    assert_eq!(records.read(row.handle(), |r| r.fields.mKind), Some(0x3d));
+    records.release(row.handle());
+    assert!(records.id(0).is_none());
 }
 
 #[test]

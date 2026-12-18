@@ -12,7 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::SaveVersion;
 use ee_sim::ids::UnitId;
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
@@ -177,12 +177,12 @@ impl ManagerHost for Objects<'_> {
                 ShotFlight { position: r.shot.position, speed: r.shot.speed },
                 &r.tracer,
                 &self.token.session.graphic_effects,
-                graphic_handle(fx.head.graphic_effect),
+                fx.head.graphic_effect,
             );
             let projectile = clock.map(|clock| {
                 let t = r.transformation;
                 clock.bind(fx.head.unit.id(), fx.head.target.id()).with_impact(
-                    graphic_handle(self.token.graphic(fx.head.graphic_effect).linked(0)) as u64,
+                    self.token.graphic(fx.head.graphic_effect).linked(0),
                     r.shot.path,
                     Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
                     r.tracer.target_point,
@@ -303,7 +303,7 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick) -> 
     if kind != obj::kind::DAMAGED {
         let (result, impact_at) = obj::step_at(token, e, tick);
         if let Some((impact, at)) = tick.linked_impact.zip(impact_at) {
-            let placed = obj::place(token, GraphicEffectId::from_handle(impact.graphic as usize), at);
+            let placed = obj::place(token, Some(impact.graphic), at);
             // A retiring projectile always reports REMOVE, including
             // when the linked effect fails to load.
             if result == 0 {

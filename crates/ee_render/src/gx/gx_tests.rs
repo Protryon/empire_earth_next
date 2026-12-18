@@ -138,8 +138,9 @@ fn a_gpu_drawn_surface_reads_back_on_lock() {
     assert!(!g.s(s).cpu_valid);
     g.backend.readback.insert(s, ReadBack::Pixels(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]));
     let p = g.lock(s, None, 0).unwrap();
-    // SAFETY: inside the 2x2 surface's memory
-    assert_eq!(unsafe { *p }, 1);
+    let pixels = g.s(s).memory().expect("a locked 2x2 surface");
+    assert_eq!(p.cast_const(), pixels.as_ptr());
+    assert_eq!(pixels[0], 1);
     assert!(g.s(s).cpu_valid);
     assert_eq!(g.s(s).read_pixel(1, 1), u32::from_le_bytes([13, 14, 15, 16]));
     let calls = drained(&mut g);
