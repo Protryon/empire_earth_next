@@ -130,7 +130,7 @@ impl Server {
         &mut self,
         store: &Arc<WorldStore>,
         batch: Option<Batch<'_, '_>>,
-        mut turn: Turn<'_>,
+        turn: Turn<'_>,
         game_speed: Option<f32>,
     ) -> Result<Option<Outcome>, ServerError> {
         if let Some(input) = batch {
@@ -144,9 +144,6 @@ impl Server {
                 .play_at_speed(store, rules, input.header, input.messages, local, game_speed)
                 .map_err(ServerError::Input)?;
         }
-        let speed = turn.round.as_mut().map(|round| &mut round.speed);
-        let setup = crate::app::active::TurnSetup::Server(speed);
-        let admitted = super::TickDriver::admit(store.as_ref(), 0, turn.local, setup);
         let inputs = Inputs {
             authority: true,
             local: turn.local,
@@ -159,7 +156,7 @@ impl Server {
             scenario: turn.scenario,
             round: turn.round,
         };
-        let result = advance_started(store, inputs, admitted).map_err(ServerError::Tick)?;
+        let result = advance_started(store, inputs, true).map_err(ServerError::Tick)?;
         if let Some(outcome) = &result {
             self.weather = self.weather.map(|previous| outcome.next_weather(previous));
             self.time_of_day = outcome.time_of_day;

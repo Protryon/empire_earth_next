@@ -240,6 +240,74 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
 }
 
 #[test]
+fn standalone_activation_publishes_all_timers_between_tick_and_wind_draws() {
+    use ee_sim::{
+        units::{
+            physics_tick::CivNotice,
+            tick_driver::{
+                offline::{advance, Inputs, Server, Turn},
+                WeatherManager,
+            },
+        },
+        world::game_hooks::WorldStore,
+    };
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    for server in [false, true] {
+        let store = Arc::new(WorldStore::default());
+        store.update(|world| {
+            world.set_standalone_rate(4, 1.);
+            world.admit_live_batch(1);
+        });
+        let draws = Arc::new(AtomicUsize::new(0));
+        let count = draws.clone();
+        let weak = Arc::downgrade(&store);
+        let shared = store.shared();
+        shared.random.set_trace(Some(Arc::new(move |_, _| {
+            let draw = count.fetch_add(1, Ordering::Relaxed);
+            weak.upgrade().unwrap().update(|world| {
+                let mut clock = world.shared.clock.saved();
+                match draw {
+                    0 => {
+                        assert_eq!(clock.mTicksToProcess, 1);
+                        clock.mGameClock = 301000.;
+                        clock.mGameTime = 301000;
+                        clock.mCivTimerRuns = true;
+                        clock.mResourceTimerPending = true;
+                        clock.mTimeOfDayRuns = true;
+                        clock.mTimeOfDayStep = 0.25;
+                        world.install_legacy_physics(clock);
+                    }
+                    1 => {
+                        assert_eq!(clock.mTicksToProcess, 0);
+                        assert!(!clock.mCivTimerRuns);
+                        assert!(!clock.mResourceTimerPending);
+                        assert_eq!(clock.mTimeOfDayStep, 0.);
+                    }
+                    _ => panic!("unexpected draw"),
+                }
+            });
+        })));
+        let weather = Some(WeatherManager::ClockOnly { deadline: 301000 });
+        let result = if server {
+            Server { weather, ..Default::default() }.step(&store, None, Turn::default()).tick.unwrap()
+        } else {
+            advance(&store, Inputs { authority: true, weather, ..Default::default() }).unwrap()
+        }
+        .unwrap();
+        shared.random.set_trace(None);
+        assert_eq!(draws.load(Ordering::Relaxed), 2);
+        assert_eq!(result.civilization.notice, Some(CivNotice::Expired));
+        assert!(result.resources_due);
+        assert_eq!(result.weather.environment_ms, Some(301000));
+        assert!(result.weather.daylight.unwrap() >= 0.25);
+    }
+}
+
+#[test]
 fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     let mut world = World::new();
     world.set_standalone_rate(8, 1.);
