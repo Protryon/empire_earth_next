@@ -96,6 +96,10 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn has_outputs(&self) -> bool {
+        self.world.has_outputs()
+    }
+
     pub(super) fn snapshot(&self) -> ScenarioRecords<'_> {
         ScenarioRecords { world: self.world, view: self.view, offline: self.offline }
     }
@@ -406,7 +410,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     pub(super) fn start_scan<T>(
-        self,
+        &mut self,
         include_dead: bool,
         seed: Option<u32>,
         select: impl FnOnce(ScenarioRecords<'_>, Option<u32>) -> Option<(super::objeval::Start, T)>,
@@ -422,7 +426,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     /// Fixed rosters and area membership are pure until capture or a draw
     /// requires delivery. Keep the original area index across callbacks.
     pub(super) fn evaluate_object(
-        self,
+        &mut self,
         id: crate::ids::ScenarioElementId,
         scan: &mut super::objeval::Scan,
         mut resume: super::objeval::Resume,
@@ -486,7 +490,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         }
     }
 
-    pub(super) fn visibility(mut self, player: i32, enabled: bool, local: bool) {
+    pub(super) fn visibility(&mut self, player: i32, enabled: bool, local: bool) {
         if let Some(p) = self.player(player.into()) {
             p.rts.mSeesAll = enabled;
         } else if self.offline.is_some() {
@@ -788,12 +792,12 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
     })
 }
 
-struct ObjectMembers<'a, 'view> {
-    edit: ScenarioEdit<'a, 'view>,
+struct ObjectMembers<'edit, 'a, 'view> {
+    edit: &'edit mut ScenarioEdit<'a, 'view>,
     id: crate::ids::ScenarioElementId,
 }
 
-impl super::objeval::Members for ObjectMembers<'_, '_> {
+impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
     fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
         self.edit.snapshot().object_selection(self.id, member)
     }

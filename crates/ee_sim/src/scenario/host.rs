@@ -211,13 +211,6 @@ impl ScenarioHostTarget<'_> {
     }
 
     #[inline]
-    pub fn host_mut(&mut self) -> &mut crate::scenario::entry::EeScenarioHostContext {
-        match self {
-            Self::Host(h) => h,
-            Self::Run(r) => &mut r.ctx,
-        }
-    }
-    #[inline]
     pub fn run_mut(&mut self) -> Option<&mut crate::scenario::run_state::EeScenarioRun> {
         match self {
             Self::Host(_) => None,
@@ -285,7 +278,7 @@ impl Host for EeScenarioHost<'_> {
         crate::scenario::sm_capture_game::ee_scenario_cap_players(self.scene, kind, single, result, players, seed)
     }
     fn create_unit(&mut self, player: i32, unit_type: i32) {
-        crate::scenario::placement_effects::create_unit(self, player, unit_type, None);
+        crate::scenario::placement_effects::create_unit(self, player, unit_type);
     }
     fn set_player_attribute(&mut self, player: i32, request: SetAttribute) {
         crate::scenario::entry::set_player_attribute(

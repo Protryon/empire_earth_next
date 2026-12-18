@@ -342,6 +342,7 @@ fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
 }
 
 pub(super) trait ObjectHost: Host {
+    #[cfg(test)]
     fn advance(&mut self, scan: &mut Scan, resume: Resume) -> Boundary;
     fn shuffle(&mut self, items: &mut [u32]);
 }
@@ -350,15 +351,23 @@ pub(super) trait ObjectHost: Host {
 pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool) -> bool {
     let f = h.selection(None).fields;
     let mut scan = Scan::new(include_dead, &f);
-    let first = h.advance(&mut scan, Resume::Start(f));
-    finish(h, scan, first)
+    let mut resume = Resume::Start(f);
+    loop {
+        let boundary = h.advance(&mut scan, resume);
+        match boundary.resolve(h, &scan) {
+            std::ops::ControlFlow::Break(result) => return result,
+            std::ops::ControlFlow::Continue(next) => resume = next,
+        }
+    }
 }
 
-pub(super) fn finish<H: ObjectHost>(h: &mut H, mut scan: Scan, mut boundary: Boundary) -> bool {
-    let players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true).1;
-    loop {
-        let resume = match boundary {
-            Boundary::Complete(result) => return result,
+impl Boundary {
+    /// Resolve only the operation that required releasing the scan's world.
+    pub(super) fn resolve<H: ObjectHost>(self, h: &mut H, scan: &Scan) -> std::ops::ControlFlow<bool, Resume> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true).1;
+        Continue(match self {
+            Boundary::Complete(result) => return Break(result),
             Boundary::Parent(index) => {
                 h.read(ScenarioRead::EvaluateObject(index as i32, scan.include_dead as i32));
                 Resume::Parent(index as usize)
@@ -380,8 +389,7 @@ pub(super) fn finish<H: ObjectHost>(h: &mut H, mut scan: Scan, mut boundary: Bou
                 h.shuffle(&mut items);
                 Resume::Shuffled(items)
             }
-        };
-        boundary = h.advance(&mut scan, resume);
+        })
     }
 }
 

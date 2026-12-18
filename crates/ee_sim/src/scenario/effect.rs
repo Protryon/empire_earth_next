@@ -293,7 +293,13 @@ pub(super) fn execute<H: EffectHost>(h: &mut H, action: &Action, cinematic: bool
 }
 
 fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
+    use super::player_effects::RosterChange;
     let list = players(h, e.mPlayer);
+    match e.mPlayerAction {
+        6 => return h.change_roster(&list, RosterChange::CivPoints(e.mCivPoints)),
+        9 | 10 => return h.change_roster(&list, RosterChange::Visibility(e.mPlayerAction == 9)),
+        _ => {}
+    }
     for &p in &list {
         let exists = |h: &mut H| h.read(ScenarioRead::PlayerExists(p)) != 0;
         match e.mPlayerAction {
@@ -343,16 +349,6 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     use super::technology_effects::TechnologyChange;
                     let change = if e.mIsAddTechnology { TechnologyChange::Grant } else { TechnologyChange::Remove };
                     h.change_technology(p, change);
-                }
-            }
-            9 | 10 => {
-                if exists(h) {
-                    h.set_sees_all(p, e.mPlayerAction == 9);
-                }
-            }
-            6 => {
-                if exists(h) {
-                    h.award_civ_points(p, e.mCivPoints);
                 }
             }
             11 => {
