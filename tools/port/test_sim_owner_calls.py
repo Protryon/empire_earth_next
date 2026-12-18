@@ -13,6 +13,16 @@ class OwnerCalls(unittest.TestCase):
     def instrument(self, path):
         return scan["instrument"](path.parent, (("lib.rs", *scan["DIRECT"][1:]),))
 
+    def test_step_modes_are_distinct(self):
+        methods = scan["step_methods"]
+        owner = "pub(crate) fn for_owner<R>("
+        borrowed = "pub(crate) fn with_world<R>("
+        self.assertEqual(methods(owner), ("for_owner",))
+        self.assertEqual(methods(borrowed), ("with_world",))
+        self.assertEqual(methods(owner + "\n" + borrowed), ("for_owner", "with_world"))
+        with self.assertRaises(ValueError):
+            methods("fn with_world_mut(")
+
     def test_resolution(self):
         # The two inspect calls have different columns. The unrelated
         # method, test-only call and mere type mentions must not count.

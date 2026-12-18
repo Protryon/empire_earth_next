@@ -5,6 +5,7 @@ Builds an isolated copy with temporary deprecation markers on those methods.
 Counts source locations for the current target, including uses as function items.
 Excludes tests. By default only reports dyn GameWorld.inspect/update/prepare_update/draw_phase.
 --boundaries measures selected generic helpers and concrete stores separately.
+step.with_world reports already borrowed calls separately from step.for_owner.
 These counts overlap across layers and must not be added to the direct total.
 """
 import argparse
@@ -29,7 +30,7 @@ BOUNDARIES = (
      ("saved", "snapshot", "standalone_daylight")),
     (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_phase")),
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
-    ("units/step.rs", None, "step", ("for_owner",)),
+    ("units/step.rs", None, "step", ()),
     ("units/rec.rs", None, "rec", ("with_world_unit_in", "with_unit_in", "with_unit_and_class_in",
                                    "with_unit_class_in", "read")),
     ("world/outputs.rs", None, "media", ("submit",)),
@@ -51,11 +52,22 @@ BOUNDARIES = (
 )
 
 
+def step_methods(source):
+    # Probe both during migrations. A borrowed step cannot open the owner.
+    methods = tuple(name for name in ("for_owner", "with_world")
+                    if re.search(rf"\bfn {name}\b", source))
+    if not methods:
+        raise ValueError("missing UnitStep entry")
+    return methods
+
+
 def instrument(root, probes):
     labels = []
     for file, header, group, methods in probes:
         path = root / file
         source = path.read_text(encoding="utf-8")
+        if group == "step":
+            methods = step_methods(source)
         prefix, body, suffix = "", source, ""
         if header:
             before, start, rest = source.partition(header)
