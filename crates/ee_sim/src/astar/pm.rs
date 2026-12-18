@@ -3130,6 +3130,7 @@ impl PathReply {
 /// lookup precedes the queue borrow. An empty queue never claims a warning.
 #[derive(Clone, Copy)]
 enum QueueOp {
+    CancelUnlisted,
     HasAutoPath(u64, u32),
     IsPathDone(u64, u32),
     PathGoal(u64, u32),
@@ -3141,6 +3142,19 @@ impl QueueOp {
     fn read(world: &crate::World, call: PathCall) -> Option<Self> {
         let id = |unit| if unit == 0 { EE_PATH_NO_UNIT } else { super::pm_host::unit_id_in(world, unit) };
         Some(match call {
+            // Initial idle can cancel paths before the new unit joins the
+            // roster. A nonnull unlisted unit cannot match any node (holds).
+            // Keep stale handles on the normal diagnostic path, and still
+            // let PMRQ record the original cancellation and its queue snapshot.
+            PathCall::CancelPaths { unit, .. }
+                if unit != 0
+                    && world
+                        .units()
+                        .get_by_handle(unit)
+                        .is_some_and(|u| u.rts.mUnitID == crate::units::store::EE_UNIT_ID_UNLISTED) =>
+            {
+                Self::CancelUnlisted
+            }
             PathCall::HasAutoPath { unit } => Self::HasAutoPath(unit, id(unit)),
             PathCall::IsPathDone { unit } => Self::IsPathDone(unit, id(unit)),
             PathCall::PathGoal { unit } => Self::PathGoal(unit, id(unit)),
@@ -3157,6 +3171,7 @@ impl QueueOp {
     fn apply(self, m: &mut PathManager) -> (PathReply, Option<u64>) {
         let missing = |unit, id, empty: bool| (!empty && unit != 0 && id == EE_PATH_NO_UNIT).then_some(unit);
         match self {
+            Self::CancelUnlisted => (PathReply::Done, None),
             Self::HasAutoPath(unit, id) => {
                 (PathReply::Flag(m.has_auto_path(unit, id)), missing(unit, id, m.auto_paths.is_empty()))
             }
