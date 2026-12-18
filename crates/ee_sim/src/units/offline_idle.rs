@@ -346,6 +346,9 @@ impl Idle {
         restored.mActiveGroup = cx.mActiveGroup;
         // The route catalog validates each point and rebinds its route after installation.
         restored.mPatrolGroup = cx.mPatrolGroup;
+        // The herd archive checks membership in both directions and binds
+        // fresh handles after unit installation. Never serialize the alias.
+        restored.mHerd = cx.mHerd;
         // The matching AreaCheckpoint validates every list alias and restores
         // the new handles only after unit installation. No address is encoded.
         if complete_turn {
