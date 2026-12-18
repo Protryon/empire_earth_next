@@ -79,22 +79,13 @@ fn install_civilization(
     civilization: &EeGameCivFields,
     queued: &EeUnitsQueued,
 ) -> Result<(), &'static str> {
-    use crate::tech::civ::{find_attribute, level_powers, LEVEL_BITS, LEVEL_MASK};
     let bought = &civilization.mPurchasedUpgrades;
     let deferred = &civilization.mDeferredUpgrades;
     if bought.mCount != bought.as_slice().len() || deferred.mCount != 0 || !deferred.as_slice().is_empty() {
         return Err("invalid native civilization lists");
     }
-    let tables = world.tech().civ_tables();
-    for &upgrade in bought.as_slice() {
-        let level = upgrade & LEVEL_MASK;
-        if level == 0
-            || level > tables.level_count(upgrade >> LEVEL_BITS)
-            || find_attribute(&world.data().rules, level as i32).is_none()
-            || level_powers(&world.data().rules, level).any(|power| tables.power(power).is_none())
-        {
-            return Err("unknown native civilization upgrade");
-        }
+    if !bought.known_in(world) {
+        return Err("unknown native civilization upgrade");
     }
     let player = world.player(id).ok_or("missing native civilization owner")?;
     queued.validate_saved()?;
