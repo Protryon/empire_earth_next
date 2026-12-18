@@ -433,6 +433,7 @@ pub(super) enum BindingInput<'a> {
     Open,
     InstalledOrderMap(&'a mut Option<u64>),
     Call,
+    DirectCommand { admitted: bool },
     Reflex(&'a mut [bool; 4]),
     Events(&'a mut [UnitsEvent; MAX_EVENTS]),
     Ids(&'a [i32]),
@@ -451,6 +452,12 @@ impl PlayerMutation for BindingEntry<'_> {
                 return (key, 0);
             }
             BindingInput::Call => 0,
+            BindingInput::DirectCommand { admitted } => {
+                if admitted {
+                    state.ids2.clear();
+                }
+                0
+            }
             BindingInput::Reflex(out) => {
                 *out = [state.reflex_naval_flee, state.reflex_danger, state.reflex_militia, state.reflex_held];
                 0
@@ -1471,6 +1478,22 @@ mod tests {
             assert_eq!((same, n), (key, 0));
             assert_eq!(map, Some(handle));
             assert!(!player.units_in(&world).unwrap().used);
+        }
+    }
+
+    #[test]
+    fn only_admitted_direct_commands_replace_the_active_selection() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        world.ai_units_states_mut().get_mut(key).unwrap().ids2.extend([21, 22]);
+        for admitted in [false, true] {
+            let input = BindingInput::DirectCommand { admitted };
+            assert_eq!(BindingEntry { player, input }.apply_in(&mut world), (key, 0));
+            let state = player.units_in(&world).unwrap();
+            assert!(state.used);
+            assert_eq!(state.ids2.as_slice(), if admitted { &[][..] } else { &[21, 22][..] });
         }
     }
 
