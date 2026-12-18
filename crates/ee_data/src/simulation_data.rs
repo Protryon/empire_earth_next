@@ -63,6 +63,20 @@ impl SimulationData {
         Ok(())
     }
 
+    /// Target searches use the same three scoring rows as the loading host.
+    /// Validate the complete compiled table before replacing any weights.
+    pub fn install_targeting(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let rows = compiled_rows(bytes, std::mem::size_of::<DbAiTargeting>())
+            .filter(|rows| rows.len() == 3)
+            .ok_or("invalid dbaiunittargeting table")?;
+        let mut weights = [0; 30];
+        for (dest, row) in weights.chunks_exact_mut(10).zip(rows) {
+            dest.copy_from_slice(&ai_targeting_row(&DbAiTargeting::from_bytes(row)));
+        }
+        self.targeting = Some(weights);
+        Ok(())
+    }
+
     /// Install complete compiled dbunitbehavior, dbupgrade and dbanimals
     /// tables before binding any classes. Standalone links use the slot
     /// plus one within each table, with zero reserved for absent rows.
@@ -245,6 +259,32 @@ impl SimulationData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targeting_rows_keep_load_order_and_reject_partial_updates() {
+        let mut data = SimulationData::default();
+        let other = data.clone();
+        let mut bytes = 3u32.to_le_bytes().to_vec();
+        for i in 0..3 {
+            let mut row = DbAiTargeting::zeroed();
+            row.mUnusedIndex = 2 - i;
+            row.mAttackerBonus = 40 + i;
+            row.mImmobileTargetBonus = -20 - i;
+            row.mUnused1 = 99;
+            row.mMaxValue = 70 + i;
+            bytes.extend(row.to_bytes());
+        }
+        data.install_targeting(&bytes).unwrap();
+        let weights = data.targeting.unwrap();
+        assert_eq!([weights[0], weights[10], weights[20]], [40, 41, 42]);
+        assert_eq!(weights[28..], [-22, 72]);
+        assert_eq!(other.targeting, None);
+        assert!(data.install_targeting(&bytes[..bytes.len() - 1]).is_err());
+        bytes[..4].copy_from_slice(&2u32.to_le_bytes());
+        bytes.truncate(bytes.len() - std::mem::size_of::<DbAiTargeting>());
+        assert!(data.install_targeting(&bytes).is_err());
+        assert_eq!(data.targeting, Some(weights));
+    }
 
     #[test]
     fn weapon_rows_are_ordered_complete_and_local_to_the_match() {
