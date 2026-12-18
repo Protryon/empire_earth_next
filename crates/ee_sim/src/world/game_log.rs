@@ -331,12 +331,12 @@ mod tests {
         let mut simulator = crate::World::new();
         let game = crate::World::new();
         let output = Memory::default();
-        assert!(simulator.ai_session.shared.log.diagnostics().is_none());
+        assert!(simulator.ai_session.log.diagnostics().is_none());
         assert!(simulator.shared.log.diagnostics.set(Diagnostics::Memory(output.0.clone())).is_ok());
         simulator.clear();
         assert!(!simulator.shared.log.is_open());
-        crate::ai::manifest::write_engine_log(&simulator.ai_session.shared.log, b"one\xff\0two", |_| {});
-        crate::ai::manifest::write_engine_log(&game.ai_session.shared.log, b"other", |_| {});
+        crate::ai::manifest::write_engine_log(&simulator.ai_session.log, b"one\xff\0two", |_| {});
+        crate::ai::manifest::write_engine_log(&game.ai_session.log, b"other", |_| {});
         assert_eq!(output.0.lock().unwrap().as_slice(), b"SIM EE-AI engine one\xff\n");
     }
 
@@ -362,7 +362,7 @@ mod tests {
         one.rts.mPlayerID = 1;
         let mut two = Player::new();
         two.rts.mPlayerID = 2;
-        let ai = &world.ai_session.shared.log;
+        let ai = &world.ai_session.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
         let output = Memory::default();
         {

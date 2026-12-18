@@ -36,7 +36,7 @@ pub(crate) fn check_capture(
 }
 
 fn owned_world() -> WorldStore {
-    // Install the renderer's cache before the world and AI share their session.
+    // Install the renderer's cache before loading any model definitions.
     let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(

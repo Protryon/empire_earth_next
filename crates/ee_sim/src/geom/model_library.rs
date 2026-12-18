@@ -276,13 +276,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn world_startup_binds_the_render_table_before_sharing_it_with_ai() {
+    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world_and_gameplay_stream() {
         let models = ModelLibrary::new();
         let mut world = crate::World::with_models(models.reader());
         assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
-        assert!(Arc::ptr_eq(&world.shared, &world.ai_session().shared));
+        let ai = world.ai_session().clone();
+        let session = Arc::downgrade(&world.shared);
+        let stream = Arc::downgrade(&world.shared.random);
+        let recording = Arc::downgrade(&world.shared.recording);
+        let log = Arc::downgrade(&world.shared.log);
         world.clear();
-        assert!(Arc::ptr_eq(&models.owner().0, &world.ai_session().shared.models.0));
+        assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(stream.upgrade().is_none());
+        assert!(Arc::ptr_eq(&recording.upgrade().unwrap(), &ai.recording));
+        assert!(Arc::ptr_eq(&log.upgrade().unwrap(), &ai.log));
     }
 
     #[test]

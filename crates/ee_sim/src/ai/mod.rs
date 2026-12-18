@@ -68,28 +68,26 @@ mod golden;
 #[cfg(test)]
 mod golden_lua;
 
-/// AI services owned by one simulation world. Some callers run while the world
-/// is already borrowed, so these short operations use their own locks.
+/// AI inputs and diagnostics for one world. A script may retain these
+/// across callbacks without keeping the gameplay stream, clock or renderer
+/// alive. Placement receives its own stream from the initiating World.
 #[derive(Debug, Default)]
 pub struct Session {
     inputs: std::sync::OnceLock<Inputs>,
     modules: std::sync::OnceLock<LuaModules>,
     switches: std::sync::OnceLock<switches::Switches>,
-    pub(crate) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
+    pub(crate) log: std::sync::Arc<crate::world::game_log::GameLog>,
     traces: trace_line::Traces,
     names: names_db::Tables,
 }
 
 impl Session {
-    pub(crate) fn with_shared(shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> Self {
-        Self {
-            shared,
-            inputs: Default::default(),
-            modules: Default::default(),
-            switches: Default::default(),
-            traces: Default::default(),
-            names: Default::default(),
-        }
+    pub(crate) fn with_outputs(
+        recording: std::sync::Arc<crate::app::capture::Recording>,
+        log: std::sync::Arc<crate::world::game_log::GameLog>,
+    ) -> Self {
+        Self { recording, log, ..Default::default() }
     }
 }
 

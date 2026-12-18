@@ -1475,7 +1475,7 @@ use crate::ai::units_area::{Feature, Selection};
 /// Wall geometry only records the line and its tiles. Publish the result
 /// and used flag together before Lua checks the work budget.
 fn wall_line(l: LuaCtx<'_>, s: StateRef, ends: [[i32; 2]; 2]) -> i64 {
-    let tiles = host_ops::wall_line(s.owner, ends, &crate::ai::lua_host::session(l).shared.recording);
+    let tiles = host_ops::wall_line(s.owner, ends, &crate::ai::lua_host::session(l).recording);
     s.with_mut(|st| {
         st.used = true;
         st.tiles = tiles;

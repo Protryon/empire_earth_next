@@ -2093,9 +2093,9 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        session.shared.log.line(c.to_bytes());
+        session.log.line(c.to_bytes());
     }
-    if let Some(stream) = session.shared.log.diagnostics() {
+    if let Some(stream) = session.log.diagnostics() {
         stream.write(&[format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n").as_bytes()]);
     }
 }
@@ -2110,7 +2110,7 @@ fn truncate(s: &mut String, n: usize) {
 }
 
 fn engine_log(session: &Session, text: &str) {
-    crate::ai::manifest::write_engine_log(&session.shared.log, text.as_bytes(), ee_base::error::debug_out);
+    crate::ai::manifest::write_engine_log(&session.log, text.as_bytes(), ee_base::error::debug_out);
 }
 
 fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
@@ -2680,7 +2680,7 @@ impl MicroError {
         let Self { player: cp, status: st, message: e } = self;
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
-        let sim = session.shared.log.diagnostics();
+        let sim = session.log.diagnostics();
         let trace = trace_on(session);
         if trace || sim.is_some() {
             let sample = super::trace_line::TraceSample::capture(cp);

@@ -130,7 +130,7 @@ pub fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount
     super::player::with_player_mut_in(world, super::player::PlayerLookup::SlotOf(player), |pl| {
         let stock = &mut pl.saved.mResourceCaps[index as usize];
         *stock = stock.wrapping_add(amount);
-        pl.ai_session().shared.log.income(pl, index, amount);
+        pl.ai_session().log.income(pl, index, amount);
     });
     #[cfg(not(test))]
     if let Some(pl) = world.player_by_handle(player).filter(|p| p.is_computer()) {
