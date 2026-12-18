@@ -411,18 +411,13 @@ impl Shot<'_> {
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
     }
-    pub(super) fn goal_location(&self, goal: u64) -> ([f32; 3], bool) {
-        let mut at = [0.; 3];
-        crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, goal, 0, &mut at, true);
-        (
-            at,
-            super::goal_objects::read_goal(self.owner, goal, |record| {
-                crate::units::goal_obj::goal_b1c_in(record.world, goal)
-            }),
-        )
+    pub(super) fn switch_to_ground(&self, previous: u64) {
+        let mut point = [0.; 3];
+        crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, previous, 0, &mut point, true);
+        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(self.owner, self.unit);
     }
-    pub(super) fn attack_ground(&self, point: [f32; 3], flag: bool) {
-        crate::units::goals::CombatOrder::Ground { point, flag }.assign(self.owner, self.unit);
+    pub(super) fn attack_ground(&self, point: [f32; 3]) {
+        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(self.owner, self.unit);
     }
     pub(super) fn base_action(&self) {
         crate::units::upd_entry::UpdateTarget::action_changed(
