@@ -897,6 +897,14 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             // The same repaired state cannot be handed off against an
             // inconsistent checksum, even when every section decodes.
             let mut altered = world_save::NativeChunks::read(&bytes).unwrap();
+            // A correct save checksum cannot detect missing search weights.
+            let mut candidate = db.world();
+            let mut data = db.data.clone();
+            Arc::make_mut(&mut data).targeting = None;
+            candidate.install_data(data);
+            db.ai.install(&mut candidate, altered.seed);
+            let prepared = altered.prepare(candidate, &db.objects, &db.tech, &db.engines, DISPLAY_WEATHER).unwrap();
+            assert_eq!(prepared.into_session(Default::default()).err(), Some("missing native targeting weights"));
             altered.checksum.add_value(1);
             assert_eq!(
                 altered.prepare(db.world(), &db.objects, &db.tech, &db.engines, DISPLAY_WEATHER).err(),
