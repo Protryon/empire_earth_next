@@ -50,7 +50,19 @@ impl NativeSession {
             .resume(&store, Some(weather), None)
             .and_then(|(server, round)| round.map(|round| (server, round)).ok_or("missing native scenario"))
             .inspect_err(|_| close_strategies(&store))?;
-        Ok(Self { store, round, server, counters })
+        let session = Self { store, round, server, counters };
+        // Reconstructing active areas requests renderer resources in a
+        // connected world. Like native area staging, a private session has
+        // no renderer. Never replay these requests as first-tick events.
+        use crate::world::outputs::Output;
+        let pending = session.store.update(World::take_outputs).unwrap_or_default();
+        if pending.iter().any(|event| {
+            !matches!(event, Output::GraphicMedia(request) if request.load)
+                && !matches!(event, Output::SoundMedia { load: true, .. })
+        }) {
+            return Err("unexpected portable startup output");
+        }
+        Ok(session)
     }
 
     pub fn sample(&self) -> NativeSample {
