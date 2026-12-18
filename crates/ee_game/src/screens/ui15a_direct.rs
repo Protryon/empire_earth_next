@@ -239,7 +239,7 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     // (the lobby's file is still kept as a number in the screens' slots)
     let file = es_direct::lobby_file();
     let header = es_direct::lobby_header();
-    let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
+    let checksum = persist_parts::with_header(header, |f| f.mChecksum);
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
     // (a slot that takes no transfer leaves the id as it was)
     if let Ok(out_id) = sv.xfer_file_to_client(file, checksum, send_to) {
@@ -513,7 +513,7 @@ pub(crate) fn ll_options_from_header(header: usize) {
 }
 
 fn header_max_players(header: usize) -> i32 {
-    persist_parts::hdr_mut(header).mNumPlayers.wrapping_sub(1) as i32
+    persist_parts::with_header(header, |f| f.mNumPlayers).wrapping_sub(1) as i32
 }
 
 pub(crate) fn ll_check_start(header: usize) -> bool {

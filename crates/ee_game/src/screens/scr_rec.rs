@@ -333,20 +333,20 @@ pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensS
 /// `header->SetMajorVersion(kSaveGameMajorVersion)`.
 #[cfg(not(test))]
 pub(crate) fn header_set_major(header: usize) {
-    crate::gamecpp::persist_parts::hdr_mut(header).mMajorVersion = global_objects::kSaveGameMajorVersion;
+    crate::gamecpp::persist_parts::edit_header(header, |f| f.mMajorVersion = global_objects::kSaveGameMajorVersion);
 }
 
 /// `header->SetMinorVersion(kSaveGameMinorVersion)`.
 #[cfg(not(test))]
 pub(crate) fn header_set_minor(header: usize) {
-    crate::gamecpp::persist_parts::hdr_mut(header).mMinorVersion = global_objects::kSaveGameMinorVersion;
+    crate::gamecpp::persist_parts::edit_header(header, |f| f.mMinorVersion = global_objects::kSaveGameMinorVersion);
 }
 
 /// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers`.
 #[cfg(not(test))]
 pub(crate) fn gv_header_players() -> u32 {
     let h = crate::screens::es_direct::lobby_header();
-    crate::gamecpp::persist_parts::hdr_mut(h).mNumPlayers as u32
+    crate::gamecpp::persist_parts::with_header(h, |f| f.mNumPlayers)
 }
 
 #[test]

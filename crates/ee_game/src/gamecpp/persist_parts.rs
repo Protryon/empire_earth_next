@@ -450,32 +450,51 @@ pub struct EeGameSaveHeaderFields {
     /// (3)
     pub mNumPlayers: u32,
     pub mChecksum: u32,
-    /// the chunks' tags in save order (player/tech round 12: a Rust `Vec<c_long>` (was a C++ `std::vector<long>`),
-    /// made by `hdr_init`, freed by [`ee_gamecpp_hdr_delete`])
-    pub mChunkTypes: *mut c_void,
+    /// the chunks' tags in save order (was a C++ `std::vector<long>`)
+    pub mChunkTypes: Vec<i32>,
 }
 
-/// The header's chunk tags.
-pub(crate) fn hdr_tags<'a>(header: P) -> &'a mut Vec<i32> {
-    super::records::at_head_mut(hdr_mut(header).mChunkTypes as P, 0)
-}
-
-/// `EEPSaveGameHeader` (player/tech round 13: a Rust allocation; its C++ constructor and destructor went): the
-/// record, the game options (`EEGameOptions`), the scenario's seven media strings (`EESMMediaStrings`).
-#[repr(C)]
+/// The header's own part: its record and the scenario's seven media strings (`EESMMediaStrings`), owned by the
+/// header and borrowed through its lock ([`with_header`], [`edit_header`], [`hdr_media`]).
 #[derive(Default)]
-struct HeaderM {
-    base: EeGameSaveHeaderFields,
-    options: super::global_objects::GameOptionsM,
+struct HeaderPart {
+    fields: EeGameSaveHeaderFields,
     media: [super::global_objects::UWideStringM; 7],
 }
 
-// the options where the C++ class has them (EELobbyGlueHost.cpp's static_assert, won_glue.rs SAVE_HEADER_OPTIONS_AT)
-const _: () = assert!(
-    std::mem::offset_of!(HeaderM, options) == std::mem::size_of::<EeGameSaveHeaderFields>().div_ceil(8) * 8
-        && std::mem::offset_of!(HeaderM, media)
-            == std::mem::offset_of!(HeaderM, options) + std::mem::size_of::<super::global_objects::GameOptionsM>()
-);
+/// `EEPSaveGameHeader` (player/tech round 13: a Rust allocation; its C++ constructor and destructor went): its own
+/// part behind a lock, and the game options (`EEGameOptions`), an options record handed out by address
+/// ([`hdr_options`]; the options' own lock).
+#[derive(Default)]
+struct HeaderM {
+    part: std::sync::Mutex<HeaderPart>,
+    options: super::global_objects::GameOptionsM,
+}
+
+/// The lock of header `header`'s own part, shared (the options next to it are reached by address only).
+fn header_part<'a>(header: P) -> &'a std::sync::Mutex<HeaderPart> {
+    super::records::ref_of(core::ptr::with_exposed_provenance(header + std::mem::offset_of!(HeaderM, part)))
+}
+
+/// Header `header`'s part for one operation (no header access inside `f`).
+fn with_part<R>(header: P, f: impl FnOnce(&mut HeaderPart) -> R) -> R {
+    f(&mut header_part(header).lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
+/// Read header `header`'s record.
+pub(crate) fn with_header<R>(header: P, f: impl FnOnce(&EeGameSaveHeaderFields) -> R) -> R {
+    with_part(header, |part| f(&part.fields))
+}
+
+/// Change header `header`'s record (no header access inside `f`).
+pub(crate) fn edit_header<R>(header: P, f: impl FnOnce(&mut EeGameSaveHeaderFields) -> R) -> R {
+    with_part(header, |part| f(&mut part.fields))
+}
+
+/// A copy of header `header`'s chunk tags.
+pub(crate) fn hdr_tags(header: P) -> Vec<i32> {
+    with_header(header, |f| f.mChunkTypes.clone())
+}
 
 /// `&header->mGameOptions`.
 pub(crate) fn hdr_options(header: P) -> P {
@@ -485,18 +504,7 @@ pub(crate) fn hdr_options(header: P) -> P {
 /// `&header->mMediaStrings`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn hdr_media<T>(header: P, f: impl FnOnce(&mut [UWideString; 7]) -> T) -> T {
-    f(&mut super::records::at_head_mut::<HeaderM>(header, 0).media)
-}
-
-/// The header's four strings (name, description, player names, date).
-fn hdr_strings(header: P) -> [*mut UString; 4] {
-    let f = super::records::ref_mut(hdr(header));
-    [
-        std::ptr::addr_of_mut!(f.mName),
-        std::ptr::addr_of_mut!(f.mDescription),
-        std::ptr::addr_of_mut!(f.mPlayerNames),
-        std::ptr::addr_of_mut!(f.mDate),
-    ]
+    with_part(header, |part| f(&mut part.media))
 }
 
 /// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
@@ -548,39 +556,35 @@ pub(crate) fn hdr_delete_usize(header: usize) {
     if header == 0 {
         return;
     }
-    drop(super::take_boxed::<Vec<i32>>(super::records::ref_of(hdr(header)).mChunkTypes as P));
-    for m in super::records::at_head_mut::<HeaderM>(header, 0).media.iter_mut().rev() {
-        super::wstr::free_wide(m);
-    }
+    with_part(header, |part| {
+        part.fields.mChunkTypes = Vec::new();
+        for m in part.media.iter_mut().rev() {
+            super::wstr::free_wide(m);
+        }
+    });
     super::options::destruct_in_place(hdr_options(header));
-    for s in hdr_strings(header).into_iter().rev() {
-        super::wstr::free_narrow(super::records::ref_mut(s));
-    }
+    with_part(header, |part| {
+        let f = &mut part.fields;
+        for s in [&mut f.mDate, &mut f.mPlayerNames, &mut f.mDescription, &mut f.mName] {
+            super::wstr::free_narrow(s);
+        }
+    });
     drop(super::take_boxed::<HeaderM>(header));
-}
-
-/// Header `header`'s record.
-pub(crate) fn hdr(header: P) -> *mut EeGameSaveHeaderFields {
-    header as *mut EeGameSaveHeaderFields
-}
-
-/// Header `header`'s record as a mutable reference.
-pub(crate) fn hdr_mut<'a>(header: P) -> &'a mut EeGameSaveHeaderFields {
-    super::records::at_head_mut(hdr(header) as P, 0)
 }
 
 /// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,
 /// version 0.1, three players (the strings made by [`ee_gamecpp_hdr_new`]).
 fn hdr_init(header: P) {
-    let f = hdr_mut(header);
-    f.mName.assign_str("Load game name");
-    f.mDescription.assign_str("Load game description");
-    f.mMajorVersion = 0;
-    f.mL4E4 = 0;
-    f.mChecksum = 0;
-    f.mMinorVersion = 1;
-    f.mNumPlayers = 3;
-    f.mChunkTypes = Box::into_raw(Box::<Vec<i32>>::default()) as *mut c_void;
+    edit_header(header, |f| {
+        f.mName.assign_str("Load game name");
+        f.mDescription.assign_str("Load game description");
+        f.mMajorVersion = 0;
+        f.mL4E4 = 0;
+        f.mChecksum = 0;
+        f.mMinorVersion = 1;
+        f.mNumPlayers = 3;
+        f.mChunkTypes = Vec::new();
+    });
 }
 
 /// A header's string `s` loaded from (`save` false) or saved to `file` (`UString::Load` / `Save`).
@@ -613,8 +617,7 @@ pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFil
     if result != PF_OK {
         return result;
     }
-    let f = hdr_mut(header);
-    if !ee_sim::save_versions::EESaveTextIsUtf8(f.mMajorVersion, f.mMinorVersion) {
+    if !with_header(header, |f| ee_sim::save_versions::EESaveTextIsUtf8(f.mMajorVersion, f.mMinorVersion)) {
         memory.with_state(|s| s.set_text_decoding(TextDecoding::Windows1252));
     }
     // The save version governs all chunks, including preview scans. Their
@@ -628,7 +631,10 @@ pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFil
 
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
 fn load_header(header: P, file: Pf) -> i64 {
-    let f = hdr_mut(header);
+    edit_header(header, |f| load_header_fields(f, file))
+}
+
+fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
     let mut r = load_header_text(&mut f.mName, file);
     if r != PF_OK {
         return r;
@@ -680,25 +686,25 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: P, file: Pf) -> i64 {
-    let mut r = load_header_text(&mut hdr_mut(header).mPlayerNames, file);
+    let mut r = edit_header(header, |f| {
+        let mut r = load_header_text(&mut f.mPlayerNames, file);
+        if r == PF_OK {
+            r = load_header_text(&mut f.mDate, file);
+        }
+        if r == PF_OK {
+            r = file.read_ulong(&mut f.mL4E4);
+        }
+        r
+    });
     if r == PF_OK {
-        r = load_header_text(&mut hdr_mut(header).mDate, file);
-    }
-    if r == PF_OK {
-        r = file.read_ulong(&mut hdr_mut(header).mL4E4);
-    }
-    if r == PF_OK {
-        let (maj, min) = {
-            let f = hdr_mut(header);
-            (f.mMajorVersion, f.mMinorVersion)
-        };
+        let (maj, min) = with_header(header, |f| (f.mMajorVersion, f.mMinorVersion));
         r = super::options::load(crate::sim_world::cell(), hdr_options(header), maj, min, file.0) as i64;
     }
     if r == PF_OK {
-        r = file.read_ulong(&mut hdr_mut(header).mNumPlayers);
+        r = edit_header(header, |f| file.read_ulong(&mut f.mNumPlayers));
     }
     if r == PF_OK {
-        hdr_tags(header).clear();
+        edit_header(header, |f| f.mChunkTypes.clear());
         let mut count: i32 = 0;
         r = file.read_long(&mut count);
         if r == PF_OK {
@@ -707,14 +713,14 @@ fn load_body(header: P, file: Pf) -> i64 {
                 let mut value: u32 = 0;
                 r = file.read_ulong(&mut value);
                 if r == PF_OK {
-                    hdr_tags(header).push(value as i32);
+                    edit_header(header, |f| f.mChunkTypes.push(value as i32));
                 }
                 i += 1;
             }
             if r == PF_OK {
                 r = media_io(header, file, false);
                 if r == PF_OK {
-                    r = file.read_ulong(&mut hdr_mut(header).mChecksum);
+                    r = edit_header(header, |f| file.read_ulong(&mut f.mChecksum));
                 }
             }
         }
@@ -743,31 +749,33 @@ pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: FileHandle) -> i
 pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
     let (header, file) = (header as P, Pf(file));
     // the header part
-    let mut r = save_header_text(&hdr_mut(header).mName, file);
-    if r != PF_OK {
-        return r as i32;
-    }
-    r = save_header_text(&hdr_mut(header).mDescription, file);
-    if r != PF_OK {
-        return r as i32;
-    }
-    r = file.write_ulong(hdr_mut(header).mMajorVersion);
-    if r == PF_OK {
-        r = file.write_ulong(hdr_mut(header).mMinorVersion);
-    }
-    if r != PF_OK {
-        return r as i32;
-    }
-    // the body
-    r = save_header_text(&hdr_mut(header).mPlayerNames, file);
-    if r != PF_OK {
-        return r as i32;
-    }
-    r = save_header_text(&hdr_mut(header).mDate, file);
-    if r != PF_OK {
-        return r as i32;
-    }
-    r = file.write_ulong(hdr_mut(header).mL4E4);
+    let mut r = with_header(header, |f| {
+        let mut r = save_header_text(&f.mName, file);
+        if r != PF_OK {
+            return r;
+        }
+        r = save_header_text(&f.mDescription, file);
+        if r != PF_OK {
+            return r;
+        }
+        r = file.write_ulong(f.mMajorVersion);
+        if r == PF_OK {
+            r = file.write_ulong(f.mMinorVersion);
+        }
+        if r != PF_OK {
+            return r;
+        }
+        // the body
+        r = save_header_text(&f.mPlayerNames, file);
+        if r != PF_OK {
+            return r;
+        }
+        r = save_header_text(&f.mDate, file);
+        if r != PF_OK {
+            return r;
+        }
+        file.write_ulong(f.mL4E4)
+    });
     if r != PF_OK {
         return r as i32;
     }
@@ -775,11 +783,11 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
     if r != PF_OK {
         return r as i32;
     }
-    r = file.write_ulong(hdr_mut(header).mNumPlayers);
+    r = with_header(header, |f| file.write_ulong(f.mNumPlayers));
     if r != PF_OK {
         return r as i32;
     }
-    let tags = hdr_tags(header).clone();
+    let tags = hdr_tags(header);
     r = file.write_long(tags.len() as i32);
     if r != PF_OK {
         return r as i32;
@@ -795,7 +803,7 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
     }
     r = media_io(header, file, true);
     if r == PF_OK {
-        r = file.write_ulong(hdr_mut(header).mChecksum);
+        r = with_header(header, |f| file.write_ulong(f.mChecksum));
     }
     r as i32
 }
@@ -1154,9 +1162,11 @@ mod tests {
             });
             // Stop before the date to exercise the failed header cleanup.
             assert_ne!(load_save_header(header.0, &mut memory), PF_OK);
-            assert_eq!(hdr_mut(header.0).mName.bytes(), "é".as_bytes());
-            assert_eq!(hdr_mut(header.0).mDescription.bytes(), "é".as_bytes());
-            assert_eq!(hdr_mut(header.0).mPlayerNames.bytes(), player.as_bytes());
+            with_header(header.0, |f| {
+                assert_eq!(f.mName.bytes(), "é".as_bytes());
+                assert_eq!(f.mDescription.bytes(), "é".as_bytes());
+                assert_eq!(f.mPlayerNames.bytes(), player.as_bytes());
+            });
             assert_eq!(memory.with_state(|s| s.text_decoding()), TextDecoding::Auto);
         }
     }
@@ -1165,16 +1175,52 @@ mod tests {
     fn new_headers_own_distinct_names_media_and_chunk_lists() {
         let a = Header::new();
         let b = Header::new();
-        assert_eq!(hdr_mut(a.0).mName.bytes(), b"Load game name");
-        assert_eq!(hdr_mut(a.0).mNumPlayers, 3);
-        assert_eq!(hdr_mut(a.0).mMinorVersion, 1);
-        hdr_mut(a.0).mName.assign_str("First");
+        with_header(a.0, |f| {
+            assert_eq!(f.mName.bytes(), b"Load game name");
+            assert_eq!(f.mNumPlayers, 3);
+            assert_eq!(f.mMinorVersion, 1);
+        });
+        edit_header(a.0, |f| f.mName.assign_str("First"));
         hdr_media(a.0, |media| media[6].assign_str("intro"));
-        hdr_tags(a.0).push(77);
+        edit_header(a.0, |f| f.mChunkTypes.push(77));
+        assert_eq!(hdr_tags(a.0), [77]);
         drop(a);
-        assert_eq!(hdr_mut(b.0).mName.bytes(), b"Load game name");
+        assert_eq!(with_header(b.0, |f| f.mName.bytes().to_vec()), b"Load game name");
         assert_eq!(hdr_media(b.0, |media| media[6].length()), 0);
         assert!(hdr_tags(b.0).is_empty());
+    }
+
+    #[test]
+    fn a_header_is_borrowed_through_its_lock_from_two_threads() {
+        let header = Header::new();
+        let h = header.0;
+        // Each edit is the only reference while it runs: another thread waits for it.
+        std::thread::scope(|scope| {
+            for t in 0..2 {
+                scope.spawn(move || {
+                    for i in 0..200 {
+                        edit_header(h, |f| {
+                            let before = f.mChunkTypes.len();
+                            f.mChunkTypes.push(t * 1000 + i);
+                            f.mChecksum = f.mChecksum.wrapping_add(1);
+                            assert_eq!(f.mChunkTypes.len(), before + 1);
+                        });
+                    }
+                });
+            }
+        });
+        with_header(h, |f| {
+            assert_eq!(f.mChunkTypes.len(), 400);
+            assert_eq!(f.mChecksum, 400);
+        });
+        // The options are outside the part's lock: reachable while it is held, and not inside it.
+        let options = hdr_options(h);
+        with_header(h, |_| assert_ne!(options, 0));
+        assert!(!header_part(h).is_poisoned());
+        // A copy outlives the borrow; nothing hands out a reference past the closure.
+        let tags = hdr_tags(h);
+        edit_header(h, |f| f.mChunkTypes.clear());
+        assert_eq!(tags.len(), 400);
     }
 
     #[test]
