@@ -66,6 +66,7 @@ pub mod cu_more;
 mod cu_records;
 pub(crate) use cu_records::FinalRelease;
 pub mod cu_small;
+mod cu_transition;
 #[cfg(not(test))]
 pub(crate) mod cu_view;
 pub mod cu_wheel;

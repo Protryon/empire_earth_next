@@ -940,7 +940,8 @@ fn a_replacement_unit_in_the_same_slot_is_never_released() {
 
 #[test]
 fn held_and_build_drains_only_suspend_at_destructors() {
-    use crate::{units::step::UnitStep, world::Unit};
+    use crate::world::Unit;
+    use std::ops::ControlFlow::{Break, Continue};
     let mut w = crate::World::new();
     let (owner, builder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     let (held, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -957,13 +958,15 @@ fn held_and_build_drains_only_suspend_at_destructors() {
     assert!(w.units().get(owner).unwrap().complex.mHeldUnits.is_empty());
     assert!(w.units().get(held).unwrap().complex.mHolder.is_none());
     assert_eq!(w.units().get(held).unwrap().reference_count, 2);
-    let pending = UnitStep::for_tick(&mut w, builder).drain_targets(BuildQueueStep::Start).unwrap();
+    let mut drain =
+        BuildDrain { builder: Some(builder.into()), action: TargetDrain::Clear(BuildQueueStep::Start), original: None };
+    let Continue(Pause::Release(pending)) = drain.advance(&mut w) else { panic!() };
     assert_eq!(pending.unit, handle);
     assert_eq!(w.units().get(held).unwrap().reference_count, 1);
     assert_eq!(w.units().get(owner).unwrap().complex.mCitizenBuildQueue, [Some(last)]);
     // A recursive clear may empty the queue during destruction.
     w.units_mut().get_mut(owner).unwrap().complex.mCitizenBuildQueue.clear();
-    assert!(UnitStep::retained(&mut w, owner).drain_targets(BuildQueueStep::RemoveFront).is_none());
+    assert!(matches!(drain.advance(&mut w),Break(result) if result==builder));
     assert!(!w.units().get(owner).unwrap().complex.mHasShiftQueuedBuild);
 }
 
@@ -1305,7 +1308,8 @@ fn delete_permission_uses_the_live_flag_without_a_citizen_tree() {
 
 #[test]
 fn pop_suspends_after_unlinking_a_dead_target_and_rechecks_the_front() {
-    use crate::{units::step::UnitStep, world::Unit};
+    use crate::world::Unit;
+    use std::ops::ControlFlow::{Break, Continue};
     let mut w = crate::World::new();
     let (owner, builder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     let (dead, first) = w.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -1316,13 +1320,13 @@ fn pop_suspends_after_unlinking_a_dead_target_and_rechecks_the_front() {
     let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
     cx.mCitizenBuildQueue = vec![None, Some(dead)];
     cx.mHasShiftQueuedBuild = true;
-    let (target, release) = UnitStep::for_tick(&mut w, builder).pop_valid_target();
-    assert_eq!(target, 0);
-    assert_eq!(release.unwrap().unit, first);
+    let mut drain = BuildDrain { builder: Some(builder.into()), action: TargetDrain::Pop, original: None };
+    let Continue(Pause::Release(last)) = drain.advance(&mut w) else { panic!() };
+    assert_eq!(last.unit, first);
     let queue = &mut w.units_mut().get_mut(owner).unwrap().complex.mCitizenBuildQueue;
     assert!(queue.is_empty());
     queue.push(Some(live));
-    assert_eq!(UnitStep::for_tick(&mut w, builder).pop_valid_target(), (second, None));
+    assert!(matches!(drain.advance(&mut w),Break(result) if result==second));
     assert_eq!(w.units().get(live).unwrap().reference_count, 1);
     assert!(w.units().get(owner).unwrap().complex.mHasShiftQueuedBuild);
 }
