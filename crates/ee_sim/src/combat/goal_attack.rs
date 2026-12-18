@@ -9,6 +9,7 @@
 
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
+use super::leaves::FiringPoint;
 use crate::combat::goal_objects::{goal_drop, set_goal_kind_for, GoalHost};
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
 use crate::units::{rec, step::UnitStep};
@@ -276,9 +277,17 @@ struct UpdateDestination {
     location: [u32; 3],
 }
 
-impl GoalMutation for UpdateDestination {
-    type Pending = GoalObservation;
-    fn prepare_in(self, w: &mut crate::World) -> GoalObservation {
+impl GoalMutation for (UpdateDestination, FiringPoint) {
+    type Pending = ([u32; 3], GoalObservation);
+    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
+        let (mut update, point) = self;
+        update.location = point.resolve(w, update.location);
+        (update.location, update.publish(w))
+    }
+}
+
+impl UpdateDestination {
+    fn publish(self, w: &mut crate::World) -> GoalObservation {
         let mut a = GoalRecord::in_world(w, self.goal).attack();
         a.location = self.location;
         a.tile = tile(w, a.target);
@@ -331,7 +340,7 @@ impl GoalMutation for PlanDestination {
             let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
             super::leaves::lead_position(world, a.attacker, complex, &mut point);
             update.location = [point.x, point.y, point.z].map(f32::to_bits);
-            return Destination::Lead(update.location, update.prepare_in(world));
+            return Destination::Lead(update.location, update.publish(world));
         }
         Destination::Firing {
             attacker: a.attacker,
@@ -370,22 +379,22 @@ pub(super) fn destination<H: GoalHost>(
             // Range checks, wall spots and retargeting can change the goal.
             // Publish against its current state only after those calls finish.
             #[cfg(not(test))]
-            let point = super::cg_context::with_stored_query_for(h.session(), attacker, 0, |host| {
+            let (point, source) = super::cg_context::with_stored_query_for(h.session(), attacker, 0, |host| {
                 let [x, y, z] = inout.map(f32::from_bits);
                 let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
                 // The reach sample was read before this query existed. Carry its session trace too.
                 host.trace = Some(trace);
-                super::leaves::firing_position(host, attacker, target, reach, &mut point);
-                [point.x, point.y, point.z]
+                let source = super::leaves::firing_position(host, attacker, target, reach, &mut point);
+                ([point.x, point.y, point.z], source)
             });
             #[cfg(test)]
-            let point = {
+            let (point, source) = {
                 let mut point = inout.map(f32::from_bits);
                 h.firing_position(attacker, target, &mut point);
-                point
+                (point, FiringPoint::Ready)
             };
             let out = point.map(f32::to_bits);
-            (out, UpdateDestination { goal, kind, unit, location: out }.commit_for(h.session()))
+            (UpdateDestination { goal, kind, unit, location: out }, source).commit_for(h.session())
         }
     };
     #[cfg(test)]
