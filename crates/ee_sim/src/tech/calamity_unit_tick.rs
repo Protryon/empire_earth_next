@@ -52,6 +52,7 @@ enum Phase {
     Morale,
     ApplyMorale,
     Teleport(Option<TeleportStep>),
+    Hold(Option<crate::ids::UnitId>),
     Jump,
     Disease(disease::Disease),
     Warp(warp::Phase),
@@ -74,7 +75,8 @@ enum Event {
     Sound,
     ObserveMorale,
     PlaySecondary,
-    Hold,
+    ObserveHold,
+    Hold(teleport::Hold),
     ObserveJump,
     Jump,
     Disease(disease::Event),
@@ -285,11 +287,15 @@ impl<'a> Update<'a> {
                 };
                 match due.next() {
                     None => Event::Done(false),
-                    Some(TeleportStep::Hold) => Event::Hold,
+                    Some(TeleportStep::Hold) if step.capture => Event::ObserveHold,
+                    Some(TeleportStep::Hold) => {
+                        Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit as u64, None))
+                    }
                     Some(TeleportStep::Jump) if step.capture => Event::ObserveJump,
                     Some(TeleportStep::Jump) => step.jump(world),
                 }
             }
+            Phase::Hold(resume) => Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit as u64, resume)),
             Phase::Jump => step.jump(world),
             Phase::Disease(mut cast) => {
                 let event = cast.advance_in(world, step);
@@ -348,12 +354,15 @@ impl<'a> Update<'a> {
                 OrderMedia::PlaySecondary { handle: step.handle }.emit(owner);
                 return Some(if self.expired { 7 } else { 0 });
             }
-            Event::Hold => {
-                if step.capture {
-                    OrderObservation::TeleportHold.emit(owner);
-                }
-                teleport::hold(owner, step.links.mCasterUnit as u64);
-                self.phase = Phase::Teleport(Some(TeleportStep::Hold));
+            Event::ObserveHold => {
+                OrderObservation::TeleportHold.emit(owner);
+                self.phase = Phase::Hold(None);
+            }
+            Event::Hold(hold) => {
+                self.phase = match hold.deliver(owner) {
+                    Some(key) => Phase::Hold(Some(key)),
+                    None => Phase::Teleport(Some(TeleportStep::Hold)),
+                };
             }
             Event::ObserveJump => {
                 OrderObservation::TeleportJump.emit(owner);
