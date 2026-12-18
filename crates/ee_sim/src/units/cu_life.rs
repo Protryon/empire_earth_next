@@ -1658,15 +1658,6 @@ impl PulseSample {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn pulse_live_colors(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    use crate::units::step::UnitStep;
-    if let Some(sample) = UnitStep::for_owner(owner, unit, PulseSample::live) {
-        let tint = sample.tint();
-        UnitStep::for_owner(owner, unit, |step| tint.apply(step));
-    }
-}
-
 /// Class properties and model scale are installed in one edit after placement.
 #[derive(Default)]
 pub(super) struct InitialProperties {

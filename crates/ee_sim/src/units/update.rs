@@ -3,6 +3,7 @@
 //! reentrant operations can change the next decision. Missing records fall back
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
+use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
 
 use crate::units::store::EeUnitRecord;
@@ -118,6 +119,8 @@ pub(super) trait TickData {
     fn record_farm_food(&mut self);
     fn gate_opening(&self) -> Option<f32>;
     fn combat_timers(&mut self);
+    fn fanaticism_color(&mut self) -> Option<PulseSample>;
+    fn apply_palette(&mut self, tint: PulseTint);
     fn clear_conversion_start(&mut self);
     fn set_work_timer(&mut self, time: i32);
     fn set_graze_time(&mut self, time: u32);
@@ -152,7 +155,6 @@ pub(super) trait UpdateSteps {
     fn update_conversion(&mut self);
     fn camouflage_timer(&mut self);
     fn animate(&mut self) -> u32;
-    fn fanaticism_color(&mut self);
     fn fire_on_attack_frame(&mut self, steps: u32, frame: u32);
     fn regenerate(&mut self);
     fn animal(&mut self);
@@ -302,6 +304,7 @@ pub(super) enum Read {
     FlightOrder { state: u32, next: u32, time: i32, left: i32 },
     Timers,
     Attack(u32),
+    AfterPalette(u32, PulseTint),
     Production,
     Medic(u32),
     Regeneration(u32),
@@ -324,6 +327,7 @@ pub(super) enum Action<H> {
     FlightReady,
     Move(bool),
     Animate,
+    SamplePalette(u32, PulseSample),
     Attack { steps: u32, fire: bool },
     Production(bool),
     Heal { steps: u32, goal: Option<H> },
@@ -517,7 +521,20 @@ impl Read {
                 t.host.combat_timers();
                 Action::Animate
             }
-            Self::Attack(steps) => t.attack(kind, steps),
+            Self::Attack(steps) => {
+                // Cached or expired tints finish inside the attack borrow.
+                // Only the first active pulse needs the catalog lock.
+                if kind == UpdateSequence::Land {
+                    if let Some(sample) = t.host.fanaticism_color() {
+                        return Action::SamplePalette(steps, sample);
+                    }
+                }
+                t.attack(kind, steps)
+            }
+            Self::AfterPalette(steps, tint) => {
+                t.host.apply_palette(tint);
+                t.attack(kind, steps)
+            }
             Self::Production => Action::Production(t.host.production_pending()),
             Self::Medic(steps) => {
                 let goal = if t.host.medic() {
@@ -617,9 +634,6 @@ impl UpdateSequence {
         if matches!(self, Self::Land | Self::Spaceship) {
             host.regenerate_power();
         }
-        if self == Self::Land {
-            host.fanaticism_color();
-        }
         if self == Self::BasicPriest {
             Read::Medic(steps)
         } else {
@@ -659,6 +673,7 @@ impl<H> Action<H> {
             }
             Self::Move(step) => return Some(kind.moved(step, host)),
             Self::Animate => return Some(kind.animate(host)),
+            Self::SamplePalette(steps, sample) => return Some(Read::AfterPalette(steps, sample.tint())),
             Self::Attack { steps, fire } => {
                 if fire {
                     host.fire_on_attack_frame(steps, frame);
@@ -756,6 +771,7 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         phases: usize,
+        palette: Option<PulseSample>,
         animal_on_map: bool,
         physics_model: bool,
         medic: bool,
@@ -846,6 +862,13 @@ mod tests {
     const TRACE_ADD_RESOURCE: i32 = 55;
     const TRACE_SET_OPEN_FRACTION: i32 = 58;
     impl TickData for Mock {
+        fn fanaticism_color(&mut self) -> Option<PulseSample> {
+            self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
+            self.palette.take()
+        }
+        fn apply_palette(&mut self, _: PulseTint) {
+            self.command = ACTION_ATTACK_LOCATION;
+        }
         fn calamity_camouflage(&self) -> bool {
             self.calamity_camouflage
         }
@@ -1054,9 +1077,6 @@ mod tests {
             }
             77
         }
-        fn fanaticism_color(&mut self) {
-            self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
-        }
         fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
             self.queued = true;
             self.log.push((TRACE_FIRE_ON_ATTACK_FRAME, i64::from(steps as i32), i64::from(frame)));
@@ -1116,6 +1136,23 @@ mod tests {
 
     fn soldier() -> Mock {
         Mock { owner: 2, physics_model: true, ..Default::default() }
+    }
+
+    #[test]
+    fn only_a_fresh_palette_suspends_the_attack_and_preserves_the_animation_steps() {
+        let mut cached = soldier();
+        run(UpdateSequence::Land, &mut cached);
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mCloaked = 10;
+        let (_, handle) = world.units_mut().insert(unit, true);
+        world.fanaticism_colors.time = u32::MAX;
+        let mut fresh = soldier();
+        fresh.palette = PulseSample::live(crate::units::step::UnitStep::for_tick(&mut world, handle));
+        run(UpdateSequence::Land, &mut fresh);
+        assert_eq!(fresh.phases, cached.phases + 1);
+        assert_eq!(ops(&fresh).iter().filter(|&&op| op == TRACE_FANATICISM_COLOR).count(), 1);
+        assert!(fresh.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));
     }
 
     #[test]
