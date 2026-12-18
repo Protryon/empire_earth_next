@@ -32,7 +32,7 @@ The five deleted unsafe blocks created unbounded references (two), reconstructed
 
 ## Remaining boundary
 
-Some [legacy operations](../../crates/ee_game/src/gamecpp/global_objects.rs) still take a numeric address supplied by the game. Map and tile operations share one access lock. Wide and narrow string edits share another. Their callbacks cannot return a borrow. These locks prevent overlapping edits through those accessors. They cannot verify that the caller supplied a live address or protect independent access outside the lock. The caller must still keep the record alive and avoid retaining the address across replacement. The next storage work should move these callers to owners, beginning with the remaining map and tile hosts and string slots.
+At this point maps, tiles and strings still depended on live addresses. The [game ownership follow-up](game-ownership.md) replaced those lookups and documents the remaining calamity accesses.
 
 ## LAN launch
 
