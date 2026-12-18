@@ -867,7 +867,7 @@ impl PlayerMutation for CirclePlacement<'_> {
     }
 }
 
-use crate::astar::cm_inline::{AreaSample, PointDraw};
+use crate::astar::cm_inline::AreaSample;
 use crate::world::game_hooks::{GameWorld, SharedWorld};
 
 /// Herd timers and choices use the snapshot's session. The infallible
@@ -876,41 +876,71 @@ fn herd_draw(owner: &dyn GameWorld, session: &SharedWorld) -> f32 {
     owner.draw_for_reselection(session).unwrap_or_default()
 }
 
-/// A new attempt starts with a read. Grazing and exit scans already have
-/// the first draw, so they enter after that read. Retry in the same loop.
-enum HerdSample {
-    Read(AreaSample),
-    Draw { draw: PointDraw, alternate: Option<std::sync::Arc<SharedWorld>> },
+enum TerrainTarget {
+    Edge,
+    Area(u64),
 }
 
-impl HerdSample {
-    /// A region choice belongs to the requesting herd. A new point binds
-    /// the session that supplied the area's first tiles, even after a
-    /// region draw or capture installed a different map.
-    fn read(world: &crate::World, initial: &SharedWorld, sample: AreaSample) -> Self {
-        let draw = sample.read(world);
-        let alternate =
-            (draw.starts_point() && !std::ptr::eq(initial, world.shared.as_ref())).then(|| world.shared.clone());
-        Self::Draw { draw, alternate }
+/// Keep the animal, area and first terrain lookup in one read. A finished
+/// edge sample can check the corners in that same read only if no draw or
+/// capture is pending. Otherwise those callbacks may replace the map.
+fn terrain_point<T>(
+    owner: &dyn GameWorld,
+    initial: &SharedWorld,
+    begin: impl FnOnce(&crate::World) -> (T, Option<TerrainTarget>),
+) -> (T, Option<super::herd::EeHerdPoint>) {
+    use super::herd::{exit_tile, EeHerdPoint};
+    use crate::astar::cm_inline::{AreaResult, TerrainRegion};
+    use std::ops::ControlFlow::{Break, Continue};
+    enum Read<F, T> {
+        Begin(F),
+        Next(T, AreaSample),
+        Corner(T, EeHerdPoint),
     }
-
-    fn finish(mut self, owner: &dyn GameWorld, initial: &SharedWorld) -> Option<super::herd::EeHerdPoint> {
-        let mut bound = None;
-        loop {
-            self = match self {
-                Self::Read(next) => owner.inspect(|world| Self::read(world, initial, next)),
-                Self::Draw { draw, alternate } => {
-                    if draw.starts_point() {
-                        bound = alternate;
+    let mut read = Read::Begin(begin);
+    let mut alternate = None;
+    let mut edge = false;
+    loop {
+        let step = owner.inspect(|world| {
+            let corner = |p| exit_tile(p, |x, y| tile_exists(world, x, y));
+            let (work, draw) = match read {
+                Read::Begin(start) => match start(world) {
+                    (work, None) => return Break((work, None)),
+                    (work, Some(TerrainTarget::Area(area))) => (work, AreaSample::at(area).read(world)),
+                    (work, Some(TerrainTarget::Edge)) => {
+                        let Some(cm) = order_terrain(world) else { return Break((work, None)) };
+                        edge = true;
+                        (work, AreaSample::terrain(TerrainRegion::MapEdge).read_with_terrain(world, Some(cm)))
                     }
-                    let session = bound.as_deref().unwrap_or(initial);
-                    match draw.try_draw(|| owner.draw_for_reselection(session))? {
-                        std::ops::ControlFlow::Break(point) => return point,
-                        std::ops::ControlFlow::Continue(next) => Self::Read(next),
-                    }
-                }
+                },
+                Read::Next(work, next) => (work, next.read(world)),
+                Read::Corner(work, p) => return Break((work, Some(corner(p)))),
             };
-        }
+            if let Some(result) = draw.resolved() {
+                let point = match result {
+                    AreaResult::Hit([x, y]) => Some(EeHerdPoint::new(x, y)),
+                    AreaResult::Miss => None,
+                };
+                return Break((work, if edge { point.map(corner) } else { point }));
+            }
+            // Region selection uses the original session. Bind the chosen
+            // area's current session once for all coordinates and retries.
+            if draw.starts_point() && !std::ptr::eq(initial, world.shared.as_ref()) {
+                alternate = Some(world.shared.clone());
+            }
+            Continue((work, draw))
+        });
+        let (work, draw) = match step {
+            Break(done) => return done,
+            Continue(next) => next,
+        };
+        let session = alternate.as_deref().unwrap_or(initial);
+        read = match draw.try_draw(|| owner.draw_for_reselection(session)) {
+            Some(Continue(next)) => Read::Next(work, next),
+            Some(Break(Some(p))) if edge => Read::Corner(work, p),
+            Some(Break(result)) => return (work, result),
+            None => return (work, None),
+        };
     }
 }
 
@@ -926,8 +956,6 @@ pub mod game {
     use crate::astar::hull::EeHullPoint;
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
-
-    use crate::astar::cm_inline::TerrainRegion;
 
     struct HerdArea(u64);
     impl Selection for HerdArea {
@@ -1250,33 +1278,11 @@ pub mod game {
             .map_or(0., |(ma, mb)| crate::units::u12a_small::game::cu_distance_squared(&ma, &mb))
         }
         fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
-            // Scan in the current world until an animal needs a draw. Check
-            // corners only after the draw, against the then-live terrain.
-            use std::ops::ControlFlow::{Break, Continue};
-            let mut edge = None;
-            loop {
-                let next = self.owner.inspect(|world| {
-                    if let Some((unit, point)) = edge {
-                        return Break(Some((unit, exit_tile(point, |x, y| tile_exists(world, x, y)))));
-                    }
-                    let Some(unit) = walk.next_unit(world) else { return Break(None) };
-                    let Some(cm) = order_terrain(world) else {
-                        return Break(Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP))));
-                    };
-                    let draw = AreaSample::terrain(TerrainRegion::MapEdge).read_with_terrain(world, Some(cm));
-                    Continue((unit, draw))
-                });
-                match next {
-                    Break(result) => return result,
-                    Continue((unit, draw)) => {
-                        let sample = HerdSample::Draw { draw, alternate: None };
-                        let Some(point) = sample.finish(self.owner, &self.ctx.assets) else {
-                            return Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP)));
-                        };
-                        edge = Some((unit, point));
-                    }
-                }
-            }
+            let (unit, point) = terrain_point(self.owner, &self.ctx.assets, |world| {
+                let unit = walk.next_unit(world);
+                (unit, unit.map(|_| TerrainTarget::Edge))
+            });
+            Some((unit?, point.unwrap_or(EeHerdPoint::new(OFF_MAP, OFF_MAP))))
         }
         fn flags(&mut self) -> (bool, bool) {
             self.ctx.runtime.transition
@@ -1302,7 +1308,7 @@ pub mod game {
     }
 
     enum GrazingWork {
-        Sample { unit: u64, area: u64, origin: EeHerdPoint, continent: u16, first: Option<HerdSample> },
+        Sample { unit: u64, area: u64, origin: EeHerdPoint, continent: u16 },
         Move { unit: u64, tile: EeHerdPoint, side: i32 },
         ChooseMother,
         Birth(Option<(u64, BirthPlan)>),
@@ -1316,12 +1322,7 @@ pub mod game {
     }
 
     impl GrazingWalk {
-        fn advance(
-            &mut self,
-            world: &crate::World,
-            fields: &EeHerdFields,
-            session: &SharedWorld,
-        ) -> Option<GrazingWork> {
+        fn advance(&mut self, world: &crate::World, fields: &EeHerdFields) -> Option<GrazingWork> {
             if let Some((unit, tile, continent)) = self.check.take() {
                 if let Some(side) = destination(world, [tile.mX, tile.mY], continent) {
                     return Some(GrazingWork::Move { unit, tile, side });
@@ -1336,8 +1337,7 @@ pub mod game {
                 let area = manager.map_or(0, |r| r.tables().area(fields.mGrazeAreaID));
                 let (x, y) = (u.tile_x, u.tile_y);
                 let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                let first = (area != 0).then(|| HerdSample::read(world, session, AreaSample::at(area)));
-                return Some(GrazingWork::Sample { unit, area, origin: EeHerdPoint::new(x, y), continent, first });
+                return Some(GrazingWork::Sample { unit, area, origin: EeHerdPoint::new(x, y), continent });
             }
             if !self.birth_due(fields) {
                 return None;
@@ -1352,8 +1352,7 @@ pub mod game {
 
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
-            let session = &self.ctx.assets;
-            HerdSample::Read(AreaSample::at(area)).finish(self.owner, session).unwrap_or_default()
+            terrain_point(self.owner, &self.ctx.assets, |_| ((), Some(TerrainTarget::Area(area)))).1.unwrap_or_default()
         }
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids, &self.ctx.assets);
@@ -1368,14 +1367,17 @@ pub mod game {
             }
         }
         fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
-            let session = &self.ctx.assets;
-            let work = self.owner.inspect(|world| walk.advance(world, fields, session))?;
-            Some(match work {
-                GrazingWork::Sample { unit, area, origin, continent, first } => {
-                    let tile = match first {
-                        Some(sample) => sample.finish(self.owner, session)?,
-                        None => origin,
-                    };
+            let (work, point) = terrain_point(self.owner, &self.ctx.assets, |world| {
+                let work = walk.advance(world, fields);
+                let target = match &work {
+                    Some(GrazingWork::Sample { area, .. }) if *area != 0 => Some(TerrainTarget::Area(*area)),
+                    _ => None,
+                };
+                (work, target)
+            });
+            Some(match work? {
+                GrazingWork::Sample { unit, area, origin, continent } => {
+                    let tile = if area == 0 { origin } else { point? };
                     Grazing::Sample { unit, area, tile, continent }
                 }
                 GrazingWork::Move { unit, tile, side } => Grazing::Move { unit, tile, side },
@@ -1447,8 +1449,8 @@ mod tests {
             world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
             (town, world.shared.clone())
         });
-        let sample = || game.inspect(|world| HerdSample::read(world, &initial, AreaSample::at(area)));
-        let point = HerdSample::Read(AreaSample::at(area)).finish(game, &initial).unwrap();
+        let sample = || terrain_point(game, &initial, |_| ((), Some(TerrainTarget::Area(area)))).1;
+        let point = sample().unwrap();
         assert_eq!([point.mX, point.mY], [4, 6]);
         let expected = ee_base::random::RandomStream::default();
         assert_eq!(initial.random.seed(), expected.seed());
@@ -1463,10 +1465,82 @@ mod tests {
             probe.0.try_lock().unwrap().shared = replacement.clone();
         })));
         let seed = initial.random.seed();
-        assert!(sample().finish(game, &initial).is_none());
+        assert!(sample().is_none());
         assert_eq!(game.inspect(crate::World::gameplay_seed), seed);
         expected.generate();
         assert_eq!(live.random.seed(), expected.seed());
+    }
+
+    #[test]
+    fn edge_corners_share_a_resolved_read_but_see_map_changes_after_a_draw() {
+        use super::super::herd::EeHerdPoint;
+        use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint, world_view::install_manager};
+        use std::{
+            panic::Location,
+            sync::{
+                atomic::{AtomicUsize, Ordering::Relaxed},
+                Arc, Mutex,
+            },
+        };
+
+        #[derive(Default)]
+        struct Probe {
+            world: Mutex<crate::World>,
+            reads: AtomicUsize,
+        }
+        impl GameWorld for Probe {
+            fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                self.reads.fetch_add(1, Relaxed);
+                f(&self.world.try_lock().unwrap());
+            }
+            fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.world.try_lock().unwrap());
+            }
+        }
+        let owner = Arc::new(Probe::default());
+        let (edge, session) = {
+            let mut world = owner.world.lock().unwrap();
+            let table = EeAStarCmTable::Continents;
+            let (_, edge) = world.areas_mut().alloc(table);
+            world.areas_mut().continent_mut(edge).unwrap().rec.category = 5;
+            install_manager(&mut world).tables_mut().tables[table as usize] = vec![0, edge];
+            (edge, world.shared.clone())
+        };
+        let pick = || terrain_point(owner.as_ref(), &session, |_| ((), Some(TerrainTarget::Edge))).1;
+        // Empty runs resolve directly to (0,0) after the region draw.
+        assert_eq!(pick(), Some(EeHerdPoint::new(-10, -10)));
+        assert_eq!(owner.reads.swap(0, Relaxed), 2);
+
+        owner
+            .world
+            .lock()
+            .unwrap()
+            .areas_mut()
+            .continent_mut(edge)
+            .unwrap()
+            .base
+            .tiles
+            .set
+            .create(&[TilePoint { x: 10, y: 10 }]);
+        let draws = Arc::new(AtomicUsize::new(0));
+        let count = draws.clone();
+        let callback = owner.clone();
+        session.random.set_trace(Some(Arc::new(move |stream, _| {
+            // On the last sparse-coordinate draw put the first corner on the map.
+            if count.fetch_add(1, Relaxed) == 3 {
+                stream.set_trace(None);
+                let mut map = Box::new(crate::world::Map::new(1.0));
+                map.rts.mSize = 1;
+                map.reserve_tiles(1);
+                map.reset_grid(1);
+                let (index, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(0, 0, Some(index));
+                callback.world.try_lock().unwrap().install_map(map);
+            }
+        })));
+        assert_eq!(pick(), Some(EeHerdPoint::new(20, 0)));
+        assert_eq!(draws.load(Relaxed), 4);
+        assert_eq!(owner.reads.load(Relaxed), 3);
     }
 
     #[test]
