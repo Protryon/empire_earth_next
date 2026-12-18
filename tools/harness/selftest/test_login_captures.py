@@ -42,6 +42,23 @@ class LoginCaptures(unittest.TestCase):
             with self.assertRaises(http.client.RemoteDisconnected):
                 request('/v1/info')
 
+    def test_lan_dialog_is_not_ready_until_its_widgets_are_listed(self):
+        host = Mock()
+        def wait(check, what, timeout):
+            kind = 'lan_name' if 'name' in what else 'lan_port'
+            state = dict(lobby_dialog=kind)
+            raw = f'lobbyview subview lan dialog {kind}\n'
+            host.raw.return_value = raw
+            self.assertFalse(check(state))
+            host.raw.return_value += ''.join(f'iced {i} {key}\n'
+                                             for i, key in enumerate(lan_game.LOBBY_VIEW_KEYS[kind]))
+            self.assertTrue(check(state))
+        host.wait_lobby.side_effect = wait
+        with patch.object(lan_game, 'close_lobby_dialog'), patch.object(lan_game.fixture_game, 'wait_iced_synced'):
+            lan_game.capture_lan_name_port(host)
+        self.assertEqual(host.wait_lobby.call_count, 2)
+        self.assertEqual([c.args[0] for c in host.capture.call_args_list], ['dialog-lan-name', 'dialog-lan-port'])
+
     def test_no_account_submission_and_joiner_remains_offline(self):
         host = Mock()
         available, answered = threading.Event(), threading.Event()
