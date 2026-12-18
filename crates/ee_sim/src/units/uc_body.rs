@@ -888,14 +888,9 @@ pub trait UcHost {
         panic!("unexpected attack model lookup for {unit}")
     }
 
-    /// The wall check follows the physics edit, before the animation callback.
+    #[cfg(test)]
     fn begin_dying_animation(&mut self, unit: u64) -> bool {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-            UnitEdit::PhysicsAction(2).apply_in(step.world, step.handle);
-            !super::rec::unit_and_class_in(step.world, step.handle)
-                .and_then(|(_, c)| c)
-                .is_some_and(|c| c.fields.mIsWall)
-        })
+        panic!("unexpected dying animation for {unit}")
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         #[cfg(not(test))]
@@ -1497,8 +1492,9 @@ pub trait UnitActionHost: UcHost {
             Some((location, ground, graphic))
         })
     }
+    #[cfg(test)]
     fn start_heal_effect(&mut self, unit: u64, goal: u64) {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.install_heal_effect(goal));
+        panic!("unexpected heal effect for {unit} on goal {goal}")
     }
     #[cfg(test)]
     fn transfer_passengers(&mut self, from: u64, to: u64) {
@@ -1589,23 +1585,18 @@ impl UnitActionHost for game::SessionGame<'_> {
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
 pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     #[cfg(not(test))]
-    let Some(goal) = super::step::UnitStep::for_owner(h.action_owner(), unit, |step| step.begin_heal()) else {
-        return;
-    };
+    super::cu_body::ActionAnimation::Heal.play(h.action_owner(), unit);
     #[cfg(test)]
-    let goal = {
+    {
         let goal = h.current_goal(unit);
         let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
         h.drop_unit_path(unit);
         if !healing || !h.can_reach_patient(unit, goal) {
             return;
         }
-        goal
-    };
-    h.play_animation(unit, 3);
-    // The animation may have replaced either participant. Resolve the
-    // graphic and target again before reserving the effect.
-    h.start_heal_effect(unit, goal);
+        h.play_animation(unit, 3);
+        h.start_heal_effect(unit, goal);
+    }
 }
 
 fn replacement_heal_effect(created: EffectCreated, old: EffectHandle) -> Option<EffectHandle> {
@@ -1630,7 +1621,7 @@ fn heal_request(
 impl super::step::UnitStep<'_> {
     /// Effect reservation only queues output. Compare and install the result
     /// against the same healer generation after the animation callback.
-    fn install_heal_effect(self, goal: u64) {
+    pub(super) fn install_heal_effect(self, goal: u64) {
         let Some(key) = self.key else { return };
         let Some(class) =
             self.world.units().get(key).and_then(|healer| healer.unit.mUnitClass).and_then(|id| self.world.class(id))
@@ -1655,7 +1646,7 @@ impl super::step::UnitStep<'_> {
         }
     }
 
-    fn begin_heal(mut self) -> Option<u64> {
+    pub(super) fn begin_heal(&mut self) -> Option<u64> {
         let goal = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world).current_goal();
         let healing = goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit);
         let handle = goal.handle;

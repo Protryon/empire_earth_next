@@ -1290,11 +1290,16 @@ pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             h.play_death_sound(cue, params);
         }
     }
-    if h.begin_dying_animation(unit) {
-        h.play_animation(unit, 4);
+    #[cfg(not(test))]
+    super::cu_body::ActionAnimation::Dying.play(h.action_owner(), unit);
+    #[cfg(test)]
+    {
+        if h.begin_dying_animation(unit) {
+            h.play_animation(unit, 4);
+        }
+        h.edit_unit(unit, UnitEdit::DisableCommands);
+        h.drop_unit_path(unit);
     }
-    h.edit_unit(unit, UnitEdit::DisableCommands);
-    h.drop_unit_path(unit);
 }
 
 pub trait EscapeHost: PlacementHost {
