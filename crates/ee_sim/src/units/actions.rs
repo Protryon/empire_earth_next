@@ -379,9 +379,6 @@ impl ActionReads<'_> {
     fn command(&self) -> u32 {
         self.current(|input| input.command())
     }
-    fn domains(&self) -> u8 {
-        self.current(|input| input.domains())
-    }
     fn goal(&self) -> i32 {
         self.current(|input| input.goal())
     }
@@ -685,11 +682,7 @@ fn idle(u: &mut ActionReads<'_>) {
         }
         Stance::Keep => None,
     };
-    u.drop_path_after(hold);
-    if u.domains() & MOVEMENT_SEA_OR_SPACE != 0 {
-        u.update_water_state();
-    }
-    u.unit_goal_done();
+    u.finish_idle(hold);
     if !u.keep_orders() {
         u.clear_goals();
     }
