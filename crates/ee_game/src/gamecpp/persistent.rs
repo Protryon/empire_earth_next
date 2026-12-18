@@ -9,7 +9,7 @@
 
 use ee_sim::world::game_hooks::SharedWorld;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_base::fs::spec::MemoryFile;
@@ -172,8 +172,8 @@ struct ObjectChunk {
 #[repr(C)]
 struct WorldChunk {
     tag: i32,
-    scenario: P,
-    fields: super::persist_world::EePWorldHelperFields,
+    scenario: AtomicUsize,
+    fields: Mutex<super::persist_world::EePWorldHelperFields>,
     // Runtime owner, after the complete legacy payload. Never serialized.
     source: Option<&'static crate::sim_world::WorldCell>,
 }
@@ -192,7 +192,7 @@ pub fn new_world(
 ) -> P {
     let p = Box::into_raw(Box::new(WorldChunk {
         tag: PS_TAG_WORLD as i32,
-        scenario: 0,
+        scenario: AtomicUsize::new(0),
         fields: Default::default(),
         source: source.map(|(owner, _)| owner),
     }));
@@ -226,6 +226,21 @@ fn chunk<'a, T>(p: P) -> &'a T {
 /// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`), for one operation.
 pub fn with_checksum<R>(p: P, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
     f(&mut chunk::<ChecksumChunk>(p).rust.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// A world helper's scenario manager (`EEPWorldHelper::mScenarioManager`; 0: none).
+pub(super) fn world_scenario(p: P) -> P {
+    chunk::<WorldChunk>(p).scenario.load(Ordering::Relaxed)
+}
+
+/// Set a world helper's scenario manager.
+pub(super) fn set_world_scenario(p: P, scenario: P) {
+    chunk::<WorldChunk>(p).scenario.store(scenario, Ordering::Relaxed);
+}
+
+/// A world helper's plain members, for one operation.
+pub(super) fn with_world_fields<R>(p: P, f: impl FnOnce(&mut super::persist_world::EePWorldHelperFields) -> R) -> R {
+    f(&mut chunk::<WorldChunk>(p).fields.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// The delete op of the object a template chunk of tag `tag` holds.
@@ -344,8 +359,6 @@ const _: () = assert!(
         && std::mem::offset_of!(CameraChunk, value) == size_of::<i32>()
         && std::mem::offset_of!(ObjectChunk, object) == size_of::<usize>()
         && std::mem::offset_of!(ObjectChunk, owned) == 2 * size_of::<usize>()
-        && std::mem::offset_of!(WorldChunk, scenario) == size_of::<usize>()
-        && std::mem::offset_of!(WorldChunk, fields) == 2 * size_of::<usize>()
 );
 
 /// A template chunk's object (`EEPTPRestorable<T>::mObject`).
@@ -492,7 +505,7 @@ fn persistent_io(
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination"), p, major, minor, file),
         PS_TAG_WORLD if save => {
-            let source = super::records::ref_of(p.cast::<WorldChunk>()).source;
+            let source = chunk::<WorldChunk>(p as P).source;
             ee_gamecpp_pwh_save(p, major, minor, file, source)
         }
         PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination")),
@@ -745,10 +758,13 @@ mod tests {
         let checksum = new_checksum(false);
         let camera = new_camera(Ge3DPoint::default());
         let seed = new_seed(5);
+        let world = new_world(None);
         std::thread::scope(|s| {
             for _ in 0..2 {
                 s.spawn(|| {
                     for i in 0..500 {
+                        with_world_fields(world, |f| f.mTownIDCounter += 1);
+                        set_world_scenario(world, 7);
                         with_checksum(checksum, |set| set.push(b"tick", 1));
                         *chunk::<CameraChunk>(camera).value.lock().unwrap() = Ge3DPoint { x: i as f32, y: 0.0, z: 0.0 };
                         assert_eq!(seed_value(seed), 5);
@@ -761,7 +777,9 @@ mod tests {
         assert_eq!(with_checksum(checksum, |set| set.entries.len()), 1000);
         assert_eq!(camera_value(camera).x, 499.0);
         assert_eq!((tag_of(checksum), tag_of(seed)), (PS_TAG_CHECKSUM as i32, PS_TAG_SEED as i32));
-        for p in [checksum, camera, seed] {
+        assert_eq!((with_world_fields(world, |f| f.mTownIDCounter), world_scenario(world)), (1000, 7));
+        assert!(with_world_fields(world, |f| f.mCheatsEnabled), "the helper's defaults");
+        for p in [checksum, camera, seed, world] {
             delete_handle(p);
         }
     }
