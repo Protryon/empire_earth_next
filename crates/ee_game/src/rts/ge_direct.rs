@@ -9,7 +9,8 @@ use core::ffi::c_void;
 use ee_render::dx7::api::Gx;
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::RawHost;
-use ee_render::ge::cppobj::SurfaceShell;
+use ee_render::ge::cppobj::{HeldSurface, SurfaceShell};
+use ee_render::ge::rastobj::RasterizerId;
 
 use crate::gamecpp::records;
 use ee_base::math::types::GeRectangle;
@@ -18,19 +19,23 @@ use ee_base::math::types::GeRectangle;
 /// any surface-specific field is read.
 fn surface_shell(surface: usize) -> SurfaceShell {
     // SAFETY: 0 or a live `GESurface*` the caller holds referenced for the call
-    let shell = unsafe { SurfaceShell::from_handle(surface) }.expect("missing GE surface");
-    assert_eq!(shell.shared().kind(), ee_render::ge::cppobj::CountedKind::Surface);
-    assert!(shell.shared().has_object(), "uninitialized GE surface");
-    shell
+    checked(unsafe { SurfaceShell::from_handle(surface) }.expect("missing GE surface"))
 }
 
-pub(crate) fn desc(surface: usize) -> SurfaceDescription {
-    surface_shell(surface).surface().desc
+/// `surface`, its common header checked before any surface-specific field is read.
+fn checked(surface: SurfaceShell) -> SurfaceShell {
+    assert_eq!(surface.shared().kind(), ee_render::ge::cppobj::CountedKind::Surface);
+    assert!(surface.shared().has_object(), "uninitialized GE surface");
+    surface
+}
+
+pub(crate) fn desc(surface: SurfaceShell) -> SurfaceDescription {
+    checked(surface).surface().desc
 }
 
 /// The surface locked (`lock`) or unlocked through the caller's GX.
-pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: usize, lock: bool) {
-    let object = surface_shell(surface).surface();
+pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: SurfaceShell, lock: bool) {
+    let object = checked(surface).surface();
     if lock {
         object.lock(&mut gx, &mut RawHost);
     } else {
@@ -41,7 +46,7 @@ pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: usize, lock: bool) {
 /// Select an existing rasterizer screen without handing out a mutable reference
 /// to its whole state across subsequent graphics calls.
 pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
-    crate::gamecpp::rast::rast_of(ee_render::ge::rastobj::RasterizerId::from_address(rasterizer), screen)
+    crate::gamecpp::rast::rast_of(RasterizerId::from_address(rasterizer), screen)
 }
 
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)
@@ -93,19 +98,18 @@ pub fn raster_alpha_ref_zero(_rasterizer: usize, _screen: u32) {
     crate::gamecpp::rast::scene(|s| s.alpha_ref = 0.0);
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
+/// The status and the new surface (its one reference, the caller's).
 pub fn raster_create_surface(
     mut gx: &mut dyn Gx,
-    rasterizer: usize,
+    rasterizer: Option<RasterizerId>,
     screen: u32,
     description: &mut SurfaceDescription,
-    slot: &mut *mut c_void,
-) -> i32 {
+) -> (i32, Option<HeldSurface>) {
     let mut surface = None;
-    let result = rs(rasterizer, screen)
+    let result = crate::gamecpp::rast::rast_of(rasterizer, screen)
         .with_display(|display| display.create_surface(&mut gx, &mut RawHost, description, &mut surface))
         .expect("screen initialized");
-    *slot = surface.map_or(core::ptr::null_mut(), |s| core::ptr::with_exposed_provenance_mut(s.handle()));
-    result
+    (result, surface.map(HeldSurface::adopt))
 }
 /// Release the text lock.
 pub fn surf_text_unlock(surface: usize) {
@@ -119,12 +123,23 @@ pub fn surf_width(surface: usize) -> u32 {
 pub fn surf_height(surface: usize) -> u32 {
     surface_shell(surface).logical_size(true)
 }
-pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
-    surface_shell(surface).surface().locked_pixels32()
+/// `GetWidth()` and `GetHeight()` (logical).
+pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {
+    let surface = checked(surface);
+    [surface.logical_size(false), surface.logical_size(true)]
+}
+pub(crate) fn surf_pixels(surface: SurfaceShell) -> Option<Vec<u32>> {
+    checked(surface).surface().locked_pixels32()
 }
 /// Copy the requested logical region between two live GE surfaces, through the caller's GX.
-pub fn surf_copy(gx: &mut dyn Gx, from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
-    surface_shell(from).copy_to(gx, surface_shell(to), source, destination)
+pub fn surf_copy(
+    gx: &mut dyn Gx,
+    from: SurfaceShell,
+    to: SurfaceShell,
+    source: GeRectangle,
+    destination: GeRectangle,
+) -> i32 {
+    checked(from).copy_to(gx, checked(to), source, destination)
 }
 
 // ---- the mouse (`gMouse`: its record and input lock, made and deleted here)
@@ -195,12 +210,10 @@ pub fn find_in_manager(
 }
 
 /// `inSurface->Load(*inFile, kImageFilePNG)`, locking through the caller's GX.
-pub fn surf_load_png(mut gx: &mut dyn Gx, surface: usize, file: &TextureFile) -> i32 {
-    if surface == 0 {
-        return 9;
-    }
+pub fn surf_load_png(mut gx: &mut dyn Gx, surface: Option<SurfaceShell>, file: &TextureFile) -> i32 {
+    let Some(surface) = surface else { return 9 };
     file.with_file(|f| {
-        ee_render::openformats::surface_file::load_surface_png(&mut gx, surface_shell(surface).surface(), f)
+        ee_render::openformats::surface_file::load_surface_png(&mut gx, checked(surface).surface(), f)
             .err()
             .unwrap_or(0)
     })
@@ -214,11 +227,11 @@ pub(crate) fn save_capture(
     file: &mut ee_base::fs::GameFile,
     jpeg: bool,
 ) {
-    if capture.surface() != 0 {
+    if let Some(surface) = capture.surface() {
         use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
         let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
-        let _ = save_screenshot(&mut gx, surface_shell(capture.surface()).surface(), file, format);
+        let _ = save_screenshot(&mut gx, checked(surface).surface(), file, format);
     }
 }
 

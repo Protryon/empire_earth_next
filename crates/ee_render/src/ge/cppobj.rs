@@ -215,6 +215,30 @@ impl HeldTexture {
     }
 }
 
+/// One reference to a surface, owned, held where a shell can't go (the game's loaders, its screen captures, the
+/// graphics thread's release queue): the surface's address published in an atomic. Given back with
+/// [`HeldSurface::release`] (dropping it keeps the surface alive).
+#[derive(Debug)]
+pub struct HeldSurface(std::sync::atomic::AtomicPtr<CppCounted>);
+
+impl HeldSurface {
+    /// The reference the caller holds to `surface` (a new surface's own), taken over.
+    pub fn adopt(surface: SurfaceShell) -> Self {
+        Self(std::sync::atomic::AtomicPtr::new(surface.0 .0.as_ptr()))
+    }
+
+    /// The surface (live while the reference is held).
+    pub fn shell(&self) -> SurfaceShell {
+        let header = NonNull::new(self.0.load(Ordering::Acquire)).expect("a held surface");
+        SurfaceShell(Shared(header))
+    }
+
+    /// `surface->Dereference()`: the held reference given back (its last destroys the surface through `gx`).
+    pub fn release(self, gx: &mut dyn Gx) {
+        self.shell().shared().release(gx);
+    }
+}
+
 /// A `GESurface*` a host holds: its header, its logical shift and its Rust surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceShell(Shared);

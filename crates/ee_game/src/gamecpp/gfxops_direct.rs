@@ -13,7 +13,7 @@ pub(crate) use stubs::*;
 
 #[cfg(test)]
 mod stubs {
-    use core::ffi::{c_void, CStr};
+    use core::ffi::CStr;
 
     use super::super::P;
     use ee_base::math::types::GeRectangle;
@@ -27,7 +27,7 @@ mod stubs {
     pub(crate) fn window_size(_: bool) -> u32 {
         0
     }
-    pub(crate) fn surface_lock(_: P, _: bool) {}
+    pub(crate) fn surface_lock(_: ee_render::ge::cppobj::SurfaceShell, _: bool) {}
     pub(crate) fn visible_rect(_: bool) -> (u32, u32) {
         (0, 0)
     }
@@ -42,11 +42,10 @@ mod stubs {
     pub(crate) fn create_surface(
         _: Option<u32>,
         _: &mut ee_render::dx7::api::SurfaceDescription,
-        _: &mut *mut c_void,
-    ) -> i32 {
-        0
+    ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
+        (0, None)
     }
-    pub(crate) fn load_texture(_: P, _: &CStr) -> Result<i32, i32> {
+    pub(crate) fn load_texture(_: Option<ee_render::ge::cppobj::SurfaceShell>, _: &CStr) -> Result<i32, i32> {
         Ok(0)
     }
     pub(crate) fn gobj_frame_count(_: P, _: usize) -> u32 {
@@ -69,7 +68,7 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use std::ffi::{c_void, CStr};
+    use std::ffi::CStr;
 
     use super::super::global_objects as gobj;
     use super::super::{rast, P};
@@ -78,8 +77,8 @@ mod imp {
     use ee_render::ge::light::EeGeLight;
     use ee_render::gfx::effect_reads::Gobj;
 
-    fn rasterizer() -> usize {
-        crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address)
+    fn rasterizer() -> Option<ee_render::ge::rastobj::RasterizerId> {
+        crate::gamecpp::rast::current()
     }
 
     /// The scene's one light (made on first use) and its slot in the renderer's scene lights (`LIGHT_SLOTS`: none).
@@ -156,18 +155,18 @@ mod imp {
         rast::publish_projection(camera, &vp);
     }
 
+    /// The status and the new surface (one reference, the caller's to give back).
     pub(crate) fn create_surface(
         screen: Option<u32>,
         desc: &mut ee_render::dx7::api::SurfaceDescription,
-        out: &mut *mut c_void,
-    ) -> i32 {
+    ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
         crate::rts::graphics::with_lent_gx(|gx| {
-            ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc, out)
+            ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc)
         })
     }
 
     /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
-    pub(crate) fn load_texture(surface: P, name: &CStr) -> Result<i32, i32> {
+    pub(crate) fn load_texture(surface: Option<ee_render::ge::cppobj::SurfaceShell>, name: &CStr) -> Result<i32, i32> {
         let file = ge::find_in_manager(texture_manager(), name)?;
         Ok(crate::rts::graphics::with_lent_gx(|gx| ge::surf_load_png(gx, surface, &file)))
     }
@@ -176,8 +175,8 @@ mod imp {
         crate::gamecpp::game_window().map_or(0, |window| window.get().size(height))
     }
     /// The surface locked or unlocked, the graphics system lent for it (the loaders' palette and volcano reads).
-    pub(crate) fn surface_lock(p: P, lock: bool) {
-        crate::rts::graphics::with_lent_gx(|gx| ge::surface_lock(gx, p, lock));
+    pub(crate) fn surface_lock(surface: ee_render::ge::cppobj::SurfaceShell, lock: bool) {
+        crate::rts::graphics::with_lent_gx(|gx| ge::surface_lock(gx, surface, lock));
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {

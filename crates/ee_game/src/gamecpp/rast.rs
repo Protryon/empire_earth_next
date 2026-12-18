@@ -212,6 +212,7 @@ impl Rast {
         self.screen_shell().get().dx7.as_deref_mut().map(visit)
     }
     /// `GetRenderTarget(screen)`: the screen's render target (none before its activation).
+    #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn render_target(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.render_target)
     }
