@@ -779,41 +779,41 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }
 
+fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
+    let (mut world, mut player, class, _) = content(true);
+    let order = if reverse { [3, 2, 1] } else { [1, 2, 3] };
+    let mut keys = order.map(|seq| {
+        let mut u = Box::new(Unit::new(true));
+        let id = SavedUnitId::from_parts(seat(), seq);
+        u.rts.mUnitID = id.raw();
+        u.rts.mPlayer = Some(seat());
+        u.rts.mIsValid = true;
+        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(class);
+        let (key, h) = world.units_mut().insert(u, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().register_saved_id(id, key);
+        player.buckets[seq as usize].first = h as usize;
+        player.buckets[seq as usize].count = 1;
+        key
+    });
+    if reverse {
+        keys.reverse();
+    }
+    for pair in keys.windows(2) {
+        world.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
+        world.units_mut().get_mut(pair[1]).unwrap().rts.mPrevious = Some(pair[0]);
+    }
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[0]).unwrap() as usize);
+    player.objects.mLastUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[2]).unwrap() as usize);
+    player.rts.mUnitCount = 3;
+    world.set_player(seat(), player);
+    (world, keys)
+}
+
 #[test]
 fn compound_unit_chains_rebind_both_ways_and_retain_each_neighbor_once() {
-    fn fixture(reverse: bool) -> (World, [UnitId; 3]) {
-        let (mut world, mut player, class, _) = content(true);
-        let order = if reverse { [3, 2, 1] } else { [1, 2, 3] };
-        let mut keys = order.map(|seq| {
-            let mut u = Box::new(Unit::new(true));
-            let id = SavedUnitId::from_parts(seat(), seq);
-            u.rts.mUnitID = id.raw();
-            u.rts.mPlayer = Some(seat());
-            u.rts.mIsValid = true;
-            u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            u.unit.mUnitClass = Some(class);
-            let (key, h) = world.units_mut().insert(u, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            world.units_mut().register_saved_id(id, key);
-            player.buckets[seq as usize].first = h as usize;
-            player.buckets[seq as usize].count = 1;
-            key
-        });
-        if reverse {
-            keys.reverse();
-        }
-        for pair in keys.windows(2) {
-            world.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
-            world.units_mut().get_mut(pair[1]).unwrap().rts.mPrevious = Some(pair[0]);
-        }
-        player.objects.mFirstUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[0]).unwrap() as usize);
-        player.objects.mLastUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[2]).unwrap() as usize);
-        player.rts.mUnitCount = 3;
-        world.set_player(seat(), player);
-        (world, keys)
-    }
-
-    let (mut source, [middle, head, tail]) = fixture(false);
+    let (mut source, [middle, head, tail]) = complex_roster(false);
     for (a, b) in [(head, middle), (middle, tail)] {
         source.units_mut().get_mut(a).unwrap().complex.mNextPart = Some(b);
         source.units_mut().get_mut(b).unwrap().complex.mPreviousPart = Some(a);
@@ -828,7 +828,7 @@ fn compound_unit_chains_rebind_both_ways_and_retain_each_neighbor_once() {
     fresh.set_player(seat(), owner);
     archive.install(&mut fresh).unwrap();
     assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
-    let (mut target, [m, h, t]) = fixture(true);
+    let (mut target, [m, h, t]) = complex_roster(true);
     assert_ne!(m, middle);
     for _ in 0..2 {
         archive.restore(&mut target).unwrap();
@@ -853,5 +853,53 @@ fn compound_unit_chains_rebind_both_ways_and_retain_each_neighbor_once() {
     assert!(UnitArchive::capture(&source).is_err());
     source.units_mut().add_holder(middle).unwrap();
     source.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = None;
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
+    let (mut source, [worker, a, b]) = complex_roster(false);
+    let cx = &mut source.units_mut().get_mut(worker).unwrap().complex;
+    cx.mHasShiftQueuedBuild = true;
+    cx.mCitizenBuildQueue = vec![Some(b), None, Some(a), Some(b)];
+    for key in [a, b, b] {
+        source.units_mut().add_holder(key).unwrap();
+    }
+    assert!(UnitArchive::capture_player(&source, seat()).is_err());
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUM");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut fresh, owner, _, _) = content(true);
+    fresh.set_player(seat(), owner);
+    archive.install(&mut fresh).unwrap();
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+
+    let (mut target, [other, first, second]) = complex_roster(true);
+    assert_ne!(worker, other);
+    for _ in 0..2 {
+        archive.restore(&mut target).unwrap();
+        let units = target.units();
+        let cx = &units.get(other).unwrap().complex;
+        assert_eq!(cx.mCitizenBuildQueue, [Some(second), None, Some(first), Some(second)]);
+        assert!(cx.mHasShiftQueuedBuild);
+        assert_eq!(units.holders(first), Some(2));
+        assert_eq!(units.holders(second), Some(3));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    }
+    target.units_mut().get_mut(other).unwrap().complex.mCitizenBuildQueue.swap(0, 1);
+    let prior = UnitArchive::capture(&target).unwrap();
+    assert!(archive.restore(&mut target).is_err());
+    assert_eq!(UnitArchive::capture(&target).unwrap(), prior);
+
+    for (offset, raw) in
+        [(4, SavedUnitId::from_parts(seat(), 99).raw()), (4, SavedUnitId::from_parts(seat(), 1).raw()), (20, u32::MAX)]
+    {
+        let mut corrupt = bytes.clone();
+        let pos = bytes.len() - offset;
+        corrupt[pos..pos + 4].copy_from_slice(&raw.to_le_bytes());
+        assert!(UnitArchive::decode(&corrupt).is_err());
+    }
+    assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+    source.units_mut().release_holder(b);
     assert!(UnitArchive::capture(&source).is_err());
 }
