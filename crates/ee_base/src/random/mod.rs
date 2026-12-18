@@ -159,6 +159,24 @@ impl RandomStream {
         drop(old);
     }
 
+    /// Advance under an existing simulation borrow only when no draw can
+    /// invoke a guest or record trace output. Checking and stepping together
+    /// keeps a concurrent trace installation on one side of the draw.
+    /// A refused draw leaves the seed untouched. The caller must release
+    /// its borrow before retrying with [Self::generate].
+    #[must_use]
+    pub fn try_unobserved_draw(&self) -> Option<f32> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.trace.is_some() {
+            return None;
+        }
+        #[cfg(any(test, feature = "test-rng"))]
+        if state.observer.is_some() {
+            return None;
+        }
+        Some(state.generator.generate())
+    }
+
     pub fn generate(&self) -> f32 {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let draw = state.generator.generate();
@@ -282,6 +300,29 @@ mod tests {
             let v = r.generate_int(3, 5);
             assert!((3..=5).contains(&v));
         }
+    }
+
+    #[test]
+    fn a_borrowed_draw_defers_traced_steps_without_changing_the_series() {
+        let stream = RandomStream::default();
+        let mut expected = LcgRandom::default();
+        assert_eq!(stream.try_unobserved_draw(), Some(expected.generate()));
+        stream.set_trace(Some(Arc::new(|source, seed| {
+            assert_eq!(source.seed(), seed);
+            source.set_trace(None);
+        })));
+        assert_eq!(stream.try_unobserved_draw(), None);
+        assert_eq!(stream.seed(), expected.seed);
+        assert_eq!(stream.generate(), expected.generate());
+        assert_eq!(stream.try_unobserved_draw(), Some(expected.generate()));
+
+        let clock = Arc::new(PublishedTime::default());
+        stream.set_draw_trace(Some(DrawTrace::new(Default::default(), 0, &clock)));
+        assert_eq!(stream.try_unobserved_draw(), None);
+        assert_eq!(stream.seed(), expected.seed);
+        stream.set_draw_trace(None);
+        assert_eq!(stream.try_unobserved_draw(), Some(expected.generate()));
+        assert_eq!(stream.seed(), expected.seed);
     }
 
     #[test]

@@ -104,7 +104,20 @@ pub(crate) struct StandaloneTimers {
 pub(crate) struct TimerSample {
     civilization: CivTimer,
     resources_due: bool,
-    weather: Option<WeatherSample>,
+    weather: Option<WeatherDraw>,
+}
+
+struct WeatherDraw {
+    sample: WeatherSample,
+    wind: Option<f32>,
+}
+
+impl WeatherDraw {
+    /// Publish daylight before deciding whether the wind draw can run in
+    /// the same edit. No storm advances until the caller applies the sample.
+    fn prepare(world: &mut crate::World, sample: WeatherSample) -> Self {
+        Self { sample, wind: world.draw_before_delivery() }
+    }
 }
 
 impl StandaloneTimers {
@@ -114,11 +127,12 @@ impl StandaloneTimers {
                 .with_local(self.local.and_then(|id| world.player(id)));
         let delay = resource_delay(data);
         let deadline = weather_deadline(world, self.weather);
-        world.update_physics(|saved| TimerSample {
-            civilization: inputs.consume(saved),
-            resources_due: saved.resource_timer_due(delay),
-            weather: Some(saved.prepare_weather(self.time_of_day, deadline)),
-        })
+        let (civilization, resources_due, sample) = world.update_physics(|saved| {
+            let civilization = inputs.consume(saved);
+            let resources_due = saved.resource_timer_due(delay);
+            (civilization, resources_due, saved.prepare_weather(self.time_of_day, deadline))
+        });
+        TimerSample { civilization, resources_due, weather: Some(WeatherDraw::prepare(world, sample)) }
     }
 }
 
@@ -263,10 +277,10 @@ impl<'a> WeatherStep<'a> {
 
     pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
         // Resolve the installed manager and consume daylight together.
-        // The wind observer can reenter, so draw after releasing the borrow.
         let sample = self.tick.timer(|world| {
             let deadline = weather_deadline(world, manager);
-            Some(world.update_physics(|saved| saved.prepare_weather(time_of_day, deadline)))
+            let sample = world.update_physics(|saved| saved.prepare_weather(time_of_day, deadline));
+            Some(WeatherDraw::prepare(world, sample))
         });
         self.finish_weather(yaw, manager, sample)
     }
@@ -275,13 +289,13 @@ impl<'a> WeatherStep<'a> {
         self,
         yaw: f32,
         manager: Option<WeatherManager>,
-        sample: Option<WeatherSample>,
+        sample: Option<WeatherDraw>,
     ) -> (StormStep<'a>, Weather) {
-        let Some(sample) = sample else {
+        let Some(WeatherDraw { sample, wind }) = sample else {
             // A retired session cannot schedule work on a replacement manager.
             return (StormStep { tick: self.tick, due: None }, Weather::unchanged(yaw));
         };
-        let weather = sample.finish(yaw, self.tick.random.generate());
+        let weather = sample.finish(yaw, wind.unwrap_or_else(|| self.tick.random.generate()));
         let due = match (manager, weather.environment_ms) {
             (Some(WeatherManager::Installed { manager, schedule }), Some(time)) => {
                 Some(DueStorms { manager, schedule, time })
