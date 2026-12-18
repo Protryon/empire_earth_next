@@ -1843,7 +1843,7 @@ pub struct EeScenarioEvGame<'a> {
     pub(super) scene: super::world_views::ScenarioContext<'a>,
     // Keep the original world's registration alive, but look up the active
     // UI for each dispatch: earlier effects can replace it.
-    pub(super) owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(super) ui: crate::world::ui_posts::UiTarget,
     recording: std::sync::Arc<crate::app::capture::Recording>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
@@ -1897,7 +1897,8 @@ pub(crate) struct PendingEvent {
     key: EventKey,
     actor: EventActor,
     first: (usize, Option<PreparedStep>),
-    owner: Arc<crate::world::game_hooks::SharedWorld>,
+    ui: crate::world::ui_posts::UiTarget,
+    recording: Arc<crate::app::capture::Recording>,
     publication: crate::world::view::WorldPublication,
 }
 
@@ -1916,7 +1917,8 @@ impl PendingEvent {
             key,
             actor,
             first,
-            owner: world.shared.clone(),
+            ui: world.shared.ui.target(),
+            recording: world.shared.recording.clone(),
             #[cfg(not(test))]
             native_restore: world.native_restore,
             publication: crate::world::view::WorldPublication::from_world(world),
@@ -1925,20 +1927,13 @@ impl PendingEvent {
 
     #[cfg(not(test))]
     pub(crate) fn dispatch(self, arena: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-        let Self { key, actor, first, owner, publication, native_restore } = self;
+        let Self { key, actor, first, ui, recording, publication, native_restore } = self;
         let read = publication.read_for(arena);
         let mut host = EeScenarioEvGame {
             native_restore,
-            scene: super::world_views::ScenarioContext {
-                owner: Some(arena),
-                view: read.view(),
-                shared: Some(&owner),
-                recording: Some(&owner.recording),
-                calamities: Some(&owner.environment.calamities),
-                ..Default::default()
-            },
-            owner: owner.clone(),
-            recording: owner.recording.clone(),
+            scene: super::world_views::ScenarioContext { owner: Some(arena), view: read.view(), ..Default::default() },
+            ui,
+            recording,
             unit_steps: Default::default(),
         };
         Ev { h: &mut host }.trigger(key, actor, first)

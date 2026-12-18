@@ -38,12 +38,12 @@ impl EventEffects for EeScenarioEvGame<'_> {
         crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64);
     }
     fn refresh_group(&mut self, group: usize) {
-        if let Some(ui) = self.owner.ui.current() {
+        if let Some(ui) = self.ui.current() {
             ui.saved_group(group as i64);
         }
     }
     fn background(&mut self) {
-        if let Some(ui) = self.owner.ui.current() {
+        if let Some(ui) = self.ui.current() {
             ui.background_media();
         }
     }

@@ -521,11 +521,17 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     assert_eq!((pending.actor.player_index, pending.actor.player, pending.actor.unit), (2, player, handle));
     assert_eq!(pending.first.0, 0);
     assert!(pending.first.1.is_none());
-    assert!(Arc::ptr_eq(&pending.owner, &world.shared));
+    let session = Arc::downgrade(&world.shared);
+    assert!(Arc::ptr_eq(&pending.recording, &world.shared.recording));
+    let ui = Arc::new(crate::world::ui_posts::UiPosts::default());
+    world.shared.ui.register(&ui);
     assert!(pending.publication.read().view().is_none());
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     assert_eq!(PendingEvent::prepare(&mut world, tree, 12, 17, Some(id)).actor.unit, 0);
+    drop(world);
+    assert!(session.upgrade().is_none());
+    assert!(Arc::ptr_eq(&pending.ui.current().unwrap(), &ui));
 }
 
 #[test]
