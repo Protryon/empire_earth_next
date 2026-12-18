@@ -152,7 +152,7 @@ pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame
 /// its class does.
 #[cfg(not(test))]
 pub(crate) fn place_on_ground(world: &mut crate::World, unit: impl Into<super::step::StepUnit>, point: [f32; 3]) {
-    super::step::UnitStep::for_tick(world, unit).settle_on_ground(Some(point));
+    super::step::UnitStep::resolve(world, unit).settle_on_ground(Some(point));
 }
 
 #[cfg(test)]
