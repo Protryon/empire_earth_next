@@ -552,37 +552,9 @@ pub mod game {
     use crate::units::uc_body::UcHost;
 
     pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
-        let mut resume = None;
-        let mut capture = None;
-        loop {
-            let result = crate::units::step::UnitStep::with_world(owner, unit, |step| {
-                let world = step.world;
-                let work = match resume.take() {
-                    None => {
-                        let class = crate::units::rec::unit_class_handle_in(world, unit);
-                        begin_tiles(world, crate::units::unit_queries::UnitQueries { unit, class }, false, &mut capture)
-                    }
-                    Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
-                };
-                match work {
-                    TileWork::Done => {
-                        if let Some(note) = &capture {
-                            note.finish(world);
-                        }
-                        Ok(remaining_region(world, unit))
-                    }
-                    TileWork::Release { last, remaining, fixed_map } => {
-                        resume = Some((last.unit, remaining, fixed_map));
-                        Err(last)
-                    }
-                }
-            });
-            match result {
-                Ok(region) => return region,
-                Err(last) => last.finish(owner),
-            }
-        }
+        membership(owner, unit, None)
     }
+
     fn begin_region(
         world: &mut crate::World,
         class: u64,
@@ -614,45 +586,83 @@ pub mod game {
         unit: u64,
         change: crate::cp::influence::InfluenceChange,
     ) {
+        membership(owner, unit, Some((class, change)));
+    }
+
+    /// A removal keeps its tile iterator across final releases. A region
+    /// change instead resumes after each ambient death. Only a completed
+    /// region scan can publish influence, using the post-callback class.
+    fn membership(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        region: Option<(u64, crate::cp::influence::InfluenceChange)>,
+    ) -> Option<u64> {
         use crate::cp::influence::InfluenceChange;
         use crate::units::{uu_cases::OwnedOps, uu_world::BuildingClearance, uu_world_ops::kill_ambient};
-        let add = matches!(change, InfluenceChange::Place | InfluenceChange::Enter(..));
+        enum Boundary {
+            Done(Option<u64>),
+            Release(crate::units::cu_records::FinalRelease),
+            Kill(u64),
+        }
         let mut influence = None;
-        {
+        let result = {
+            let mut resume = None;
+            let mut capture = None;
             let mut state = None;
             let mut advance = |world: &mut crate::World| {
-                if state.is_none() {
-                    let (record, note) = begin_region(world, class, unit, add)?;
-                    state = Some((note, BuildingClearance::begin(world, record, add)));
+                if let Some((class, change)) = region {
+                    let add = matches!(change, InfluenceChange::Place | InfluenceChange::Enter(..));
+                    if state.is_none() {
+                        state = begin_region(world, class, unit, add)
+                            .map(|(record, note)| (note, BuildingClearance::begin(world, record, add)));
+                    }
+                    if let Some((note, scan)) = state.as_mut() {
+                        if let Some(ambient) = scan.as_mut().and_then(|s| s.next_removal(world)) {
+                            return Boundary::Kill(ambient);
+                        }
+                        if add {
+                            note.finish(world);
+                        }
+                    }
+                    if !matches!(change, InfluenceChange::Remove)
+                        || crate::units::rec::unit_and_class_in(world, unit)
+                            .and_then(|(_, c)| c)
+                            .is_some_and(|c| c.fields.mInfluence != 0)
+                    {
+                        influence = change.prepare_in(world, unit);
+                    }
+                    return Boundary::Done(None);
                 }
-                let (note, scan) = state.as_mut()?;
-                let removal = scan.as_mut().and_then(|scan| scan.next_removal(world));
-                if removal.is_none() && add {
-                    note.finish(world);
+                let work = match resume.take() {
+                    None => {
+                        let class = crate::units::rec::unit_class_handle_in(world, unit);
+                        begin_tiles(world, crate::units::unit_queries::UnitQueries { unit, class }, false, &mut capture)
+                    }
+                    Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
+                };
+                match work {
+                    TileWork::Done => {
+                        if let Some(note) = &capture {
+                            note.finish(world);
+                        }
+                        Boundary::Done(remaining_region(world, unit))
+                    }
+                    TileWork::Release { last, remaining, fixed_map } => {
+                        resume = Some((last.unit, remaining, fixed_map));
+                        Boundary::Release(last)
+                    }
                 }
-                removal
             };
-            // Each ambient death can change the current class and position.
-            // Only the completed region operation can prepare the influence delta.
-            while let Some(ambient) = crate::units::step::UnitStep::with_world(owner, unit, |step| {
-                let world = step.world;
-                if let Some(ambient) = advance(world) {
-                    return Some(ambient);
+            loop {
+                match owner.update(&mut advance) {
+                    Boundary::Done(result) => break result,
+                    Boundary::Release(last) => last.finish(owner),
+                    Boundary::Kill(ambient) => kill_ambient(&mut OwnedOps(owner), ambient),
                 }
-                // The player removal path skips zero influence, unlike final destruction.
-                if !matches!(change, InfluenceChange::Remove)
-                    || crate::units::rec::unit_and_class_in(world, unit)
-                        .and_then(|(_, c)| c)
-                        .is_some_and(|c| c.fields.mInfluence != 0)
-                {
-                    influence = change.prepare_in(world, unit);
-                }
-                None
-            }) {
-                kill_ambient(&mut OwnedOps(owner), ambient);
             }
-        }
+        };
         crate::units::host_fwd::apply_influence(influence);
+        result
     }
     pub(crate) fn call_paratroop_plane(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};
