@@ -966,13 +966,19 @@ pub(crate) struct AreaRuntime {
 
 impl AreaRuntime {
     fn read(world: &crate::World, timed: bool) -> Self {
-        crate::world::WorldView::from_world(world).map_or_else(Self::default, |view| {
-            let fields = view.fields().get();
-            Self {
-                transition: (fields.mLoadingSavedGame, fields.mClearing),
-                time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },
-            }
-        })
+        let Some(view) = crate::world::WorldView::from_world(world) else {
+            // Standalone herds schedule the next growth from their own
+            // simulation clock, even without a published world header.
+            return Self {
+                time: if timed { world.standalone_physics().map(|clock| clock.mGameTime) } else { None },
+                ..Self::default()
+            };
+        };
+        let fields = view.fields().get();
+        Self {
+            transition: (fields.mLoadingSavedGame, fields.mClearing),
+            time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },
+        }
     }
 }
 
