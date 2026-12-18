@@ -2098,8 +2098,18 @@ fn queue_snapshot(
     g: EeGfxGraphicFacts,
     pending: Vec<(u32, u64)>,
 ) {
+    let snapshot = QueuedEffect::snapshot(token, e, fx, g);
+    // A zero handle is intentional for effects without a model. A nonzero
+    // handle that failed to resolve belongs to a retired catalog. Discard
+    // that draw before acquiring any queue references.
+    if (fx.head.graphic_object != 0 && snapshot.graphic_object.is_none())
+        || (fx.head.unit_model != 0 && snapshot.unit_model.is_none())
+        || snapshot.parts.iter().any(|(part, object)| part.object != 0 && object.is_none())
+    {
+        return;
+    }
     fx.queued_draws += pending.len();
-    let snapshot = Arc::new(QueuedEffect::snapshot(token, e, fx, g));
+    let snapshot = Arc::new(snapshot);
     let mut queues = QUEUES.lock();
     for (index, texture) in pending {
         queues[index as usize].push(texture, Arc::clone(&snapshot));
