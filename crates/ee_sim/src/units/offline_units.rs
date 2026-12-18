@@ -9,7 +9,8 @@
 //! Local, network and hot-key groups preserve selection order and formation sharing.
 //! Group checkpoints preserve running and pending orders, reservations and
 //! the finished list through the removal pass. Group path requests require
-//! the full match turn. Attached effects remain unsupported.
+//! the full match turn, as do generated and affecting area links. Live
+//! healing, conversion and fire graphic handles remain unsupported.
 //! Full archives retain pooled slot ownership and the free lists used by later creations.
 //! Aircraft without airport links require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.
@@ -218,10 +219,13 @@ impl UnitArchive {
         Ok(())
     }
 
-    /// The accompanying server turn restores its own projectile holds
-    /// after unit installation. Independent unit snapshots must still
-    /// reject these references because they carry no projectile section.
-    pub(super) fn capture_for_match(world: &World, scope: super::MatchUnits) -> Result<Option<Self>, &'static str> {
+    /// Only the server turn restores projectile and area holds. Count them
+    /// against the live roster without duplicating them in its unit payload.
+    pub(super) fn capture_for_match(
+        world: &World,
+        scope: super::MatchUnits,
+        areas: &crate::tech::area_records::AreaCheckpoint,
+    ) -> Result<Option<Self>, &'static str> {
         use super::MatchUnits;
         let (player, roster_only) = match scope {
             MatchUnits::All => (None, false),
@@ -229,13 +233,20 @@ impl UnitArchive {
             MatchUnits::Player(player) => (Some(player), false),
             MatchUnits::External => return Ok(None),
         };
-        let mut projectiles = BTreeMap::new();
+        let ids = UnitsById::read(world);
+        let mut turn_holds = BTreeMap::new();
         for key in world.projectile_holders() {
-            let count = projectiles.entry(key).or_insert(0u32);
+            let count = turn_holds.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
         }
-        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles, player.is_none())
-            .map(Some)
+        if player.is_none() {
+            for source in areas.held_sources() {
+                let key = ids.resolve(source).map_err(|_| "invalid area source")?;
+                let count = turn_holds.entry(key).or_default();
+                *count = count.checked_add(1).ok_or("too many area holders")?;
+            }
+        }
+        Self::capture_scope(world, player, &ids, roster_only, &turn_holds, player.is_none()).map(Some)
     }
 
     fn capture_scope(
@@ -243,8 +254,8 @@ impl UnitArchive {
         player: Option<PlayerId>,
         ids: &UnitsById,
         roster_only: bool,
-        projectiles: &BTreeMap<UnitId, u32>,
-        with_group_routes: bool,
+        turn_holds: &BTreeMap<UnitId, u32>,
+        complete_turn: bool,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
@@ -296,7 +307,7 @@ impl UnitArchive {
                 return Err("unattached unit node");
             };
             let holders = (holders + retained.get(&id).copied().unwrap_or_default())
-                .checked_add(projectiles.get(&key).copied().unwrap_or_default())
+                .checked_add(turn_holds.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
                 || (entry.pooled && player.is_some())
@@ -326,7 +337,8 @@ impl UnitArchive {
                     None
                 }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
-                    let idle = Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?)?;
+                    let idle =
+                        Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?, complete_turn)?;
                     if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
                         != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
                     {
@@ -408,7 +420,7 @@ impl UnitArchive {
         }
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
-        let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
+        let selections = Selections::capture(world, ids, player, &mut extra, complete_turn)?;
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
         let patrols = Patrols::capture(world, ids, player)?;
         for (_, goal) in queued.patrol_goals().chain(selections.patrol_goals()) {
