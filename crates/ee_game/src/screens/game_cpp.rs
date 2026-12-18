@@ -1142,7 +1142,6 @@ shims! {
     fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
     fn mg_unit_alive(unit: usize) -> bool = uit_direct::mg_unit_alive;
     fn mg_unit_player(unit: usize) -> usize = uit_direct::mg_unit_player;
-    fn mg_unit_in_fanatic_set(unit: usize) -> bool = ui14a_direct::mg_unit_in_fanatic_set;
     fn mg_unit_class_type(unit: usize) -> u32 = uit_direct::mg_unit_class_type;
     fn mg_unit_id(unit: usize) -> u32 = uit_direct::mg_unit_id;
     fn mg_class_command(unit: usize, index: u32) -> u64 = uit_direct::mg_class_command;
@@ -1150,13 +1149,12 @@ shims! {
     fn mg_research_tech(unit: usize, index: i64) -> i64 = ui15a_direct::mg_research_tech;
     fn mg_complex_built(complex: usize) -> bool = uit_direct::mg_complex_built;
     fn mg_complex_commandable(complex: usize) -> bool = uit_direct::mg_complex_commandable;
-    fn mg_complex_rally(complex: usize) -> bool = ui15a_direct::mg_complex_rally;
     fn mg_complex_airport(complex: usize) -> bool = uit_direct::mg_complex_airport;
     fn mg_research_queued(complex: usize, node: usize) -> bool = ui15a_direct::mg_research_queued;
     fn mg_current_player() -> usize = uit_world::mg_current_player;
     fn mg_player_observer(player: usize) -> bool = uit_direct::mg_player_observer;
     fn mg_player_human(player: usize) -> bool = ui14a_direct::mg_player_human;
-    fn mg_rally_powers(player: usize) -> RallyPowers = uit_direct::mg_rally_powers;
+    fn mg_rally_powers(player: usize, unit: usize, complex: usize) -> RallyPowers = uit_direct::mg_rally_powers;
     fn mg_player_node(player: usize, technology: i64) -> usize = tech_direct::mg_player_node;
     fn mg_button_object(index: u32) -> usize = ui14a_direct::mg_button_object;
     fn mg_object_position(object: usize) -> i64 = uit_direct::mg_object_position;
@@ -1887,8 +1885,6 @@ shims! {
     fn civf_chat() = civ_direct2::civf_chat;
     fn civf_strings_clear() = str_direct::civf_strings_clear;
     fn civf_text_clear() = str_direct::civf_text_clear;
-    // EEAreaEffect.cpp's host (area_effect_host.rs)
-    // Area effect manager
     // EEUserInterface.cpp's message host (ui_message_calls.rs)
     fn uim_pause(ui: usize) = ui14a_direct::uim_pause;
     fn uim_resume(ui: usize) = ui14a_direct::uim_resume;
@@ -2037,20 +2033,7 @@ shims! {
     AreaCpp for AreaFfi<'_>;
     fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
-    fn aeh_set_contains(t: usize, set: i32) -> bool = civ_direct::aeh_set_contains;
-    fn aeh_tech_kind(player: i32, t: usize) -> i64 = civ_direct::aeh_tech_kind;
-    fn aeh_relation(player: i32, other: i32) -> i32 = civ_direct::aeh_relation;
-    fn aeh_built(t: usize) -> bool = civ_direct::aeh_built;
-    fn aeh_repairable(t: usize) -> bool = [owner] ae_direct::aeh_repairable;
-    fn aeh_position(t: usize, out: &mut [f32; 3]) = civ_direct::aeh_position;
-    fn aeh_continent(x:i32,y:i32) -> i32 = [owner] ae_direct::aeh_continent;
-    fn aeh_carrier(t: usize) -> usize = civ_direct::aeh_carrier;
-    fn aeh_unit_type(t: usize) -> u64 = civ_direct::aeh_unit_type;
-    fn aeh_planet(carrier: usize) -> i32 = civ_direct::aeh_planet;
     fn aeh_hit_points(t: usize) -> i32 = civ_direct::aeh_hit_points;
-    fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
-    fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
-    fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
     fn aes_unit_complex(unit: usize) -> usize = civ_direct::aes_unit_complex;
     fn aes_own_count(unit: usize) -> usize = [owner] ae_direct::aes_own_count;
     fn aes_own_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_own_at;

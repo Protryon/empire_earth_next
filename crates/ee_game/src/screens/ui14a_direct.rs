@@ -362,10 +362,6 @@ pub(crate) fn sbt_main_group_reset() {
 
 // ---- the main panel group's (EEUIFMGMainGroup.cpp)
 
-pub(crate) fn mg_unit_in_fanatic_set(unit: usize) -> bool {
-    super::ui_objects::ui()
-        .is_some_and(|ui| ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.read_for(ui.owner))
-}
 pub(crate) fn mg_player_human(player: usize) -> bool {
     super::ui_objects::ui().is_some_and(|ui| r::player_is_human(ui.owner, player))
 }

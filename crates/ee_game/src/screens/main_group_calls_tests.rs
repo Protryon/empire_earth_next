@@ -81,15 +81,18 @@ fn show_commands_lays_out_a_unit() {
 
 #[test]
 fn rally_buttons_share_the_player_power_snapshot() {
-    for (powers, fanaticism, manufacturing) in [(1, true, false), (6, false, true)] {
+    for (powers, fanaticism, manufacturing) in [(1, true, None), (6, false, Some(0x29)), (2, false, Some(0x2a))] {
         let mut f = Fake::default();
         f.answer("mg_unit_complex", &[7]).answer("mg_current_player", &[3]).answer("mg_unit_player", &[3]);
         f.answer("mg_complex_built", &[1]).answer("mg_unit_alive", &[1]).answer("mg_complex_commandable", &[1]);
         f.answer("mg_cancel_hidden", &[1]).answer("mg_player_human", &[1]).answer("mg_mode", &[1]);
         f.answer("mg_rally_powers", &[powers]);
-        show_commands(&mut f, GROUP, 9, &mut Panel::default());
-        assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(3)").count(), 1);
-        assert_eq!(f.log.iter().any(|op| op == "mg_unit_in_fanatic_set(9)"), fanaticism);
-        assert_eq!(f.log.iter().any(|op| op == "mg_complex_rally(7)"), manufacturing);
+        let mut panel = Panel::default();
+        show_commands(&mut f, GROUP, 9, &mut panel);
+        assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(3, 9, 7)").count(), 1);
+        let shown = |button| panel.0.contains(&(EE_SCREENS_MGR_OP_BUTTON_OBJECT, button, 0, 0));
+        assert_eq!(shown(0x28), fanaticism);
+        assert_eq!(shown(0x29), manufacturing == Some(0x29));
+        assert_eq!(shown(0x2a), manufacturing == Some(0x2a));
     }
 }
