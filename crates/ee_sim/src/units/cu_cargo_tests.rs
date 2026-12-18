@@ -315,17 +315,21 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
         order.append(owner);
     }
     let repair = BuildOrder::Direct { unit: worker, target };
-    assert_eq!(repair.issue(owner, BuildAction::Repair), Some((worker, target)));
-    UnitStep::for_owner(owner, worker, |mut step| {
-        let queue = &step.world.units().get(linked).unwrap().complex;
+    let pending = repair.issue(owner, BuildAction::Repair).unwrap();
+    assert_eq!((pending.worker, pending.target), (worker, target));
+    assert!(matches!(pending.finished, Some((_, None))));
+    owner.inspect(|world| {
+        let queue = &world.units().get(linked).unwrap().complex;
         assert_eq!(queue.mCitizenBuildQueue, [Some(first), Some(second)]);
         assert!(queue.mHasShiftQueuedBuild);
-        assert!(step.world.units().get(actor).unwrap().complex.mCitizenBuildQueue.is_empty());
-        step.prioritize(target);
-        let queue = &step.world.units().get(linked).unwrap().complex;
+        assert!(world.units().get(actor).unwrap().complex.mCitizenBuildQueue.is_empty());
+    });
+    assert!(repair.issue(owner, BuildAction::Prioritize).is_none());
+    owner.inspect(|world| {
+        let queue = &world.units().get(linked).unwrap().complex;
         assert_eq!(queue.mCitizenBuildQueue, [Some(second), Some(first)]);
         assert!(!queue.mHasShiftQueuedBuild);
-        assert_eq!(step.world.units().holders(second), Some(holders + 1));
+        assert_eq!(world.units().holders(second), Some(holders + 1));
     });
     // A farm assignment uses the named unit even when it has a complex
     // link. It must not set the group command's shift flag.
@@ -339,6 +343,51 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
         assert!(!queue.mHasShiftQueuedBuild);
         assert_eq!(world.units().holders(second), Some(holders + 2));
     });
+}
+
+#[test]
+fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
+    use crate::units::{
+        build::{Build, GOAL_BUILD_REPAIR},
+        goals::EeUnitsGoalQueue,
+        rust_goal::Held,
+    };
+    for deferred in [false, true] {
+        let mut world = crate::World::new();
+        let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (worker, unit) = add();
+        let (old, interrupted) = add();
+        let (_, target) = add();
+        let goals = world.goals_mut();
+        let linked = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
+        let current = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
+        goals.get_mut(linked).unwrap().state =
+            crate::world::GoalKind::Build(Build { target: Held::Object(interrupted), ..Build::empty() });
+        let record = world.units_mut().get_mut(worker).unwrap();
+        record.complex.mGoalState = Some(linked);
+        record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+            unit,
+            goals: vec![current.to_raw()],
+            ..Default::default()
+        }));
+        let order = BuildOrder::Direct { unit, target };
+        if deferred {
+            world.request_replant(7);
+        }
+        let mut pending = order.prepare(UnitStep::for_tick(&mut world, unit), BuildAction::Repair).unwrap();
+        if deferred {
+            assert!(pending.finished.is_none());
+            assert_eq!(world.units().get(worker).unwrap().complex.mGoalState, Some(linked));
+            world.take_outputs().unwrap();
+            pending = order.prepare(UnitStep::for_tick(&mut world, unit), BuildAction::AfterDelivery).unwrap();
+        }
+        assert!(matches!(pending.finished, Some((_, None))));
+        let cx = &world.units().get(worker).unwrap().complex;
+        assert_eq!(cx.mGoalState, Some(current));
+        assert_eq!(cx.mActiveGoal, Some(current));
+        assert_eq!(cx.mCitizenBuildQueue, [Some(old)]);
+        assert_eq!(world.units().holders(old), Some(2));
+    }
 }
 
 #[test]
