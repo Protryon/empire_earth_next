@@ -5,8 +5,10 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use super::cu_transition::{Pause, UnitTransition};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
+use std::ops::ControlFlow::{self, Break, Continue};
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
@@ -114,6 +116,7 @@ pub(super) fn prepare_departure(mut step: super::step::UnitStep<'_>) {
     step.change(Change::Field(Field::ClearCollision));
 }
 
+#[cfg(test)]
 fn dismiss_viewers(h: &mut (impl CuHost + ?Sized), unit: u64, part: u64) {
     h.deselect(unit, part);
     let mut scan = ViewerScan { part, index: 1, recheck: None };
@@ -183,6 +186,8 @@ enum CleanupCall {
     #[cfg(not(test))]
     NoTools,
     Deselect(u64),
+    #[cfg(not(test))]
+    Viewer(u64, ViewChange),
     Move(u64, f32),
     Idle,
     Commit,
@@ -300,34 +305,72 @@ impl Cleanup {
 
     #[cfg(not(test))]
     // Only the tools transition is conditional on the player's epoch.
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: CleanupEnd) -> bool {
-        loop {
-            let call = super::step::UnitStep::with_world(h.world_owner(), unit, |step| self.advance(step, destination));
-            match call {
-                CleanupCall::Area(work) => {
-                    work.deliver(h.world_owner());
-                    if matches!(&self, Self::Areas(effects) if effects.final_placement()) {
-                        return true;
-                    }
-                }
-                CleanupCall::NoTools => return false,
-                CleanupCall::Deselect(part) => dismiss_viewers(h, unit, part),
-                CleanupCall::Move(part, z) => {
-                    super::u12a_small::game::cu_set_location(h.world_owner(), part, -10000., -10000., z, true)
-                }
-                CleanupCall::Idle => {
-                    h.start_action(unit, ACTION_IDLE);
-                    h.action_changed(unit);
-                }
-                CleanupCall::Commit => {}
-                CleanupCall::Done(panel) => {
-                    if let Some(panel) = panel {
-                        panel.deliver();
-                    }
-                    return true;
-                }
+    fn run(self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: CleanupEnd) -> bool {
+        CleanupOperation { state: self, unit, destination, viewers: None }.run(h.world_owner())
+    }
+}
+
+#[cfg(not(test))]
+struct CleanupOperation {
+    state: Cleanup,
+    unit: u64,
+    destination: CleanupEnd,
+    viewers: Option<ViewerScan>,
+}
+
+#[cfg(not(test))]
+impl UnitTransition for CleanupOperation {
+    type Output = bool;
+    type Call = CleanupCall;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        use super::cu_records::RecordQuery;
+        // The final viewer check and the move have no intervening callback.
+        if let Some(scan) = self.viewers.take() {
+            if let Some((next, change)) = scan.resolve(world, self.unit) {
+                self.viewers = Some(next);
+                return Continue(Pause::Call(CleanupCall::Viewer(scan.part, change)));
             }
         }
+        match self.state.advance(super::step::UnitStep::for_tick(world, self.unit), self.destination) {
+            CleanupCall::Done(None) => Break(true),
+            CleanupCall::NoTools => Break(false),
+            call => Continue(Pause::Call(call)),
+        }
+    }
+
+    fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, call: Self::Call) -> Option<Self::Output> {
+        let unit = self.unit;
+        let h = &mut super::cu_body::game::Game::for_owner(owner);
+        match call {
+            CleanupCall::Area(work) => {
+                work.deliver(owner);
+                if matches!(&self.state, Cleanup::Areas(effects) if effects.final_placement()) {
+                    return Some(true);
+                }
+            }
+            CleanupCall::NoTools => return Some(false),
+            CleanupCall::Deselect(part) => {
+                h.deselect(unit, part);
+                self.viewers = Some(ViewerScan { part, index: 1, recheck: None });
+            }
+            CleanupCall::Viewer(part, ViewChange::Refresh(player)) => h.player_update_selection(part, player),
+            CleanupCall::Viewer(part, ViewChange::Clear(player)) => h.player_clear_selected_viewed(part, player),
+            CleanupCall::Move(part, z) => {
+                super::u12a_small::game::cu_set_location(owner, part, -10000., -10000., z, true)
+            }
+            CleanupCall::Idle => {
+                h.start_action(unit, ACTION_IDLE);
+                h.action_changed(unit);
+            }
+            CleanupCall::Commit => {}
+            CleanupCall::Done(panel) => {
+                if let Some(panel) = panel {
+                    panel.deliver();
+                }
+                return Some(true);
+            }
+        }
+        None
     }
 }
 
@@ -386,13 +429,13 @@ pub(super) fn finish_kill_effects(h: &mut (impl CuHost + ?Sized), unit: u64) {
 
 #[cfg(not(test))]
 pub(super) fn board_passenger(h: &mut (impl CuHost + ?Sized), carrier: u64, unit: u64, method: super::cu_cargo::Stow) {
-    let next = if unit == 0 {
-        Cleanup::Idle
+    let (state, viewers) = if unit == 0 {
+        (Cleanup::Idle, None)
     } else {
-        dismiss_viewers(h, unit, unit);
-        Cleanup::Move(unit)
+        h.deselect(unit, unit);
+        (Cleanup::Move(unit), Some(ViewerScan { part: unit, index: 1, recheck: None }))
     };
-    next.run(h, unit, CleanupEnd::Cargo { carrier, method });
+    CleanupOperation { state, unit, destination: CleanupEnd::Cargo { carrier, method }, viewers }.run(h.world_owner());
 }
 
 #[cfg(not(test))]
@@ -863,40 +906,57 @@ pub(super) fn gather_room(
 /// in the edit that publishes the new claim, unless the world was replaced.
 fn edit_claim<R, E>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    mut source: super::step::StepUnit,
+    source: super::step::StepUnit,
     replacement: Option<u64>,
     admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
     finish: impl Fn(super::step::UnitStep<'_>) -> R,
 ) -> Result<Option<R>, E> {
-    use super::step::{StepUnit, UnitStep};
+    Claim { source: Some(source), replacement, stage: ClaimStage::Begin(admit), finish }.run(owner)
+}
+
+struct Claim<F, G> {
+    source: Option<super::step::StepUnit>,
+    replacement: Option<u64>,
+    stage: ClaimStage<F>,
+    finish: G,
+}
+
+enum ClaimStage<F> {
+    Begin(F),
+    Detach(Option<WaitingSearch>),
+    AfterRelease,
+}
+enum ClaimCall {
     #[cfg(not(test))]
-    use super::uu_ffi::ResourceSearch;
-    enum Stage<F> {
-        Begin(F),
-        Detach(Option<WaitingSearch>),
-        AfterRelease,
-    }
-    enum Next<R> {
-        #[cfg(not(test))]
-        Search(ResourceSearch, crate::world::game_hooks::PendingDraw),
-        Pause(ResourcePause),
-        Done(R),
-    }
-    let mut stage = Stage::Begin(admit);
-    loop {
-        let (unit, next) = UnitStep::with_world(owner, source, |mut step| {
+    Search(super::uu_ffi::ResourceSearch, crate::world::game_hooks::PendingDraw),
+    Wake(u64, u64),
+}
+
+impl<F, G, R, E> UnitTransition for Claim<F, G>
+where
+    F: FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
+    G: Fn(super::step::UnitStep<'_>) -> R,
+{
+    type Output = Result<Option<R>, E>;
+    type Call = ClaimCall;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        use super::step::{StepUnit, UnitStep};
+        UnitStep::with_world(world, self.source.take().unwrap(), |mut step| {
             let unit = step.handle;
-            let Some(resource) = replacement else { return Ok((unit, Next::Done(finish(step)))) };
-            let search = match stage {
-                Stage::Begin(admit) => {
-                    admit(&mut step)?;
+            self.source = Some(StepUnit::Handle(unit));
+            let Some(resource) = self.replacement else { return Break(Ok(Some((self.finish)(step)))) };
+            let search = match std::mem::replace(&mut self.stage, ClaimStage::Detach(None)) {
+                ClaimStage::Begin(admit) => {
+                    if let Err(err) = admit(&mut step) {
+                        return Break(Err(err));
+                    }
                     #[cfg(test)]
                     let unclaimed = step.release_resource().is_none();
                     #[cfg(not(test))]
-                    let unclaimed = match ResourceSearch::release(&mut step) {
+                    let unclaimed = match super::uu_ffi::ResourceSearch::release(&mut step) {
                         None => true,
                         Some(Some(search)) => {
-                            return Ok((unit, Next::Search(search, step.world.defer_gameplay_draw())))
+                            return Continue(Pause::Call(ClaimCall::Search(search, step.world.defer_gameplay_draw())))
                         }
                         Some(None) => false,
                     };
@@ -904,47 +964,43 @@ fn edit_claim<R, E>(
                         if resource != 0 {
                             step.acquire_resource(resource);
                         }
-                        return Ok((unit, Next::Done(finish(step))));
+                        return Break(Ok(Some((self.finish)(step))));
                     }
                     None
                 }
-                Stage::Detach(search) => search,
-                Stage::AfterRelease => {
+                ClaimStage::Detach(search) => search,
+                ClaimStage::AfterRelease => {
                     step.install_resource(resource);
-                    return Ok((unit, Next::Done(finish(step))));
+                    return Break(Ok(Some((self.finish)(step))));
                 }
             };
-            let next = match step.detach_after_search(resource, search) {
-                Some(pause) => Next::Pause(pause),
-                None => Next::Done(finish(step)),
-            };
-            Ok((unit, next))
-        })?;
-        source = StepUnit::Handle(unit);
-        stage = match next {
-            Next::Done(value) => return Ok(Some(value)),
+            match step.detach_after_search(resource, search) {
+                Some(ResourcePause::Wake(waiting)) => Continue(Pause::Call(ClaimCall::Wake(unit, waiting))),
+                Some(ResourcePause::Release(last)) => {
+                    self.stage = ClaimStage::AfterRelease;
+                    Continue(Pause::Release(last))
+                }
+                None => Break(Ok(Some((self.finish)(step)))),
+            }
+        })
+    }
+    fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, call: Self::Call) -> Option<Self::Output> {
+        match call {
             #[cfg(not(test))]
-            Next::Search(search, wait) => {
+            ClaimCall::Search(search, wait) => {
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record();
-                let Some(sample) = wait.finish(owner) else { return Ok(None) };
-                Stage::Detach(Some(WaitingSearch { old, units, sample }))
+                let Some(sample) = wait.finish(owner) else { return Some(Ok(None)) };
+                self.stage = ClaimStage::Detach(Some(WaitingSearch { old, units, sample }));
             }
-            Next::Pause(ResourcePause::Wake(waiting)) => {
+            ClaimCall::Wake(unit, waiting) => {
                 #[cfg(not(test))]
                 wake_worker(&mut super::cu_body::game::Game::for_owner(owner), unit, waiting);
                 #[cfg(test)]
-                let _ = waiting;
-                Stage::Detach(None)
+                let _ = (owner, unit, waiting);
             }
-            Next::Pause(ResourcePause::Release(last)) => {
-                #[cfg(not(test))]
-                last.finish(owner);
-                #[cfg(test)]
-                let _ = last;
-                Stage::AfterRelease
-            }
-        };
+        }
+        None
     }
 }
 
@@ -1168,11 +1224,29 @@ impl PartLink {
 
 #[cfg(not(test))]
 pub(super) fn relink_part(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, previous: u64, deactivate: bool) {
-    let mut link = PartLink::Detach;
-    while let Some(last) =
-        super::step::UnitStep::with_world(owner, unit, |step| link.advance(step, previous, deactivate))
-    {
-        last.finish(owner);
+    Parts { unit, previous, deactivate, link: PartLink::Detach }.run(owner)
+}
+
+#[cfg(not(test))]
+struct Parts {
+    unit: u64,
+    previous: u64,
+    deactivate: bool,
+    link: PartLink,
+}
+
+#[cfg(not(test))]
+impl UnitTransition for Parts {
+    type Output = ();
+    type Call = std::convert::Infallible;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        match self.link.advance(super::step::UnitStep::for_tick(world, self.unit), self.previous, self.deactivate) {
+            Some(last) => Continue(Pause::Release(last)),
+            None => Break(()),
+        }
+    }
+    fn deliver(&mut self, _: &dyn crate::world::game_hooks::GameWorld, never: Self::Call) -> Option<Self::Output> {
+        match never {}
     }
 }
 

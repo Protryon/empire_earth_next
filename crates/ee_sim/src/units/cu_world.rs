@@ -6,11 +6,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use super::cu_transition::{Pause, UnitTransition};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, Query};
+use std::ops::ControlFlow;
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
 const CATEGORY_GATE: i64 = 0x19;
@@ -1467,7 +1469,6 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(super) enum TargetDrain {
     Clear(BuildQueueStep),
@@ -1486,36 +1487,46 @@ impl From<BuildQueueStep> for TargetDrain {
 #[cfg(not(test))]
 pub(super) fn drain_build_targets(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    mut builder: super::step::StepUnit,
+    builder: super::step::StepUnit,
     action: impl Into<TargetDrain>,
 ) -> u64 {
-    use super::step::{StepUnit, UnitStep};
-    let mut action = action.into();
-    let mut original = None;
-    loop {
-        let (key, (result, pending)) = UnitStep::with_world(owner, builder, |step| {
-            let unit = *original.get_or_insert(step.handle);
+    BuildDrain { builder: Some(builder), action: action.into(), original: None }.run(owner)
+}
+
+struct BuildDrain {
+    builder: Option<super::step::StepUnit>,
+    action: TargetDrain,
+    original: Option<u64>,
+}
+
+impl UnitTransition for BuildDrain {
+    type Output = u64;
+    type Call = std::convert::Infallible;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        use super::step::{StepUnit, UnitStep};
+        let (key, (result, pending)) = UnitStep::with_world(world, self.builder.take().unwrap(), |step| {
+            let unit = *self.original.get_or_insert(step.handle);
             (
                 step.key,
-                match action {
+                match self.action {
                     TargetDrain::Pop => step.pop_valid_target(),
-                    TargetDrain::Clear(phase) => {
-                        let release = step.drain_targets(phase);
-                        (unit, release)
-                    }
+                    TargetDrain::Clear(phase) => (unit, step.drain_targets(phase)),
                 },
             )
         });
-        let Some(last) = pending else { return result };
-        last.finish(owner);
-        match action {
-            TargetDrain::Pop if result != 0 => return result,
-            TargetDrain::Pop => builder = StepUnit::Handle(original.unwrap()),
+        let Some(last) = pending else { return ControlFlow::Break(result) };
+        match self.action {
+            TargetDrain::Pop if result != 0 => return ControlFlow::Continue(Pause::ReleaseLast(last, result)),
+            TargetDrain::Pop => self.builder = Some(StepUnit::Handle(self.original.unwrap())),
             TargetDrain::Clear(_) => {
-                builder = StepUnit::Retained(key.expect("released target of a live builder"));
-                action = TargetDrain::Clear(BuildQueueStep::RemoveFront);
+                self.builder = Some(StepUnit::Retained(key.expect("released target of a live builder")));
+                self.action = TargetDrain::Clear(BuildQueueStep::RemoveFront);
             }
         }
+        ControlFlow::Continue(Pause::Release(last))
+    }
+    fn deliver(&mut self, _: &dyn crate::world::game_hooks::GameWorld, never: Self::Call) -> Option<Self::Output> {
+        match never {}
     }
 }
 
@@ -1601,6 +1612,7 @@ impl ContactDrain {
 }
 
 #[cfg(not(test))]
+#[derive(Clone, Copy)]
 pub(super) enum ContactChange {
     Clear,
     Load(u32),
@@ -1614,60 +1626,70 @@ impl ContactChange {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
-        mut drain: Option<ContactDrain>,
+        drain: Option<ContactDrain>,
     ) -> Option<(bool, i64)> {
-        use std::ops::ControlFlow;
-        enum Boundary {
-            Move(super::eu_body::MoveOrigin, (i64, i64)),
-            Release(FinalRelease),
-        }
-        let mut movement = None;
-        loop {
-            let result = super::step::UnitStep::with_world(owner, unit, |mut step| {
-                // A same-tile or position-only move needs no collision callback.
-                // Keep the old tile across visibility and final-release callbacks.
-                if let Self::Move { to, update } = self {
-                    if movement.is_none() {
-                        let (change, origin) = ContactMove::start(&mut step, to, update);
-                        movement = Some(change);
-                        if let Some(origin) = origin {
-                            return ControlFlow::Continue(Boundary::Move(origin, to));
-                        }
-                    }
+        Contacts { change: self, unit, drain, movement: None }.run(owner)
+    }
+}
+
+#[cfg(not(test))]
+struct Contacts {
+    change: ContactChange,
+    unit: u64,
+    drain: Option<ContactDrain>,
+    movement: Option<ContactMove>,
+}
+
+#[cfg(not(test))]
+impl UnitTransition for Contacts {
+    type Output = Option<(bool, i64)>;
+    type Call = (super::eu_body::MoveOrigin, (i64, i64));
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        let unit = self.unit;
+        let mut step = super::step::UnitStep::for_tick(world, unit);
+        // A same-tile or position-only move needs no collision callback.
+        // Keep the old tile across visibility and final-release callbacks.
+        if let ContactChange::Move { to, update } = self.change {
+            if self.movement.is_none() {
+                let (change, origin) = ContactMove::start(&mut step, to, update);
+                self.movement = Some(change);
+                if let Some(origin) = origin {
+                    return ControlFlow::Continue(Pause::Call((origin, to)));
                 }
-                if drain.is_none() {
-                    if let Some(change) = movement.filter(|change| !change.moved) {
-                        return ControlFlow::Break(change.after_contacts(step));
-                    }
-                    match self {
-                        Self::Load(id) => {
-                            drain = step.detach_loaded_contacts(id);
-                        }
-                        Self::Place => return ControlFlow::Break(None),
-                        _ => drain = step.detach_contacts(),
-                    }
-                }
-                if let Some(last) = drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
-                    return ControlFlow::Continue(Boundary::Release(last));
-                }
-                let animation = match self {
-                    Self::Move { .. } => movement.expect("started movement").after_contacts(step),
-                    Self::Place => {
-                        super::cu_body::find_contacts_in(step.world, unit);
-                        None
-                    }
-                    _ => None,
-                };
-                ControlFlow::Break(animation)
-            });
-            match result {
-                ControlFlow::Continue(Boundary::Move(origin, to)) => {
-                    super::eu_body::game::finish_move(owner, unit, origin, to)
-                }
-                ControlFlow::Continue(Boundary::Release(last)) => last.finish(owner),
-                ControlFlow::Break(animation) => return animation,
             }
         }
+        if self.drain.is_none() {
+            if let Some(change) = self.movement.filter(|change| !change.moved) {
+                return ControlFlow::Break(change.after_contacts(step));
+            }
+            match self.change {
+                ContactChange::Load(id) => {
+                    self.drain = step.detach_loaded_contacts(id);
+                }
+                ContactChange::Place => return ControlFlow::Break(None),
+                _ => self.drain = step.detach_contacts(),
+            }
+        }
+        if let Some(last) = self.drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
+            return ControlFlow::Continue(Pause::Release(last));
+        }
+        let animation = match self.change {
+            ContactChange::Move { .. } => self.movement.expect("started movement").after_contacts(step),
+            ContactChange::Place => {
+                super::cu_body::find_contacts_in(step.world, unit);
+                None
+            }
+            _ => None,
+        };
+        ControlFlow::Break(animation)
+    }
+    fn deliver(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        (origin, to): Self::Call,
+    ) -> Option<Self::Output> {
+        super::eu_body::game::finish_move(owner, self.unit, origin, to);
+        None
     }
 }
 
@@ -1904,29 +1926,42 @@ impl PendingLink {
         unit: impl Into<super::step::StepUnit>,
         begin: impl FnOnce(super::step::UnitStep<'_>) -> Option<(Self, FinalRelease)>,
     ) {
-        use super::step::{StepUnit, UnitStep};
-        enum Transfer<F> {
-            Begin(F),
-            Publish(PendingLink),
+        LinkTransfer::Begin(unit.into(), begin).run(owner)
+    }
+}
+
+#[cfg(not(test))]
+enum LinkTransfer<F> {
+    Begin(super::step::StepUnit, F),
+    Publish(u64, PendingLink),
+    Done,
+}
+
+#[cfg(not(test))]
+impl<F> UnitTransition for LinkTransfer<F>
+where
+    F: FnOnce(super::step::UnitStep<'_>) -> Option<(PendingLink, FinalRelease)>,
+{
+    type Output = ();
+    type Call = std::convert::Infallible;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        use super::step::UnitStep;
+        match std::mem::replace(self, Self::Done) {
+            Self::Begin(source, begin) => UnitStep::with_world(world, source, |step| {
+                let handle = step.handle;
+                let Some((link, last)) = begin(step) else { return ControlFlow::Break(()) };
+                *self = Self::Publish(handle, link);
+                ControlFlow::Continue(Pause::Release(last))
+            }),
+            Self::Publish(handle, link) => {
+                link.finish(UnitStep::for_tick(world, handle));
+                ControlFlow::Break(())
+            }
+            Self::Done => unreachable!(),
         }
-        let mut source = unit.into();
-        let mut transfer = Transfer::Begin(begin);
-        loop {
-            let pending = UnitStep::with_world(owner, source, |step| match transfer {
-                Transfer::Begin(begin) => {
-                    let handle = step.handle;
-                    begin(step).map(|(link, last)| (handle, link, last))
-                }
-                Transfer::Publish(link) => {
-                    link.finish(step);
-                    None
-                }
-            });
-            let Some((unit, link, last)) = pending else { return };
-            last.finish(owner);
-            source = StepUnit::Handle(unit);
-            transfer = Transfer::Publish(link);
-        }
+    }
+    fn deliver(&mut self, _: &dyn crate::world::game_hooks::GameWorld, never: Self::Call) -> Option<Self::Output> {
+        match never {}
     }
 }
 
