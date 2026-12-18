@@ -93,6 +93,20 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
             self.assertIn("ee-owner-tick.timer!", lines[1])
             self.assertEqual(lines[4], "    fn timer() {}")
 
+    def test_retired_methods_can_disappear_but_not_silently_change_visibility(self):
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            root = Path(folder)
+            path = root / "lib.rs"
+            probes = (("lib.rs", None, "cp", ("select", "notify")),)
+            source = "pub(crate) fn notify() {}\n"
+            path.write_text(source)
+            self.assertEqual(scan["instrument"](root, probes), ["cp.notify"])
+            path.write_text("pub(crate) fn select() {}\n" + source)
+            self.assertEqual(scan["instrument"](root, probes), ["cp.select", "cp.notify"])
+            path.write_text("fn select() {}\n" + source)
+            with self.assertRaisesRegex(ValueError, "cp.select"):
+                scan["instrument"](root, probes)
+
     def test_refuse_incomplete_instrumentation(self):
         with tempfile.TemporaryDirectory(dir=".") as folder:
             path = Path(folder) / "lib.rs"
