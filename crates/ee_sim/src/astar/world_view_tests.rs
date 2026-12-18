@@ -160,14 +160,13 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
 fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
     let owner: &dyn GameWorld = &TestOwner::default();
-    let walls = owner.inspect(|w| modifier_obj::TilePlan::walls().register(w));
-    let handle = modifier_obj::handle(&walls) as *mut c_void;
+    let walls = modifier_obj::TilePlan::walls().inputs(&crate::astar::path_search::EeAStarPathGoalRec::new());
     let search = EeAStarWorldView { quiet: false, ..Default::default() };
     owner.inspect(|world| {
         let mut view = search.bind(world);
         // The modifier checks the edge, terrain and walker. No walker is present.
-        assert!(!view.can_enter(handle, 3, 4, true));
-        assert_eq!(view.modifier_cost(handle, 2, 3, 3, 4, 1, 2), 14);
+        assert!(!view.can_enter(walls, 3, 4, true));
+        assert_eq!(view.modifier_cost(walls, 2, 3, 3, 4, 1, 2), 14);
     });
     assert_eq!(
         search.notes.take(),

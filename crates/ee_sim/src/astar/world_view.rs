@@ -13,7 +13,6 @@ use crate::astar::modifiers::{ModView, Skip, Unit};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
 use crate::world::{Map, TileView, UnitView, WorldView};
-use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 
 // ---- the C++ facts
@@ -748,17 +747,22 @@ impl PathView for SearchView<'_> {
         note_bool(self, Q_RANK_PROBE, x, y, blocked, id, i32::from(continent))
     }
 
-    fn can_enter(&mut self, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool {
-        let a = modifier_obj::TileModifier::resolve(self.world, modifier).is_some_and(|m| {
-            let tile = tile_in(self.world, self, x, y).map_or(0, |tl| tl.handle());
-            m.can_enter(tile, x, y, at_goal)
-        });
+    fn can_enter(&mut self, modifier: modifier_obj::TileModifier, x: i32, y: i32, at_goal: bool) -> bool {
+        let a = modifier.query(self.world).can_enter(x, y);
         note_bool(self, Q_CAN_ENTER, x, y, a, i32::from(at_goal), 0)
     }
 
-    fn modifier_cost(&mut self, modifier: *mut c_void, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
-        let query = modifier_obj::TileModifier::resolve(self.world, modifier);
-        let cost = query.map_or(0, |m| m.cost(fx, fy, x, y, px, py));
+    fn modifier_cost(
+        &mut self,
+        modifier: modifier_obj::TileModifier,
+        fx: i32,
+        fy: i32,
+        x: i32,
+        y: i32,
+        px: i32,
+        py: i32,
+    ) -> i32 {
+        let cost = modifier.query(self.world).cost(fx, fy, x, y, px, py);
         note(self, Q_MODIFIER_COST, x, y, cost, fx, fy);
         note(self, Q_MODIFIER_COST, x, y, cost, px, py)
     }
