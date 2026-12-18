@@ -10,6 +10,46 @@ use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 // occur in running sessions. Preserve the distinction without admitting a job.
 pub(super) const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
 
+/// The spell deadline, the two camouflage timers and the visual flags
+/// advance independently. Restoring a generated aura must not restart them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Concealment {
+    cloak: u32,
+    camouflage: u32,
+    end: u32,
+    can_hide: bool,
+    cloakable: bool,
+    cloaked: bool,
+}
+
+impl Concealment {
+    fn write(self, file: &mut MemoryBuffer) -> Result<()> {
+        file.write_u32(self.cloak)?;
+        file.write_u32(self.camouflage)?;
+        file.write_u32(self.end)?;
+        file.write_u8(u8::from(self.can_hide) | u8::from(self.cloakable) << 1 | u8::from(self.cloaked) << 2)
+    }
+
+    fn read(file: &mut MemoryBuffer) -> Result<Self> {
+        let cloak = file.read_u32()?;
+        let camouflage = file.read_u32()?;
+        let end = file.read_u32()?;
+        let flags = file.read_u8()?;
+        let saved = Self {
+            cloak,
+            camouflage,
+            end,
+            can_hide: flags & 1 != 0,
+            cloakable: flags & 2 != 0,
+            cloaked: flags & 4 != 0,
+        };
+        if flags > 7 || saved == Self::default() {
+            return Err(Error::Failed);
+        }
+        Ok(saved)
+    }
+}
+
 /// Gate animation and disable state can outlast the action that set them.
 /// Keep the signed zero of the opening fraction for bitwise comparisons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -24,6 +64,7 @@ pub(super) struct Status {
     // Restored orders retain their applied flags and must not grant them again.
     morale: [i32; 2],
     calamity: u32,
+    concealment: Concealment,
 }
 
 impl Status {
@@ -33,11 +74,13 @@ impl Status {
         file.write_u32(self.reason)?;
         file.write_u16(self.experience)?;
         let has_morale = self.morale != [0; 2];
+        let has_concealment = self.concealment != Concealment::default();
         file.write_u8(
             u8::from(self.disabled)
                 | u8::from(self.tinted) << 1
                 | u8::from(has_morale) << 2
-                | u8::from(self.calamity != 0) << 3,
+                | u8::from(self.calamity != 0) << 3
+                | u8::from(has_concealment) << 4,
         )?;
         if has_morale {
             file.write_i32(self.morale[0])?;
@@ -45,6 +88,9 @@ impl Status {
         }
         if self.calamity != 0 {
             file.write_u32(self.calamity)?;
+        }
+        if has_concealment {
+            self.concealment.write(file)?;
         }
         Ok(())
     }
@@ -55,7 +101,7 @@ impl Status {
         let reason = file.read_u32()?;
         let experience = file.read_u16()?;
         let flags = file.read_u8()?;
-        if !f32::from_bits(opening).is_finite() || flags > 15 {
+        if !f32::from_bits(opening).is_finite() || flags > 31 {
             return Err(Error::Failed);
         }
         let morale = if flags & 4 != 0 {
@@ -85,6 +131,7 @@ impl Status {
             tinted: flags & 2 != 0,
             morale,
             calamity,
+            concealment: if flags & 16 != 0 { Concealment::read(file)? } else { Concealment::default() },
         })
     }
 }
@@ -154,6 +201,14 @@ impl Idle {
                 experience: cx.mExperience,
                 morale: [cx.mPositiveMorale, cx.mNegativeMorale],
                 calamity: cx.mCalamityFlags,
+                concealment: Concealment {
+                    cloak: cx.mCloaked,
+                    camouflage: cx.mCamouflageTimer,
+                    end: cx.mU32C,
+                    can_hide: cx.mCanBeHidden,
+                    cloakable: cx.mIsCloakable,
+                    cloaked: cx.mIsCloaked,
+                },
             },
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
@@ -235,6 +290,12 @@ impl Idle {
             mPositiveMorale: self.status.morale[0],
             mNegativeMorale: self.status.morale[1],
             mCalamityFlags: self.status.calamity,
+            mCloaked: self.status.concealment.cloak,
+            mCamouflageTimer: self.status.concealment.camouflage,
+            mU32C: self.status.concealment.end,
+            mCanBeHidden: self.status.concealment.can_hide,
+            mIsCloakable: self.status.concealment.cloakable,
+            mIsCloaked: self.status.concealment.cloaked,
             mCommand: command,
             mAIState: self.ai_state,
             mIsAnimationPaused: self.paused,
