@@ -24,7 +24,7 @@ fn trajectory(at: Ge3DPoint, radius: f32, random: &RandomStream) -> (Ge3DPoint, 
 
 /// Refresh the speed and its animation floor on both sides of movement.
 /// The location callback can change the active group and the model pose.
-fn set_speed(step: UnitStep<'_>, scale: f32) -> Option<&mut crate::world::Unit> {
+pub(super) fn set_speed(step: UnitStep<'_>, scale: f32) -> Option<&mut crate::world::Unit> {
     let key = step.key?;
     let unit = step.world.units().get(key)?;
     let max = pm_flight::rates_in(step.world, unit).linear.max;
@@ -106,7 +106,7 @@ fn spawn(
     start: Ge3DPoint,
     goal_at: Ge3DPoint,
 ) {
-    use crate::units::{cu_body::game::Game, goal_calls, goals, step::StepUnit, u12a_small, uck_dispatch, uu_body};
+    use crate::units::{cu_body::game::Game, step::StepUnit, u12a_small, uck_dispatch, uu_body};
     use ee_base::math::um::floor;
 
     let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, [floor(start.x), floor(start.y)])
@@ -116,15 +116,10 @@ fn spawn(
     let Some((id, meteor)) = attach_launcher(owner, created.unit, created.class) else { return };
     let mut game = Game::for_owner(owner);
     u12a_small::set_owner(&mut game, meteor, meteor);
-    let goal = goal_calls::attack_ground_in(owner, false, [goal_at.x, goal_at.y, goal_at.z]);
-    goals::unit_set_goal_in(owner, meteor, goals::QueueEntry { index: 0, goal }, false);
-
-    let Some(()) = UnitStep::for_owner(owner, StepUnit::Retained(id), |step| {
-        set_speed(step, 1.)?.complex.mProjectileStart = start;
-        Some(())
-    }) else {
+    let order = super::calamity_drop::ProjectileOrder::Meteor { key: id, actor: meteor, point: goal_at };
+    if order.launch(owner, start).is_none() {
         return;
-    };
+    }
     u12a_small::set_location(&mut game, meteor, [start.x, start.y, start.z], true);
     if let Some(pose) = UnitStep::for_owner(owner, StepUnit::Retained(id), |step| orient(step, start.z)) {
         uu_body::game::update_tile(owner, meteor, &pose.m);
@@ -204,6 +199,51 @@ mod tests {
                 );
             });
         }
+    }
+
+    #[test]
+    fn a_new_meteor_gets_its_ground_order_and_initial_speed_in_one_edit() {
+        use crate::{
+            tech::calamity_drop::ProjectileOrder,
+            units::{goal_obj::goal_b1c_in, goals::grow_unit_goal_queues},
+            world::{
+                game_hooks::{Access, GameWorld, WorldStore},
+                GoalKind, Unit, UnitClassUpgrade,
+            },
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            store: WorldStore,
+            edits: AtomicUsize,
+        }
+        impl GameWorld for Probe {
+            fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+                self.edits.fetch_add(1, Ordering::SeqCst);
+                Access::Standalone(&self.store)
+            }
+        }
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let mut stats = UnitClassUpgrade::new(None);
+        stats.fields.mMaxVelocity = 17.;
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        grow_unit_goal_queues(&mut unit, 1);
+        let (key, actor) = world.units_mut().insert(unit, false);
+        let probe = Probe { store: WorldStore::new(world), edits: Default::default() };
+        let point = Ge3DPoint::new(12., 15., 0.);
+        let start = Ge3DPoint::new(12., 22., 7.);
+        ProjectileOrder::Meteor { key, actor, point }.launch(&probe, start).unwrap();
+        assert_eq!(probe.edits.load(Ordering::SeqCst), 1);
+        probe.store.inspect(|world| {
+            let shot = &world.units().get(key).unwrap().complex;
+            assert_eq!((shot.mProjectileStart, shot.mVelocity), (start, 17.));
+            let goal = shot.mGoalState.unwrap().to_raw();
+            assert!(!goal_b1c_in(world, goal));
+            let Some(GoalKind::AttackGround(state)) = world.goals().kind_state(goal) else { panic!("expected ground") };
+            assert_eq!(state.target, [point.x, point.y, point.z].map(f32::to_bits));
+        });
     }
 
     #[test]

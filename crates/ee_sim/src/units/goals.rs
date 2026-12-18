@@ -848,7 +848,7 @@ impl PendingCombatOrder {
         Self { unit, goal, pass, callback }
     }
 
-    pub(super) fn needs_callback(&self) -> bool {
+    pub(crate) fn needs_callback(&self) -> bool {
         self.callback.is_some()
     }
 

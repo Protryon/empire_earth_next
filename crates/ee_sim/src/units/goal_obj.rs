@@ -346,39 +346,18 @@ pub fn goal_new_for(owner: &dyn crate::world::game_hooks::GameWorld, kind: u8, a
 /// Constructors with no external callbacks initialize the arena record at
 /// allocation. The others need an address before they can acquire references.
 pub(crate) enum GoalSeed {
-    Attack {
-        attacker: u64,
-        target: u64,
-        convert: bool,
-    },
-    /// A dropped part's owner change can retire or rebind its launcher.
-    AttackFromPart {
-        part: crate::ids::UnitId,
-        target: u64,
-    },
+    Attack { attacker: u64, target: u64, convert: bool },
     Heal(u64),
-    Build {
-        player: u64,
-        target: u64,
-    },
-    BuildByWorker {
-        worker: u64,
-        target: u64,
-    },
+    Build { player: u64, target: u64 },
+    BuildByWorker { worker: u64, target: u64 },
     Cast(super::calamity::Cast),
-    Gather {
-        resource: u64,
-        storage: u64,
-    },
+    Gather { resource: u64, storage: u64 },
     Bare(u8),
     Ground([f32; 3]),
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
     Patrol,
-    PatrolRoute {
-        group: u64,
-        target: u64,
-    },
+    PatrolRoute { group: u64, target: u64 },
     TownPatrol(u64),
     CopyPatrol(super::patrol::Patrol),
     Saved(u8),
@@ -391,11 +370,6 @@ impl GoalSeed {
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
-            Self::AttackFromPart { part, target } => {
-                let launcher = world.units().get(part)?.unit.mComplexUnit?;
-                let attacker = world.units().handle_of(launcher)?;
-                return Self::Attack { attacker, target, convert: false }.insert_in(world, arg);
-            }
             Self::Attack { attacker, target, convert } => {
                 let goal = Self::Bare(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT).insert_in(world, arg)?;
                 #[cfg(test)]
