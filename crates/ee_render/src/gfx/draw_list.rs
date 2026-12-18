@@ -14,6 +14,7 @@
 //!
 //! Drawn only (the renderer's thread).
 
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::geval::viewport::GeViewport;
@@ -279,12 +280,12 @@ pub enum DrawItem {
     AlphaRef(f32),
     Fog(u32),
     Ambient(EeGfxColor),
-    ZBuffer(u32),
-    ZCompare(u32),
-    Blending(u32, u32),
+    ZBuffer(ZBufferMode),
+    ZCompare(CompareFunction),
+    Blending(BlendFactor, BlendFactor),
     ShadingSource(u32),
     AlphaTesting(u32),
-    Culling(u32),
+    Culling(CullMode),
     /// one of the capture's lighting set-ups
     Lighting(EeGfxLighting),
     /// `GetFogFactor` at a point: its answer was the list's; the rasterizer's fog is turned off when `fog` is 1
@@ -607,24 +608,24 @@ impl DrawList<'_> {
         self.track(|s| s.set_ambient_color([color.red, color.green, color.blue]));
         self.push(DrawItem::Ambient(color));
     }
-    pub fn get_zbuffer(&mut self) -> u32 {
+    pub fn get_zbuffer(&mut self) -> ZBufferMode {
         self.reads().state.z_buffer
     }
-    pub fn set_zbuffer(&mut self, mode: u32) {
+    pub fn set_zbuffer(&mut self, mode: ZBufferMode) {
         self.track(|s| s.z_buffer = mode);
         self.push(DrawItem::ZBuffer(mode));
     }
-    pub fn get_zcompare(&mut self) -> u32 {
+    pub fn get_zcompare(&mut self) -> CompareFunction {
         self.reads().state.z_compare
     }
-    pub fn set_zcompare(&mut self, mode: u32) {
+    pub fn set_zcompare(&mut self, mode: CompareFunction) {
         self.track(|s| s.z_compare = mode);
         self.push(DrawItem::ZCompare(mode));
     }
-    pub fn get_blending(&mut self) -> (u32, u32) {
+    pub fn get_blending(&mut self) -> (BlendFactor, BlendFactor) {
         self.reads().state.blending
     }
-    pub fn set_blending(&mut self, source: u32, destination: u32) {
+    pub fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
         self.track(|s| s.blending = (source, destination));
         self.push(DrawItem::Blending(source, destination));
     }
@@ -639,10 +640,10 @@ impl DrawList<'_> {
         self.track(|s| s.alpha_testing = state);
         self.push(DrawItem::AlphaTesting(state));
     }
-    pub fn get_culling(&mut self) -> u32 {
+    pub fn get_culling(&mut self) -> CullMode {
         self.reads().state.culling
     }
-    pub fn set_culling(&mut self, mode: u32) {
+    pub fn set_culling(&mut self, mode: CullMode) {
         self.track(|s| s.culling = mode);
         self.push(DrawItem::Culling(mode));
     }
@@ -1121,12 +1122,12 @@ impl DrawItem {
             DrawItem::AlphaRef(v) => format!("alpharef {v}"),
             DrawItem::Fog(v) => format!("fog {v}"),
             DrawItem::Ambient(c) => format!("ambient {} {} {}", c.red, c.green, c.blue),
-            DrawItem::ZBuffer(v) => format!("zbuffer {v}"),
-            DrawItem::ZCompare(v) => format!("zcompare {v}"),
-            DrawItem::Blending(source, destination) => format!("blend {source} {destination}"),
+            DrawItem::ZBuffer(v) => format!("zbuffer {}", *v as u32),
+            DrawItem::ZCompare(v) => format!("zcompare {}", *v as u32),
+            DrawItem::Blending(source, destination) => format!("blend {} {}", *source as u32, *destination as u32),
             DrawItem::ShadingSource(v) => format!("shading {v}"),
             DrawItem::AlphaTesting(v) => format!("alphatest {v}"),
-            DrawItem::Culling(v) => format!("culling {v}"),
+            DrawItem::Culling(v) => format!("culling {}", *v as u32),
             DrawItem::Lighting(kind) => format!("lighting {kind:?}"),
             DrawItem::FogFactor { at: l, fog } => format!("fogfactor {} {} {} {fog}", l.x, l.y, l.z),
             DrawItem::DepthRange { near, far } => format!("depth {near} {far}"),

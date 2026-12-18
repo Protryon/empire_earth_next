@@ -4,6 +4,7 @@
 //! over its second half. Its age is the aged record's (`effect_state::aged_step`, `load_aged`, `save_aged`); the C++
 //! host places it (`spawn_point`), loads the media (`object_media`) and keeps `EEEffect2D`'s queue, Load and Save.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -14,7 +15,6 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// The shockwave's virtuals.
 ///
@@ -70,8 +70,8 @@ pub fn shockwave<H: Effect2DHost>(
             let age = r.aged.draw_age;
             let fade = (1.0 - age) * (1.0 - age);
             let factor = if g.flag1 { fade * fade } else { 1.0 - fade * fade };
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);

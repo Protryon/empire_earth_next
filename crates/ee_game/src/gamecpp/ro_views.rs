@@ -6,6 +6,7 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
+use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -20,10 +21,7 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::map::world_terrain;
-use super::rast::{
-    frame_viewport, rast, scene_in, world_render_terrain_mut, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL,
-    CULL_NONE, Z_BUFFER_TEST_ONLY,
-};
+use super::rast::{frame_viewport, rast, scene_in, world_render_terrain_mut};
 use super::render_object::apply_lighting;
 use super::ro_lists::{Layer, RenderMap};
 use super::ro_raster::raster_table as raster;
@@ -93,11 +91,11 @@ pub fn water_render_scene(g: &mut System, owner: &crate::sim_world::WorldCell) {
     let alpha_ref = scene_in(g, |s| {
         let alpha_ref = s.alpha_ref;
         s.alpha_ref = 0.0;
-        s.blending = (BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        s.z_buffer = Z_BUFFER_TEST_ONLY;
-        s.z_compare = COMPARE_LESS_EQUAL;
+        s.blending = (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        s.z_buffer = ZBufferMode::TestOnly;
+        s.z_compare = CompareFunction::LessEqual;
         s.shading_color_source = 1;
-        s.culling = CULL_NONE;
+        s.culling = CullMode::None;
         alpha_ref
     });
     let (off, fog) = (

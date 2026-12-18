@@ -8,6 +8,7 @@
 //! `RepairPointers`) was never read: it is gone with the walk that set it. `mL98` was always 0 (its `PrepareQueue`
 //! call was empty).
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_sim::world::effect_store::IconFrame;
@@ -20,7 +21,6 @@ use crate::gfx::effect_state::{
     EE_GFX_EFFECT_KIND_SQUARE_ICONS, OK,
 };
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_ONE, BLEND_ZERO, ZBUFFER_TEST_ONLY};
 
 /// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
@@ -243,8 +243,8 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     if scale <= 0.0 {
         scale = 1.0;
     }
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_ONE, BLEND_ZERO);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::One, BlendFactor::Zero);
     x.lighting(EeGfxLighting::White);
     let texture = h.object_texture(0);
     x.model_texture(model, texture);

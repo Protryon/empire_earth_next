@@ -1,10 +1,10 @@
 //! Screen projection, picking and rendering for the command gesture.
 
-use crate::gamecpp::rast::{COMPARE_LESS, Z_BUFFER_TEST_ONLY};
 #[cfg(test)]
 use crate::screens::command_units::*;
 use crate::screens::game_cpp::Cpp;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
+use ee_render::gestate::{CompareFunction, ZBufferMode};
 use ee_render::renderer::scene_state::SceneState;
 use ee_sim::{geom::viewport::GeViewport, world::camera_targets::CameraTargets};
 
@@ -14,8 +14,8 @@ pub(crate) struct ArrowScene {
     ambient_color: [f32; 3],
     ambient_intensity: f32,
     lighting: u32,
-    z_buffer: u32,
-    z_compare: u32,
+    z_buffer: ZBufferMode,
+    z_compare: CompareFunction,
     view_rectangle: ee_base::math::types::GeRectangle,
     depth_range: (f32, f32),
 }
@@ -34,8 +34,8 @@ impl ArrowScene {
             depth_range: scene.depth_range,
         };
         scene.set_viewport(viewport.view_rectangle, viewport.near_depth, viewport.far_depth);
-        scene.z_buffer = Z_BUFFER_TEST_ONLY;
-        scene.z_compare = COMPARE_LESS;
+        scene.z_buffer = ZBufferMode::TestOnly;
+        scene.z_compare = CompareFunction::Less;
         scene.set_ambient_color([1.0; 3]);
         scene.set_ambient_intensity(1.0);
         scene.lighting = 0;
@@ -125,7 +125,7 @@ mod tests {
         let mut scene = SceneState::default();
         scene.set_ambient_color([0.25, 0.5, 0.75]);
         scene.set_ambient_intensity(0.5);
-        (scene.lighting, scene.z_buffer, scene.z_compare) = (3, 1, 7);
+        (scene.lighting, scene.z_buffer, scene.z_compare) = (3, ZBufferMode::WriteOnly, CompareFunction::Always);
         scene.set_viewport(ee_base::math::types::GeRectangle::new(1., 2., 3., 4.), 0.25, 0.75);
         let before = scene.clone();
         let camera = CameraTargets::default();
@@ -133,7 +133,10 @@ mod tests {
         let viewport = camera.frame.set_depth_range(0., 0.);
         let saved = ArrowScene::enter(&mut scene, &viewport);
         assert_eq!(scene.depth_range, (0., 0.));
-        assert_eq!((scene.lighting, scene.z_buffer, scene.z_compare), (0, Z_BUFFER_TEST_ONLY, COMPARE_LESS));
+        assert_eq!(
+            (scene.lighting, scene.z_buffer, scene.z_compare),
+            (0, ZBufferMode::TestOnly, CompareFunction::Less)
+        );
         assert_eq!((scene.ambient_color(), scene.ambient_intensity()), ([1.0; 3], 1.0));
         assert_eq!(arrow_scale(&camera), 2.5);
         saved.leave(&mut scene);

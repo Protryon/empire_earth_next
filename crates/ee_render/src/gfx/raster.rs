@@ -6,6 +6,8 @@
 //!
 //! Drawn only (the renderer's thread).
 
+#[cfg(test)]
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 
 use crate::gfx::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
@@ -25,19 +27,6 @@ pub use ee_sim::world::unit::ModelVolumes;
 #[cfg(test)]
 pub(crate) use no_system::{Graphics, System};
 
-/// `kZBufferTestOnly`, `kZBufferTestAndWrite` (rust/render/gestate.h).
-pub(crate) const ZBUFFER_TEST_ONLY: u32 = 2;
-pub(crate) const ZBUFFER_TEST_AND_WRITE: u32 = 3;
-/// `kBlendOne`, `kBlendSrcAlpha`, `kBlendInvSrcAlpha`.
-pub(crate) const BLEND_ZERO: u32 = 0;
-pub(crate) const BLEND_ONE: u32 = 1;
-pub(crate) const BLEND_SRC_ALPHA: u32 = 4;
-pub(crate) const BLEND_INV_SRC_ALPHA: u32 = 5;
-/// `kCompareLess`, `kCompareLessEqual` (the z compare).
-pub(crate) const COMPARE_LESS: u32 = 1;
-pub(crate) const COMPARE_LESS_EQUAL: u32 = 2;
-/// `kCullCW` (the culling).
-pub(crate) const CULL_CW: u32 = 1;
 /// The effect quads of `sprite`: `AddGlowSprite` (the camera batch), `AddGroundSprite`, `AddBlendedSprite`.
 pub const EE_GFX_SPRITE_GLOW: u32 = 0;
 pub const EE_GFX_SPRITE_GROUND: u32 = 1;
@@ -419,7 +408,7 @@ pub struct LogRaster {
     pub ambient: EeGfxColor,
     pub fog_value: f32,
     pub camera: GeTransformation,
-    pub culling: u32,
+    pub culling: CullMode,
     /// vertex array 0's points
     pub vertices: Vec<ee_base::math::types::Ge3DPoint>,
     /// the alpha reference `get_alpha_ref` answers
@@ -476,9 +465,9 @@ impl LogRaster {
         state.culling = self.culling;
         state.alpha_ref = self.alpha_ref;
         state.alpha_testing = self.alpha_testing;
-        state.blending = (7, 8);
-        state.z_buffer = 0;
-        state.z_compare = 0;
+        state.blending = (BlendFactor::InvDestAlpha, BlendFactor::DestColor);
+        state.z_buffer = ZBufferMode::Disabled;
+        state.z_compare = CompareFunction::Never;
         let f = self.fog_attributes;
         state.fog = crate::renderer::scene_state::FogAttributes {
             kind: f.kind,
