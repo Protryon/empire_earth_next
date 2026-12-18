@@ -428,9 +428,6 @@ impl CondHost for ClsGame<'_> {
     fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState) -> bool {
         active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event))) != 0
     }
-    fn auto_waypoint(&mut self, unit: u64) -> bool {
-        crate::units::waypoints::can_advance_auto_path(self.owner, unit)
-    }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check)
     }

@@ -35,7 +35,6 @@ pub struct EeUnitsWaypoints {
 /// `kGoalHealUnit`; `kMovementSea`; `kPathSpeedScale` (0x446dbc)
 #[cfg_attr(test, allow(dead_code))]
 const GOAL_HEAL_UNIT: u8 = 15;
-#[cfg_attr(test, allow(dead_code))]
 const MOVEMENT_SEA: u8 = 4;
 const PATH_SPEED_SCALE: f32 = 5.0;
 
@@ -652,10 +651,47 @@ enum WaypointResult {
 
 #[derive(Debug, PartialEq)]
 enum AfterPath {
+    CheckAuto,
+    CheckRoute,
     Auto,
     Done,
     Group(Refresh),
     Unit(Refresh),
+}
+
+pub(super) fn auto_waypoint_queued(world: &crate::World, unit: u64) -> bool {
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return false };
+    u.complex.mGoalState.is_some_and(|goal| super::goals::auto_waypoint_in(world.goals(), goal.to_raw()))
+        && u.owned_goal_queue(0).is_some_and(|q| q.len() > 1)
+}
+
+pub(crate) fn list_in(world: &crate::World, unit: u64) -> Option<&EeUnitsWaypoints> {
+    crate::units::rec::unit_in(world, unit)?.waypoints.as_deref()
+}
+
+fn can_advance(world: &crate::World, unit: u64) -> bool {
+    let Some(list) = list_in(world, unit) else {
+        return false;
+    };
+    // The archived region size can differ from the live influence map.
+    let manager = crate::astar::world_view::search_terrain(world);
+    let region_size = manager.map_or(5, |cm| cm.archive_region_size());
+    let n = list.len() as i32;
+    if n <= region_size || n <= 0 {
+        return n <= region_size;
+    }
+    let back = list.back().expect("a waypoint").location;
+    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
+    let (tx, ty) = u.tile_xy();
+    let from = sector_at(world, manager, tx, ty);
+    let to = sector_at(world, manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
+    if from == 0 || to == 0 {
+        return false;
+    }
+    let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);
+    let rank = u.complex_fields().mFormationRank as i32;
+    let limit = auto_waypoint_limit(sea, region_size, rank);
+    n <= limit && distance_squared(sector_center(world, from), sector_center(world, to)) < 2
 }
 
 impl UnitStep<'_> {
@@ -670,6 +706,15 @@ impl UnitStep<'_> {
         use crate::units::cls_condition::WaypointCheck;
         use WaypointResult::{Answer, Last, Wait};
         match check {
+            WaypointCheck::Advance => {
+                if !auto_waypoint_queued(self.world, self.handle) {
+                    return Answer(false);
+                }
+                match WaypointProbe::Advance.check(&mut self) {
+                    Some(ready) => Answer(ready && can_advance(self.world, self.handle)),
+                    None => Wait(PathCall::IsPathDone { unit: self.handle }, AfterPath::CheckAuto),
+                }
+            }
             WaypointCheck::Empty if self.waypoint_count() == 0 => match WaypointProbe::Empty.check(&mut self) {
                 Some(ready) => AfterPath::Done.resume(self, ready),
                 None => Wait(PathCall::HasAutoPath { unit: self.handle }, AfterPath::Auto),
@@ -724,6 +769,13 @@ impl Refresh {
 impl AfterPath {
     fn resume(self, mut step: UnitStep<'_>, flag: bool) -> WaypointResult {
         match self {
+            // A recorded probe may replace the waypoint list. Only sample
+            // the final route after both path replies have been published.
+            Self::CheckAuto if flag => {
+                WaypointResult::Wait(PathCall::HasAutoPath { unit: step.handle }, Self::CheckRoute)
+            }
+            Self::CheckAuto => WaypointResult::Answer(false),
+            Self::CheckRoute => WaypointResult::Answer(!flag && can_advance(step.world, step.handle)),
             Self::Auto if flag => WaypointResult::Wait(PathCall::IsPathDone { unit: step.handle }, Self::Done),
             Self::Done if flag => WaypointResult::Answer(
                 step.edit_path(PathEdit::ClearCollision(CollisionReset::Empty { refreshed: false })),
@@ -740,57 +792,9 @@ mod game {
     use super::*;
     use crate::astar::pm;
     use crate::units::dop_records::RecordUpdate;
-    use crate::units::rec;
 
     pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
-    }
-
-    /// Check the queued goal, path queues and remaining waypoints together.
-    /// A capture writer can change the route between calls, so re-read it
-    /// after the writer returns on the recorded path.
-    pub(crate) fn can_advance_auto_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        use crate::units::cls_condition::{Focus, TriggerState};
-        if let Some(answer) = UnitStep::for_owner(owner, unit, |mut step| {
-            let state = TriggerState::read(step.world, rec::unit_in(step.world, unit), Focus::AutoWaypoint);
-            if !state.auto_waypoint_queued {
-                return Some(false);
-            }
-            Some(WaypointProbe::Advance.check(&mut step)? && can_advance(step.world, unit))
-        }) {
-            return answer;
-        }
-        pm::call(owner, PathCall::IsPathDone { unit }).flag()
-            && pm::call_then(
-                owner,
-                |_| (PathCall::HasAutoPath { unit }, ()),
-                |world, reply| !reply.is_some_and(|(r, ())| r.flag()) && can_advance(world, unit),
-            )
-    }
-
-    fn can_advance(world: &crate::World, unit: u64) -> bool {
-        let Some(list) = list_in(world, unit) else {
-            return false;
-        };
-        // The archived region size can differ from the live influence map.
-        let manager = crate::astar::world_view::search_terrain(world);
-        let region_size = manager.map_or(5, |cm| cm.archive_region_size());
-        let n = list.len() as i32;
-        if n <= region_size || n <= 0 {
-            return n <= region_size;
-        }
-        let back = list.back().expect("a waypoint").location;
-        let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
-        let (tx, ty) = u.tile_xy();
-        let from = sector_at(world, manager, tx, ty);
-        let to = sector_at(world, manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
-        if from == 0 || to == 0 {
-            return false;
-        }
-        let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);
-        let rank = u.complex_fields().mFormationRank as i32;
-        let limit = auto_waypoint_limit(sea, region_size, rank);
-        n <= limit && distance_squared(sector_center(world, from), sector_center(world, to)) < 2
     }
 
     /// Resume on the route that survived completion callbacks, recording,
@@ -842,10 +846,6 @@ mod game {
                 Delivery::Done => return,
             }
         }
-    }
-
-    pub(crate) fn list_in(world: &crate::World, unit: u64) -> Option<&EeUnitsWaypoints> {
-        rec::unit_in(world, unit)?.waypoints.as_deref()
     }
 
     pub fn drop_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {

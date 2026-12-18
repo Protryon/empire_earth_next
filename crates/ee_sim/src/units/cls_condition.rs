@@ -50,6 +50,7 @@ pub enum WaypointCheck {
     Next,
     Arrived,
     Last,
+    Advance,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Member {
@@ -166,7 +167,6 @@ pub enum Focus {
     Unit,
     Terrain,
     Orders,
-    AutoWaypoint,
     GoalClock(u64),
     Motion,
     DeathAnimation,
@@ -201,7 +201,6 @@ pub struct TriggerState {
     pub attack: Option<AttackGoal>,
     pub mine_depleted: bool,
     pub location_queued: bool,
-    pub auto_waypoint_queued: bool,
     pub elapsed: u32,
     pub max_velocity: f32,
     pub animation_finished: bool,
@@ -309,17 +308,7 @@ impl TriggerState {
             return TriggerState { max_velocity, ..Default::default() };
         }
         // Orders are also available for simple units.
-        if matches!(focus, Focus::Orders | Focus::AutoWaypoint) {
-            if matches!(focus, Focus::AutoWaypoint) {
-                let automatic = u
-                    .complex
-                    .mGoalState
-                    .is_some_and(|goal| crate::units::goals::auto_waypoint_in(world.goals(), goal.to_raw()));
-                return TriggerState {
-                    auto_waypoint_queued: automatic && u.owned_goal_queue(0).is_some_and(|q| q.len() > 1),
-                    ..Default::default()
-                };
-            }
+        if matches!(focus, Focus::Orders) {
             return TriggerState {
                 location_queued: location_queued(world, u),
                 fighter_goal: u.owned_goal_queue(1).and_then(|queue| queue.goals.first()).is_some_and(|&id| id != 0),
@@ -399,7 +388,6 @@ impl TriggerState {
             | Focus::Motion
             | Focus::DeathAnimation
             | Focus::Orders
-            | Focus::AutoWaypoint
             | Focus::GoalClock(_)
             | Focus::Herd => {}
         }
@@ -564,7 +552,6 @@ pub trait CondHost {
     /// Evaluate outside the records borrow. A successful callback can replace
     /// the current goal. A failed one leaves the original flags in effect.
     fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState) -> bool;
-    fn auto_waypoint(&mut self, unit: u64) -> bool;
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn can_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -1375,7 +1362,7 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -
         TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING if kind != GOAL_ATTACK_UNIT => g.is_none(),
         TRIGGER_ENEMY_UNIT_IN_LOS => h.enemy_in_range(u),
         TRIGGER_OBSTACLE_DETECTED => h.obstacle(u),
-        TRIGGER_SHOULD_MOVE_TO_NEXT_AUTO_WAYPOINT => g.is_some() && h.auto_waypoint(u),
+        TRIGGER_SHOULD_MOVE_TO_NEXT_AUTO_WAYPOINT => g.is_some() && h.waypoint_step(u, WaypointCheck::Advance),
         TRIGGER_NO_MORE_WAYPOINTS => h.waypoint_step(u, WaypointCheck::Empty),
         TRIGGER_NEXT_WAYPOINT_RETRIEVED => h.waypoint_step(u, WaypointCheck::Next),
         TRIGGER_ARRIVED_AT_MOVE_WAYPOINT => h.waypoint_step(u, WaypointCheck::Arrived),

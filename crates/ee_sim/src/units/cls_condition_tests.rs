@@ -34,7 +34,6 @@ enum Trace {
     FrameCount,
     MaxVelocity,
     Obstacle,
-    AutoWaypoint,
     WaypointStep,
     Herd,
     AttackNearby,
@@ -165,7 +164,7 @@ impl TriggerRecords for Mock {
             ..Default::default()
         };
         match focus {
-            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate | Focus::AutoWaypoint | Focus::GoalClock(_) => {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate | Focus::GoalClock(_) => {
                 unreachable!("mock supplies goal answers directly")
             }
             Focus::DeathAnimation => {
@@ -316,11 +315,6 @@ impl CondHost for Mock {
             self.units.get_mut(&unit).unwrap().cx.mReloadTimer = timer;
         }
         self.answer(Trace::GoalCondition, unit, active.goal.unwrap().obj, i64::from(event)) != 0
-    }
-    fn auto_waypoint(&mut self, unit: u64) -> bool {
-        let key = (Trace::AutoWaypoint, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() != 0
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         let key = (Trace::WaypointStep, unit, 0, check as i64);
@@ -893,9 +887,7 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
         ..Default::default()
     }));
     let (id, handle) = world.units_mut().insert(unit, false);
-    let automatic = |world: &crate::World| {
-        TriggerState::read(world, world.units().get_by_handle(handle), Focus::AutoWaypoint).auto_waypoint_queued
-    };
+    let automatic = |world: &crate::World| crate::units::waypoints::auto_waypoint_queued(world, handle);
     let elapsed = |world: &crate::World| {
         TriggerState::read(world, world.units().get_by_handle(handle), Focus::GoalClock(active.to_raw())).elapsed
     };
