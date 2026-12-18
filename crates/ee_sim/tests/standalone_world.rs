@@ -232,7 +232,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::ids::{ClassId, PlayerId};
     use ee_sim::units::dm_body;
     use ee_sim::units::group_host::GameGroups;
-    use ee_sim::units::group_obj::{self, GroupHost, GroupRecords};
+    use ee_sim::units::group_obj::{self, GroupRecords};
     use ee_sim::units::rec::ClassRef;
     use ee_sim::world::group::GroupKind;
     use ee_sim::world::{Player, UnitClass};
@@ -301,22 +301,22 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let mut groups_b = GameGroups::for_owner(&second);
     let group_a = group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0) as u64;
     let group_b = group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0) as u64;
-    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 0);
-    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 0);
+    assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 0);
+    assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 0);
     group_obj::add(&mut groups_a, group_a as _, unit_a);
     group_obj::add(&mut groups_b, group_b as _, unit_b);
-    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 1);
-    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 1);
+    assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 1);
+    assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 1);
     group_obj::clear(&mut groups_a, group_a as _);
     group_obj::clear(&mut groups_b, group_b as _);
-    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 0);
-    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 0);
+    assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 0);
+    assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 0);
     assert_eq!(ee_sim::units::unit_geom::position_of_for(&first, unit_a), [111.0, 0.0, 0.0]);
     assert_eq!(ee_sim::units::unit_geom::position_of_for(&second, unit_b), [222.0, 0.0, 0.0]);
     assert!(ee_sim::units::rec::with_unit_in(&first, unit_a, |u| u.as_handle() == unit_a).unwrap_or(false));
     assert!(ee_sim::units::rec::with_unit_in(&first, unit_b, |_| ()).is_none());
-    for groups in [&groups_a, &groups_b] {
-        groups.inspect(|_, records| {
+    for owner in [&first, &second] {
+        owner.inspect(|records| {
             assert_eq!(records.path_area_at(0, 0), 0);
             assert_eq!(records.continent_at(0, 0), 0);
             assert_eq!(records.subsector_at(0, 0), (0, 0));
