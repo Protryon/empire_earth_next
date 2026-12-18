@@ -608,9 +608,7 @@ fn auto_save() {
         let mut ext = [0u8; 64];
         {
             // `gSavedGameExtension` into the buffer (as the C++'s snprintf: at most 63 bytes)
-            let e = gc::wstr::narrow::bytes(
-                std::ptr::addr_of!(crate::gamecpp::global_objects::gSavedGameExtension) as usize
-            );
+            let e = crate::gamecpp::global_objects::gSavedGameExtension.to_vec();
             let n = e.len().min(ext.len() - 1);
             ext[..n].copy_from_slice(&e[..n]);
         }
@@ -980,7 +978,7 @@ impl Physics {
             WorkerMessage::Dialog(key) => p.owner.command(|sim_world| {
                 WorldScope::outputs(sim_world).apply(|scope| {
                     if let Some(view) = scope.view().filter(|view| {
-                        !view.fields().get().mScenarioManager.is_null() && !gc::globals::get!(gScenarioSimDialogs)
+                        view.fields().get().mScenarioManager != 0 && !gc::globals::get!(gScenarioSimDialogs)
                     }) {
                         let owner = p.owner;
                         if let Some(id) = owner.dialog_for(key) {

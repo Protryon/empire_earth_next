@@ -116,7 +116,7 @@ impl Choice {
                         .and_then(|id| world.player(id))
                         .filter(|player| player.lists.is_some())
                         .map_or(0, crate::world::Player::as_handle),
-                    None => published().rts().get().mPlayers[slot].addr() as u64,
+                    None => published().rts().get().mPlayers[slot] as u64,
                 };
                 if player != 0 {
                     if let Some(towns) = StormTowns::read(world, player) {
@@ -424,7 +424,7 @@ impl RoutePlan {
             search,
             |w| {
                 let map = match WorldView::from_world(w) {
-                    Some(view) => view.rts().get().mMap.addr() as u64,
+                    Some(view) => view.rts().get().mMap as u64,
                     None => storm_map(w).expect("storm map after step draw").as_handle(),
                 };
                 (map, w.shared.effect_handles.clone())

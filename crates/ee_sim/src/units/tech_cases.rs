@@ -916,7 +916,7 @@ mod slot_tests {
         player.objects.mTechnologies = Some(tree);
         let pid = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(pid, player);
-        header.rts.mPlayers[3] = std::ptr::from_ref(world.player(pid).unwrap()).cast_mut().cast();
+        header.rts.mPlayers[3] = std::ptr::from_ref(world.player(pid).unwrap()).addr();
         let records = crate::world::WorldView::fixture(&header).fixture_records();
         crate::world::game_hooks::GameSession::publish(&mut world, records);
         assert_eq!(carrier_fighter(&world, 1), None);

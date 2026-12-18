@@ -1,8 +1,6 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ptr::addr_of;
-
 use ee_base::math::types::Ge3DPoint;
 
 use super::fx_world::EffectSite;
@@ -389,7 +387,7 @@ pub(crate) fn prepare_and_apply_pending(
 fn sound_prefix(view: ee_sim::world::WorldView<'_>, shared: &ee_sim::world::game_hooks::SharedWorld) -> Vec<u8> {
     let opts = super::records::world_options_ptr(super::records::world_handle(shared));
     if view.game_options().get().mCampaignChecksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
-        wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
+        gobj::gU52A280.to_vec()
     } else {
         Vec::new()
     }

@@ -147,7 +147,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
 /// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
 /// the preferences' count deleted.
 pub fn trim_auto_saves_now() {
-    let extension = super::wstr::narrow::bytes(std::ptr::addr_of!(super::global_objects::gSavedGameExtension) as P);
+    let extension = super::global_objects::gSavedGameExtension.to_vec();
     let mut pattern = b"AutoSave*".to_vec();
     pattern.extend_from_slice(&extension);
     let max = super::records::with_settings(|s| s.mNumberOfAutoSaves) as u32;
@@ -198,7 +198,7 @@ pub(super) fn set_scenario(
         crate::gamecpp::records::state_record(st).mScenarioManager as P,
         sim_world,
     );
-    crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = manager as *mut _);
+    crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = manager);
 }
 
 /// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a
@@ -942,7 +942,7 @@ fn restore_persistents(
                         if old != 0 {
                             super::app_direct_ops::st_delete_effects(old, sim_world);
                         }
-                        crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = manager as *mut _);
+                        crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = manager);
                     },
                     sim_world,
                 );
@@ -965,7 +965,7 @@ fn restore_persistents(
                     sim_world,
                 );
                 {
-                    let value = super::persistent::chunk_object(c) as *mut _;
+                    let value = super::persistent::chunk_object(c);
                     crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
                 };
                 super::persistent::chunk_unown(c);

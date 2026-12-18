@@ -566,7 +566,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         map
     };
     let published = world.install_map(make_map());
-    header.rts.mMap = published as *mut _;
+    header.rts.mMap = published as usize;
     // The editor may install another map while the RTS game is still published.
     world.install_map(make_map());
     let [local, ally] = [1, 2].map(|id| {
@@ -581,8 +581,8 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     });
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 3;
-    header.rts.mPlayers[1] = local as *mut _;
-    header.rts.mPlayers[2] = ally as *mut _;
+    header.rts.mPlayers[1] = local as usize;
+    header.rts.mPlayers[2] = ally as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let store = WorldStore::new(world);
 

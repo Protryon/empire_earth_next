@@ -21,28 +21,16 @@ impl Shutdown {
     }
 }
 
-/// Stable, aligned space for the host's legacy world records. The host checks
-/// its concrete layout at compile time and synchronizes each record separately.
-#[repr(align(16))]
-struct HostBytes([u8; HostWorldStorage::CAPACITY]);
-
-/// Construction is serialized separately from accesses to individual records.
-/// After startup, host code uses the record locks and retains the shared owner.
-pub struct HostWorldStorage(parking_lot::Mutex<HostBytes>);
-
-impl HostWorldStorage {
-    pub const CAPACITY: usize = 3712 * 2;
-    fn as_mut_ptr(&self) -> *mut u8 {
-        const {
-            assert!(std::mem::size_of::<HostBytes>() == HostWorldStorage::CAPACITY);
-        }
-        self.0.data_ptr().cast()
-    }
+/// The game attaches its option records once. Retire their keys with this
+/// session, even when a newer session has already been published.
+#[derive(Debug)]
+pub(super) struct HostRegistration {
+    key: usize,
+    retire: fn(usize),
 }
-
-impl std::fmt::Debug for HostWorldStorage {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HostWorldStorage").finish_non_exhaustive()
+impl Drop for HostRegistration {
+    fn drop(&mut self) {
+        (self.retire)(self.key);
     }
 }
 
@@ -51,7 +39,9 @@ impl std::fmt::Debug for HostWorldStorage {
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    pub(super) host_world: Box<HostWorldStorage>,
+    pub rts_record: parking_lot::RwLock<crate::records::EeRtsWorldFields>,
+    pub world_record: parking_lot::RwLock<crate::records::EeWorldFields>,
+    pub(super) host_world: std::sync::OnceLock<HostRegistration>,
     pub(crate) shutdown: Arc<Shutdown>,
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
@@ -97,15 +87,12 @@ pub struct EffectResources {
 }
 
 impl SharedWorld {
-    /// Initialize the host records before publishing the first world view.
-    pub fn initialize_host_records(&self, initialize: impl FnOnce(std::ptr::NonNull<u8>)) {
-        let mut bytes = self.host_world.0.lock();
-        initialize(std::ptr::NonNull::from(&mut bytes.0).cast());
+    pub fn bind_host(&self, create: fn() -> usize, retire: fn(usize)) -> usize {
+        self.host_world.get_or_init(|| HostRegistration { key: create(), retire }).key
     }
 
-    /// Stable base for the host's world layout while the session is alive.
-    pub fn host_world_ptr(&self) -> *mut u8 {
-        self.host_world.as_mut_ptr()
+    pub(super) fn host_world_id(&self) -> usize {
+        self.host_world.get().map_or(0, |host| host.key)
     }
 
     /// Share one set of handles across effect creation, stepping, rendering
@@ -156,7 +143,9 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            host_world: Box::new(HostWorldStorage(parking_lot::Mutex::new(HostBytes([0; HostWorldStorage::CAPACITY])))),
+            rts_record: Default::default(),
+            world_record: Default::default(),
+            host_world: Default::default(),
             shutdown: Default::default(),
             random: Default::default(),
             recording: environment.calamities.recording.clone(),

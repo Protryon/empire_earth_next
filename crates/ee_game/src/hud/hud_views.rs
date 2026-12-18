@@ -102,7 +102,7 @@ impl<'t> HudWorld<'t> {
         PlayerView::from_world_handle(self.token.arena()?, p as u64)
     }
     fn player_handle(&self, index: usize) -> Option<u64> {
-        let handle = self.rts.mPlayers.get(index)?.addr() as u64;
+        let handle = *self.rts.mPlayers.get(index)? as u64;
         (handle != 0).then_some(handle)
     }
     fn current_player_handle(&self) -> Option<u64> {
@@ -671,8 +671,7 @@ impl ScreenWorld<'_> {
             #[cfg(test)]
             let (rts, fields) = (&w.rts, &w.fields);
             v.current = fields.mCurrentPlayer;
-            v.has_player =
-                usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| !p.is_null());
+            v.has_player = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| *p != 0);
             v.game_speed = rts.mGameSpeed;
             v.cinematic = fields.mInCinematic;
             v.user_paused = fields.mUserPaused;

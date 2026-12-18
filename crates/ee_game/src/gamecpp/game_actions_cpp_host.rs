@@ -5,7 +5,6 @@
 use crate::commands::game_actions::{ActionKind, EeScreensGaFields};
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::addr_of;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex};
 use std::thread::ThreadId;
@@ -606,7 +605,7 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_N_OPT_COPY => {
             let dst = rec::lobby_options_ptr(&sim_world.shared);
-            let src = addr_of!(gobj::gGamePreferences) as usize + gobj::SET_OPTIONS;
+            let src = gobj::prefs() + gobj::SET_OPTIONS;
             crate::gamecpp::options::assign(owner.unwrap_or_else(|| rec::user_interface().owner), dst, src, sim_world);
             0
         }

@@ -112,8 +112,8 @@ fn slot_copy(o: P, src: P, i: u32) {
 
 /// The lock and the defaults' plain members.
 fn construct(epochs: i32, o: P) {
-    let previous = gobj::set_options_lock(o, super::new_lock() as _);
-    super::LOCKS.remove(previous as usize);
+    let previous = gobj::set_options_lock(o, super::new_lock());
+    super::LOCKS.remove(previous);
     let fields = constructed_fields(epochs);
     crate::gamecpp::records::edit_options(o, |r| *r = fields);
 }
@@ -133,34 +133,6 @@ fn clear_strings_and_slots(o: P) {
 pub fn init(epochs: i32, o: P) {
     construct(epochs, o);
     clear_strings_and_slots(o);
-}
-
-/// The options' twenty strings (the sixteen slots' names, then the four names), in member order.
-#[cfg(not(test))]
-fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::UWideString> {
-    (0..EE_APP_OPTIONS_SLOTS)
-        .map(move |i| gobj::opt_slot_name(o, i))
-        .chain(
-            [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_TYPE, gobj::OPT_MAP_NAME]
-                .map(|off| o + off),
-        )
-        .map(|a| a as *mut ee_base::ustring::UWideString)
-}
-
-/// `EEGameOptions()` over zeroed memory Rust allocated for the UI. The
-/// members' strings made, then the constructor.
-#[cfg(not(test))]
-pub(crate) fn construct_in_place(o: P, sim_world: &ee_sim::World) {
-    for s in strings_of(o) {
-        super::wstr::ensure(s as usize);
-    }
-    init(
-        {
-            let world = &*sim_world;
-            world.tech().epoch_count()
-        },
-        o,
-    );
 }
 
 /// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the

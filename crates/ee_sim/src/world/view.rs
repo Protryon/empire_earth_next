@@ -1556,14 +1556,14 @@ impl<'t> WorldView<'t> {
     }
     /// Published identity only. Reading a handle never follows a pointer.
     pub fn player_handle(&self, index: usize) -> Option<u64> {
-        let handle = self.rts().get().mPlayers.get(index)?.addr() as u64;
+        let handle = *self.rts().get().mPlayers.get(index)? as u64;
         (handle != 0).then_some(handle)
     }
     pub fn current_player_handle(&self) -> Option<u64> {
         self.player_handle(usize::try_from(self.current_player_index()).ok()?)
     }
     pub fn map_handle(&self) -> Option<u64> {
-        let handle = self.rts().get().mMap.addr() as u64;
+        let handle = self.rts().get().mMap as u64;
         (handle != 0).then_some(handle)
     }
     /// `mGameSpeed`

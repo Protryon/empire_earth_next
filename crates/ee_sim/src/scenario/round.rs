@@ -1092,7 +1092,7 @@ mod tests {
         m.fields.mTriggerTimer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        header.fields.mScenarioManager = manager.to_raw() as usize;
         let view = WorldView::fixture(&header);
         GameSession::publish(&mut world, view.fixture_records());
         // No GameWorld owner is present. Simple conditions and commits must
@@ -1142,7 +1142,7 @@ mod tests {
         m.fields.mTriggerTimer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        header.fields.mScenarioManager = manager.to_raw() as usize;
         let view = WorldView::fixture(&header);
         GameSession::publish(&mut world, view.fixture_records());
         let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(view));
@@ -1177,7 +1177,7 @@ mod tests {
         m.fields.mTriggerTimer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        header.fields.mScenarioManager = manager.to_raw() as usize;
         header.fields.mInCinematic = true;
         let view = WorldView::fixture(&header);
         GameSession::publish(&mut world, view.fixture_records());
@@ -1224,7 +1224,7 @@ mod tests {
             m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
             (manager, trigger, effect, TriggerRound::start(m).unwrap())
         });
-        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        header.fields.mScenarioManager = manager.to_raw() as usize;
         let view = WorldView::fixture(&header);
         let scene = ScenarioContext::from(view);
         let mut schedule = Schedule::new(1., 0.1);

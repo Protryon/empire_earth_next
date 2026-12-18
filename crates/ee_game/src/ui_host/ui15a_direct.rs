@@ -18,7 +18,7 @@ use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
 use crate::editor::es_direct;
-use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
+use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, net, options, persist_save, records as r, server_direct, startup, wstr};
 use crate::hud::main_form_ffi;
@@ -27,7 +27,7 @@ use crate::menu::form_managers::with_sci;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
 use crate::ui_host::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
-use crate::ui_host::scratch::{Object, WideSlot as S};
+use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 use ee_base::fs::ResultCode as _;
 
@@ -436,22 +436,20 @@ pub(crate) fn selected_group_take_formation(
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
 
-type OptionsSlot = Object<core::mem::MaybeUninit<GameOptionsM>>;
-static LOBBY_OPTIONS: OptionsSlot = Object::new();
-static CURRENT_OPTIONS: OptionsSlot = Object::new();
+type OptionsSlot = std::sync::OnceLock<usize>;
+static LOBBY_OPTIONS: OptionsSlot = OptionsSlot::new();
+static CURRENT_OPTIONS: OptionsSlot = OptionsSlot::new();
 
-fn options_slot(slot: &OptionsSlot, sim_world: &ee_sim::World) -> usize {
-    slot.get(|| {
-        let mut storage = Box::<GameOptionsM>::new_zeroed();
-        options::construct_in_place(storage.as_mut_ptr() as usize, sim_world);
-        storage
-    }) as usize
+fn new_options(sim_world: &ee_sim::World) -> usize {
+    let key = gobj::new_options();
+    options::init(sim_world.tech().epoch_count(), key);
+    key
 }
-
-/// `EEScratch<EEGameOptions*>(kScratchLobbyCopy) = new EEGameOptions`.
+fn options_slot(slot: &OptionsSlot, sim_world: &ee_sim::World) -> usize {
+    *slot.get_or_init(|| new_options(sim_world))
+}
 pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
-    let p = Box::into_raw(Box::new(core::mem::MaybeUninit::<GameOptionsM>::zeroed())) as usize;
-    options::construct_in_place(p, sim_world);
+    let p = new_options(sim_world);
     slots::LOBBY_COPY.set(p);
 }
 

@@ -510,10 +510,8 @@ pub(crate) struct Header {
 
 impl Header {
     pub(crate) fn new(sim_world: &ee_sim::World) -> Self {
-        let options = super::OwnedPtr::new(
-            Box::into_raw(Box::<super::global_objects::GameOptionsM>::default()).expose_provenance(),
-            super::global_objects::delete_game_options,
-        );
+        let options =
+            super::OwnedPtr::new(super::global_objects::new_options(), super::global_objects::delete_game_options);
         super::options::init(sim_world.tech().epoch_count(), options.0);
         let mut part = HeaderPart::default();
         part.fields.mName.assign_str("Load game name");

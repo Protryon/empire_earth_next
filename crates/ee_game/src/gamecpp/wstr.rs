@@ -4,7 +4,7 @@
 //! chat entry). Game core round 24.
 
 use ee_base::fs::ResultCode as _;
-use std::cell::Cell;
+
 use std::ffi::CString;
 
 use ee_base::ustring::UWideString;
@@ -101,14 +101,16 @@ pub(crate) fn resource(s: P, id: i64) -> i64 {
     }
 }
 
-/// A `UWideString` Rust made (`new UWideString` / `UWideString(characters)`), deleted when it goes; `.0` is the C++
-/// object's address (a `UWideString*`, a boxed handle, so it stays put).
-pub(crate) struct WStr(pub P, #[allow(dead_code, reason = "owns the string at `.0`")] Box<Cell<UWideString>>);
-
+/// Temporary wide text. Only the non-reused key crosses UI callbacks.
+pub(crate) struct WStr(pub P);
+impl Drop for WStr {
+    fn drop(&mut self) {
+        super::str_free(self.0);
+    }
+}
 impl WStr {
     fn of(obj: UWideString) -> WStr {
-        let owner = Box::new(Cell::new(obj));
-        WStr(owner.as_ptr() as P, owner)
+        WStr(super::global_objects::WIDE.insert(obj))
     }
     /// `UWideString()`.
     pub(crate) fn new() -> WStr {
@@ -169,14 +171,15 @@ pub(crate) mod narrow {
         }
     }
 
-    /// A `UString` Rust made (`UString()`: empty, the default capacity), deleted when it goes; `.0` is the C++
-    /// object's address (a boxed handle).
-    pub(crate) struct NStr(pub P, #[allow(dead_code, reason = "owns the string at `.0`")] Box<super::Cell<UString>>);
-
+    pub(crate) struct NStr(pub P);
+    impl Drop for NStr {
+        fn drop(&mut self) {
+            super::super::global_objects::NARROW.remove(self.0);
+        }
+    }
     impl NStr {
         pub(crate) fn new() -> NStr {
-            let owner = Box::new(super::Cell::new(UString::new()));
-            NStr(owner.as_ptr() as P, owner)
+            NStr(super::super::global_objects::NARROW.insert(UString::new()))
         }
     }
 

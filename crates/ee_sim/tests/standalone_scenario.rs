@@ -48,7 +48,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     manager.fields.mGameResult = 2;
     manager.messages.resize(1);
     store.manager_mut(replacement).unwrap().fields.mGameResult = 1;
-    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(original.to_raw() as usize);
+    header.fields.mScenarioManager = original.to_raw() as usize;
     header.fields.mInCinematic = true;
     let publication = publish(&mut world, &header);
     let owner = WorldStore::new(world);
@@ -58,7 +58,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
 
     let mut round = begin_round(original, 1, view, &owner, &shared, 1., 0.1);
     assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
-    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(replacement.to_raw() as usize);
+    header.fields.mScenarioManager = replacement.to_raw() as usize;
     header.fields.mInCinematic = false;
     publication.records.replace_standalone_fields(header.fields);
     let Break(check) = owner.update(|sim_world| round.run(sim_world)) else {
@@ -78,12 +78,12 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).cast();
+    header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).addr();
     world.set_player(PlayerId::new(1).unwrap(), human);
 
     let store = world.scenario_mut();
     let id = store.new_manager();
-    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+    header.fields.mScenarioManager = id.to_raw() as usize;
     for (list, hour) in [(Pending, 0), (Effects, 12)] {
         let effect = store.new_element(list);
         let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
@@ -183,7 +183,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.fields.mVictoryEnabled = true;
         header.options.mIsScenarioGame = true;
         let id = world.scenario_mut().new_manager();
-        header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+        header.fields.mScenarioManager = id.to_raw() as usize;
         let publication = publish(&mut world, &header);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.shared.clock.saved() });
         world.publish_clock();
@@ -193,7 +193,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
             player.rts.mObserverMode = false;
             player.kind.mKind = EeUnitsPlayerKindTag::Human;
             player.saved.mEndOfGameCount = 1;
-            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(player.as_mut()).cast();
+            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(player.as_mut()).addr();
             world.set_player(PlayerId::new(slot as u8).unwrap(), player);
             teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
         }
@@ -320,7 +320,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let mut live = World::new();
     let published = install(&mut live, 1);
     let staging = install(&mut live, 2);
-    header.rts.mMap = std::ptr::with_exposed_provenance_mut(published as usize);
+    header.rts.mMap = published as usize;
     let publication = PublishedWorld::new(
         WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
         &live.shared,
@@ -1278,13 +1278,13 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).cast();
+    header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).addr();
     world.set_player(PlayerId::new(1).unwrap(), human);
     world.storms.install_manager(1);
     world.publish_clock();
     let store = world.scenario_mut();
     let id = store.new_manager();
-    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+    header.fields.mScenarioManager = id.to_raw() as usize;
     let [_, _, next] = [(1, 1), (6, 0), (1, 0)].map(|(action, cycle)| {
         let effect = store.new_element(Effects);
         let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;

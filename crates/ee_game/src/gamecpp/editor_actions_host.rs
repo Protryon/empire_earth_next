@@ -196,14 +196,13 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER => {
             let old = rec::world_fields(&sim_world.shared).mScenarioManager as P;
-            let manager = (crate::gamecpp::new_scenario_manager(
+            let manager = crate::gamecpp::new_scenario_manager(
                 match owner {
                     Some(owner) => owner,
                     None => return 0,
                 },
                 sim_world,
-            ) as *mut c_void)
-                .cast();
+            );
             rec::with_world_fields_mut(&sim_world.shared, |f| f.mScenarioManager = manager);
             if old != 0 {
                 crate::gamecpp::app_direct_ops::st_delete_scenario(
@@ -222,7 +221,7 @@ pub(crate) fn seax(
             let environment = effects.environment();
             let old = rec::world_fields(&sim_world.shared).mEnvironmentManager as P;
             let manager = super::weather::new_manager(environment);
-            rec::with_world_fields_mut(&sim_world.shared, |f| f.mEnvironmentManager = manager as *mut _);
+            rec::with_world_fields_mut(&sim_world.shared, |f| f.mEnvironmentManager = manager);
             super::weather::install_manager(
                 match owner {
                     Some(owner) => owner,

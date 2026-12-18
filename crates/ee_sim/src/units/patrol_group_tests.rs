@@ -434,7 +434,7 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
         player.buckets[n as usize].count = 1;
     }
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = player.as_handle() as *mut _;
+    header.rts.mPlayers[1] = player.as_handle() as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let (group, result) =

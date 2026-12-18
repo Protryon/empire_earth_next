@@ -34,8 +34,8 @@ fn hud_reads_over_the_views() {
     me.fields.mQueued.map.insert(7, (0.25, vec![17, 19]));
     let me_addr = me.as_handle() as usize;
     let enemy_addr = enemy.as_handle() as usize;
-    world.rts.mPlayers[1] = me_addr as *mut _;
-    world.rts.mPlayers[2] = enemy_addr as *mut _;
+    world.rts.mPlayers[1] = me_addr;
+    world.rts.mPlayers[2] = enemy_addr;
     world.fields.mCurrentPlayer = 1;
     world.fields.mInCinematic = true;
     let _world = with_test_world(&world.rts, &world.fields);

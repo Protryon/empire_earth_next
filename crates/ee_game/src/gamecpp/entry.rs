@@ -218,13 +218,13 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     .expect("the data path is made at startup");
     ee_base::time::current_time();
     crate::gamecpp::globals::set!(gBinaryChecksum, checksum);
-    let version = core::ptr::addr_of!(gobj::gGameVersion) as usize;
-    if let Some(text) = wstr::c_string(version) {
-        let bytes = text.as_bytes();
-        let pos = bytes.iter().position(|&c| c == b'v').unwrap_or(bytes.len());
-        wstr::assign(version, &bytes[pos..]);
+    let mut version = gobj::GAME_VERSION.write();
+    if let Some(pos) = version.iter().position(|&c| c == b'v') {
+        version.drain(..pos);
+    } else {
+        version.clear();
     }
-    wstr::append(version, entry_version_suffix(checksum).as_bytes());
+    version.extend_from_slice(entry_version_suffix(checksum).as_bytes());
 }
 
 /// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
@@ -514,31 +514,6 @@ fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::Ga
     }
 }
 
-#[repr(C)]
-struct ResourceFileObj {
-    module: *mut std::ffi::c_void,
-    language: u16,
-    owns_module: bool,
-}
-
-/// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
-fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
-    let lang = ee_base::util::strings::resource_strings_language();
-    let lang = if lang != 0 { lang } else { ee_base::util::system::os_language() };
-    let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
-    super::globals::set!(gResource, ptr);
-    i64::from(!ptr.is_null())
-}
-
-/// Frees the global `gResource` (`ResourceFileObj`) if present.
-pub(crate) fn delete_resource() {
-    let ptr = super::globals::get!(gResource);
-    if !ptr.is_null() {
-        // SAFETY: allocated by `new_resource` above
-        drop(super::take_boxed::<ResourceFileObj>(ptr as usize));
-    }
-}
-
 /// EERun: the game's run from its entry point (`ee-aoc` / `ee-sim`): the Rust library's start, the fixture's switches,
 /// the single instance, the window system, the engine's initialisation, the splash screen around the start-up, the
 /// menus, the threads, the command line and the user interface's run, then the shutdown. 1 when the window system
@@ -603,8 +578,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             ee_base::fs::spec::ee_fs_initialize(&empty, &mut volume, &mut directory);
             ee_base::ustring::set_startup_path(false, volume);
             ee_base::ustring::set_startup_path(true, directory);
-            let resource = new_resource(instance);
-            crate::gamecpp::gameops_direct::verify(resource != 0, 3632);
             super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)

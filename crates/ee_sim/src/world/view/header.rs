@@ -3,7 +3,7 @@
 
 use super::{EeAppOptionsFields, EeRtsWorldFields, EeWorldFields};
 use crate::world::game_hooks::SharedWorld;
-use ee_base::math::types as m;
+
 use parking_lot::RwLock;
 use std::sync::{Arc, Weak};
 
@@ -50,7 +50,7 @@ impl WorldRecords {
         options: EeAppOptionsFields,
         lobby: EeAppOptionsFields,
     ) -> Self {
-        let owned = Arc::new(RwLock::new(OwnedHeader { rts: rts.into(), fields: fields.into(), options, lobby }));
+        let owned = Arc::new(RwLock::new(OwnedHeader { rts, fields, options, lobby }));
         Self { source: Source::Standalone(owned) }
     }
 
@@ -70,11 +70,11 @@ impl WorldRecords {
     }
 
     pub fn replace_standalone_rts(&self, rts: EeRtsWorldFields) {
-        self.standalone_header().write().rts = rts.into();
+        self.standalone_header().write().rts = rts;
     }
 
     pub fn replace_standalone_fields(&self, fields: EeWorldFields) {
-        self.standalone_header().write().fields = fields.into();
+        self.standalone_header().write().fields = fields;
     }
 
     /// Publish changed lobby settings without replacing the source observed by an ongoing grant.
@@ -123,7 +123,7 @@ impl HeaderRef<'_> {
     pub(super) fn handle(self) -> usize {
         match self {
             Self::Published(records) => match &records.source {
-                Source::Host { session, .. } => session.upgrade().map_or(0, |owner| owner.host_world_ptr().addr()),
+                Source::Host { session, .. } => session.upgrade().map_or(0, |owner| owner.host_world_id()),
                 Source::Standalone(records) => Arc::as_ptr(records).addr(),
             },
             #[cfg(test)]
@@ -133,7 +133,7 @@ impl HeaderRef<'_> {
 
     pub(super) fn rts(self) -> EeRtsWorldFields {
         match self {
-            Self::Published(records) => records.read(|r, s| (r.rts)(s), |o| o.rts.into()),
+            Self::Published(records) => records.read(|r, s| (r.rts)(s), |o| o.rts),
             #[cfg(test)]
             Self::Fixture(f) => f.rts,
         }
@@ -141,7 +141,7 @@ impl HeaderRef<'_> {
 
     pub(super) fn fields(self) -> EeWorldFields {
         match self {
-            Self::Published(records) => records.read(|r, s| (r.fields)(s), |o| o.fields.into()),
+            Self::Published(records) => records.read(|r, s| (r.fields)(s), |o| o.fields),
             #[cfg(test)]
             Self::Fixture(f) => f.fields,
         }
@@ -166,86 +166,11 @@ impl HeaderRef<'_> {
 
 #[derive(Debug)]
 struct OwnedHeader {
-    rts: OwnedRts,
-    fields: OwnedFields,
+    rts: EeRtsWorldFields,
+    fields: EeWorldFields,
     options: EeAppOptionsFields,
     lobby: EeAppOptionsFields,
 }
-
-// The ABI records contain opaque pointers. Store each link as an inert
-// number, and keep the scalar fields typed. Exhaustive construction in the
-// reverse conversion catches any new fields added to the ABI.
-macro_rules! owned_record {
-    ($name:ident, $abi:ident, [$($link:ident),*], [$($array:ident),*], {$($field:ident: $ty:ty,)*}) => {
-        #[allow(non_snake_case)]
-        #[derive(Clone, Copy, Debug)]
-        struct $name { $($link: usize,)* $($array: [usize; super::EE_WORLD_PLAYER_SLOTS],)* $($field: $ty,)* }
-        impl From<$abi> for $name {
-            fn from(record: $abi) -> Self {
-                Self { $($link: record.$link.addr(),)* $($array: record.$array.map(|p| p.addr()),)* $($field: record.$field,)* }
-            }
-        }
-        impl From<$name> for $abi {
-            fn from(record: $name) -> Self {
-                Self {
-                    $($link: std::ptr::without_provenance_mut(record.$link),)*
-                    $($array: record.$array.map(std::ptr::without_provenance_mut),)*
-                    $($field: record.$field,)*
-                }
-            }
-        }
-    };
-}
-
-owned_record!(OwnedRts, EeRtsWorldFields, [mLock, mMap], [mPlayers], {
-    mGameSpeed: f32,
-    mCameraYaw: f32,
-    mCameraPitch: f32,
-    mNumPlayers: u32,
-    mPopulationLimit: i32,
-    mPlayerPopulationLimit: i32,
-    mTransformation: m::GeTransformation,
-    mLine: m::Ge3DLine,
-});
-
-owned_record!(OwnedFields, EeWorldFields, [mEffectManager, mScenarioManager, mEnvironmentManager, mCalamityHelper], [], {
-    mReservedGhostLock: usize,
-    mReservedInfluenceTable: usize,
-    mUB30: [i32; 10],
-    mUB58: i32,
-    mReservedAreaIds: [u32; 2],
-    mSavedGameSpeed: f32,
-    mTimeOfDay: f32,
-    mWindYaw: f32,
-    mReservedCollisionFlags: i32,
-    mUB80: i32,
-    mCurrentPlayer: i32,
-    mNumberOfWondersToWin: u32,
-    mMaxPlayers: i32,
-    mStartTime: i32,
-    mLagStatus: u16,
-    mVictoryEnabled: bool,
-    mGameScreenActive: bool,
-    mLoadingSavedGame: bool,
-    mClearing: bool,
-    mCheatsEnabled: bool,
-    mUnitImprovementsAllowed: bool,
-    mShowCollisionSpheres: bool,
-    mBB9D: bool,
-    mReservedSelectionFlag: bool,
-    mTeamsLocked: bool,
-    mInCinematic: bool,
-    mMediaLoaded: bool,
-    mUserPaused: bool,
-    mLoadingPlayerMedia: bool,
-    mUsingCarbon: bool,
-    mU928: m::GeVector,
-    mU934: m::GeVector,
-    mU940: m::GeTransformation,
-    mMoonDirection: m::GeVector,
-    mSunDirection: m::GeVector,
-    mWindDirection: m::GeVector,
-});
 
 #[cfg(test)]
 mod tests {
@@ -286,18 +211,18 @@ mod tests {
     #[test]
     fn retained_standalone_copies_preserve_handles_and_observe_explicit_edits() {
         let mut rts = EeRtsWorldFields { mNumPlayers: 2, ..Default::default() };
-        rts.mPlayers[1] = std::ptr::without_provenance_mut(41);
-        rts.mMap = std::ptr::without_provenance_mut(51);
-        let mut fields = EeWorldFields { mScenarioManager: std::ptr::without_provenance_mut(61), ..Default::default() };
+        rts.mPlayers[1] = 41;
+        rts.mMap = 51;
+        let mut fields = EeWorldFields { mScenarioManager: 61, ..Default::default() };
         let records = WorldRecords::standalone(rts, fields, Default::default(), Default::default());
         let retained = records.clone();
         assert!(records.same_source(&retained));
         assert!(!records.same_source(&WorldRecords::standalone(rts, fields, Default::default(), Default::default())));
         let header = HeaderRef::Published(&retained);
         let before = header.rts();
-        assert_eq!(before.mPlayers[1].addr(), 41);
-        assert_eq!(before.mMap.addr(), 51);
-        assert_eq!(header.fields().mScenarioManager.addr(), 61);
+        assert_eq!(before.mPlayers[1], 41);
+        assert_eq!(before.mMap, 51);
+        assert_eq!(header.fields().mScenarioManager, 61);
         rts.mNumPlayers = 3;
         fields.mInCinematic = true;
         assert_eq!(header.rts().mNumPlayers, 2);
@@ -328,7 +253,7 @@ mod tests {
         assert_eq!(fields.mSavedGameSpeed, 1.5);
         assert_eq!(fields.mTimeOfDay, 0.75);
         let (sun, moon) = crate::scenario::player_effects::daylight(0.75);
-        let xyz = |v: m::GeVector| [v.x, v.y, v.z];
+        let xyz = |v: ee_base::math::types::GeVector| [v.x, v.y, v.z];
         assert_eq!(xyz(fields.mSunDirection), xyz(sun));
         assert_eq!(xyz(fields.mMoonDirection), xyz(moon));
         assert!(!HeaderRef::Published(&other).fields().mInCinematic);
@@ -343,12 +268,8 @@ mod tests {
         assert_ne!(first, active);
         let player = Box::new(Player::new());
         let player_id = player.as_handle();
-        let mut rts = EeRtsWorldFields {
-            mMap: std::ptr::without_provenance_mut(first as usize),
-            mNumPlayers: 2,
-            ..Default::default()
-        };
-        rts.mPlayers[1] = std::ptr::without_provenance_mut(player_id as usize);
+        let mut rts = EeRtsWorldFields { mMap: first as usize, mNumPlayers: 2, ..Default::default() };
+        rts.mPlayers[1] = player_id as usize;
         let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
         let published = PublishedWorld::new(
             WorldRecords::standalone(rts, fields, Default::default(), Default::default()),

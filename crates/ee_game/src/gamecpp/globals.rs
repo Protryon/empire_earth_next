@@ -176,7 +176,6 @@ ee_globals! {
     ptr gConductor = "?gConductor@@3PEAVSEMixer@@EA";
     ptr gSoundManager = "?gSoundManager@@3PEAVSESoundManager@@EA";
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
-    ptr gArtificialIntelligence = "?gArtificialIntelligence@@3PEAVEEArtificialIntelligence@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
     ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
@@ -185,7 +184,6 @@ ee_globals! {
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
     ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
-    ptr gResource = "?gResource@@3PEAVUResourceFile@@EA";
     ptr gEETestFixtureConfigure = "?gEETestFixtureConfigure@@3P6AXXZEA";
     ptr gEERenderCaptureFill = "?gEERenderCaptureFill@@3P6AXAEBUEERenderFrameInfo@@IM@ZEA";
     val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
@@ -307,7 +305,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 38);
+        assert_eq!(NAMES.len(), 36);
         for retired in [
             "gDataPath",
             "gPhysics",

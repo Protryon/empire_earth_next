@@ -268,7 +268,7 @@ impl MapSource {
 
     fn published_handle(world: &crate::World) -> Option<u64> {
         // Only take the address. The arena validates it before any map read.
-        Some(WorldView::from_world(world)?.rts().get().mMap.addr() as u64)
+        Some(WorldView::from_world(world)?.rts().get().mMap as u64)
     }
 
     pub(crate) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {

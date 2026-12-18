@@ -372,7 +372,7 @@ mod tests {
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[0] = std::ptr::from_ref(world.player(PlayerId::new(0).unwrap()).unwrap()).cast_mut().cast();
+        header.rts.mPlayers[0] = std::ptr::from_ref(world.player(PlayerId::new(0).unwrap()).unwrap()).addr();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let (key, complex) = insert(&mut world, 1, 1);
         let (part, storm) = insert(&mut world, 2, 2);

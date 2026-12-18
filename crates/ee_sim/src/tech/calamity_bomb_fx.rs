@@ -141,7 +141,7 @@ mod tests {
         let at = Ge3DPoint::new(4.5, 4.5, 12.);
         let ground = map.terrain.mesh_z(at.x, at.y);
         let mut header = Box::new(FakeWorld::default());
-        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        header.rts.mMap = world.install_map(map) as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let graphic = |kind| {
             world

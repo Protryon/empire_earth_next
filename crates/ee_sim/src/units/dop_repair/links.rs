@@ -503,7 +503,7 @@ mod tests {
         player.rts.mPlayerID = 1;
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
         let saved = 0x0100_0001;
         let mut resource = Box::new(Unit::new(true));
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;

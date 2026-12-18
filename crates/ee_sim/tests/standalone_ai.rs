@@ -274,7 +274,7 @@ fn session_with_module(
     let publication = header.map(|header| {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
+        header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).addr();
         let publication = PublishedWorld::new(
             WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
             &world.shared,
@@ -615,7 +615,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 }
                 if published {
                     header.rts.mNumPlayers = 4;
-                    header.rts.mPlayers[id.index()] = std::ptr::from_mut(p.as_mut()).cast();
+                    header.rts.mPlayers[id.index()] = std::ptr::from_mut(p.as_mut()).addr();
                     publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
                 }
                 world.set_player(*id, p);
@@ -679,7 +679,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         if published {
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
             header.rts.mNumPlayers = 4;
-            header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).cast();
+            header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).addr();
             publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
         }
         world.set_player(receiver, p);
@@ -3236,7 +3236,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             owner.objects.mTechnologies = Some(tree);
             if published {
                 header.rts.mNumPlayers = 5;
-                header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).cast();
+                header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).addr();
                 publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
             }
             world.set_player(slot, owner);

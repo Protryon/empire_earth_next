@@ -93,7 +93,6 @@ pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 // - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
 // - [`EeEnvironmentFields`]: the weather manager's numbers. Storms live in the world's environment.
 
-use crate::world::cxx as x;
 use ee_base::math::types as m;
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/EEWorld.h; was +0x74..+0xd8 of the original).
@@ -101,11 +100,11 @@ use ee_base::math::types as m;
 #[derive(Clone, Copy, Debug)]
 pub struct EeRtsWorldFields {
     /// the players by index (`mNumPlayers` used; the rest 0)
-    pub mPlayers: [*mut x::EeCxxWorldPlayer; 17],
+    pub mPlayers: [usize; 17],
     /// made by the constructor (`CreateReadWriteLock`)
-    pub mLock: *mut x::EeCxxReadWriteLock,
+    pub mLock: usize,
     /// deleted through its vtable by the destructor
-    pub mMap: *mut x::EeCxxMap,
+    pub mMap: usize,
     /// 1.0 (EEPWorldHelper's "TheGameSpeed")
     pub mGameSpeed: f32,
     pub mCameraYaw: f32,
@@ -129,14 +128,14 @@ pub struct EeWorldFields {
     /// Preserve record offsets. The shared World owns the placement lock.
     pub mReservedGhostLock: usize,
     /// what ee/EEEffectManager.h calls gEffectManager
-    pub mEffectManager: *mut x::EeCxxEffectManager,
+    pub mEffectManager: usize,
     /// Preserve record offsets. World owns the live influence table.
     pub mReservedInfluenceTable: usize,
     /// "The Scenario Manager"
-    pub mScenarioManager: *mut x::EeCxxScenarioManager,
-    pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
+    pub mScenarioManager: usize,
+    pub mEnvironmentManager: usize,
     /// the saved calamities (its +0xc is the contagion manager)
-    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
+    pub mCalamityHelper: usize,
     /// all 1
     pub mUB30: [i32; 10],
     /// 2
@@ -197,11 +196,11 @@ pub struct EeWorldFields {
 #[derive(Clone, Copy, Debug)]
 pub struct EeGameStateFields {
     /// `Create`: new EEMap
-    pub mMap: *mut x::EeCxxMap,
-    pub mScenarioManager: *mut x::EeCxxScenarioManager,
-    pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
-    pub mEffectManager: *mut x::EeCxxEffectManager,
-    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
+    pub mMap: usize,
+    pub mScenarioManager: usize,
+    pub mEnvironmentManager: usize,
+    pub mEffectManager: usize,
+    pub mCalamityHelper: usize,
     /// `Init`: 1.0
     pub mZoom: f32,
     /// `Init`: 0.35
@@ -232,7 +231,7 @@ pub struct EeGameStateFields {
     pub mMapCenter: m::Ge3DPoint,
     /// the state's read-write lock (TSLockable's until LLE/UI round 13): made by the first Init, freed by the
     /// destructor (gamecpp state.rs); the loader writes under it, the world's setup reads
-    pub mLock: *mut x::EeCxxReadWriteLock,
+    pub mLock: usize,
 }
 
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
@@ -324,11 +323,11 @@ impl Default for EeGameStateFields {
     /// All zero (no objects made).
     fn default() -> Self {
         Self {
-            mMap: core::ptr::null_mut(),
-            mScenarioManager: core::ptr::null_mut(),
-            mEnvironmentManager: core::ptr::null_mut(),
-            mEffectManager: core::ptr::null_mut(),
-            mCalamityHelper: core::ptr::null_mut(),
+            mMap: 0,
+            mScenarioManager: 0,
+            mEnvironmentManager: 0,
+            mEffectManager: 0,
+            mCalamityHelper: 0,
             mZoom: 0.0,
             mTimeOfDay: 0.0,
             mGameSpeed: 0.0,
@@ -349,7 +348,7 @@ impl Default for EeGameStateFields {
             mB501: false,
             mRevealMap: false,
             mMapCenter: m::Ge3DPoint::default(),
-            mLock: core::ptr::null_mut(),
+            mLock: 0,
         }
     }
 }
@@ -358,9 +357,9 @@ impl Default for EeRtsWorldFields {
     /// All zero (no players, no map, no lock).
     fn default() -> Self {
         Self {
-            mPlayers: [core::ptr::null_mut(); 17],
-            mLock: core::ptr::null_mut(),
-            mMap: core::ptr::null_mut(),
+            mPlayers: [0; 17],
+            mLock: 0,
+            mMap: 0,
             mGameSpeed: 0.0,
             mCameraYaw: 0.0,
             mCameraPitch: 0.0,
@@ -378,11 +377,11 @@ impl Default for EeWorldFields {
     fn default() -> Self {
         Self {
             mReservedGhostLock: 0,
-            mEffectManager: core::ptr::null_mut(),
+            mEffectManager: 0,
             mReservedInfluenceTable: 0,
-            mScenarioManager: core::ptr::null_mut(),
-            mEnvironmentManager: core::ptr::null_mut(),
-            mCalamityHelper: core::ptr::null_mut(),
+            mScenarioManager: 0,
+            mEnvironmentManager: 0,
+            mCalamityHelper: 0,
             mUB30: [0; 10],
             mUB58: 0,
             mReservedAreaIds: [0; 2],

@@ -115,7 +115,7 @@ fn set_player_slot<C: WorldRecord + PlayerLifecycle>(
     }
     #[cfg(test)]
     {
-        c.edit_record(world, |r| r.mPlayers[i] = p as *mut _);
+        c.edit_record(world, |r| r.mPlayers[i] = p);
         let _ = binding;
         None
     }
@@ -137,12 +137,12 @@ pub fn construct<C: WorldRecord>(
     // the lock kept as it was when its creation failed; the rest reset
     c.edit_record(world, |r| {
         if let Ok(lock) = lock {
-            r.mLock = lock.cast();
+            r.mLock = lock as usize;
         }
-        r.mPlayers = [core::ptr::null_mut(); PLAYERS];
+        r.mPlayers = [0; PLAYERS];
         r.mGameSpeed = 1.0;
         r.mCameraYaw = 0.0;
-        r.mMap = core::ptr::null_mut();
+        r.mMap = 0;
         r.mCameraPitch = 0.0;
         r.mNumPlayers = 0;
         r.mPopulationLimit = 800;
@@ -167,7 +167,7 @@ pub fn destruct<C: WorldCpp + WorldRecord>(
 fn population_roster(fields: &EeRtsWorldFields) -> [u64; PLAYERS - 1] {
     let mut roster = [0; PLAYERS - 1];
     for (slot, handle) in roster.iter_mut().zip(fields.mPlayers.iter().take(fields.mNumPlayers as usize).skip(1)) {
-        *slot = handle.addr() as u64;
+        *slot = *handle as u64;
     }
     roster
 }
@@ -215,7 +215,7 @@ fn delete_map<C: WorldCpp + WorldRecord>(c: &mut C, world: usize, sim_world: &mu
     if map != 0 {
         c.map_delete(map, sim_world);
     }
-    c.edit_record(world, |r| r.mMap = core::ptr::null_mut());
+    c.edit_record(world, |r| r.mMap = 0);
 }
 
 /// `RTSWorld::Reset`: every player cleared (kept), the map deleted.
@@ -263,7 +263,7 @@ pub(crate) fn unit(roster: &EeRtsWorldFields, id: u32, sim_world: &ee_sim::World
     if index >= roster.mNumPlayers as usize {
         return 0;
     }
-    let player = roster.mPlayers[index].addr() as u64;
+    let player = roster.mPlayers[index] as u64;
     {
         let world = &*sim_world;
         ee_sim::units::player_units::player_unit_in(world, player, id).map_or(0, |record| record.as_handle() as usize)
@@ -351,7 +351,7 @@ pub(crate) mod ffi {
             let (old, tree) = {
                 let arena = &mut *sim_world;
                 if let Some(slot) = change.slot {
-                    let player = std::ptr::with_exposed_provenance_mut(change.handle as usize);
+                    let player = change.handle as usize;
                     crate::gamecpp::records::with_world_rts_mut(&arena.shared, |r| r.mPlayers[slot.index()] = player);
                 }
                 change.install(arena)
@@ -480,12 +480,12 @@ mod tests {
 
     fn world() -> Box<World> {
         let mut w = Box::new(World::default());
-        w.mPlayers[0] = 10 as *mut _;
-        w.mPlayers[1] = 11 as *mut _;
-        w.mPlayers[3] = 13 as *mut _;
+        w.mPlayers[0] = 10;
+        w.mPlayers[1] = 11;
+        w.mPlayers[3] = 13;
         w.mNumPlayers = 4;
         w.mPopulationLimit = 800;
-        w.mMap = 0x70 as *mut _;
+        w.mMap = 0x70;
         w
     }
 
@@ -511,7 +511,7 @@ mod tests {
             let (_, handle) = world.units_mut().insert(record, false);
             player.buckets[5].first = handle as usize;
             player.buckets[5].count = 1;
-            roster.mPlayers[3] = std::ptr::from_mut(player.as_mut()).cast();
+            roster.mPlayers[3] = std::ptr::from_mut(player.as_mut()).addr();
             world.register_unplaced_player(player);
             handle
         });
@@ -550,12 +550,12 @@ mod tests {
         let mut c = host(world());
         reset(&mut c, 1, sim_world);
         assert_eq!(c.c.count("player_clear"), 3);
-        assert!(c.w.borrow().mMap.is_null());
+        assert!(c.w.borrow().mMap == 0);
         assert_eq!(c.w.borrow().mPlayers[1] as usize, 11);
-        c.w.borrow_mut().mMap = 0x71 as *mut _;
+        c.w.borrow_mut().mMap = 0x71;
         clear(&mut c, 1, sim_world);
         assert_eq!(c.c.count("player_delete"), 3);
-        assert!(c.w.borrow().mPlayers.iter().all(|p| p.is_null()));
+        assert!(c.w.borrow().mPlayers.iter().all(|p| *p == 0));
         assert!(c.c.calls().contains("map_delete(113)"));
     }
 
@@ -566,7 +566,7 @@ mod tests {
         construct(&mut c, 1, &mut || Ok(0x40 as *mut _), &mut |ok| assert!(ok));
         let r = **c.w.borrow();
         assert_eq!((r.mLock as usize, r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (0x40, 1.0, 0, 800));
-        assert!(r.mMap.is_null() && r.mPlayers.iter().all(|p| p.is_null()));
+        assert!(r.mMap == 0 && r.mPlayers.iter().all(|p| *p == 0));
         let mut freed = 1;
         destruct(&mut c, 1, &mut |lock| freed = lock as usize, sim_world);
         assert_eq!((freed, c.c.count("map_delete")), (0x40, 0));
@@ -578,6 +578,6 @@ mod tests {
         let mut verified = None;
         construct(&mut failed, 1, &mut || Err(1), &mut |ok| verified = Some(ok));
         assert_eq!(verified, Some(false));
-        assert!(failed.w.borrow().mLock.is_null());
+        assert!(failed.w.borrow().mLock == 0);
     }
 }

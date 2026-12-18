@@ -133,10 +133,7 @@ fn init_game(
         }
         // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
         #[cfg(not(test))]
-        // SAFETY: called once at startup before any game thread reads global objects
-        unsafe {
-            gamecpp::global_objects::init_globals(owner, &session.shared.camera, sim_world);
-        }
+        gamecpp::global_objects::init_globals(&session.shared.camera, sim_world);
         // The database tree belongs to the active world's technology store.
         ({
             let world = &mut *sim_world;

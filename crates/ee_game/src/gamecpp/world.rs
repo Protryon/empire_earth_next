@@ -247,10 +247,10 @@ pub fn init(sim_world: &mut ee_sim::World) {
     super::fx_world::register_gfx_layout();
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mWindYaw = 0.0;
-        r.mEffectManager = core::ptr::null_mut();
+        r.mEffectManager = 0;
         r.mUB80 = 0;
-        r.mEnvironmentManager = core::ptr::null_mut();
-        r.mCalamityHelper = core::ptr::null_mut();
+        r.mEnvironmentManager = 0;
+        r.mCalamityHelper = 0;
     });
     set_time_of_day(0.35, &sim_world.shared);
     for i in 0..10 {
@@ -261,7 +261,7 @@ pub fn init(sim_world: &mut ee_sim::World) {
         r.mUB58 = 2;
         r.mCurrentPlayer = 0;
         r.mNumberOfWondersToWin = 1;
-        r.mScenarioManager = core::ptr::null_mut();
+        r.mScenarioManager = 0;
         r.mGameScreenActive = false;
         r.mMaxPlayers = 3;
         r.mLoadingSavedGame = false;
@@ -311,7 +311,7 @@ pub(crate) fn finish_result(
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
 pub fn clear_g_world(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    world_clear(owner, sim_world.shared.host_world_ptr() as P, sim_world);
+    world_clear(owner, super::records::world_handle(&sim_world.shared), sim_world);
 }
 
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
@@ -350,9 +350,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     if env != 0 {
         super::weather::set_weather(owner, env, false, sim_world);
         delete_environment(owner, sim_world);
-        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
-            r.mEnvironmentManager = core::ptr::null_mut()
-        });
+        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mEnvironmentManager = 0);
     }
     super::app_direct::path_manager_call(4, sim_world, owner);
     let effects = crate::gamecpp::records::world_fields(&sim_world.shared).mEffectManager as P;
@@ -362,7 +360,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     world_remove_all_units(owner, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, true, sim_world);
     super::app_direct_ops::w_delete_scenario(owner, sim_world);
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mScenarioManager = core::ptr::null_mut());
+    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mScenarioManager = 0);
     ee_sim::app::teams_ffi::clear_in(sim_world);
     if session.environment.calamities.loaded() {
         super::calamity_objects::calamity_destroy_all(owner, &session.environment, sim_world);
@@ -831,7 +829,7 @@ pub(crate) fn start_game(
     super::options::assign(
         owner,
         super::records::world_options_ptr(w),
-        super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P),
+        super::records::state_options_ptr(super::global_objects::state()),
         sim_world,
     );
     ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
@@ -925,12 +923,10 @@ pub(crate) fn start_game(
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     super::app_direct_ops::w_delete_scenario(owner, sim_world);
     let state = crate::gamecpp::records::state_record(st);
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
-        r.mScenarioManager = state.mScenarioManager as *mut _
-    });
+    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mScenarioManager = state.mScenarioManager);
     delete_environment(owner, sim_world);
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
-        r.mEnvironmentManager = state.mEnvironmentManager as *mut _
+        r.mEnvironmentManager = state.mEnvironmentManager
     });
     super::weather::install_manager(
         owner,
@@ -1376,11 +1372,9 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
     set_calamity_helper(world, helper, sim_world);
     world_remove_all_units(world, sim_world);
     super::app_direct_ops::w_delete_scenario(world, sim_world);
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mScenarioManager = core::ptr::null_mut());
+    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mScenarioManager = 0);
     delete_environment(world, sim_world);
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
-        r.mEnvironmentManager = core::ptr::null_mut()
-    });
+    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mEnvironmentManager = 0);
     rts::reset(world, w, sim_world);
 }
 
@@ -1688,6 +1682,6 @@ fn set_calamity_helper(_owner: &crate::sim_world::WorldCell, helper: P, sim_worl
             let world = &mut *sim_world;
             world.contagions = contagions
         });
-        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mCalamityHelper = helper as *mut _);
+        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mCalamityHelper = helper);
     }
 }

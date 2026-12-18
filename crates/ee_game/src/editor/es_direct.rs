@@ -789,7 +789,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    !crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager.is_null()
+    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager != 0
 }
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
@@ -1397,19 +1397,18 @@ pub fn tp_ui_manager() -> usize {
 }
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
-fn pgs_campaign_is<const N: usize>(name: &gobj::Storage<N>) -> bool {
-    let global = wstr::bytes(name.as_ptr() as usize);
+fn pgs_campaign_is(global: &[u8]) -> bool {
     ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), &global) == 0
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
 pub fn pgs_campaign_is_demo() -> bool {
-    pgs_campaign_is(&gobj::gCampaignEEDemo)
+    pgs_campaign_is(gobj::gCampaignEEDemo)
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
 pub fn pgs_campaign_is_learning() -> bool {
-    pgs_campaign_is(&gobj::gCampaignEELearning)
+    pgs_campaign_is(gobj::gCampaignEELearning)
 }
 
 // ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)

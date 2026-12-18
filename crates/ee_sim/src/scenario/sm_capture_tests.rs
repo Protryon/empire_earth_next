@@ -770,7 +770,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
         (handle, manager, pending)
     });
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
-    header.rts.mPlayers[2] = handle as *mut _;
+    header.rts.mPlayers[2] = handle as usize;
     let mut table = Table { manager: manager.to_raw(), seed: 91, header: Some(header), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()

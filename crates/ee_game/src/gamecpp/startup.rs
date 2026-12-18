@@ -19,8 +19,6 @@ use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
 use ee_base::util::system::register_shutdown;
 
-use super::P;
-
 /// `keseOK`.
 const KESE_OK: i64 = 0;
 /// float.h `_PC_53`: the FPU's 53-bit precision.
@@ -323,7 +321,7 @@ pub fn initialize_services(
         configure_thread_precision();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
-        let key_names = super::globals::have!(gResource).then_some(100);
+        let key_names = Some(100);
         ee_base::input::system::initialize(window != 0, key_names, 250);
         configure_thread_precision();
         if !ee_gamecpp_startup_sounds(cell) {
@@ -480,7 +478,7 @@ pub fn update_data_paths(sim_world: &mut ee_sim::World) {
     if super::app_direct_ops::data_archive_present(sim_world) {
         let mut archive_file = TempSpec::clone_from(data.directory(0).expect("startup path has one directory"));
         let mut name = b"data".to_vec();
-        let ext = super::wstr::narrow::bytes(core::ptr::addr_of!(super::global_objects::gU530B88) as P);
+        let ext = super::global_objects::gU530B88.to_vec();
         name.extend_from_slice(&ext);
         archive_file.0.file.assign_bytes(&name);
         let archive = super::OwnedPtr::new(file_archive::create(Some(&archive_file.0)), file_archive::delete);
@@ -1075,7 +1073,7 @@ fn load_world(f: FileHandle) -> i32 {
         ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
     )
     .mFloatValue;
-    crate::gamecpp::records::edit_state(super::global_objects::gGameState.as_mut_ptr() as P, |r| r.mGameSpeed = speed);
+    crate::gamecpp::records::edit_state(super::global_objects::state(), |r| r.mGameSpeed = speed);
     res as i32
 }
 fn load_family(
@@ -1444,8 +1442,6 @@ pub fn create_game_objects(
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
         p.mRightHandMouseOrientation
     }));
-    super::globals::set!(gArtificialIntelligence, Box::into_raw(Box::new(0u8)).cast());
-    verify(crate::gamecpp::globals::have!(gArtificialIntelligence), 0x514);
     super::cheats::initialize();
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
     *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
@@ -1461,7 +1457,6 @@ fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
     }
     super::app_direct::continents_shutdown(owner, sim_world);
     super::delete_cheat_codes();
-    super::delete_artificial_intelligence();
     super::delete_ui_manager(sim_world);
     super::mouse_delete();
     super::world::clear_g_world(owner, sim_world);
@@ -1513,7 +1508,6 @@ fn delete_database(
     EeDataList::GameVariants.clear();
     ee_data::tables::world_clear();
     ee_sim::World::unload_technology_database(sim_world);
-    super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool(cell, sim_world);
     // The host has retired the symbols backing these media and class links.
     ({

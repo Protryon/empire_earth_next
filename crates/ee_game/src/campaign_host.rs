@@ -2,8 +2,6 @@
 //! [`crate::campaign::EeCampaignCpp`] operation involving a file or a game service.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ptr::addr_of;
-
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{startup_path, UString};
 
@@ -66,7 +64,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut 
             0
         }
         O::ArchiveExtension => {
-            output.extend_from_slice(&wstr::narrow::bytes(addr_of!(gobj::gU530B88) as usize));
+            output.extend_from_slice(gobj::gU530B88);
             0
         }
         O::AvailablePoints => {
@@ -119,15 +117,15 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut 
             0
         }
         O::ScenarioExtension => {
-            output.extend_from_slice(&wstr::narrow::bytes(addr_of!(gobj::gScenarioExtension) as usize));
+            output.extend_from_slice(gobj::gScenarioExtension);
             0
         }
         O::CampaignExtension => {
-            output.extend_from_slice(&wstr::narrow::bytes(addr_of!(gobj::gCampaignExtension) as usize));
+            output.extend_from_slice(gobj::gCampaignExtension);
             0
         }
         O::ScenarioPrefix => {
-            output.extend_from_slice(&wstr::bytes(addr_of!(gobj::gU52A280) as usize));
+            output.extend_from_slice(gobj::gU52A280);
             0
         }
         O::ResourceString(id) => {
@@ -146,14 +144,14 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut 
             0
         }
         O::BuiltInName(index) => {
-            let ptrs: [usize; 5] = [
-                addr_of!(gobj::gCampaignAOCRoman) as usize,
-                addr_of!(gobj::gCampaignAOCPacific) as usize,
-                addr_of!(gobj::gCampaignAOCAsian) as usize,
-                addr_of!(gobj::gCampaignEEDemo) as usize,
-                addr_of!(gobj::gCampaignEELearning) as usize,
+            let ptrs: [&[u8]; 5] = [
+                gobj::gCampaignAOCRoman,
+                gobj::gCampaignAOCPacific,
+                gobj::gCampaignAOCAsian,
+                gobj::gCampaignEEDemo,
+                gobj::gCampaignEELearning,
             ];
-            output.extend_from_slice(&wstr::bytes(ptrs[index]));
+            output.extend_from_slice(ptrs[index]);
             0
         }
         O::BuiltInChecksum(index) => {

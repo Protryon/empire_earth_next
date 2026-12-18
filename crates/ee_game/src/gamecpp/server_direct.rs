@@ -4,7 +4,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -296,21 +295,11 @@ pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
     wstr::indexed_bytes(name, (length - 4) as u32, length as u32)
 }
 
-/// A UString global's text (its storage holds the C++ object: the record's pointer).
-fn ustring_global(storage: *const c_void) -> Vec<u8> {
-    wstr::narrow::bytes(storage as P)
-}
-
 /// The data folder of a transfer's file by its extension (gSavedGameExtension, gScenarioExtension,
 /// gCampaignExtension, compared ignoring case); None for another.
 pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
     use super::global_objects as g;
-    // (the globals' storage: addresses only)
-    let (saved, scenario, campaign) = (
-        ustring_global(core::ptr::addr_of!(g::gSavedGameExtension).cast()),
-        ustring_global(core::ptr::addr_of!(g::gScenarioExtension).cast()),
-        ustring_global(core::ptr::addr_of!(g::gCampaignExtension).cast()),
-    );
+    let (saved, scenario, campaign) = (g::gSavedGameExtension, g::gScenarioExtension, g::gCampaignExtension);
     if mbs_iequal(extension, &saved) {
         Some(b"Saved Games\\")
     } else if mbs_iequal(extension, &scenario) {

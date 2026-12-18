@@ -400,7 +400,7 @@ mod tests {
         map.reset_grid(64);
         let (slot, _) = map.take_next_tile(3.).unwrap();
         map.set_grid_slot(3, 4, Some(slot));
-        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        header.rts.mMap = world.install_map(map) as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let random = world.shared.random.clone();
         let owner = Arc::new(TestOwner(Mutex::new(world)));
@@ -443,7 +443,7 @@ mod tests {
         map.reset_grid(64);
         let (slot, _) = map.take_next_tile(3.25).unwrap();
         map.set_grid_slot(3, 4, Some(slot));
-        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        header.rts.mMap = world.install_map(map) as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let db = world.shared.environment.calamities.clone();
         let graphic = world
@@ -491,7 +491,7 @@ mod tests {
             let (slot, _) = map.take_next_tile(3.25).unwrap();
             map.set_grid_slot(x, 4, Some(slot));
         }
-        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        header.rts.mMap = world.install_map(map) as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
         let class =

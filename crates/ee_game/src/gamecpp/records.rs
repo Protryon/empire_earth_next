@@ -196,7 +196,7 @@ impl PublishedWorld {
     }
 
     fn from_fields(rts: &ee_sim::records::EeRtsWorldFields, current_index: i32) -> Self {
-        Self { map: rts.mMap as P, slots: rts.mPlayers.map(|p| p as P), count: rts.mNumPlayers, current_index }
+        Self { map: rts.mMap, slots: rts.mPlayers, count: rts.mNumPlayers, current_index }
     }
 
     pub fn at(&self, index: i64) -> P {
@@ -210,15 +210,11 @@ impl PublishedWorld {
 
 #[test]
 fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
-    let mut rts = ee_sim::records::EeRtsWorldFields {
-        mMap: core::ptr::with_exposed_provenance_mut(1234),
-        mNumPlayers: 2,
-        ..Default::default()
-    };
-    rts.mPlayers[16] = core::ptr::with_exposed_provenance_mut(42);
+    let mut rts = ee_sim::records::EeRtsWorldFields { mMap: 1234, mNumPlayers: 2, ..Default::default() };
+    rts.mPlayers[16] = 42;
     let first = PublishedWorld::from_fields(&rts, 16);
-    rts.mMap = core::ptr::null_mut();
-    rts.mPlayers[16] = core::ptr::null_mut();
+    rts.mMap = 0;
+    rts.mPlayers[16] = 0;
     let second = PublishedWorld::from_fields(&rts, -1);
     assert_eq!((first.map, first.count, first.current()), (1234, 2, 42));
     assert_eq!(first.at(17), 0);
@@ -637,7 +633,7 @@ pub use super::global_objects::{settings_snapshot, with_settings, with_settings_
 
 /// Address of this session's legacy world object.
 pub fn world_handle(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
-    shared.host_world_ptr() as P
+    super::global_objects::world_key(shared)
 }
 
 pub fn player_at(shared: &ee_sim::world::game_hooks::SharedWorld, i: usize) -> P {

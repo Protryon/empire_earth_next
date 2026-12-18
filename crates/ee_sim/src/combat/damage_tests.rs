@@ -559,7 +559,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
         player.rts.mPlayerID = u32::from(n);
         player.saved.mEnemies[2] = 1;
         w.set_player(slot, player);
-        header.rts.mPlayers[slot.index()] = std::ptr::from_ref(w.player(slot).unwrap()).cast_mut().cast();
+        header.rts.mPlayers[slot.index()] = std::ptr::from_ref(w.player(slot).unwrap()).addr();
         let mut u = Box::new(Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mPlayer = Some(slot);

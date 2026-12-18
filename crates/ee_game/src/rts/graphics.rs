@@ -13,8 +13,6 @@
 //! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `EEGraphics::Main`: the legacy harness's time shim
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
-#[cfg_attr(test, allow(unused_imports))]
-use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use ee_base::ts::Event;
 use ee_render::renderer::system::Graphics;
@@ -864,9 +862,8 @@ impl GraphicsPlat for Plat {
         let started = ee_base::ts::SCHEDULER.spawn_with(
             0,
             |thread| *slot = Some(Arc::clone(thread)),
-            // SAFETY: the graphics object outlives its thread (its destructor stops the thread first)
-            move || unsafe {
-                ee_rtsgcpp_main(parameter as *mut c_void);
+            move || {
+                ee_rtsgcpp_main(parameter);
             },
         );
         if started.is_ok() {
@@ -934,19 +931,19 @@ extern "system" {
 /// `EEGraphics::Main` (exported under its MSVC name on Windows x64 so `tools/harness/timeshim.c` caps frame rate by
 /// `Sleep`'s caller return address inside `EEGraphics::Main`).
 ///
-/// # Safety
-/// `graphics` must be a live `EEGraphics` pointer.
-///
 /// cbindgen:ignore
 #[cfg(not(test))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?Main@EEGraphics@@SAKPEAX@Z")]
 #[inline(never)]
-pub unsafe fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
-    let graphics = GraphicsId::from_raw(graphics as usize).expect("a graphics object");
+pub fn ee_rtsgcpp_main(graphics: usize) -> u32 {
+    let graphics = GraphicsId::from_raw(graphics).expect("a graphics object");
     main_start(&mut Ffi, &mut Plat, graphics);
     while main_pass(&mut Ffi, &mut Plat, graphics) {
         #[cfg(windows)]
-        Sleep(1);
+        // SAFETY: Sleep accepts any millisecond count. Keep this direct call for the Windows time shim.
+        unsafe {
+            Sleep(1);
+        }
         #[cfg(not(windows))]
         ee_base::plat_core::time::sleep(1);
     }

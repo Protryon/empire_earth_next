@@ -80,7 +80,7 @@ pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64,
 /// standalone session may relocate on installed terrain without a header.
 pub(super) fn movement_map_ready(world: &crate::World) -> bool {
     match crate::world::WorldView::from_world(world) {
-        Some(view) => !view.rts().get().mMap.is_null(),
+        Some(view) => view.rts().get().mMap != 0,
         None => super::rec::standalone_orders(world),
     }
 }

@@ -226,7 +226,7 @@ fn a_start_unselects_every_player_but_nature() {
 
 fn published_player(player: &crate::world::Player) -> crate::world::view_tests::FakeWorld {
     let mut scene = crate::world::view_tests::FakeWorld::default();
-    scene.rts.mPlayers[1] = player.as_handle() as *mut _;
+    scene.rts.mPlayers[1] = player.as_handle() as usize;
     scene.rts.mNumPlayers = 2;
     scene
 }

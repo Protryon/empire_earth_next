@@ -892,14 +892,14 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         owner.buckets[7].first = held as usize;
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(owner.as_mut()).cast();
+        header.rts.mPlayers[1] = std::ptr::from_mut(owner.as_mut()).addr();
         world.set_player(slot, owner);
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        header.fields.mScenarioManager = manager.to_raw() as usize;
         GameSession::publish(world, WorldView::fixture(&header).fixture_records());
         (id, held, object)
     });
@@ -1006,7 +1006,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
 
         let store = world.scenario_mut();
@@ -1016,7 +1016,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        header.fields.mScenarioManager = manager.to_raw() as usize;
         GameSession::publish(world, WorldView::fixture(&header).fixture_records());
         (effect, object, id, upgrade)
     });

@@ -280,7 +280,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if crate::gamecpp::records::world_rts(&sim_world.shared).mMap.is_null() {
+    if crate::gamecpp::records::world_rts(&sim_world.shared).mMap == 0 {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64);

@@ -204,7 +204,7 @@ pub(super) fn new_manager(environment: Arc<Environment>) -> P {
         mF40: 0.25,
         mF44: 0.75,
     };
-    Box::into_raw(Box::new(fields)) as P
+    super::global_objects::store_environment(fields)
 }
 
 /// Retain the live manager's owner before any callback can mutate its fields.
@@ -227,7 +227,7 @@ pub(crate) fn delete_manager(world: &dyn GameWorld, m: P, sim_world: &mut ee_sim
     if m != 0 {
         clear_storms(world, m, sim_world);
         sim_world.storms.uninstall_manager(m);
-        drop(super::take_boxed::<EeEnvironmentFields>(m));
+        super::global_objects::retire_environment(m);
     }
 }
 

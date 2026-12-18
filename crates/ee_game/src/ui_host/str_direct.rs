@@ -145,15 +145,15 @@ pub(crate) fn cem_kept(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, gScenarioExtension)`.
 pub(crate) fn cem_scenario_extension(o: EeScreensShimOut) {
-    o.0.extend(wstr::narrow::bytes(gobj::gScenarioExtension.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gScenarioExtension);
 }
 /// `EEShimOut(out, gCampaignExtension)`.
 pub(crate) fn cem_campaign_extension(o: EeScreensShimOut) {
-    o.0.extend(wstr::narrow::bytes(gobj::gCampaignExtension.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gCampaignExtension);
 }
 /// `EEShimOut(out, gU52A280)`.
 pub(crate) fn scenario_prefix(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::gU52A280.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gU52A280);
 }
 /// `EEShimOut(out, gScenarioExtension)`.
 pub(crate) fn scenario_extension(o: EeScreensShimOut) {
@@ -165,7 +165,7 @@ pub(crate) fn campaign_extension(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, gSavedGameExtension)`.
 pub(crate) fn saved_game_extension(o: EeScreensShimOut) {
-    o.0.extend(wstr::narrow::bytes(gobj::gSavedGameExtension.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gSavedGameExtension);
 }
 /// `EEScratch<UWideString>(kScratchCampaignError) = UWideString()`.
 pub(crate) fn campaign_error_reset() {
@@ -189,19 +189,19 @@ pub(crate) fn gt_player_name(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCRoman))`.
 pub(crate) fn gt_campaign_roman(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::gCampaignAOCRoman.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gCampaignAOCRoman);
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCPacific))`.
 pub(crate) fn gt_campaign_pacific(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::gCampaignAOCPacific.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gCampaignAOCPacific);
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCAsian))`.
 pub(crate) fn gt_campaign_asian(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::gCampaignAOCAsian.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gCampaignAOCAsian);
 }
 /// `EEShimOut(out, UWideString(gCampaignEELearning))`.
 pub(crate) fn gt_campaign_learning(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::gCampaignEELearning.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gCampaignEELearning);
 }
 /// `EEShimOut(out, UWideString(gSavedGameExtension))`.
 pub(crate) fn gt_saved_game_extension(o: EeScreensShimOut) {
@@ -217,7 +217,7 @@ pub(crate) fn gt_campaign_extension(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, UWideString(gU530BC8))`.
 pub(crate) fn gt_u530bc8(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::gU530BC8.as_mut_ptr() as usize));
+    o.0.extend_from_slice(gobj::gU530BC8);
 }
 /// `EEShimOut(out, EEScratch<UWideString>(kScratchCampaignError))`.
 pub(crate) fn gt_campaign_error(o: EeScreensShimOut) {
@@ -243,7 +243,7 @@ pub(crate) fn gt_campaign_editor_translated(o: EeScreensShimOut) {
 /// temporaries made, concatenated and assigned as the C++ expression did.
 pub(crate) fn tp_pgs_file_name(t: EeScreensShimText) {
     let text = shim_c_text(t);
-    let ext = wstr::narrow::bytes(gobj::gCampaignExtension.as_mut_ptr() as usize);
+    let ext = gobj::gCampaignExtension.to_vec();
     let prefix = UWideString::from_str_bytes("Campaigns\\");
     let name = UWideString::from_bytes(&text);
     let mut first = UWideString::with_characters(prefix.length() + name.length() + 1);
@@ -694,7 +694,7 @@ pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
 pub(crate) fn gt_game_version(o: EeScreensShimOut) {
     #[cfg(not(test))]
     {
-        o.0.extend(wstr::bytes(gobj::gGameVersion.as_mut_ptr() as usize));
+        o.0.extend(gobj::GAME_VERSION.read().iter().copied());
     }
     #[cfg(test)]
     let _ = o;

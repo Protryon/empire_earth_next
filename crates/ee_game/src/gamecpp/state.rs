@@ -146,7 +146,7 @@ fn spec_set_file_w(spec: FileHandle, name: P) {
 fn campaign_file_name(dst: P, opt: P) {
     let mut full = b"Campaigns\\".to_vec();
     full.extend_from_slice(&wstr::bytes(opt + gobj::OPT_CAMPAIGN_NAME));
-    full.extend_from_slice(&wstr::narrow::bytes(core::ptr::addr_of!(gobj::gCampaignExtension) as usize));
+    full.extend_from_slice(gobj::gCampaignExtension);
     wstr::assign(dst, &full);
 }
 
@@ -182,17 +182,17 @@ impl StagedGame {
 pub(crate) fn initialize(state: StagedGame) {
     let st = state.address();
     crate::gamecpp::records::edit_state(st, |t| {
-        if t.mLock.is_null() {
+        if t.mLock == 0 {
             // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
             t.mLock = super::new_lock() as _;
         }
         t.mGameSpeed = 1.0;
-        t.mMap = core::ptr::null_mut();
+        t.mMap = 0;
         t.mZoom = 1.0;
-        t.mScenarioManager = core::ptr::null_mut();
-        t.mEnvironmentManager = core::ptr::null_mut();
-        t.mEffectManager = core::ptr::null_mut();
-        t.mCalamityHelper = core::ptr::null_mut();
+        t.mScenarioManager = 0;
+        t.mEnvironmentManager = 0;
+        t.mEffectManager = 0;
+        t.mCalamityHelper = 0;
         t.mLocalPlayer = 0;
         t.mRandomSeed = 0;
         t.mMajorVersion = 0;
@@ -222,13 +222,13 @@ pub(crate) fn initialize(state: StagedGame) {
 pub(crate) fn reset(state: StagedGame) {
     let st = state.address();
     crate::gamecpp::records::edit_state(st, |t| {
-        t.mMap = core::ptr::null_mut();
-        t.mScenarioManager = core::ptr::null_mut();
-        t.mEnvironmentManager = core::ptr::null_mut();
-        t.mEffectManager = core::ptr::null_mut();
+        t.mMap = 0;
+        t.mScenarioManager = 0;
+        t.mEnvironmentManager = 0;
+        t.mEffectManager = 0;
     });
     lists(|l| l.players.clear());
-    crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = core::ptr::null_mut());
+    crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = 0);
 }
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
@@ -237,7 +237,7 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, state: StagedGame, sim_
     let st = state.address();
     super::app_direct_ops::st_delete_map(owner, crate::gamecpp::records::state_record(st).mMap as P, sim_world);
     {
-        let value = core::ptr::null_mut();
+        let value = 0;
         crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
     };
     super::app_direct_ops::st_delete_scenario(
@@ -246,22 +246,22 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, state: StagedGame, sim_
         sim_world,
     );
     {
-        let value = core::ptr::null_mut();
+        let value = 0;
         crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = value)
     };
     super::app_direct_ops::st_delete_effects(crate::gamecpp::records::state_record(st).mEffectManager as P, sim_world);
     {
-        let value = core::ptr::null_mut();
+        let value = 0;
         crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = value)
     };
     super::persist_parts::delete_calamities(crate::gamecpp::records::state_record(st).mCalamityHelper as P);
     {
-        let value = core::ptr::null_mut();
+        let value = 0;
         crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = value)
     };
     super::delete_environment(owner, crate::gamecpp::records::state_record(st).mEnvironmentManager as P, sim_world);
     {
-        let value = core::ptr::null_mut();
+        let value = 0;
         crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = value)
     };
     // Clear abandons the loaded state. Reset alone hands it to the world
@@ -322,7 +322,7 @@ pub(crate) fn set_calamity_helper(state: StagedGame, helper: P) {
         return;
     }
     super::persist_parts::delete_calamities(old);
-    crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = helper as *mut _);
+    crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = helper);
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
@@ -334,7 +334,7 @@ pub(crate) fn set_environment(
 ) {
     let st = state.address();
     super::delete_environment(owner, crate::gamecpp::records::state_record(st).mEnvironmentManager as P, sim_world);
-    crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = manager as *mut _);
+    crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = manager);
 }
 
 /// Not in the original (PR #4): the campaign archive keeps its scenarios under
@@ -701,26 +701,26 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         sim_world,
     );
     {
-        let value = core::ptr::with_exposed_provenance_mut(map);
+        let value = map;
         crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
     };
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = Ge3DPoint::new(middle, middle, 0.0));
     {
-        let value = super::new_scenario_manager(owner, sim_world) as *mut _;
+        let value = super::new_scenario_manager(owner, sim_world);
         crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = value)
     };
     let environment = session.environment.clone();
     {
-        let value = super::persistent::new_effect_manager(owner, &session) as *mut _;
+        let value = super::persistent::new_effect_manager(owner, &session);
         crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = value)
     };
     {
-        let value = super::persist_parts::new_calamities() as *mut _;
+        let value = super::persist_parts::new_calamities();
         crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = value)
     };
     {
-        let value = super::weather::new_manager(environment) as *mut _;
+        let value = super::weather::new_manager(environment);
         crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = value)
     };
     let mut i: u32 = 0;
@@ -820,7 +820,7 @@ pub(crate) fn set_default_scenario(shared: &ee_sim::world::game_hooks::SharedWor
     // SAFETY: the lobby's options
     super::records::edit_lobby_options(shared, |lobby| lobby.mLoadType = 1);
     let mut full = b"ScenDefault".to_vec();
-    full.extend_from_slice(&wstr::narrow::bytes(core::ptr::addr_of!(gobj::gScenarioExtension) as usize));
+    full.extend_from_slice(gobj::gScenarioExtension);
     let map_type =
         super::records::world_handle(shared) + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
     wstr::assign(map_type, &full);

@@ -57,7 +57,7 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
 pub(crate) fn world_checksum(checksum: &mut ErrorChecksum, sim_world: &ee_sim::World) {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::checksum_direct(sim_world.shared.host_world_ptr() as usize, checksum, sim_world);
+        crate::rts::world::ffi::checksum_direct(super::records::world_handle(&sim_world.shared), checksum, sim_world);
         let seed = super::records::user_interface().seed();
         checksum.add(b"EEWorld", seed);
     }

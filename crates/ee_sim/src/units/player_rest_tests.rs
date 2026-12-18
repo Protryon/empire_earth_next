@@ -381,7 +381,7 @@ fn a_game_result_is_announced_once_for_another_player() {
     pl.saved.mGameResult = 0;
     let player = pl.as_handle();
     header.fields.mCurrentPlayer = 1;
-    header.rts.mPlayers[1] = player as *mut _;
+    header.rts.mPlayers[1] = player as usize;
     header.rts.mNumPlayers = 2;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(PlayerId::new(1).unwrap(), pl);

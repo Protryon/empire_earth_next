@@ -545,13 +545,12 @@ pub(crate) fn set_volume_startup(spec: FileHandle) {
 
 /// Allocates a new `UWideString` handle.
 pub(crate) fn str_new() -> P {
-    Box::into_raw(Box::new(ee_base::ustring::UWideString::new())) as P
+    global_objects::WIDE.insert(ee_base::ustring::UWideString::new())
 }
 
 /// Frees a `UWideString` handle allocated by `str_new`.
 pub(crate) fn str_free(p: P) {
-    let mut obj = take_boxed::<ee_base::ustring::UWideString>(p);
-    wstr::free_wide(&mut obj);
+    global_objects::WIDE.remove(p);
 }
 
 /// Loads or unloads a player's class media/buttons.
@@ -581,38 +580,17 @@ pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_s
     fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
 }
 
-/// Frees `gArtificialIntelligence`.
-pub(crate) fn delete_artificial_intelligence() {
-    let ptr = globals::swap!(gArtificialIntelligence, core::ptr::null_mut());
-    if !ptr.is_null() {
-        drop(take_boxed::<u8>(ptr as P));
-    }
-}
-
 /// Frees `gCheatCodes`.
 pub(crate) fn delete_cheat_codes() {
     cheats::shutdown();
 }
 
-#[repr(C)]
-struct OptPlayerObj {
-    fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields,
-    name: ee_base::ustring::UWideString,
-}
-
-/// Allocates a default `EEGameOptionsPlayer` handle.
 pub(crate) fn options_player_new() -> P {
-    let slot = Box::new(OptPlayerObj {
-        fields: crate::app::game_options::player_default(),
-        name: ee_base::ustring::UWideString::from_bytes(b""),
-    });
-    Box::into_raw(slot) as P
+    global_objects::opt_slot(global_objects::new_options(), 0)
 }
-
-/// Frees an `EEGameOptionsPlayer` handle.
 pub(crate) fn options_player_delete(p: P) {
     if p != 0 {
-        drop(take_boxed::<OptPlayerObj>(p));
+        global_objects::delete_game_options(p - global_objects::opt_slot(0, 0));
     }
 }
 
@@ -630,7 +608,7 @@ pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, s
     if old != 0 {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    records::with_world_rts_mut(&sim_world.shared, |r| r.mMap = core::ptr::with_exposed_provenance_mut(map));
+    records::with_world_rts_mut(&sim_world.shared, |r| r.mMap = map);
 }
 
 pub(crate) use weather::delete_manager as delete_environment;

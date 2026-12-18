@@ -193,7 +193,7 @@ mod tests {
         player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::with_exposed_provenance_mut(player.as_handle() as usize);
+        header.rts.mPlayers[1] = player.as_handle() as usize;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         change_sphere(&mut world, selected, 9, true);

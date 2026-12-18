@@ -232,7 +232,7 @@ fn a_published_map_cannot_write_visibility_to_a_different_active_grid() {
     let (mut w, p) = fixture();
     let mut header = FakeWorld::default();
     let published = w.map().unwrap().as_handle();
-    header.rts.mMap = published as *mut _;
+    header.rts.mMap = published as usize;
     let view = Some(WorldView::fixture(&header));
     let tile = tile_at(&w, view, [1, 1]);
     let mut other = Box::new(Map::new(1.0));
@@ -262,7 +262,7 @@ fn a_sweep_keeps_its_initial_viewer_until_the_next_pass() {
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 3;
-    header.rts.mPlayers[1] = players[1] as *mut _;
+    header.rts.mPlayers[1] = players[1] as usize;
     let view = Some(WorldView::fixture(&header));
     let mut sweep = SweepView::new(players[2]);
     assert!(!sweep.visible(&world, view));

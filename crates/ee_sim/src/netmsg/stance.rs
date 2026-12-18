@@ -42,7 +42,7 @@ impl AcceptedStance {
             ids,
             players: [player(ids[0])?, player(ids[1])?],
             stance: self.stance,
-            map: roster.map_or_else(|| world.map().is_some(), |view| !view.rts().get().mMap.is_null()),
+            map: roster.map_or_else(|| world.map().is_some(), |view| view.rts().get().mMap != 0),
         })
     }
 

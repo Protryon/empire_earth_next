@@ -408,7 +408,7 @@ mod tests {
             let cp = CpHandle(p.as_handle());
             if published {
                 p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0 as usize);
-                header.rts.mPlayers[i] = std::ptr::with_exposed_provenance_mut(cp.0 as usize);
+                header.rts.mPlayers[i] = cp.0 as usize;
             }
             w.set_player(PlayerId::new(i as u8).unwrap(), p);
             cp.ensure_units(&mut w);

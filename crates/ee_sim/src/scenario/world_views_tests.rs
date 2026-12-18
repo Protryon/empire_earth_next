@@ -207,7 +207,7 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
     let sim_world = &mut crate::World::new();
     let mut f = fixture(sim_world);
     let p = f.player_addr as u64;
-    f.world.rts.mPlayers[0] = p as *mut _;
+    f.world.rts.mPlayers[0] = p as usize;
     let w = WorldView::fixture(&f.world);
     assert_eq!(player_index(&w, p), 1);
     assert_eq!(player_index(&w, 0x10), -1);
@@ -517,7 +517,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
         (manager, id)
     });
-    fixture.world.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+    fixture.world.fields.mScenarioManager = manager.to_raw() as usize;
     let view = WorldView::fixture(&fixture.world);
     let read = |op| read_world(|sim_world| read_from(fixture_scene(Some(view)), op, sim_world));
     fixture_scene(None).owner().update(|sim_world| {
@@ -654,10 +654,10 @@ fn player_effect_fixture(
     p.rts.mPlayerID = 2;
     p.fields.mShareBonus = 4;
     world.set_player(slot, p);
-    header.rts.mPlayers[2] = std::ptr::from_ref(world.player(slot).unwrap()).cast_mut().cast();
+    header.rts.mPlayers[2] = std::ptr::from_ref(world.player(slot).unwrap()).addr();
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
-    header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+    header.fields.mScenarioManager = manager.to_raw() as usize;
     (header, world, slot, manager)
 }
 

@@ -143,7 +143,7 @@ pub fn physics(owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
 pub fn editor_up(shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
     let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && !crate::gamecpp::records::world_rts(shared).mMap.is_null()
+        && crate::gamecpp::records::world_rts(shared).mMap != 0
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and

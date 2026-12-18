@@ -95,7 +95,7 @@ fn statement(
         }
         EE_SCREENS_SELTX_MAP_EXISTS => {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            !crate::gamecpp::records::world_rts(&sim_world.shared).mMap.is_null() as i64
+            i64::from(crate::gamecpp::records::world_rts(&sim_world.shared).mMap != 0)
         }
         EE_SCREENS_SELTX_R_SLEEP => {
             ee_base::plat_core::time::sleep(1);

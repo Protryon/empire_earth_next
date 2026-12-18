@@ -296,7 +296,7 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     let (mut w, p, ids) = healing(20);
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = p as *mut _;
+    header.rts.mPlayers[1] = p as usize;
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let member = w.units().handle_of(ids[0]).unwrap();
     let group = w.groups_mut().alloc(Default::default());

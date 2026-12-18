@@ -971,7 +971,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         let group = world.groups_mut().alloc(Default::default());
         player.objects.mActiveGroup = Some(group);
-        header.rts.mPlayers[1] = std::ptr::from_ref(player.as_ref()).cast_mut().cast();
+        header.rts.mPlayers[1] = std::ptr::from_ref(player.as_ref()).addr();
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let class = ClassId::new(1);

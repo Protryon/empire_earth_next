@@ -206,7 +206,7 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let viewer = player.as_handle();
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mUnitID = 0x0100_0001;
     let (key, unit) = world.units_mut().insert(source, true);

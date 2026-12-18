@@ -2294,7 +2294,7 @@ mod tests {
         }
         let handle = world.install_map(map);
         if live {
-            header.rts.mMap = std::ptr::with_exposed_provenance_mut(handle as usize);
+            header.rts.mMap = handle as usize;
             crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         }
         let mut continent = Box::<objects::EeAStarContinentObj>::default();

@@ -269,7 +269,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     record.town.mNumWonders = 3;
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::with_exposed_provenance_mut(player as usize);
+    header.rts.mPlayers[1] = player as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.area_ids.town = 95;
 

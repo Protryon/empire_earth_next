@@ -740,7 +740,7 @@ mod tests {
             player.buckets[7].first = handle as usize;
             player.buckets[7].count = 1;
             header.rts.mNumPlayers = 2;
-            header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+            header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
             world.set_player(slot, player);
             let store = world.scenario_mut();
             let manager = store.new_manager();
@@ -751,7 +751,7 @@ mod tests {
             objects.push(target);
             store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0];
             store.element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
-            header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+            header.fields.mScenarioManager = manager.to_raw() as usize;
             GameSession::publish(world, WorldView::fixture(&header).fixture_records());
             id
         });
@@ -816,7 +816,7 @@ mod tests {
         first.buckets[7].first = unit as usize;
         first.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(first).cast();
+        header.rts.mPlayers[1] = std::ptr::from_mut(first).addr();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
         let mut state = EeScenarioRunState::default();

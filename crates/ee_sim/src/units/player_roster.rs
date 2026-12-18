@@ -815,7 +815,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let mut staged = Box::new(crate::world::Player::new());
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(staged.as_mut()).cast();
+        header.rts.mPlayers[1] = std::ptr::from_mut(staged.as_mut()).addr();
         let player = w.register_unplaced_player(staged);
         // Slot one already has an installed player, but the save refers to the staged owner.
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), Box::new(crate::world::Player::new()));

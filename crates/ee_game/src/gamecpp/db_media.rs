@@ -276,13 +276,8 @@ pub(crate) fn with_terrain<R>(t: TerrainIndex, f: impl FnOnce(&EeGameTerrain) ->
 
 /// Run `f` with the published terrain at `t`, by shared reference.
 fn with_published<R>(t: P, f: impl FnOnce(&EeGameTerrain) -> R) -> R {
-    assert_ne!(t, 0, "a published terrain");
-    // SAFETY: `t` is a terrain `publish` handed out (`Box::into_raw`, its address exposed) and listed in
-    // `terrains()`; only `terrain_unload` (or a test that made it) frees it, after taking it out of use. Once
-    // published it is reached only here, by shared reference: its record and names are never written again and
-    // its textures and texture set change through a `Mutex` and an atomic, so this borrow, nested or on another
-    // thread, aliases no `&mut`; it cannot outlive `f`.
-    f(unsafe { &*core::ptr::with_exposed_provenance::<EeGameTerrain>(t) })
+    let row = TERRAIN_ROWS.get(t).expect("published terrain");
+    f(&row)
 }
 
 /// A copy of a loaded terrain's record.
@@ -413,9 +408,9 @@ fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLib
     })
 }
 
-/// A filled terrain handed out by address: from here on reached through [`with_terrain`].
+static TERRAIN_ROWS: super::slots::Slots<EeGameTerrain> = super::slots::Slots::new();
 fn publish(t: Box<EeGameTerrain>) -> P {
-    Box::into_raw(t).expose_provenance()
+    TERRAIN_ROWS.insert(*t)
 }
 
 /// Release the native strings. The terrain owns its textures and ambient class list.
@@ -430,7 +425,7 @@ fn terrain_delete(t: P) {
     if t == 0 {
         return;
     }
-    terrain_free(*super::take_boxed::<EeGameTerrain>(t));
+    TERRAIN_ROWS.remove(t);
 }
 
 /// The terrain's texture of index `i` (`mTextures[i]`; none while unloaded).

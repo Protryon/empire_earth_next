@@ -648,7 +648,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert_eq!(TileLists::save(&world, saved), [(1, vec![11, 12])]);
     let order = [(1, vec![12, 11]), (1, vec![12, 12]), (2, vec![]), (4, vec![]), (1, vec![11, 12])];
     let mut header = crate::world::view_tests::FakeWorld::default();
-    header.rts.mMap = std::ptr::with_exposed_provenance_mut(saved as usize);
+    header.rts.mMap = saved as usize;
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),
