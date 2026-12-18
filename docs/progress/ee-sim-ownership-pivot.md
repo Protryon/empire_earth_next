@@ -98,8 +98,14 @@ python3 -I tools/port/sim_globals.py
 
 Report direct static sites and which phases no longer need an owner.
 Track remaining boundary acquisitions separately. The compiler probe
-counts uses of two methods. Concrete store access, shared session state
-and wrapper call chains require review. Replacing an owner with another
+counts uses of `inspect`, `update` and `prepare_update` on the session.
+The last method prepares an edit from a read and can stop without draining
+queued outputs. Count the site once even when most calls return early.
+When reporting two columns, include it in the update column. The probe
+recognizes older revisions containing only the first two methods.
+
+Concrete store access, shared session state and wrapper call chains
+require review. Replacing an owner with another
 lock, callback registry or global would defeat the migration. Keep
 type mentions and runtime frequency separate from the primary count.
 
