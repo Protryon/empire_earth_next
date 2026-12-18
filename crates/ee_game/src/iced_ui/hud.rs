@@ -2440,10 +2440,13 @@ impl HudScreen {
                         };
                         let start = if line.name.is_empty() { 0.0 } else { measure(&line.name, true) + 5.0 };
                         let name = Rectangle { width: start.min(rect.width), ..rect };
+                        // the backdrop as wide as the toolkit measures the text; the text clipped by the line only:
+                        // its shaping (kerning, fractional advances) can come out a few pixels wider than that
+                        // measure, and its last letters fell off the backdrop's edge
+                        let line_rest = Rectangle { x: rect.x + name.width, width: rect.width - name.width, ..rect };
                         let body = Rectangle {
-                            x: rect.x + name.width,
-                            width: (rect.width - name.width).min(measure(&line.text, ctl_font.bold) + 1.0),
-                            ..rect
+                            width: line_rest.width.min(measure(&line.text, ctl_font.bold) + 1.0),
+                            ..line_rest
                         };
                         let bg = def.backdrop.map(rgba_color);
                         if name.width > 0.0 {
@@ -2460,6 +2463,18 @@ impl HudScreen {
                             items.push((name, label.into()));
                         }
                         if body.width > 0.0 {
+                            if bg.is_some() {
+                                let backdrop = ClippedLabel::new(
+                                    "",
+                                    font,
+                                    text_size,
+                                    text_color,
+                                    TextAlign::Left.to_iced(),
+                                    Vec::new(),
+                                )
+                                .background(bg);
+                                items.push((body, backdrop.into()));
+                            }
                             let label = ClippedLabel::new(
                                 &line.text,
                                 font,
@@ -2467,9 +2482,8 @@ impl HudScreen {
                                 text_color,
                                 TextAlign::Left.to_iced(),
                                 text_clips.clone(),
-                            )
-                            .background(bg);
-                            items.push((body, label.into()));
+                            );
+                            items.push((line_rest, label.into()));
                         }
                         continue;
                     }

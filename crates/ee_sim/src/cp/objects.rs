@@ -26,6 +26,8 @@ pub struct EeCpObjects {
     /// the per-unit Lua interface's state in [`World::ai_units_states`](crate::world::World::ai_units_states) (none
     /// until used)
     pub mUnitsState: Option<crate::ai::units_state::UnitsStateId>,
+    /// port: its own difficulty (an index into gameoptions.yaml `difficulties`; None the game's): [`super::difficulty`]
+    pub mOwnDifficulty: Option<u8>,
 }
 
 #[cfg(test)]

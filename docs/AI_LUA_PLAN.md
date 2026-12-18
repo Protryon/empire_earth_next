@@ -559,6 +559,30 @@ with the rest of `Data/ai`). Code: `include/ee/EECPEngine.h`, `src/Empire Earth/
 - `name`: the lobby's text (UTF-8; the id when missing).
 - `script`: the Lua module the seat runs, as `require` takes it (below).
 - `random`: whether the lobby's Random may pick it (default false). `description` is free text (not shown yet).
+- `lobby_difficulties` (port): the LAN lobby's player menu offers the AI once per difficulty, in this order, as
+  "Name (Difficulty)" (the classic's lines are the lobby's own "Computer (Difficulty)"), e.g. `["easy", "medium",
+  "hard"]`; the ids are gameoptions.yaml `difficulties` ids (one it does not list is left out). Missing: the menu does
+  not offer the AI; with no AI listing any, the menu is the lobby's own (Open, Computer, Closed). The menu's classic
+  comes first, then the others by name (the menu's own order: the choices below keep the file's, which saved games
+  and scenarios store). The seat's difficulty is `EEGameOptionsPlayer::mComputerDifficulty`
+  (the lobby slot's option 7, carried by `EEMFullPlayerInformation`; none: the game's). It becomes the computer's own
+  difficulty (ee_sim cp/difficulty.rs; saved from 0.284): its AI level (`EEComputerPlayer::mDifficulty`), its
+  `ai_cheats` and the damage table's scale between it and a human follow it in place of the game's. With the menu
+  the room does not offer the game's Difficulty Level. In the game, Diplomacy shows a computer's AI and difficulty
+  in place of its name, as the lobby's menu names them ("Computer (Hard)", "Age of AI (Hard)"); in a single player
+  game and for a multiplayer game's host the name carries the combo arrow and opens the lobby's menu (ee_game
+  computer_menu.rs, drawn as the random map screen's drop list), and OK sends `EEMComputerAI` (the port's message
+  0xaf: the player, the lobby's choice, the difficulty) for each changed one. The room's Lock Difficulty (below Lock
+  Speed while the menu is offered; the room's option 16, `EEGameOptions::mLockDifficulty`, carried to the players by
+  `EEMFullGameOptions` and saved from 0.285) takes the arrow away in a multiplayer game, and every machine ignores a
+  change under it, or one not from the host (the server's slot), deciding alike from the message and the world's
+  options. Every machine applies it as it does the other game messages (ee_game gamecpp/message.rs): the difficulty
+  as above and, for another AI, `next_switch_ai` (ee_sim ai/next_game.rs): the seat drops its script, its Lua state
+  and its units' state and keeps what the engine has seen; the next step opens the new script and runs its `init`
+  over the running game, as after a load. The sender's chat line reads "<player>'s difficulty: <difficulty>" (string 33177) or "<player>'s AI: <AI>
+  (<difficulty>)" (33178). Nothing else changes with it: no map revealed, no resources given. A Lua AI reads the
+  difficulty with `ai.difficulty()` (docs/AI_LUA_UNITS.md); classic_lua then reads its tuning again and scales the
+  time left to its next attack, epoch and expansion by the new difficulty's modifiers over the old.
 - Unknown keys are logged and ignored. A bad entry (a wrong type, a bad or duplicate id, a bad module name, a script
   file that is not there) is skipped with an `EE-AI engine ...` log line; a missing or unreadable `ais.json` leaves
   just Classic and Random. The manifest is read once per process (at the lobby's creation).

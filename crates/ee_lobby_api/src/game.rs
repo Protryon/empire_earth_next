@@ -216,6 +216,11 @@ pub struct Slot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub computer_difficulty: Option<u8>,
+    /// port: a computer's AI, the game's engine choice (0 the classic, 1 random, 2 + k the AI manifest's entry k;
+    /// none: the classic).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub computer_engine: Option<u8>,
     /// 0 = no team.
     #[serde(default)]
     pub team: u8,
@@ -246,6 +251,11 @@ pub struct SlotPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub computer_difficulty: Option<u8>,
+    /// port: a computer's AI, the game's engine choice (0 the classic, 1 random, 2 + k the AI manifest's entry k;
+    /// none: the classic).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub computer_engine: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub team: Option<u8>,
@@ -271,6 +281,9 @@ impl SlotPatch {
         if let Some(difficulty) = self.computer_difficulty {
             slot.computer_difficulty = Some(difficulty);
         }
+        if let Some(engine) = self.computer_engine {
+            slot.computer_engine = Some(engine);
+        }
         if let Some(team) = self.team {
             slot.team = team;
         }
@@ -289,6 +302,7 @@ impl SlotPatch {
     pub fn is_players_own(&self) -> bool {
         self.kind.is_none()
             && self.computer_difficulty.is_none()
+            && self.computer_engine.is_none()
             && self.civilization.is_none()
             && self.reserved_name.is_none()
     }
@@ -506,12 +520,21 @@ mod tests {
     }
 
     #[test]
+    fn a_computer_engine_is_the_host_s_change() {
+        let patch: SlotPatch = serde_json::from_value(json!({"computerEngine": 3})).unwrap();
+        assert_eq!(patch.computer_engine, Some(3));
+        assert!(!patch.is_players_own());
+        assert_eq!(serde_json::to_value(&patch).unwrap(), json!({"computerEngine": 3}));
+    }
+
+    #[test]
     fn slot_patches() {
         let mut slot = Slot {
             index: 1,
             kind: SlotKind::Human,
             user: None,
             computer_difficulty: None,
+            computer_engine: None,
             team: 0,
             color: Some(1),
             civilization: Some("Rome".into()),

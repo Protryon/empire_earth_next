@@ -659,6 +659,7 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                     s.player.fields.mStartingCitizens = citizens;
                     s.player.fields.mEngine = 0;
                     // port: kEECPChoiceClassic
+                    s.player.fields.mComputerDifficulty = None;
                 }
                 s.h.send_player(&s.player, SLOT_NONE, true);
                 let player_slot = i64::from(s.player.fields.mSlot);
@@ -1023,6 +1024,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
                     s.player.fields.mTransferID = xfer as u32;
                     let engine = i64::from(s.other.fields.mEngine); // port: the host's choice
                     s.player.fields.mEngine = engine as u32;
+                    s.player.fields.mComputerDifficulty = s.other.fields.mComputerDifficulty; // port: the host's
                     s.player.fields.mPing = f32::from_bits(ping);
                     let local = !(slot != 0 && s.send_to(slot) != SLOT_SERVER);
                     s.player.fields.mIsLocal = local;
@@ -1040,6 +1042,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
                 let choices = s.h.engine_choices();
                 let engine = if (engine as u64) < (choices as u64) { engine } else { 0 }; // port: kEECPChoiceClassic
                 s.player.fields.mEngine = engine as u32;
+                s.player.fields.mComputerDifficulty = u8::try_from(r.i32(13)).ok(); // port: -1 the game's
                 s.player.fields.mB36 = r.bool(11);
                 s.player.fields.mIsReady = r.bool(9);
                 s.player.fields.mSlot = r.i32(1) as u32;
