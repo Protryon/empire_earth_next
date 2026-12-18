@@ -203,11 +203,16 @@ pub(super) fn owned_placements_in(
         .map(|u| {
             let class = u.class_in(w);
             let (x, y) = u.tile_xy();
+            let complex = u.complex_unit_in(w);
             super::place_host::OwnedPlacement {
                 unit_type: class.map_or(0, |c| c.unit_type() as i32),
                 tile: [x as i32, y as i32],
                 hit_points: u.hit_points() as i32,
-                complex: u.complex_unit_in(w).is_some(),
+                complex: complex.map_or(0, |unit| unit.handle()),
+                foundation: complex.filter(|c| c.hit_points() == 1 && !c.is_built()).map(|c| {
+                    let (x, y) = c.tile_xy();
+                    [x as i32, y as i32]
+                }),
                 land_building: class.is_some_and(|c| c.unit_class().fields.mIsLandBuildingClass),
                 wall: class.is_some_and(|c| c.unit_class().fields.mIsWall),
             }
@@ -693,8 +698,9 @@ mod tests {
         assert_eq!(scan.len(), 2);
         assert_eq!((scan[0].tile[0], scan[1].tile[0]), (21, 9));
         assert_eq!((scan[0].unit_type, scan[0].hit_points), (77, 40));
-        assert!(scan[0].complex && scan[0].land_building && scan[0].wall);
-        assert!(!scan[1].complex);
+        assert_eq!(scan[0].complex, handle);
+        assert!(scan[0].land_building && scan[0].wall);
+        assert_eq!(scan[1].complex, 0);
     }
 
     #[test]
