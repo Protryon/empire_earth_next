@@ -593,7 +593,7 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
 /// returns an in/out tile. Goal checks additionally enforce the attempt
 /// budget and remember unreachable targets.
 #[cfg(not(test))]
-enum ReachRequest<'a> {
+pub(super) enum ReachRequest<'a> {
     Direct,
     Candidate(&'a mut i32, &'a mut i32),
     Goal(ReachCheck),
@@ -602,62 +602,74 @@ enum ReachRequest<'a> {
 #[cfg(not(test))]
 impl ReachRequest<'_> {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-        use super::capture_units::game::{ReadCapture, ReadSample};
-        use crate::units::{goal_obj::GoalMutation, step::UnitStep};
         use std::ops::ControlFlow::{Break, Continue};
         let mut completed = None;
         loop {
-            let result = UnitStep::for_owner(owner, unit, |step| {
-                let world = step.world;
-                let record = |world: &crate::World, func, result: bool, extra| {
-                    if let Some(sample) = ReadSample::read(world, step.id, || ReadCapture {
-                        which: 1,
-                        func,
-                        target,
-                        result: i32::from(result),
-                        extra,
-                    }) {
-                        sample.commit();
-                    }
-                };
-                let route = if let Some(route) = completed.take() {
-                    route
-                } else {
-                    if matches!(self, Self::Direct | Self::Goal(ReachCheck { melee: true, .. })) {
-                        let direct = super::world::can_reach_unit_in(world, unit, target);
-                        record(world, EE_COMBAT_XR_CAN_REACH_UNIT, direct, [0; 3]);
-                        if let Self::Goal(check) = &self {
-                            if !direct {
-                                return Break((*check, None).prepare_in(world));
-                            }
-                        } else {
-                            return Break(direct);
-                        }
-                    }
-                    let destination = if matches!(self, Self::Goal(_)) {
-                        super::reads::stored_complex(world, target)
-                            .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target))
-                    } else {
-                        target
-                    };
-                    match super::world::AttackRoute::prepare(world, unit, destination) {
-                        Break(route) => route,
-                        Continue(search) => return Continue(search),
-                    }
-                };
-                match &mut self {
-                    Self::Goal(check) => Break((*check, Some(route)).prepare_in(world)),
-                    Self::Candidate(x, y) => {
-                        record(world, EE_COMBAT_XR_ATTACK_REACHABLE, route.reachable, route.write_tile(x, y));
-                        Break(route.reachable)
-                    }
-                    Self::Direct => unreachable!(),
-                }
+            let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                self.advance(step, target, completed.take())
             });
             match result {
                 Break(reachable) => return reachable,
                 Continue(search) => completed = Some(search.run(owner)),
             }
+        }
+    }
+    /// A helper scan can decide the candidate and record its tile without
+    /// leaving the scan. A completed path resumes here with a fresh unit.
+    pub(super) fn advance(
+        &mut self,
+        step: crate::units::step::UnitStep<'_>,
+        target: u64,
+        completed: Option<super::world::AttackRoute>,
+    ) -> std::ops::ControlFlow<bool, super::world::AttackSearch> {
+        use super::capture_units::game::{ReadCapture, ReadSample};
+        use crate::units::goal_obj::GoalMutation;
+        use std::ops::ControlFlow::{Break, Continue};
+        let unit = step.handle;
+        let world = step.world;
+        let record = |world: &crate::World, func, result: bool, extra| {
+            if let Some(sample) = ReadSample::read(world, step.id, || ReadCapture {
+                which: 1,
+                func,
+                target,
+                result: i32::from(result),
+                extra,
+            }) {
+                sample.commit();
+            }
+        };
+        let route = if let Some(route) = completed {
+            route
+        } else {
+            if matches!(self, Self::Direct | Self::Goal(ReachCheck { melee: true, .. })) {
+                let direct = super::world::can_reach_unit_in(world, unit, target);
+                record(world, EE_COMBAT_XR_CAN_REACH_UNIT, direct, [0; 3]);
+                if let Self::Goal(check) = self {
+                    if !direct {
+                        return Break((*check, None).prepare_in(world));
+                    }
+                } else {
+                    return Break(direct);
+                }
+            }
+            let destination = if matches!(self, Self::Goal(_)) {
+                super::reads::stored_complex(world, target)
+                    .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target))
+            } else {
+                target
+            };
+            match super::world::AttackRoute::prepare(world, unit, destination) {
+                Break(route) => route,
+                Continue(search) => return Continue(search),
+            }
+        };
+        match self {
+            Self::Goal(check) => Break((*check, Some(route)).prepare_in(world)),
+            Self::Candidate(x, y) => {
+                record(world, EE_COMBAT_XR_ATTACK_REACHABLE, route.reachable, route.write_tile(x, y));
+                Break(route.reachable)
+            }
+            Self::Direct => unreachable!(),
         }
     }
 }
