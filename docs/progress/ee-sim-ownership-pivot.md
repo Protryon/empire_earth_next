@@ -68,6 +68,30 @@ paths. Stop at reentrant boundaries and audit any new owner API. A failed
 build is useful on an isolated worktree. Avoid publishing that state as
 the branch tip.
 
+### Group writes and utility follow-up, round 281
+
+At `119b1654e8`, the ten original target families have 123 calls left.
+Utility reads fell from 39 to 36 and a separate World unit lookup fell
+from 19 to 18. A second forced parameter pass on the group write method
+produced 66 diagnostics for 42 production callers. It removed the method
+and added 30 direct updates. Group mutation calls rose from six to nine.
+Use the group mutation probe on both revisions when reviewing this change.
+
+| Measure | Before ten lanes | Ten lanes | With follow-up |
+| --- | ---: | ---: | ---: |
+| Original ten target families | 256 | 126 | 123 |
+| Group update_world | 42 | 42 | 0 |
+| Group apply_group_mutation | 6 | 6 | 9 |
+| Direct World access | 114 | 159 | 189 |
+| Explicit owner type mentions | 1,115 | 1,104 | 1,100 |
+
+The trial works best for finding callers and sharing an edit between
+adjacent decisions. It gives smaller gains where the caller still has to
+begin a fresh edit after a callback. For the latter, first move the
+decision into the caller's phase or split the callback from the update.
+Keep direct and indirect counts visible together. The next three largest
+remaining targets in this trial are utility, class and scenario reads.
+
 ### Replay failure exposed by the trial
 
 The portable `next` save at 1,900 seconds reached a gather order with

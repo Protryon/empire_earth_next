@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 280, 2026-12-18. Simulation checkpoint `77dad2ec20`. Fetch `origin/rust`
+Round 281, 2026-12-18. Simulation checkpoint `119b1654e8`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -45,7 +45,7 @@ python3 -I tools/port/unsafe_census.py --world-sites ee_sim
 python3 -I tools/port/unsafe_census.py --world-sites ee_game
 python3 -I tools/port/unsafe_census.py --owner-sites ee_sim | wc -l
 mkdir -p build
-python3 -I tools/port/sim_owner_calls.py "$base" > build/owner-calls.txt
+python3 -I tools/port/sim_owner_calls.py --all "$base" > build/owner-calls.txt
 python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
@@ -194,6 +194,7 @@ removed from the count before measuring round 65.
 | 271–274 (`8610ad295b`) | 0 | 0 | 0 | 0 | 0 |
 | 275–278 (`0fa7f220ba`) | 0 | 0 | 0 | 0 | 0 |
 | 279–280 (`77dad2ec20`) | 0 | 0 | 0 | 0 | 0 |
+| 281 (`119b1654e8`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -567,9 +568,12 @@ storage recovers before exit. Continue checking available space.
 
 Count direct access through the explicit owner separately from global
 access. [sim_owner_calls.py](../../tools/port/sim_owner_calls.py) uses
-Cargo diagnostics for two methods on `dyn GameWorld`. It instruments
-a temporary copy of a committed revision. Run it on both revisions with
-the same toolchain and target. These Linux library counts exclude tests.
+Cargo diagnostics for `inspect`, `update`, `prepare_update` and `draw_phase`
+on `dyn GameWorld`. The update column includes the last three methods.
+The `--all` option also measures selected helpers, some of which call
+each other. Keep those counts separate. Run the same scanner, toolchain
+and target on both committed revisions. The current Linux library probe
+excludes imports and tests.
 
 | Round | inspect | update | Direct sites | Explicit owner type mentions |
 |---|---:|---:|---:|---:|
@@ -687,6 +691,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 275–276 | 17 | 45 | 62 | 1,107 |
 | 277–278 | 17 | 97 | 114 | 1,115 |
 | 279–280 | 44 | 115 | 159 | 1,104 |
+| 281 | 44 | 145 | 189 | 1,100 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -2133,6 +2138,15 @@ scenario reads (23). Preserve reachability progress even if the runner
 buffers outputs until the end of a tick. Include the portable next save at
 1,900 seconds when changing group orders.
 
+## Round 281
+
+Group writes now use the supplied session. The 42 calls to update_world
+disappeared, direct writes rose by 30 and group mutations rose by three.
+Exercise the release-before-retain order when replacing a wonder. Walker
+footprints and production placement share their caller's borrow. Utility
+reads fell to 36. See the [trial results](ee-sim-ownership-pivot.md)
+for the comparison with the original baseline.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2193,6 +2207,18 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 281 evidence.** At `119b1654e8`, the Linux workspace gate
+passed 10,183 tests with eight ignored, including standalone server,
+scenario and physics checks at 4,096 ticks. Simulation tests passed 5,773
+with one ignored. The release build, Windows x64 cross-target Clippy,
+unsafe ratchet and seven probe tests passed. Native Windows was unavailable.
+All eight portable saves passed both initial playback and restart at
+batch 16 through 19. Learning matched 114 communications ticks. The full
+3,086-tick trace matched the earlier runs and loading at 2,100 seconds
+matched all 686 remaining ticks. The same seven seed-2 profiles matched
+343 C++ digests and 211 round 159 records. The live tour, two-AI game and
+LAN passed. The host finished at physics tick 2,684 and the joiner at 2,691.
 
 **Rounds 275–280 evidence.** The first unit step trial at `5852c3fccb`
 passed the ordinary gate but stalled on the portable next save at 1,900 s.
