@@ -1753,6 +1753,14 @@ fn empty_queues_skip_detachment_and_missing_unit_diagnostics() {
         assert_eq!(probe.1.swap(0, Ordering::Relaxed), 1);
     }
     assert!(!owner.0.lock().unwrap().reported_missing_path_unit);
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let recording = owner.0.lock().unwrap().shared.recording.clone();
+    let bytes = recorded_on("empty pending paths", recording, |_| {
+        assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
+        assert_eq!(probe.1.load(Ordering::Relaxed), 1);
+    });
+    let payload: Vec<_> = [10u32, 0, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"PMRQ"), &payload));
 }
 
 #[test]
@@ -2549,10 +2557,10 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
     assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 3);
 
-    // Only opening/closing edits when command work or a replay inspection
-    // requires the manager but has no nested unit or machine actions.
+    // With no saved walker left, both PMRQ snapshots fit in the opening edit.
     assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
-    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 2);
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+    // The arbitrary fixture callback still detaches and restores the manager.
     assert_eq!(with_manager(&probe, |m, _| m.paths.len()), Some(1));
     assert_eq!(probe.writes.load(Ordering::Relaxed), 2);
 }
