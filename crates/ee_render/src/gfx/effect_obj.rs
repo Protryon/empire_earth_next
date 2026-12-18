@@ -324,14 +324,7 @@ pub struct EeGfxEffectAnswers3D {
     pub animation_sound: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, frame: u32, changed: bool),
     pub wall_gate_posts: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(Ge3DPoint, Ge3DPoint)>,
     pub wall_piece: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32) -> Option<f32>,
-    pub volcano_build: fn(
-        token: crate::gfx::effect_reads::EffectScope<'_>,
-        ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        r: &mut EeGfxEffectRecord,
-        points: &mut [Ge3DPoint],
-        heights: &mut [f32],
-        x: &mut DrawList,
-    ) -> i32,
+    pub volcano_build: crate::gfx::effect_rising::VolcanoBuild,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
     pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(i32, i32)>,
