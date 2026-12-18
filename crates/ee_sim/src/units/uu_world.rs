@@ -89,7 +89,6 @@ pub struct EeUnitsUuSoundView {
 
 /// A borrowed view for wall assignments, escape routes and editor spacing.
 pub trait WorldSearch: PlacementReader {
-    fn gather_point(&mut self, target: u64) -> [f32; 3];
     fn valid_ground(&mut self, at: Tile) -> bool;
     fn group_len(&mut self, group: u64) -> i32;
     fn group_unit(&mut self, group: u64, index: i32) -> u64;
@@ -380,15 +379,15 @@ pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
 /// the 2D distance to the target's point (a dead complex unit's model top, else its position; an unplaced target's
 /// tile centre) against `EEIsInGatherReach`.
 pub(super) fn gather_distance_squared(
-    reader: &mut dyn WorldSearch,
+    reader: &mut dyn super::uu::SearchTerrain,
     unit: u64,
     target: u64,
     at: Option<[f32; 3]>,
 ) -> f32 {
-    let unit_position = at.is_none().then(|| reader.placement_position(unit));
+    let unit_position = at.is_none().then(|| reader.unit_point(unit));
     let t = reader.record(target);
     if t.on_map() {
-        let p = reader.gather_point(target);
+        let p = reader.drop_point(target);
         let from = at.or(unit_position).unwrap_or_default();
         Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: from[0], y: from[1] })
     } else {

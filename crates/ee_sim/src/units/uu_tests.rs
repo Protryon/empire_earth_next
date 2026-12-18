@@ -286,6 +286,9 @@ impl SearchTerrain for Mock {
     fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
         a == b
     }
+    fn drop_point(&mut self, target: u64) -> [f32; 3] {
+        self.u(target).position
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3] {
         self.position(obj)
     }
@@ -463,9 +466,7 @@ impl UuHost for Mock {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x + 0.5, y + 0.5)
     }
-    fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        self.u(target).position
-    }
+
     fn part_left_out(&mut self, _piece: u64) -> bool {
         false
     }
@@ -488,13 +489,13 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
     assert_eq!(out, vec![99, c, a, b]);
     // the last tile first; no big unit: no sort
     let mut out = Vec::new();
-    assert_eq!(units_on_tiles(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
+    assert_eq!(units_on_tiles_in(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
     assert_eq!(out, vec![a, b, c]);
     // a big unit: by descending id, once each
     m.units[0].class.mTileSize = 2;
     m.tiles.get_mut(&(3, 2)).unwrap().2.push(a);
     let mut out = Vec::new();
-    assert_eq!(units_on_tiles(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
+    assert_eq!(units_on_tiles_in(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
     assert_eq!(out, vec![c, b, a]);
     let mut out = Vec::new();
     assert_eq!(units_of_type_on_tiles(&mut m, &[[2, 2], [3, 2]], Some(1), 5, &mut out), 2);
@@ -908,6 +909,8 @@ fn an_open_spot_is_the_nearest_free_point_around_the_target() {
     m.units[2].position = [4.5, 5.5, 0.0];
     assert!(find_open_spot(&mut m, me, target, &mut at));
     assert_eq!(at, [4.5, 4.5, 9.0]);
+    // Each scan includes the nearby units, reservations and all blockers.
+    assert_eq!((m.scans, m.reads), (2, 0));
     let _ = b;
 }
 

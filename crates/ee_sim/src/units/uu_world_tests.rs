@@ -162,6 +162,10 @@ impl SearchTerrain for World {
     fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
         a == b
     }
+    fn drop_point(&mut self, target: u64) -> [f32; 3] {
+        let l = self.u(target).location;
+        [l[0], l[1] + 1.0, l[2]]
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3] {
         self.position(obj)
     }
@@ -324,10 +328,7 @@ impl UuHost for World {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
     }
-    fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        let l = self.u(target).location;
-        [l[0], l[1] + 1.0, l[2]]
-    }
+
     fn part_left_out(&mut self, _piece: u64) -> bool {
         false
     }
@@ -340,9 +341,6 @@ impl UuHost for World {
 }
 
 impl WorldSearch for World {
-    fn gather_point(&mut self, target: u64) -> [f32; 3] {
-        self.drop_point(target)
-    }
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         self.tiles.contains_key(&(x, y))
     }

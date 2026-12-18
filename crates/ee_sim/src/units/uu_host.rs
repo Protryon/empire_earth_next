@@ -118,6 +118,9 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool {
         crate::astar::cm_queries::are_connected(self.0, pair[0], pair[1], flags)
     }
+    fn drop_point(&mut self, target: u64) -> [f32; 3] {
+        uu_world_ops::drop_point(self, target)
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)
     }
@@ -242,9 +245,6 @@ impl UuHost for Session<'_> {
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
-    fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        super::uu_cases::read_records_in(self.0, |reader| uu_world_ops::drop_point(reader, target))
-    }
 }
 
 /// Preserve slot zero for GetContinentByID. GetContinentAt treats zero as no continent.
@@ -254,9 +254,6 @@ fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16)
 }
 
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
-    fn gather_point(&mut self, target: u64) -> [f32; 3] {
-        uu_world_ops::drop_point(self, target)
-    }
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }
