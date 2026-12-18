@@ -1278,8 +1278,8 @@ pub(super) struct PassengerReplacement {
 }
 
 impl PassengerReplacement {
-    pub(super) fn new(carrier: u64, old: u64, new: u64) -> Self {
-        Self { carrier, phase: TransferStep::Begin(CargoTransfer::Replace { old, new }) }
+    pub(super) fn new(carrier: u64, transfer: CargoTransfer) -> Self {
+        Self { carrier, phase: TransferStep::Begin(transfer) }
     }
 
     pub(super) fn advance(self, world: &mut crate::World) -> Option<(Self, super::cu_records::FinalRelease)> {

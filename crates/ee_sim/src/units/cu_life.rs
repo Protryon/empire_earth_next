@@ -367,8 +367,11 @@ impl CopyPair<'_> {
             self.retain(Query::HomeBase);
             self.copy(CopyStep::Container);
             let carrier = self.retain(Query::Container);
-            (carrier != 0)
-                .then(|| super::cu_cargo::PassengerReplacement::new(carrier, self.source, self.destination.handle))
+            (carrier != 0).then(|| {
+                let transfer =
+                    super::cu_cargo::CargoTransfer::Replace { old: self.source, new: self.destination.handle };
+                super::cu_cargo::PassengerReplacement::new(carrier, transfer)
+            })
         });
         let step = &mut self.destination;
         if let Some(release) = passenger.and_then(|p| p.advance(step.world)) {
