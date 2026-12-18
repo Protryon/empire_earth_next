@@ -533,7 +533,19 @@ impl<'a> TerrainArchive<'a> {
             map.terrain.save(&mut FileFieldIo(&mut mesh)).map_err(|_| "could not save mesh")?;
         }
         put_bytes(&mut out, mesh.contents())?;
-        put_bytes(&mut out, &cm_io::write_regions_in(world, terrain))?;
+        // The terrain is installed before its units. Herd territory and
+        // exact serials are rebound by the complete unit archive.
+        let regions = if world.areas().herd_count() != 0 {
+            if units.is_none_or(|units| units.player().is_some()) {
+                return Err("herd areas require the full unit archive");
+            }
+            let mut grid = terrain.clone();
+            grid.tables_mut().areas.retain(|entry| world.areas().herd_fields(entry.area).is_none());
+            cm_io::write_regions_in(world, &grid)
+        } else {
+            cm_io::write_regions_in(world, terrain)
+        };
+        put_bytes(&mut out, &regions)?;
         if sight {
             for tile in map.terrain.tile_rows().iter().flat_map(|row| &row.items) {
                 out.extend(tile.reference_count.to_le_bytes());

@@ -530,6 +530,11 @@ impl AreaTable {
         None
     }
 
+    /// Every portable herd must be listed by exactly one player.
+    pub fn herd_count(&self) -> usize {
+        self.herds.len()
+    }
+
     /// The herd's record, borrowed from the table that owns the handle.
     pub fn herd_fields(&self, handle: u64) -> Option<&EeHerdFields> {
         let id = *self.herd_by_handle.get(&handle)?;
