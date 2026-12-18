@@ -11,7 +11,7 @@
 //! the host calls, so no Rust reference to it lives across one.
 
 use crate::gfx::effect_state::SaveVersion;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::EeGfxParticleGround;
@@ -25,6 +25,7 @@ use crate::gfx::effect_glow::{
 use crate::gfx::effect_icons::{marching, marching_file, EeGfxIconUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
 use crate::gfx::effect_parts::{is_parts, parts, parts_file, EeGfx2DPart, EeGfx2DPlace};
+use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_shockwave::{shockwave, shockwave_file};
 use crate::gfx::effect_sprite::{sprite, sprite_file, EeGfx2DPoint};
@@ -101,7 +102,7 @@ pub trait Effect2DHost {
     fn terrain_z(&mut self, x: f32, y: f32) -> f32;
     fn command_texture(&mut self, index: u32) -> EeGfxTexture;
     /// the tests' hosts that make no shockwave answer the origin, no media and no texture
-    fn spawn_point(&mut self, _kind: u32) -> Ge3DPoint {
+    fn spawn_point(&mut self, _kind: TagKind) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn object_media(&mut self) -> i32 {
@@ -111,10 +112,10 @@ pub trait Effect2DHost {
         EeGfxTexture::NONE
     }
     /// the sprites' (the tests' other hosts answer nothing)
-    fn tag_count(&mut self, _kind: u32) -> i32 {
+    fn tag_count(&mut self, _kind: TagKind) -> i32 {
         -1
     }
-    fn tag_point(&mut self, _kind: u32, _index: u32) -> EeGfx2DPoint {
+    fn tag_point(&mut self, _kind: TagKind, _index: u32) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
     }
     fn weapon_point(&mut self) -> Ge3DPoint {
@@ -178,7 +179,8 @@ pub trait Effect2DHost {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         EeGfxIconUnit::default()
     }
-    fn area_effect(&mut self, _kind: i32, _x: f32, _y: f32, _player: u32) -> bool {
+    /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
+    fn area_effect(&mut self, _area_type: i32, _at: Ge2DPoint, _player: u32) -> bool {
         false
     }
     fn ground_point(&mut self, _at: Ge3DPoint) -> EeGfx2DPoint {
@@ -262,7 +264,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn command_texture(&mut self, index: u32) -> EeGfxTexture {
         crate::gfx::ro_units::command_texture(index)
     }
-    fn spawn_point(&mut self, kind: u32) -> Ge3DPoint {
+    fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint {
         self.ask().spawn_point(kind)
     }
     fn object_media(&mut self) -> i32 {
@@ -271,10 +273,10 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.ask().texture_at(index)
     }
-    fn tag_count(&mut self, kind: u32) -> i32 {
+    fn tag_count(&mut self, kind: TagKind) -> i32 {
         self.ask().tag_count(kind)
     }
-    fn tag_point(&mut self, kind: u32, index: u32) -> EeGfx2DPoint {
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {
         self.ask().tag_point(kind, index)
     }
     fn weapon_point(&mut self) -> Ge3DPoint {
@@ -345,7 +347,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.ask().icon_unit()
     }
-    fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
         self.unit.with_views(|views| {
             let exclude = views
                 .source()
@@ -354,8 +356,8 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
             views
                 .world
                 .area_effects
-                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
-                .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
+                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(area_type), player, exclude)
+                .find_in(views.world, at)
                 .is_some()
         })
     }

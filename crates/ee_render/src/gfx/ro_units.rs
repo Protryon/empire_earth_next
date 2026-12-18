@@ -21,8 +21,8 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA,
-    BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, System, BLEND_INV_SRC_ALPHA, BLEND_ONE,
+    BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::ro_media::{self, RoMedia};
 use crate::gfx::units::{
@@ -197,11 +197,11 @@ pub struct EeGfxUnitsScene<'a> {
     /// the unit with the debug label (`gU529044`; -1: none) and that label (`gU529030`, without NUL)
     pub debug_unit: i32,
     pub debug_text: &'a [u8],
-    /// the effects of render queue 3, batched per texture (`DrawPass5`)
-    pub draw_effects: &'a dyn Fn(),
-    /// the models' block begins (true) or ends (false): the wgpu renderer records the models drawn in between and
-    /// draws them at its end
-    pub models: fn(on: bool),
+    /// the effects of render queue 3, batched per texture (`DrawPass5`), in the held graphics system
+    pub draw_effects: &'a dyn Fn(&mut System),
+    /// the models' block begins (true) or ends (false) in the held graphics system: the wgpu renderer records the
+    /// models drawn in between and draws them at its end
+    pub models: fn(&mut System, on: bool),
 }
 
 /// The media (0x5294e0..0x529504): the textures, then the models.
@@ -772,14 +772,18 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
 /// `RenderScene` (0x518203): the selections and rings (not in cinematics), the object and unit models, the buildings
 /// being placed, the air rings and the bars, then the effects' pass 5; the alpha reference put back.
 ///
-/// Its draws are lists made, recorded and replayed in turn by `drawn` (the raster table's `drawn` in the game: `drawn(
-/// draws, record)` makes a list, with reads taken then when `draws`, records into it, replays it), around the hosts'
-/// calls.
-pub fn render_scene(s: &EeGfxUnitsScene<'_>, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
+/// All of it in the graphics system the caller holds (`system`): its draws are lists made, recorded and replayed in
+/// turn by `drawn` (the raster table's `drawn_in` in the game: `drawn(system, draws, record)` makes a list, with reads
+/// taken then when `draws`, records into it, replays it), around the hosts' calls.
+pub fn render_scene(
+    s: &EeGfxUnitsScene<'_>,
+    system: &mut System,
+    mut drawn: impl FnMut(&mut System, bool, &mut dyn FnMut(&mut DrawList)),
+) {
     let l = s.lists();
     let mut alpha_ref = 0.0;
     // the states, the selection and the rings: before the models' recording starts
-    drawn(true, &mut |d| {
+    drawn(system, true, &mut |d| {
         alpha_ref = d.get_alpha_ref();
         d.lighting(EeGfxLighting::SceneFog);
         if !s.cinematic {
@@ -798,16 +802,16 @@ pub fn render_scene(s: &EeGfxUnitsScene<'_>, mut drawn: impl FnMut(bool, &mut dy
         d.lighting(EeGfxLighting::SceneFog);
     });
     // the models, recorded into the models' pass
-    (s.models)(true);
-    drawn(true, &mut |d| {
+    (s.models)(system, true);
+    drawn(system, true, &mut |d| {
         draw_object_models(d, &l, l.objects0, s.camera_yaw);
         draw_unit_models(d, s, &l, l.units0);
         draw_unit_models(d, s, &l, l.units1);
         draw_object_models(d, &l, l.objects1, s.camera_yaw);
     });
-    (s.models)(false);
+    (s.models)(system, false);
     // the ghosts, the selection rings and the bars, then the effects
-    drawn(true, &mut |d| {
+    drawn(system, true, &mut |d| {
         d.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
         for g in l.ghosts {
             draw_placement(d, s, g);
@@ -825,8 +829,8 @@ pub fn render_scene(s: &EeGfxUnitsScene<'_>, mut drawn: impl FnMut(bool, &mut dy
         }
         d.set_culling(CULL_NONE);
     });
-    (s.draw_effects)();
-    drawn(false, &mut |d| d.set_alpha_ref(alpha_ref));
+    (s.draw_effects)(system);
+    drawn(system, false, &mut |d| d.set_alpha_ref(alpha_ref));
 }
 
 /// `DrawLabels` (0x516692): the units' labels (a command's name starting with a blank at the unit, the debug label

@@ -59,6 +59,7 @@ mod stubs {
     }
     pub(crate) fn draw_unit_lists(
         _: &ee_render::gfx::raster::EeGfxRaster,
+        _: &mut ee_render::renderer::system::System,
         _: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
         _: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         _: bool,
@@ -210,10 +211,11 @@ mod imp {
     }
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,
+        system: &mut ee_render::renderer::system::System,
         frame: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
         scene: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         labels: bool,
     ) {
-        ee_render::gfx::units_lists::draw_lists(raster, frame, scene, labels);
+        ee_render::gfx::units_lists::draw_lists(raster, system, frame, scene, labels);
     }
 }

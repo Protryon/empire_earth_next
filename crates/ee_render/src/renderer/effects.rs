@@ -28,16 +28,6 @@ pub enum EffectBatchKind {
     GroundBlended,
 }
 
-impl EffectBatchKind {
-    pub fn from_batch(is_camera: bool) -> EffectBatchKind {
-        if is_camera {
-            EffectBatchKind::CameraAdditive
-        } else {
-            EffectBatchKind::GroundBlended
-        }
-    }
-}
-
 /// One vertex of an effect quad batch: world position, D3D `ARGB` colour dword, and texture coordinate.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EffectVertex {

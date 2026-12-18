@@ -9,7 +9,7 @@
 //! call was empty).
 
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
@@ -116,9 +116,8 @@ fn icon_shown<H: Effect2DHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> 
         return false;
     }
     let radius = if u.land_building { u.tile_size as f32 * 0.5 } else { 0.0 };
-    let x = offset.x + (radius + u.x);
-    let y = offset.y + (radius + u.y);
-    area_type == 0 || !h.area_effect(area_type, x, y, u.player)
+    let at = Ge2DPoint { x: offset.x + (radius + u.x), y: offset.y + (radius + u.y) };
+    area_type == 0 || !h.area_effect(area_type, at, u.player)
 }
 
 /// `LayOutIcons` (0xe42db): the shown offsets at the current angle, the angle advanced by the tick (kept within a

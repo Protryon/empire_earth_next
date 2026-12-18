@@ -76,12 +76,12 @@ impl Effect2DHost for Host {
         self.calls.push(format!("texture {index}"));
         EeGfxTexture::NONE
     }
-    fn tag_count(&mut self, kind: u32) -> i32 {
-        self.calls.push(format!("tags {kind}"));
+    fn tag_count(&mut self, kind: TagKind) -> i32 {
+        self.calls.push(format!("tags {}", kind.0));
         self.tags
     }
-    fn tag_point(&mut self, kind: u32, index: u32) -> EeGfx2DPoint {
-        self.calls.push(format!("tag {kind} {index}"));
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {
+        self.calls.push(format!("tag {} {index}", kind.0));
         EeGfx2DPoint { has: self.complex, point: Ge3DPoint { x: index as f32, y: 1.0, z: 2.0 } }
     }
     fn weapon_point(&mut self) -> Ge3DPoint {

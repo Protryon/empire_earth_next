@@ -71,18 +71,11 @@ fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
     }
     match request.place {
         EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at),
-        EffectPlace::TrackDecal { at, unit_type, heading: [x, y] } if visibility.blood => {
-            effect_obj::decal_host(token).track(effect, &at, track_kind(unit_type), x, y);
+        EffectPlace::TrackDecal { at, unit_type, heading } if visibility.blood => {
+            let animal = crate::gfx::effect_placement::TrackAnimal::of(unit_type);
+            effect_obj::decal_host(token).track(effect, &at, animal, heading);
         }
         _ => {}
-    }
-}
-
-pub(crate) fn track_kind(unit_type: u32) -> u32 {
-    match unit_type {
-        0x124 => crate::gfx::effect_placement::EE_GFX_TRACK_GIRAFFE,
-        0x175 => crate::gfx::effect_placement::EE_GFX_TRACK_HORSE,
-        _ => 0,
     }
 }
 

@@ -831,13 +831,8 @@ pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
 }
 
-/// Draws queued graphic effects of `kind` (`queues_draw`).
-pub(crate) fn effect_queues_draw(kind: u32) {
-    ee_render::renderer::system::with_system(|g| effect_queues_draw_in(g, kind));
-}
-
-/// [`effect_queues_draw`] for a caller that holds the graphics system: the effects' block and queue `kind` drawn in
-/// it, nothing locking.
+/// Draws queued graphic effects of `kind` (`queues_draw`) in the graphics system the caller holds: the effects' block
+/// and queue `kind` drawn in it, nothing locking.
 pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, kind: u32) {
     // Queue 3 is EEE3DGoal's 2D text overlay (R3.7 in-world 2D); queues 2, 4, 5, 6 are 3D effects (R3.6).
     let record = kind != 3;
