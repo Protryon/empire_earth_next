@@ -51,6 +51,10 @@ impl Batch<'_, '_> {
                     out.push(1);
                     put_bytes(&mut out, bytes)?;
                 }
+                Supplement::Text(bytes) => {
+                    out.push(4);
+                    put_bytes(&mut out, bytes)?;
+                }
                 Supplement::CollisionMode(mode) => {
                     out.push(2);
                     out.extend(mode.to_le_bytes());
@@ -87,6 +91,7 @@ impl<'a> Reader<'a> {
                 let (can_buy, allow_custom) = self.flags()?;
                 Supplement::Civilization { name: self.bytes()?, resource, can_buy, allow_custom }
             }
+            4 => Supplement::Text(self.bytes()?),
             _ => return Err("unknown command supplement"),
         })
     }

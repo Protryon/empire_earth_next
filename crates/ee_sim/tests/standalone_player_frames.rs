@@ -150,6 +150,11 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
     request.fields[record_member(request.kind, 1).offset as usize] = 2;
     ee_sim::netmsg::bodies::Record::new(request.kind, &mut request.fields).set_i32(2, 42);
     request.list = UPGRADES;
+    for name in [Supplement::None, Supplement::Text(b"Proposal")] {
+        let local = LocalInputs { fields: &[name], ..Default::default() };
+        cursor.play_with_local(&store, RULES, header(1), &mut [request], local).unwrap();
+        store.inspect(|world| assert!(!world.player(player(2)).unwrap().saved.mCivUpgradesPurchased));
+    }
     let approval = Message { kind: EEMessageID::kMessageCivUpgradesPurchased as u8, ..request };
     let grant =
         |resource, name: &'static [u8]| Supplement::Civilization { name, resource, can_buy: true, allow_custom: true };
@@ -175,6 +180,25 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
         assert_eq!(p.civilization.mName.bytes_vec(), b"Rome");
         assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[2, 1]);
     });
+}
+
+#[test]
+fn recording_a_filename_does_not_run_the_host_save_or_load() {
+    use ee_sim::units::tick_driver::offline::{Batch, RestoredBatch, Turn};
+
+    let message = frame(EEMessageID::kMessageLoadOrSaveGame);
+    let mut commands = [message];
+    let batch = Batch { header: header(1), messages: &mut commands, ticks_per_second: 2, cheats_enabled: false };
+    let turn = Turn { message_fields: &[Supplement::Text(b"archive.ees")], ..Default::default() };
+    let bytes = batch.checkpoint(&turn).unwrap();
+    let mut saved = RestoredBatch::restore(&bytes).unwrap();
+    let (batch, turn) = saved.resume(Turn::default());
+    assert_eq!(batch.checkpoint(&turn).unwrap(), bytes);
+    let local = LocalInputs { fields: turn.message_fields, ..Default::default() };
+    assert_eq!(
+        Cursor::default().play_with_local(&session(), RULES, batch.header, batch.messages, local),
+        Err(Error::Unsupported { index: 0, kind: message.kind })
+    );
 }
 
 #[test]

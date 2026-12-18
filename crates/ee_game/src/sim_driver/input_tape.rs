@@ -2,6 +2,10 @@
 //! EEIT v1 is a sequence of (completed PT, byte length, EEIB section).
 //! Both numbers are little-endian u32. A zero length marks a successful
 //! save after earlier commands at that PT, including zero-tick batches.
+//! Record the admitted data even for host operations. Lobby changes,
+//! save/load I/O and engine packets other than removal are not executed
+//! by standalone replay. A local civilization request without an admitted
+//! grant does not reconstruct its live host's approval or refusal.
 use crate::{
     gamecpp::{mrecord, msg_direct},
     lle::{nemsg, netrecord},
@@ -100,23 +104,7 @@ pub(crate) struct Capture<'a> {
 
 impl Capture<'_> {
     pub(crate) fn push(&mut self, input: usize, target: u8, kind: u8) {
-        let slot = nemsg::originating_slot(input);
-        let (fast, fields, list, extra) = if nemsg::is_game(input) {
-            let (fast, fields, list) = mrecord::tape_fields(input);
-            (fast, fields, list, Extra::read(input, kind))
-        } else {
-            let mut fields = [0; mrecord::MR_RECORD_BYTES];
-            if kind == 0x2b {
-                for (i, field) in fields[..4].iter_mut().enumerate() {
-                    *field = netrecord::integer(input, i as u32, 1) as u8;
-                }
-            }
-            // Retain the original engine packet for diagnostics, including
-            // unsupported kinds. Only player removal has a simulation body.
-            (0, fields, Arc::from(nemsg::export_msg_bytes(input)), Extra::None)
-        };
-        let message = Message { slot, target, kind, fast, fields, list: &[] };
-        self.batch.inputs.push(Input { message, list, extra });
+        self.batch.inputs.push(Input::snapshot(input, target, kind));
     }
 
     pub(crate) fn finish(self) {
@@ -159,27 +147,50 @@ struct Input {
     extra: Extra,
 }
 
+impl Input {
+    fn snapshot(input: usize, target: u8, kind: u8) -> Self {
+        let (slot, fast, fields, list, extra) = if nemsg::is_game(input) {
+            let mrecord::TapeFields { slot, fast, mut fields, list, text } = mrecord::tape_fields(input);
+            let extra = Extra::read(kind, &mut fields, text);
+            (slot, fast, fields, list, extra)
+        } else {
+            let mut fields = [0; mrecord::MR_RECORD_BYTES];
+            if kind == 0x2b {
+                for (i, field) in fields[..4].iter_mut().enumerate() {
+                    *field = netrecord::integer(input, i as u32, 1) as u8;
+                }
+            }
+            // Retain the original engine packet for diagnostics, including
+            // unsupported kinds. Only player removal has a simulation body.
+            (nemsg::originating_slot(input), 0, fields, Arc::from(nemsg::export_msg_bytes(input)), Extra::None)
+        };
+        let message = Message { slot, target, kind, fast, fields, list: &[] };
+        Self { message, list, extra }
+    }
+}
+
 enum Extra {
     None,
     Chat(Arc<[u8]>),
+    Text(Arc<[u8]>),
     Collision(i32),
     Civilization { name: Arc<[u8]>, resource: i32, can_buy: bool, allow_custom: bool },
 }
 
 impl Extra {
-    fn read(input: usize, kind: u8) -> Self {
+    fn read(kind: u8, fields: &mut [u8], text: Option<Arc<[u8]>>) -> Self {
         if kind == Kind::kMessageChat as u8 || kind == Kind::kMessageInGameChat as u8 {
-            Self::Chat(mrecord::string(input))
+            Self::Chat(text.expect("chat string"))
         } else if kind == Kind::kMessageChangeSelectedUnitCollisionSphere as u8 {
             Self::Collision(crate::gamecpp::globals::get!(gCollisionSphereMode))
         } else if kind == Kind::kMessageCivUpgradesPurchased as u8 {
-            let resource = mrecord::word(input, 2) as i32;
+            let resource = ee_sim::netmsg::bodies::Record::new(kind, fields).i32(2);
             // Match WStr::resource's fallback without posting an extra native error.
             let name = (resource != 0)
                 .then(|| ee_base::util::strings::resource_string_for_get(resource as u16))
                 .flatten()
                 .map(|bytes| Arc::from(bytes.strip_suffix(b"\0").unwrap_or(&bytes)))
-                .unwrap_or_else(|| mrecord::string(input));
+                .unwrap_or_else(|| text.expect("civilization name"));
             Self::Civilization {
                 name,
                 resource,
@@ -187,7 +198,7 @@ impl Extra {
                 allow_custom: crate::civilization::allow_custom(),
             }
         } else {
-            Self::None
+            text.map_or(Self::None, Self::Text)
         }
     }
 
@@ -195,6 +206,7 @@ impl Extra {
         match self {
             Self::None => Supplement::None,
             Self::Chat(text) => Supplement::Chat(text),
+            Self::Text(text) => Supplement::Text(text),
             Self::Collision(mode) => Supplement::CollisionMode(*mode),
             Self::Civilization { name, resource, can_buy, allow_custom } => {
                 Supplement::Civilization { name, resource: *resource, can_buy: *can_buy, allow_custom: *allow_custom }
@@ -207,6 +219,63 @@ impl Extra {
 mod tests {
     use super::*;
     use ee_sim::units::tick_driver::offline::RestoredBatch;
+
+    #[test]
+    fn local_record_supplements_and_ids_survive_packet_release() {
+        use mrecord::{EeGamecppMrValue as V, Ids};
+        let snapshot = |kind: Kind, values: &[V<'_>]| {
+            let m = mrecord::new_record(kind as u8, values);
+            nemsg::set_originating_slot(m, 8);
+            nemsg::set_slot(m, false, 4);
+            mrecord::set_fast_id(m, 0xf1);
+            let saved = Input::snapshot(m, nemsg::for_specific_slot(m), nemsg::message_type(m));
+            mrecord::list_assign_slice(m, &[]);
+            nemsg::release(m);
+            saved
+        };
+        let request = snapshot(
+            Kind::kMessageCivUpgradesRequested,
+            &[V::integer(2), V::integer(-19), V::ids(Ids::Upgrades(&[0x8000_002a, 7])), V::string(b"R\xffme\0extra")],
+        );
+        let save = snapshot(
+            Kind::kMessageLoadOrSaveGame,
+            &[
+                V::integer(0),
+                V::integer(1),
+                V::integer(3),
+                V::integer(6),
+                V::integer(0),
+                V::integer(12),
+                V::string(b""),
+            ],
+        );
+        let farm = snapshot(Kind::kMessageReplantFarms, &[V::integer(0x8000_0002)]);
+        let chat = snapshot(Kind::kMessageInGameChat, &[V::string(b"hey")]);
+        let batch = Recorded {
+            header: TickHeader { inputs: 4, ticks: 1, speed_divisor: 40 },
+            rate: 40,
+            local: None,
+            cheats: false,
+            scenario: false,
+            dialog: None,
+            inputs: vec![request, save, farm, chat],
+        };
+        let bytes = batch.encode().unwrap();
+        let mut restored = RestoredBatch::restore(&bytes).unwrap();
+        let (decoded, turn) = restored.resume(Turn::default());
+        let [request, save, farm, _] = decoded.messages else { panic!("missing commands") };
+        assert_eq!((request.slot, request.target, request.fast), (8, 4, 0xf1));
+        assert_eq!(request.list, &[42, 0, 0, 128, 7, 0, 0, 0]);
+        use ee_sim::netmsg::bodies::Record;
+        assert_eq!(Record::new(request.kind, &mut request.fields).i32(2), -19);
+        assert_eq!(Record::new(save.kind, &mut save.fields).u32(6), 12);
+        assert_eq!(Record::new(farm.kind, &mut farm.fields).u32(1), 0x8000_0002);
+        assert!(matches!(
+            turn.message_fields,
+            [Supplement::Text(name), Supplement::Text(file), Supplement::None, Supplement::Chat(chat)]
+                if *name == b"R\xffme" && file.is_empty() && *chat == b"hey"
+        ));
+    }
 
     #[test]
     fn preserves_directed_and_broadcast_inputs_at_the_same_pt_as_a_save() {
