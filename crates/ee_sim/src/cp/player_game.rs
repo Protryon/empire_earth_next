@@ -810,7 +810,7 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
                 break;
             }
             std::ops::ControlFlow::Continue(trace) => {
-                trace.write(owner, me, unit);
+                trace.write();
                 phase = Departure::AfterTrace;
             }
         }
@@ -894,7 +894,6 @@ pub(crate) struct DamageTaken {
 
 pub(crate) enum DamageResponse {
     Naval(crate::world::view::WorldPublication, crate::ai::next_game::reflex::NavalFlight),
-    Trace(crate::world::view::WorldPublication),
     Danger(crate::world::view::WorldPublication, bool),
 }
 
@@ -955,9 +954,7 @@ impl DamageTaken {
                     let p = world.player_by_handle_mut(me.0).expect("registered player");
                     p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
                     if crate::ai::personality::trace_on(&self.ctx.session) {
-                        if let Some(publication) = crate::ai::next_game::trace_publication(p) {
-                            return Some(DamageResponse::Trace(publication));
-                        }
+                        crate::ai::next_game::trace_hit_in(world, me, self.attacker, self.unit);
                     }
                 }
                 ops::DamageStep::Danger => {
@@ -988,19 +985,11 @@ impl DamageTaken {
         let cp = Cp { owner, ctx };
         let me = cp.cp_handle();
         match response {
-            DamageResponse::Naval(publication, flight) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
-                &cp,
-                owner,
-                &publication.read_for(owner),
-                me,
-                flight,
-            ),
-            DamageResponse::Trace(publication) => {
-                crate::ai::next_game::trace_hit_in(owner, &publication.read_for(owner), me, self.attacker, self.unit)
+            DamageResponse::Naval(publication, flight) => {
+                crate::ai::next_game::reflex::ee_ai_next_naval_flee(&cp, &publication.read_for(owner), me, flight)
             }
             DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::ee_ai_next_note_danger(
                 &cp,
-                owner,
                 &publication.read_for(owner),
                 me,
                 self.unit,
