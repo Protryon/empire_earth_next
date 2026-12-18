@@ -15,13 +15,28 @@ pub(crate) fn installed() -> bool {
     crate::sim_world::shared().minimap.installed()
 }
 
-/// Retain the map's own camera and recording throughout a redraw, including its tile callbacks.
-pub(crate) fn with_map_mut<R>(
-    visit: impl FnOnce(&mut EeRtsMiniMapFields, &ee_sim::world::game_hooks::SharedWorld) -> R,
-) -> Option<R> {
-    let shared = crate::sim_world::shared();
-    shared.minimap.visit(|map| visit(map, &shared))
+pub(crate) fn with_map_mut<R>(visit: impl FnOnce(&mut EeRtsMiniMapFields) -> R) -> Option<R> {
+    let map = crate::sim_world::shared().minimap.clone();
+    map.visit(visit)
 }
+
 pub(crate) fn with_map<R>(read: impl FnOnce(&EeRtsMiniMapFields) -> R) -> Option<R> {
-    with_map_mut(|map, _| read(map))
+    with_map_mut(|map| read(map))
+}
+
+#[test]
+fn map_callbacks_keep_the_installed_layers_without_pinning_the_session() {
+    let shared = crate::sim_world::shared();
+    shared.minimap.install();
+    let owners = std::sync::Arc::strong_count(&shared);
+    with_map_mut(|old| {
+        assert_eq!(std::sync::Arc::strong_count(&shared), owners);
+        old.layers.width = 19;
+        shared.minimap.install();
+        with_map_mut(|new| new.layers.width = 42).unwrap();
+        assert_eq!(old.layers.width, 19);
+    })
+    .unwrap();
+    assert_eq!(with_map(|map| map.layers.width), Some(42));
+    shared.minimap.remove();
 }

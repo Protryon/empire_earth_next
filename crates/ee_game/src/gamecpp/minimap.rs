@@ -14,6 +14,7 @@ use crate::app::minimap::{EeAppMiniMapItem, MiniMapHost, TileSight};
 use crate::app::world_capture::ee_app_capture_minimap_pixels;
 use crate::rts::minimap::{with_map, with_map_mut};
 use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot};
+use ee_sim::app::minimap_state::MiniMap;
 use ee_sim::terrain::TerrainField;
 use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::camera_targets::CameraTargets;
@@ -137,7 +138,7 @@ pub fn ee_gamecpp_minimap_set_map(map: P) {
         width: r.mL195614 as i32,
         size: r.mSize as i32,
     });
-    with_map_mut(|map, _| {
+    with_map_mut(|map| {
         map.has_map = true;
         let layers = &mut map.layers;
         layers.map_to_pixel = t.map_to_pixel;
@@ -151,26 +152,37 @@ pub fn ee_gamecpp_minimap_set_map(map: P) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn flush_redraw(shared: &ee_sim::world::game_hooks::SharedWorld) {
-    if shared.minimap.take_redraw_request() {
-        redraw_if_installed();
+pub(crate) fn flush_redraw(minimap: &MiniMap, camera: &CameraTargets) {
+    if minimap.take_redraw_request() {
+        redraw(minimap, camera);
     }
 }
 
 pub(crate) fn redraw_if_installed() {
-    if crate::rts::minimap::installed() {
-        ee_gamecpp_minimap_redraw();
+    let (minimap, camera) = display();
+    if minimap.installed() {
+        redraw(&minimap, &camera);
     }
 }
 
+fn display() -> (std::sync::Arc<MiniMap>, std::sync::Arc<CameraTargets>) {
+    let shared = crate::sim_world::shared();
+    (shared.minimap.clone(), shared.camera.clone())
+}
+
 pub fn ee_gamecpp_minimap_redraw() {
+    let (minimap, camera) = display();
+    redraw(&minimap, &camera);
+}
+
+fn redraw(minimap: &MiniMap, camera: &CameraTargets) {
     let world = PublishedWorld::capture();
     if world.map == 0 {
         return;
     }
     let r = *super::map::rts(world.map);
-    with_map_mut(|map, shared| {
-        let mut host = MiniMapIoHost::new(&world, &shared.camera);
+    minimap.visit(|map| {
+        let mut host = MiniMapIoHost::new(&world, camera);
         map.layers.width = r.mL195614;
         map.layers.height = r.mL195610;
         map.layers.redraw(&mut host);
@@ -188,13 +200,13 @@ pub fn ee_gamecpp_minimap_recolor() {
         units[i] = pack_a4r4g4b4(color);
         colors[i] = pack_a4r4g4b4(shade);
     }
-    with_map_mut(|map, _| map.layers.recolor(&units, &colors));
+    with_map_mut(|map| map.layers.recolor(&units, &colors));
 }
 
 /// Refresh the camera trapezoid from one viewport and transform.
 pub fn ee_gamecpp_minimap_refresh() {
     let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
-    with_map_mut(|map, _| {
+    with_map_mut(|map| {
         let view = ee_render::gfx::minimap::view_trapezoid(
             &super::rast::game_viewport(),
             orthographic,
@@ -223,12 +235,18 @@ pub fn ee_gamecpp_minimap_redraw_rect(tiles: [i32; 4]) {
 
 fn redraw_pixels(rect: [i32; 4]) {
     #[cfg(not(test))]
-    with_map_mut(|map, shared| {
-        let mut host = MiniMapIoHost::new(&PublishedWorld::capture(), &shared.camera);
-        map.layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
-            ee_app_capture_minimap_pixels(&shared.recording, rect, bits, pitch);
+    {
+        let (minimap, camera, recording) = {
+            let shared = crate::sim_world::shared();
+            (shared.minimap.clone(), shared.camera.clone(), shared.recording.clone())
+        };
+        minimap.visit(|map| {
+            let mut host = MiniMapIoHost::new(&PublishedWorld::capture(), &camera);
+            map.layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
+                ee_app_capture_minimap_pixels(&recording, rect, bits, pitch);
+            });
         });
-    });
+    }
     #[cfg(test)]
     let _ = rect;
 }

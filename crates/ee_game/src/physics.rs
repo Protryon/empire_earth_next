@@ -1203,7 +1203,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
             }
         });
         let shared = session(p);
-        crate::gamecpp::minimap::flush_redraw(&shared);
+        crate::gamecpp::minimap::flush_redraw(&shared.minimap, &shared.camera);
     }
     #[cfg(not(test))]
     let check = {
