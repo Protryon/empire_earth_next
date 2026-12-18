@@ -9,10 +9,14 @@ use super::{
 };
 use ee_base::math::um::lrintf;
 
-pub(super) fn start(step: &mut DisasterStep<'_>, from: Option<ee_base::math::types::Ge3DPoint>) -> bool {
-    fx::travel(step, from);
-    step.commit();
-    OrderMedia::StartSound { handle: step.handle }.emit(step.owner);
+pub(super) fn start(
+    step: &mut DisasterStep<'_>,
+    from: Option<ee_base::math::types::Ge3DPoint>,
+    sim_world: &mut crate::World,
+) -> bool {
+    fx::travel(step, from, sim_world);
+    step.commit(sim_world);
+    OrderMedia::StartSound { handle: step.handle }.emit(step.owner, sim_world);
     step.fields.mBoolPlaceHolder1 = false;
     true
 }
@@ -116,15 +120,20 @@ impl Pulse {
 }
 
 #[cfg(not(test))]
-pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, random: &ee_base::random::RandomStream) -> i32 {
+pub(super) fn update(
+    step: &mut DisasterStep<'_>,
+    elapsed: f32,
+    random: &ee_base::random::RandomStream,
+    sim_world: &mut crate::World,
+) -> i32 {
     let time_alive = step.fields.mTimeAlive + elapsed;
     let wave = Wave::advance(step.class, &step.fields, elapsed);
     let pulse = Pulse::Begin { elapsed, open_cracks: wave.open_cracks };
-    super::calamity_damage::earthquake(step, pulse, wave.radius, random);
-    fx::camera(step, wave.seconds, random);
-    step.commit();
+    super::calamity_damage::earthquake(step, pulse, wave.radius, random, sim_world);
+    fx::camera(step, wave.seconds, random, sim_world);
+    step.commit(sim_world);
     let volume = volume(step.class, step.fields.mBoolPlaceHolder1);
-    OrderMedia::QuakeSound { handle: step.handle, volume }.emit(step.owner);
+    OrderMedia::QuakeSound { handle: step.handle, volume }.emit(step.owner, sim_world);
     step.fields.mTimeAlive = time_alive;
     if wave.finished {
         7
@@ -134,8 +143,8 @@ pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, random: &ee_base
 }
 
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut DisasterStep<'_>) {
-    OrderMedia::StopSounds { handle: step.handle }.emit(step.owner);
+pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
+    OrderMedia::StopSounds { handle: step.handle }.emit(step.owner, sim_world);
 }
 
 #[cfg(test)]
@@ -185,6 +194,7 @@ mod tests {
 
     #[test]
     fn crack_delivery_precedes_damage_but_cannot_resample_the_variant() {
+        let sim_world = &mut crate::World::new();
         use crate::world::{game_hooks::WorldStore, heads::CalamityHead};
         let owner = WorldStore::new(crate::World::new());
         let class = quake();
@@ -196,7 +206,7 @@ mod tests {
             assert!(!step.fields.mBoolPlaceHolder1);
             assert_eq!(step.fields.mIntPlaceHolder1, 0);
         });
-        fx::cracks(&mut step, &stream);
+        fx::cracks(&mut step, &stream, sim_world);
         owner.update(|world| {
             let mut data = SimulationData::default();
             data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 3., ..Default::default() });

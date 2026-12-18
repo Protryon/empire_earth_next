@@ -8,8 +8,8 @@ pub fn at(store: &WorldStore, now: i32) {
             ..world.shared.clock.saved()
         })
     });
-    let mut tick = pm::PathUpdate::begin(store).unwrap();
-    while let Some(mut edit) = tick.run() {
+    let mut tick = store.update(|sim_world| pm::PathUpdate::begin(store, sim_world).unwrap());
+    while let Some(mut edit) = store.update(|sim_world| tick.run(sim_world)) {
         while let Some(output) = store.update(|world| edit.advance(world)) {
             let Some(repair) = output.commit() else { break };
             edit = pm::PathMutation::Repair(repair);

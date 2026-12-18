@@ -38,8 +38,13 @@ type P = usize;
 
 /// `player->SetUnitClassMedia(unit_type, 0x7f)` (every media kind; the pre-loader's own case, which the tech tree's
 /// and the calamities' media loads share).
-pub fn set_unit_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, unit_type: i64) {
-    player_media(owner, player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
+pub fn set_unit_class_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+    unit_type: i64,
+    sim_world: &mut ee_sim::World,
+) {
+    player_media(owner, player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD, sim_world);
 }
 
 #[cfg(not(test))]
@@ -48,10 +53,11 @@ fn player_media(
     player: P,
     unit_type: i64,
     media_op: ee_sim::units::upgrade_media::Request,
+    sim_world: &mut ee_sim::World,
 ) {
     // SAFETY: `player` is a live `EEPlayer*`
     {
-        crate::gamecpp::player_class_media(owner, player, unit_type as i32, media_op);
+        crate::gamecpp::player_class_media(owner, player, unit_type as i32, media_op, sim_world);
     }
 }
 
@@ -61,6 +67,7 @@ fn player_media(
     _player: P,
     _unit_type: i64,
     _media_op: ee_sim::units::upgrade_media::Request,
+    _sim_world: &mut ee_sim::World,
 ) {
     panic!("no C++ in the tests (player_media)")
 }
@@ -102,9 +109,8 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
         MESSAGE_QUIT => state().quit = true,
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(dispatch),
-        MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => {
-            let _scope = crate::sim_world::WorldScope::write();
-            let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
+        MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => dispatch.owner.command(|sim_world| {
+            let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
             if player != 0 {
                 if let Ok(index) = u16::try_from(parameter2) {
                     ee_sim::units::upgrade_media::UpgradeRequest::class(
@@ -113,17 +119,17 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
                         message == MESSAGE_LOAD_CLASS,
                         true,
                     )
-                    .submit(dispatch.owner);
+                    .submit(dispatch.owner, sim_world);
                 }
             }
-        }
-        MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => {
-            let _scope = crate::sim_world::WorldScope::write();
-            let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
+        }),
+        MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => dispatch.owner.command(|sim_world| {
+            let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
-                    crate::tech_tree::objects::player_tree(player),
+                    crate::tech_tree::objects::player_tree(player, sim_world),
                     parameter2 as isize as i32,
+                    sim_world,
                 );
                 if let Some(node) = node {
                     crate::tech_tree::objects::ee_gamecpp_tech_obj_media(
@@ -131,10 +137,11 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
                         node,
                         player as *mut std::ffi::c_void,
                         message == MESSAGE_LOAD_TECHNOLOGY,
+                        sim_world,
                     );
                 }
             }
-        }
+        }),
         MESSAGE_LOAD_GAME => {
             if let Some(loader) = dispatch.queue.current() {
                 load_game(dispatch.owner, &loader.thread, parameter1 != 0, parameter2 != 0);
@@ -158,7 +165,7 @@ fn load_game(
     clear_world: bool,
 ) {
     let error = crate::gamecpp::wstr::WStr::new();
-    let options = crate::gamecpp::global_objects::copy_lobby_options(owner);
+    let options = owner.command(|sim_world| crate::gamecpp::global_objects::copy_lobby_options(owner, sim_world));
     let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);
     let priority = thread.priority();
     thread.set_priority(ee_base::ts::ThreadPriority::AboveNormal);
@@ -170,15 +177,22 @@ fn load_game(
     if !skip_game_media {
         crate::gamecpp::with_world_read_lock(crate::gamecpp::startup::ee_gamecpp_startup_load_media);
     }
-    let scope = crate::sim_world::WorldScope::write();
-    let load_type = crate::gamecpp::records::lobby_options().mLoadType as i64;
+    let scope = crate::sim_world::WorldScope::write_guard();
+    let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        crate::gamecpp::records::with_world_fields_mut(|r| r.mLoadingSavedGame = true);
+        crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = true);
     }
     let state = crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast();
-    let created =
-        crate::gamecpp::state::ee_gamecpp_state_create(owner, state, options.0 as *mut c_void, error.0 as *mut c_void);
+    let created = owner.command(|sim_world| {
+        crate::gamecpp::state::ee_gamecpp_state_create(
+            owner,
+            state,
+            options.0 as *mut c_void,
+            error.0 as *mut c_void,
+            sim_world,
+        )
+    });
     drop(scope);
     if let Some(start) = created {
         if clear_world {
@@ -186,25 +200,28 @@ fn load_game(
             #[cfg(not(test))]
             crate::gamecpp::scenario_host::graphics_post(0x504, 0);
             crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-            let _scope = crate::sim_world::WorldScope::write();
-            crate::gamecpp::world::clear_g_world(owner);
+            let _scope = crate::sim_world::WorldScope::write_guard();
+            owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
             crate::physics::ee_physics_clear_server_messages(globals::get!(gPhysics));
         }
         crate::screens::ui_objects::ui_set_load_progress(0.6);
         crate::screens::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
-        crate::gamecpp::world::ee_gamecpp_world_start_game(
-            owner,
-            crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast(),
-            crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast(),
-            start,
-            false,
-        );
+        owner.command(|sim_world| {
+            crate::gamecpp::world::ee_gamecpp_world_start_game(
+                owner,
+                owner.shared().host_world_ptr().cast(),
+                crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast(),
+                start,
+                true,
+                sim_world,
+            )
+        });
         crate::screens::ui_objects::ui_resume_graphics();
     }
-    let scope = crate::sim_world::WorldScope::write();
+    let scope = crate::sim_world::WorldScope::write_guard();
     crate::gamecpp::state::ee_gamecpp_state_reset(state);
     if saved {
-        crate::gamecpp::records::with_world_fields_mut(|r| r.mLoadingSavedGame = false);
+        crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = false);
     }
     drop(scope);
     if created.is_some() {
@@ -225,9 +242,9 @@ fn load_game(
         } else {
             0xfe
         };
-        let id = crate::gamecpp::with_world_read_lock(|| {
-            let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-            crate::gamecpp::player_id(player)
+        let id = owner.command(|sim_world| {
+            let player = crate::gamecpp::map::local_player(sim_world);
+            crate::gamecpp::player_id(player, sim_world)
         });
         let values = [slot, id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response = crate::gamecpp::mrecord::new_record(
@@ -242,7 +259,7 @@ fn load_game(
             );
         }
     } else {
-        crate::gamecpp::utilities::exit_game();
+        owner.command(|sim_world| crate::gamecpp::utilities::exit_game(sim_world));
         crate::gamecpp::server_direct::error_display(
             &crate::gamecpp::wstr::bytes(error.0),
             Some(load_game_error_done),
@@ -324,6 +341,7 @@ pub fn ee_preload_construct(
     owner: &'static crate::sim_world::WorldCell,
     shared: &Arc<ee_sim::world::game_hooks::SharedWorld>,
     priority: ee_base::ts::ThreadPriority,
+    _sim_world: &mut ee_sim::World,
 ) -> *mut c_void {
     let verify = |ok: bool, line: i64| crate::gamecpp::gameops_direct::verify(0, &[i64::from(ok), line], &[]);
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));

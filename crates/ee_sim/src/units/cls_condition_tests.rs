@@ -131,12 +131,12 @@ impl Mock {
 }
 
 impl TriggerRecords for Mock {
-    fn gate_near(&mut self, source: &Condition, passers: bool) -> bool {
+    fn gate_near(&mut self, source: &Condition, passers: bool, _sim_world: &crate::World) -> bool {
         let key = (Trace::GateNear, source.unit, source.class, i64::from(passers));
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn landing(&mut self, source: &Condition, _animal: bool) -> Option<Landing> {
+    fn landing(&mut self, source: &Condition, _animal: bool, _sim_world: &crate::World) -> Option<Landing> {
         assert_eq!((source.class, source.unit), (CLASS, UNIT));
         self.landing
     }
@@ -309,11 +309,11 @@ impl TriggerRecords for Mock {
 }
 impl CondHost for Mock {
     type TriggerRecords<'w> = Mock;
-    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R) -> R {
+    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R, _sim_world: &crate::World) -> R {
         self.reads += 1;
         decision(self)
     }
-    fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState) -> bool {
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState, _sim_world: &mut crate::World) -> bool {
         if let Some(power) = self.power_on_callback.take() {
             self.units.get_mut(&unit).unwrap().cx.mPower = power;
         }
@@ -322,57 +322,57 @@ impl CondHost for Mock {
         }
         self.answer(Trace::GoalCondition, unit, active.goal.unwrap().obj, i64::from(event)) != 0
     }
-    fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
+    fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::WaypointStep, unit, 0, check as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn in_reach(&mut self, unit: u64, target: u64) -> bool {
+    fn in_reach(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::InReach, unit, target, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn can_reach(&mut self, unit: u64, target: u64) -> bool {
+    fn can_reach(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::CanReach, unit, target, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn condition_target(&mut self, unit: u64) -> u64 {
+    fn condition_target(&mut self, unit: u64, _sim_world: &mut crate::World) -> u64 {
         let key = (Trace::ConditionTarget, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() as u64
     }
-    fn distance_3d(&mut self, unit: u64, _point: [f32; 3]) -> f32 {
+    fn distance_3d(&mut self, unit: u64, _point: [f32; 3], _sim_world: &crate::World) -> f32 {
         let key = (Trace::Distance3D, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn conversion_cost(&mut self, unit: u64) -> i32 {
+    fn conversion_cost(&mut self, unit: u64, _sim_world: &crate::World) -> i32 {
         let key = (Trace::ConversionCost, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() as i32
     }
-    fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
+    fn hit_distance(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> f32 {
         let key = (Trace::HitDistance, unit, target, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn enemy_in_range(&mut self, unit: u64) -> bool {
+    fn enemy_in_range(&mut self, unit: u64, _sim_world: &crate::World) -> bool {
         let key = (Trace::EnemyInRange, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn can_convert(&mut self, unit: u64, target: u64) -> bool {
+    fn can_convert(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::CanConvert, unit, target, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn sunk_top_z(&mut self, unit: u64) -> f32 {
+    fn sunk_top_z(&mut self, unit: u64, _sim_world: &crate::World) -> f32 {
         let key = (Trace::SunkTopZ, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
+    fn drop_location(&mut self, unit: u64, _sim_world: &mut crate::World) -> (u64, [f32; 3]) {
         let key = (Trace::DropLocation, unit, 0, 0);
         self.log.push((key.0, key.3));
         (
@@ -380,12 +380,12 @@ impl CondHost for Mock {
             self.points.get(&(key.0, key.1)).copied().unwrap_or_default(),
         )
     }
-    fn obstacle(&mut self, unit: u64) -> bool {
+    fn obstacle(&mut self, unit: u64, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::Obstacle, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn attack_nearby(&mut self, unit: u64, class: u64, request: NearbyRequest) -> bool {
+    fn attack_nearby(&mut self, unit: u64, class: u64, request: NearbyRequest, _sim_world: &mut crate::World) -> bool {
         if request.check_targeting && !self.permits(unit, OrderRule::Target) {
             return false;
         }
@@ -394,25 +394,25 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn start_next_build(&mut self, unit: u64) -> bool {
+    fn start_next_build(&mut self, unit: u64, _sim_world: &mut crate::World) -> bool {
         self.answer(Trace::BuildQueue, unit, 0, 1) != 0
     }
-    fn member(&mut self, unit: u64, class: u64, member: Member) -> bool {
+    fn member(&mut self, unit: u64, class: u64, member: Member, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::Member, unit, class, member as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn launch(&mut self, unit: u64, clearance: bool) -> bool {
+    fn launch(&mut self, unit: u64, clearance: bool, _sim_world: &mut crate::World) -> bool {
         let key = (Trace::Launch, unit, 0, i64::from(clearance));
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
+    fn bomb_on_target(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) -> bool {
         assert_eq!((class, unit), (CLASS, UNIT));
         assert_eq!(self.landing, Some(Landing::CheckBomb));
         true
     }
-    fn away_from_goal(&mut self, class: u64, unit: u64) -> bool {
+    fn away_from_goal(&mut self, class: u64, unit: u64, _sim_world: &crate::World) -> bool {
         assert_eq!((class, unit), (CLASS, UNIT));
         assert_eq!(self.landing, Some(Landing::CheckCarrier));
         false
@@ -431,8 +431,8 @@ fn with(category: u32) -> Mock {
     m
 }
 
-fn answer(m: &mut Mock, event: u32) -> i32 {
-    match condition(m, CLASS, UNIT, event) {
+fn answer(m: &mut Mock, event: u32, sim_world: &mut crate::World) -> i32 {
+    match condition(m, CLASS, UNIT, event, sim_world) {
         Answer::Value(v) => v,
         Answer::Combat(k) => panic!("a shot's answer {k:?}"),
     }
@@ -440,92 +440,98 @@ fn answer(m: &mut Mock, event: u32) -> i32 {
 
 #[test]
 fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     m.units.get_mut(&UNIT).unwrap().cx.mReloadTimer = 4;
-    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_RELOADED), 0);
+    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_RELOADED, sim_world), 0);
     assert_eq!(m.reads, 1);
 
     m.reads = 0;
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.reload_on_callback = Some(0);
-    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_RELOADED), 1);
+    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_RELOADED, sim_world), 1);
     assert_eq!(m.reads, 2);
 
     m.reads = 0;
-    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_UNIT_HAS_GOAL), 1);
+    assert_eq!(base(&mut m, CLASS, UNIT, TRIGGER_UNIT_HAS_GOAL, sim_world), 1);
     assert_eq!(m.reads, 1);
 }
 
 #[test]
 fn active_goal_replay_checks_the_current_goal_only_after_a_match() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND_CITIZEN, 0));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
-    assert_eq!(base(&mut m, CLASS, UNIT, 4009), 0);
+    assert_eq!(base(&mut m, CLASS, UNIT, 4009, sim_world), 0);
     assert_eq!(m.log, [(Trace::Goal, 0), (Trace::GoalInfo, 0), (Trace::GoalCondition, 4009)]);
     m.log.clear();
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
-    assert_eq!(answer(&mut m, 4009), 2);
+    assert_eq!(answer(&mut m, 4009, sim_world), 2);
     assert_eq!(m.log, [(Trace::Goal, 0), (Trace::GoalCondition, 4009), (Trace::Goal, 1)]);
 }
 
 #[test]
 fn the_active_goal_answers_first_and_two_when_it_is_not_the_current_goal() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, i64::from(TRIGGER_ALWAYS_TRUE), 1);
-    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 2);
+    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE, sim_world), 2);
     m.set(Trace::Goal, UNIT, 0, 1, ACTIVE_OBJ as i64);
-    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE, sim_world), 1);
     // the goal says no: the unit's own answer (a goal: no goal-less trigger)
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, i64::from(TRIGGER_UNIT_HAS_GOAL), 0);
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_HAS_GOAL), 1);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CALAMITY), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_HAS_GOAL, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CALAMITY, sim_world), 1);
 }
 
 #[test]
 fn herd_triggers_require_membership_and_a_capable_parent() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
-    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE, sim_world), 0);
     m.herd = Some(ee_data::tables::EeDataAnimalFields {
         mHasGroupFlee: true,
         mHasParentalVengeance: true,
         ..Default::default()
     });
-    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE), 1);
-    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_ATTACK), 0);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_ATTACK, sim_world), 0);
     m.classes.get_mut(&CLASS).unwrap().mAttack = 0;
     m.herd.as_mut().unwrap().mHasGroupAttack = true;
-    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_ATTACK), 1);
-    assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_ATTACK, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE, sim_world), 0);
     m.classes.get_mut(&CLASS).unwrap().mAttack = 1;
-    assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE, sim_world), 1);
 }
 
 #[test]
 fn the_goal_triggers_read_its_kind_and_flags() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_HAS_GOAL), 0);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK), 1);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_HAS_GOAL, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED, sim_world), 1);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_GROUND, b1c: true, forced: false });
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_ATTACK_LOCATION), 1);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK), 0);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_PLAYER_INITIATED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_ATTACK_LOCATION, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_PLAYER_INITIATED, sim_world), 1);
     m.set(Trace::GoalElapsed, UNIT, ACTIVE_OBJ, 1500, 1);
-    assert_eq!(answer(&mut m, TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED), 1);
-    assert_eq!(answer(&mut m, TRIGGER_TWO_SECONDS_ELAPSED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_TWO_SECONDS_ELAPSED, sim_world), 0);
     // a forced move does not attack-move; a land unit can
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: false, forced: false });
-    assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED, sim_world), 1);
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: false, forced: true });
-    assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED, sim_world), 0);
 }
 
 #[test]
 fn the_records_answer_in_place() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     {
         let u = m.units.get_mut(&UNIT).unwrap();
@@ -535,19 +541,19 @@ fn the_records_answer_in_place() {
         u.cx.mInitialContactHeading = NO_HEADING;
         u.class.mUsesAmmunition = true;
     }
-    assert_eq!(answer(&mut m, TRIGGER_RELOADED), 1);
-    assert_eq!(answer(&mut m, TRIGGER_TAKING_LIGHT_DAMAGE), 1);
-    assert_eq!(answer(&mut m, TRIGGER_IS_BABY), 1);
-    assert_eq!(answer(&mut m, TRIGGER_IS_ADULT), 0);
-    assert_eq!(answer(&mut m, TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION), 0);
-    assert_eq!(answer(&mut m, TRIGGER_AMMO_EXHAUSTED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_RELOADED, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_TAKING_LIGHT_DAMAGE, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_IS_BABY, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_IS_ADULT, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_AMMO_EXHAUSTED, sim_world), 1);
     m.units.get_mut(&UNIT).unwrap().cx.mAmmunition = 3;
-    assert_eq!(answer(&mut m, TRIGGER_AMMO_EXHAUSTED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_AMMO_EXHAUSTED, sim_world), 0);
     // the heal delay is the class's the body ran on
     m.classes.get_mut(&CLASS).unwrap().mHealDelay = 2.0;
-    assert_eq!(answer(&mut m, TRIGGER_HEAL_SEARCH_TIME_ELAPSED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_HEAL_SEARCH_TIME_ELAPSED, sim_world), 1);
     // an unknown trigger is false
-    assert_eq!(answer(&mut m, 1), 0);
+    assert_eq!(answer(&mut m, 1, sim_world), 0);
 }
 
 #[test]
@@ -585,6 +591,7 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
 
 #[test]
 fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     let enemy_class = m.class(0x2000, category(EE_CLASS_KIND_LAND, 0), 2);
     let attacker = m.unit(0x200, enemy_class);
@@ -597,24 +604,25 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.setf(Trace::ResponseRange, UNIT, 0, 0, 100.0);
     m.setf(Trace::DistanceTo, UNIT, attacker, 0, 50.0);
-    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE), 0, "not reachable");
+    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE, sim_world), 0, "not reachable");
     m.set(Trace::CanReach, UNIT, attacker, 0, 1);
-    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE), 1);
-    assert_eq!(answer(&mut m, TRIGGER_CAN_DAMAGE_ATTACKER), 1);
-    assert_eq!(answer(&mut m, TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_CAN_DAMAGE_ATTACKER, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE, sim_world), 1);
     // its ammunition does not hurt the attacker's family
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.0);
-    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE), 0);
-    assert_eq!(answer(&mut m, TRIGGER_CAN_DAMAGE_ATTACKER), 0);
+    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_CAN_DAMAGE_ATTACKER, sim_world), 0);
     // a player-initiated goal keeps its course
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: true, forced: false });
-    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE, sim_world), 0);
 }
 
 #[test]
 fn idle_attacker_checks_use_the_initial_snapshot_until_a_callback() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     for event in [
         TRIGGER_SHOULD_I_RETALIATE,
@@ -623,59 +631,66 @@ fn idle_attacker_checks_use_the_initial_snapshot_until_a_callback() {
         TRIGGER_ATTACKER_IN_WEAPON_RANGE,
     ] {
         m.reads = 0;
-        assert_eq!(answer(&mut m, event), 0);
+        assert_eq!(answer(&mut m, event, sim_world), 0);
         assert_eq!(m.reads, 1);
     }
     m.set(Trace::LastAttacker, UNIT, 0, 0, 0x777);
     m.set(Trace::InReach, UNIT, 0x777, 0, 1);
     m.units.get_mut(&UNIT).unwrap().cx.mIsBuilt = true;
     m.reads = 0;
-    assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IN_WEAPON_RANGE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IN_WEAPON_RANGE, sim_world), 1);
     assert_eq!(m.reads, 2, "built status is sampled after reach");
 }
 
 #[test]
 fn a_defenseless_building_target_leaves_the_unit_idle() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING), 1, "no goal");
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING, sim_world), 1, "no goal");
     let bclass = m.class(0x3000, category(EE_CLASS_KIND_BUILDING, 0), 3);
     let target = m.unit(0x300, bclass);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, target as i64);
     // a unit target: only while another hits it out of reach
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING), 0);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING, sim_world), 0);
     m.set(Trace::LastAttacker, UNIT, 0, 0, 0x777);
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING, sim_world), 1);
     m.units.get_mut(&target).unwrap().land_building = true;
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING), 1, "an unarmed building");
+    assert_eq!(
+        answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING, sim_world),
+        1,
+        "an unarmed building"
+    );
     m.units.get_mut(&target).unwrap().stats_attack = 5.0;
     m.set(Trace::CanBeAttacked, 0, CLASS, 0, 1);
     m.setf(Trace::DamageFactor, 0, 0, 0, 1.0);
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING), 0, "an armed one");
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING, sim_world), 0, "an armed one");
 }
 
 #[test]
 fn a_guard_closes_on_the_unit_that_hit_it() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     let attacker = m.unit(0x200, CLASS);
     m.behavior.mCanTargetEnemies = true;
     m.behavior.mReturnsToInitialContactLocation = true;
-    assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 0);
+    assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY, sim_world), 0);
     assert_eq!(m.reads, 1, "the idle guard reads orders and behavior together");
     m.reads = 0;
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, attacker as i64);
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
-    assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 1);
+    assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY, sim_world), 1);
     assert_eq!(m.reads, 2, "one active goal read and one live guard check after its callback");
     m.units.get_mut(&attacker).unwrap().unit.mHitPoints = 0;
-    assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 0, "a dead attacker");
+    assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY, sim_world), 0, "a dead attacker");
 }
 
 #[test]
 fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
+    let sim_world = &mut crate::World::new();
     for (kind, combat) in [
         (EE_CLASS_KIND_TORPEDO, CombatKind::Torpedo),
         (EE_CLASS_KIND_MISSILE, CombatKind::Missile),
@@ -683,19 +698,19 @@ fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
     ] {
         let not = EE_CLASS_KIND_TORPEDO | EE_CLASS_KIND_MISSILE;
         let mut m = with(category(kind, if kind == EE_CLASS_KIND_PROJECTILE { not } else { 0 }));
-        assert_eq!(condition(&mut m, CLASS, UNIT, TRIGGER_ALWAYS_TRUE), Answer::Combat(combat));
+        assert_eq!(condition(&mut m, CLASS, UNIT, TRIGGER_ALWAYS_TRUE, sim_world), Answer::Combat(combat));
     }
     let mut m = with(category(EE_CLASS_KIND_LANDABLE, 0));
-    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 1, "the common answer");
+    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE, sim_world), 1, "the common answer");
     assert_eq!(m.reads, 1, "class and idle base answer share a read");
     m.reads = 0;
     m.landing = Some(Landing::Answer(false));
-    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 0, "the landing answer");
+    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE, sim_world), 0, "the landing answer");
     m.landing = Some(Landing::CheckBomb);
     const TRIGGER_UNIT_IN_WEAPON_RANGE: u32 = 2013;
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_WEAPON_RANGE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_WEAPON_RANGE, sim_world), 1);
     m.landing = Some(Landing::CheckCarrier);
-    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE, sim_world), 0);
     assert_eq!(m.reads, 3, "landing decisions share the class lookup");
 }
 
@@ -719,149 +734,156 @@ fn sunk_box_uses_world_times_model_then_scale_then_position() {
 
 #[test]
 fn dying_is_done_by_kind() {
+    let sim_world = &mut crate::World::new();
     // a fortress below -2; a building below -2 or a space building at once
     let mut m = with(category(EE_CLASS_KIND_FORTRESS, 0));
     m.units.get_mut(&UNIT).unwrap().location[2] = -1.0;
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     m.units.get_mut(&UNIT).unwrap().location[2] = -2.5;
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
     let plain = EE_CLASS_KIND_GATE | EE_CLASS_KIND_MINING_BUILDING | EE_CLASS_KIND_FORTRESS;
     let mut m = with(category(
         EE_CLASS_KIND_BUILDING,
         plain | EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING | EE_CLASS_KIND_BUILDING_PRIEST,
     ));
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     m.units.get_mut(&UNIT).unwrap().class.mUnitType = UNIT_TYPE_SPACE_DOCK as _;
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
     // a ship once sunk; a spaceship at once; a helicopter below its tile
     let mut m = with(category(EE_CLASS_KIND_NAVAL, EE_CLASS_KIND_NAVAL_TRANSPORT));
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     m.setf(Trace::SunkTopZ, UNIT, 0, 0, 0.5);
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     assert!(m.asked(Trace::SunkTopZ));
     m.setf(Trace::SunkTopZ, UNIT, 0, 0, -0.5);
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
     let mut m = with(category(EE_CLASS_KIND_SPACESHIP, EE_CLASS_KIND_PLANET_SPACESHIP));
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
     let mut m = with(category(EE_CLASS_KIND_HELICOPTER, EE_CLASS_KIND_HELICOPTER_PRIEST));
     m.setf(Trace::Tile, UNIT, 0, 0, 3.0);
     m.units.get_mut(&UNIT).unwrap().location[2] = 3.0;
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 0);
     m.units.get_mut(&UNIT).unwrap().location[2] = 2.0;
-    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED, sim_world), 1);
     m.set(Trace::Waypoints, UNIT, 0, 0, 2);
-    assert_eq!(answer(&mut m, TRIGGER_MOVE_PREPARATION_COMPLETE), 1, "waypoints, no path flag asked");
+    assert_eq!(answer(&mut m, TRIGGER_MOVE_PREPARATION_COMPLETE, sim_world), 1, "waypoints, no path flag asked");
 }
 
 #[test]
 fn the_citizen_starts_its_next_build_and_its_goal_answers_its_triggers() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND_CITIZEN, 0));
-    assert_eq!(answer(&mut m, TRIGGER_BUILD_QUEUE_EMPTY), 1);
-    assert_eq!(answer(&mut m, TRIGGER_BUILDING_IN_BUILD_QUEUE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_BUILD_QUEUE_EMPTY, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_BUILDING_IN_BUILD_QUEUE, sim_world), 0);
     assert!(!m.log.contains(&(Trace::BuildQueue, 1)), "an empty queue pops nothing");
     m.set(Trace::BuildQueue, UNIT, 0, 0, 2);
     m.set(Trace::BuildQueue, UNIT, 0, 1, 1);
-    assert_eq!(answer(&mut m, TRIGGER_BUILDING_IN_BUILD_QUEUE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_BUILDING_IN_BUILD_QUEUE, sim_world), 1);
     // a gather trigger: the active goal's answer, 2 when it is not the current goal; none: false
-    assert_eq!(answer(&mut m, 4009), 0);
+    assert_eq!(answer(&mut m, 4009, sim_world), 0);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
-    assert_eq!(answer(&mut m, 4009), 2);
-    assert_eq!(answer(&mut m, TRIGGER_SMART_TASK_NOT_ASSIGNED), 0, "no current goal");
+    assert_eq!(answer(&mut m, 4009, sim_world), 2);
+    assert_eq!(answer(&mut m, TRIGGER_SMART_TASK_NOT_ASSIGNED, sim_world), 0, "no current goal");
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_BUILD_REPAIR, b1c: false, forced: false });
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_REPAIR_SITE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_REPAIR_SITE, sim_world), 1);
 }
 
 #[test]
 fn the_priests_conversion_triggers() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND_PRIEST, 0));
     let attacker = 0x200;
     m.units.get_mut(&UNIT).unwrap().cx.mPower = 50;
     m.set(Trace::ConversionCost, UNIT, 0, 0, 60);
-    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION), 0, "no attacker");
+    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION, sim_world), 0, "no attacker");
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker);
-    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION), 0);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION, sim_world), 0);
     m.units.get_mut(&UNIT).unwrap().cx.mPower = 60;
-    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION), 1);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION, sim_world), 1);
     m.set(Trace::CanConvert, UNIT, attacker as u64, 0, 1);
-    assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET), 1);
+    assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET, sim_world), 1);
     // no current goal: not a conversion
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION), 1);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION), 0);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION, sim_world), 0);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
     m.goals.insert(STATE_OBJ, Goal { obj: STATE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.attack = Some(AttackGoal { valid: true, ..Default::default() });
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION), 1);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION), 0);
-    assert_eq!(answer(&mut m, TRIGGER_CONVERT_GOAL_STILL_VALID), 1);
-    assert_eq!(answer(&mut m, TRIGGER_ENEMY_UNIT_CONVERTED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_CONVERT_GOAL_STILL_VALID, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_ENEMY_UNIT_CONVERTED, sim_world), 0);
     // a crusader's attack that is not a conversion
     m.set(Trace::Crusader, UNIT, 0, 0, 1);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION), 0);
-    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION), 1);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION, sim_world), 1);
 }
 
 #[test]
 fn the_temple_asks_the_building_then_the_priest() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_BUILDING_PRIEST, 0));
     m.set(Trace::LastAttacker, UNIT, 0, 0, 0x200);
     m.set(Trace::CanConvert, UNIT, 0x200, 0, 1);
-    assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET), 1);
+    assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET, sim_world), 1);
     // the building's answer came first: its common answer asked the (absent) active goal
     assert_eq!(m.log[0].0, Trace::Goal);
-    assert_eq!(answer(&mut m, TRIGGER_LAUNCHED_AIRPLANE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_LAUNCHED_AIRPLANE, sim_world), 1);
 }
 
 #[test]
 fn temple_conversion_sees_mana_changed_by_the_building_goal() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_BUILDING_PRIEST, 0));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::LastAttacker, UNIT, 0, 0, 0x200);
     m.set(Trace::ConversionCost, UNIT, 0, 0, 60);
     m.power_on_callback = Some(60);
-    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION), 1);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION, sim_world), 1);
     m.power_on_callback = Some(59);
-    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION), 0);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION, sim_world), 0);
 }
 
 #[test]
 fn the_gate_and_the_mine() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_GATE, 0));
     m.units.get_mut(&UNIT).unwrap().cx.mOpenFraction = 1.0;
     m.units.get_mut(&UNIT).unwrap().cx.mIsLocked = true;
-    assert_eq!(answer(&mut m, TRIGGER_IS_OPEN), 1);
-    assert_eq!(answer(&mut m, TRIGGER_IS_CLOSED), 0);
-    assert_eq!(answer(&mut m, TRIGGER_LOCKED), 1);
-    assert_eq!(answer(&mut m, TRIGGER_NOT_LOCKED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_IS_OPEN, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_IS_CLOSED, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_LOCKED, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_NOT_LOCKED, sim_world), 0);
     assert_eq!(m.reads, 4, "each gate check reads its class and state together");
     m.set(Trace::GateNear, UNIT, CLASS, 1, 1);
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_OPENING_RANGE), 1);
-    assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE), 1);
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_NOT_IN_OPENING_RANGE), 0);
-    assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_OPENING_RANGE, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_NOT_IN_OPENING_RANGE, sim_world), 0);
+    assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE, sim_world), 0);
     assert_eq!(m.reads, 8, "each proximity check uses the same trigger assessment");
     assert!(!m.asked(Trace::Member));
     let mut m = with(category(EE_CLASS_KIND_MINING_BUILDING, 0));
-    assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED), 0);
+    assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED, sim_world), 0);
     m.set(Trace::MineDepleted, UNIT, 0, 0, 1);
-    assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED), 1);
+    assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED, sim_world), 1);
     assert!(m.asked(Trace::MineDepleted));
 }
 
 #[test]
 fn the_waypoint_and_location_statements_are_the_hosts() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     m.set(Trace::WaypointStep, UNIT, 0, 2, 1);
-    assert_eq!(answer(&mut m, TRIGGER_ARRIVED_AT_MOVE_WAYPOINT), 1);
-    assert_eq!(answer(&mut m, TRIGGER_NO_MORE_WAYPOINTS), 0);
+    assert_eq!(answer(&mut m, TRIGGER_ARRIVED_AT_MOVE_WAYPOINT, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_NO_MORE_WAYPOINTS, sim_world), 0);
     m.set(Trace::OffMap, UNIT, 0, 1, 1);
-    assert_eq!(answer(&mut m, TRIGGER_LOCATION_IN_SPACE), 1);
-    assert_eq!(answer(&mut m, TRIGGER_LOCATION_OFF_MAP), 0);
+    assert_eq!(answer(&mut m, TRIGGER_LOCATION_IN_SPACE, sim_world), 1);
+    assert_eq!(answer(&mut m, TRIGGER_LOCATION_OFF_MAP, sim_world), 0);
     // the bottom of space: the position at or below -6
     m.points.insert((Trace::Position, UNIT), [1.0, 1.0, -6.0]);
-    assert_eq!(answer(&mut m, TRIGGER_REACHED_BOTTOM_OF_SPACE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_REACHED_BOTTOM_OF_SPACE, sim_world), 1);
     m.set(Trace::Tile, UNIT, 0, 0, i64::from(TERRAIN_SPACE));
-    assert_eq!(answer(&mut m, TRIGGER_UNIT_HIT_SPACE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_HIT_SPACE, sim_world), 1);
 }
 
 #[test]
@@ -935,6 +957,7 @@ fn order_snapshot_reads_both_queues_on_simple_units_and_drops_stale_links() {
 
 #[test]
 fn behavior_answers_are_independent() {
+    let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     for mask in 0..16 {
         m.behavior.mCanTargetEnemies = mask & 1 != 0;
@@ -947,7 +970,7 @@ fn behavior_answers_are_independent() {
             (4, TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS),
             (8, TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION),
         ] {
-            assert_eq!(answer(&mut m, event), i32::from(mask & bit != 0));
+            assert_eq!(answer(&mut m, event, sim_world), i32::from(mask & bit != 0));
         }
     }
 }

@@ -623,8 +623,11 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
     assert_eq!(id, other);
     (&a as &dyn GameWorld).update(|world| add_airport_in(world, id, airport));
     (&b as &dyn GameWorld).update(|world| add_airport_in(world, other, second));
-    assert_eq!(host_queue_request(&a, id, airport, plane, 0), 0);
-    assert_eq!(host_queue_request(&b, other, airport, plane, 0), 3);
+    assert_eq!((&a as &dyn GameWorld).update(|sim_world| host_queue_request(&a, id, airport, plane, 0, sim_world)), 0);
+    assert_eq!(
+        (&b as &dyn GameWorld).update(|sim_world| host_queue_request(&b, other, airport, plane, 0, sim_world)),
+        3
+    );
     let state = |owner: &dyn GameWorld| {
         owner.inspect(|world| {
             let count = world.atcs().get(id).unwrap().slots[0].takeoff.len();
@@ -638,10 +641,10 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
     };
     assert_eq!(state(&a), (1, true, 5, airport));
     assert_eq!(state(&b), (0, false, -1, second));
-    host_remove_plane(&a, id, airport, plane);
+    (&a as &dyn GameWorld).update(|sim_world| host_remove_plane(&a, id, airport, plane, sim_world));
     assert_eq!(state(&a), (0, false, 5, airport));
-    ee_units_atc_remove_airport(&a, id, airport);
-    ee_units_atc_remove_airport(&b, other, second);
+    (&a as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&a, id, airport, sim_world));
+    (&b as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&b, other, second, sim_world));
 }
 
 #[test]
@@ -744,9 +747,9 @@ fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controll
     let owner = TestOwner(std::sync::Mutex::new(world));
     let session: &dyn GameWorld = &owner;
     if let Some(pending) = session.update(|world| PendingTraffic::begin(world, player)) {
-        pending.finish(session);
+        session.update(|sim_world| pending.finish(session, sim_world));
     }
-    replace_player_units(session, player, &[]);
+    session.update(|sim_world| replace_player_units(session, player, &[], sim_world));
     let mut retire = RetireTraffic::new(player);
     let (unit, release) = session.update(|world| {
         let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -758,7 +761,7 @@ fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controll
         assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic, [None, None, controls[2], controls[3]]);
         (id, release)
     });
-    release.release(session);
+    session.update(|sim_world| release.release(session, sim_world));
     session.update(|world| {
         assert_eq!(world.units().holders(unit), Some(1));
         assert!(retire.advance(world).is_none());
@@ -831,7 +834,7 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     plane.complex.mCollisionResolutionCount = 5.;
     let (key, unit) = world.units_mut().insert(plane, true);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    lose_unit(&owner, unit);
+    (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| lose_unit(&owner, unit, sim_world));
     let world = owner.0.into_inner().unwrap();
     assert_eq!(first.control(&world).used_cargo, 8);
     assert_eq!(second.control(&world).used_cargo, 4);

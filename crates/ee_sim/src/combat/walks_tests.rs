@@ -131,7 +131,7 @@ struct Walls {
 }
 
 impl LineHost for Walls {
-    fn start_height(&mut self, bare: bool) -> f32 {
+    fn start_height(&mut self, bare: bool, _sim_world: &crate::World) -> f32 {
         self.log.push(format!("start {bare}"));
         1.0
     }
@@ -139,7 +139,7 @@ impl LineHost for Walls {
         self.log.push(format!("line {from_x},{from_y} {to_x},{to_y}"));
         self.line.clone()
     }
-    fn target_top(&mut self) -> EeCombatTargetTop {
+    fn target_top(&mut self, _sim_world: &crate::World) -> EeCombatTargetTop {
         self.log.push("top".into());
         self.top
     }
@@ -168,35 +168,37 @@ fn walls(line: &[(i32, i32)], tops: &[((i32, i32), f32)]) -> Walls {
 
 #[test]
 fn line_of_fire_rises_from_the_weapon_to_the_top() {
+    let sim_world = &mut crate::World::new();
     // from (0,0) to (4,0): three tiles between, the shot from z 1 to 2 * 0.5 + 3 = 4 in four steps
     let input = EeCombatLineIn { from_x: 0, from_y: 0, to_x: 4, to_y: 0, target_alive: 1, ..Default::default() };
     let mut w = walls(&[(1, 0), (2, 0), (3, 0)], &[]);
-    assert_eq!(line_blocked(&input, &mut w), EeCombatLineOut { blocked: 0, x: 3, y: 0 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 0, x: 3, y: 0 });
     assert_eq!(
         w.log,
         ["start false", "line 0,0 4,0", "top", "above 1,0 1.75 false", "above 2,0 2.5 false", "above 3,0 3.25 false"]
     );
     // a wall at (2,0) reaching 2.6 stops the shot there
     let mut w = walls(&[(1, 0), (2, 0), (3, 0)], &[((2, 0), 2.6)]);
-    assert_eq!(line_blocked(&input, &mut w), EeCombatLineOut { blocked: 1, x: 2, y: 0 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 2, y: 0 });
     assert_eq!(w.log.len(), 5);
     // bare (melee): no top, the height stays the start's
     let mut w = walls(&[(1, 0), (2, 0), (3, 0)], &[((3, 0), 1.5)]);
     let bare = EeCombatLineIn { bare: 1, ..input };
-    assert_eq!(line_blocked(&bare, &mut w), EeCombatLineOut { blocked: 1, x: 3, y: 0 });
+    assert_eq!(line_blocked(&bare, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 3, y: 0 });
     assert_eq!(w.log[..3], ["start true", "line 0,0 4,0", "above 1,0 1 true"]);
 }
 
 #[test]
 fn line_of_fire_diagonal_corners_and_skips() {
+    let sim_world = &mut crate::World::new();
     // a diagonal step blocked by both corner tiles at the corner height
     let input =
         EeCombatLineIn { from_x: 0, from_y: 0, to_x: 2, to_y: 2, target_alive: 1, bare: 1, ..Default::default() };
     let mut w = walls(&[(1, 1)], &[((1, 0), 5.0), ((0, 1), 5.0)]);
-    assert_eq!(line_blocked(&input, &mut w), EeCombatLineOut { blocked: 1, x: 1, y: 0 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 1, y: 0 });
     // the end: a diagonal last step into the target, both corners walled
     let mut w = walls(&[(1, 1)], &[((2, 1), 5.0), ((1, 2), 5.0)]);
-    assert_eq!(line_blocked(&input, &mut w), EeCombatLineOut { blocked: 1, x: 2, y: 1 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 2, y: 1 });
     // adjacent, dead or skipping: no walk, (0, 0)
     for i in [
         EeCombatLineIn { to_x: 1, to_y: 0, ..input },
@@ -204,13 +206,13 @@ fn line_of_fire_diagonal_corners_and_skips() {
         EeCombatLineIn { skips_check: 1, ..input },
     ] {
         let mut w = walls(&[(1, 1)], &[]);
-        assert_eq!(line_blocked(&i, &mut w), EeCombatLineOut { blocked: 0, x: 0, y: 0 });
+        assert_eq!(line_blocked(&i, &mut w, sim_world), EeCombatLineOut { blocked: 0, x: 0, y: 0 });
         assert!(w.log.is_empty());
     }
     // no tiles: step 0, the end test only
     let mut w = walls(&[], &[]);
     let far = EeCombatLineIn { bare: 0, ..input };
-    assert_eq!(line_blocked(&far, &mut w), EeCombatLineOut { blocked: 0, x: 0, y: 0 });
+    assert_eq!(line_blocked(&far, &mut w, sim_world), EeCombatLineOut { blocked: 0, x: 0, y: 0 });
     assert_eq!(w.log, ["start false", "line 0,0 2,2", "top"]);
 }
 
@@ -299,11 +301,16 @@ struct Regions {
 }
 
 impl TargetHost for Regions {
-    fn screen(&mut self, unit: EeCombatHandle, area: &EeCombatFindTargetIn) -> Option<RegionCandidate> {
+    fn screen(
+        &mut self,
+        unit: EeCombatHandle,
+        area: &EeCombatFindTargetIn,
+        _sim_world: &mut crate::World,
+    ) -> Option<RegionCandidate> {
         (area.contains(self.tiles[&unit]) && !self.screened.contains(&unit))
             .then_some(RegionCandidate { id: (1000 - unit) as u32, multiple: self.big.contains(&unit) })
     }
-    fn eligible(&mut self, t: u64, skip_kind: bool) -> bool {
+    fn eligible(&mut self, t: u64, skip_kind: bool, _sim_world: &mut crate::World) -> bool {
         let kind_six = !skip_kind && self.check("tech_kind_6", t);
         let enemy = !self.check("not_enemy", t) && !self.check("disabled", t);
         let nature = enemy && self.check("nature", t);
@@ -329,6 +336,7 @@ fn regions() -> Regions {
 
 #[test]
 fn units_in_area_walks_regions_from_their_backs() {
+    let sim_world = &mut crate::World::new();
     let area = EeCombatFindTargetIn { left: 0, top: 0, right: 3, bottom: 3 };
     let mut r = regions();
     let mut grid = crate::combat::regions::EeCombatUnitRegions::new(2, 2);
@@ -336,21 +344,22 @@ fn units_in_area_walks_regions_from_their_backs() {
         grid.add(x, y, unit);
     }
     // column 0: region (0,0) back to front, then (0,1) (5 is outside the area); column 1: (1,0)
-    assert_eq!(units_in_area(&area, &grid, &mut r), [2, 1, 4, 3]);
+    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [2, 1, 4, 3]);
     r.screened = vec![1];
-    assert_eq!(units_in_area(&area, &grid, &mut r), [2, 4, 3]);
+    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [2, 4, 3]);
     // a big unit: sorted by id (1000 - handle) and unique
     r.screened.clear();
     r.big = vec![4];
     grid.add(1, 0, 2);
-    assert_eq!(units_in_area(&area, &grid, &mut r), [4, 3, 2, 1]);
+    assert_eq!(units_in_area(&area, &grid, &mut r, sim_world), [4, 3, 2, 1]);
 }
 
 #[test]
 fn choose_target_takes_the_first_that_passes_in_the_original_order() {
+    let sim_world = &mut crate::World::new();
     let mut r = regions();
     r.fails = [(1, vec!["not_enemy"]), (2, vec!["nature", "attacked_by"])].into_iter().collect();
-    assert_eq!(choose_target(&[1, 2, 3], true, &mut r), Some(2));
+    assert_eq!(choose_target(&[1, 2, 3], true, &mut r, sim_world), Some(2));
     assert_eq!(
         r.log,
         [
@@ -373,13 +382,13 @@ fn choose_target_takes_the_first_that_passes_in_the_original_order() {
     // the kind test: asked per candidate unless skipped; its last answer stays for the next candidates when skipped
     let mut r = regions();
     r.fails = [(1, vec!["tech_kind_6"])].into_iter().collect();
-    assert_eq!(choose_target(&[1, 3], false, &mut r), Some(1));
+    assert_eq!(choose_target(&[1, 3], false, &mut r, sim_world), Some(1));
     assert_eq!(r.log[..4], ["tech_kind_6 1", "not_enemy 1", "disabled 1", "nature 1"]);
     assert_eq!(r.log[4], "tech_kind_6 3");
     let mut r = regions();
     r.fails = [(3, vec!["ignored"]), (4, vec!["seen"])].into_iter().collect();
-    assert_eq!(choose_target(&[3, 4], true, &mut r), None);
-    assert_eq!(choose_target(&[], true, &mut r), None);
+    assert_eq!(choose_target(&[3, 4], true, &mut r, sim_world), None);
+    assert_eq!(choose_target(&[], true, &mut r, sim_world), None);
 }
 
 impl Regions {

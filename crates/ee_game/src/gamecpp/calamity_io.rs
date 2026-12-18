@@ -54,11 +54,11 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
     }
 }
 impl CalamityFile for CalamityIoCtx<'_> {
-    fn target_id(&mut self) -> u32 {
-        unit_id_or_none(crate::gamecpp::records::calamity_links(self.calamity).mTargetUnit)
+    fn target_id(&mut self, sim_world: &ee_sim::World) -> u32 {
+        unit_id_or_none(crate::gamecpp::records::calamity_links(self.calamity).mTargetUnit, sim_world)
     }
-    fn caster_id(&mut self) -> u32 {
-        unit_id_or_none(crate::gamecpp::records::calamity_links(self.calamity).mCasterUnit)
+    fn caster_id(&mut self, sim_world: &ee_sim::World) -> u32 {
+        unit_id_or_none(crate::gamecpp::records::calamity_links(self.calamity).mCasterUnit, sim_world)
     }
 
     fn rectangle(&mut self) -> i32 {
@@ -118,11 +118,11 @@ fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loadi
 }
 
 /// `unit != NULL ? unit->GetUnitID() : -1` (an id as unsigned long).
-fn unit_id_or_none(unit: P) -> u32 {
+fn unit_id_or_none(unit: P, sim_world: &ee_sim::World) -> u32 {
     if unit == 0 {
         u32::MAX
     } else {
-        crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID)
+        crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world)
     }
 }
 
@@ -160,6 +160,7 @@ pub fn ee_gamecpp_calamity_io(
     calamity: *mut c_void,
     file: ee_base::fs::FileHandle,
     loading: bool,
+    sim_world: &ee_sim::World,
 ) -> i32 {
     let c = calamity as P;
     let mut io = CalamityIoCtx { db, calamity: c, file: Pf(file), loading };
@@ -171,7 +172,7 @@ pub fn ee_gamecpp_calamity_io(
         result
     } else {
         let f = *fields;
-        ee_sim::tech::calamity_record::save(&mut io, &f)
+        ee_sim::tech::calamity_record::save(&mut io, &f, sim_world)
     }
 }
 
@@ -211,11 +212,11 @@ impl ContagionIo for GameContagion {
         let class = crate::gamecpp::records::calamity_links(calamity as P).mClass;
         crate::gamecpp::records::calamity_class(class).mFunctor as P as u64
     }
-    fn calamity_dump(&mut self, calamity: u64, file: FileHandle) {
-        super::calamity_objects::calamity_dump(calamity as P, file);
+    fn calamity_dump(&mut self, calamity: u64, file: FileHandle, sim_world: &mut ee_sim::World) {
+        super::calamity_objects::calamity_dump(calamity as P, file, sim_world);
     }
-    fn text(&mut self, file: FileHandle, text: &str) {
-        super::write_dump_text(file, text);
+    fn text(&mut self, file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
+        super::write_dump_text(file, text, sim_world);
     }
     fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32 {
         let f = Pf(file);

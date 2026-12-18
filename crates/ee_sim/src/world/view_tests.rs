@@ -70,17 +70,18 @@ impl Drop for Fixture {
             w.units_mut().remove(self.cargo_id);
             let _ = w.take_player(crate::ids::PlayerId::new(1).unwrap());
             let _ = w.take_map();
+            crate::units::goal_obj::dealloc(self.goal, w);
         });
-        crate::units::goal_obj::dealloc(self.goal);
     }
 }
 
-pub(crate) fn fixture() -> Fixture {
-    fixture_with_category(6)
+pub(crate) fn fixture(sim_world: &mut crate::World) -> Fixture {
+    fixture_with_category(6, sim_world)
 }
 
-pub(crate) fn fixture_with_category(category: u32) -> Fixture {
-    let goal = crate::units::goal_obj::goal_new(11, false);
+pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World) -> Fixture {
+    let goal =
+        crate::world::game_hooks::with_world_mut(|sim_world| crate::units::goal_obj::goal_new(11, false, sim_world));
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
     let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, _cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
         let (tid, th) = w.units_mut().insert(Box::new(Unit::new(false)), false);
@@ -211,7 +212,7 @@ pub(crate) fn fixture_with_category(category: u32) -> Fixture {
         soldier.complex.mNextPart = Some(crate::ids::UnitId::from_parts(2, 1));
         soldier.complex.mCurrentResearch = 40;
         soldier.complex.mCargo = vec![Some(cargo_id), None];
-        soldier.complex.mIsBuilt = crate::units::unit_load::loaded_built_flag(2);
+        soldier.complex.mIsBuilt = crate::units::unit_load::loaded_built_flag(2, sim_world);
         let cargo = w.units_mut().get_mut(cargo_id).unwrap();
         cargo.rts.mObjectKind.mValue = 2;
         cargo.rts.mUnitID = 0x0100_0003;
@@ -265,7 +266,8 @@ fn tokens_resolve_matching_unit_keys_in_their_own_arenas() {
 
 #[test]
 fn reading_handles_and_following_links_does_not_require_a_published_world() {
-    let f = fixture();
+    let sim_world = &mut crate::World::new();
+    let f = fixture(sim_world);
     let published = read_token();
     assert!(published.view().is_none());
     let handle = UnitView::of(&published, f.soldier_id).unwrap().handle();
@@ -280,7 +282,8 @@ fn reading_handles_and_following_links_does_not_require_a_published_world() {
 
 #[test]
 fn overlapping_reads_can_end_in_either_order() {
-    let f = fixture();
+    let sim_world = &mut crate::World::new();
+    let f = fixture(sim_world);
     let first = read_token();
     let second = read_token();
     let soldier = UnitView::of(&second, f.soldier_id).unwrap();
@@ -295,7 +298,8 @@ fn overlapping_reads_can_end_in_either_order() {
 
 #[test]
 fn a_unit_view_reads_its_records_and_pointer_members() {
-    let f = fixture();
+    let sim_world = &mut crate::World::new();
+    let f = fixture(sim_world);
     let t = read_token();
     let s = UnitView::of(&t, f.soldier_id).unwrap();
     assert!(s.is_unit() && s.is_complex());
@@ -364,6 +368,7 @@ fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
 
 #[test]
 fn player_scan_distinguishes_published_slots_from_the_installed_roster() {
+    let sim_world = &mut crate::World::new();
     use super::view::{PlayerSlots, PlayerUnitScan};
 
     #[derive(Default)]
@@ -374,7 +379,7 @@ fn player_scan_distinguishes_published_slots_from_the_installed_roster() {
         }
     }
 
-    let mut f = fixture();
+    let mut f = fixture(sim_world);
     f.world.rts.mPlayers.swap(0, 1);
     let world = WorldView::fixture(&f.world);
     crate::world::game_hooks::with_world(|arena| {
@@ -394,7 +399,8 @@ fn player_scan_distinguishes_published_slots_from_the_installed_roster() {
 
 #[test]
 fn players_world_map_and_tiles() {
-    let f = fixture();
+    let sim_world = &mut crate::World::new();
+    let f = fixture(sim_world);
     let t = read_token();
     let w = WorldView::fixture(&f.world);
     assert_eq!((w.num_players(), w.current_player_index()), (2, 1));
@@ -455,6 +461,7 @@ fn fold(words: &[u32]) -> u64 {
 
 #[test]
 fn the_check_digests_the_cpp_list_in_its_order() {
+    let sim_world = &mut crate::World::new();
     // an empty world: the counts, the 17 empty slots, no map
     let w0 = Box::<FakeWorld>::default();
     let d = digest(&crate::World::new(), &WorldView::fixture(&w0));
@@ -464,7 +471,7 @@ fn the_check_digests_the_cpp_list_in_its_order() {
     assert_eq!(d, EeWorldViewDigest { players: 0, units: 0, tiles: 0, digest: fold(&want) });
 
     // the fixture, word by word as EEWorldViewCheck.cpp lists them
-    let f = fixture();
+    let f = fixture(sim_world);
     let d = crate::world::game_hooks::with_world(|world| digest(world, &WorldView::fixture(&f.world)));
     let b = |v: f32| v.to_bits();
     let mut w: Vec<u32> = vec![2, 1, 0, 1];
@@ -496,7 +503,8 @@ fn the_check_digests_the_cpp_list_in_its_order() {
 
 #[test]
 fn a_unit_by_id_is_the_stores_object() {
-    let f = fixture();
+    let sim_world = &mut crate::World::new();
+    let f = fixture(sim_world);
     let id = 0x7e00_0001;
     let object = f.soldier_addr as u64;
     crate::world::game_hooks::with_world_mut(|world| {
@@ -977,6 +985,22 @@ fn a_timing_publication_exposes_settings_but_cannot_follow_arena_links() {
 }
 
 #[test]
+fn event_pump_can_resume_after_an_edit_or_unwind() {
+    let store = crate::world::game_hooks::WorldStore::default();
+    assert!(!store.borrowed_on_current_thread());
+    store.inspect(|_| assert!(store.borrowed_on_current_thread()));
+    assert!(!store.borrowed_on_current_thread());
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        store.update(|_| {
+            assert!(store.borrowed_on_current_thread());
+            panic!("abort the command");
+        })
+    }));
+    assert!(result.is_err());
+    assert!(!store.borrowed_on_current_thread());
+}
+
+#[test]
 #[should_panic(expected = "nested World access on same thread")]
 fn a_concrete_read_token_still_checks_each_leaf_borrow() {
     let store = crate::world::game_hooks::WorldStore::default();
@@ -1047,7 +1071,7 @@ fn a_script_command_draws_on_its_world_without_tick_authority() {
     assert!(owner.tick_session().is_none());
     let shared = store.shared();
     let mut expected = ee_base::random::LcgRandom::default();
-    assert_eq!(owner.draw_after_delivery(&shared), Some(expected.generate()));
+    assert_eq!(owner.update(|world| owner.draw_after_delivery(&shared, world)), Some(expected.generate()));
     assert_eq!(shared.random.seed(), expected.seed);
     owner.update(|w| w.set_ai_seed(73));
     assert_eq!(owner.inspect(|w| w.ai_game_seed), 73);

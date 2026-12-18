@@ -16,17 +16,17 @@ fn launch_point(class: &ClassSnapshot, fields: &mut EeCalamityFields, mut target
     (class.effects[0] != 0).then_some(target)
 }
 
-pub(super) fn start(step: &mut DisasterStep<'_>) -> bool {
+pub(super) fn start(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -> bool {
     let Some(at) = launch_point(step.class, &mut step.fields, step.links.mTargetLocation) else {
         return true;
     };
-    step.commit();
+    step.commit(sim_world);
     // Admission holds the caster through media loading and Start.
     if step.links.mCasterUnit != 0 {
         if step.capture {
-            OrderObservation::StartPoint(at).emit(step.owner);
+            OrderObservation::StartPoint(at).emit(step.owner, sim_world);
         }
-        calamity_storm::launch(step, at);
+        calamity_storm::launch(step, at, sim_world);
     }
     true
 }
@@ -56,20 +56,20 @@ fn advance_timer(class: &ClassSnapshot, fields: &mut EeCalamityFields, elapsed: 
 }
 
 #[cfg(not(test))]
-fn track(step: &mut DisasterStep<'_>, elapsed: f32) {
+fn track(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) {
     let handle = step.handle;
     // Creation and save repair both retain the target until Stop. Its
     // presence selects the sound before we sample its current position.
     if step.links.mTargetUnit == 0 {
-        let created = calamity_storm::create(step);
+        let created = calamity_storm::create(step, sim_world);
         if step.capture {
-            OrderObservation::CreateStorm(created).emit(step.owner);
+            OrderObservation::CreateStorm(created).emit(step.owner, sim_world);
         }
-        OrderMedia::StartSound { handle }.emit(step.owner);
+        OrderMedia::StartSound { handle }.emit(step.owner, sim_world);
     } else {
-        OrderMedia::UpdateSound { handle, secondary: false }.emit(step.owner);
+        OrderMedia::UpdateSound { handle, secondary: false }.emit(step.owner, sim_world);
     }
-    calamity_damage::hurricane(step, elapsed);
+    calamity_damage::hurricane(step, elapsed, sim_world);
 }
 
 /// Sample the current part after the sound callback, in the same edit
@@ -86,10 +86,10 @@ pub(super) fn sample(world: &mut crate::World, step: &mut DisasterStep<'_>, elap
 }
 
 #[cfg(not(test))]
-pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32) -> i32 {
+pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) -> i32 {
     // Test the previous age, including on the last tick of the cast.
     if ready(step.class, step.fields.mTimeAlive) {
-        track(step, elapsed);
+        track(step, elapsed, sim_world);
     }
     let age = super::calamity::update_time_alive(step.fields.mTimeAlive, elapsed, step.class.lifetime);
     step.fields.mTimeAlive = age.time_alive;
@@ -103,7 +103,7 @@ pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32) -> i32 {
 /// Both storm and volcano units are retained until after the sounds stop.
 /// Keep the link visible through death, deselection and final release.
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut DisasterStep<'_>) {
+pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
     use super::calamity_update::kind;
     let handle = step.handle;
     match step.class.kind {
@@ -111,11 +111,11 @@ pub(super) fn stop(step: &mut DisasterStep<'_>) {
         kind::VOLCANO => OrderMedia::StopPrimary { handle },
         _ => unreachable!("unexpected disaster unit"),
     }
-    .emit(step.owner);
+    .emit(step.owner, sim_world);
     let target = step.links.mTargetUnit as u64;
     if target != 0 {
-        super::calamity_volcano::kill_target(step.owner, target);
-        crate::units::cu_fwd_view::release_unit_ref_in(step.owner, target);
+        super::calamity_volcano::kill_target(step.owner, target, sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(step.owner, target, sim_world);
         step.fields.mTargetUnitID = u32::MAX;
         step.fields.mHasTargetUnit = false;
         step.links.mTargetUnit = 0;

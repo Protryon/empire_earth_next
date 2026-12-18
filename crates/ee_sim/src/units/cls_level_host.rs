@@ -8,7 +8,16 @@ use crate::units::cls_host::ClsGame;
 use crate::units::cls_level::RunwayHost;
 
 impl RunwayHost for ClsGame<'_> {
-    fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
+    fn create_unit(
+        &mut self,
+        class: u64,
+        x: i64,
+        y: i64,
+        player: i64,
+        foundation: bool,
+        creator: u64,
+        sim_world: &mut crate::World,
+    ) -> u64 {
         let unit = crate::units::uck_dispatch::game::create_unit(
             self.owner,
             class,
@@ -16,16 +25,18 @@ impl RunwayHost for ClsGame<'_> {
             [x as i32, y as i32],
             player as i32,
             foundation,
+            sim_world,
         );
         crate::units::rec::with_unit_in(
             self.owner,
             crate::units::rec::UnitKey::ComplexOf(unit as u64),
             crate::world::Unit::as_handle,
+            sim_world,
         )
         .unwrap_or_default()
     }
-    fn finish(&mut self, chain: super::cls_level::RunwayChain) {
-        Construction::Runway(chain.construction()).run(self.owner);
+    fn finish(&mut self, chain: super::cls_level::RunwayChain, sim_world: &mut crate::World) {
+        Construction::Runway(chain.construction()).run(self.owner, sim_world);
     }
 }
 
@@ -47,9 +58,9 @@ impl Construction<'_> {
             }
         }
     }
-    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(last) = owner.update(|world| self.advance(world)) {
-            last.finish(owner);
+    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        while let Some(last) = self.advance(sim_world) {
+            last.finish(owner, sim_world);
         }
     }
 }

@@ -50,7 +50,7 @@ pub struct WeaponSample {
 
 pub trait LfHost {
     type Model;
-    fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
+    fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R, sim_world: &crate::World) -> R;
     /// Capture the model reference from the same world as the pose.
     /// Graphics and model queries run after the world borrow ends.
     fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model;
@@ -106,25 +106,34 @@ pub fn tile_line_recorded(
 /// The shot's start: the shooter's height, or (not bare) its weapon tag point's. The model's data at its frame
 /// (the tag point, the model chain's transforms, the turret's yaw, the box); the arithmetic is ee_combat's
 /// `weapon_height`; CBWP records it.
-fn start_height<H: LfHost + ?Sized>(h: &mut H, recording: &CombatCapture, unit: u64, bare: bool) -> f32 {
-    let (matrix, weapon) = h.read_line(|w| {
-        let source = unit_in(w, unit);
-        let complex = source.and_then(|u| w.units().get(u.unit.mComplexUnit?));
-        let weapon = (!bare).then(|| {
-            let model = h.model(w, source);
-            let (handle, slot, frame, index, scale) = complex.map_or((0, 0, 0, 0, 1.), |u| {
-                (
-                    u.as_handle(),
-                    u.complex.mAnimation as usize,
-                    u.physical_model.frame,
-                    u.complex.mWeaponTagPoint as usize,
-                    u.physical_model.scale,
-                )
+fn start_height<H: LfHost + ?Sized>(
+    h: &mut H,
+    recording: &CombatCapture,
+    unit: u64,
+    bare: bool,
+    sim_world: &crate::World,
+) -> f32 {
+    let (matrix, weapon) = h.read_line(
+        |w| {
+            let source = unit_in(w, unit);
+            let complex = source.and_then(|u| w.units().get(u.unit.mComplexUnit?));
+            let weapon = (!bare).then(|| {
+                let model = h.model(w, source);
+                let (handle, slot, frame, index, scale) = complex.map_or((0, 0, 0, 0, 1.), |u| {
+                    (
+                        u.as_handle(),
+                        u.complex.mAnimation as usize,
+                        u.physical_model.frame,
+                        u.complex.mWeaponTagPoint as usize,
+                        u.physical_model.scale,
+                    )
+                });
+                (model, handle, slot, frame, index, scale)
             });
-            (model, handle, slot, frame, index, scale)
-        });
-        (location(complex), weapon)
-    });
+            (location(complex), weapon)
+        },
+        sim_world,
+    );
     let mut i = EeCombatWeaponIn { location: matrix, ..Default::default() };
     let mut chain = Vec::new();
     if let Some((model, complex, slot, frame, index, scale)) = weapon {
@@ -135,7 +144,10 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, recording: &CombatCapture, unit: 
             i.kind = EE_COMBAT_WEAPON_KIND_TURRET;
             if let Some(turret) = part.turret {
                 i.turret = 1;
-                i.yaw = h.read_line(|w| unit_in(w, complex).map_or(0., |u| u.complex.mTurretAngles[turret as usize]));
+                i.yaw = h.read_line(
+                    |w| unit_in(w, complex).map_or(0., |u| u.complex.mTurretAngles[turret as usize]),
+                    sim_world,
+                );
             }
         } else if part.count.is_some() && part.chain.is_some() {
             i.kind = EE_COMBAT_WEAPON_KIND_POINT;
@@ -177,25 +189,28 @@ fn weapon_in_bytes(r: &mut Record, i: &EeCombatWeaponIn) {
 }
 
 /// The target's top (nothing for a target without a complex unit).
-fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64) -> EeCombatTargetTop {
-    let Some((model, slot, frame, mut top)) = h.read_line(|w| {
-        let source = unit_in(w, target)?;
-        let u = w.units().get(source.unit.mComplexUnit?)?;
-        Some((
-            h.model(w, Some(source)),
-            u.complex.mAnimation as usize,
-            u.physical_model.frame,
-            EeCombatTargetTop {
-                present: 1,
-                scale: stats(w, Some(source)).map_or(0., |s| s.fields.mScale),
-                built: i32::from(u.complex.mIsBuilt),
-                hit_points: u.unit.mHitPoints,
-                max_hit_points: stats(w, Some(u)).map_or(0, |s| s.fields.mMaxHitPoints),
-                z: u.physical_model.location.m[2][3],
-                box_top: 0.,
-            },
-        ))
-    }) else {
+fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64, sim_world: &crate::World) -> EeCombatTargetTop {
+    let Some((model, slot, frame, mut top)) = h.read_line(
+        |w| {
+            let source = unit_in(w, target)?;
+            let u = w.units().get(source.unit.mComplexUnit?)?;
+            Some((
+                h.model(w, Some(source)),
+                u.complex.mAnimation as usize,
+                u.physical_model.frame,
+                EeCombatTargetTop {
+                    present: 1,
+                    scale: stats(w, Some(source)).map_or(0., |s| s.fields.mScale),
+                    built: i32::from(u.complex.mIsBuilt),
+                    hit_points: u.unit.mHitPoints,
+                    max_hit_points: stats(w, Some(u)).map_or(0, |s| s.fields.mMaxHitPoints),
+                    z: u.physical_model.location.m[2][3],
+                    box_top: 0.,
+                },
+            ))
+        },
+        sim_world,
+    ) else {
         return Default::default();
     };
     top.box_top = h.box_top(&model, slot, frame)[2];
@@ -213,14 +228,14 @@ struct Line<'h, H: LfHost + ?Sized, F> {
 }
 
 impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64)> LineHost for Line<'_, H, F> {
-    fn start_height(&mut self, bare: bool) -> f32 {
-        start_height(self.h, self.capture, self.unit, bare)
+    fn start_height(&mut self, bare: bool, sim_world: &crate::World) -> f32 {
+        start_height(self.h, self.capture, self.unit, bare, sim_world)
     }
     fn tile_line(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> Vec<(i32, i32)> {
         tile_line_recorded(|r| self.h.commit(r), self.capture, [from_x, from_y], [to_x, to_y], false, true)
     }
-    fn target_top(&mut self) -> EeCombatTargetTop {
-        target_top(self.h, self.target)
+    fn target_top(&mut self, sim_world: &crate::World) -> EeCombatTargetTop {
+        target_top(self.h, self.target, sim_world)
     }
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> bool {
         let (above, wall) = (self.tile_top)(self.h, x, y, height, bare);
@@ -243,38 +258,45 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
     target: u64,
     check: LineCheck,
     tile_top: impl FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64),
+    sim_world: &crate::World,
 ) -> (bool, Option<u64>, i32, i32) {
-    let Some((i, recording)) = h.read_line(|w| {
-        // A high shot passes a range check without tracing a line or
-        // recording CBLB. Actual shots still check for obstructions.
-        if check == LineCheck::Range && crate::combat::leaves::through_walls(w, unit) {
-            return None;
-        }
-        let from = unit_in(w, unit);
-        let to = unit_in(w, target);
-        let class = from.and_then(|u| w.class(u.unit.mUnitClass?));
-        let input = EeCombatLineIn {
-            from_x: from.map_or(0, |u| u.rts.mTileX),
-            from_y: from.map_or(0, |u| u.rts.mTileY),
-            to_x: to.map_or(0, |u| u.rts.mTileX),
-            to_y: to.map_or(0, |u| u.rts.mTileY),
-            skips_check: i32::from(class.is_some_and(|c| c.fields.mSkipsLineOfFireCheck)),
-            target_alive: i32::from(to.is_some_and(|u| u.unit.mHitPoints > 0)),
-            bare: i32::from(class.is_some_and(|c| c.fields.mIsMelee)),
-        };
-        Some((input, h.active_capture(w)))
-    }) else {
+    let Some((i, recording)) = h.read_line(
+        |w| {
+            // A high shot passes a range check without tracing a line or
+            // recording CBLB. Actual shots still check for obstructions.
+            if check == LineCheck::Range && crate::combat::leaves::through_walls(w, unit) {
+                return None;
+            }
+            let from = unit_in(w, unit);
+            let to = unit_in(w, target);
+            let class = from.and_then(|u| w.class(u.unit.mUnitClass?));
+            let input = EeCombatLineIn {
+                from_x: from.map_or(0, |u| u.rts.mTileX),
+                from_y: from.map_or(0, |u| u.rts.mTileY),
+                to_x: to.map_or(0, |u| u.rts.mTileX),
+                to_y: to.map_or(0, |u| u.rts.mTileY),
+                skips_check: i32::from(class.is_some_and(|c| c.fields.mSkipsLineOfFireCheck)),
+                target_alive: i32::from(to.is_some_and(|u| u.unit.mHitPoints > 0)),
+                bare: i32::from(class.is_some_and(|c| c.fields.mIsMelee)),
+            };
+            Some((input, h.active_capture(w)))
+        },
+        sim_world,
+    ) else {
         return (false, None, 0, 0);
     };
     let mut line = Line { tile_top, h, capture: &recording, unit, target, blocker: None };
-    let out = line_blocked(&i, &mut line);
+    let out = line_blocked(&i, &mut line, sim_world);
     let blocker = line.blocker;
     let blocked = out.blocked != 0;
     if let Some(mut r) = recording.record(TAG_CBLB) {
-        let (ids, b) = h.read_line(|w| {
-            let id = |handle| if handle == 0 { -1 } else { unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32) };
-            ([id(unit), id(target)], blocker.map_or(-1, id))
-        });
+        let (ids, b) = h.read_line(
+            |w| {
+                let id = |handle| if handle == 0 { -1 } else { unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32) };
+                ([id(unit), id(target)], blocker.map_or(-1, id))
+            },
+            sim_world,
+        );
         ids.iter().for_each(|&v| r.i32(v));
         for v in [i.from_x, i.from_y, i.to_x, i.to_y] {
             r.i32(v);
@@ -291,8 +313,13 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
 
 /// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer for an explicit simulation owner.
 #[cfg(not(test))]
-pub(crate) fn line_blocked_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-    game::line_blocked_with_blocker(owner, unit, target).0
+pub(crate) fn line_blocked_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    target: u64,
+    sim_world: &crate::World,
+) -> bool {
+    game::line_blocked_with_blocker(owner, unit, target, sim_world).0
 }
 
 #[cfg(not(test))]
@@ -303,8 +330,8 @@ pub(crate) mod game {
     pub(crate) use crate::units::eu_more::Game;
     impl LfHost for crate::units::eu_more::OwnedGame<'_> {
         type Model = crate::units::host_fwd::UnitModel;
-        fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
-            crate::units::uu_cases::read_records_in(self.owner, |view| read(view.0))
+        fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R, sim_world: &crate::World) -> R {
+            crate::units::uu_cases::read_records_in(self.owner, |view| read(view.0), sim_world)
         }
         fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model {
             crate::units::host_fwd::UnitModel::linked(world, unit)
@@ -337,18 +364,30 @@ pub(crate) mod game {
         owner: &dyn GameWorld,
         unit: u64,
         target: u64,
+        sim_world: &crate::World,
     ) -> (bool, Option<u64>, i32, i32) {
-        line_for(owner, unit, target, LineCheck::Shot)
+        line_for(owner, unit, target, LineCheck::Shot, sim_world)
     }
 
-    pub(crate) fn range_blocked(owner: &dyn GameWorld, unit: u64, target: u64) -> bool {
-        line_for(owner, unit, target, LineCheck::Range).0
+    pub(crate) fn range_blocked(owner: &dyn GameWorld, unit: u64, target: u64, sim_world: &crate::World) -> bool {
+        line_for(owner, unit, target, LineCheck::Range, sim_world).0
     }
 
-    fn line_for(owner: &dyn GameWorld, unit: u64, target: u64, check: LineCheck) -> (bool, Option<u64>, i32, i32) {
-        line_to_unit_blocked(&mut Game::for_owner(owner), unit, target, check, |_, x, y, height, bare| {
-            crate::units::uu_ffi::tile_top_above_in(owner, [x, y], height, bare)
-        })
+    fn line_for(
+        owner: &dyn GameWorld,
+        unit: u64,
+        target: u64,
+        check: LineCheck,
+        sim_world: &crate::World,
+    ) -> (bool, Option<u64>, i32, i32) {
+        line_to_unit_blocked(
+            &mut Game::for_owner(owner),
+            unit,
+            target,
+            check,
+            |_, x, y, height, bare| crate::units::uu_ffi::tile_top_above_in(owner, [x, y], height, bare, sim_world),
+            sim_world,
+        )
     }
 }
 

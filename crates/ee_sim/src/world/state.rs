@@ -255,7 +255,28 @@ impl World {
 
     /// Install the renderer's model table on the world. AI retains only the output endpoints.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
-        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
+        Self::with_resources(super::game_hooks::SharedWorld { models, ..Default::default() })
+    }
+
+    /// Bind the renderer's media at session creation. Drawing and loading can then
+    /// use those handles without borrowing the simulation.
+    pub fn with_render_resources(
+        models: crate::geom::model_library::ModelReader,
+        camera: std::sync::Arc<super::camera_targets::CameraTargets>,
+        graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+        environment: std::sync::Arc<super::environment::Environment>,
+    ) -> Self {
+        Self::with_resources(super::game_hooks::SharedWorld {
+            models,
+            camera,
+            graphics,
+            environment,
+            ..Default::default()
+        })
+    }
+
+    fn with_resources(resources: super::game_hooks::SharedWorld) -> Self {
+        let shared = std::sync::Arc::new(resources);
         let ai_session =
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {

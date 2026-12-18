@@ -48,12 +48,12 @@ pub(crate) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool)
 /// The live placement and resource centres are stored separately from the
 /// player's copied fields. Keep the shared stream position across sections.
 pub trait Sections {
-    fn load_placement(&mut self, file: &mut SaveFile) -> i32;
-    fn save_placement(&mut self, file: &mut SaveFile) -> i32;
+    fn load_placement(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32;
+    fn save_placement(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32;
     fn town_tile(&self) -> [i32; 2];
-    fn set_town_tile(&mut self, tile: [i32; 2]);
-    fn load_center(&mut self, file: &mut SaveFile) -> i32;
-    fn save_center(&mut self, file: &mut SaveFile, index: usize) -> i32;
+    fn set_town_tile(&mut self, tile: [i32; 2], sim_world: &mut crate::World);
+    fn load_center(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32;
+    fn save_center(&mut self, file: &mut SaveFile, index: usize, sim_world: &mut crate::World) -> i32;
 }
 
 /// What a load read past the fields: the running state of a 0.256-or-later save (the caller puts it back at the
@@ -360,6 +360,7 @@ pub fn load(
     minor: u32,
     r: i32,
     out: &mut EeCpLoaded,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let mut r = r;
     *out = EeCpLoaded::default();
@@ -379,12 +380,12 @@ pub fn load(
     if r == OK && legacy {
         let mut tile = sections.town_tile();
         r = legacy_load::skip_civilization_manager(f, major, minor, &mut tile);
-        sections.set_town_tile(tile);
+        sections.set_town_tile(tile, sim_world);
         if r == OK {
             r = legacy_load::skip_exploration_manager(f, major, minor);
         }
     } else if r == OK {
-        r = sections.load_placement(f); // (stage 6: the managers' block is the town centre tile)
+        r = sections.load_placement(f, sim_world); // (stage 6: the managers' block is the town centre tile)
     }
     seg_a!(load_fields, f, r, p);
     load_fields!(f, r, p; mIsEnableTimeSet);
@@ -398,7 +399,7 @@ pub fn load(
             // a resource center's read error is reported (it used to be discarded)
             let mut i = 0;
             while i < count && r == OK {
-                r = sections.load_center(f);
+                r = sections.load_center(f, sim_world);
                 i += 1;
             }
         }
@@ -477,10 +478,11 @@ pub fn save(
     minor: u32,
     game_time: u32,
     r: i32,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let mut r = r;
     if r == OK {
-        r = sections.save_placement(f);
+        r = sections.save_placement(f, sim_world);
     }
     seg_a!(save_fields, f, r, p);
     if r == OK {
@@ -497,7 +499,7 @@ pub fn save(
         // a resource center's write error is reported (it used to be discarded)
         let mut i = 0;
         while i < count && r == OK {
-            r = sections.save_center(f, i as usize);
+            r = sections.save_center(f, i as usize, sim_world);
             i += 1;
         }
     }

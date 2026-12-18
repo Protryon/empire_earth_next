@@ -134,36 +134,37 @@ impl Orders {
         }
     }
 
-    pub(crate) fn apply(&mut self, owner: &dyn GameWorld, action: Action) {
+    pub(crate) fn apply(&mut self, owner: &dyn GameWorld, action: Action, sim_world: &mut crate::World) {
         match action {
             Action::Select(group, unit) => crate::units::group_obj::add(
                 &mut crate::units::group_host::GameGroups::for_owner(owner),
                 group.cast(),
                 unit,
+                sim_world,
             ),
             Action::Unit { player, group, order } => {
                 // No network message survives to receive created classes or path results.
-                crate::units::ffi::unit_order(owner, player, group, order);
+                crate::units::ffi::unit_order(owner, player, group, order, sim_world);
             }
             Action::Delete(u) => {
-                let _ = UnitCommand::Kill.apply(owner, u);
+                let _ = UnitCommand::Kill.apply(owner, u, sim_world);
             }
             Action::Replace(request, packed) => {
                 let player = (!packed).then(|| self.player());
-                self.resume = Resume::SetPacked(Replaced::replace(owner, request, player));
+                self.resume = Resume::SetPacked(Replaced::replace(owner, request, player, sim_world));
             }
             Action::Research(unit, change) => {
                 match change {
-                    Research::Toggle => cu_cargo::toggle_jit(&mut Game::for_owner(owner), unit),
+                    Research::Toggle => cu_cargo::toggle_jit(&mut Game::for_owner(owner), unit, sim_world),
                     Research::Remove { technology, count } => {
                         for _ in 0..count {
-                            cu_cargo::remove_research(&mut Game::for_owner(owner), unit, technology, 0);
+                            cu_cargo::remove_research(&mut Game::for_owner(owner), unit, technology, 0, sim_world);
                         }
                     }
                 }
                 self.resume = Resume::UpdateJit;
             }
-            Action::Replant(orders) => orders.apply(owner),
+            Action::Replant(orders) => orders.apply(owner, sim_world),
             Action::Publish => {}
         }
     }

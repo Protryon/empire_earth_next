@@ -29,6 +29,7 @@ impl NativePlayers {
         tech: &NativeTechnologies,
         roster: &NativeRoster,
         engines: &[manifest::Entry],
+        sim_world: &mut crate::World,
     ) -> Result<Self, &'static str> {
         let mut tail = chunk;
         let seats = NativeSeats::read(&mut tail)?;
@@ -38,9 +39,9 @@ impl NativePlayers {
         let mut players = Vec::with_capacity(seats.count);
         for index in 0..seats.count {
             let owner = crate::ids::PlayerId::from_index(index).ok_or("invalid player index")?;
-            let state = NativePlayerState::read(&mut tail, header.version, objects, tech, owner, roster)?;
+            let state = NativePlayerState::read(&mut tail, header.version, objects, tech, owner, roster, sim_world)?;
             let computer = if state.staged.player.computer {
-                let ai = NativeComputer::read(&mut tail, header.version)?;
+                let ai = NativeComputer::read(&mut tail, header.version, sim_world)?;
                 let _ = ai.resolve_engine(engines)?;
                 Some(ai)
             } else {
@@ -78,18 +79,18 @@ struct Pending {
 }
 
 impl Sections for Pending {
-    fn load_placement(&mut self, file: &mut SaveFile) -> i32 {
+    fn load_placement(&mut self, file: &mut SaveFile, _sim_world: &mut crate::World) -> i32 {
         save::town_section(file, &mut self.town, true)
     }
 
     fn town_tile(&self) -> [i32; 2] {
         self.town
     }
-    fn set_town_tile(&mut self, town: [i32; 2]) {
+    fn set_town_tile(&mut self, town: [i32; 2], _sim_world: &mut crate::World) {
         self.town = town;
     }
 
-    fn load_center(&mut self, file: &mut SaveFile) -> i32 {
+    fn load_center(&mut self, file: &mut SaveFile, _sim_world: &mut crate::World) -> i32 {
         let mut center = CpCenter::default();
         let result = resource_center::load_into(file, self.minor, &mut center);
         if result == OK {
@@ -98,10 +99,10 @@ impl Sections for Pending {
         result
     }
 
-    fn save_placement(&mut self, file: &mut SaveFile) -> i32 {
+    fn save_placement(&mut self, file: &mut SaveFile, _sim_world: &mut crate::World) -> i32 {
         save::town_section(file, &mut self.town, false)
     }
-    fn save_center(&mut self, _: &mut SaveFile, _: usize) -> i32 {
+    fn save_center(&mut self, _: &mut SaveFile, _: usize, _sim_world: &mut crate::World) -> i32 {
         // Saving centres requires resolved live units, unavailable in staging.
         FAILED
     }
@@ -163,7 +164,7 @@ impl NativeComputer {
 
     /// Start immediately after NativePlayerState for a computer. On success
     /// the cursor is at the next player's controller or the end of the chunk.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32)) -> Result<Self, &'static str> {
+    pub fn read(bytes: &mut &[u8], version: (u32, u32), sim_world: &mut crate::World) -> Result<Self, &'static str> {
         if !((0, 283)..=crate::save_versions::CURRENT).contains(&version) {
             return Err("unsupported computer version");
         }
@@ -172,7 +173,17 @@ impl NativeComputer {
         let mut pending = Pending { minor, town: [0; 2], centers: Vec::new() };
         let mut fields = EeCpFields { mLists: Some(Default::default()), ..Default::default() };
         let mut running = EeCpLoaded::default();
-        if save::load(&mut pending, &mut SaveFile::new(&mut file), &mut fields, major, minor, OK, &mut running) != OK {
+        if save::load(
+            &mut pending,
+            &mut SaveFile::new(&mut file),
+            &mut fields,
+            major,
+            minor,
+            OK,
+            &mut running,
+            sim_world,
+        ) != OK
+        {
             return Err("invalid computer player state");
         }
         let engine = if file.flag()? {
@@ -230,14 +241,16 @@ mod tests {
 
     #[test]
     fn oversized_resource_count_is_rejected_before_iteration() {
+        let sim_world = &mut crate::World::new();
         let bytes = u32::MAX.to_le_bytes();
         let mut pending = Pending { minor: 283, town: [0; 2], centers: vec![] };
-        assert_ne!(pending.load_center(&mut SaveFile::new(&mut NativeFields(&bytes))), OK);
+        assert_ne!(pending.load_center(&mut SaveFile::new(&mut NativeFields(&bytes)), sim_world), OK);
         assert!(pending.centers.is_empty());
     }
 
     #[test]
     fn controller_uses_live_timer_offsets_and_rejects_truncated_or_oversized_extensions() {
+        let sim_world = &mut crate::World::new();
         let mut bytes = test_file::Bytes::default();
         let mut fields = EeCpFields {
             mLists: Some(Default::default()),
@@ -247,7 +260,7 @@ mod tests {
         };
         fields.lists_mut().history.push((42, 7));
         let mut pending = Pending { minor: 283, town: [32, -5], centers: vec![] };
-        assert_eq!(save::save(&mut pending, &mut test_file::file(&mut bytes), &fields, 0, 283, 150, OK), OK);
+        assert_eq!(save::save(&mut pending, &mut test_file::file(&mut bytes), &fields, 0, 283, 150, OK, sim_world), OK);
         let mut data = bytes.data;
         data.extend([1, 4, 0, 0, 0]);
         data.extend(b"boom");
@@ -255,17 +268,20 @@ mod tests {
         data.extend([0; 8]);
         data.push(99);
         let mut input = data.as_slice();
-        let mut ai = NativeComputer::read(&mut input, (0, 283)).unwrap();
+        let mut ai = NativeComputer::read(&mut input, (0, 283), sim_world).unwrap();
         assert_eq!(input, &[99]);
         assert_eq!(ai.own_difficulty, None);
         for (minor, byte, expected) in [(286, 0, Some(0)), (287, 2, Some(2)), (287, 255, None)] {
             let mut saved = data[..data.len() - 1].to_vec();
             let mut truncated = saved.as_slice();
-            assert_eq!(NativeComputer::read(&mut truncated, (0, minor)).err(), Some("truncated computer difficulty"));
+            assert_eq!(
+                NativeComputer::read(&mut truncated, (0, minor), sim_world).err(),
+                Some("truncated computer difficulty")
+            );
             assert_eq!(truncated, saved.as_slice());
             saved.extend([byte, 99]);
             let mut input = saved.as_slice();
-            let loaded = NativeComputer::read(&mut input, (0, minor)).unwrap();
+            let loaded = NativeComputer::read(&mut input, (0, minor), sim_world).unwrap();
             assert_eq!(loaded.own_difficulty, expected);
             assert_eq!(input, &[99]);
         }
@@ -295,7 +311,7 @@ mod tests {
         for len in [3, u32::MAX] {
             data[end..end + 4].copy_from_slice(&len.to_le_bytes());
             let mut input = data.as_slice();
-            assert!(NativeComputer::read(&mut input, (0, 283)).is_err());
+            assert!(NativeComputer::read(&mut input, (0, 283), sim_world).is_err());
             assert_eq!(input, data.as_slice());
         }
     }

@@ -299,36 +299,36 @@ mod replay_input {
     /// `EEUIMiniMap::MouseLButtonUp` (0x675f72): with the mouse captured, the camera centred, or with the flare
     /// cursor a flare sent at the tile under a mouse inside the control (the cursor and the form's mode reset); the
     /// mouse released. Its result is 0.
-    pub fn mouse_l_up(h: &mut impl MouseHost) -> i64 {
-        if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0) == 0 {
+    pub fn mouse_l_up(h: &mut impl MouseHost, sim_world: &mut ee_sim::World) -> i64 {
+        if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0, sim_world) == 0 {
             return 0;
         }
-        if h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0) != FLARE_POINTER {
-            h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0);
+        if h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0, sim_world) != FLARE_POINTER {
+            h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0, sim_world);
         } else {
             let m = h.read_mouse();
             if contains(&m.rect, m.mouse) {
                 let local = [m.mouse[0] - m.rect[0], m.mouse[1] - m.rect[1]];
                 let (x, y) = flare_tile(&m.pixel_to_map, local);
-                if h.op(EE_SCREENS_MM_OP_TILE_EXISTS, x, y, 0) != 0 {
-                    h.op(EE_SCREENS_MM_OP_SEND_FLARE, x, y, 0);
-                    h.op(EE_SCREENS_MM_OP_FLARE_DONE, 0, 0, 0);
+                if h.op(EE_SCREENS_MM_OP_TILE_EXISTS, x, y, 0, sim_world) != 0 {
+                    h.op(EE_SCREENS_MM_OP_SEND_FLARE, x, y, 0, sim_world);
+                    h.op(EE_SCREENS_MM_OP_FLARE_DONE, 0, 0, 0, sim_world);
                 }
             }
         }
-        h.op(EE_SCREENS_MM_OP_RELEASE, 0, 0, 0);
+        h.op(EE_SCREENS_MM_OP_RELEASE, 0, 0, 0, sim_world);
         0
     }
 
     /// `EEUIMiniMap::MouseMove` (0x6760af): a left drag with the mouse captured keeps centring the camera (not with
     /// the flare cursor). Its result is 0.
-    pub fn mouse_move(h: &mut impl UiHost) -> i64 {
-        if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0) != 0
-            && h.op(EE_SCREENS_MM_OP_LEFT_DOWN, 0, 0, 0) != 0
-            && h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0) != FLARE_POINTER
+    pub fn mouse_move(h: &mut impl UiHost, sim_world: &mut ee_sim::World) -> i64 {
+        if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0, sim_world) != 0
+            && h.op(EE_SCREENS_MM_OP_LEFT_DOWN, 0, 0, 0, sim_world) != 0
+            && h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0, sim_world) != FLARE_POINTER
         {
-            h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0);
-            h.op(EE_SCREENS_MM_OP_DIRTY, 0, 0, 0);
+            h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0, sim_world);
+            h.op(EE_SCREENS_MM_OP_DIRTY, 0, 0, 0, sim_world);
         }
         0
     }

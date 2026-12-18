@@ -8,7 +8,7 @@ struct Log<F: FnMut(u32, i64, i64) -> i64> {
 }
 
 impl<F: FnMut(u32, i64, i64) -> i64> UiHost for Log<F> {
-    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         self.record(op, a, b, Vec::new())
     }
 }
@@ -22,8 +22,9 @@ impl<F: FnMut(u32, i64, i64) -> i64> RecordHost for Log<F> {
 
 #[test]
 fn startup_only_loads_database_forms_and_music() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log { ops: Vec::new(), answer: |_, _, _| 0 };
-    construct(&mut h);
+    construct(&mut h, sim_world);
     let actual: Vec<_> = h.ops.iter().map(|op| op.0).collect();
     assert_eq!(actual, [EE_SCREENS_UM_OP_LOAD_DATABASE, EE_SCREENS_UM_OP_FORMS, EE_SCREENS_UM_OP_MUSIC]);
     assert!(!crate::iced_ui::creates_toolkit_form(EE_SCREENS_UM_FORM_LOBBY as u32));
@@ -34,8 +35,9 @@ fn startup_only_loads_database_forms_and_music() {
 /// combo's open list is at most eight lines.
 #[test]
 fn historical_port_controls() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log { ops: Vec::new(), answer: |op, _, _| if op == EE_SCREENS_UM_OP_ENGINE_COUNT { 12 } else { 0 } };
-    add_port_controls(&mut h);
+    add_port_controls(&mut h, sim_world);
     let adds: Vec<_> = h.ops.iter().filter(|o| o.0 == EE_SCREENS_UM_OP_ADD_LIKE).collect();
     assert_eq!(adds.len(), 13 + 33);
     assert_eq!(h.ops.iter().filter(|o| o.0 == EE_SCREENS_UM_OP_MOVE).count(), 3);
@@ -47,6 +49,7 @@ fn historical_port_controls() {
 /// F9 posts the screenshot and skips the base update.
 #[test]
 fn keyboard_f9_posts_the_screenshot() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log {
         ops: Vec::new(),
         answer: move |op, a, _| match op {
@@ -55,7 +58,7 @@ fn keyboard_f9_posts_the_screenshot() {
             _ => 7,
         },
     };
-    assert_eq!(update_keyboard(&mut h), 0);
+    assert_eq!(update_keyboard(&mut h, sim_world), 0);
     let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
     assert_eq!(ops, [EE_SCREENS_UM_OP_KEYS_FREE, EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_OP_POST_F9]);
 }
@@ -63,8 +66,9 @@ fn keyboard_f9_posts_the_screenshot() {
 /// The mouse: the base update alone, its result.
 #[test]
 fn mouse_only_updates() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log { ops: Vec::new(), answer: |op, _, _| if op == EE_SCREENS_UM_OP_BASE_MOUSE { 5 } else { 0 } };
-    assert_eq!(update_mouse(&mut h), 5);
+    assert_eq!(update_mouse(&mut h, sim_world), 5);
     let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
     assert_eq!(ops, [EE_SCREENS_UM_OP_BASE_MOUSE]);
 }
@@ -79,13 +83,13 @@ struct Replay {
 }
 
 impl UiHost for Replay {
-    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         self.record(op, a, b, Vec::new())
     }
 }
 
 impl EditorHost for Replay {
-    fn set_player(&mut self, p: EditorPlayer) {
+    fn set_player(&mut self, p: EditorPlayer, _sim_world: &ee_sim::World) {
         let flags = u32::from_le_bytes([p.is_local as u8, p.is_ready as u8, p.name as u8, 0]);
         self.record(EE_SCREENS_UM_OP_SET_PLAYER, 0, 0, vec![p.slot, p.color, p.kind, p.starting_citizens, flags]);
     }
@@ -93,6 +97,7 @@ impl EditorHost for Replay {
 
 impl RecordHost for Replay {
     fn record(&mut self, op: u32, a: i64, b: i64, words: Vec<u32>) -> i64 {
+        let sim_world = &mut ee_sim::World::new();
         let (line, at) = (self.line, self.at);
         let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {op}"));
         assert_eq!((op, a, b), (want.0, want.1, want.2), "line {line}: op {at}");
@@ -101,7 +106,7 @@ impl RecordHost for Replay {
         let result = want.3;
         if op == EE_SCREENS_UM_OP_LOAD_DATABASE {
             // Retain coverage of the historical table edits without installing them at startup.
-            add_port_controls(self);
+            add_port_controls(self, sim_world);
         }
         result
     }
@@ -114,6 +119,7 @@ impl RecordHost for Replay {
 /// what the original does when no movie plays.
 #[test]
 fn golden_ui_manager() {
+    let sim_world = &mut ee_sim::World::new();
     let mut count = 0;
     for (n, line) in GOLDEN.lines().enumerate() {
         let (body, result) = line.rsplit_once('=').unwrap();
@@ -137,15 +143,15 @@ fn golden_ui_manager() {
         let mut h = Replay { ops, at: 0, line: n + 1 };
         let r = match kind {
             "K" => {
-                construct(&mut h);
+                construct(&mut h, sim_world);
                 0
             }
             "S" => {
-                start_scenario_editor(&mut h);
+                start_scenario_editor(&mut h, sim_world);
                 0
             }
-            "Y" => update_keyboard(&mut h),
-            _ => update_mouse(&mut h),
+            "Y" => update_keyboard(&mut h, sim_world),
+            _ => update_mouse(&mut h, sim_world),
         };
         assert_eq!(h.at, h.ops.len(), "line {}: ops left", n + 1);
         assert_eq!(r, result.parse::<i64>().unwrap(), "line {}: result", n + 1);

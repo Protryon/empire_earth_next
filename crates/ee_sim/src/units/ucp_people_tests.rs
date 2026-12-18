@@ -16,43 +16,43 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
-    fn living(&mut self, unit: u64) -> bool {
-        self.base.living(unit)
+    fn living(&mut self, unit: u64, sim_world: &crate::World) -> bool {
+        self.base.living(unit, sim_world)
     }
-    fn instant_build(&self, unit: u64) -> bool {
-        self.base.instant_build(unit)
+    fn instant_build(&self, unit: u64, sim_world: &crate::World) -> bool {
+        self.base.instant_build(unit, sim_world)
     }
-    fn production_time(&self, unit: u64) -> i32 {
-        self.base.production_time(unit)
+    fn production_time(&self, unit: u64, sim_world: &crate::World) -> i32 {
+        self.base.production_time(unit, sim_world)
     }
 
-    fn stop_unit_effect(&mut self, u: u64) {
-        self.base.stop_unit_effect(u)
+    fn stop_unit_effect(&mut self, u: u64, sim_world: &mut crate::World) {
+        self.base.stop_unit_effect(u, sim_world)
     }
-    fn unit_command(&mut self, u: u64) -> u32 {
-        self.base.unit_command(u)
+    fn unit_command(&mut self, u: u64, sim_world: &crate::World) -> u32 {
+        self.base.unit_command(u, sim_world)
     }
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: u64, a: u32) {
-        self.base.start_unit_action(u, a)
+    fn start_unit_action(&mut self, u: u64, a: u32, sim_world: &mut crate::World) {
+        self.base.start_unit_action(u, a, sim_world)
     }
-    fn unit_action_changed(&mut self, u: u64) {
-        self.base.unit_action_changed(u)
+    fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
+        self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: u64, u: u64) {
-        self.base.class_action_changed(c, u)
+    fn class_action_changed(&mut self, c: u64, u: u64, sim_world: &mut crate::World) {
+        self.base.class_action_changed(c, u, sim_world)
     }
 
-    fn world_position(&mut self, unit: u64) -> [f32; 3] {
-        self.base.world_position(unit)
+    fn world_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
+        self.base.world_position(unit, sim_world)
     }
-    fn current_goal(&mut self, unit: u64) -> u64 {
-        self.base.current_goal(unit)
+    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
+        self.base.current_goal(unit, sim_world)
     }
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
-        self.base.edit_unit(unit, edit)
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
+        self.base.edit_unit(unit, edit, sim_world)
     }
 }
 
@@ -60,12 +60,12 @@ impl CitizenHost for Citizen {
     fn research(&mut self, _: u64, tech: i64) {
         self.completed.push(tech);
     }
-    fn removal_media(&mut self, unit: u64) -> Option<([f32; 3], RemovalMedia)> {
-        if self.living(unit) {
+    fn removal_media(&mut self, unit: u64, sim_world: &crate::World) -> Option<([f32; 3], RemovalMedia)> {
+        if self.living(unit, sim_world) {
             return None;
         }
         Some((
-            self.world_position(unit),
+            self.world_position(unit, sim_world),
             RemovalMedia {
                 media: ee_data::generated::rules_gen::EpochMedia {
                     removal_effects: vec![8, 9],
@@ -78,19 +78,19 @@ impl CitizenHost for Citizen {
             },
         ))
     }
-    fn thunder_sound(&mut self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
+    fn thunder_sound(&mut self, _: u64, every: u32, _sim_world: &crate::World) -> Option<crate::units::audio::Cue> {
         thunder_due(self.base.number, every).then(|| crate::units::audio::Cue::mock(6))
     }
-    fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {
+    fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3], _sim_world: &mut crate::World) {
         self.placed.push(id);
     }
-    fn sound_at(&self, _: [f32; 3]) -> [f32; 3] {
+    fn sound_at(&self, _: [f32; 3], _sim_world: &crate::World) -> [f32; 3] {
         [0.5, 0., 1.]
     }
-    fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
+    fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3], _sim_world: &mut crate::World) {
         self.sounds.push((sound.handle, params));
     }
-    fn citizen_stage(&mut self, unit: u64, stage: CitizenStage) -> CitizenAction {
+    fn citizen_stage(&mut self, unit: u64, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction {
         if let Some(world) = &mut self.records {
             return stage.advance(world, unit);
         }
@@ -98,11 +98,15 @@ impl CitizenHost for Citizen {
             CitizenStage::ExplicitEffect(technology) => technology,
             CitizenStage::Start => {
                 if self.research == TECH_NONE
-                    || !research_due(self.base.production_time(unit), self.base.clock.ms, self.instant_build(unit))
+                    || !research_due(
+                        self.base.production_time(unit, sim_world),
+                        self.base.clock.ms,
+                        self.instant_build(unit, sim_world),
+                    )
                 {
                     return CitizenAction::Done;
                 }
-                self.edit_unit(unit, UnitEdit::ProductionTime(0));
+                self.edit_unit(unit, UnitEdit::ProductionTime(0), sim_world);
                 self.due_reads += 1;
                 match self.due {
                     Some((technology, true)) => technology,
@@ -112,14 +116,14 @@ impl CitizenHost for Citizen {
             }
             _ => unreachable!(),
         };
-        let stop = self.living(unit).then(|| {
+        let stop = self.living(unit, sim_world).then(|| {
             let stop = self.goals.iter().copied().rev().any(idle_for_goal);
-            self.edit_unit(unit, UnitEdit::ClearResourceAmount);
+            self.edit_unit(unit, UnitEdit::ClearResourceAmount, sim_world);
             stop
         });
         CitizenAction::Effect { technology, stop }
     }
-    fn work(&mut self, goal: u64, unit: u64) {
+    fn work(&mut self, goal: u64, unit: u64, _sim_world: &mut crate::World) {
         assert_eq!(self.worked.replace(goal), None);
         let world = self.records.as_mut().unwrap();
         let worker = world.units_mut().get_by_handle_mut(unit).unwrap();
@@ -131,8 +135,9 @@ impl CitizenHost for Citizen {
 
 #[test]
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
+    let sim_world = &mut crate::World::new();
     let mut h = Citizen { base: Mock::default().with_life(&[true, true]), goals: vec![4, 1], ..Default::default() };
-    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77));
+    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77), sim_world);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
     assert_eq!(h.base.stopped_effects, [2]);
@@ -142,12 +147,13 @@ fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
 
 #[test]
 fn a_unit_removed_by_its_research_gets_the_epoch_media() {
+    let sim_world = &mut crate::World::new();
     let mut h = Citizen {
         base: Mock::default().with_life(&[true, false]).with_number(4),
         goals: vec![2, 7, 10],
         ..Default::default()
     };
-    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77));
+    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77), sim_world);
     assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
@@ -170,6 +176,7 @@ fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
 
 #[test]
 fn work_callbacks_restart_the_timer_before_color_and_research() {
+    let sim_world = &mut crate::World::new();
     use crate::ids::ActionHandle;
     use crate::world::graphic_effects::EffectRow;
     for (command, tick, expected) in
@@ -203,7 +210,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         });
         world.shared.graphic_effects.replace(rows);
         let mut h = Citizen { records: Some(world), ..Default::default() };
-        update_citizen(&mut h, unit, CitizenStage::Start);
+        update_citizen(&mut h, unit, CitizenStage::Start, sim_world);
         let world = h.records.as_ref().unwrap();
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!(fields.mWorkTimer, expected);
@@ -220,8 +227,9 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
 
 #[test]
 fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
+    let sim_world = &mut crate::World::new();
     let mut h = Citizen { research: 400, due: Some((400, true)), ..Default::default() };
-    update_citizen(&mut h, 2, CitizenStage::Start);
+    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
     assert!(h.completed.is_empty());
     assert!(!h.base.life_reads.is_empty());
     let mut h = Citizen {
@@ -230,7 +238,7 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, true)),
         ..Default::default()
     };
-    update_citizen(&mut h, 2, CitizenStage::Start);
+    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
     assert_eq!(h.completed, [400]);
     let mut h = Citizen {
         base: Mock::default().with_production(5000).with_ms(100),
@@ -238,10 +246,10 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, false)),
         ..Default::default()
     };
-    update_citizen(&mut h, 2, CitizenStage::Start);
+    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
     assert_eq!(h.due_reads, 0);
     h.base = h.base.with_instant_build();
-    update_citizen(&mut h, 2, CitizenStage::Start);
+    update_citizen(&mut h, 2, CitizenStage::Start, sim_world);
     assert_eq!(h.completed, [400]);
 }
 
@@ -275,42 +283,42 @@ impl UcHost for Priest {
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: u64, a: u32) {
-        self.base.start_unit_action(u, a)
+    fn start_unit_action(&mut self, u: u64, a: u32, sim_world: &mut crate::World) {
+        self.base.start_unit_action(u, a, sim_world)
     }
-    fn unit_action_changed(&mut self, u: u64) {
-        self.base.unit_action_changed(u)
+    fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
+        self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: u64, u: u64) {
-        self.base.class_action_changed(c, u)
+    fn class_action_changed(&mut self, c: u64, u: u64, sim_world: &mut crate::World) {
+        self.base.class_action_changed(c, u, sim_world)
     }
 
-    fn world_position(&mut self, unit: u64) -> [f32; 3] {
-        self.base.world_position(unit)
+    fn world_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
+        self.base.world_position(unit, sim_world)
     }
-    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
-        self.base.physical_position(unit)
+    fn physical_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
+        self.base.physical_position(unit, sim_world)
     }
-    fn current_goal(&mut self, unit: u64) -> u64 {
-        self.base.current_goal(unit)
+    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
+        self.base.current_goal(unit, sim_world)
     }
-    fn complex_handle(&mut self, unit: u64) -> u64 {
-        self.base.complex_handle(unit)
+    fn complex_handle(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
+        self.base.complex_handle(unit, sim_world)
     }
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
         match edit {
             UnitEdit::ConversionEffect(id) => self.indicator = id,
             UnitEdit::SpendFaith(cost) => self.events.push(Spend(cost)),
             _ => {}
         }
-        self.base.edit_unit(unit, edit);
+        self.base.edit_unit(unit, edit, sim_world);
     }
     fn capture_formula(&mut self, trace: FormulaTrace, r: crate::combat::captured::UnitCapture<'_>) {
         self.base.capture_formula(trace, r);
     }
 }
 impl ConversionHost for Priest {
-    fn begin_conversion(&mut self, _class: u64, _unit: u64) -> Option<ConversionStart> {
+    fn begin_conversion(&mut self, _class: u64, _unit: u64, _sim_world: &mut crate::World) -> Option<ConversionStart> {
         if !self.enemy {
             return Some(ConversionStart::Stop);
         }
@@ -322,13 +330,20 @@ impl ConversionHost for Priest {
         }
         Some(ConversionStart::Work { target: 7, warn, tower: None })
     }
-    fn release(&mut self, _: u64) {
+    fn release(&mut self, _: u64, _sim_world: &mut crate::World) {
         self.events.push(Release);
     }
-    fn clear_goals(&mut self, _: u64) {
+    fn clear_goals(&mut self, _: u64, _sim_world: &mut crate::World) {
         self.events.push(Clear);
     }
-    fn conversion_step(&mut self, _: u64, _: u64, target: u64, warn: bool) -> Option<ConversionAttempt> {
+    fn conversion_step(
+        &mut self,
+        _: u64,
+        _: u64,
+        target: u64,
+        warn: bool,
+        _sim_world: &mut crate::World,
+    ) -> Option<ConversionAttempt> {
         if warn {
             self.events.push(Warn(target));
         }
@@ -349,18 +364,28 @@ impl ConversionHost for Priest {
             .unwrap(),
         )
     }
-    fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64> {
+    fn finish_conversion(
+        &mut self,
+        priest: UnitQueries,
+        target: Option<u64>,
+        sim_world: &mut crate::World,
+    ) -> Option<u64> {
         target?;
-        self.release(priest.unit);
+        self.release(priest.unit, sim_world);
         Some(3)
     }
-    fn play_full(&mut self, sound: crate::units::audio::Cue) {
+    fn play_full(&mut self, sound: crate::units::audio::Cue, _sim_world: &mut crate::World) {
         self.events.push(Play(sound.handle))
     }
-    fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
+    fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds, _sim_world: &mut crate::World) {
         unreachable!()
     }
-    fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> ConversionProgress {
+    fn conversion_input(
+        &mut self,
+        priest: u64,
+        query: ConversionQuery<'_>,
+        sim_world: &mut crate::World,
+    ) -> ConversionProgress {
         assert_eq!(priest, 2);
         let (other, target) = match query {
             ConversionQuery::Direct(target) => (target, target),
@@ -371,11 +396,11 @@ impl ConversionHost for Priest {
                 }
                 loop {
                     let Some(other) = area.near.pop() else {
-                        self.edit_unit(priest, UnitEdit::SpendFaith(5));
+                        self.edit_unit(priest, UnitEdit::SpendFaith(5), sim_world);
                         assert_eq!((area.stats, area.old_player), (Some(60), 3));
                         return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
                     };
-                    let complex = self.base.complex_handle(other);
+                    let complex = self.base.complex_handle(other, sim_world);
                     if complex != 0 {
                         break (other, complex);
                     }
@@ -390,7 +415,7 @@ impl ConversionHost for Priest {
         })
     }
 }
-fn convert(h: &mut Priest, target: u64) -> u64 {
+fn convert(h: &mut Priest, target: u64, _: &mut crate::World) -> u64 {
     h.events.push(Converted(target));
     50
 }
@@ -437,16 +462,18 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
 
 #[test]
 fn a_priest_stops_converting_an_ally() {
+    let sim_world = &mut crate::World::new();
     let mut h = Priest::default();
-    update_conversion(&mut h, 1, 2, convert);
+    update_conversion(&mut h, 1, 2, convert, sim_world);
     assert_eq!(h.events, [Release, Clear]);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
 }
 
 #[test]
 fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
+    let sim_world = &mut crate::World::new();
     let mut h = Priest { enemy: true, indicator: u32::MAX, ..Default::default() };
-    update_conversion(&mut h, 1, 2, convert);
+    update_conversion(&mut h, 1, 2, convert, sim_world);
     let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
     assert_eq!(h.events, [Effect(7, effect), Warn(7)]);
     assert_eq!(h.indicator, effect + 1);
@@ -511,29 +538,33 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
 
 #[test]
 fn a_conversion_not_due_advances_the_work_timer() {
+    let sim_world = &mut crate::World::new();
     let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
-    update_conversion(&mut h, 1, 2, convert);
+    update_conversion(&mut h, 1, 2, convert, sim_world);
     assert!(h.base.edited(2, UnitEdit::WorkTimer(185)));
     assert_eq!(h.events, [Timer]);
 }
 #[test]
 fn a_conversion_converts_and_spends_the_faith() {
+    let sim_world = &mut crate::World::new();
     let mut h = Priest::default();
-    convert_target(&mut h, 1, 2, 7, convert);
+    convert_target(&mut h, 1, 2, 7, convert, sim_world);
     assert_eq!(h.events, [Release, Converted(7), Spend(5), Play(70)]);
 }
 #[test]
 fn area_conversion_walks_the_seen_units_backwards() {
+    let sim_world = &mut crate::World::new();
     let mut h = Priest { area: true, base: Mock::default().with_complex(13), ..Default::default() };
-    convert_target(&mut h, 1, 2, 7, convert);
+    convert_target(&mut h, 1, 2, 7, convert, sim_world);
     assert_eq!(h.base.conversion_records.len(), 2);
     assert_eq!(h.base.complex_reads, [12, 11]);
     assert_eq!(h.conversion_checks, [13, 13]);
 }
 #[test]
 fn area_conversion_skips_missing_complexes_before_formula_capture() {
+    let sim_world = &mut crate::World::new();
     let mut h = Priest { area: true, base: Mock::default().with_complex(0), ..Default::default() };
-    convert_target(&mut h, 1, 2, 7, convert);
+    convert_target(&mut h, 1, 2, 7, convert, sim_world);
     assert_eq!(h.base.complex_reads, [12, 11]);
     assert!(h.conversion_checks.is_empty());
     assert!(h.base.conversion_records.is_empty());
@@ -541,8 +572,9 @@ fn area_conversion_skips_missing_complexes_before_formula_capture() {
 }
 #[test]
 fn can_convert_records_its_decision() {
+    let sim_world = &mut crate::World::new();
     let mut h = Priest::default();
-    let (result, _) = can_convert(&mut h, 2, 7);
+    let (result, _) = can_convert(&mut h, 2, 7, sim_world);
     assert!(!result);
     let [(input, output)] = h.base.conversion_records.as_slice() else { panic!("expected a single CBCN record") };
     assert_eq!(input.target_hit_points, 7);
@@ -576,6 +608,7 @@ fn temple_world() -> (crate::World, u64, u64) {
 
 #[test]
 fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
+    let sim_world = &mut crate::World::new();
     use crate::world::{effects::EffectHandle, graphic_effects::EffectRow, outputs::Output};
     let (mut world, class, unit) = temple_world();
     let indicator = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
@@ -605,9 +638,9 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     assert_ne!(smoke, 0);
     assert_ne!(swirl, smoke);
     assert_eq!(world.take_outputs().unwrap().len(), 3);
-    finish_conversion(&mut world, UnitQueries { unit, class: 0 }, None);
+    finish_conversion(&mut world, UnitQueries { unit, class: 0 }, None, sim_world);
     assert!(!world.has_outputs());
-    finish_conversion(&mut world, UnitQueries { unit, class }, None);
+    finish_conversion(&mut world, UnitQueries { unit, class }, None, sim_world);
     assert_eq!(
         world.take_outputs().unwrap(),
         [Output::DestroyEffect(EffectHandle(swirl)), Output::DestroyEffect(EffectHandle(smoke))]
@@ -618,11 +651,12 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
 
 #[test]
 fn temple_handles_preserve_the_signed_swirl_sentinel() {
+    let sim_world = &mut crate::World::new();
     use crate::world::{effects::EffectHandle, outputs::Output};
     let (mut world, class, unit) = temple_world();
     UnitEdit::Cloaked(u32::MAX).apply_in(&mut world, unit);
     UnitEdit::GrowTime(u32::MAX).apply_in(&mut world, unit);
-    finish_conversion(&mut world, UnitQueries { unit, class }, None);
+    finish_conversion(&mut world, UnitQueries { unit, class }, None, sim_world);
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(u32::MAX))]);
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
     assert_eq!((fields.mCloaked, fields.mGrowTime), (u32::MAX, 0));
@@ -817,6 +851,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
 
 #[test]
 fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
+    let sim_world = &mut crate::World::new();
     use crate::world::{effects::EffectHandle, outputs::Output};
     struct Sink {
         world: crate::World,
@@ -824,7 +859,7 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
         seen: Vec<(u32, u32, u32)>,
     }
     impl crate::units::eu_more::UnitRecords for Sink {
-        fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R, _sim_world: &mut crate::World) -> R {
             let result = change(&mut self.world);
             if let Some(outputs) = self.world.take_outputs() {
                 let [Output::DestroyEffect(EffectHandle(handle))] = outputs.as_slice() else {
@@ -846,7 +881,7 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
     UnitEdit::ConversionEffect(19).apply_in(&mut world, unit);
     let (_, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut sink = Sink { world, unit, seen: Vec::new() };
-    assert_eq!(finish_conversion(&mut sink, UnitQueries { unit, class }, Some(target)), Some(0));
+    assert_eq!(finish_conversion(&mut sink, UnitQueries { unit, class }, Some(target), sim_world), Some(0));
     assert_eq!(sink.seen, [(19, 7, 8), (7, 7, 8), (11, 0, 11)]);
     let fields = &sink.world.units().get_by_handle(unit).unwrap().complex;
     assert_eq!((fields.mCloaked, fields.mGrowTime), (0, 0));

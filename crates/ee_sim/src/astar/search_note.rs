@@ -174,6 +174,11 @@ impl CaptureRun {
         }
     }
 
+    pub(crate) fn commit_in(self, tag: u32, world: &mut crate::World) {
+        if let Some(owner) = self.owner {
+            owner.commit_in(tag, &self.data, world);
+        }
+    }
     pub(crate) fn commit(self, tag: u32) {
         if let Some(owner) = self.owner {
             owner.commit(tag, &self.data);

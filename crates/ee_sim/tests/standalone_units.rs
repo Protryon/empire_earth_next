@@ -504,7 +504,9 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     let (key, handle) = source.units_mut().insert(u, false);
     let owner = source.player_handle(seat());
     let store = WorldStore::new(source);
-    with_ref(&refs_of(&store, owner).unwrap(), |p| p.add_unit(&store, handle, true));
+    with_ref(&refs_of(&store, owner).unwrap(), |p| {
+        store.update(|sim_world| p.add_unit(&store, handle, true, sim_world))
+    });
     let bytes = store.update(|source| {
         assert!(UnitArchive::capture(source).is_err());
         assert_eq!(source.units_mut().release_holder(key), Some(1));
@@ -1314,7 +1316,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     assert!(target.map().unwrap().tile(2, 1).unwrap().is_units_empty());
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let store = WorldStore::new(target);
-    update_active_units(&store);
+    store.update(|sim_world| update_active_units(&store, sim_world));
     store.inspect(|world| {
         assert_eq!(UnitLookup::Live.resolve_in(world, shot.raw()), 0);
         assert_ne!(UnitLookup::Live.resolve_in(world, tree.raw()), 0);

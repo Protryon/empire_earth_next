@@ -562,11 +562,17 @@ pub(crate) fn attack_factor_for(
     source: u64,
     target: u64,
     ammo: Option<i32>,
+    sim_world: &crate::World,
 ) -> f32 {
-    let Some((input, trace)) = crate::units::rec::with_world_unit_in(owner, target, |w, _, row| {
-        let (input, _) = attack_factor_in(w, source, row, ammo)?;
-        Some((input, FormulaTrace::for_session(&w.shared)))
-    })
+    let Some((input, trace)) = crate::units::rec::with_world_unit_in(
+        owner,
+        target,
+        |w, _, row| {
+            let (input, _) = attack_factor_in(w, source, row, ammo)?;
+            Some((input, FormulaTrace::for_session(&w.shared)))
+        },
+        sim_world,
+    )
     .flatten() else {
         return 0.0;
     };

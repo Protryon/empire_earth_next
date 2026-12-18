@@ -19,7 +19,7 @@ fn unit_tab() -> usize {
 }
 
 /// The statements answered here; None for the C++ host's.
-pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
+pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_sim::World) -> Option<isize> {
     use crate::screens::editor_unit_ffi::{
         EE_SCREENS_SEUN_GET_UNDER_MOUSE, EE_SCREENS_SEUN_SELECT, EE_SCREENS_SEUN_UPDATE_SELECTION,
     };
@@ -47,15 +47,16 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
     const UPDATE_SELECTION: u32 = SEU + a::EE_SCREENS_SEU_UPDATE_SELECTION;
     const SEU_POST: u32 = SEU + a::EE_SCREENS_SEU_POST;
     let n = |k: usize| i[k];
-    let form = |what: u32, a: i32, p: usize| {
-        calls::sefm_call(what, a, p, None);
+    let form = |what: u32, a: i32, p: usize, sim_world: &mut ee_sim::World| {
+        calls::sefm_call(what, a, p, None, sim_world);
     };
     // the selection's unit `index` (`GetSelectedUnit`: the registry's unit of its id)
-    let selected = |index: u32| super::editor_form_ffi::selected_unit(index) as isize;
+    let selected =
+        |index: u32, sim_world: &mut ee_sim::World| super::editor_form_ffi::selected_unit(index, sim_world) as isize;
     Some(match op {
         // ---- the actions posted (`gUserInterface->PostAction`)
         SEW_POST | SEP_POST | SEU_POST | EE_SCREENS_SEAX_POST_ACTION => {
-            crate::screens::actions_ffi::ee_screens_actions_post(p);
+            crate::screens::actions_ffi::ee_screens_actions_post(p, sim_world);
             0
         }
         // ---- the terrains
@@ -75,57 +76,62 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
         }
         // ---- the editor form and its unit tab
         EXIT_EDITOR => {
-            form(EE_SCREENS_SEFM_EXIT_EDITOR, (n(0) != 0) as i32, 0);
+            form(EE_SCREENS_SEFM_EXIT_EDITOR, (n(0) != 0) as i32, 0, sim_world);
             0
         }
         REFRESH_GROUP => {
-            form(EE_SCREENS_SEFM_STORE_GROUP, 0, 0);
+            form(EE_SCREENS_SEFM_STORE_GROUP, 0, 0, sim_world);
             0
         }
         SELECT_UNIT_TYPE => {
-            calls::seun_call(unit_tab(), EE_SCREENS_SEUN_SELECT, 0, 0);
+            calls::seun_call(unit_tab(), EE_SCREENS_SEUN_SELECT, 0, 0, sim_world);
             0
         }
         UNDER_MOUSE => {
             crate::screens::editor_unit_ffi::ee_screens_seun_get(unit_tab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE) as isize
         }
         SELECTED_COUNT => calls::sefm_selected_count() as isize,
-        SELECTED => selected(q as u32),
+        SELECTED => selected(q as u32, sim_world),
         FIRST_SELECTED => {
             if calls::sefm_selected_count() == 0 {
                 0
             } else {
-                selected(0)
+                selected(0, sim_world)
             }
         }
         CLEAR => {
-            form(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0);
+            form(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, sim_world);
             0
         }
         DESELECT_FIRST => {
-            form(EE_SCREENS_SEFM_DESELECT_FIRST, 0, 0);
+            form(EE_SCREENS_SEFM_DESELECT_FIRST, 0, 0, sim_world);
             0
         }
         SELECT | EE_SCREENS_SEAX_EDITOR_SELECT_COMPLEX => {
-            form(EE_SCREENS_SEFM_SELECT_UNIT, 0, p);
+            form(EE_SCREENS_SEFM_SELECT_UNIT, 0, p, sim_world);
             0
         }
         DESELECT => {
-            form(EE_SCREENS_SEFM_DESELECT_UNIT, 0, p);
+            form(EE_SCREENS_SEFM_DESELECT_UNIT, 0, p, sim_world);
             0
         }
         UPDATE_SELECTION | EE_SCREENS_SEAX_EDITOR_UPDATE_SELECTION => {
-            calls::seun_call(unit_tab(), EE_SCREENS_SEUN_UPDATE_SELECTION, 0, 0);
+            calls::seun_call(unit_tab(), EE_SCREENS_SEUN_UPDATE_SELECTION, 0, 0, sim_world);
             0
         }
         STORE_MOUSE_TILE => {
-            super::editor_groups_ffi::store_mouse_tile();
+            super::editor_groups_ffi::store_mouse_tile(sim_world);
             0
         }
         EE_SCREENS_SEAX_TECH_FILL => {
             use crate::screens::editor_players::tech::{live, Side};
             if let Some(side) = Side::from_id(n(0) as u32) {
-                live::transfer(crate::screens::ui_objects::editor_form() as usize, side, n(1) as usize..=n(2) as usize);
+                live::transfer(
+                    crate::screens::ui_objects::editor_form() as usize,
+                    side,
+                    n(1) as usize..=n(2) as usize,
+                    sim_world,
+                );
             }
             0
         }

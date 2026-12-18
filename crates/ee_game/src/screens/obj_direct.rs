@@ -289,18 +289,22 @@ mod round13 {
     // ---- the units' releases (`EEUnit::Dereference()`: ee_sim's unit view; LLE/UI round 13)
 
     /// The cursor's target.
-    pub(crate) fn cur_release(ctx: &crate::screens::hud_direct::EeScreensCursorRead) {
+    pub(crate) fn cur_release(ctx: &crate::screens::hud_direct::EeScreensCursorRead, sim_world: &mut ee_sim::World) {
         if !ctx.target.is_null() {
-            crate::gamecpp::unit_dereference(ctx.owner.expect("cursor pick requires a world"), ctx.target as usize);
+            crate::gamecpp::unit_dereference(
+                ctx.owner.expect("cursor pick requires a world"),
+                ctx.target as usize,
+                sim_world,
+            );
         }
     }
     /// Release the referenced unit only if its generation is still live.
-    pub(crate) fn mf_picked_dereference(rec: &crate::screens::hud_direct::FormCallHead) {
+    pub(crate) fn mf_picked_dereference(rec: &crate::screens::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
         let Some(id) = rec.o.mPicked else { return };
         let owner = rec.owner.or(rec.scope.owner).expect("HUD pick requires a world");
-        let picked = crate::gamecpp::records::unit_handle_opt_in(owner, Some(id));
+        let picked = crate::gamecpp::records::unit_handle_opt_in(Some(id), sim_world);
         if picked != 0 {
-            crate::gamecpp::unit_dereference(owner, picked);
+            crate::gamecpp::unit_dereference(owner, picked, sim_world);
         }
     }
 }

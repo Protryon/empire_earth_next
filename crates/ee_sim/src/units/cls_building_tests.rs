@@ -49,7 +49,7 @@ impl Mock {
 }
 
 impl BuildingHost for Mock {
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
+    fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
         let u = self.u(obj);
         EeUnitsUuUnit {
             obj,
@@ -64,8 +64,8 @@ impl BuildingHost for Mock {
             ..Default::default()
         }
     }
-    fn gate_unit(&mut self, obj: u64) -> (EeUnitsUuUnit, bool) {
-        let unit = self.unit(obj);
+    fn gate_unit(&mut self, obj: u64, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
+        let unit = self.unit(obj, sim_world);
         let member = self.set.contains(&unit.class_fields.unwrap().mUnitType);
         (unit, member)
     }
@@ -75,7 +75,7 @@ impl BuildingHost for Mock {
     fn units_near(&mut self, _point: [f32; 3], _radius: f32) -> Vec<u64> {
         (1..=self.units.len() as u64).map(|i| i * 0x100).collect()
     }
-    fn enemy(&mut self, player: u64, other_id: i32) -> bool {
+    fn enemy(&mut self, player: u64, other_id: i32, _sim_world: &crate::World) -> bool {
         self.enemies.contains(&(player, other_id))
     }
     fn gate_pieces(&mut self, unit: u64) -> [u64; 3] {
@@ -207,6 +207,7 @@ fn a_gate_line_is_level_on_flat_tiles_or_ramps_within_0_6() {
 
 #[test]
 fn a_gate_opens_for_friends_and_against_enemies_near_it() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     let gate = m.add(5.0, 5.0, 1, 0x200, 0.5);
     let door = m.add(6.0, 5.0, 1, 0x200, 0.5);
@@ -219,20 +220,20 @@ fn a_gate_opens_for_friends_and_against_enemies_near_it() {
     }
     // a friendly soldier 1.2 from the post (range (0.25 + 1)^2 = 1.5625)
     let soldier = m.add(8.2, 5.0, 1, 0x10, 0.5);
-    assert!(passer_near(&mut m, gate));
-    assert!(!enemies_near(&mut m, gate));
+    assert!(passer_near(&mut m, gate, sim_world));
+    assert!(!enemies_near(&mut m, gate, sim_world));
     // standing still it does not pass; an enemy of the set does, for both tests
     m.u(soldier).max_velocity = 0.0;
-    assert!(!passer_near(&mut m, gate));
+    assert!(!passer_near(&mut m, gate, sim_world));
     m.u(soldier).player = 102;
     m.u(soldier).player_id = 2;
     m.enemies.push((101, 2));
     m.enemies.push((102, 1));
-    assert!(!passer_near(&mut m, gate));
+    assert!(!passer_near(&mut m, gate, sim_world));
     m.set.push(0x10);
-    assert!(passer_near(&mut m, gate));
-    assert!(enemies_near(&mut m, gate));
+    assert!(passer_near(&mut m, gate, sim_world));
+    assert!(enemies_near(&mut m, gate, sim_world));
     // too far
     m.u(soldier).location = [9.5, 5.0, 0.0];
-    assert!(!enemies_near(&mut m, gate));
+    assert!(!enemies_near(&mut m, gate, sim_world));
 }

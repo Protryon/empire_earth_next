@@ -152,8 +152,12 @@ impl OfflineRound {
     /// stays committed on failure. A rejected effect remains queued and the
     /// match result is not resolved on that tick.
     #[cfg(not(test))]
-    pub fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Result<i64, RoundError> {
-        self.run_with_inputs(owner, OfflineInputs::default())
+    pub fn run(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Result<i64, RoundError> {
+        self.run_with_inputs(owner, OfflineInputs::default(), sim_world)
     }
     /// Run with the same borrowed scenario data throughout the tick,
     /// including recursively evaluated objects and due effects.
@@ -162,8 +166,9 @@ impl OfflineRound {
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         inputs: OfflineInputs<'_>,
+        sim_world: &mut crate::World,
     ) -> Result<i64, RoundError> {
-        match OfflineRun::Round(self).drive(owner, inputs)? {
+        match OfflineRun::Round(self).drive(owner, inputs, sim_world)? {
             Completed::Round(result) => Ok(result),
             Completed::Trigger(_) => unreachable!("a round continues after its triggers"),
         }
@@ -190,6 +195,7 @@ impl OfflineRun<'_> {
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         mut inputs: OfflineInputs<'_>,
+        sim_world: &mut crate::World,
     ) -> Result<Completed, RoundError> {
         use super::trigger_members::{OfflineCheck, OfflineTrigger};
         use std::ops::ControlFlow::{Break, Continue};
@@ -207,7 +213,7 @@ impl OfflineRun<'_> {
         loop {
             // Conditions, random draws and effects can reenter. Keep the
             // cursor, never a reference to a manager, across those calls.
-            let work = owner.update(|world| {
+            let work = (|world: &mut crate::World| {
                 inputs.population = inputs.population.or(world.population_rules);
                 let mut scheduled = match &mut self {
                     Self::Trigger(trigger, index) => {
@@ -292,13 +298,14 @@ impl OfflineRun<'_> {
                         Selection::Idle | Selection::CompletedRound | Selection::Camera => {}
                     }
                 }
-            })?;
+            })(sim_world)?;
+            owner.flush_outputs_in(sim_world);
             match work {
                 Break(result) => return Ok(result),
                 Continue(Boundary::Trigger(call)) => {
-                    check.as_mut().expect("pending trigger").resume(owner, shared, inputs, call)
+                    check.as_mut().expect("pending trigger").resume(owner, shared, inputs, call, sim_world)
                 }
-                Continue(Boundary::Effect(call)) => effect = call.run(owner, shared, inputs),
+                Continue(Boundary::Effect(call)) => effect = call.run(owner, shared, inputs, sim_world),
                 Continue(Boundary::Publish) => {}
             }
         }
@@ -370,8 +377,9 @@ impl Schedule {
         scene: super::world_views::ScenarioContext<'_>,
         difficulty: i32,
         call: TriggerCall,
+        sim_world: &mut crate::World,
     ) {
-        self.pending.as_mut().expect("pending trigger").check.resume(scene, difficulty, call);
+        self.pending.as_mut().expect("pending trigger").check.resume(scene, difficulty, call, sim_world);
     }
 }
 
@@ -994,8 +1002,9 @@ mod tests {
 
     #[test]
     fn resume_rechecks_the_roster_after_dialog_and_timer_after_camera_once() {
+        let sim_world = &mut crate::World::new();
         use crate::scenario::world_views::write_world;
-        let fixture = crate::world::view_tests::fixture();
+        let fixture = crate::world::view_tests::fixture(sim_world);
         let view = crate::world::WorldView::fixture(&fixture.world);
         let id = write_world(|w| {
             let id = w.scenario_mut().new_manager();
@@ -1259,7 +1268,8 @@ mod tests {
 
     #[test]
     fn trigger_capture_and_timed_effects_follow_their_selected_generation() {
-        let fixture = crate::world::view_tests::fixture();
+        let sim_world = &mut crate::World::new();
+        let fixture = crate::world::view_tests::fixture(sim_world);
         let view = crate::world::WorldView::fixture(&fixture.world);
         let mut world = crate::World::new();
         let store = world.scenario_mut();

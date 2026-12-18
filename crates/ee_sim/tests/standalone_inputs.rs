@@ -96,7 +96,11 @@ impl Session {
                     assert!(locked);
                     assert!(!mark_local);
                     if frame == Framing::Selection {
-                        AcceptedSelection::decode(1, kind, &mut fields, list, false).unwrap().apply(&self.store);
+                        self.store.update(|sim_world| {
+                            AcceptedSelection::decode(1, kind, &mut fields, list, false)
+                                .unwrap()
+                                .apply(&self.store, sim_world)
+                        });
                     } else {
                         let command = AcceptedCommand::decode(1, kind, &mut fields).unwrap();
                         self.store.update(|world| command.apply_in(world));
@@ -104,7 +108,7 @@ impl Session {
                 }
                 Remember(id) => self.last_selection = id,
                 Copy => panic!("remote selection copied to the local preview"),
-                Reset => FastSelection::reset(&self.store, sender),
+                Reset => self.store.update(|sim_world| FastSelection::reset(&self.store, sender, sim_world)),
                 DisableJit => {
                     assert!(!locked);
                     let _ = self.store.update(|world| FastSelection::disable_jit(world, sender));
@@ -310,7 +314,9 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
     session.execute(Framing::Selection, SELECT, 17, empty, &SECOND.to_le_bytes());
     let mut save = empty;
     save[record_member(SAVE, 1).offset as usize] = 3;
-    AcceptedSelection::decode(1, SAVE, &mut save, &[], false).unwrap().apply(&session.store);
+    session.store.update(|sim_world| {
+        AcceptedSelection::decode(1, SAVE, &mut save, &[], false).unwrap().apply(&session.store, sim_world)
+    });
     session.execute(Framing::Selection, SELECT, 18, empty, &FIRST.to_le_bytes());
 
     let mut recall = empty;
@@ -361,7 +367,9 @@ fn immediate_unload_releases_a_dead_passenger_only_once_from_a_live_enabled_carr
         record.set_u32(1, FIRST);
         record.set_u32(2, SECOND);
         fields[record_member(kind, 3).offset as usize] = 1;
-        AcceptedUnload::decode(kind, &mut fields).unwrap().apply(&session.store);
+        session
+            .store
+            .update(|sim_world| AcceptedUnload::decode(kind, &mut fields).unwrap().apply(&session.store, sim_world));
     };
     for (hp, disabled, aboard) in [(0, false, true), (1, true, true), (1, false, false), (1, false, false)] {
         session.store.update(|world| {
@@ -758,7 +766,9 @@ fn register_citizen(store: &WorldStore) -> u64 {
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (world.player(player_id).unwrap().as_handle(), worker)
     });
-    with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, worker, true));
+    with_ref(&refs_of(store, player).unwrap(), |p| {
+        store.update(|sim_world| p.add_unit(store, worker, true, sim_world))
+    });
     worker
 }
 
@@ -864,20 +874,26 @@ fn queue_land(store: &WorldStore, unit: u64) {
     use ee_sim::astar::pm::{call, PathCall, PathReply};
     let from = (8, 32);
     let to = (54, 32);
-    call(
-        store,
-        PathCall::RequestUnitPath {
-            unit,
-            from,
-            to,
-            unlimited: false,
-            revs: 1024,
-            graph: false,
-            modifier: None,
-            arg8: false,
-        },
+    store.update(|sim_world| {
+        call(
+            store,
+            PathCall::RequestUnitPath {
+                unit,
+                from,
+                to,
+                unlimited: false,
+                revs: 1024,
+                graph: false,
+                modifier: None,
+                arg8: false,
+            },
+            sim_world,
+        )
+    });
+    assert_eq!(
+        store.update(|sim_world| call(store, PathCall::PathGoal { unit }, sim_world)),
+        PathReply::Goal(Some(to))
     );
-    assert_eq!(call(store, PathCall::PathGoal { unit }), PathReply::Goal(Some(to)));
 }
 
 fn advance_land(store: &WorldStore, unit: u64) {
@@ -891,19 +907,22 @@ fn advance_land(store: &WorldStore, unit: u64) {
     });
     for n in 0..8 {
         let tick = TickDriver::begin(store, n).unwrap();
-        let (resources, _) = tick.civilization(CivilizationInputs::default());
-        let (storms, _) = resources.after_civilization().weather(0., 0., None);
-        let (paths, update) = storms.advance_storms();
+        let (resources, _) = store.update(|sim_world| tick.civilization(CivilizationInputs::default(), sim_world));
+        let (storms, _) =
+            store.update(|sim_world| resources.after_civilization(sim_world).weather(0., 0., None, sim_world));
+        let (paths, update) = store.update(|sim_world| storms.advance_storms(sim_world));
         assert!(update.is_none());
-        let (units, capture) = paths.after_weather().after_area().update_units(None);
+        let (units, capture) = store
+            .update(|sim_world| paths.after_weather(sim_world).after_area(sim_world).update_units(None, sim_world));
         capture.unwrap();
-        let (completion, _) = units.after_effects().after_calamities().after_log(false, &0);
-        completion.finish(n + 1);
-        if call(store, PathCall::IsPathDone { unit }).flag() {
+        let (completion, _) =
+            store.update(|sim_world| units.after_effects().after_calamities(sim_world).after_log(false, &0, sim_world));
+        store.update(|sim_world| completion.finish(n + 1, sim_world));
+        if store.update(|sim_world| call(store, PathCall::IsPathDone { unit }, sim_world).flag()) {
             break;
         }
     }
-    assert!(call(store, PathCall::IsPathDone { unit }).flag());
+    assert!(store.update(|sim_world| call(store, PathCall::IsPathDone { unit }, sim_world).flag()));
 }
 
 #[test]
@@ -935,12 +954,18 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     let mut bad = pending.clone();
     bad[17] ^= 1;
     assert!(b.store.update(|world| land::restore(world, &bad)).is_err());
-    assert_eq!(call(&b.store, PathCall::PathGoal { unit: second }), PathReply::Goal(None));
+    assert_eq!(
+        b.store.update(|sim_world| call(&b.store, PathCall::PathGoal { unit: second }, sim_world)),
+        PathReply::Goal(None)
+    );
     b.store.update(|world| land::restore(world, &pending)).unwrap();
     assert_eq!(b.store.inspect(land::checkpoint).unwrap(), pending);
     assert!(b.store.update(|world| land::restore(world, &pending)).is_err());
     for (store, unit) in [(&a.store, first), (&b.store, second)] {
-        assert_eq!(call(store, PathCall::PathGoal { unit }), PathReply::Goal(Some((54, 32))));
+        assert_eq!(
+            store.update(|sim_world| call(store, PathCall::PathGoal { unit }, sim_world)),
+            PathReply::Goal(Some((54, 32)))
+        );
         advance_land(store, unit);
     }
     let done = a.store.inspect(land::checkpoint).unwrap();
@@ -994,7 +1019,10 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
         world.units_mut().get_by_handle_mut(second).unwrap().complex.mWaterState = 0;
     });
     assert_eq!(holders(&target.store, second), before);
-    assert_eq!(call(&target.store, PathCall::PathGoal { unit: second }), PathReply::Goal(None));
+    assert_eq!(
+        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: second }, sim_world)),
+        PathReply::Goal(None)
+    );
     target.store.update(|world| land::restore(world, &pending)).unwrap();
     assert_eq!(target.store.inspect(land::checkpoint).unwrap(), pending);
     assert_eq!(holders(&target.store, second), before + 2);
@@ -1028,16 +1056,41 @@ fn weather_and_land_publish_together_without_graph_requests() {
     let (target, restored) = land_session();
     let mut damaged = bytes.clone();
     damaged[20] ^= 1;
-    assert!(StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &damaged).is_err());
-    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(None));
-    let loaded = StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &bytes).unwrap();
+    assert!(target.store.update(|sim_world| StormSchedule::restore_checkpoint(
+        &target.store,
+        2,
+        schedule.max_storms,
+        &damaged,
+        sim_world
+    )
+    .is_err()));
+    assert_eq!(
+        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: restored }, sim_world)),
+        PathReply::Goal(None)
+    );
+    let loaded = target.store.update(|sim_world| {
+        StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &bytes, sim_world).unwrap()
+    });
     assert_eq!(loaded.checkpoint_with_routes(&target.store, 2, &[]).unwrap(), bytes);
-    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(Some((54, 32))));
+    assert_eq!(
+        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: restored }, sim_world)),
+        PathReply::Goal(Some((54, 32)))
+    );
 
     let (occupied, other) = land_session();
     occupied.store.update(|world| world.storms.install_manager(3));
-    assert!(StormSchedule::restore_checkpoint(&occupied.store, 2, schedule.max_storms, &bytes).is_err());
-    assert_eq!(call(&occupied.store, PathCall::PathGoal { unit: other }), PathReply::Goal(None));
+    assert!(occupied.store.update(|sim_world| StormSchedule::restore_checkpoint(
+        &occupied.store,
+        2,
+        schedule.max_storms,
+        &bytes,
+        sim_world
+    )
+    .is_err()));
+    assert_eq!(
+        occupied.store.update(|sim_world| call(&occupied.store, PathCall::PathGoal { unit: other }, sim_world)),
+        PathReply::Goal(None)
+    );
 }
 
 #[test]
@@ -1052,35 +1105,46 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     a.store.update(|world| world.storms.install_manager(1));
     let schedule = StormSchedule::default();
     assert_eq!(schedule.checkpoint(&a.store, 1).unwrap(), schedule.checkpoint_with_routes(&a.store, 1, &[]).unwrap());
-    let graph = pm::call(
-        &a.store,
-        PathCall::RequestPath {
-            from: (0, 0),
-            to: (1, 63),
-            player: 1,
-            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-            kind: 1,
-            revs: 500,
-            modifier: None,
-            unlimited: false,
-        },
-    )
-    .request();
+    let graph = a.store.update(|sim_world| {
+        pm::call(
+            &a.store,
+            PathCall::RequestPath {
+                from: (0, 0),
+                to: (1, 63),
+                player: 1,
+                flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                kind: 1,
+                revs: 500,
+                modifier: None,
+                unlimited: false,
+            },
+            sim_world,
+        )
+        .request()
+    });
     queue_land(&a.store, first);
     let requests = [(99, graph)];
     assert!(schedule.checkpoint_with_requests(&a.store, 1, &requests).is_err());
     let bytes = schedule.checkpoint_with_routes(&a.store, 1, &requests).unwrap();
     let mut damaged = bytes.clone();
     damaged[20] ^= 1;
-    assert!(StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &damaged).is_err());
-    let (loaded, handles) =
-        StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &bytes).unwrap();
+    assert!(b.store.update(|sim_world| StormSchedule::restore_checkpoint_with_requests(
+        &b.store,
+        2,
+        schedule.max_storms,
+        &damaged,
+        sim_world
+    )
+    .is_err()));
+    let (loaded, handles) = b.store.update(|sim_world| {
+        StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &bytes, sim_world).unwrap()
+    });
     assert_eq!(loaded.checkpoint_with_routes(&b.store, 2, &[(99, handles[&99])]).unwrap(), bytes);
     for (store, walker) in [(&a.store, first), (&b.store, second)] {
         advance_land(store, walker);
         for _ in 0..12 {
-            let mut tick = pm::PathUpdate::begin(store).unwrap();
-            assert!(tick.run().is_none(), "isolated routes need no sector repair");
+            let mut tick = store.update(|sim_world| pm::PathUpdate::begin(store, sim_world).unwrap());
+            assert!(store.update(|sim_world| tick.run(sim_world).is_none()), "isolated routes need no sector repair");
         }
     }
     let route = a.store.update(|world| take_completed(world, graph)).unwrap();

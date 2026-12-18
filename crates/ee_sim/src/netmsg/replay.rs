@@ -111,7 +111,7 @@ impl Cursor {
         messages: &mut [Message<'_>],
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
-        self.play_at_speed(store, rules, header, messages, local, None)
+        store.update(|world| self.play_at_speed(store, rules, header, messages, local, None, world))
     }
 
     pub(crate) fn play_at_speed(
@@ -122,13 +122,14 @@ impl Cursor {
         messages: &mut [Message<'_>],
         local: LocalInputs<'_>,
         speed: Option<f32>,
+        sim_world: &mut crate::World,
     ) -> Result<(), Error> {
         if !valid_counts(header, messages.len(), local.fields.len()) {
             return Err(Error::Count);
         }
         let frames =
             (0..header.inputs).zip(messages).map(|(index, message)| (Admission::Batch(Input { index }), message));
-        self.drain(store, rules, local, Some((header, speed)), frames)
+        self.drain(store, rules, local, Some((header, speed)), frames, sim_world)
     }
 
     pub fn execute(
@@ -151,7 +152,9 @@ impl Cursor {
         message: &mut Message<'_>,
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
-        self.drain(store, rules, local, None, std::iter::once((Admission::Direct(index, frame), message)))
+        store.update(|world| {
+            self.drain(store, rules, local, None, std::iter::once((Admission::Direct(index, frame), message)), world)
+        })
     }
 
     /// Only callbacks need to release the standalone world. Run adjacent
@@ -164,6 +167,7 @@ impl Cursor {
         local: LocalInputs<'_>,
         mut header: Option<(TickHeader, Option<f32>)>,
         frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
+        sim_world: &mut crate::World,
     ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
         let mut pending: Option<(_, Option<super::UnitPass>)> = None;
@@ -175,52 +179,54 @@ impl Cursor {
         // the current round when there is no command or dialog to bind.
         let mut opening = (dialog.is_some() || frames.peek().is_some()).then_some(rules.victory);
         while header.is_some() || dialog.is_some() || pending.is_some() || frames.peek().is_some() {
-            let next = store.update(|world| loop {
-                if let Some((batch, speed)) = header.take() {
-                    world.admit_replay_batch(batch, rules.ticks_per_second, speed);
-                }
-                // Direct playback can bypass Server::step. Bind once before
-                // admission, never again after a command has reentered.
-                if let Some(round) = opening.take() {
-                    world.bind_offline_round(round);
-                }
-                if let Some((completion, victory)) = dialog.take() {
-                    completion.apply(world, victory);
-                }
-                let (mut current, resume) = if let Some(continuation) = pending.take() {
-                    continuation
-                } else {
-                    let Some((admission, message)) = frames.next() else { return Ok(None) };
-                    let (index, frame) = match admission {
-                        Admission::Direct(index, frame) => (index, frame),
-                        Admission::Batch(input) => {
-                            input.record(message.target, &mut self.processed);
-                            let step = input.steps(message.kind).find(|step| !matches!(step, Step::Log(_)));
-                            match step {
-                                Some(Step::Execute(frame)) => (input.index, frame),
-                                Some(Step::RemovePlayer) => {
-                                    Removal::from(*message.fields.first_chunk::<4>().unwrap()).apply_in(world);
-                                    continue;
+            let next = (|world: &mut crate::World| -> Result<_, Error> {
+                loop {
+                    if let Some((batch, speed)) = header.take() {
+                        world.admit_replay_batch(batch, rules.ticks_per_second, speed);
+                    }
+                    // Direct playback can bypass Server::step. Bind once before
+                    // admission, never again after a command has reentered.
+                    if let Some(round) = opening.take() {
+                        world.bind_offline_round(round);
+                    }
+                    if let Some((completion, victory)) = dialog.take() {
+                        completion.apply(world, victory);
+                    }
+                    let (mut current, resume) = if let Some(continuation) = pending.take() {
+                        continuation
+                    } else {
+                        let Some((admission, message)) = frames.next() else { return Ok(None) };
+                        let (index, frame) = match admission {
+                            Admission::Direct(index, frame) => (index, frame),
+                            Admission::Batch(input) => {
+                                input.record(message.target, &mut self.processed);
+                                let step = input.steps(message.kind).find(|step| !matches!(step, Step::Log(_)));
+                                match step {
+                                    Some(Step::Execute(frame)) => (input.index, frame),
+                                    Some(Step::RemovePlayer) => {
+                                        Removal::from(*message.fields.first_chunk::<4>().unwrap()).apply_in(world);
+                                        continue;
+                                    }
+                                    _ => unreachable!("one execution step per input"),
                                 }
-                                _ => unreachable!("one execution step per input"),
                             }
-                        }
+                        };
+                        let Some(current) = Execution::begin(world, index, frame, message)? else { continue };
+                        (current, None)
                     };
-                    let Some(current) = Execution::begin(world, index, frame, message)? else { continue };
-                    (current, None)
-                };
-                if let Some(pass) = resume {
-                    if let Some(work) = pass.advance(world).and_then(Work::unit) {
+                    if let Some(pass) = resume {
+                        if let Some(work) = pass.advance(world).and_then(Work::unit) {
+                            return Ok(Some((current, work)));
+                        }
+                    }
+                    let extra = local.fields.get(current.index as usize).copied().unwrap_or_default();
+                    if let Some(work) = current.advance(world, self, rules, player, extra)? {
                         return Ok(Some((current, work)));
                     }
                 }
-                let extra = local.fields.get(current.index as usize).copied().unwrap_or_default();
-                if let Some(work) = current.advance(world, self, rules, player, extra)? {
-                    return Ok(Some((current, work)));
-                }
-            })?;
+            })(sim_world)?;
             let Some((current, work)) = next else { break };
-            let resume = work.finish(store, current.message);
+            let resume = work.finish(store, current.message, sim_world);
             // Preserve the original actor across callbacks, including the
             // final fast-selection bookkeeping after the command completes.
             if resume.is_some() || current.frame == Framing::Selection {
@@ -334,24 +340,29 @@ impl Work {
         Some(Self::Unit(work))
     }
 
-    fn finish(self, store: &WorldStore, message: &mut Message<'_>) -> Option<super::UnitPass> {
+    fn finish(
+        self,
+        store: &WorldStore,
+        message: &mut Message<'_>,
+        sim_world: &mut crate::World,
+    ) -> Option<super::UnitPass> {
         match self {
-            Self::Reset(sender) => FastSelection::reset(store, sender),
+            Self::Reset(sender) => FastSelection::reset(store, sender, sim_world),
             Self::Player(PlayerStep::Notice(_)) => {}
             Self::Player(PlayerStep::Stance(order)) => {
-                order.finish(store, |map| map.expect("installed stance").request_redraw())
+                order.finish(store, |map, _| map.expect("installed stance").request_redraw(), sim_world)
             }
-            Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store),
-            Self::Unit(work) => return work.deliver(store).0,
-            Self::Cheat(mut plan) => while plan.advance(store).is_some() {},
+            Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store, sim_world),
+            Self::Unit(work) => return work.deliver(store, sim_world).0,
+            Self::Cheat(mut plan) => while plan.advance(store, sim_world).is_some() {},
             Self::Grant(seat, choice, grant) => {
-                if let Some(application) = choice.accept(store, seat, grant) {
-                    application.finish();
+                if let Some(application) = choice.accept(store, seat, grant, sim_world) {
+                    application.finish(sim_world);
                 }
             }
             Self::Group(player, group, order) => {
                 let mut record = Record::new(message.kind, &mut message.fields);
-                crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
+                crate::units::ffi::unit_order(store, player, group, order, sim_world).write_back(&mut record);
             }
         }
         None

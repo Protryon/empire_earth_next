@@ -98,10 +98,8 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
 
 /// `EECPEngineLog`'s line of an already formatted text (`%s`: up to its first NUL, cut at 899 bytes as the C++'s
 /// 900-byte buffer): "EE-AI engine <text>" to the debug output, the game log when one is open, EE-SIM's stderr.
-pub fn log(text: &[u8]) {
-    // The manifest may be loaded from a menu before a player is assigned.
-    let shared = crate::sim_world::shared();
-    ee_sim::ai::manifest::write_engine_log(&shared.log, text, |_line| {
+pub fn log(output: &ee_sim::world::game_log::GameLog, text: &[u8]) {
+    ee_sim::ai::manifest::write_engine_log(output, text, |_line| {
         #[cfg(not(test))]
         ee_base::error::debug_out(_line);
     });
@@ -141,21 +139,21 @@ pub fn id_list(entries: &[Entry]) -> Vec<u8> {
     ids
 }
 
-fn read_manifest() -> Vec<Entry> {
+fn read_manifest(output: &ee_sim::world::game_log::GameLog) -> Vec<Entry> {
     let o = override_folder();
     let (path, text) = match (!o.is_empty()).then(|| read_file(&cat(&[o, b"ais.json"]))).flatten() {
         Some(t) => (cat(&[o, b"ais.json"]), t),
         None => match read_file(b"Data\\ai\\ais.json") {
             Some(t) => (b"Data\\ai\\ais.json".to_vec(), t),
             None => {
-                log(b"no Data/ai/ais.json: the lobby offers only classic and random");
+                log(output, b"no Data/ai/ais.json: the lobby offers only classic and random");
                 return Vec::new();
             }
         },
     };
     let m = manifest::read(json::parse(&text, serde_json::from_slice), &path, &mut |module| script_exists(module));
     for l in &m.log {
-        log(l);
+        log(output, l);
     }
     if !m.listed {
         return m.entries; // (the document is not a manifest: logged)
@@ -171,7 +169,7 @@ fn read_manifest() -> Vec<Entry> {
         b") folder hash ",
         hash.as_bytes(),
     ]);
-    log(&line);
+    log(output, &line);
     m.entries
 }
 
@@ -181,9 +179,17 @@ fn cs(text: &[u8]) -> &[u8] {
 }
 
 /// Keep the parsed records themselves for the lifetime of the process.
+static AIS: OnceLock<Vec<Entry>> = OnceLock::new();
+
+/// Called after the data root is selected, before the lobby can request AI choices.
+pub(crate) fn load_manifest(output: &ee_sim::world::game_log::GameLog) {
+    AIS.get_or_init(|| read_manifest(output));
+}
+
 pub(crate) fn ais() -> &'static [Entry] {
-    static AIS: OnceLock<Vec<Entry>> = OnceLock::new();
-    AIS.get_or_init(read_manifest)
+    #[cfg(test)]
+    load_manifest(&Default::default());
+    AIS.get().expect("AI manifest initialized at startup")
 }
 
 /// `EECPClassicAI`: the manifest's first AI marked "classic".
@@ -369,7 +375,7 @@ pub fn ee_cp_engine_folder_hash() -> u32 {
 
 /// EE_AI_ENGINE (TEST ONLY): the choices in turn by player id from player 1 (empty: unset); an unknown name is logged
 /// and skipped.
-fn overrides() -> &'static [i64] {
+fn overrides(output: &ee_sim::world::game_log::GameLog) -> &'static [i64] {
     static CHOICES: OnceLock<Vec<i64>> = OnceLock::new();
     CHOICES.get_or_init(|| {
         let mut out = Vec::new();
@@ -379,7 +385,7 @@ fn overrides() -> &'static [i64] {
             if choice >= 0 {
                 out.push(choice);
             } else {
-                log(&cat(&[b"EE_AI_ENGINE: unknown engine '", name, b"' ignored"]));
+                log(output, &cat(&[b"EE_AI_ENGINE: unknown engine '", name, b"' ignored"]));
             }
         }
         out
@@ -387,8 +393,14 @@ fn overrides() -> &'static [i64] {
 }
 
 /// `EECPEngineResolve`: the choice a computer player of lobby slot `slot` plays with (seat.rs).
-pub fn ee_cp_engine_resolve(choice: u64, seed: u64, slot: u64, player_id: u64) -> u64 {
-    let o = overrides();
+pub fn ee_cp_engine_resolve(
+    output: &ee_sim::world::game_log::GameLog,
+    choice: u64,
+    seed: u64,
+    slot: u64,
+    player_id: u64,
+) -> u64 {
+    let o = overrides(output);
     let random: Vec<bool> = ais().iter().take(MAX_AIS).map(|a| a.random).collect();
     seat::resolve(choice, seed, slot, player_id, o, &random)
 }

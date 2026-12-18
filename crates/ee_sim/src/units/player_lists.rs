@@ -444,10 +444,10 @@ pub(super) enum ListRelease {
 
 #[cfg(not(test))]
 impl ListRelease {
-    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         match self {
-            Self::Unit(release) => release.finish(owner),
-            Self::Patrol(group) => super::patrol_group::game_dereference(owner, group),
+            Self::Unit(release) => release.finish(owner, sim_world),
+            Self::Patrol(group) => super::patrol_group::game_dereference(owner, group, sim_world),
         }
     }
 }
@@ -496,9 +496,9 @@ impl WonderReleases {
     }
 
     #[cfg(not(test))]
-    pub fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+    pub fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> bool {
         let Some(release) = self.pending.take() else { return false };
-        release.finish(owner);
+        release.finish(owner, sim_world);
         !self.units.as_slice().is_empty()
     }
 }

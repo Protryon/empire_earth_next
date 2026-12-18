@@ -93,9 +93,10 @@ pub fn ee_units_melee_screen(
     candidate: u64,
     hit_points: i32,
     range: f32,
+    sim_world: &mut crate::World,
 ) -> bool {
     let (record, accepted) = melee_screen(hit_points, range, || {
-        crate::combat::cg_query::hit_distance_squared_for(world_owner, unit, candidate, (-10000.0, -10000.0))
+        crate::combat::cg_query::hit_distance_squared_for(world_owner, unit, candidate, (-10000.0, -10000.0), sim_world)
     });
     if owner.active() {
         let mut r = crate::app::capture_record::Payload::default();

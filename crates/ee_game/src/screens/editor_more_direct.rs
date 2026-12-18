@@ -27,53 +27,59 @@ pub(crate) fn unit_wall(tab: usize) -> Placement<EeScreensBuildWallFields> {
 }
 
 /// Direct world updates from the Players page.
-pub(crate) fn sepl(op: u32, _i: &mut [i32; 4]) -> Option<i32> {
+pub(crate) fn sepl(op: u32, _i: &mut [i32; 4], sim_world: &ee_sim::World) -> Option<i32> {
     use crate::screens::editor_players::*;
     match op {
-        EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(),
+        EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(sim_world),
         _ => return None,
     }
     Some(0)
 }
 
 /// Player color, civilization and technology updates.
-pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
+pub(crate) fn sepx(op: u32, i: &[i32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     match op {
         EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
             let rgb = ee_data::tables::player_color(i[1] as usize, 0);
-            let player = crate::gamecpp::records::g_player(i[0] as usize);
+            let player = crate::gamecpp::records::player_at(&sim_world.shared, i[0] as usize);
             if player == 0 {
                 return Some(0);
             }
-            let changed = crate::gamecpp::records::with_player_mut(player, |p| {
-                let pl = &mut p.objects;
-                let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
-                ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
-                changed
-            });
+            let changed = crate::gamecpp::records::with_player_mut(
+                player,
+                |p| {
+                    let pl = &mut p.objects;
+                    let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
+                    ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
+                    changed
+                },
+                sim_world,
+            );
             return Some(i32::from(changed));
         }
         EE_SCREENS_SEPX_POST_406 | EE_SCREENS_SEPX_POST_407 => {
-            let pl = crate::gamecpp::records::g_player(i[0] as usize);
-            let epoch = crate::tech_tree::objects::with_tree(crate::tech_tree::objects::player_tree(pl), |t| {
-                t.mStartEpoch as isize as usize
-            });
+            let pl = crate::gamecpp::records::player_at(&sim_world.shared, i[0] as usize);
+            let epoch = crate::tech_tree::objects::with_tree(
+                crate::tech_tree::objects::player_tree(pl, sim_world),
+                |t| t.mStartEpoch as isize as usize,
+                sim_world,
+            );
             let msg = if op == EE_SCREENS_SEPX_POST_406 { 0x406 } else { 0x407 };
-            crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch);
+            crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch, sim_world);
         }
         // `GetLoadThread()->Post403((void*)(uintptr_t)i0, i1 != 0)`: a player's tech tree to reload
-        EE_SCREENS_SEPX_POST_403 => {
-            crate::screens::editor_selt_direct::post_editor(0x403, i[0] as isize as usize, (i[1] != 0) as usize)
-        }
+        EE_SCREENS_SEPX_POST_403 => crate::screens::editor_selt_direct::post_editor(
+            0x403,
+            i[0] as isize as usize,
+            (i[1] != 0) as usize,
+            sim_world,
+        ),
         EE_SCREENS_SEPX_TT_LAND_BUILDING => {
             let check = |class: ee_sim::world::view::ClassView<'_>| {
                 i32::from(super::editor_selt::is_land_building(class.category() as u32))
             };
-            let res = match super::editor_form_ffi::editor_owner(0) {
-                Some(owner) => crate::gamecpp::records::with_class_at_in(owner, i[0] as usize, check),
-                None => crate::gamecpp::records::with_class_at(i[0] as usize, check),
-            };
+            let res = crate::gamecpp::records::with_class_at_in(sim_world, i[0] as usize, check);
             return Some(res.unwrap_or(0));
         }
         _ => return None,
@@ -105,7 +111,13 @@ pub(crate) fn new_editor_quick_load() -> usize {
 }
 
 /// The form's statements (were `ee_screenscpp_sefmx` cases: p0 the statement's object); None for the C++ host's.
-pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> Option<i32> {
+pub(crate) fn sefmx(
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    _f: &[f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     use crate::screens::editor_sefmx::*;
     use crate::screens::editor_selt_direct::post;
     use crate::screens::editor_tabsx::EE_SCREENS_SEX_ASK_EXIT;
@@ -121,7 +133,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
         }
         EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, EeScreensSeUnitParts::register())),
         EE_SCREENS_SEFMX_DELETE_TAB_GROUP => {
-            crate::screens::editor_groups_ffi::remove(p[0] as usize);
+            crate::screens::editor_groups_ffi::remove(p[0] as usize, sim_world);
         }
         EE_SCREENS_SEFMX_SCROLL_EDGES => {
             let w = crate::screens::obj_direct::gb_window_width();
@@ -144,10 +156,10 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
             return Some(crate::screens::ui_objects_ffi::post_editor_civ_builder(p[1]));
         }
         // `Post401()` (leave the editor and quit), `Post404()`, `Post405()` (start the scenario test)
-        EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0),
-        EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0),
-        EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0),
-        EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0),
+        EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0, sim_world),
+        EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0, sim_world),
+        EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0, sim_world),
+        EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0, sim_world),
         _ => return None,
     }
     Some(0)
@@ -159,6 +171,7 @@ pub(crate) fn seltx(
     _p: [usize; 2],
     a: [i64; 2],
     transfer: crate::screens::editor_selt::Transfer<'_>,
+    sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
     use crate::screens::editor_selt::*;
     let file = transfer.file();
@@ -169,8 +182,8 @@ pub(crate) fn seltx(
             crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_LOAD_TEXT, |owner| {
                 owner.data.text = text.to_vec();
             });
-        super::es_direct::post_action(action);
-        crate::gamecpp::game_actions_cpp_host::release(action);
+        super::es_direct::post_action(action, sim_world);
+        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
         return Some(0);
     }
     Some(match op {
@@ -226,47 +239,58 @@ pub(crate) fn seltx(
 
 /// The unit tab's statements answered in Rust (were `ee_screenscpp_seunx` cases).
 pub(crate) fn seunx(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     op: u32,
     p: [usize; 3],
     i: &mut [i32; 4],
     f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     match op {
         EE_SCREENS_SEUNX_POST_402 => {
-            crate::screens::editor_selt_direct::post_editor(0x402, i[0] as isize as usize, i[1] as isize as usize);
+            crate::screens::editor_selt_direct::post_editor(
+                0x402,
+                i[0] as isize as usize,
+                i[1] as isize as usize,
+                sim_world,
+            );
         }
         EE_SCREENS_SEUNX_MOUSE_TILE => {
             let pos = crate::gamecpp::msg_direct::mouse_position();
             let mut point = ee_base::math::types::Ge3DPoint::default();
             let mut tile = core::ptr::null_mut();
-            crate::gamecpp::utilities::point_unit_or_tile(&pos, &mut tile, &mut point, true);
+            crate::gamecpp::utilities::point_unit_or_tile(&pos, &mut tile, &mut point, true, sim_world);
             *f = [point.x, point.y, point.z, 0.0];
         }
         EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT => {
-            let Some(tech) = crate::gamecpp::records::try_with_unit_class_in(owner, p[2], |c| c.fields.mTechnology)
+            let Some(tech) = crate::gamecpp::records::try_with_unit_class_in(p[2], |c| c.fields.mTechnology, sim_world)
             else {
                 return Some(0);
             };
-            let pl = crate::gamecpp::records::unit_player_in(owner, p[2]);
+            let pl = crate::gamecpp::records::unit_player_in(p[2], sim_world);
             if pl == 0 {
                 return Some(0);
             }
-            let node = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), tech);
-            let wt = crate::tech_tree::objects::unit_class(node.expect("the tree's tech node"), 0);
+            let node =
+                crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl, sim_world), tech, sim_world);
+            let wt = crate::tech_tree::objects::unit_class(node.expect("the tree's tech node"), 0, sim_world);
             unit_gate(p[1]).set(|g| g.wall_type = wt as i32);
         }
         EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
-            super::ui14a_direct::with_form_call(super::ui_objects::main_game_form(), |call| {
-                if op == EE_SCREENS_SEUNX_GATE_UPDATE {
-                    call.o.mGate = Some(unit_gate(p[1]));
-                    crate::screens::main_form_ffi::ee_screens_gate_update(call, f[0], f[1]);
-                } else {
-                    call.o.mWall = Some(unit_wall(p[1]));
-                    crate::screens::main_form_ffi::ee_screens_wall_update(call, f[0], f[1]);
-                }
-            });
+            super::ui14a_direct::with_form_call(
+                crate::sim_world::WorldScope::outputs(sim_world),
+                super::ui_objects::main_game_form(),
+                |call| {
+                    if op == EE_SCREENS_SEUNX_GATE_UPDATE {
+                        call.o.mGate = Some(unit_gate(p[1]));
+                        crate::screens::main_form_ffi::ee_screens_gate_update(call, f[0], f[1], sim_world);
+                    } else {
+                        call.o.mWall = Some(unit_wall(p[1]));
+                        crate::screens::main_form_ffi::ee_screens_wall_update(call, f[0], f[1], sim_world);
+                    }
+                },
+            );
         }
         _ => return None,
     }
@@ -274,19 +298,16 @@ pub(crate) fn seunx(
 }
 
 /// Read one selection into a private status model. The call record lives only through Fill.
-pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
+pub(crate) fn unit_status(unit: usize, sim_world: &ee_sim::World) -> crate::screens::editor_unit::status::UnitStatus {
     let mut model = crate::iced_ui::hud_model::HudModel::default();
-    let owner = crate::screens::editor_form_ffi::editor_owner(0);
-    let cell = owner.unwrap_or_else(crate::sim_world::cell);
     let mut call = crate::screens::hud_direct::BoxCallHead {
-        owner,
         o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: Default::default(),
-            mUnit: crate::gamecpp::records::arena_unit_id_in(cell, unit as u64),
+            mUnit: crate::gamecpp::records::arena_unit_id_in(unit as u64, sim_world),
             mComplex: None,
         },
         text: Default::default(),
     };
-    crate::screens::status_box_ffi::fill_editor(&mut call, unit != 0, &mut model);
+    crate::screens::status_box_ffi::fill_editor(&mut call, unit != 0, &mut model, sim_world);
     crate::screens::editor_unit::status::UnitStatus::read(&model)
 }

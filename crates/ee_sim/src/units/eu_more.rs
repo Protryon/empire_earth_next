@@ -11,10 +11,10 @@ pub(super) mod record;
 use record::UnitEdit;
 
 pub(super) trait UnitRecords {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R;
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R;
 }
 impl UnitRecords for crate::World {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R, _sim_world: &mut crate::World) -> R {
         change(self)
     }
 }
@@ -24,8 +24,8 @@ pub(super) trait Lifecycle: UnitRecords {
     fn reset_complex(&mut self, unit: u64);
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);
-    fn removal_media(&mut self, unit: u64, complex: bool);
-    fn invalidate(&mut self, unit: u64);
+    fn removal_media(&mut self, unit: u64, complex: bool, sim_world: &mut crate::World);
+    fn invalidate(&mut self, unit: u64, sim_world: &mut crate::World);
 }
 
 /// RTSUnit::Reset preserves dynamic kind and store membership.
@@ -156,9 +156,9 @@ fn publish(
 }
 
 #[cfg(test)]
-fn finish_complex(h: &mut impl Lifecycle, unit: u64) {
+fn finish_complex(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::World) {
     h.reset_complex(unit);
-    h.records(|w| zero_holders(w, unit));
+    h.records(|w| zero_holders(w, unit), sim_world);
 }
 
 /// Final store removal and unlinking must operate on the same generation.
@@ -254,9 +254,9 @@ pub(super) fn clear(record: &mut crate::world::Unit) {
 }
 
 #[cfg(test)]
-fn last_dereference(h: &mut impl Lifecycle, unit: u64) {
+fn last_dereference(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::World) {
     h.free_node(unit);
-    assert!(h.records(|world| BaseDestruction::after_free(world, unit)).finish().is_none());
+    assert!(h.records(|world| BaseDestruction::after_free(world, unit), sim_world).finish().is_none());
 }
 fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -> bool {
     let foundation = complex && rec::unit_in(world, unit).is_some_and(|u| u.complex.mIsFoundation);
@@ -266,9 +266,9 @@ fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -
         && !crate::world::WorldView::from_world(world).is_some_and(|v| v.clearing())
 }
 
-pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, complex: bool) {
-    h.removal_media(unit, complex);
-    h.invalidate(unit)
+pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, complex: bool, sim_world: &mut crate::World) {
+    h.removal_media(unit, complex, sim_world);
+    h.invalidate(unit, sim_world)
 }
 
 /// After media callbacks, resolve the current complex link when invalidating
@@ -348,8 +348,8 @@ fn new_record(complex: bool) -> Box<crate::world::Unit> {
 }
 /// Bare simulation tests allocate the same arena storage without live resets.
 #[cfg(test)]
-pub(super) fn allocate_unit(complex: bool) -> u64 {
-    Game.records(|w| publish(w, new_record(complex), complex, false).1)
+pub(super) fn allocate_unit(complex: bool, sim_world: &mut crate::World) -> u64 {
+    Game.records(|w| publish(w, new_record(complex), complex, false).1, sim_world)
 }
 
 /// Publish an unlinked, uninitialized simple unit for placement or load.
@@ -380,8 +380,8 @@ pub(crate) struct OwnedGame<'a> {
 }
 
 impl UnitRecords for OwnedGame<'_> {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.owner.update(change)
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R {
+        change(sim_world)
     }
 }
 
@@ -396,7 +396,7 @@ impl Game {
 
 #[cfg(test)]
 impl UnitRecords for Game {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R, _sim_world: &mut crate::World) -> R {
         crate::world::game_hooks::with_world_mut(change)
     }
 }
@@ -407,12 +407,15 @@ pub mod game {
 
     pub(crate) use super::{Game, OwnedGame};
     impl Lifecycle for OwnedGame<'_> {
-        fn removal_media(&mut self, unit: u64, complex: bool) {
-            let deferred = self.records(|world| {
-                let now = world.shared.clock.presentation_ms() as i32;
-                removal_media(world, unit, complex, now)
-                    .then(|| crate::units::tech_cases::UnitPreload::class(world, unit, false))
-            });
+        fn removal_media(&mut self, unit: u64, complex: bool, sim_world: &mut crate::World) {
+            let deferred = self.records(
+                |world| {
+                    let now = world.shared.clock.presentation_ms() as i32;
+                    removal_media(world, unit, complex, now)
+                        .then(|| crate::units::tech_cases::UnitPreload::class(world, unit, false))
+                },
+                sim_world,
+            );
             if let Some(post) = deferred {
                 post.post();
             } else {
@@ -420,11 +423,12 @@ pub mod game {
                     self.owner,
                     unit,
                     crate::units::upgrade_media::Request::Unload,
+                    sim_world,
                 );
             }
         }
-        fn invalidate(&mut self, unit: u64) {
-            crate::units::player_roster::invalidate(self.owner, unit);
+        fn invalidate(&mut self, unit: u64, sim_world: &mut crate::World) {
+            crate::units::player_roster::invalidate(self.owner, unit, sim_world);
         }
     }
 }

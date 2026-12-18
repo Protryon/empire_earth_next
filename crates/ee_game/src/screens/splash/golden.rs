@@ -29,7 +29,7 @@ fn bits_of(colour: [f32; 3]) -> String {
 }
 
 impl SplashHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, _d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_SS_LOCK => self.out.push(if a != 0 { "  readlock" } else { "  readunlock" }.into()),
             EE_SCREENS_GAME_SS_HUMANS => return self.humans,
@@ -50,10 +50,10 @@ impl SplashHost for World {
         }
         0
     }
-    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>) {
+    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, sim_world: &mut ee_sim::World) {
         self.out.push(format!("  opacity {bar} {:08x}", 1.0f32.to_bits()));
         if let Some(slot) = player_slot {
-            self.call(EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR, bar, slot, 0, 0);
+            self.call(EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR, bar, slot, 0, 0, sim_world);
         } else {
             self.out.push(format!("  color {bar} {}", bits_of([1.0; 3])));
         }
@@ -73,7 +73,7 @@ impl SplashHost for World {
         }
         self.out.push(format!("  bgvisible {}", u8::from(last_label.is_some())));
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         let decrypt = |out: &mut Vec<String>, text: &str| {
             out.push(format!("  decrypt '{text}'"));
             format!("D:{}", &text[..6]).into_bytes()
@@ -86,7 +86,7 @@ impl SplashHost for World {
             other => panic!("unexpected text {other:#x}"),
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         assert_eq!(which, EE_SCREENS_TEXT_LABEL);
         self.out.push(format!("  text {arg} '{}' 1", String::from_utf8(text.to_vec()).unwrap()));
     }
@@ -94,6 +94,7 @@ impl SplashHost for World {
 
 #[test]
 fn golden_splash() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -130,7 +131,7 @@ fn golden_splash() {
         }
         assert_eq!(slots.len(), 16, "case {n}");
         let mut w = World { humans, slots, local: -7, ..Default::default() };
-        let result = dispatch(&mut w, EE_SCREENS_SS_OPEN).unwrap();
+        let result = dispatch(&mut w, EE_SCREENS_SS_OPEN, sim_world).unwrap();
         rows += w.out.iter().filter(|l| l.starts_with("  value")).count();
         w.out.push(format!("  result {result} local {}", w.local));
         assert_eq!(w.out, &case[2..], "case {n}");

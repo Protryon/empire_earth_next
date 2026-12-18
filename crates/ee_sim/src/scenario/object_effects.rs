@@ -24,36 +24,51 @@ impl ObjectUse {
 }
 
 pub trait ObjectEffects {
-    fn prepare_object(&mut self, index: u32, purpose: ObjectUse) -> Option<EeScenarioObjectFields>;
-    fn evaluate_object(&mut self, index: u32) -> Option<bool>;
-    fn pick_object_class(&mut self, index: u32) -> Option<u32>;
+    fn prepare_object(
+        &mut self,
+        index: u32,
+        purpose: ObjectUse,
+        sim_world: &mut crate::World,
+    ) -> Option<EeScenarioObjectFields>;
+    fn evaluate_object(&mut self, index: u32, sim_world: &mut crate::World) -> Option<bool>;
+    fn pick_object_class(&mut self, index: u32, sim_world: &mut crate::World) -> Option<u32>;
 }
 
 #[cfg(not(test))]
 impl ObjectEffects for super::host::EeScenarioHost<'_> {
-    fn prepare_object(&mut self, index: u32, purpose: ObjectUse) -> Option<EeScenarioObjectFields> {
+    fn prepare_object(
+        &mut self,
+        index: u32,
+        purpose: ObjectUse,
+        sim_world: &mut crate::World,
+    ) -> Option<EeScenarioObjectFields> {
         let mut fields = None;
-        super::entry::evaluate_selected(self.scene, false, |records, seed| {
-            let lists = records.current_lists();
-            let object = lists.object(index as usize)?;
-            if let ObjectUse::Task(target) = purpose {
-                lists.object(target as usize)?;
-            }
-            fields = Some(object.mFields);
-            if !purpose.needs_scan(&object.mFields, || object.mUnits.items.is_empty()) {
-                return None;
-            }
-            Some((super::objeval::Start::at(&lists, index, seed)?, ()))
-        });
+        super::entry::evaluate_selected(
+            self.scene,
+            false,
+            |records, seed| {
+                let lists = records.current_lists();
+                let object = lists.object(index as usize)?;
+                if let ObjectUse::Task(target) = purpose {
+                    lists.object(target as usize)?;
+                }
+                fields = Some(object.mFields);
+                if !purpose.needs_scan(&object.mFields, || object.mUnits.items.is_empty()) {
+                    return None;
+                }
+                Some((super::objeval::Start::at(&lists, index, seed)?, ()))
+            },
+            sim_world,
+        );
         fields
     }
 
-    fn evaluate_object(&mut self, index: u32) -> Option<bool> {
-        super::entry::evaluate_indexed(self.scene, index, false)
+    fn evaluate_object(&mut self, index: u32, sim_world: &mut crate::World) -> Option<bool> {
+        super::entry::evaluate_indexed(self.scene, index, false, sim_world)
     }
 
-    fn pick_object_class(&mut self, index: u32) -> Option<u32> {
-        u32::try_from(super::entry::pick_object_type(self.scene, index)).ok()
+    fn pick_object_class(&mut self, index: u32, sim_world: &mut crate::World) -> Option<u32> {
+        u32::try_from(super::entry::pick_object_type(self.scene, index, sim_world)).ok()
     }
 }
 
@@ -61,25 +76,32 @@ impl ObjectEffects for super::host::EeScenarioHost<'_> {
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> ObjectEffects for T {
-    fn prepare_object(&mut self, index: u32, purpose: ObjectUse) -> Option<EeScenarioObjectFields> {
+    fn prepare_object(
+        &mut self,
+        index: u32,
+        purpose: ObjectUse,
+        sim_world: &mut crate::World,
+    ) -> Option<EeScenarioObjectFields> {
         let fields = self.object(index as i32)?;
         if let ObjectUse::Task(target) = purpose {
             self.object(target as i32)?;
         }
-        if purpose.needs_scan(&fields, || self.read(super::host::ScenarioRead::ObjectUnitCount(index as i32)) == 0) {
-            self.evaluate_object(index);
+        if purpose
+            .needs_scan(&fields, || self.read(super::host::ScenarioRead::ObjectUnitCount(index as i32), sim_world) == 0)
+        {
+            self.evaluate_object(index, sim_world);
         }
         Some(fields)
     }
 
-    fn evaluate_object(&mut self, index: u32) -> Option<bool> {
+    fn evaluate_object(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<bool> {
         match self.record(Trace::ObjectEvaluate, &[i64::from(index)]) {
             -1 => None,
             value => Some(value == 1),
         }
     }
 
-    fn pick_object_class(&mut self, index: u32) -> Option<u32> {
+    fn pick_object_class(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<u32> {
         self.record(Trace::ObjectPick, &[i64::from(index)]).try_into().ok()
     }
 }

@@ -91,12 +91,12 @@ impl PreparedUpgrade {
     /// Return only after media and capture have seen the effects. A file or
     /// grant can then settle this purchase while preparing its successor.
     #[cfg(not(test))]
-    pub(crate) fn apply_effects(self, owner: &dyn GameWorld) -> (bool, Option<u64>) {
+    pub(crate) fn apply_effects(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> (bool, Option<u64>) {
         let PreparedUpgrade { target, plan, before, assets, buyer } = self;
         let mut session = Session { owner, assets };
-        let result = plan.apply(&mut session, target);
+        let result = plan.apply(&mut session, target, sim_world);
         if let Some((files, before)) = plan.capture.as_ref().zip(before) {
-            let bytes = session.finish_record(target, before, result);
+            let bytes = session.finish_record(target, before, result, sim_world);
             files.commit(b"CVAP", &bytes);
         }
         (result, buyer)
@@ -148,23 +148,33 @@ impl Civilization {
         owner: &'a dyn GameWorld,
         slot: PlayerId,
         rules: GrantRules,
+        sim_world: &mut crate::World,
     ) -> Option<Application<'a>> {
-        self.start(owner, Roster::Slot(slot.index()), Funding::Grant { slot, rules }, true)
+        self.start(owner, Roster::Slot(slot.index()), Funding::Grant { slot, rules }, true, sim_world)
     }
 
     /// A standalone choice uses the simulation's own lobby rules.
     #[cfg(not(test))]
-    pub fn apply(&self, owner: &dyn GameWorld, player: u64) {
-        let app = self.start(owner, player.into(), Funding::File(None), false).expect("file import cannot be refused");
+    pub fn apply(&self, owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World) {
+        let app = self
+            .start(owner, player.into(), Funding::File(None), false, sim_world)
+            .expect("file import cannot be refused");
         if app.pending.is_some() {
-            app.finish();
+            app.finish(sim_world);
         }
     }
 
     /// The editor and campaign can supply lobby rules before publishing
     /// the player. Clear previous purchases and start a fresh funded budget.
-    pub fn begin<'a>(&'a self, owner: &'a dyn GameWorld, player: u64, allow_custom: Option<bool>) -> Application<'a> {
-        self.start(owner, player.into(), Funding::File(allow_custom), true).expect("file import cannot be refused")
+    pub fn begin<'a>(
+        &'a self,
+        owner: &'a dyn GameWorld,
+        player: u64,
+        allow_custom: Option<bool>,
+        sim_world: &mut crate::World,
+    ) -> Application<'a> {
+        self.start(owner, player.into(), Funding::File(allow_custom), true, sim_world)
+            .expect("file import cannot be refused")
     }
 
     fn start<'a>(
@@ -173,9 +183,10 @@ impl Civilization {
         source: Roster,
         funding: Funding,
         staged: bool,
+        sim_world: &mut crate::World,
     ) -> Option<Application<'a>> {
         let mut application = Application { owner, player: 0, funding, pending: None, remaining: self.upgrades.iter() };
-        application.advance(ChoiceStep::Open { source, name: &self.name, staged })?;
+        application.advance(ChoiceStep::Open { source, name: &self.name, staged }, sim_world)?;
         Some(application)
     }
 }
@@ -210,10 +221,10 @@ impl Application<'_> {
     }
 
     #[cfg(not(test))]
-    pub fn finish(mut self) {
+    pub fn finish(mut self, sim_world: &mut crate::World) {
         loop {
-            let buyer = self.pending.take().and_then(|upgrade| upgrade.apply_effects(self.owner).1);
-            self.advance(ChoiceStep::AfterEffects(buyer)).expect("accepted choice");
+            let buyer = self.pending.take().and_then(|upgrade| upgrade.apply_effects(self.owner, sim_world).1);
+            self.advance(ChoiceStep::AfterEffects(buyer), sim_world).expect("accepted choice");
             if self.pending.is_none() {
                 break;
             }
@@ -223,8 +234,8 @@ impl Application<'_> {
     /// Bind the next purchase in the same edit that opened the choice
     /// or settled its predecessor. Staged callers get their capture pause
     /// even on refusal. A direct import with no effects can settle now.
-    fn advance(&mut self, step: ChoiceStep<'_>) -> Option<()> {
-        self.owner.update(|world| {
+    fn advance(&mut self, step: ChoiceStep<'_>, sim_world: &mut crate::World) -> Option<()> {
+        (|world: &mut crate::World| {
             let pause = match step {
                 ChoiceStep::Open { source, name, staged } => {
                     self.player = resolve_player(world, source);
@@ -260,7 +271,7 @@ impl Application<'_> {
                 self.settle(world);
             }
             Some(())
-        })
+        })(sim_world)
     }
 
     fn settle(&self, world: &mut crate::World) {
@@ -499,21 +510,21 @@ impl SightWalk {
 }
 
 impl Session<'_> {
-    fn player(&self, index: i32) -> u64 {
-        self.read(index, |world, handle| world.player_by_handle(handle).map_or(0, Player::as_handle))
+    fn player(&self, index: i32, sim_world: &crate::World) -> u64 {
+        self.read(index, |world, handle| world.player_by_handle(handle).map_or(0, Player::as_handle), sim_world)
     }
 
-    fn finish_record(&self, index: i32, before: UpgradeRecord, result: bool) -> Vec<u8> {
-        self.read(index, |world, player| before.finish(world, player, result))
+    fn finish_record(&self, index: i32, before: UpgradeRecord, result: bool, sim_world: &crate::World) -> Vec<u8> {
+        self.read(index, |world, player| before.finish(world, player, result), sim_world)
     }
 
     // Capture also needs to observe an absent player after an effect.
-    fn read<R>(&self, index: i32, f: impl FnOnce(&crate::World, u64) -> R) -> R {
-        self.owner.inspect(|world| f(world, resolve_player(world, Roster::Slot(index as usize))))
+    fn read<R>(&self, index: i32, f: impl FnOnce(&crate::World, u64) -> R, sim_world: &crate::World) -> R {
+        f(sim_world, resolve_player(sim_world, Roster::Slot(index as usize)))
     }
 
-    fn edit(&self, index: i32, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
-        self.owner.update(|world| CivilizationEdit::new(world, Roster::Slot(index as usize)).change(change))
+    fn edit(&self, index: i32, change: PlayerChange, sim_world: &mut crate::World) -> Option<(BoundTree, TechNodeId)> {
+        CivilizationEdit::new(sim_world, Roster::Slot(index as usize)).change(change)
     }
 }
 
@@ -522,82 +533,93 @@ use {super::civ_apply::CivHost, crate::units::group_host::GameGroups};
 
 #[cfg(not(test))]
 impl CivHost for Session<'_> {
-    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue) -> Option<f32> {
-        self.read(player, |w, p| {
-            EeTechCivStats::for_player(w, p.into(), unit)?;
-            Some(value.resolve(|| crate::units::player_civ::variant_factor(w, unit as u32)))
-        })
+    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, sim_world: &crate::World) -> Option<f32> {
+        self.read(
+            player,
+            |w, p| {
+                EeTechCivStats::for_player(w, p.into(), unit)?;
+                Some(value.resolve(|| crate::units::player_civ::variant_factor(w, unit as u32)))
+            },
+            sim_world,
+        )
     }
-    fn apply_stats(&mut self, player: i32, batch: civ_apply::StatBatch<'_>) {
+    fn apply_stats(&mut self, player: i32, batch: civ_apply::StatBatch<'_>, sim_world: &mut crate::World) {
         let mut walk = StatWalk { batch, active: None };
         while walk.pending() {
-            let next =
-                self.owner.update(|world| walk.advance(CivilizationEdit::new(world, Roster::Slot(player as usize))));
+            let next = walk.advance(CivilizationEdit::new(sim_world, Roster::Slot(player as usize)));
             match next {
-                Some(Resume::Health(post)) => post.apply(self.owner),
-                Some(Resume::Area(group)) => {
-                    crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast())
-                }
+                Some(Resume::Health(post)) => post.apply(self.owner, sim_world),
+                Some(Resume::Area(group)) => crate::units::group_obj::show_selection_areas(
+                    &mut GameGroups::for_owner(self.owner),
+                    group.cast(),
+                    sim_world,
+                ),
                 None => {}
             }
         }
     }
-    fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
+    fn sight(&mut self, player: i32, unit: i64, enabled: bool, sim_world: &mut crate::World) {
         let mut walk = SightWalk { player: player as usize, kind: unit as u32, previous: None };
-        while let Some((sight, at)) = self.owner.inspect(|world| {
+        while let Some((sight, at)) = (|world: &crate::World| {
             while let Some(current) = walk.next(world) {
                 if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current, None) {
                     return Some(prepared);
                 }
             }
             None
-        }) {
-            sight.run(self.owner, at, enabled);
+        })(sim_world)
+        {
+            sight.run(self.owner, at, enabled, sim_world);
         }
     }
-    fn change_player(&mut self, player: i32, change: PlayerChange) {
-        if let Some((tree, node)) = self.edit(player, change) {
-            tree.walk_in(self.owner).set_obsolete(node, true);
+    fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World) {
+        if let Some((tree, node)) = self.edit(player, change, sim_world) {
+            tree.walk_in(self.owner).set_obsolete(node, true, sim_world);
         }
     }
-    fn research(&mut self, player: i32, tech: i64) {
-        let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p)?));
+    fn research(&mut self, player: i32, tech: i64, sim_world: &mut crate::World) {
+        let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p)?), sim_world);
         if let Some(tree) = tree {
-            tree.walk_in(self.owner).research(tech as i32, None);
+            tree.walk_in(self.owner).research(tech as i32, None, sim_world);
         }
     }
-    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32) {
-        if let Some((tree, node)) = self.read(player, |w, p| research_target(w, p, prerequisite, tech)) {
-            tree.walk_in(self.owner).research_node_now(node);
+    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, sim_world: &mut crate::World) {
+        if let Some((tree, node)) = self.read(player, |w, p| research_target(w, p, prerequisite, tech), sim_world) {
+            tree.walk_in(self.owner).research_node_now(node, sim_world);
         }
     }
-    fn load_sound(&mut self, player: i32, id: i64) {
+    fn load_sound(&mut self, player: i32, id: i64, sim_world: &mut crate::World) {
         let Some(assets) = &self.assets else {
             return;
         };
         let sounds = &assets.sounds;
         let sound = sounds.handle(id as u32);
         if sound != 0 {
-            sounds.load_media(self.owner, sound, true);
-            self.change_player(player, PlayerChange::Media(sound));
+            sounds.load_media(self.owner, sound, true, sim_world);
+            self.change_player(player, PlayerChange::Media(sound), sim_world);
         }
     }
-    fn load_effect(&mut self, player: i32, id: i64) {
+    fn load_effect(&mut self, player: i32, id: i64, sim_world: &mut crate::World) {
         let Some(assets) = &self.assets else {
             return;
         };
         let effect = assets.graphic_effects.get(id as u32);
         if effect != 0 {
-            assets.graphic_effects.load(self.owner, &assets.graphics, effect, true, false);
-            self.change_player(player, PlayerChange::Media(effect));
+            assets.graphic_effects.load(self.owner, &assets.graphics, effect, true, false, sim_world);
+            self.change_player(player, PlayerChange::Media(effect), sim_world);
         }
     }
-    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32) {
+    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World) {
         crate::units::player_body::PulseTargets::Placed { player: player as usize, kind: unit as i32, radius }
-            .run(&GameGroups::for_owner(self.owner));
+            .run(&GameGroups::for_owner(self.owner), sim_world);
     }
-    fn camouflage(&mut self, player: i32) {
-        crate::units::player_body::camouflage(&mut GameGroups::for_owner(self.owner), self.player(player), true);
+    fn camouflage(&mut self, player: i32, sim_world: &mut crate::World) {
+        crate::units::player_body::camouflage(
+            &mut GameGroups::for_owner(self.owner),
+            self.player(player, sim_world),
+            true,
+            sim_world,
+        );
     }
 }
 
@@ -706,13 +728,14 @@ mod tests {
 
     #[test]
     fn replay_holds_the_before_record_only_while_capturing() {
+        let sim_world = &mut crate::World::new();
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
         assert!(owner.inspect(|world| PreparedUpgrade::snapshot(world, None, 20, 0x10002)).before.is_none());
         owner.inspect(|w| w.shared.recording.attach(Vec::<u8>::new(), &[]).unwrap());
         let pending = owner.inspect(|world| PreparedUpgrade::snapshot(world, None, 20, 0x10002));
         assert!(pending.capture().is_some());
-        let bytes = Session { owner }.finish_record(pending.target, pending.before.unwrap(), true);
+        let bytes = Session { owner }.finish_record(pending.target, pending.before.unwrap(), true, sim_world);
         assert_eq!(&bytes[..8], &[2, 0, 1, 0, 20, 0, 0, 0]);
     }
 
@@ -735,14 +758,14 @@ mod tests {
         // Both fallback inputs disagree with the published session.
         let rules = GrantRules { can_buy: true, allow_custom: false, local: Some(slot) };
         let grant = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1, 0] };
-        let mut app = grant.accept(owner, slot, rules).unwrap();
+        let mut app = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
         let first = app.pending.take().unwrap();
         assert_eq!((first.target, first.buyer), (2, Some(player)));
         assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.mCivUpgradesPurchased));
-        app.advance(ChoiceStep::AfterEffects(first.buyer)).unwrap();
+        owner.update(|sim_world| app.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         assert!(app.pending.is_none());
         let duplicate = Civilization { name: b"Other".to_vec(), upgrades: vec![] };
-        assert!(duplicate.accept(owner, slot, rules).is_none());
+        assert!(owner.update(|sim_world| duplicate.accept(owner, slot, rules, sim_world)).is_none());
         owner.inspect(|world| {
             let p = world.player(slot).unwrap();
             assert!(p.saved.mCivUpgradesPurchased && p.saved.mCivilizationLocked && p.saved.mCivilizationChosen);
@@ -769,11 +792,11 @@ mod tests {
         });
         let rules = GrantRules { can_buy: false, allow_custom: true, local: None };
         let grant = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1] };
-        let mut refused = grant.accept(owner, slot, rules).unwrap();
+        let mut refused = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
         assert!(refused.pending.is_none());
         assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.mCivUpgradesPurchased));
         owner.update(|world| world.player_by_handle_mut(player).unwrap().civilization.mAvailablePoints = 25);
-        refused.advance(ChoiceStep::AfterEffects(None)).unwrap();
+        owner.update(|sim_world| refused.advance(ChoiceStep::AfterEffects(None), sim_world)).unwrap();
         assert!(refused.pending.is_none());
         owner.inspect(|w| {
             let p = w.player(slot).unwrap();
@@ -781,7 +804,7 @@ mod tests {
             assert!(p.civilization.mPurchasedUpgrades.as_slice().is_empty());
         });
 
-        let mut accepted = grant.accept(owner, slot, rules).unwrap();
+        let mut accepted = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
         let first = accepted.pending.take().unwrap();
         // The first effect can touch player state and even change the lobby.
         owner.update(|world| {
@@ -790,7 +813,7 @@ mod tests {
             civ.mUnchanged = true;
             header.lobby.mAllowCustomCivs = false;
         });
-        accepted.advance(ChoiceStep::AfterEffects(first.buyer)).unwrap();
+        owner.update(|sim_world| accepted.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         let second = accepted.pending.take().unwrap();
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
@@ -798,12 +821,13 @@ mod tests {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
             assert_eq!(civ.mAvailablePoints, 0u32.wrapping_sub(29));
         });
-        accepted.advance(ChoiceStep::AfterEffects(second.buyer)).unwrap();
+        owner.update(|sim_world| accepted.advance(ChoiceStep::AfterEffects(second.buyer), sim_world)).unwrap();
         assert!(accepted.pending.is_none());
     }
 
     #[test]
     fn standalone_local_scenario_grants_can_repeat_and_resolve_effects_without_a_header() {
+        let sim_world = &mut crate::World::new();
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
         let slot = PlayerId::new(2).unwrap();
@@ -815,11 +839,18 @@ mod tests {
         });
         let rules = GrantRules { can_buy: false, allow_custom: true, local: Some(slot) };
         let grant = Civilization { name: b"Local".to_vec(), upgrades: vec![] };
-        let mut app = grant.accept(owner, slot, rules).unwrap();
+        let mut app = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
         let session = Session { owner };
-        assert!(session.edit(2, PlayerChange::MiningLimit(19)).is_none());
-        app.advance(ChoiceStep::AfterEffects(None)).unwrap();
-        assert_eq!(session.read(2, |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit), 19);
+        assert!(session.owner.update(|sim_world| session.edit(2, PlayerChange::MiningLimit(19), sim_world)).is_none());
+        app.advance(ChoiceStep::AfterEffects(None), sim_world).unwrap();
+        assert_eq!(
+            session.owner.update(|sim_world| session.read(
+                2,
+                |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit,
+                sim_world
+            )),
+            19
+        );
         owner.inspect(|world| {
             let p = world.player(slot).unwrap();
             assert_eq!(p.civilization.mName.bytes_vec(), b"Local");
@@ -841,7 +872,7 @@ mod tests {
             w.player_by_handle_mut(player).unwrap().civilization.mPurchasedUpgrades.push(77);
         });
         let file = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1] };
-        let mut app = file.begin(owner, player, Some(true));
+        let mut app = owner.update(|sim_world| file.begin(owner, player, Some(true), sim_world));
         let first = app.pending.take().unwrap();
         assert_eq!((first.target, first.buyer), (2, Some(player)));
         owner.inspect(|w| {
@@ -851,14 +882,14 @@ mod tests {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (0, 25));
         });
-        app.advance(ChoiceStep::AfterEffects(first.buyer)).unwrap();
+        owner.update(|sim_world| app.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         let second = app.pending.take().unwrap();
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (25, 54));
         });
-        app.advance(ChoiceStep::AfterEffects(second.buyer)).unwrap();
+        owner.update(|sim_world| app.advance(ChoiceStep::AfterEffects(second.buyer), sim_world)).unwrap();
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (0, 54));
@@ -905,7 +936,7 @@ mod tests {
         install(&cell, &mut header);
         install(&other, &mut other_header);
         let host = Session { owner: &cell };
-        assert!(host.read(2, |w, p| research_target(w, p, 7, 7)).is_none());
+        assert!(host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).is_none());
         let node = host.owner.update(|w| {
             let tech = w.tech_mut();
             tech.begin_database();
@@ -918,20 +949,50 @@ mod tests {
             w.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.mTechnologies = Some(tree);
             node
         });
-        assert!(host.read(2, |w, p| research_target(w, p, 7, 7)).is_none());
+        assert!(host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).is_none());
         host.owner.update(|w| w.tech_mut().fields_mut(node).mIsResearched = true);
-        assert_eq!(host.read(2, |w, p| research_target(w, p, 7, 7)).map(|(_, n)| n), Some(node));
-        assert!(Session { owner: &other }.read(2, |w, p| research_target(w, p, 7, 7)).is_none());
+        assert_eq!(
+            host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).map(|(_, n)| n),
+            Some(node)
+        );
+        assert!(Session { owner: &other }
+            .owner
+            .update(|sim_world| Session { owner: &other }.read(2, |w, p| research_target(w, p, 7, 7), sim_world))
+            .is_none());
         let allow = |allow| PlayerChange::Technology { technology: 7, allow };
-        assert!(host.edit(2, allow(true)).is_none());
+        assert!(host.owner.update(|sim_world| host.edit(2, allow(true), sim_world)).is_none());
         assert!(host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
-        assert_eq!(host.edit(2, allow(false)).map(|(_, id)| id), Some(node));
+        assert_eq!(host.owner.update(|sim_world| host.edit(2, allow(false), sim_world)).map(|(_, id)| id), Some(node));
         assert!(!host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
-        assert_eq!(host.read(5, |w, p| w.player_by_handle(p).map_or(0, |p| p.fields.mShareBonus)), 0);
-        assert!(host.edit(2, PlayerChange::MiningLimit(12)).is_none());
-        assert_eq!(host.read(2, |w, p| w.player_by_handle(p).unwrap().saved.mHighGroundBonus), 3.5);
-        assert!(Session { owner: &other }.edit(2, PlayerChange::MiningLimit(55)).is_none());
-        assert_eq!(host.read(2, |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit), 12);
+        assert_eq!(
+            host.owner.update(|sim_world| host.read(
+                5,
+                |w, p| w.player_by_handle(p).map_or(0, |p| p.fields.mShareBonus),
+                sim_world
+            )),
+            0
+        );
+        assert!(host.owner.update(|sim_world| host.edit(2, PlayerChange::MiningLimit(12), sim_world)).is_none());
+        assert_eq!(
+            host.owner.update(|sim_world| host.read(
+                2,
+                |w, p| w.player_by_handle(p).unwrap().saved.mHighGroundBonus,
+                sim_world
+            )),
+            3.5
+        );
+        assert!(Session { owner: &other }
+            .owner
+            .update(|sim_world| Session { owner: &other }.edit(2, PlayerChange::MiningLimit(55), sim_world))
+            .is_none());
+        assert_eq!(
+            host.owner.update(|sim_world| host.read(
+                2,
+                |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit,
+                sim_world
+            )),
+            12
+        );
     }
 
     #[test]
@@ -1045,7 +1106,7 @@ mod tests {
         let mut appended = 0;
         let mut walk = SightWalk { player: 2, kind: 7, previous: None };
         while let Some(u) = owner.inspect(|world| walk.next(world)) {
-            visited.push((session.player(2), u));
+            visited.push((session.owner.update(|sim_world| session.player(2, sim_world)), u));
             if u == expected {
                 appended = owner.update(|w| {
                     let mut added = Box::new(Unit::new(false));

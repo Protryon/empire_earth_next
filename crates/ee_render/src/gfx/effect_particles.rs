@@ -65,7 +65,7 @@ pub struct EeGfxEffectMarch {
 }
 
 /// The particles' and the emitter's ground through the host.
-fn ground<H: Effect3DHost>(h: &mut H) -> crate::gfx::effect_common::EeGfxParticleGround {
+fn ground<H: Effect3DHost>(h: &mut H) -> crate::gfx::effect_common::EeGfxParticleGround<'_> {
     h.particle_ground()
 }
 

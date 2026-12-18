@@ -37,7 +37,7 @@ impl Launch {
     }
 }
 
-pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch) -> bool {
+pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch, sim_world: &mut crate::World) -> bool {
     let owner = step.owner;
     let change = match launch {
         Launch::Missing => return false,
@@ -53,14 +53,14 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch) -> bool {
     {
         let game = &mut Game::for_owner(owner);
         if let Some(recipient) = change {
-            cu_misc::finish_disabled(game, recipient, TIME_WARP);
+            cu_misc::finish_disabled(game, recipient, TIME_WARP, sim_world);
         }
         let target = step.links.mTargetUnit as u64;
-        if !cu_misc::halt_complex(game, target) {
+        if !cu_misc::halt_complex(game, target, sim_world) {
             return false;
         }
     }
-    if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, &step.class) {
+    if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, &step.class, sim_world) {
         step.links.mEffectHandle.mValue = handle;
     }
     true
@@ -89,19 +89,19 @@ fn blink_timer(class: &ClassSnapshot, f: &mut EeCalamityFields, elapsed: f32) ->
     (f.mFloatPlaceHolder1 <= 0.).then_some(if f.mTimeAlive > away * 0.5 { away * 0.025 } else { away * 0.1 })
 }
 
-fn destroy_effect(step: &mut UnitSpell<'_>) {
+fn destroy_effect(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
     if step.links.mEffectHandle.mValue != 0 {
-        step.links.retire_effect(step.owner, step.capture);
-        step.commit();
+        step.links.retire_effect(step.owner, step.capture, sim_world);
+        step.commit(sim_world);
     }
 }
 
-fn play(step: &mut UnitSpell<'_>, effect: Option<u32>, departing: bool) {
+fn play(step: &mut UnitSpell<'_>, effect: Option<u32>, departing: bool, sim_world: &mut crate::World) {
     if let Some(effect) = effect {
         step.links.mEffectHandle.mValue = effect;
-        step.commit();
+        step.commit(sim_world);
     }
-    OrderMedia::WarpSound { handle: step.handle, departing }.emit(step.owner);
+    OrderMedia::WarpSound { handle: step.handle, departing }.emit(step.owner, sim_world);
 }
 
 /// Each transition continues under the same borrow until an observation,
@@ -223,52 +223,50 @@ impl Phase {
 }
 
 impl Event {
-    pub(super) fn deliver(self, step: &mut UnitSpell<'_>) {
+    pub(super) fn deliver(self, step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
         let owner = step.owner;
         match self {
             Event::Tint(pose) => {
-                let effect = fx::tint(owner, pose, &step.class);
-                play(step, effect, true);
+                let effect = fx::tint(owner, pose, &step.class, sim_world);
+                play(step, effect, true, sim_world);
             }
             Event::Flash(pose) => {
                 if let Some(pose) = pose {
-                    fx::away(owner, pose, &step.class);
+                    fx::away(owner, pose, &step.class, sim_world);
                 }
-                destroy_effect(step);
+                destroy_effect(step, sim_world);
                 if step.capture {
-                    OrderObservation::WarpDepart.emit(owner);
+                    OrderObservation::WarpDepart.emit(owner, sim_world);
                 }
             }
             Event::OffMap(complex) => {
-                calamity_placement::off_map(owner, complex, 3);
+                calamity_placement::off_map(owner, complex, 3, sim_world);
                 step.fields.mBoolPlaceHolder1 = true;
-                step.commit();
+                step.commit(sim_world);
             }
-            Event::Observe(event) => event.emit(owner),
+            Event::Observe(event) => event.emit(owner, sim_world),
             #[cfg(test)]
             Event::Place(_) => panic!("warp placement needs the integration build"),
             #[cfg(not(test))]
             Event::Place(request) => {
-                if let Some(arrival) = travel::return_target(owner, &step.class, request, &step.fields) {
-                    play(step, arrival.effect, false);
-                    arrival.finish(owner);
+                if let Some(arrival) = travel::return_target(owner, &step.class, request, &step.fields, sim_world) {
+                    play(step, arrival.effect, false, sim_world);
+                    arrival.finish(owner, sim_world);
                 }
                 step.fields.mBoolPlaceHolder2 = true;
-                step.commit();
+                step.commit(sim_world);
             }
         }
     }
 }
 
 #[cfg(test)]
-pub(super) fn observed_blink(step: &mut UnitSpell<'_>) {
+pub(super) fn observed_blink(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
     let mut phase = Phase::Blink;
     let owner = step.owner;
-    let Some(Event::Observe(event)) = owner.update(|world| phase.advance(world, step, 1.)) else {
-        panic!("blink observer")
-    };
-    event.emit(owner);
-    assert!(owner.update(|world| phase.advance(world, step, 1.)).is_none());
+    let Some(Event::Observe(event)) = phase.advance(sim_world, step, 1.) else { panic!("blink observer") };
+    event.emit(owner, sim_world);
+    assert!(phase.advance(sim_world, step, 1.).is_none());
 }
 
 fn resume_action(category: u32) -> crate::unit_ids::EEUnitActionID {
@@ -296,20 +294,26 @@ pub(super) fn prepare_stop(world: &mut crate::World, step: &mut UnitSpell<'_>) -
 }
 
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut UnitSpell<'_>, complex: u64) {
+pub(super) fn stop(step: &mut UnitSpell<'_>, complex: u64, sim_world: &mut crate::World) {
     let owner = step.owner;
     let target = step.links.mTargetUnit as u64;
-    contagion_functor::clear_orders(owner, complex);
+    contagion_functor::clear_orders(owner, complex, sim_world);
     // Clearing the queues can change the class and relink the target part.
-    let next = rec::with_world_unit_in(owner, complex, |world, _, unit| {
-        let category = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.fields.mCategory);
-        (rec::complex_handle_in(world, target), resume_action(category))
-    });
+    let next = rec::with_world_unit_in(
+        owner,
+        complex,
+        |world, _, unit| {
+            let category =
+                unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.fields.mCategory);
+            (rec::complex_handle_in(world, target), resume_action(category))
+        },
+        sim_world,
+    );
     if let Some((unit, action)) = next.filter(|(unit, _)| *unit != 0) {
-        cu_body::start_action(&mut Game::for_owner(owner), unit, action as i64);
-        uck_kinds::game::current_action(owner, unit, false);
+        cu_body::start_action(&mut Game::for_owner(owner), unit, action as i64, sim_world);
+        uck_kinds::game::current_action(owner, unit, false, sim_world);
     }
-    destroy_effect(step);
+    destroy_effect(step, sim_world);
 }
 
 #[cfg(test)]
@@ -322,13 +326,14 @@ mod tests {
         ClassSnapshot { lifetime: 10000., warp_depart_time: 500, warp_away_time: 3000, ..Default::default() }
     }
 
-    fn begin(step: &mut UnitSpell<'_>) -> bool {
+    fn begin(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) -> bool {
         let launch = step.owner.update(|world| Launch::prepare(world, step.links.mTargetUnit as u64));
-        start(step, launch)
+        start(step, launch, sim_world)
     }
 
     #[test]
     fn start_checks_the_linked_unit_before_disabling_it() {
+        let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
         let (key, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
@@ -338,17 +343,17 @@ mod tests {
         let class = warp();
         let head = CalamityHead::empty();
         let mut step = UnitSpell::read(&owner, class, 1, &head, false);
-        assert!(!begin(&mut step));
+        assert!(!begin(&mut step, sim_world));
         assert_eq!(step.fields.mIntPlaceHolder2, 0);
 
         step.links.mTargetUnit = target as usize;
         owner.0.lock().unwrap().units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-        assert!(!begin(&mut step));
+        assert!(!begin(&mut step, sim_world));
         assert_eq!(step.fields.mIntPlaceHolder2, -1);
 
         step.fields = head.fields;
         owner.0.lock().unwrap().units_mut().get_mut(key).unwrap().unit.mHitPoints = 12;
-        assert!(begin(&mut step));
+        assert!(begin(&mut step, sim_world));
         let w = owner.0.lock().unwrap();
         let target = &w.units().get(key).unwrap().complex;
         assert!(target.mIsDisabled);

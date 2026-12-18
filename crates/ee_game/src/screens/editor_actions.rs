@@ -71,19 +71,19 @@ const SEA_SLOPE_STEEP: f32 = 1.632_993_1;
 /// The world-edit host.
 pub trait SeaHost {
     /// One op of the `EE_SCREENS_SEA_*` list.
-    fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5]) -> i32;
+    fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5], sim_world: &mut ee_sim::World) -> i32;
     /// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path
     /// point: in the tile's list order.
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<(usize, bool)>;
+    fn tile_units(&mut self, x: i32, y: i32, sim_world: &mut ee_sim::World) -> Vec<(usize, bool)>;
     /// A unit removed as the bulldozer removes it (a resource emptied first, killed, taken from its player) and its
     /// reference released.
-    fn remove_unit(&mut self, unit: usize);
+    fn remove_unit(&mut self, unit: usize, sim_world: &mut ee_sim::World);
 }
 
-fn call<H: SeaHost + ?Sized>(h: &mut H, op: u32, ints: &[i32]) -> i32 {
+fn call<H: SeaHost + ?Sized>(h: &mut H, op: u32, ints: &[i32], sim_world: &mut ee_sim::World) -> i32 {
     let mut i = [0; 6];
     i[..ints.len()].copy_from_slice(ints);
-    h.op(op, &mut i, &mut [0.0; 5])
+    h.op(op, &mut i, &mut [0.0; 5], sim_world)
 }
 
 /// An area in tiles (top >= bottom: the loops count y down).
@@ -174,7 +174,15 @@ impl SePaint {
     }
 
     /// `SetArea`: queues the area when it changes anything; whether it queued.
-    pub fn set_area<H: SeaHost + ?Sized>(&mut self, h: &mut H, left: i32, top: i32, right: i32, bottom: i32) -> bool {
+    pub fn set_area<H: SeaHost + ?Sized>(
+        &mut self,
+        h: &mut H,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        sim_world: &mut ee_sim::World,
+    ) -> bool {
         let rect = SeaRect { left, top, right, bottom };
         let changed = match self.kind {
             // any of its tiles on the map
@@ -182,7 +190,7 @@ impl SePaint {
                 let mut any = false;
                 for y in (bottom..=top).rev() {
                     for x in left..=right {
-                        if call(h, EE_SCREENS_SEA_TILE, &[x, y]) != 0 {
+                        if call(h, EE_SCREENS_SEA_TILE, &[x, y], sim_world) != 0 {
                             any = true;
                         }
                     }
@@ -191,13 +199,13 @@ impl SePaint {
             }
             // a point not yet at the level's height
             SePaintKind::Elevation { level } => {
-                let height = elevation_height(h, level);
+                let height = elevation_height(h, level, sim_world);
                 let mut any = false;
                 for y in (bottom..=top.wrapping_add(1)).rev() {
                     for x in left..=right.wrapping_add(1) {
                         let mut i = [x, y, 0, 0, 0, 0];
                         let mut f = [0.0; 5];
-                        if h.op(EE_SCREENS_SEA_POINT, &mut i, &mut f) != 0 && f[0] != height {
+                        if h.op(EE_SCREENS_SEA_POINT, &mut i, &mut f, sim_world) != 0 && f[0] != height {
                             any = true;
                         }
                     }
@@ -213,37 +221,44 @@ impl SePaint {
     }
 
     /// `Virtual4`: every queued area painted, the last queued first.
-    pub fn run<H: SeaHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn run<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         match self.kind {
-            SePaintKind::Terrain { terrain, texture } => self.run_terrain(h, terrain, texture),
-            SePaintKind::Elevation { level } => self.run_elevation(h, level),
-            SePaintKind::Bulldozer => self.run_bulldozer(h),
+            SePaintKind::Terrain { terrain, texture } => self.run_terrain(h, terrain, texture, sim_world),
+            SePaintKind::Elevation { level } => self.run_elevation(h, level, sim_world),
+            SePaintKind::Bulldozer => self.run_bulldozer(h, sim_world),
         }
     }
 
-    fn run_terrain<H: SeaHost + ?Sized>(&mut self, h: &mut H, terrain: i32, texture: i32) {
+    fn run_terrain<H: SeaHost + ?Sized>(
+        &mut self,
+        h: &mut H,
+        terrain: i32,
+        texture: i32,
+        sim_world: &mut ee_sim::World,
+    ) {
         let mut info = [terrain, 0, 0, 0, 0, 0];
-        h.op(EE_SCREENS_SEA_TERRAIN, &mut info, &mut [0.0; 5]);
+        h.op(EE_SCREENS_SEA_TERRAIN, &mut info, &mut [0.0; 5], sim_world);
         let ambients_only = info[1] != 0;
-        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[]);
+        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[], sim_world);
         while let Some(r) = self.pending.pop_back() {
             if !ambients_only {
-                call(h, EE_SCREENS_SEA_PAINT_RECT, &[r.left, r.right, r.top, r.bottom, terrain, texture]);
+                call(h, EE_SCREENS_SEA_PAINT_RECT, &[r.left, r.right, r.top, r.bottom, terrain, texture], sim_world);
             }
-            plant_terrain_units(h, terrain, r);
+            plant_terrain_units(h, terrain, r, sim_world);
             call(
                 h,
                 EE_SCREENS_SEA_UPDATE_CLIFFS,
                 &[r.left.wrapping_sub(2), r.right.wrapping_add(3), r.bottom.wrapping_sub(2), r.top.wrapping_add(3)],
+                sim_world,
             );
-            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[r.left, r.right, r.top, r.bottom]);
+            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[r.left, r.right, r.top, r.bottom], sim_world);
         }
-        call(h, EE_SCREENS_SEA_MINIMAP_REFRESH, &[]);
+        call(h, EE_SCREENS_SEA_MINIMAP_REFRESH, &[], sim_world);
     }
 
-    fn run_elevation<H: SeaHost + ?Sized>(&mut self, h: &mut H, level: i8) {
-        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[]);
-        let (height, raise, slope, plateau, roughness) = match call(h, EE_SCREENS_SEA_ELEVATION_MODE, &[]) {
+    fn run_elevation<H: SeaHost + ?Sized>(&mut self, h: &mut H, level: i8, sim_world: &mut ee_sim::World) {
+        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[], sim_world);
+        let (height, raise, slope, plateau, roughness) = match call(h, EE_SCREENS_SEA_ELEVATION_MODE, &[], sim_world) {
             0 => (f32::from(level) * level_height(h), true, SEA_SLOPE_GENTLE, 0.0f32, 1.0f32),
             1 => {
                 let height = f32::from(level) * SEA_HILL_HEIGHT;
@@ -257,12 +272,13 @@ impl SePaint {
             self.painted.push(r);
             let mut i = [region.left, region.right, region.top, region.bottom, i32::from(raise), 0];
             let mut f = [height, plateau, slope, roughness, 0.0];
-            h.op(EE_SCREENS_SEA_RAISE, &mut i, &mut f);
+            h.op(EE_SCREENS_SEA_RAISE, &mut i, &mut f, sim_world);
             region = SeaRect { left: i[0], right: i[1], top: i[2], bottom: i[3] };
             call(
                 h,
                 EE_SCREENS_SEA_REMOVE_FLAT_CLIFFS,
                 &[region.left, region.right.wrapping_add(1), region.bottom, region.top.wrapping_add(1)],
+                sim_world,
             );
             call(
                 h,
@@ -273,35 +289,36 @@ impl SePaint {
                     region.bottom.wrapping_sub(2),
                     region.top.wrapping_add(3),
                 ],
+                sim_world,
             );
-            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[region.left, region.right, region.top, region.bottom]);
+            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[region.left, region.right, region.top, region.bottom], sim_world);
         }
-        call(h, EE_SCREENS_SEA_STORE_MOUSE_TILE, &[]);
-        call(h, EE_SCREENS_SEA_ELEVATION_CHANGED, &[region.left, region.top, region.right, region.bottom]);
-        call(h, EE_SCREENS_SEA_MINIMAP_REFRESH, &[]);
+        call(h, EE_SCREENS_SEA_STORE_MOUSE_TILE, &[], sim_world);
+        call(h, EE_SCREENS_SEA_ELEVATION_CHANGED, &[region.left, region.top, region.right, region.bottom], sim_world);
+        call(h, EE_SCREENS_SEA_MINIMAP_REFRESH, &[], sim_world);
     }
 
-    fn run_bulldozer<H: SeaHost + ?Sized>(&mut self, h: &mut H) {
-        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[]);
+    fn run_bulldozer<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
+        call(h, EE_SCREENS_SEA_STOP_FOLLOW, &[], sim_world);
         while let Some(r) = self.pending.pop_back() {
             let mut units = Vec::new();
             for y in (r.bottom..=r.top).rev() {
                 for x in r.left..=r.right {
-                    units.extend(h.tile_units(x, y));
+                    units.extend(h.tile_units(x, y, sim_world));
                 }
             }
-            remove_in_order(h, units);
-            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[r.left, r.right, r.top, r.bottom]);
+            remove_in_order(h, units, sim_world);
+            call(h, EE_SCREENS_SEA_MINIMAP_RECT, &[r.left, r.right, r.top, r.bottom], sim_world);
         }
     }
 }
 
 /// The units removed path points first, the others after them, each group in its gathered order (the original's
 /// `std::sort` with "a path point before a unit that is not": an order its ties leave to the library).
-pub fn remove_in_order<H: SeaHost + ?Sized>(h: &mut H, mut units: Vec<(usize, bool)>) {
+pub fn remove_in_order<H: SeaHost + ?Sized>(h: &mut H, mut units: Vec<(usize, bool)>, sim_world: &mut ee_sim::World) {
     units.sort_by_key(|&(_, path_point)| !path_point);
     for (unit, _) in units {
-        h.remove_unit(unit);
+        h.remove_unit(unit, sim_world);
     }
 }
 
@@ -310,8 +327,8 @@ fn level_height<H: SeaHost + ?Sized>(_: &mut H) -> f32 {
 }
 
 /// The height an elevation paint of `level` gives in the tab's mode (`SetArea`'s test).
-fn elevation_height<H: SeaHost + ?Sized>(h: &mut H, level: i8) -> f32 {
-    match call(h, EE_SCREENS_SEA_ELEVATION_MODE, &[]) {
+fn elevation_height<H: SeaHost + ?Sized>(h: &mut H, level: i8, sim_world: &mut ee_sim::World) -> f32 {
+    match call(h, EE_SCREENS_SEA_ELEVATION_MODE, &[], sim_world) {
         0 => f32::from(level) * level_height(h),
         1 => f32::from(level) * SEA_HILL_HEIGHT,
         _ => 0.0,
@@ -320,22 +337,22 @@ fn elevation_height<H: SeaHost + ?Sized>(h: &mut H, level: i8) -> f32 {
 
 /// `PlantTerrainUnits`: the terrain's ambient units over the area's tiles, one draw (1..100 against the chance) per
 /// tile on the map and one more for the class when it hits; the random seeded from the clock.
-pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: SeaRect) {
+pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: SeaRect, sim_world: &mut ee_sim::World) {
     let mut info = [terrain, 0, 0, 0, 0, 0];
-    let chance = h.op(EE_SCREENS_SEA_TERRAIN, &mut info, &mut [0.0; 5]);
+    let chance = h.op(EE_SCREENS_SEA_TERRAIN, &mut info, &mut [0.0; 5], sim_world);
     if chance <= 0 {
         return;
     }
     let classes = info[2];
-    let mut random = URandom { seed: call(h, EE_SCREENS_SEA_TIME, &[]) as u32 };
+    let mut random = URandom { seed: call(h, EE_SCREENS_SEA_TIME, &[], sim_world) as u32 };
     for y in (r.bottom..=r.top).rev() {
         for x in r.left..=r.right {
-            if call(h, EE_SCREENS_SEA_TILE, &[x, y]) == 0 || random.generate_int(1, 100) >= chance {
+            if call(h, EE_SCREENS_SEA_TILE, &[x, y], sim_world) == 0 || random.generate_int(1, 100) >= chance {
                 continue;
             }
             let index = random.generate_int(0, classes.wrapping_sub(1));
-            let class = call(h, EE_SCREENS_SEA_TERRAIN_CLASS, &[terrain, index]);
-            call(h, EE_SCREENS_SEA_PLANT, &[class, x, y]);
+            let class = call(h, EE_SCREENS_SEA_TERRAIN_CLASS, &[terrain, index], sim_world);
+            call(h, EE_SCREENS_SEA_PLANT, &[class, x, y], sim_world);
         }
     }
 }
@@ -435,82 +452,89 @@ pub const EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS: usize = 0x50;
 
 /// The selection host.
 pub trait SeuHost {
-    fn op(&mut self, op: u32, unit: usize, a: isize, f: f32) -> usize;
+    fn op(&mut self, op: u32, unit: usize, a: isize, f: f32, sim_world: &mut ee_sim::World) -> usize;
     /// The ids of the units of `unit_type` picked in the screen rectangle (`gUnitPicker.PickUnitsInRectangle`; the
     /// rectangle is in screen coordinates).
-    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32) -> Vec<u32>;
+    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, sim_world: &ee_sim::World) -> Vec<u32>;
 }
 
-fn seu<H: SeuHost + ?Sized>(h: &mut H, op: u32, unit: usize) -> usize {
-    h.op(op, unit, 0, 0.0)
+fn seu<H: SeuHost + ?Sized>(h: &mut H, op: u32, unit: usize, sim_world: &mut ee_sim::World) -> usize {
+    h.op(op, unit, 0, 0.0, sim_world)
 }
 
 /// `EESEAMouseClick::Virtual4`: the click's message applied (select only the unit, toggle it, clear, always add),
 /// the unit tab refreshed, the message released (the caller forgets it).
-pub fn apply_click<H: SeuHost + ?Sized>(h: &mut H, message: usize) {
+pub fn apply_click<H: SeuHost + ?Sized>(h: &mut H, message: usize, sim_world: &mut ee_sim::World) {
     if message == 0 {
         return;
     }
-    let unit_of = |h: &mut H| {
-        let id = seu(h, EE_SCREENS_SEU_MESSAGE_UNIT, message);
-        h.op(EE_SCREENS_SEU_UNIT, 0, id as isize, 0.0)
+    let unit_of = |h: &mut H, sim_world: &mut ee_sim::World| {
+        let id = seu(h, EE_SCREENS_SEU_MESSAGE_UNIT, message, sim_world);
+        h.op(EE_SCREENS_SEU_UNIT, 0, id as isize, 0.0, sim_world)
     };
-    match seu(h, EE_SCREENS_SEU_MESSAGE_TYPE, message) {
+    match seu(h, EE_SCREENS_SEU_MESSAGE_TYPE, message, sim_world) {
         EE_SCREENS_SEU_MSG_SELECT_UNIT => {
-            seu(h, EE_SCREENS_SEU_CLEAR, 0);
-            let unit = unit_of(h);
+            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
+            let unit = unit_of(h, sim_world);
             if unit != 0 {
-                seu(h, EE_SCREENS_SEU_SELECT, unit);
+                seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
             }
         }
         EE_SCREENS_SEU_MSG_ADD_UNIT => {
-            let unit = unit_of(h);
-            if unit != 0 && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit) == 0 {
-                seu(h, EE_SCREENS_SEU_SELECT, unit);
+            let unit = unit_of(h, sim_world);
+            if unit != 0 && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) == 0 {
+                seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
             } else {
-                seu(h, EE_SCREENS_SEU_DESELECT, unit);
+                seu(h, EE_SCREENS_SEU_DESELECT, unit, sim_world);
             }
         }
         EE_SCREENS_SEU_MSG_UNSELECT_ALL => {
-            seu(h, EE_SCREENS_SEU_CLEAR, 0);
+            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
         }
         EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT => {
-            let unit = unit_of(h);
-            if unit != 0 && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit) == 0 {
-                seu(h, EE_SCREENS_SEU_SELECT, unit);
+            let unit = unit_of(h, sim_world);
+            if unit != 0 && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) == 0 {
+                seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
             }
         }
         _ => {}
     }
-    seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0);
-    seu(h, EE_SCREENS_SEU_MESSAGE_RELEASE, message);
+    seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0, sim_world);
+    seu(h, EE_SCREENS_SEU_MESSAGE_RELEASE, message, sim_world);
 }
 
 /// `EESEAMouseClick::Execute` (not while rotating): a selected unit under the mouse is toggled off (the toggle
 /// message), empty ground clears the selection (the unselect-all message), an unselected unit does nothing; the
 /// return the message to the owner for posting after releasing the picked unit.
-pub fn click_execute<H: SeuHost + ?Sized>(h: &mut H, rotating: bool) -> usize {
+pub fn click_execute<H: SeuHost + ?Sized>(h: &mut H, rotating: bool, sim_world: &mut ee_sim::World) -> usize {
     if rotating {
         return 0;
     }
-    let unit = seu(h, EE_SCREENS_SEU_PICK_AT_MOUSE, 0);
+    let unit = seu(h, EE_SCREENS_SEU_PICK_AT_MOUSE, 0, sim_world);
     let mut message = 0;
     if unit != 0 {
-        if seu(h, EE_SCREENS_SEU_HAS_COMPLEX, unit) != 0 && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit) != 0 {
-            message = seu(h, EE_SCREENS_SEU_NEW_TOGGLE, unit);
+        if seu(h, EE_SCREENS_SEU_HAS_COMPLEX, unit, sim_world) != 0
+            && seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) != 0
+        {
+            message = seu(h, EE_SCREENS_SEU_NEW_TOGGLE, unit, sim_world);
         }
-        seu(h, EE_SCREENS_SEU_UNIT_RELEASE, unit);
+        seu(h, EE_SCREENS_SEU_UNIT_RELEASE, unit, sim_world);
     } else {
-        message = seu(h, EE_SCREENS_SEU_NEW_UNSELECT_ALL, 0);
+        message = seu(h, EE_SCREENS_SEU_NEW_UNSELECT_ALL, 0, sim_world);
     }
     message
 }
 
 /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action (`action`: its
 /// `EEAction*`) posted (the original's second argument is unused).
-pub fn lasso_in_rectangle<H: SeuHost + ?Sized>(h: &mut H, action: usize, rectangle: GeRectangle) {
-    lasso_select(h, rectangle, 0, true, true);
-    seu(h, EE_SCREENS_SEU_POST, action);
+pub fn lasso_in_rectangle<H: SeuHost + ?Sized>(
+    h: &mut H,
+    action: usize,
+    rectangle: GeRectangle,
+    sim_world: &mut ee_sim::World,
+) {
+    lasso_select(h, rectangle, 0, true, true, sim_world);
+    seu(h, EE_SCREENS_SEU_POST, action, sim_world);
 }
 
 /// `EESEALasso::SelectUnits`: the units of the type picked in the rectangle selected when not yet (unless only
@@ -521,49 +545,57 @@ pub fn lasso_select<H: SeuHost + ?Sized>(
     unit_type: i32,
     deselect: bool,
     deselect_only: bool,
+    sim_world: &mut ee_sim::World,
 ) {
-    for id in h.pick(rectangle, unit_type) {
-        let unit = h.op(EE_SCREENS_SEU_UNIT, 0, id as isize, 0.0);
+    for id in h.pick(rectangle, unit_type, sim_world) {
+        let unit = h.op(EE_SCREENS_SEU_UNIT, 0, id as isize, 0.0, sim_world);
         if unit == 0 {
             continue;
         }
-        if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit) == 0 && !deselect_only {
-            seu(h, EE_SCREENS_SEU_SELECT, unit);
+        if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) == 0 && !deselect_only {
+            seu(h, EE_SCREENS_SEU_SELECT, unit, sim_world);
         } else if deselect {
-            seu(h, EE_SCREENS_SEU_DESELECT, unit);
+            seu(h, EE_SCREENS_SEU_DESELECT, unit, sim_world);
         }
     }
 }
 
 /// `EESEALasso::Virtual4`: the lasso's message applied (replace the selection, add, or toggle the units in its
 /// rectangle; `rectangle` is the message's), the unit tab refreshed, the message released.
-pub fn apply_lasso<H: SeuHost + ?Sized>(h: &mut H, message: usize, rectangle: GeRectangle) {
+pub fn apply_lasso<H: SeuHost + ?Sized>(
+    h: &mut H,
+    message: usize,
+    rectangle: GeRectangle,
+    sim_world: &mut ee_sim::World,
+) {
     if message == 0 {
         return;
     }
-    let unit_type = seu(h, EE_SCREENS_SEU_MESSAGE_UNIT_TYPE, message) as i32;
-    match seu(h, EE_SCREENS_SEU_MESSAGE_TYPE, message) {
+    let unit_type = seu(h, EE_SCREENS_SEU_MESSAGE_UNIT_TYPE, message, sim_world) as i32;
+    match seu(h, EE_SCREENS_SEU_MESSAGE_TYPE, message, sim_world) {
         EE_SCREENS_SEU_MSG_SELECT_UNITS => {
-            seu(h, EE_SCREENS_SEU_CLEAR, 0);
-            lasso_select(h, rectangle, unit_type, false, false);
+            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
+            lasso_select(h, rectangle, unit_type, false, false, sim_world);
         }
-        EE_SCREENS_SEU_MSG_ADD_UNITS => lasso_select(h, rectangle, unit_type, false, false),
-        EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS => lasso_select(h, rectangle, unit_type, true, false),
+        EE_SCREENS_SEU_MSG_ADD_UNITS => lasso_select(h, rectangle, unit_type, false, false, sim_world),
+        EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS => lasso_select(h, rectangle, unit_type, true, false, sim_world),
         _ => {}
     }
-    seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0);
-    seu(h, EE_SCREENS_SEU_MESSAGE_RELEASE, message);
+    seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0, sim_world);
+    seu(h, EE_SCREENS_SEU_MESSAGE_RELEASE, message, sim_world);
 }
 
 /// `EESEARotateUnits::Virtual4`: every selected unit that can turn turned to the yaw.
-pub fn rotate_selection<H: SeuHost + ?Sized>(h: &mut H, yaw: f32) {
-    let count = seu(h, EE_SCREENS_SEU_SELECTED_COUNT, 0);
+pub fn rotate_selection<H: SeuHost + ?Sized>(h: &mut H, yaw: f32, sim_world: &mut ee_sim::World) {
+    let count = seu(h, EE_SCREENS_SEU_SELECTED_COUNT, 0, sim_world);
     for k in 0..count {
-        let unit = h.op(EE_SCREENS_SEU_SELECTED, 0, k as isize, 0.0);
-        if seu(h, EE_SCREENS_SEU_HAS_COMPLEX, unit) == 0 || seu(h, EE_SCREENS_SEU_TURNS, unit) == 0 {
+        let unit = h.op(EE_SCREENS_SEU_SELECTED, 0, k as isize, 0.0, sim_world);
+        if seu(h, EE_SCREENS_SEU_HAS_COMPLEX, unit, sim_world) == 0
+            || seu(h, EE_SCREENS_SEU_TURNS, unit, sim_world) == 0
+        {
             continue;
         }
-        h.op(EE_SCREENS_SEU_ROTATE, unit, 0, yaw);
+        h.op(EE_SCREENS_SEU_ROTATE, unit, 0, yaw, sim_world);
     }
 }
 
@@ -579,85 +611,90 @@ pub enum SeuDelete {
 /// first unit, deselected), path points first; off-map units skipped, units on a tile removed part by part
 /// (`DeleteComplexUnit`), the others emptied of resources and killed; the unit tab refreshed when a selected
 /// transport changed.
-pub fn delete_units<H: SeuHost + ?Sized>(h: &mut H, what: SeuDelete) {
+pub fn delete_units<H: SeuHost + ?Sized>(h: &mut H, what: SeuDelete, sim_world: &mut ee_sim::World) {
     let mut update = false;
-    let count = seu(h, EE_SCREENS_SEU_SELECTED_COUNT, 0);
+    let count = seu(h, EE_SCREENS_SEU_SELECTED_COUNT, 0, sim_world);
     let mut units = Vec::new();
     match what {
         SeuDelete::Unit { player, id } => {
-            let unit = h.op(EE_SCREENS_SEU_PLAYER_UNIT, player as usize, id as isize, 0.0);
+            let unit = h.op(EE_SCREENS_SEU_PLAYER_UNIT, player as usize, id as isize, 0.0, sim_world);
             units.push(unit);
-            if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit) != 0 {
-                seu(h, EE_SCREENS_SEU_DESELECT, unit);
+            if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) != 0 {
+                seu(h, EE_SCREENS_SEU_DESELECT, unit, sim_world);
             }
         }
         SeuDelete::Selection { group: true } if count > 0 => {
             for k in 0..count {
-                let unit = h.op(EE_SCREENS_SEU_SELECTED, 0, k as isize, 0.0);
+                let unit = h.op(EE_SCREENS_SEU_SELECTED, 0, k as isize, 0.0, sim_world);
                 if unit != 0 {
                     units.push(unit);
                 }
             }
-            seu(h, EE_SCREENS_SEU_CLEAR, 0);
+            seu(h, EE_SCREENS_SEU_CLEAR, 0, sim_world);
         }
         SeuDelete::Selection { group: false } if count > 0 => {
-            let unit = seu(h, EE_SCREENS_SEU_FIRST_SELECTED, 0);
+            let unit = seu(h, EE_SCREENS_SEU_FIRST_SELECTED, 0, sim_world);
             if unit != 0 {
                 units.push(unit);
             }
-            seu(h, EE_SCREENS_SEU_DESELECT_FIRST, 0);
+            seu(h, EE_SCREENS_SEU_DESELECT_FIRST, 0, sim_world);
         }
         SeuDelete::Selection { .. } => {}
     }
     // path points first (the original's std::sort with that order; ties in their gathered order)
     let mut keyed: Vec<(usize, bool)> =
-        units.into_iter().map(|u| (u, seu(h, EE_SCREENS_SEU_PATH_POINT, u) != 0)).collect();
+        units.into_iter().map(|u| (u, seu(h, EE_SCREENS_SEU_PATH_POINT, u, sim_world) != 0)).collect();
     keyed.sort_by_key(|&(_, path_point)| !path_point);
     for (unit, _) in keyed {
-        if seu(h, EE_SCREENS_SEU_OFF_MAP, unit) != 0 {
+        if seu(h, EE_SCREENS_SEU_OFF_MAP, unit, sim_world) != 0 {
             continue;
         }
-        if seu(h, EE_SCREENS_SEU_ON_TILE, unit) != 0 {
-            delete_complex_unit(h, unit, &mut update);
+        if seu(h, EE_SCREENS_SEU_ON_TILE, unit, sim_world) != 0 {
+            delete_complex_unit(h, unit, &mut update, sim_world);
         } else {
-            seu(h, EE_SCREENS_SEU_REMOVE_SIMPLE, unit);
+            seu(h, EE_SCREENS_SEU_REMOVE_SIMPLE, unit, sim_world);
         }
     }
     if update {
-        seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0);
+        seu(h, EE_SCREENS_SEU_UPDATE_SELECTION, 0, sim_world);
     }
 }
 
 /// `DeleteComplexUnit`: an airport leaves the air traffic, then each part (the first part's player for all): its
 /// cargo killed, out of its container, killed.
-fn delete_complex_unit<H: SeuHost + ?Sized>(h: &mut H, first: usize, update: &mut bool) {
-    let player = seu(h, EE_SCREENS_SEU_PLAYER, first);
-    seu(h, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, first);
+fn delete_complex_unit<H: SeuHost + ?Sized>(h: &mut H, first: usize, update: &mut bool, sim_world: &mut ee_sim::World) {
+    let player = seu(h, EE_SCREENS_SEU_PLAYER, first, sim_world);
+    seu(h, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, first, sim_world);
     let mut unit = first;
     while unit != 0 {
-        if seu(h, EE_SCREENS_SEU_CARGO_COUNT, unit) > 0 {
-            seu(h, EE_SCREENS_SEU_KILL_CARGO, unit);
-            if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit) != 0 {
+        if seu(h, EE_SCREENS_SEU_CARGO_COUNT, unit, sim_world) > 0 {
+            seu(h, EE_SCREENS_SEU_KILL_CARGO, unit, sim_world);
+            if seu(h, EE_SCREENS_SEU_IS_SELECTED, unit, sim_world) != 0 {
                 *update = true;
             }
         }
-        remove_from_container(h, unit, update);
-        h.op(EE_SCREENS_SEU_KILL_PART, unit, player as isize, 0.0);
-        unit = seu(h, EE_SCREENS_SEU_NEXT_PART, unit);
+        remove_from_container(h, unit, update, sim_world);
+        h.op(EE_SCREENS_SEU_KILL_PART, unit, player as isize, 0.0, sim_world);
+        unit = seu(h, EE_SCREENS_SEU_NEXT_PART, unit, sim_world);
     }
 }
 
 /// `RemoveFromContainer`: the unit unloaded from the transport carrying it (the cargo count read again each turn).
-fn remove_from_container<H: SeuHost + ?Sized>(h: &mut H, unit: usize, update: &mut bool) {
-    let container = seu(h, EE_SCREENS_SEU_CONTAINER, unit);
+fn remove_from_container<H: SeuHost + ?Sized>(
+    h: &mut H,
+    unit: usize,
+    update: &mut bool,
+    sim_world: &mut ee_sim::World,
+) {
+    let container = seu(h, EE_SCREENS_SEU_CONTAINER, unit, sim_world);
     if container == 0 {
         return;
     }
     let mut k = 0;
-    while k < seu(h, EE_SCREENS_SEU_CARGO_COUNT, container) {
-        if h.op(EE_SCREENS_SEU_CARGO, container, k as isize, 0.0) == unit {
-            h.op(EE_SCREENS_SEU_UNLOAD, container, k as isize, 0.0);
-            if seu(h, EE_SCREENS_SEU_IS_SELECTED, container) != 0 {
+    while k < seu(h, EE_SCREENS_SEU_CARGO_COUNT, container, sim_world) {
+        if h.op(EE_SCREENS_SEU_CARGO, container, k as isize, 0.0, sim_world) == unit {
+            h.op(EE_SCREENS_SEU_UNLOAD, container, k as isize, 0.0, sim_world);
+            if seu(h, EE_SCREENS_SEU_IS_SELECTED, container, sim_world) != 0 {
                 *update = true;
             }
         }
@@ -686,7 +723,7 @@ mod tests {
     }
 
     impl SeaHost for Rec {
-        fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5]) -> i32 {
+        fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5], _sim_world: &mut ee_sim::World) -> i32 {
             match op {
                 EE_SCREENS_SEA_TILE => i32::from(on_map(i[0], i[1])),
                 EE_SCREENS_SEA_POINT => {
@@ -715,30 +752,32 @@ mod tests {
                 }
             }
         }
-        fn tile_units(&mut self, x: i32, y: i32) -> Vec<(usize, bool)> {
+        fn tile_units(&mut self, x: i32, y: i32, _sim_world: &mut ee_sim::World) -> Vec<(usize, bool)> {
             self.units.get(&(x, y)).cloned().unwrap_or_default()
         }
-        fn remove_unit(&mut self, unit: usize) {
+        fn remove_unit(&mut self, unit: usize, _sim_world: &mut ee_sim::World) {
             self.log.push(format!("remove {unit}"));
         }
     }
 
     #[test]
     fn terrain_queues_only_areas_on_the_map() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-        assert!(!p.set_area(&mut h, 30, 2, 32, 0));
-        assert!(p.set_area(&mut h, 5, 6, 6, 5));
+        assert!(!p.set_area(&mut h, 30, 2, 32, 0, sim_world));
+        assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
         assert_eq!(p.pending.len(), 1);
     }
 
     #[test]
     fn terrain_paints_last_area_first_then_refreshes() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-        p.set_area(&mut h, 5, 6, 6, 5);
-        p.set_area(&mut h, 8, 9, 9, 8);
-        p.run(&mut h);
+        p.set_area(&mut h, 5, 6, 6, 5, sim_world);
+        p.set_area(&mut h, 8, 9, 9, 8, sim_world);
+        p.run(&mut h, sim_world);
         assert_eq!(
             h.log,
             [
@@ -757,10 +796,11 @@ mod tests {
 
     #[test]
     fn ambients_only_plants_without_painting_and_draws_per_tile() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec { chance: 100, ambients_only: true, time: 5000, ..Rec::default() };
         let mut p = SePaint::new(SePaintKind::Terrain { terrain: 41, texture: 2 });
-        p.set_area(&mut h, 5, 6, 6, 5);
-        p.run(&mut h);
+        p.set_area(&mut h, 5, 6, 6, 5, sim_world);
+        p.run(&mut h, sim_world);
         // no paint; four tiles on the map, every draw under 100 hits: one plant each, in y-down, x-up order
         let plants: Vec<&String> = h.log.iter().filter(|l| l.starts_with("op 11")).collect();
         assert_eq!(plants.len(), 4);
@@ -776,23 +816,26 @@ mod tests {
 
     #[test]
     fn no_chance_no_draw() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec { chance: 0, ..Rec::default() };
-        plant_terrain_units(&mut h, 3, SeaRect { left: 5, top: 6, right: 6, bottom: 5 });
+        plant_terrain_units(&mut h, 3, SeaRect { left: 5, top: 6, right: 6, bottom: 5 }, sim_world);
         assert!(h.log.is_empty());
     }
 
     #[test]
     fn elevation_set_area_tests_the_points_one_beyond() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 0 });
         h.mode = 2; // level ground: height 0 everywhere already
-        assert!(!p.set_area(&mut h, 5, 6, 6, 5));
+        assert!(!p.set_area(&mut h, 5, 6, 6, 5, sim_world));
         h.heights.insert((7, 7), 0.5); // right + 1, top + 1
-        assert!(p.set_area(&mut h, 5, 6, 6, 5));
+        assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
     }
 
     #[test]
     fn elevation_modes_and_the_last_region() {
+        let sim_world = &mut ee_sim::World::new();
         for (mode, level, want) in [
             (0, 3i8, "raise [5, 6, 6, 5, 1] [0.6123724, 0.0, 0.40824828, 1.0]"),
             (1, 1, "raise [5, 6, 6, 5, 1] [0.81649655, 0.0, 1.6329931, 0.4]"),
@@ -802,8 +845,8 @@ mod tests {
             let mut h = Rec { mode, ..Rec::default() };
             h.heights.insert((5, 5), 9.0);
             let mut p = SePaint::new(SePaintKind::Elevation { level });
-            assert!(p.set_area(&mut h, 5, 6, 6, 5));
-            p.run(&mut h);
+            assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
+            p.run(&mut h, sim_world);
             assert_eq!(h.log[1], want, "mode {mode} level {level}");
             // the area as Raise left it (left - 1) goes on to the cliffs, the minimap and the effects
             assert_eq!(h.log[2], "op 14 [4, 7, 5, 7, 0, 0]");
@@ -817,20 +860,22 @@ mod tests {
 
     #[test]
     fn elevation_without_areas_tells_the_effects_an_empty_one() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 1 });
-        p.run(&mut h);
+        p.run(&mut h, sim_world);
         assert_eq!(h.log[1..], ["op 15 [0, 0, 0, 0, 0, 0]", "op 16 [0, 0, 0, 0, 0, 0]", "op 7 [0, 0, 0, 0, 0, 0]"]);
     }
 
     #[test]
     fn bulldozer_removes_path_points_first() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
         h.units.insert((5, 6), vec![(1, false), (2, true)]);
         h.units.insert((6, 5), vec![(3, true), (4, false)]);
         let mut p = SePaint::new(SePaintKind::Bulldozer);
-        assert!(p.set_area(&mut h, 5, 6, 6, 5));
-        p.run(&mut h);
+        assert!(p.set_area(&mut h, 5, 6, 6, 5, sim_world));
+        p.run(&mut h, sim_world);
         assert_eq!(
             h.log,
             ["op 1 [0, 0, 0, 0, 0, 0]", "remove 2", "remove 3", "remove 1", "remove 4", "op 6 [5, 6, 6, 5, 0, 0]",]
@@ -889,7 +934,7 @@ mod tests {
     }
 
     impl SeuHost for Sel {
-        fn op(&mut self, op: u32, unit: usize, a: isize, f: f32) -> usize {
+        fn op(&mut self, op: u32, unit: usize, a: isize, f: f32, _sim_world: &mut ee_sim::World) -> usize {
             let u = |s: &Sel| s.units[unit].clone();
             match op {
                 EE_SCREENS_SEU_SELECTED_COUNT => self.selection.len(),
@@ -970,7 +1015,7 @@ mod tests {
                 }
             }
         }
-        fn pick(&mut self, rectangle: GeRectangle, unit_type: i32) -> Vec<u32> {
+        fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, _sim_world: &ee_sim::World) -> Vec<u32> {
             self.log.push(format!("pick {} {unit_type}", rectangle.left));
             self.picked.clone()
         }
@@ -978,35 +1023,38 @@ mod tests {
 
     #[test]
     fn click_messages() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Sel::with(4);
         h.msg_unit = 2;
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_SELECT_UNIT);
+        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_SELECT_UNIT, sim_world);
         assert_eq!(h.selection, [2]);
         h.msg_unit = 3;
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT);
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT);
+        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT, sim_world);
+        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ALWAYS_ADD_UNIT, sim_world);
         assert_eq!(h.selection, [2, 3]);
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ADD_UNIT); // the toggle: off
+        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ADD_UNIT, sim_world); // the toggle: off
         assert_eq!(h.selection, [2]);
         h.msg_unit = 99; // no such unit: the toggle deselects NULL, as the original
         h.log.clear();
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ADD_UNIT);
+        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_ADD_UNIT, sim_world);
         assert_eq!(h.log, ["deselect 0", "op 8 0 0", "op 30 1073 0"]);
-        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_UNSELECT_ALL);
+        apply_click(&mut h, 1000 + EE_SCREENS_SEU_MSG_UNSELECT_ALL, sim_world);
         assert!(h.selection.is_empty());
         h.log.clear();
-        apply_click(&mut h, 0);
+        apply_click(&mut h, 0, sim_world);
         assert!(h.log.is_empty());
     }
 
     #[test]
     fn lasso_messages() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Sel::with(4);
         h.picked = vec![1, 2, 9];
         apply_lasso(
             &mut h,
             1000 + EE_SCREENS_SEU_MSG_SELECT_UNITS,
             GeRectangle { left: 55.0, ..GeRectangle::default() },
+            sim_world,
         );
         assert_eq!(h.selection, [1, 2]);
         assert_eq!(h.log[0], "clear");
@@ -1016,47 +1064,50 @@ mod tests {
             &mut h,
             1000 + EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS,
             GeRectangle { left: 55.0, ..GeRectangle::default() },
+            sim_world,
         );
         assert_eq!(h.selection, [1, 3]);
         // SelectInRectangle: only the selected ones in the rectangle deselected
         h.picked = vec![1, 4];
-        lasso_select(&mut h, GeRectangle { left: 55.0, ..GeRectangle::default() }, 0, true, true);
+        lasso_select(&mut h, GeRectangle { left: 55.0, ..GeRectangle::default() }, 0, true, true, sim_world);
         assert_eq!(h.selection, [3]);
     }
 
     #[test]
     fn click_execute_returns_the_message_after_releasing_the_pick() {
+        let sim_world = &mut ee_sim::World::new();
         let rel = EE_SCREENS_SEU_UNIT_RELEASE;
         let mut h = Sel::with(3);
         h.mouse = 1;
-        assert_eq!(click_execute(&mut h, true), 0);
+        assert_eq!(click_execute(&mut h, true, sim_world), 0);
         assert!(h.log.is_empty());
         h.mouse = 0;
-        assert_eq!(click_execute(&mut h, false), 3000);
+        assert_eq!(click_execute(&mut h, false, sim_world), 3000);
         assert_eq!(h.log, ["unselect-all message"]);
         h.log.clear();
         h.units[2] = U { complex: true, selected: true, ..U::default() };
         h.mouse = 2;
-        assert_eq!(click_execute(&mut h, false), 2002);
+        assert_eq!(click_execute(&mut h, false, sim_world), 2002);
         assert_eq!(h.log, ["toggle message 2".to_string(), format!("op {rel} 2 0")]);
         h.log.clear();
         h.units[1] = U { complex: true, ..U::default() };
         h.mouse = 1;
-        assert_eq!(click_execute(&mut h, false), 0);
+        assert_eq!(click_execute(&mut h, false, sim_world), 0);
         h.units[3] = U { selected: true, ..U::default() };
         h.mouse = 3;
-        assert_eq!(click_execute(&mut h, false), 0);
+        assert_eq!(click_execute(&mut h, false, sim_world), 0);
         assert_eq!(h.log, [format!("op {rel} 1 0"), format!("op {rel} 3 0")]);
     }
 
     #[test]
     fn lasso_in_rectangle_deselects_then_posts() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Sel::with(4);
         h.units[1].selected = true;
         h.units[2].selected = true;
         h.selection = vec![1, 2];
         h.picked = vec![2, 3];
-        lasso_in_rectangle(&mut h, 88, GeRectangle { left: 55.0, ..GeRectangle::default() });
+        lasso_in_rectangle(&mut h, 88, GeRectangle { left: 55.0, ..GeRectangle::default() }, sim_world);
         assert_eq!(h.selection, [1]);
         let post = EE_SCREENS_SEU_POST;
         // (the original deselects an unselected unit too: DeselectUnit on it does nothing)
@@ -1068,21 +1119,23 @@ mod tests {
 
     #[test]
     fn rotation_skips_units_that_cannot_turn() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Sel::with(3);
         h.units[1] = U { complex: true, turns: true, ..U::default() };
         h.units[2] = U { complex: true, ..U::default() };
         h.units[3] = U { turns: true, ..U::default() };
         h.selection = vec![1, 2, 3];
-        rotate_selection(&mut h, 0.75);
+        rotate_selection(&mut h, 0.75, sim_world);
         assert_eq!(h.log, ["rotate 1 0.75"]);
     }
 
     #[test]
     fn delete_one_unit_and_the_selection() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Sel::with(5);
         h.units[1] = U { on_tile: true, selected: true, player: 77, ..U::default() };
         h.selection = vec![1];
-        delete_units(&mut h, SeuDelete::Unit { player: 2, id: 1 });
+        delete_units(&mut h, SeuDelete::Unit { player: 2, id: 1 }, sim_world);
         assert_eq!(h.log, ["deselect 1", "op 20 1 0", "op 23 1 77"]);
         // the group: path points first, the off-map unit skipped, a simple unit removed whole
         let mut h = Sel::with(5);
@@ -1090,29 +1143,30 @@ mod tests {
         h.units[3] = U { ..U::default() };
         h.units[4] = U { path: true, ..U::default() };
         h.selection = vec![2, 3, 4];
-        delete_units(&mut h, SeuDelete::Selection { group: true });
+        delete_units(&mut h, SeuDelete::Selection { group: true }, sim_world);
         assert_eq!(h.log, ["clear", "op 18 4 0", "op 18 3 0"]);
         // the first only
         let mut h = Sel::with(5);
         h.selection = vec![3, 4];
-        delete_units(&mut h, SeuDelete::Selection { group: false });
+        delete_units(&mut h, SeuDelete::Selection { group: false }, sim_world);
         assert_eq!(h.log, ["deselect first", "op 18 3 0"]);
         assert_eq!(h.selection, [4]);
         // nothing selected: nothing
         let mut h = Sel::with(2);
-        delete_units(&mut h, SeuDelete::Selection { group: true });
+        delete_units(&mut h, SeuDelete::Selection { group: true }, sim_world);
         assert!(h.log.is_empty());
     }
 
     #[test]
     fn delete_a_multi_part_transport_with_cargo() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Sel::with(6);
         // 1 -> 2 parts; 1 carries 5 and is selected; 2 is in transport 6 (selected)
         h.units[1] = U { on_tile: true, player: 9, cargo: vec![5], next: 2, selected: true, ..U::default() };
         h.units[2] = U { container: 6, ..U::default() };
         h.units[6] = U { cargo: vec![3, 2], selected: true, ..U::default() };
         h.selection = vec![1];
-        delete_units(&mut h, SeuDelete::Selection { group: false });
+        delete_units(&mut h, SeuDelete::Selection { group: false }, sim_world);
         assert_eq!(
             h.log,
             ["deselect first", "op 20 1 0", "op 22 1 0", "op 23 1 9", "unload 6.1", "op 23 2 9", "op 8 0 0",]

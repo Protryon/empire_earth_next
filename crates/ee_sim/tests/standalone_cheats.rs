@@ -36,7 +36,7 @@ fn repairs_follow_the_players_chain_and_skip_dead_units() {
         (first, dead, last)
     });
     for action in [CheatAction::Refuel, CheatAction::RestorePower, CheatAction::Heal] {
-        assert_eq!(action.apply(&store, 1), None);
+        assert_eq!(store.update(|sim_world| action.apply(&store, 1, sim_world)), None);
     }
     store.inspect(|w| {
         let state = |id| {
@@ -65,12 +65,12 @@ fn accepted_resources_and_build_mode_are_local_to_one_simulation() {
             (p.saved.mResourceCaps[3], p.fields.mInstantBuild)
         })
     };
-    assert_eq!(CheatAction::ToggleInstantBuild.apply(&store, 2), None);
-    assert_eq!(CheatAction::AddResource(3, 1000).apply(&store, 2), None);
+    assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
+    assert_eq!(store.update(|sim_world| CheatAction::AddResource(3, 1000).apply(&store, 2, sim_world)), None);
     assert_eq!(state(&store), (1000, true));
     assert_eq!(state(&other), (0, false));
-    assert_eq!(CheatAction::ClearResource(3).apply(&store, 2), None);
-    assert_eq!(CheatAction::ToggleInstantBuild.apply(&store, 2), None);
+    assert_eq!(store.update(|sim_world| CheatAction::ClearResource(3).apply(&store, 2, sim_world)), None);
+    assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
     assert_eq!(state(&store), (0, false));
 }
 
@@ -90,7 +90,7 @@ fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
         world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
         world.set_player(id, player);
     });
-    assert_eq!(CheatAction::ResearchAll.apply(&store, 1), None);
+    assert_eq!(store.update(|sim_world| CheatAction::ResearchAll.apply(&store, 1, sim_world)), None);
     store.inspect(|world| {
         let queue = &world.player(id).unwrap().fields.mQueued;
         assert_eq!(queue.first_improvement(2), 0x10);
@@ -122,13 +122,13 @@ fn admitted_cheats_require_permission_and_a_live_non_gaia_sender() {
     assert!(command(0xb, false).is_none());
     assert!(command(0x17, false).is_none());
     let mut grant = command(0xb, true).unwrap();
-    assert_eq!(grant.advance(&store), None);
-    assert_eq!(grant.advance(&store), None);
+    assert_eq!(store.update(|sim_world| grant.advance(&store, sim_world)), None);
+    assert_eq!(store.update(|sim_world| grant.advance(&store, sim_world)), None);
     store.inspect(|world| {
         assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[2..], [100000; 5]);
         assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.mResourceCaps[2..], [0; 5]);
     });
     let mut list = command(0x17, true).unwrap();
-    assert_eq!(list.advance(&store), Some(CheatOutput::List));
-    assert_eq!(list.advance(&store), None);
+    assert_eq!(store.update(|sim_world| list.advance(&store, sim_world)), Some(CheatOutput::List));
+    assert_eq!(store.update(|sim_world| list.advance(&store, sim_world)), None);
 }

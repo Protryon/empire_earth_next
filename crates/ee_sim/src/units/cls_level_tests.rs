@@ -128,7 +128,16 @@ struct Construction<'a> {
 }
 
 impl RunwayHost for Construction<'_> {
-    fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
+    fn create_unit(
+        &mut self,
+        class: u64,
+        x: i64,
+        y: i64,
+        player: i64,
+        foundation: bool,
+        creator: u64,
+        _sim_world: &mut crate::World,
+    ) -> u64 {
         assert_eq!(class, self.runway);
         assert_eq!(player, 3);
         assert!(!foundation);
@@ -136,7 +145,7 @@ impl RunwayHost for Construction<'_> {
         self.log.push(format!("create {x} {y} after {creator}"));
         100 + self.log.len() as u64
     }
-    fn finish(&mut self, chain: RunwayChain) {
+    fn finish(&mut self, chain: RunwayChain, _sim_world: &mut crate::World) {
         assert!(self.world.shared.camera.following());
         for (unit, other) in chain.links() {
             self.log.push(format!("link {unit} {other}"));
@@ -149,6 +158,7 @@ impl RunwayHost for Construction<'_> {
 
 #[test]
 fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
+    let sim_world = &mut crate::World::new();
     let (_header, mut world, class, _) = fixture(0x42, 2);
     let mut airport = UnitClass::new();
     airport.fields.mTileSize = 1;
@@ -168,7 +178,7 @@ fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
     assert_eq!(map.tile(16, 14).unwrap().height(), 0.75);
     assert_eq!(map.tile(17, 14).unwrap().height(), 1.);
     let mut host = Construction { world: &world, runway, log: vec![] };
-    plan.create(&mut host, 3, false);
+    plan.create(&mut host, 3, false, sim_world);
     assert_eq!(
         host.log,
         [

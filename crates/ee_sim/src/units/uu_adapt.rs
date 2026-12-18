@@ -215,16 +215,25 @@ pub(super) enum LineOrigin {
 
 /// Keep a moving unit's start tile with the blockers it sees.
 #[cfg(not(test))]
-pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, from: LineOrigin, to: [i32; 2]) -> bool {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let start = match from {
-            LineOrigin::Unit(unit) => {
-                super::rec::unit_in(reader.0, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
-            }
-            LineOrigin::Tile(tile) => tile,
-        };
-        blocked_in(reader.0, start, to)
-    })
+pub(super) fn line_blocked_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    from: LineOrigin,
+    to: [i32; 2],
+    sim_world: &crate::World,
+) -> bool {
+    super::uu_cases::read_records_in(
+        owner,
+        |reader| {
+            let start = match from {
+                LineOrigin::Unit(unit) => {
+                    super::rec::unit_in(reader.0, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
+                }
+                LineOrigin::Tile(tile) => tile,
+            };
+            blocked_in(reader.0, start, to)
+        },
+        sim_world,
+    )
 }
 
 #[cfg(not(test))]

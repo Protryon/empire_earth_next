@@ -16,10 +16,10 @@ use super::{
 };
 
 impl TriggerHost for Host<'_> {
-    fn set_view(&mut self, editor: usize, enter: bool) {
-        super::editor_trigx_ffi::sets_view(self.0.owner, editor, enter, &self.0.camera);
+    fn set_view(&mut self, editor: usize, enter: bool, sim_world: &mut ee_sim::World) {
+        super::editor_trigx_ffi::sets_view(self.0.owner, editor, enter, &self.0.camera, sim_world);
     }
-    fn entry_names(&mut self, page: i32) -> Vec<String> {
+    fn entry_names(&mut self, page: i32, sim_world: &mut ee_sim::World) -> Vec<String> {
         use ee_sim::scenario::lists::*;
         let list = match page as usize {
             SUB_TRIGGER => NameList::Triggers,
@@ -29,13 +29,20 @@ impl TriggerHost for Host<'_> {
             SUB_AREA => NameList::UserAreas,
             _ => return Vec::new(),
         };
-        super::editor_trigx_ffi::display_names(self.0.owner, list)
+        super::editor_trigx_ffi::display_names(self.0.owner, list, sim_world)
     }
 
-    fn op(&mut self, op: u32, _p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(
+        &mut self,
+        op: u32,
+        _p: [usize; 3],
+        i: &mut [i32; 4],
+        f: &mut [f32; 4],
+        sim_world: &mut ee_sim::World,
+    ) -> i32 {
         match op {
             EE_SCREENS_SETS_OP_SCREEN => {
-                self.0.route(i[0], i[1], f[0], f[1]);
+                self.0.route(i[0], i[1], f[0], f[1], sim_world);
             }
             EE_SCREENS_SETS_OP_SELECTION => return self.0.pages.selection(i[0], &mut i[1]),
             EE_SCREENS_SETS_OP_SET_SELECTION => self.0.pages.set_selection(i[0], i[1], i[2]),
@@ -45,12 +52,11 @@ impl TriggerHost for Host<'_> {
             }
             EE_SCREENS_SETS_OP_DEBUG_IDS => {
                 return ee_sim::ids::ScenarioManagerId::from_raw(
-                    crate::gamecpp::records::world_fields().mScenarioManager as usize as u64,
+                    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
                 )
                 .and_then(|mid| {
-                    self.0.owner.inspect(std::panic::Location::caller(), |world| {
-                        world.scenario().manager(mid).map(|mgr| mgr.fields.mShowDebugIDs as i32)
-                    })
+                    let world = &*sim_world;
+                    world.scenario().manager(mid).map(|mgr| mgr.fields.mShowDebugIDs as i32)
                 })
                 .unwrap_or(0);
             }
@@ -108,7 +114,7 @@ pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
 
 impl TriggerPages {
     /// Reserve the logical slots and create the pages in the original order.
-    pub(crate) fn new(form: *mut c_void, index: &mut u32) -> Self {
+    pub(crate) fn new(form: *mut c_void, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
         let (model, owner, session) = crate::screens::editor_form_ffi::building_tab(form as usize);
         let tab = TriggerTab::new(form as usize, index, model.clone());
         let pages = Self {
@@ -117,7 +123,7 @@ impl TriggerPages {
             trigger: TriggerPage::new(owner, index, model.clone()),
             condition: ConditionPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
             effect: EffectPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
-            object: ObjectPage::new(index, model.clone(), owner),
+            object: ObjectPage::new(index, model.clone(), owner, sim_world),
             area: AreaPage::new(owner, index, model),
             tab,
             pages: Subs::default(),
@@ -136,79 +142,83 @@ impl TriggerPages {
         }
     }
 
-    pub(crate) fn sub_op(&self, k: u32, what: u32, a: u32, b: u32) -> u32 {
+    pub(crate) fn sub_op(&self, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
         let Some((selection, _)) = self.sub(k) else { return 0 };
         let args = op_args(k as usize, what, a, b, selection);
-        self.dispatch(k as usize, what, args)
+        self.dispatch(k as usize, what, args, sim_world)
     }
 
-    fn dispatch(&self, k: usize, what: u32, (a, b): (u32, u32)) -> u32 {
+    fn dispatch(&self, k: usize, what: u32, (a, b): (u32, u32), sim_world: &mut ee_sim::World) -> u32 {
         match k {
-            SUB_TRIGGER => self.trigger.call(what, a, b),
-            SUB_CONDITION => self.condition.call(what, a as i32),
-            SUB_EFFECT => self.effect.call(what, a as i32),
-            SUB_OBJECT => return self.object.call(what, a, b),
-            SUB_AREA => self.area.call(what, a as i32, b as i32),
+            SUB_TRIGGER => self.trigger.call(what, a, b, sim_world),
+            SUB_CONDITION => self.condition.call(what, a as i32, sim_world),
+            SUB_EFFECT => self.effect.call(what, a as i32, sim_world),
+            SUB_OBJECT => return self.object.call(what, a, b, sim_world),
+            SUB_AREA => self.area.call(what, a as i32, b as i32, sim_world),
             _ => {}
         }
         0
     }
 
-    fn route(&self, k: i32, slot: i32, x: f32, y: f32) {
+    fn route(&self, k: i32, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let Some(sub) = self.pages.get(k) else { return };
         let selection = sub.current().0;
         match route(k as usize, slot) {
             Route::None => {}
             Route::MouseMove => match k as usize {
-                SUB_OBJECT => self.object.mouse_move(x, y),
-                SUB_AREA => self.area.mouse_move(x, y),
+                SUB_OBJECT => self.object.mouse_move(x, y, sim_world),
+                SUB_AREA => self.area.mouse_move(x, y, sim_world),
                 _ => {}
             },
             Route::Call(what, a, b) => {
-                self.dispatch(k as usize, what, (arg(a, selection), arg(b, selection)));
+                self.dispatch(k as usize, what, (arg(a, selection), arg(b, selection)), sim_world);
             }
         }
     }
 
-    pub(crate) fn sub_call(&self, k: u32, slot: i32, x: f32, y: f32) {
-        self.route(k as i32, slot, x, y);
+    pub(crate) fn sub_call(&self, k: u32, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
+        self.route(k as i32, slot, x, y, sim_world);
     }
 
-    pub(crate) fn call(&self, what: u32, a: u32, x: f32, y: f32) {
+    pub(crate) fn call(&self, what: u32, a: u32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let t = &self.tab;
         let h = &mut Host(self);
         match what {
-            EE_SCREENS_SETS_ALPHA_SORT => t.alpha_sort(h),
-            EE_SCREENS_SETS_SELECT_ENTRY => t.select_entry(h),
-            EE_SCREENS_SETS_LEAVE => t.leave(h),
-            EE_SCREENS_SETS_UPDATE => t.update(h),
-            EE_SCREENS_SETS_DEC_PRIORITY => t.dec_priority(h),
-            EE_SCREENS_SETS_DELETE_ENTRY => t.delete_entry(h),
-            EE_SCREENS_SETS_DUPLICATE_ENTRY => t.duplicate_entry(h),
-            EE_SCREENS_SETS_SHOW_TAB => t.show_tab(h, a),
-            EE_SCREENS_SETS_STORE_ENTRY => t.store_entry(h),
-            EE_SCREENS_SETS_DISABLE => t.disable(h),
+            EE_SCREENS_SETS_ALPHA_SORT => t.alpha_sort(h, sim_world),
+            EE_SCREENS_SETS_SELECT_ENTRY => t.select_entry(h, sim_world),
+            EE_SCREENS_SETS_LEAVE => t.leave(h, sim_world),
+            EE_SCREENS_SETS_UPDATE => t.update(h, sim_world),
+            EE_SCREENS_SETS_DEC_PRIORITY => t.dec_priority(h, sim_world),
+            EE_SCREENS_SETS_DELETE_ENTRY => t.delete_entry(h, sim_world),
+            EE_SCREENS_SETS_DUPLICATE_ENTRY => t.duplicate_entry(h, sim_world),
+            EE_SCREENS_SETS_SHOW_TAB => t.show_tab(h, a, sim_world),
+            EE_SCREENS_SETS_STORE_ENTRY => t.store_entry(h, sim_world),
+            EE_SCREENS_SETS_DISABLE => t.disable(h, sim_world),
             EE_SCREENS_SETS_HIDE_TEXT => t.show_text(false),
             EE_SCREENS_SETS_SHOW_TEXT => t.show_text(true),
             EE_SCREENS_SETS_HIDE_ALPHA_SORT => t.show_alpha_sort(false),
             EE_SCREENS_SETS_SHOW_ALPHA_SORT => t.show_alpha_sort(true),
-            EE_SCREENS_SETS_SHOW_SELECTION => t.show_selection(h),
-            EE_SCREENS_SETS_INC_PRIORITY => t.inc_priority(h),
-            EE_SCREENS_SETS_NEW_ENTRY => t.new_entry(h),
-            EE_SCREENS_SETS_ENTER => t.enter(h),
-            EE_SCREENS_SETS_SELECT_NAME => t.select_name(h),
-            EE_SCREENS_SETS_FILL_LIST => t.fill_list(h),
-            EE_SCREENS_SETS_ENABLE => t.enable(h),
-            EE_SCREENS_SETS_UPDATE_KEYS => {
-                t.when_selected(h, crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_UPDATE_KEYS, 0.0, 0.0)
-            }
+            EE_SCREENS_SETS_SHOW_SELECTION => t.show_selection(h, sim_world),
+            EE_SCREENS_SETS_INC_PRIORITY => t.inc_priority(h, sim_world),
+            EE_SCREENS_SETS_NEW_ENTRY => t.new_entry(h, sim_world),
+            EE_SCREENS_SETS_ENTER => t.enter(h, sim_world),
+            EE_SCREENS_SETS_SELECT_NAME => t.select_name(h, sim_world),
+            EE_SCREENS_SETS_FILL_LIST => t.fill_list(h, sim_world),
+            EE_SCREENS_SETS_ENABLE => t.enable(h, sim_world),
+            EE_SCREENS_SETS_UPDATE_KEYS => t.when_selected(
+                h,
+                crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_UPDATE_KEYS,
+                0.0,
+                0.0,
+                sim_world,
+            ),
             EE_SCREENS_SETS_MOUSE_MOVE => {
-                t.when_selected(h, crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_MOUSE_MOVE, x, y)
+                t.when_selected(h, crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_MOUSE_MOVE, x, y, sim_world)
             }
             EE_SCREENS_SETS_REFRESH_SCREEN => {
-                t.when_selected(h, crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0)
+                t.when_selected(h, crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0, sim_world)
             }
-            EE_SCREENS_SETS_CHOOSE_ENTRY => t.choose_entry(h, a),
+            EE_SCREENS_SETS_CHOOSE_ENTRY => t.choose_entry(h, a, sim_world),
             _ => {}
         }
     }

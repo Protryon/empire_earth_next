@@ -29,7 +29,7 @@ struct World {
 }
 
 impl DebugSoundHost for World {
-    fn select_sound(&mut self, kind: u32) -> bool {
+    fn select_sound(&mut self, kind: u32, _sim_world: &mut ee_sim::World) -> bool {
         self.out.push(format!("  firstselected -> {}", self.selection as u32));
         self.kept = None;
         if !self.selection || !self.complex {
@@ -42,7 +42,7 @@ impl DebugSoundHost for World {
     fn slider_value(&mut self) -> Option<i32> {
         (self.entity == 1).then_some(self.range)
     }
-    fn set_volume(&mut self, volume: f32) {
+    fn set_volume(&mut self, volume: f32, _sim_world: &mut ee_sim::World) {
         self.out.push(format!("  volume {} {:08x}", self.kept.unwrap(), volume.to_bits()));
     }
     fn show_value(&mut self, id: u32, value: i32) {
@@ -52,13 +52,14 @@ impl DebugSoundHost for World {
             self.out.push(format!("  text 1 '{value}' 1"));
         }
     }
-    fn close(&mut self) {
+    fn close(&mut self, _sim_world: &mut ee_sim::World) {
         self.out.push("  pop".into());
     }
 }
 
 #[test]
 fn golden_debug_sound() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -89,7 +90,7 @@ fn golden_debug_sound() {
             w.sounds[k] = t[10 + k].parse().unwrap();
             w.ids.insert(sorted_ids[k], t[21 + k].parse().unwrap());
         }
-        let result = dispatch(&mut w, event).unwrap();
+        let result = dispatch(&mut w, event, sim_world).unwrap();
         w.out.push(format!("  result {result}"));
         volumes += w.out.iter().filter(|l| l.starts_with("  volume")).count();
         let expected = &case[2..];

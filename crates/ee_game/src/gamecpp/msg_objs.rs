@@ -45,15 +45,22 @@ pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
 
 /// EENewSelectUnits: the local player's units of a type in the rectangle picked and stored compressed (the count,
 /// the blob), the rectangle and the type beside (members 3 and 4, off the wire); the UI fixture's hook sees the ids.
-pub fn ee_gamecpp_msg_select_units(rectangle: ee_base::math::types::GeRectangle, unit_type: i32, kind: u8) -> P {
-    let current = super::records::world_current_player(super::records::g_world());
+pub fn ee_gamecpp_msg_select_units(
+    session: &crate::sim_world::WorldCell,
+    rectangle: ee_base::math::types::GeRectangle,
+    unit_type: i32,
+    kind: u8,
+    sim_world: &mut ee_sim::World,
+) -> P {
+    let current = crate::gamecpp::map::local_player(sim_world);
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     let ids = super::picker::pick_ids(
         &rectangle,
         super::picker::PickScope::Owned((current != 0).then_some(current as u64)),
         unit_type,
+        sim_world,
     );
-    let owner = super::records::player_id(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize);
+    let owner = super::records::player_id(crate::gamecpp::map::local_player(sim_world), sim_world);
     let mut buffer = [0u8; 0x100];
     let size = ee_netmsg_compress_units(&ids, owner, &mut buffer);
     // the list's size, 0, 0, the unit type (the C++'s `(unsigned char)`, `(long)`)
@@ -65,7 +72,7 @@ pub fn ee_gamecpp_msg_select_units(rectangle: ee_base::math::types::GeRectangle,
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
         // TEST ONLY: the UI fixture's box selection (the message's list, as EESelectUnitsIDs decodes it)
         let ids: Vec<i64> = select_ids(&buffer[..usize::from(size)]).into_iter().map(i64::from).collect();
-        crate::fixture::boxsel::lasso(&ids);
+        crate::fixture::boxsel::lasso(session, &ids, sim_world);
     }
     message
 }

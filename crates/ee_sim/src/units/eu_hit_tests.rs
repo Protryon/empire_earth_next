@@ -32,7 +32,7 @@ struct Mock {
 }
 
 impl Combatant for Mock {
-    fn defense(&mut self, hit: Hit) -> (Defense, i32) {
+    fn defense(&mut self, hit: Hit, _sim_world: &mut crate::World) -> (Defense, i32) {
         let damage = if self.state.uses_modifiers(hit) {
             self.events.push(Adjusted);
             hit.damage - 2
@@ -41,10 +41,10 @@ impl Combatant for Mock {
         };
         (self.state, damage)
     }
-    fn forward(&mut self, previous: u64, hit: Hit) {
+    fn forward(&mut self, previous: u64, hit: Hit, _sim_world: &mut crate::World) {
         self.events.push(Forward(previous, hit))
     }
-    fn respond(&mut self, hit: Hit, defense: Defense, damage: i32) {
+    fn respond(&mut self, hit: Hit, defense: Defense, damage: i32, _sim_world: &mut crate::World) {
         let source = match defense.entry(hit) {
             Entry::Visual => return self.impact(true),
             Entry::Enemy => self.remember_enemy(hit.attacker),
@@ -125,28 +125,31 @@ const HIT: Hit = Hit { attacker: 8, damage: 10, player: 2, mode: 1 };
 
 #[test]
 fn a_linked_part_passes_the_hit_to_its_first_part() {
+    let sim_world = &mut crate::World::new();
     let mut h = alive();
     h.state.previous = 9;
-    take_hit(&mut h, HIT);
+    take_hit(&mut h, HIT, sim_world);
     assert_eq!(h.events, [Forward(9, HIT)]);
 }
 
 #[test]
 fn a_cinematic_hit_only_sparks() {
+    let sim_world = &mut crate::World::new();
     let mut h = alive();
     h.state.visual_only = true;
-    take_hit(&mut h, HIT);
+    take_hit(&mut h, HIT, sim_world);
     assert_eq!(h.events, [Sparks]);
     h.events.clear();
     h.state.points = 0;
-    take_hit(&mut h, HIT);
+    take_hit(&mut h, HIT, sim_world);
     assert!(h.events.is_empty());
 }
 
 #[test]
 fn an_enemy_hit_adjusts_the_damage_and_remembers_the_attacker() {
+    let sim_world = &mut crate::World::new();
     let mut h = alive();
-    take_hit(&mut h, HIT);
+    take_hit(&mut h, HIT, sim_world);
     assert_eq!(
         h.events,
         [Adjusted, Attacker(51), Taken(2, 8), Dealt(2, 8), From(3, 4), DamageEffect, Blood, Points(92), Timers]
@@ -155,30 +158,33 @@ fn an_enemy_hit_adjusts_the_damage_and_remembers_the_attacker() {
 
 #[test]
 fn a_ground_hit_skips_the_modifiers() {
+    let sim_world = &mut crate::World::new();
     let mut h = alive();
-    take_hit(&mut h, Hit { damage: 10, mode: 2, ..Default::default() });
+    take_hit(&mut h, Hit { damage: 10, mode: 2, ..Default::default() }, sim_world);
     assert_eq!(h.events, [Taken(0, 10), From(10, 11), DamageEffect, Sparks, Points(90), Timers]);
     assert_eq!(event_origin((10, 11), Some((-1, 5))), (10, 11));
 }
 
 #[test]
 fn crossing_the_badly_hurt_threshold_unloads_before_the_survival_alert() {
+    let sim_world = &mut crate::World::new();
     let mut h = alive();
-    take_hit(&mut h, Hit { damage: 90, mode: 2, ..Default::default() });
+    take_hit(&mut h, Hit { damage: 90, mode: 2, ..Default::default() }, sim_world);
     assert_eq!(h.events, [BadlyHurt, Taken(0, 90), From(10, 11), DamageEffect, Sparks, Points(10), Timers]);
     h.events.clear();
     h.state.points = 10;
-    take_hit(&mut h, Hit { damage: 1, mode: 2, ..Default::default() });
+    take_hit(&mut h, Hit { damage: 1, mode: 2, ..Default::default() }, sim_world);
     assert_eq!(h.events, [Taken(0, 1), From(10, 11), DamageEffect, Sparks, Points(9), Timers]);
 }
 
 #[test]
 fn a_killing_hit_kills_and_counts_the_loss() {
+    let sim_world = &mut crate::World::new();
     let mut h = alive();
     h.icbm = true;
     h.local = true;
     h.loss = super::Loss { category: 3, complex_category: GATE, owner: 3, first: 0, ..Default::default() };
-    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 });
+    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(
         h.events,
         [
@@ -198,9 +204,10 @@ fn a_killing_hit_kills_and_counts_the_loss() {
 
 #[test]
 fn a_dead_resource_just_drops_to_zero() {
+    let sim_world = &mut crate::World::new();
     let mut h = alive();
     h.loss.category = RESOURCE;
-    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 });
+    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(h.events, [BadlyHurt, Taken(2, 200), Dealt(2, 200), From(10, 11), Points(0)]);
 }
 

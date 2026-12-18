@@ -74,8 +74,8 @@ pub fn compare(value: u32, op: u32, target: u32) -> bool {
 
 /// `EEAIRandomShuffle` (Dinkum's `random_shuffle` with the AI's generator): element k swaps with a draw of
 /// `GetRandom(0, k)` for k from 1, the first element left alone.
-pub fn shuffle<H: Host, T>(host: &mut H, values: &mut [T]) {
-    shuffle_with(values, |low, high| host.read(ScenarioRead::Random(low, high)) as i32)
+pub fn shuffle<H: Host, T>(host: &mut H, values: &mut [T], sim_world: &mut crate::World) {
+    shuffle_with(values, |low, high| host.read(ScenarioRead::Random(low, high), sim_world) as i32)
 }
 
 fn shuffle_with<T>(values: &mut [T], mut draw: impl FnMut(i32, i32) -> i32) {
@@ -87,11 +87,17 @@ fn shuffle_with<T>(values: &mut [T], mut draw: impl FnMut(i32, i32) -> i32) {
 }
 
 /// `EEScenarioManager::ChoosePlayer` with its capture record (`listed`: whether the caller takes the players).
-pub fn choose_player_recorded<H: Host>(host: &mut H, kind: i32, single: bool, listed: bool) -> (i32, Vec<i32>) {
-    let seed = host.read(ScenarioRead::CaptureSeed);
-    let (result, players) = choose_player(host, kind, single);
+pub fn choose_player_recorded<H: Host>(
+    host: &mut H,
+    kind: i32,
+    single: bool,
+    listed: bool,
+    sim_world: &mut crate::World,
+) -> (i32, Vec<i32>) {
+    let seed = host.read(ScenarioRead::CaptureSeed, sim_world);
+    let (result, players) = choose_player(host, kind, single, sim_world);
     if seed >= 0 {
-        host.players(kind, single, result, if listed { Some(&players) } else { None }, seed as u32);
+        host.players(kind, single, result, if listed { Some(&players) } else { None }, seed as u32, sim_world);
     }
     (result, players)
 }
@@ -99,8 +105,8 @@ pub fn choose_player_recorded<H: Host>(host: &mut H, kind: i32, single: bool, li
 /// `EEScenarioManager::ChoosePlayer`: a scenario player choice (0 nature, 1/3 a random/every human, 2/4 a
 /// random/every computer, 5/6 a random player with/without nature, 7+ player n-6) as the players and the chosen one
 /// (-1 for none or a group).
-pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool) -> (i32, Vec<i32>) {
-    host.select_players(kind.into(), single)
+pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool, sim_world: &mut crate::World) -> (i32, Vec<i32>) {
+    host.select_players(kind.into(), single, sim_world)
 }
 
 /// Decode the wire choice once. Reading candidates and drawing from
@@ -225,58 +231,62 @@ impl PlayerChoice {
 
 /// `EESMCondition::GetPlayerValue`: a player's value for a condition (a resource, a random one, population,
 /// units, difficulty, a scenario variable, tribute, a statistic, the mining limit); 0 without the player.
-pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32) -> u32 {
-    if host.read(ScenarioRead::PlayerExists(player)) == 0 {
+pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &mut crate::World) -> u32 {
+    if host.read(ScenarioRead::PlayerExists(player), sim_world) == 0 {
         return 0;
     }
-    let resource = |host: &mut H, r: i32| host.read(ScenarioRead::Resource(player, r)) as i32;
-    let tribute = |host: &mut H, t: i32| host.read(ScenarioRead::Tribute(player, t)) as u32;
+    let resource = |sim_world: &mut crate::World, host: &mut H, r: i32| {
+        host.read(ScenarioRead::Resource(player, r), sim_world) as i32
+    };
+    let tribute = |sim_world: &mut crate::World, host: &mut H, t: i32| {
+        host.read(ScenarioRead::Tribute(player, t), sim_world) as u32
+    };
     match kind {
         0 => {
-            let pick = host.read(ScenarioRead::Random(2, 6)) as u32;
-            player_value(host, player, pick)
+            let pick = host.read(ScenarioRead::Random(2, 6), sim_world) as u32;
+            player_value(host, player, pick, sim_world)
         }
         1 => {
-            let sum = resource(host, EE_SCENARIO_K_IRON)
-                .wrapping_add(resource(host, EE_SCENARIO_K_GOLD))
-                .wrapping_add(resource(host, EE_SCENARIO_K_STONE))
-                .wrapping_add(resource(host, EE_SCENARIO_K_WOOD))
-                .wrapping_add(resource(host, EE_SCENARIO_K_FOOD));
+            let sum = resource(sim_world, host, EE_SCENARIO_K_IRON)
+                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_GOLD))
+                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_STONE))
+                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_WOOD))
+                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_FOOD));
             sum as u32
         }
-        2 => resource(host, EE_SCENARIO_K_STONE) as u32,
-        3 => resource(host, EE_SCENARIO_K_GOLD) as u32,
-        4 => resource(host, EE_SCENARIO_K_WOOD) as u32,
-        5 => resource(host, EE_SCENARIO_K_FOOD) as u32,
-        6 => resource(host, EE_SCENARIO_K_IRON) as u32,
-        7 => host.read(ScenarioRead::Population(player)) as u32,
-        8 => host.read(ScenarioRead::PopulationLimit(player)) as u32,
-        9 => host.read(ScenarioRead::UnitCount(player)) as u32,
+        2 => resource(sim_world, host, EE_SCENARIO_K_STONE) as u32,
+        3 => resource(sim_world, host, EE_SCENARIO_K_GOLD) as u32,
+        4 => resource(sim_world, host, EE_SCENARIO_K_WOOD) as u32,
+        5 => resource(sim_world, host, EE_SCENARIO_K_FOOD) as u32,
+        6 => resource(sim_world, host, EE_SCENARIO_K_IRON) as u32,
+        7 => host.read(ScenarioRead::Population(player), sim_world) as u32,
+        8 => host.read(ScenarioRead::PopulationLimit(player), sim_world) as u32,
+        9 => host.read(ScenarioRead::UnitCount(player), sim_world) as u32,
         10 => {
-            let d = host.read(ScenarioRead::ComputerDifficulty(player));
+            let d = host.read(ScenarioRead::ComputerDifficulty(player), sim_world);
             if d < 0 {
                 0
             } else {
                 d as u32
             }
         }
-        11..=20 => host.read(ScenarioRead::Variable(player, (kind - 11) as i32)) as u32,
+        11..=20 => host.read(ScenarioRead::Variable(player, (kind - 11) as i32), sim_world) as u32,
         // the tributes: food, wood, stone, gold, iron sent [0..4], received [5..9]
-        21 => tribute(host, 0),
-        22 => tribute(host, 5),
-        23 => tribute(host, 1),
-        24 => tribute(host, 6),
-        25 => tribute(host, 2),
-        26 => tribute(host, 7),
-        27 => tribute(host, 3),
-        28 => tribute(host, 8),
-        29 => tribute(host, 4),
-        30 => tribute(host, 9),
+        21 => tribute(sim_world, host, 0),
+        22 => tribute(sim_world, host, 5),
+        23 => tribute(sim_world, host, 1),
+        24 => tribute(sim_world, host, 6),
+        25 => tribute(sim_world, host, 2),
+        26 => tribute(sim_world, host, 7),
+        27 => tribute(sim_world, host, 3),
+        28 => tribute(sim_world, host, 8),
+        29 => tribute(sim_world, host, 4),
+        30 => tribute(sim_world, host, 9),
         _ => {
             if kind.wrapping_sub(30) < 31 {
-                host.read(ScenarioRead::Statistic(player, (kind - 30) as i32)) as u32
+                host.read(ScenarioRead::Statistic(player, (kind - 30) as i32), sim_world) as u32
             } else if kind == EE_SCENARIO_K_VALUE_MINING_LIMIT {
-                host.read(ScenarioRead::MiningLimit(player)) as u32
+                host.read(ScenarioRead::MiningLimit(player), sim_world) as u32
             } else {
                 0
             }
@@ -288,7 +298,7 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32) -> u32 {
 /// its capture have returned. Empty selections always fail, and only a
 /// group choice may stop at its first match.
 pub(super) trait ConditionHost: Host {
-    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool;
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool, sim_world: &crate::World) -> bool;
 }
 
 pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool) -> bool {
@@ -304,8 +314,8 @@ pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool)
 
 #[cfg(not(test))]
 impl ConditionHost for EeScenarioHost<'_> {
-    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
-        self.scene.records(|records| records.matches_technology(players, technology, any))
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool, sim_world: &crate::World) -> bool {
+        self.scene.records(|records| records.matches_technology(players, technology, any), sim_world)
     }
 }
 
@@ -355,11 +365,15 @@ impl Evaluation {
         }
     }
 
-    pub(super) fn resolve(self, host: &mut (impl ConditionHost + super::object_effects::ObjectEffects)) -> bool {
+    pub(super) fn resolve(
+        self,
+        host: &mut (impl ConditionHost + super::object_effects::ObjectEffects),
+        sim_world: &mut crate::World,
+    ) -> bool {
         match self {
             Self::Ready(result) => result,
-            Self::Object(index) => host.evaluate_object(index).unwrap_or(false),
-            Self::Players(c) => evaluate_players(host, &c),
+            Self::Object(index) => host.evaluate_object(index, sim_world).unwrap_or(false),
+            Self::Players(c) => evaluate_players(host, &c, sim_world),
             Self::Chat { needle, message } => super::object_reads::chat_contains(needle, message),
         }
     }
@@ -410,11 +424,15 @@ impl EeScenarioCondition {
 }
 
 /// The player conditions (attribute, technology, diplomacy) for any or all of the chosen players.
-pub(super) fn evaluate_players<H: ConditionHost>(host: &mut H, c: &EeScenarioCondition) -> bool {
-    let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true);
+pub(super) fn evaluate_players<H: ConditionHost>(
+    host: &mut H,
+    c: &EeScenarioCondition,
+    sim_world: &mut crate::World,
+) -> bool {
+    let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true, sim_world);
     let any = chosen == -1;
     if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY {
-        return !players.is_empty() && host.matches_technology(&players, c.technology, any);
+        return !players.is_empty() && host.matches_technology(&players, c.technology, any, sim_world);
     }
     let mut result = false;
     for (i, &p) in players.iter().enumerate() {
@@ -423,17 +441,20 @@ pub(super) fn evaluate_players<H: ConditionHost>(host: &mut H, c: &EeScenarioCon
             break;
         }
         if c.kind == EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY {
-            if host.read(ScenarioRead::PlayerExists(p)) != 0 {
-                let (other_chosen, others) = choose_player_recorded(host, c.other_player as i32, false, true);
+            if host.read(ScenarioRead::PlayerExists(p), sim_world) != 0 {
+                let (other_chosen, others) =
+                    choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
                 let any_other = other_chosen == -1;
                 for (j, &q) in others.iter().enumerate() {
                     if any_other {
-                        player_result = host.read(ScenarioRead::Enemy(p, q)) as u32 == c.diplomacy;
+                        player_result = host.read(ScenarioRead::Enemy(p, q), sim_world) as u32 == c.diplomacy;
                         if player_result {
                             break;
                         }
                     } else {
-                        if (player_result || j == 0) && host.read(ScenarioRead::Enemy(p, q)) as u32 == c.diplomacy {
+                        if (player_result || j == 0)
+                            && host.read(ScenarioRead::Enemy(p, q), sim_world) as u32 == c.diplomacy
+                        {
                             player_result = true;
                             continue;
                         }
@@ -442,13 +463,14 @@ pub(super) fn evaluate_players<H: ConditionHost>(host: &mut H, c: &EeScenarioCon
                 }
             }
         } else if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE {
-            let value = player_value(host, p, c.attribute);
+            let value = player_value(host, p, c.attribute, sim_world);
             if c.uses_player_attribute {
-                let (other_chosen, others) = choose_player_recorded(host, c.other_player as i32, false, true);
+                let (other_chosen, others) =
+                    choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
                 let any_other = other_chosen == -1;
                 player_result = false;
                 for (j, &q) in others.iter().enumerate() {
-                    let other_value = player_value(host, q, c.other_attribute);
+                    let other_value = player_value(host, q, c.other_attribute, sim_world);
                     if any_other {
                         player_result = compare(value, c.op, other_value);
                         if player_result {
@@ -493,7 +515,13 @@ mod tests {
     }
 
     impl ConditionHost for World {
-        fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
+        fn matches_technology(
+            &mut self,
+            players: &[i32],
+            technology: i32,
+            any: bool,
+            _sim_world: &crate::World,
+        ) -> bool {
             technology_matches(
                 players.iter().map(|&player| {
                     self.exists[player as usize]
@@ -506,7 +534,7 @@ mod tests {
     }
 
     impl Host for World {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             self.log.push(op);
             match op {
                 ScenarioRead::NumPlayers => self.players as i64,
@@ -546,74 +574,77 @@ mod tests {
 
     #[test]
     fn the_shuffle_draws_from_one_up_as_random_shuffle() {
+        let sim_world = &mut crate::World::new();
         let mut w = World { draws: vec![0, 2, 1], ..World::default() };
         let mut v = [10, 20, 30, 40];
-        shuffle(&mut w, &mut v);
+        shuffle(&mut w, &mut v, sim_world);
         // at 1: swap with 0; at 2: with 2; at 3: with 1
         assert_eq!(v, [20, 40, 30, 10]);
         assert_eq!(w.log, vec![ScenarioRead::Random(0, 1), ScenarioRead::Random(0, 2), ScenarioRead::Random(0, 3)]);
         let mut one = [7];
-        shuffle(&mut w, &mut one);
+        shuffle(&mut w, &mut one, sim_world);
         assert_eq!(w.log.len(), 3);
     }
 
     #[test]
     fn choose_player_covers_every_kind() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
-        assert_eq!(choose_player(&mut w, 0, false), (0, vec![0]));
-        assert_eq!(choose_player(&mut w, 3, false), (-1, vec![1]));
-        assert_eq!(choose_player(&mut w, 4, true), (-1, vec![2, 3]));
+        assert_eq!(choose_player(&mut w, 0, false, sim_world), (0, vec![0]));
+        assert_eq!(choose_player(&mut w, 3, false, sim_world), (-1, vec![1]));
+        assert_eq!(choose_player(&mut w, 4, true, sim_world), (-1, vec![2, 3]));
         w.draws = vec![0];
-        assert_eq!(choose_player(&mut w, 2, false), (3, vec![3, 2]));
+        assert_eq!(choose_player(&mut w, 2, false, sim_world), (3, vec![3, 2]));
         w.draws = vec![1];
-        assert_eq!(choose_player(&mut w, 2, true), (2, vec![2]));
+        assert_eq!(choose_player(&mut w, 2, true, sim_world), (2, vec![2]));
         // one human: no draw
         let before = w.log.len();
-        assert_eq!(choose_player(&mut w, 1, true), (1, vec![1]));
+        assert_eq!(choose_player(&mut w, 1, true, sim_world), (1, vec![1]));
         assert!(!w.log[before..].iter().any(|r| matches!(r, ScenarioRead::Random(_, _))));
         w.draws = vec![2];
-        assert_eq!(choose_player(&mut w, 5, false), (2, vec![0, 1, 2, 3]));
+        assert_eq!(choose_player(&mut w, 5, false, sim_world), (2, vec![0, 1, 2, 3]));
         w.draws = vec![3];
-        assert_eq!(choose_player(&mut w, 6, true), (3, vec![3]));
-        assert_eq!(choose_player(&mut w, 8, false), (2, vec![2]));
-        assert_eq!(choose_player(&mut w, 10, false), (-1, vec![]));
+        assert_eq!(choose_player(&mut w, 6, true, sim_world), (3, vec![3]));
+        assert_eq!(choose_player(&mut w, 8, false, sim_world), (2, vec![2]));
+        assert_eq!(choose_player(&mut w, 10, false, sim_world), (-1, vec![]));
         // a negative choice is "player n - 6" as the original computes it
-        assert_eq!(choose_player(&mut w, -1, false), (-7, vec![-7]));
+        assert_eq!(choose_player(&mut w, -1, false, sim_world), (-7, vec![-7]));
         assert!(w.draws.is_empty());
     }
 
     #[test]
     fn player_values_read_the_original_fields() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
         for (r, v) in [(2, 10), (3, 20), (4, 30), (5, 40), (6, 50)] {
             w.values.insert(ScenarioRead::Resource(1, r), v);
         }
-        assert_eq!(player_value(&mut w, 1, 1), 150);
-        assert_eq!(player_value(&mut w, 1, 2), 30);
-        assert_eq!(player_value(&mut w, 1, 3), 40);
-        assert_eq!(player_value(&mut w, 1, 4), 20);
-        assert_eq!(player_value(&mut w, 1, 5), 10);
-        assert_eq!(player_value(&mut w, 1, 6), 50);
+        assert_eq!(player_value(&mut w, 1, 1, sim_world), 150);
+        assert_eq!(player_value(&mut w, 1, 2, sim_world), 30);
+        assert_eq!(player_value(&mut w, 1, 3, sim_world), 40);
+        assert_eq!(player_value(&mut w, 1, 4, sim_world), 20);
+        assert_eq!(player_value(&mut w, 1, 5, sim_world), 10);
+        assert_eq!(player_value(&mut w, 1, 6, sim_world), 50);
         w.draws = vec![5];
-        assert_eq!(player_value(&mut w, 1, 0), 10);
+        assert_eq!(player_value(&mut w, 1, 0, sim_world), 10);
         // no player: no draw
-        assert_eq!(player_value(&mut w, 3, 0), 0);
+        assert_eq!(player_value(&mut w, 3, 0, sim_world), 0);
         w.values.insert(ScenarioRead::ComputerDifficulty(2), 2);
         w.values.insert(ScenarioRead::ComputerDifficulty(1), -1);
-        assert_eq!(player_value(&mut w, 2, 10), 2);
-        assert_eq!(player_value(&mut w, 1, 10), 0);
+        assert_eq!(player_value(&mut w, 2, 10, sim_world), 2);
+        assert_eq!(player_value(&mut w, 1, 10, sim_world), 0);
         w.values.insert(ScenarioRead::Tribute(1, 7), 77);
-        assert_eq!(player_value(&mut w, 1, 26), 77);
+        assert_eq!(player_value(&mut w, 1, 26, sim_world), 77);
         w.values.insert(ScenarioRead::Variable(1, 9), 99);
-        assert_eq!(player_value(&mut w, 1, 20), 99);
+        assert_eq!(player_value(&mut w, 1, 20, sim_world), 99);
         w.values.insert(ScenarioRead::Statistic(1, 30), 5);
-        assert_eq!(player_value(&mut w, 1, 60), 5);
+        assert_eq!(player_value(&mut w, 1, 60, sim_world), 5);
         w.values.insert(ScenarioRead::MiningLimit(1), 12);
-        assert_eq!(player_value(&mut w, 1, 61), 12);
-        assert_eq!(player_value(&mut w, 1, 62), 0);
+        assert_eq!(player_value(&mut w, 1, 61, sim_world), 12);
+        assert_eq!(player_value(&mut w, 1, 62, sim_world), 0);
         // the sum wraps as the C++ longs do
         w.values.insert(ScenarioRead::Resource(2, 6), -1);
-        assert_eq!(player_value(&mut w, 2, 1), u32::MAX);
+        assert_eq!(player_value(&mut w, 2, 1, sim_world), u32::MAX);
     }
 
     fn condition(kind: u32) -> EeScenarioCondition {
@@ -622,6 +653,7 @@ mod tests {
 
     #[test]
     fn attribute_conditions_compare_against_the_amount_or_other_players() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
         w.values.insert(ScenarioRead::Resource(3, 4), 30);
         w.exists[3] = true;
@@ -629,69 +661,72 @@ mod tests {
         c.player = 9; // player 3
         c.attribute = 2;
         c.amount = 30;
-        assert!(Evaluation::Players(c).resolve(&mut w));
+        assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         c.amount = 31;
-        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
         // against player 2's stone, every other of a group (all computers: 2 and 3)
         c.uses_player_attribute = true;
         c.other_player = 4;
         c.other_attribute = 2;
         c.op = 4; // >
         w.values.insert(ScenarioRead::Resource(2, 4), 20);
-        assert!(Evaluation::Players(c).resolve(&mut w));
+        assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         w.values.insert(ScenarioRead::Resource(2, 4), 40);
-        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
     }
 
     #[test]
     fn group_conditions_need_any_player_and_a_random_one_every_player() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
         w.exists[3] = true;
         let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY);
         c.player = 4; // every computer: a group (the choice -1), so any of them
         c.other_player = 7; // player 1
         c.diplomacy = 1;
-        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
         w.values.insert(ScenarioRead::Enemy(3, 1), 1);
-        assert!(Evaluation::Players(c).resolve(&mut w));
+        assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         // a random player with nature, not single: one chosen, so every listed player must hold
         c.player = 5;
         w.draws = vec![3];
-        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
         for p in 0..3 {
             w.values.insert(ScenarioRead::Enemy(p, 1), 1);
         }
         w.draws = vec![1];
-        assert!(Evaluation::Players(c).resolve(&mut w));
+        assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         assert!(w.draws.is_empty());
     }
 
     #[test]
     fn technology_conditions_take_epochs_then_nodes() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
         let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
         c.player = 7;
         c.technology = 4;
-        assert!(Evaluation::Players(c).resolve(&mut w));
+        assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         c.technology = 5;
-        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
         c.technology = 100;
-        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
         w.available = true;
-        assert!(Evaluation::Players(c).resolve(&mut w));
+        assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
     }
 
     #[test]
     fn technology_groups_short_circuit_and_random_choices_visit_every_slot() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
         let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
         c.technology = 4;
         c.player = 3;
         w.human[2] = true;
-        assert!(Evaluation::Players(c).resolve(&mut w));
+        assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         c.player = 6;
         w.draws = vec![1];
-        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(!Evaluation::Players(c).resolve(&mut w, sim_world));
         assert!(w.draws.is_empty());
         for (any, expected) in [(true, 1), (false, 3)] {
             let mut checked = 0;
@@ -727,6 +762,7 @@ mod tests {
 
     #[test]
     fn trigger_and_chat_tests_keep_the_records_selected_before_evaluation() {
+        let sim_world = &mut crate::World::new();
         use crate::scenario::{
             lists::ScenarioElementKind::{Conditions, Triggers},
             store::{ScenarioLists, ScenarioStore},
@@ -745,21 +781,21 @@ mod tests {
         let mut w = world();
         let mut c = condition(EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE);
         c.trigger = 3;
-        assert!(prepare(&store, c).resolve(&mut w));
+        assert!(prepare(&store, c).resolve(&mut w, sim_world));
         c.has_trigger_fired = true;
-        assert!(!prepare(&store, c).resolve(&mut w));
+        assert!(!prepare(&store, c).resolve(&mut w, sim_world));
         c.trigger = 0;
         let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
         fields.mHasFired = true;
         fields.mIsOn = false;
-        assert!(prepare(&store, c).resolve(&mut w));
+        assert!(prepare(&store, c).resolve(&mut w, sim_world));
         c.is_trigger_on = true;
-        assert!(!prepare(&store, c).resolve(&mut w));
+        assert!(!prepare(&store, c).resolve(&mut w, sim_world));
         store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mIsOn = true;
         let ready = prepare(&store, c);
         let chat = prepare(&store, condition(EE_SCENARIO_CONDITION_CHAT_CONTAINS));
         store.remove_manager(manager);
-        assert!(ready.resolve(&mut w));
-        assert!(chat.resolve(&mut w));
+        assert!(ready.resolve(&mut w, sim_world));
+        assert!(chat.resolve(&mut w, sim_world));
     }
 }

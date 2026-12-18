@@ -14,10 +14,11 @@ impl ViewHost for Form {
     fn free_camera(&mut self) -> bool {
         super::ui_objects::manager().is_some_and(|manager| manager.session.camera.free())
     }
-    fn view(&mut self, group: u32, arg: u32) -> EeScreensGameView {
+    fn view(&mut self, group: u32, arg: u32, sim_world: &ee_sim::World) -> EeScreensGameView {
         // the C++ reads (game_view_calls.rs over EEScreens.cpp's shims)
         let manager = if group == EE_SCREENS_VIEW_WORLD { super::ui_objects::manager() } else { None };
         let mut v = crate::screens::game_view_calls::view(
+            sim_world,
             &mut crate::screens::game_cpp::Ffi,
             group,
             arg,
@@ -25,12 +26,13 @@ impl ViewHost for Form {
         );
         // Resolve the player and the selected airport from one published roster.
         if group == EE_SCREENS_VIEW_WORLD || group == EE_SCREENS_VIEW_PLAYER {
-            super::hud_views::dispatch(|screen| screen.fill_game_view(group, arg, &mut v));
+            let scope = crate::sim_world::WorldScope::borrowed(sim_world, None);
+            super::hud_views::ScreenWorld::new(&scope).fill_game_view(group, arg, &mut v, sim_world);
         }
         v
     }
-    fn texts(&mut self, group: u32, arg: u32) -> Vec<u8> {
-        crate::screens::game_view_calls::texts(&mut crate::screens::game_cpp::Ffi, group, arg)
+    fn texts(&mut self, group: u32, arg: u32, sim_world: &ee_sim::World) -> Vec<u8> {
+        crate::screens::game_view_calls::texts(&mut crate::screens::game_cpp::Ffi, group, arg, sim_world)
     }
     fn conductor(&mut self, c: ConductorId, op: Sound, value: u32) -> u32 {
         match op {
@@ -67,9 +69,13 @@ impl ViewHost for Form {
     fn form_exists(&mut self, id: u32) -> bool {
         crate::iced_ui::form_available(id)
     }
-    fn lobby_slot(&mut self, index: u32) -> (u32, bool, u32, Vec<u8>) {
-        let p =
-            crate::screens::lobby_calls::player(&mut crate::screens::game_cpp::Ffi, EE_SCREENS_LE_SOURCE_LOBBY, index);
+    fn lobby_slot(&mut self, index: u32, sim_world: &ee_sim::World) -> (u32, bool, u32, Vec<u8>) {
+        let p = crate::screens::lobby_calls::player(
+            &mut crate::screens::game_cpp::Ffi,
+            EE_SCREENS_LE_SOURCE_LOBBY,
+            index,
+            sim_world,
+        );
         (p.r.kind as u32, p.r.is_local, p.r.color as u32, p.name)
     }
     fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]) {

@@ -170,8 +170,8 @@ impl PatrolPoints {
     }
 
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        crate::units::patrol_group::game_set_points(owner, self.group.to_raw(), &self.points, self.player);
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        crate::units::patrol_group::game_set_points(owner, self.group.to_raw(), &self.points, self.player, sim_world);
     }
 }
 
@@ -351,40 +351,47 @@ mod tests {
             player.lists = Some(Box::default());
             world.register_unplaced_player(player)
         });
-        let town = AreaEdit::<EeTownFields>::run_phase(
-            owner,
-            |_| AreaEdit::Create(player),
-            |world, town, f, _| {
-                let mut phase = TownPhase { world, transition: (false, false), town, patrol: None };
-                Town::new(&mut phase, f).reset();
-                assert!(phase.patrol.is_none());
-                Break(town)
-            },
-            |_, (): ()| panic!("no patrol to release"),
-        );
-        let group = AreaEdit::<EeTownFields>::run_phase(
-            owner,
-            |_| AreaEdit::Update(town),
-            |world, town, f, runtime| {
-                let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
-                hull.push(EeHullPoint::new(2, 3));
-                hull.push(EeHullPoint::new(7, 5));
-                let mut phase = TownPhase { world, transition: runtime.transition, town, patrol: None };
-                Town::new(&mut phase, f).refresh_patrol_group();
-                Continue(phase.patrol.unwrap())
-            },
-            |f, action| {
-                let group = f.mPatrolGroup.unwrap();
-                assert_eq!(action, PatrolAction::Set { group, player, points: vec![(2, 3), (7, 5)] });
-                owner.update(|world| {
-                    assert!(world.patrol_groups().get(group).unwrap().is_town_patrol());
-                    let live = &mut world.towns_mut().get_mut(town).unwrap().town;
-                    assert!(live.mPatrolGroup.is_none());
-                    live.mValue = 42;
-                });
-                group
-            },
-        );
+        let town = owner.update(|sim_world| {
+            AreaEdit::<EeTownFields>::run_phase(
+                owner,
+                |_| AreaEdit::Create(player),
+                |world, town, f, _| {
+                    let mut phase = TownPhase { world, transition: (false, false), town, patrol: None };
+                    Town::new(&mut phase, f).reset();
+                    assert!(phase.patrol.is_none());
+                    Break(town)
+                },
+                |_, (): (), _sim_world| panic!("no patrol to release"),
+                sim_world,
+            )
+        });
+        let group = owner.update(|sim_world| {
+            AreaEdit::<EeTownFields>::run_phase(
+                owner,
+                |_| AreaEdit::Update(town),
+                |world, town, f, runtime| {
+                    let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
+                    hull.push(EeHullPoint::new(2, 3));
+                    hull.push(EeHullPoint::new(7, 5));
+                    let mut phase = TownPhase { world, transition: runtime.transition, town, patrol: None };
+                    Town::new(&mut phase, f).refresh_patrol_group();
+                    Continue(phase.patrol.unwrap())
+                },
+                |f, action, _sim_world| {
+                    let group = f.mPatrolGroup.unwrap();
+                    assert_eq!(action, PatrolAction::Set { group, player, points: vec![(2, 3), (7, 5)] });
+                    {
+                        let world = &mut *_sim_world;
+                        assert!(world.patrol_groups().get(group).unwrap().is_town_patrol());
+                        let live = &mut world.towns_mut().get_mut(town).unwrap().town;
+                        assert!(live.mPatrolGroup.is_none());
+                        live.mValue = 42;
+                    }
+                    group
+                },
+                sim_world,
+            )
+        });
         owner.inspect(|world| {
             let f = &world.towns().get(town).unwrap().town;
             assert_eq!(f.mPatrolGroup, Some(group));

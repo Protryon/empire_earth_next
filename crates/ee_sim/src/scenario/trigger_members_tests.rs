@@ -95,9 +95,10 @@ fn evaluate(
     t: ScenarioElementId,
     time: f32,
     cinematic: bool,
+    sim_world: &mut crate::World,
 ) -> Vec<trigger::EeScenarioTimedEffect> {
     let input = owner.inspect(|world| Evaluation::read(world.scenario(), t));
-    let result = input.evaluate(host, time, cinematic);
+    let result = input.evaluate(host, time, cinematic, sim_world);
     let timed = result.timed.clone();
     owner.update(|world| result.commit(world.scenario_mut(), t, None));
     timed
@@ -105,10 +106,11 @@ fn evaluate(
 
 #[test]
 fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
+    let sim_world = &mut crate::World::new();
     let owner = crate::scenario::world_views::fixture_scene(None).owner();
     struct Reader(ScenarioElementId);
     impl Host for Reader {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             assert!(matches!(op, ScenarioRead::Condition(0)));
             crate::scenario::world_views::write_world(|world| {
                 let s = world.scenario_mut();
@@ -124,19 +126,20 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
         s.trigger_mut(t).mFields.mIsInCinematic = true;
         s.trigger_entries(t).set_effect(0, 2, 8);
     });
-    let timed = evaluate(owner, &mut Reader(t), t, 10., true);
+    let timed = evaluate(owner, &mut Reader(t), t, 10., true, sim_world);
     assert_eq!(timed, [trigger::EeScenarioTimedEffect { effect: 8, time: 2010 }]);
     crate::scenario::world_views::read_world(|world| {
         let s = world.scenario();
         assert!(s.trigger(t).mFields.mHasFired);
         assert_eq!(s.trigger_entry(t, Effects, 0).value, 99);
     });
-    assert!(evaluate(owner, &mut Reader(t), t, 10., false).is_empty());
+    assert!(evaluate(owner, &mut Reader(t), t, 10., false, sim_world).is_empty());
     owner.update(|world| world.scenario_mut().remove_element(t));
 }
 
 #[test]
 fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks() {
+    let sim_world = &mut crate::World::new();
     use crate::scenario::lists::{names_in, NameList};
     use crate::scenario::objeval;
     use crate::world::game_hooks::GameWorld;
@@ -162,7 +165,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
     }
 
     impl Host for ReentrantHost<'_> {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             match op {
                 ScenarioRead::Condition(0) => {
                     // Re-enter the same world mid-trigger-evaluation (as Pacific scenario
@@ -180,7 +183,12 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
     }
 
     impl objeval::ObjectHost for ReentrantHost<'_> {
-        fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
+        fn advance(
+            &mut self,
+            scan: &mut objeval::Scan,
+            resume: objeval::Resume,
+            _sim_world: &crate::World,
+        ) -> objeval::Boundary {
             scan.advance(self, resume)
         }
         fn shuffle(&mut self, _: &mut [u32]) {
@@ -280,7 +288,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
     // Re-entrant object evaluation on world_a updates mMaxCount -> 1 and truncates only world_a's list.
     let mut object_host =
         ReentrantHost { owner: world_a, trigger: trig_a, object: obj_a, rewritten_effect: 77, units: Vec::new() };
-    assert!(objeval::evaluate(&mut object_host, false));
+    assert!(objeval::evaluate(&mut object_host, false, sim_world));
     assert_eq!(object_host.units, [101]);
     assert_eq!(world_b.inspect(|w| w.scenario().element(obj_b).unwrap().as_object().unwrap().mFields.mMaxCount), 2,);
 
@@ -291,6 +299,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
         trig_a,
         10.0,
         true,
+        sim_world,
     );
     assert_eq!(timed_a, [trigger::EeScenarioTimedEffect { effect: 11, time: 2010 }]);
 
@@ -306,6 +315,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
         trig_b,
         20.0,
         true,
+        sim_world,
     );
     assert_eq!(timed_b, [trigger::EeScenarioTimedEffect { effect: 22, time: 5020 }]);
 
@@ -355,7 +365,7 @@ fn fixed_player_conditions_finish_inside_the_trigger_borrow_but_draws_and_caps_s
             conditions: vec![EeScenarioConditionEntry::default()],
             effects: vec![],
         };
-        TriggerCheck::new(input, 100., false).advance(&world, scene, 0).unwrap()
+        TriggerCheck::new(input, 100., false).advance(&mut world, scene, 0).unwrap()
     };
     let Break(sum) = evaluate(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, 7, 9, 1) else { panic!("sum") };
     assert!(sum.state.has_fired);

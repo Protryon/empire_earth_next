@@ -339,6 +339,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         player: u64,
         (unit_type, index): (i32, i32),
         lower: bool,
+        sim_world: &mut crate::World,
     ) {
         use crate::units::player_units::ImprovedUnits;
         use std::ops::ControlFlow;
@@ -386,7 +387,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 health.insert(HealthChange { units, old, new }).resume(edit.world)
             };
         loop {
-            let notice = session.prepare_update(|_world| {
+            let notice = sim_world.prepare_update(|_world| {
                 #[cfg(not(test))]
                 if let Some(capture) = first.take() {
                     trace = Some(capture.start(_world, player));
@@ -401,7 +402,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 None => break,
                 Some(LevelNotice::Sight(units, on)) => {
                     for unit in units {
-                        self.h.complex_sight(session, unit, on);
+                        self.h.complex_sight(session, unit, on, sim_world);
                     }
                     if on {
                         break;
@@ -414,7 +415,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         }
         #[cfg(not(test))]
         if let Some(trace) = trace {
-            trace.finish(unit_type, index, lower);
+            trace.finish(unit_type, index, lower, sim_world);
         }
     }
 }

@@ -24,36 +24,42 @@ pub static RU_UNIT_PANEL_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// The opacity's model and terrain reads, in the world of `owner`.
 struct Opacity<'a> {
+    world: &'a ee_sim::World,
     owner: &'a crate::sim_world::WorldCell,
 }
 
 impl Opacity<'_> {
     /// `unit->GetModel()->mModels[index]`.
-    fn unit_model_part(&self, unit: UnitId, index: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
+    fn unit_model_part(
+        &self,
+        unit: UnitId,
+        index: u32,
+        sim_world: &ee_sim::World,
+    ) -> Option<ee_sim::geom::model_handle::ModelHandle> {
         let handle =
-            super::records::read_unit_in(self.owner, super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()))
+            super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
                 .expect("a unit");
-        let object = crate::gamecpp::gameops_direct::un_get_model(handle as P, &[], &[]) as usize;
+        let object = crate::gamecpp::gameops_direct::un_get_model(handle as P, &[], &[], sim_world) as usize;
         ee_render::gfx::effect_reads::Gobj(object).model(index as usize)
     }
 }
 
 impl OpacityHost for Opacity<'_> {
-    fn model_center(&mut self, unit: UnitId, index: u32) -> Ge3DPoint {
+    fn model_center(&mut self, unit: UnitId, index: u32, sim_world: &ee_sim::World) -> Ge3DPoint {
         ee_render::gfx::effect_reads::model_center(
             &crate::graphics_owner::media().models,
-            self.unit_model_part(unit, index),
+            self.unit_model_part(unit, index, sim_world),
         )
     }
-    fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32) -> f32 {
+    fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32, sim_world: &ee_sim::World) -> f32 {
         ee_render::gfx::effect_reads::model_radius(
             &crate::graphics_owner::media().models,
-            self.unit_model_part(unit, index),
+            self.unit_model_part(unit, index, sim_world),
             frame as usize,
         )
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        crate::gamecpp::map::world_terrain().mesh_z(x, y)
+        crate::gamecpp::map::terrain_in(self.world).mesh_z(x, y)
     }
 }
 
@@ -65,13 +71,16 @@ pub(super) fn unit_opacity(
     unit: UnitId,
     stats_scale: f32,
     show_hidden: i32,
+    sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
     let viewport = super::rast::game_viewport();
-    let cinematic = crate::gamecpp::records::world_fields().mInCinematic;
+    let cinematic = crate::gamecpp::records::world_fields(&sim_world.shared).mInCinematic;
     let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
-    let facts = super::records::read_unit_in(owner, super::records::UnitKey::Id(unit), |world, unit| {
-        Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale))
-    })
+    let facts = super::records::read_unit_in(
+        super::records::UnitKey::Id(unit),
+        |world, unit| Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
+        sim_world,
+    )
     .expect("a unit");
     ee_render::gfx::fill::unit_opacity_from_facts(
         &facts,
@@ -79,7 +88,8 @@ pub(super) fn unit_opacity(
         cinematic,
         orthographic,
         &viewport,
-        &mut Opacity { owner },
+        &mut Opacity { owner, world: sim_world },
+        sim_world,
     )
 }
 
@@ -101,7 +111,7 @@ pub fn ee_gamecpp_ru_draw(g: &mut System, session: &ee_sim::world::game_hooks::S
         viewport: &camera.frame,
         orthographic: super::orthographic(),
         cinematic: super::ro_views::snapshot().in_cinematic,
-        collision_spheres: crate::gamecpp::records::world_fields().mShowCollisionSpheres,
+        collision_spheres: crate::gamecpp::records::world_fields(session).mShowCollisionSpheres,
         interpolate_frames: super::global_objects::with_settings(|p| p.mAnimationSmoothing),
         model_detail: super::global_objects::with_settings(|p| p.mModelDetail),
         free_camera: camera.free(),

@@ -214,7 +214,7 @@ impl SettingsHost for FakeSettingsHost {
     fn trigger(&mut self, _: u32, _: u32, _: u32) {
         self.mutations += 1;
     }
-    fn slider_label(&mut self, _: u32, _: u32, _: Option<u32>) {
+    fn slider_label(&mut self, _: u32, _: u32, _: Option<u32>, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
     fn music_file(&mut self) -> Vec<u8> {
@@ -223,19 +223,19 @@ impl SettingsHost for FakeSettingsHost {
     fn set_music_file(&mut self, _: &[u8]) {
         self.mutations += 1;
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
-    fn question(&mut self, _: &[u8]) {
+    fn question(&mut self, _: &[u8], _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
-    fn pop(&mut self) {
+    fn pop(&mut self, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
-    fn call(&mut self, _: u32) {
+    fn call(&mut self, _: u32, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
-    fn call_with(&mut self, op: u32, _: u32, _: u32) -> u32 {
+    fn call_with(&mut self, op: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
         if op == EE_SCREENS_GAME_NOT_KOREAN {
             1
         } else {
@@ -248,13 +248,13 @@ impl SettingsHost for FakeSettingsHost {
     fn put_settings(&mut self, _: &EeScreensSettingsRecord) {
         self.mutations += 1;
     }
-    fn output_devices(&mut self) -> Vec<Vec<u8>> {
+    fn output_devices(&mut self, _sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         vec![b"Headphones".to_vec(), b"Speakers".to_vec()]
     }
-    fn text(&mut self, _: u32, _: u32) -> Vec<u8> {
+    fn text(&mut self, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         panic!("the settings view must use the form's device order without querying the system again")
     }
-    fn put_text(&mut self, _: u32, _: u32, _: &[u8]) {
+    fn put_text(&mut self, _: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
     fn modes(&mut self, _: u32, _: u32) -> Vec<EeScreensVideoMode> {
@@ -353,6 +353,7 @@ fn one_trigger_per_detail_or_music_quality_change() {
 
 #[test]
 fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::iced_ui::mailbox::{Mailbox, OpenedTexts};
 
     let mut screen = screen();
@@ -366,7 +367,7 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
         // Until the dialog is accepted, the user's edits remain visible.
         assert_eq!(screen.state.sound_volume, 2);
         mailbox.settings.groups = (1..=3).map(|i| (i, i == group)).collect();
-        let texts = Texts::read(&mut FakeSettingsHost::default(), true);
+        let texts = Texts::read(&mut FakeSettingsHost::default(), true, sim_world);
         queue_restored(&mut mailbox, texts);
         let Some(OpenedTexts::Settings(refreshed)) = mailbox.opened.pop() else {
             panic!("missing restored settings");
@@ -444,8 +445,9 @@ fn audio_and_interface_updates_clamp_and_emit_actions() {
 
 #[test]
 fn texts_read_populates_strings_and_initial_state_without_mutating_host() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeSettingsHost::default();
-    let t = Texts::read(&mut host, false);
+    let t = Texts::read(&mut host, false, sim_world);
     assert_eq!(host.mutations, 0, "Texts::read must not mutate the host");
     assert_eq!(t.video_tab, "S7006");
     assert_eq!(t.audio_tab, "S7007");

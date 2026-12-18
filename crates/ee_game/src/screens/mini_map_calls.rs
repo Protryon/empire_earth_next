@@ -38,6 +38,7 @@ pub(crate) fn hud_target(
     event: ee_iced::MinimapEvent,
     size_fraction: (f32, f32),
     border: f32,
+    world_map: usize,
 ) -> Option<HudTarget> {
     let (width, height) = (c.mm_window_width(), c.mm_window_height());
     let (w, h) = (size_fraction.0 * width as f32, size_fraction.1 * height as f32);
@@ -54,7 +55,7 @@ pub(crate) fn hud_target(
         let matrix =
             map.visit(|m| MM_ENTRIES.map(|(row, column)| m.layers.pixel_to_map.m[row as usize][column as usize]))?;
         let (x, y) = flare_tile(&matrix, [local.x, local.y]);
-        return c.mm_tile_exists(x, y).then_some(HudTarget::Flare { x, y });
+        return c.mm_tile_exists(x, y, world_map).then_some(HudTarget::Flare { x, y });
     }
     let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
     let point = scaled_point(c, local, Ge2DPoint { x: border, y: border }, scale, order);
@@ -75,12 +76,14 @@ fn update_bounds(mut map: EeScreensMiniMapUpdate, matrix: &ee_base::math::types:
 
 #[cfg(not(test))]
 pub(crate) mod ffi {
-    pub fn ee_screens_mm_update() {
-        let Some((matrix, inverse)) = crate::rts::minimap::with_map(|m| (m.layers.map_to_pixel, m.layers.pixel_to_map))
+    pub fn ee_screens_mm_update(sim_world: &ee_sim::World) {
+        let Some((matrix, inverse)) =
+            sim_world.shared.minimap.visit(|m| (m.layers.map_to_pixel, m.layers.pixel_to_map))
         else {
             return;
         };
-        let [left, top, right, bottom] = super::update_bounds(crate::screens::uit_direct::map_dimensions(), &matrix);
+        let [left, top, right, bottom] =
+            super::update_bounds(crate::screens::uit_direct::map_dimensions(sim_world), &matrix);
         crate::screens::mm_direct::mm_set_bounds(left, top, right, bottom);
         crate::gamecpp::global_objects::set_minimap_transformation(inverse);
     }

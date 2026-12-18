@@ -124,12 +124,12 @@ pub struct SaveLoad {
 /// The toolkit's and the game's calls the load and save screens make. Texts are the game's UTF-8 bytes.
 pub trait SaveLoadHost {
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32;
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A text into the game; the host's answer.
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32;
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
     /// A resource string (whatever `GetString` left when it fails).
-    fn string(&mut self, id: u32) -> Vec<u8>;
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
 }
 
 /// The save/load form's event (forms 3 and 4) for a control event id; 0 for another (the load form's Cancel,
@@ -190,193 +190,216 @@ fn join(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 /// The saved games' or the scenarios' extension.
-fn extension<H: SaveLoadHost>(host: &mut H, scenario: bool) -> Vec<u8> {
-    host.text(if scenario { EE_SCREENS_TEXT_SCENARIO_EXTENSION } else { EE_SCREENS_TEXT_SAVED_EXTENSION }, 0)
+fn extension<H: SaveLoadHost>(host: &mut H, scenario: bool, sim_world: &mut ee_sim::World) -> Vec<u8> {
+    host.text(if scenario { EE_SCREENS_TEXT_SCENARIO_EXTENSION } else { EE_SCREENS_TEXT_SAVED_EXTENSION }, 0, sim_world)
 }
 
 /// The last loaded name a list preselects: the scenario's in the editor, else the saved game's.
-fn last_name<H: SaveLoadHost>(host: &mut H) -> Vec<u8> {
-    let in_editor = host.call(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0) != 0;
-    host.text(if in_editor { EE_SCREENS_TEXT_LOAD_SCENARIO_NAME } else { EE_SCREENS_TEXT_LOAD_SAVED_NAME }, 0)
+fn last_name<H: SaveLoadHost>(host: &mut H, sim_world: &mut ee_sim::World) -> Vec<u8> {
+    let in_editor = host.call(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0, sim_world) != 0;
+    host.text(
+        if in_editor { EE_SCREENS_TEXT_LOAD_SCENARIO_NAME } else { EE_SCREENS_TEXT_LOAD_SAVED_NAME },
+        0,
+        sim_world,
+    )
 }
 
 /// A file list filled from a directory below the startup one with an extension, `name` selected when listed.
-fn fill<H: SaveLoadHost>(host: &mut H, form: u32, control: u32, scenario: bool, name: &[u8]) {
-    let extension = extension(host, scenario);
+fn fill<H: SaveLoadHost>(
+    host: &mut H,
+    form: u32,
+    control: u32,
+    scenario: bool,
+    name: &[u8],
+    sim_world: &mut ee_sim::World,
+) {
+    let extension = extension(host, scenario, sim_world);
     let directory: &[u8] = if scenario { b"data\\Scenarios\\" } else { b"data\\Saved Games\\" };
-    host.put_text(EE_SCREENS_TEXT_FILE_LIST, form << 16 | control, &join(&[&extension, directory, name]));
+    host.put_text(EE_SCREENS_TEXT_FILE_LIST, form << 16 | control, &join(&[&extension, directory, name]), sim_world);
 }
 
 /// The selected line of a list (`form` + 1, or 0: the event's form), none when nothing is selected.
-fn selected<H: SaveLoadHost>(host: &mut H, form: u32, control: u32) -> Option<u32> {
-    let line = host.call(EE_SCREENS_OP_FORM_LIST_SELECTED, form, control, 0);
+fn selected<H: SaveLoadHost>(host: &mut H, form: u32, control: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+    let line = host.call(EE_SCREENS_OP_FORM_LIST_SELECTED, form, control, 0, sim_world);
     (line != SL_NONE).then_some(line)
 }
 
 /// The selected line's text of a list of the event's form.
-fn selected_name<H: SaveLoadHost>(host: &mut H, control: u32) -> Option<Vec<u8>> {
-    let line = selected(host, 0, control)?;
-    Some(host.text(crate::screens::settings_form::EE_SCREENS_TEXT_LIST_DATA, control << 16 | (line & 0xffff)))
+fn selected_name<H: SaveLoadHost>(host: &mut H, control: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+    let line = selected(host, 0, control, sim_world)?;
+    Some(host.text(
+        crate::screens::settings_form::EE_SCREENS_TEXT_LIST_DATA,
+        control << 16 | (line & 0xffff),
+        sim_world,
+    ))
 }
 
-fn delete<H: SaveLoadHost>(host: &mut H, control: u32) {
-    let text = host.string(SL_IDS_DELETE_SELECTED_FILE);
-    host.put_text(EE_SCREENS_TEXT_QUESTION_DELETE, control, &text);
+fn delete<H: SaveLoadHost>(host: &mut H, control: u32, sim_world: &mut ee_sim::World) {
+    let text = host.string(SL_IDS_DELETE_SELECTED_FILE, sim_world);
+    host.put_text(EE_SCREENS_TEXT_QUESTION_DELETE, control, &text, sim_world);
 }
 
-fn message<H: SaveLoadHost>(host: &mut H, id: u32) {
-    let text = host.string(id);
-    host.put_text(crate::screens::menus::EE_SCREENS_TEXT_MESSAGE, 1, &text);
+fn message<H: SaveLoadHost>(host: &mut H, id: u32, sim_world: &mut ee_sim::World) {
+    let text = host.string(id, sim_world);
+    host.put_text(crate::screens::menus::EE_SCREENS_TEXT_MESSAGE, 1, &text, sim_world);
 }
 
 /// Save under the typed name: in a running game the host's save message (asking before an overwrite), in the
 /// editor (or before the game screen) a save action; a name is required; ignored after a save was handed on.
-fn save<H: SaveLoadHost>(host: &mut H, state: &Mutex<SaveLoad>, scenario: bool) {
+fn save<H: SaveLoadHost>(host: &mut H, state: &Mutex<SaveLoad>, scenario: bool, sim_world: &mut ee_sim::World) {
     if state.lock().unwrap().saved {
         return;
     }
     let directory: &[u8] = if scenario { b"data\\Scenarios\\" } else { b"" };
-    let name = host.text(crate::screens::menus::EE_SCREENS_TEXT_EDIT, SL_NAME_BOX);
+    let name = host.text(crate::screens::menus::EE_SCREENS_TEXT_EDIT, SL_NAME_BOX, sim_world);
     if name.is_empty() {
-        message(host, SL_IDS_YOU_MUST_ENTER_FILE_NAME);
+        message(host, SL_IDS_YOU_MUST_ENTER_FILE_NAME, sim_world);
         return;
     }
-    let extension = extension(host, scenario);
+    let extension = extension(host, scenario, sim_world);
     let file = [name.as_slice(), &extension].concat();
-    if host.call(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0) == 0 && host.call(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0) != 0 {
-        host.put_text(EE_SCREENS_TEXT_LOAD_SAVED_NAME, 0, &name);
-        if host.call(crate::screens::settings_form::EE_SCREENS_GAME_IS_SERVER, 0, 0, 0) != 0
-            && host.call(EE_SCREENS_GAME_CTS_PROCESSED, 0, 0, 0) > 0
+    if host.call(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0, sim_world) == 0
+        && host.call(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0, sim_world) != 0
+    {
+        host.put_text(EE_SCREENS_TEXT_LOAD_SAVED_NAME, 0, &name, sim_world);
+        if host.call(crate::screens::settings_form::EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, sim_world) != 0
+            && host.call(EE_SCREENS_GAME_CTS_PROCESSED, 0, 0, 0, sim_world) > 0
         {
-            host.put_text(EE_SCREENS_TEXT_SAVE_MESSAGE, 0, &[directory, &file].concat());
-            if host.put_text(EE_SCREENS_TEXT_FILE_EXISTS, 0, &join(&[&file, b"data\\Saved Games\\"])) != 0 {
-                let text = host.string(SL_IDS_FILE_ALREADY_EXISTS);
-                host.put_text(EE_SCREENS_TEXT_SAVE_QUESTION, 0, &text);
+            host.put_text(EE_SCREENS_TEXT_SAVE_MESSAGE, 0, &[directory, &file].concat(), sim_world);
+            if host.put_text(EE_SCREENS_TEXT_FILE_EXISTS, 0, &join(&[&file, b"data\\Saved Games\\"]), sim_world) != 0 {
+                let text = host.string(SL_IDS_FILE_ALREADY_EXISTS, sim_world);
+                host.put_text(EE_SCREENS_TEXT_SAVE_QUESTION, 0, &text, sim_world);
             } else {
-                host.call(EE_SCREENS_GAME_SAVE_SEND, 0, 0, 0);
+                host.call(EE_SCREENS_GAME_SAVE_SEND, 0, 0, 0, sim_world);
             }
         }
     } else {
-        host.put_text(EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0, &name);
-        host.put_text(EE_SCREENS_TEXT_SAVE_ACTION, 0, &join(&[&file, directory]));
-        if host.put_text(EE_SCREENS_TEXT_FILE_EXISTS, 0, &join(&[&file, directory])) != 0 {
-            let text = host.string(SL_IDS_FILE_ALREADY_EXISTS);
-            host.put_text(EE_SCREENS_TEXT_SAVE_QUESTION, 1, &text);
+        host.put_text(EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0, &name, sim_world);
+        host.put_text(EE_SCREENS_TEXT_SAVE_ACTION, 0, &join(&[&file, directory]), sim_world);
+        if host.put_text(EE_SCREENS_TEXT_FILE_EXISTS, 0, &join(&[&file, directory]), sim_world) != 0 {
+            let text = host.string(SL_IDS_FILE_ALREADY_EXISTS, sim_world);
+            host.put_text(EE_SCREENS_TEXT_SAVE_QUESTION, 1, &text, sim_world);
         } else {
-            host.call(EE_SCREENS_GAME_SAVE_POST, 0, 0, 0);
+            host.call(EE_SCREENS_GAME_SAVE_POST, 0, 0, 0, sim_world);
         }
     }
 }
 
 /// One of the screens' events; false for another code (nothing called). No lock is held across a host call.
-pub fn dispatch<H: SaveLoadHost>(host: &mut H, state: &Mutex<SaveLoad>, event: u32) -> bool {
+pub fn dispatch<H: SaveLoadHost>(
+    host: &mut H,
+    state: &Mutex<SaveLoad>,
+    event: u32,
+    sim_world: &mut ee_sim::World,
+) -> bool {
     match event {
         EE_SCREENS_SL_ACTIVATE | EE_SCREENS_SL_SAVED => {
             state.lock().unwrap().saved = event == EE_SCREENS_SL_SAVED;
         }
-        EE_SCREENS_SL_DELETE | EE_SCREENS_SPL_DELETE => delete(host, SL_LIST),
-        EE_SCREENS_SCL_DELETE => delete(host, SL_SCENARIO_LIST),
+        EE_SCREENS_SL_DELETE | EE_SCREENS_SPL_DELETE => delete(host, SL_LIST, sim_world),
+        EE_SCREENS_SCL_DELETE => delete(host, SL_SCENARIO_LIST, sim_world),
         EE_SCREENS_SL_LOAD_GAME | EE_SCREENS_SL_LOAD_SCENARIO => {
             // the selected file posted for loading, its name the last loaded one
             let scenario = event == EE_SCREENS_SL_LOAD_SCENARIO;
-            let Some(name) = selected_name(host, SL_LIST) else { return true };
-            let extension = extension(host, scenario);
+            let Some(name) = selected_name(host, SL_LIST, sim_world) else { return true };
+            let extension = extension(host, scenario, sim_world);
             let directory: &[u8] = if scenario { b"Scenarios\\" } else { b"Saved Games\\" };
             let file = [name.as_slice(), &extension].concat();
-            if host.put_text(EE_SCREENS_TEXT_LOAD_POST, 0, &join(&[&file, directory])) != 0 {
-                let which = if host.call(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0) == 0
-                    && host.call(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0) != 0
+            if host.put_text(EE_SCREENS_TEXT_LOAD_POST, 0, &join(&[&file, directory]), sim_world) != 0 {
+                let which = if host.call(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0, sim_world) == 0
+                    && host.call(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0, sim_world) != 0
                 {
                     EE_SCREENS_TEXT_LOAD_SCENARIO_NAME
                 } else {
                     EE_SCREENS_TEXT_LOAD_SAVED_NAME
                 };
-                host.put_text(which, 0, &name);
+                host.put_text(which, 0, &name, sim_world);
             }
         }
         EE_SCREENS_SL_SAVE_GAME | EE_SCREENS_SL_SAVE_SCENARIO => {
-            save(host, state, event == EE_SCREENS_SL_SAVE_SCENARIO)
+            save(host, state, event == EE_SCREENS_SL_SAVE_SCENARIO, sim_world)
         }
         EE_SCREENS_SL_LOAD_SCREEN_GAME | EE_SCREENS_SL_LOAD_SCREEN_SCENARIO => {
             // single player only: over the in-game options, the game paused
-            if host.call(EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, 0, 0) == 0 {
-                if host.call(EE_SCREENS_GAME_FREE_CAMERA, 0, 0, 0) == 0
-                    && host.call(EE_SCREENS_OP_CURRENT_FORM_IS, SL_FORM_GAME_OPTIONS, 0, 0) != 0
+            if host.call(EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, 0, 0, sim_world) == 0 {
+                if host.call(EE_SCREENS_GAME_FREE_CAMERA, 0, 0, 0, sim_world) == 0
+                    && host.call(EE_SCREENS_OP_CURRENT_FORM_IS, SL_FORM_GAME_OPTIONS, 0, 0, sim_world) != 0
                 {
-                    host.call(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0);
+                    host.call(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0, sim_world);
                 }
-                host.call(EE_SCREENS_OP_SWAP_FORM, SL_FORM_LOAD, 0, 0);
-                host.call(EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0);
-                let name = last_name(host);
-                fill(host, SL_FORM_LOAD, SL_LIST, event == EE_SCREENS_SL_LOAD_SCREEN_SCENARIO, &name);
+                host.call(EE_SCREENS_OP_SWAP_FORM, SL_FORM_LOAD, 0, 0, sim_world);
+                host.call(EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
+                let name = last_name(host, sim_world);
+                fill(host, SL_FORM_LOAD, SL_LIST, event == EE_SCREENS_SL_LOAD_SCREEN_SCENARIO, &name, sim_world);
             }
         }
         EE_SCREENS_SL_SAVE_SCREEN_GAME | EE_SCREENS_SL_SAVE_SCREEN_SCENARIO => {
-            if host.call(EE_SCREENS_GAME_FREE_CAMERA, 0, 0, 0) == 0
-                && host.call(EE_SCREENS_OP_CURRENT_FORM_IS, SL_FORM_GAME_OPTIONS, 0, 0) != 0
+            if host.call(EE_SCREENS_GAME_FREE_CAMERA, 0, 0, 0, sim_world) == 0
+                && host.call(EE_SCREENS_OP_CURRENT_FORM_IS, SL_FORM_GAME_OPTIONS, 0, 0, sim_world) != 0
             {
-                host.call(EE_SCREENS_OP_SWAP_FORM, SL_FORM_SAVE, 0, 0);
+                host.call(EE_SCREENS_OP_SWAP_FORM, SL_FORM_SAVE, 0, 0, sim_world);
             } else {
-                host.call(crate::screens::menus::EE_SCREENS_OP_PUSH, SL_FORM_SAVE, 0, 0);
+                host.call(crate::screens::menus::EE_SCREENS_OP_PUSH, SL_FORM_SAVE, 0, 0, sim_world);
             }
-            host.call(EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0);
-            let name = last_name(host);
-            fill(host, SL_FORM_SAVE, SL_LIST, event == EE_SCREENS_SL_SAVE_SCREEN_SCENARIO, &name);
+            host.call(EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
+            let name = last_name(host, sim_world);
+            fill(host, SL_FORM_SAVE, SL_LIST, event == EE_SCREENS_SL_SAVE_SCREEN_SCENARIO, &name, sim_world);
             state.lock().unwrap().saved = false;
         }
         EE_SCREENS_SL_DISPLAY_NEW_FILE => {
-            if let Some(line) = selected(host, SL_FORM_SAVE + 1, SL_LIST) {
+            if let Some(line) = selected(host, SL_FORM_SAVE + 1, SL_LIST, sim_world) {
                 let text = host.text(
                     crate::screens::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_DATA,
                     SL_FORM_SAVE << 24 | SL_LIST << 16 | (line & 0xffff),
+                    sim_world,
                 );
-                host.put_text(EE_SCREENS_TEXT_FORM_EDIT, SL_FORM_SAVE << 16 | SL_NAME_BOX, &text);
+                host.put_text(EE_SCREENS_TEXT_FORM_EDIT, SL_FORM_SAVE << 16 | SL_NAME_BOX, &text, sim_world);
             }
         }
         EE_SCREENS_SL_CANCEL_SAVE => {
-            host.call(crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0);
+            host.call(crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
         }
         EE_SCREENS_SPL_OPEN => {
-            host.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SPL_LOAD_SCREEN, 0, 0);
+            host.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SPL_LOAD_SCREEN, 0, 0, sim_world);
         }
         EE_SCREENS_SCL_OPEN => {
-            host.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SCL_LOAD_SCREEN, 0, 0);
+            host.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SCL_LOAD_SCREEN, 0, 0, sim_world);
         }
         EE_SCREENS_SPL_LOAD_SCREEN => {
-            let name = last_name(host);
-            fill(host, SL_FORM_SP_LOAD, SL_LIST, false, &name);
+            let name = last_name(host, sim_world);
+            fill(host, SL_FORM_SP_LOAD, SL_LIST, false, &name, sim_world);
         }
         EE_SCREENS_SCL_LOAD_SCREEN => {
-            let name = host.text(EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0);
-            fill(host, SL_FORM_SCENARIO_LOAD, SL_SCENARIO_LIST, true, &name);
+            let name = host.text(EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0, sim_world);
+            fill(host, SL_FORM_SCENARIO_LOAD, SL_SCENARIO_LIST, true, &name, sim_world);
         }
         EE_SCREENS_SPL_LOAD => {
             // the selected saved game validated and loaded in a new local server (the host reports an invalid one)
-            let Some(name) = selected_name(host, SL_LIST) else { return true };
-            let extension = extension(host, false);
+            let Some(name) = selected_name(host, SL_LIST, sim_world) else { return true };
+            let extension = extension(host, false, sim_world);
             let file = [name.as_slice(), &extension].concat();
-            host.put_text(EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, &join(&[&file, b"Saved Games\\"]));
+            host.put_text(EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, &join(&[&file, b"Saved Games\\"]), sim_world);
         }
         EE_SCREENS_SCL_LOAD => {
             // the selected scenario's header into the scenario intro, which opens; an invalid file reported
-            let Some(name) = selected_name(host, SL_SCENARIO_LIST) else { return true };
-            let extension = extension(host, true);
+            let Some(name) = selected_name(host, SL_SCENARIO_LIST, sim_world) else { return true };
+            let extension = extension(host, true, sim_world);
             let file = [name.as_slice(), &extension].concat();
-            if host.put_text(EE_SCREENS_TEXT_SCENARIO_INTRO, 0, &join(&[&file, b"Scenarios\\"])) == 2 {
-                host.call(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, SL_FORM_INTRO, 0, 0);
+            if host.put_text(EE_SCREENS_TEXT_SCENARIO_INTRO, 0, &join(&[&file, b"Scenarios\\"]), sim_world) == 2 {
+                host.call(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, SL_FORM_INTRO, 0, 0, sim_world);
             } else {
-                message(host, SL_IDS_SAVE_GAME_ISNT_VALID);
+                message(host, SL_IDS_SAVE_GAME_ISNT_VALID, sim_world);
             }
         }
         EE_SCREENS_SCL_CANCEL => {
-            if host.call(EE_SCREENS_GAME_SAVED_MAIN_FORM, 0, 0, 0) != 0 {
-                host.call(EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0);
+            if host.call(EE_SCREENS_GAME_SAVED_MAIN_FORM, 0, 0, 0, sim_world) != 0 {
+                host.call(EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0, sim_world);
             } else {
-                host.call(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0);
+                host.call(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0, sim_world);
             }
         }
         EE_SCREENS_SPL_CANCEL => {
-            host.call(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0);
+            host.call(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0, sim_world);
         }
         _ => return false,
     }

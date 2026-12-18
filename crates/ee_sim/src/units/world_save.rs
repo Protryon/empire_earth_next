@@ -138,17 +138,17 @@ pub enum WorldPart {
 /// ordered lists can include null entries. No list borrows a live arena.
 pub trait WorldHost: SaveIo {
     fn has(&self, feature: SaveFeature) -> bool;
-    fn load_part(&mut self, part: WorldPart, town_areas: bool) -> i32;
-    fn save_part(&mut self, part: WorldPart);
-    fn after_load(&mut self, pending: Pending);
-    fn order(&self, section: OrderSection) -> SavedOrder;
-    fn timers(&self) -> SavedTimers;
-    fn after_load_ai_schedule(&mut self, saved: SavedSchedule);
+    fn load_part(&mut self, part: WorldPart, town_areas: bool, sim_world: &mut crate::World) -> i32;
+    fn save_part(&mut self, part: WorldPart, sim_world: &mut crate::World);
+    fn after_load(&mut self, pending: Pending, sim_world: &mut crate::World);
+    fn order(&self, section: OrderSection, sim_world: &crate::World) -> SavedOrder;
+    fn timers(&self, sim_world: &crate::World) -> SavedTimers;
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule, sim_world: &mut crate::World);
     /// Complex ghosts precede simple ghosts. Return their count with the list.
-    fn ghosts(&self) -> (Vec<u64>, usize);
-    fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost;
+    fn ghosts(&self, sim_world: &crate::World) -> (Vec<u64>, usize);
+    fn ghost_fields(&self, unit: u64, complex: bool, sim_world: &crate::World) -> EeUnitsWorldGhost;
     /// Publish the complete block immediately, then schedule first-tick cleanup.
-    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>);
+    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>, sim_world: &mut crate::World);
 }
 
 /// A dead unit the living still hold, as saved (`EESavedGhost`).
@@ -303,10 +303,10 @@ impl OrderSection {
         })
     }
 
-    fn load<H: WorldHost + ?Sized>(self, h: &mut H) -> i32 {
+    fn load<H: WorldHost + ?Sized>(self, h: &mut H, sim_world: &mut crate::World) -> i32 {
         match self.read(h) {
             Ok(block) => {
-                h.after_load(block);
+                h.after_load(block, sim_world);
                 OK
             }
             Err(error) => error,
@@ -370,10 +370,10 @@ impl SavedOrder {
 // ---- the load
 
 /// `LoadForests`: each forest's renewal and its tiles.
-fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
+fn load_forests<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> i32 {
     match read_forests(h) {
         Ok(forests) => {
-            h.after_load(Pending::Forests(forests));
+            h.after_load(Pending::Forests(forests), sim_world);
             OK
         }
         Err(error) => error,
@@ -502,24 +502,29 @@ impl NativeStart {
 }
 
 /// `LoadAISchedule`.
-fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
+fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> i32 {
     let (mut next, mut time): (u32, u32) = (0, 0);
     let mut result = h.read_ulong(&mut next);
     if result == OK {
         result = h.read_ulong(&mut time);
     }
     if result == OK {
-        h.after_load_ai_schedule(SavedSchedule { next_player: next, next_time: time });
+        h.after_load_ai_schedule(SavedSchedule { next_player: next, next_time: time }, sim_world);
     }
     result
 }
 
 /// `LoadGhosts`: the record layout depends on the version of the save.
-fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds: bool) -> i32 {
+fn load_ghosts<H: WorldHost + ?Sized>(
+    h: &mut H,
+    has_resources: bool,
+    has_kinds: bool,
+    sim_world: &mut crate::World,
+) -> i32 {
     let has_scale = h.has(SaveFeature::GhostScale);
     match read_ghosts(h, has_resources, has_kinds, has_scale) {
         Ok(records) => {
-            h.install_ghosts(records);
+            h.install_ghosts(records, sim_world);
             OK
         }
         Err(code) => code,
@@ -592,30 +597,30 @@ fn read_ghosts(
 
 /// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part while the ones before it
 /// read and the save has it.
-pub fn load_live<H: WorldHost + ?Sized>(h: &mut H) {
-    if OrderSection::Units.load(h) != OK || load_forests(h) != OK {
+pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) {
+    if OrderSection::Units.load(h, sim_world) != OK || load_forests(h, sim_world) != OK {
         return;
     }
-    if !h.has(SaveFeature::RunningState) || load_ai_schedule(h) != OK {
+    if !h.has(SaveFeature::RunningState) || load_ai_schedule(h, sim_world) != OK {
         return;
     }
-    if h.load_part(WorldPart::PathRunning, false) != OK
-        || h.load_part(WorldPart::AreaEffects, false) != OK
-        || OrderSection::Tiles.load(h) != OK
+    if h.load_part(WorldPart::PathRunning, false, sim_world) != OK
+        || h.load_part(WorldPart::AreaEffects, false, sim_world) != OK
+        || OrderSection::Tiles.load(h, sim_world) != OK
     {
         return;
     }
-    if !h.has(SaveFeature::RegionOrder) || OrderSection::Regions.load(h) != OK {
+    if !h.has(SaveFeature::RegionOrder) || OrderSection::Regions.load(h, sim_world) != OK {
         return;
     }
-    if !h.has(SaveFeature::ExperimentTimers) || h.load_part(WorldPart::ExperimentTimers, false) != OK {
+    if !h.has(SaveFeature::ExperimentTimers) || h.load_part(WorldPart::ExperimentTimers, false, sim_world) != OK {
         return;
     }
     if !h.has(SaveFeature::Towns) {
         return;
     }
     let areas = h.has(SaveFeature::TownAreas);
-    if h.load_part(WorldPart::Towns, areas) != OK {
+    if h.load_part(WorldPart::Towns, areas, sim_world) != OK {
         return;
     }
     if !h.has(SaveFeature::Ghosts) {
@@ -623,32 +628,32 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H) {
     }
     let resources = h.has(SaveFeature::GhostResources);
     let kinds = h.has(SaveFeature::GoalGhosts);
-    if load_ghosts(h, resources, kinds) != OK {
+    if load_ghosts(h, resources, kinds, sim_world) != OK {
         return;
     }
-    if !h.has(SaveFeature::ContinentRegions) || h.load_part(WorldPart::ContinentRegions, false) != OK {
+    if !h.has(SaveFeature::ContinentRegions) || h.load_part(WorldPart::ContinentRegions, false, sim_world) != OK {
         return;
     }
-    if !h.has(SaveFeature::ResourceState) || h.load_part(WorldPart::ResourceState, false) != OK {
+    if !h.has(SaveFeature::ResourceState) || h.load_part(WorldPart::ResourceState, false, sim_world) != OK {
         return;
     }
-    if !h.has(SaveFeature::PlayerUnitOrder) || OrderSection::Players.load(h) != OK {
+    if !h.has(SaveFeature::PlayerUnitOrder) || OrderSection::Players.load(h, sim_world) != OK {
         return;
     }
-    if !h.has(SaveFeature::PathSearches) || h.load_part(WorldPart::PathSearches, false) != OK {
+    if !h.has(SaveFeature::PathSearches) || h.load_part(WorldPart::PathSearches, false, sim_world) != OK {
         return;
     }
-    if h.has(SaveFeature::ActiveGroups) && h.load_part(WorldPart::ActiveGroups, false) != OK {
+    if h.has(SaveFeature::ActiveGroups) && h.load_part(WorldPart::ActiveGroups, false, sim_world) != OK {
         return;
     }
-    if h.has(SaveFeature::GraphSearches) && h.load_part(WorldPart::GraphSearches, false) != OK {
+    if h.has(SaveFeature::GraphSearches) && h.load_part(WorldPart::GraphSearches, false, sim_world) != OK {
         return;
     }
-    if h.has(SaveFeature::TechAllowed) && h.load_part(WorldPart::TechAllowed, false) != OK {
+    if h.has(SaveFeature::TechAllowed) && h.load_part(WorldPart::TechAllowed, false, sim_world) != OK {
         return;
     }
     if h.has(SaveFeature::TileTypes) {
-        h.load_part(WorldPart::TileTypes, false);
+        h.load_part(WorldPart::TileTypes, false, sim_world);
     }
 }
 
@@ -890,13 +895,13 @@ pub fn restore_terrain(world: &mut crate::World, map: u64, types: &[i32]) {
 }
 
 /// `SaveGhosts`: each unit's record (a simple unit: no placement, not built); the writes' results ignored.
-fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
+fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H, sim_world: &crate::World) {
     let has_scale = h.has(SaveFeature::GhostScale);
-    let (units, complex) = h.ghosts();
+    let (units, complex) = h.ghosts(sim_world);
     h.write_ulong(units.len() as u32);
     for (i, &unit) in units.iter().enumerate() {
         let is_complex = i < complex;
-        let g = h.ghost_fields(unit, is_complex);
+        let g = h.ghost_fields(unit, is_complex, sim_world);
         h.write_ulong(g.id);
         h.write_ulong(g.unit_type);
         h.write_ulong(g.player);
@@ -917,52 +922,52 @@ fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
 }
 
 /// `EEPWorldHelper::Save`'s running state (from 0.254): the parts the version has.
-pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
-    h.order(OrderSection::Units).write(h);
-    let SavedTimers { forests, schedule } = h.timers();
+pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) {
+    h.order(OrderSection::Units, sim_world).write(h);
+    let SavedTimers { forests, schedule } = h.timers(sim_world);
     save_forests(h, forests);
     if !h.has(SaveFeature::RunningState) {
         return;
     }
     save_ai_schedule(h, schedule);
-    h.save_part(WorldPart::PathRunning);
-    h.save_part(WorldPart::AreaEffects);
-    h.order(OrderSection::Tiles).write(h);
+    h.save_part(WorldPart::PathRunning, sim_world);
+    h.save_part(WorldPart::AreaEffects, sim_world);
+    h.order(OrderSection::Tiles, sim_world).write(h);
     if h.has(SaveFeature::RegionOrder) {
-        h.order(OrderSection::Regions).write(h);
+        h.order(OrderSection::Regions, sim_world).write(h);
     }
     if h.has(SaveFeature::ExperimentTimers) {
-        h.save_part(WorldPart::ExperimentTimers);
+        h.save_part(WorldPart::ExperimentTimers, sim_world);
     }
     if h.has(SaveFeature::Towns) {
-        h.save_part(WorldPart::Towns);
+        h.save_part(WorldPart::Towns, sim_world);
     }
     if h.has(SaveFeature::Ghosts) {
-        save_ghosts(h);
+        save_ghosts(h, sim_world);
     }
     if h.has(SaveFeature::ContinentRegions) {
-        h.save_part(WorldPart::ContinentRegions);
+        h.save_part(WorldPart::ContinentRegions, sim_world);
     }
     if h.has(SaveFeature::ResourceState) {
-        h.save_part(WorldPart::ResourceState);
+        h.save_part(WorldPart::ResourceState, sim_world);
     }
     if h.has(SaveFeature::PlayerUnitOrder) {
-        h.order(OrderSection::Players).write(h);
+        h.order(OrderSection::Players, sim_world).write(h);
     }
     if h.has(SaveFeature::PathSearches) {
-        h.save_part(WorldPart::PathSearches);
+        h.save_part(WorldPart::PathSearches, sim_world);
     }
     if h.has(SaveFeature::ActiveGroups) {
-        h.save_part(WorldPart::ActiveGroups);
+        h.save_part(WorldPart::ActiveGroups, sim_world);
     }
     if h.has(SaveFeature::GraphSearches) {
-        h.save_part(WorldPart::GraphSearches);
+        h.save_part(WorldPart::GraphSearches, sim_world);
     }
     if h.has(SaveFeature::TechAllowed) {
-        h.save_part(WorldPart::TechAllowed);
+        h.save_part(WorldPart::TechAllowed, sim_world);
     }
     if h.has(SaveFeature::TileTypes) {
-        h.save_part(WorldPart::TileTypes);
+        h.save_part(WorldPart::TileTypes, sim_world);
     }
 }
 
@@ -1018,13 +1023,17 @@ impl WorldPause {
         (!warnings.is_empty()).then_some(Self { warnings, resume: None })
     }
 
-    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Box<StepRestore>> {
+    pub(crate) fn finish(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<Box<StepRestore>> {
         for line in self.warnings.split_inclusive('\n') {
             ee_base::error::debug_out(line.as_bytes());
         }
         let (release, steps) = self.resume?;
         #[cfg(not(test))]
-        release.finish(owner);
+        release.finish(owner, sim_world);
         #[cfg(test)]
         {
             let _ = owner;

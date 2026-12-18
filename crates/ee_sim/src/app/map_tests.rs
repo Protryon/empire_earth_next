@@ -103,13 +103,13 @@ impl MapHost for Mock {
     }
 }
 impl map::SightMap for Mock {
-    fn next_water(&mut self, scan: &mut map::SightScan) -> Option<(u64, [i32; 2])> {
+    fn next_water(&mut self, scan: &mut map::SightScan, _sim_world: &crate::World) -> Option<(u64, [i32; 2])> {
         scan.prepare(|_, _, _| (!self.disabled).then(|| (self.sees, self.near.clone())))?;
         scan.next_water(|[x, y]| {
             (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)]).then(|| Self::t(x, y) as u64)
         })
     }
-    fn sight_at(&mut self, tile: u64, [x, y]: [i32; 2], add: bool, shared: bool) {
+    fn sight_at(&mut self, tile: u64, [x, y]: [i32; 2], add: bool, shared: bool, _sim_world: &mut crate::World) {
         assert_eq!(tile, Self::t(x, y) as u64);
         if let Some([tx, ty]) = self.dry_after_sight.take() {
             self.water[Self::t(tx, ty)] = false;
@@ -118,7 +118,7 @@ impl map::SightMap for Mock {
         }
         self.log.push(format!("sight {x} {y} {add} {shared}"));
     }
-    fn show(&mut self, [x, y]: [i32; 2], on: bool) {
+    fn show(&mut self, [x, y]: [i32; 2], on: bool, _sim_world: &mut crate::World) {
         self.log.push(format!("cell {x} {y} {on}"));
         *self.references.entry((x as u32, y as u32)).or_default() += if on { 1 } else { -1 };
     }
@@ -294,30 +294,32 @@ fn checksum_sums_a_window_and_advances_the_cursor() {
 
 #[test]
 fn sight_reaches_only_flagged_tiles_and_counts_the_local_players() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     m.near = vec![[1, 1], [2, 2], [9, 9]];
     m.water[Mock::t(2, 2)] = false;
-    map::sight(&mut m, 1.0, 1.0, 2.0, true, true);
+    map::sight(&mut m, 1.0, 1.0, 2.0, true, true, sim_world);
     assert_eq!(m.log, vec!["sight 1 1 true true", "cell 1 1 true"]);
     assert_eq!(m.references[&(1, 1)], 1);
     m.log.clear();
     m.sees = false;
-    map::sight(&mut m, 1.0, 1.0, 2.0, false, false);
+    map::sight(&mut m, 1.0, 1.0, 2.0, false, false, sim_world);
     assert_eq!(m.log, vec!["sight 1 1 false false"]);
     assert_eq!(m.references[&(1, 1)], 1);
 }
 
 #[test]
 fn disabled_sight_skips_changes_and_visible_removal_balances_references() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     m.near = vec![[2, 1]];
     m.disabled = true;
-    map::sight(&mut m, 2.0, 1.0, 1.0, false, true);
+    map::sight(&mut m, 2.0, 1.0, 1.0, false, true, sim_world);
     assert!(m.log.is_empty());
     assert!(m.references.is_empty());
     m.disabled = false;
     for add in [true, false] {
-        map::sight(&mut m, 2.0, 1.0, 1.0, false, add);
+        map::sight(&mut m, 2.0, 1.0, 1.0, false, add, sim_world);
     }
     assert_eq!(m.log, ["sight 2 1 true false", "cell 2 1 true", "sight 2 1 false false", "cell 2 1 false"]);
     assert_eq!(m.references[&(2, 1)], 0);
@@ -325,9 +327,10 @@ fn disabled_sight_skips_changes_and_visible_removal_balances_references() {
 
 #[test]
 fn sight_samples_visibility_and_candidates_once_but_rechecks_the_water() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     m.near = vec![[0, 0], [1, 1], [2, 2]];
     m.dry_after_sight = Some([1, 1]);
-    map::sight(&mut m, 1., 1., 2., false, true);
+    map::sight(&mut m, 1., 1., 2., false, true, sim_world);
     assert_eq!(m.log, ["sight 0 0 true false", "cell 0 0 true", "sight 2 2 true false", "cell 2 2 true"]);
 }

@@ -74,6 +74,7 @@ fn selected_view_is_checked_again_after_unview() {
 
 #[test]
 fn timers_finish_before_the_next_live_slot_is_captured() {
+    let sim_world = &mut crate::World::new();
     let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
     init_groups(&mut world, player);
     let old = install(&mut world, 3);
@@ -90,8 +91,10 @@ fn timers_finish_before_the_next_live_slot_is_captured() {
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     let replacement = install(&mut world, 3);
     assert_ne!(old, replacement);
-    let after =
-        PlayerResume::Timers(player, timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player));
+    let after = PlayerResume::Timers(
+        player,
+        timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player, sim_world),
+    );
     assert!(matches!(sweep.advance(&mut world,after),Some((p,PlayerAction::Traffic(None))) if p==replacement));
     assert!(world.player_by_handle(player).unwrap().fields.mQueued.map.is_empty());
     assert!(sweep.advance(&mut world, PlayerResume::Timers(replacement, Resume::Start)).is_none());
@@ -167,6 +170,7 @@ fn queued(entries: &[(u32, f32, Vec<u32>)]) -> (World, u64) {
 
 #[test]
 fn retained_standalone_outputs_do_not_restart_the_same_timer() {
+    let sim_world = &mut crate::World::new();
     let (mut world, player) = queued(&[(1, 3., vec![1]), (2, 0., vec![]), (3, 0., vec![]), (4, 0.5, vec![7])]);
     let mut sweep = PlayerSweep::new(TICK, None);
     world.improvement_rejected(vec![7]);
@@ -175,7 +179,7 @@ fn retained_standalone_outputs_do_not_restart_the_same_timer() {
     else {
         panic!("missing output boundary")
     };
-    let next = timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player);
+    let next = timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player, sim_world);
     let result = sweep.advance(&mut world, PlayerResume::Timers(player, next));
     assert!(matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply { key: 4, improvement: 7 })))));
     assert_eq!(world.player_by_handle(player).unwrap().fields.mQueued.map[&1].0, 2.);
@@ -391,6 +395,7 @@ fn scheduling_begins_even_without_a_player() {
 
 #[test]
 fn expired_sight_precedes_the_live_improvement_queue() {
+    let sim_world = &mut crate::World::new();
     use super::super::player_events::EeUnitsPlayerEvent;
     let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
     let events = world.player_by_handle_mut(player).unwrap().events.events.get_or_insert_with(Default::default);
@@ -404,7 +409,7 @@ fn expired_sight_precedes_the_live_improvement_queue() {
     let live = world.player_by_handle_mut(player).unwrap();
     assert!(live.events.deferred.is_some());
     live.fields.mQueued.map.insert(2, (0.5, vec![7]));
-    boundary.deliver(&crate::world::game_hooks::TestOwner(Default::default()));
+    boundary.deliver(&crate::world::game_hooks::TestOwner(Default::default()), sim_world);
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Events(player)),
         Some((_, PlayerAction::Timer(TimerAction::Apply { key: 2, improvement: 7 })))

@@ -147,13 +147,19 @@ impl AreaRoster for World {
 impl Areas for World {
     type Patrol = u64;
     type Records<'w> = World;
-    fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
+    fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R, _sim_world: &mut crate::World) -> R {
         self.scans += 1;
         scan(self)
     }
-    fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership {
+    fn membership(
+        &mut self,
+        kind: AreaKind,
+        unit: u64,
+        pending: Option<u64>,
+        sim_world: &mut crate::World,
+    ) -> Membership {
         use std::ops::ControlFlow::{Break, Continue};
-        match self.roster(|r| r.plan_member(kind, unit, pending)) {
+        match self.roster(|r| r.plan_member(kind, unit, pending), sim_world) {
             Break(choice) => choice,
             Continue(tie) => tie.choose(|hi| {
                 self.log.push(format!("random 0 {hi}"));
@@ -161,59 +167,61 @@ impl Areas for World {
             }),
         }
     }
-    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
+    fn add(&mut self, kind: AreaKind, area: u64, unit: u64, _sim_world: &mut crate::World) -> bool {
         self.log.push(format!("add {kind:?} {area} {unit}"));
         !self.reject
     }
-    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64) {
+    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("remove {kind:?} {area} {unit}"));
         if let Some(entry) = self.after_removal.take() {
             self.contains.push(entry);
         }
     }
-    fn create_herd(&mut self, _animal: i32, _id: u16) -> u64 {
+    fn create_herd(&mut self, _animal: i32, _id: u16, _sim_world: &mut crate::World) -> u64 {
         250
     }
-    fn delete(&mut self, _: AreaKind, area: u64) {
+    fn delete(&mut self, _: AreaKind, area: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("delete {area}"));
     }
-    fn merge_members(&mut self, town: u64, old: u64) {
+    fn merge_members(&mut self, town: u64, old: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("merge {town} {old}"));
     }
-    fn refresh(&mut self, town: u64) {
+    fn refresh(&mut self, town: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("refresh {town}"));
     }
-    fn unpatrol(&mut self, point: u64) {
+    fn unpatrol(&mut self, point: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("unpatrol {point}"));
     }
-    fn kill(&mut self, point: u64) {
+    fn kill(&mut self, point: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("kill {point}"));
     }
-    fn queue_kill(&mut self, point: u64) {
+    fn queue_kill(&mut self, point: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("queue {point}"));
     }
-    fn release(&mut self, group: u64) {
+    fn release(&mut self, group: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("release {group}"));
     }
-    fn patrol_group(&self, goal: u64) -> u64 {
+    fn patrol_group(&self, goal: u64, _sim_world: &mut crate::World) -> u64 {
         self.patrols.iter().find(|u| u.1 == goal).unwrap().2
     }
-    fn set_patrol(&mut self, goal: u64, group: u64) {
+    fn set_patrol(&mut self, goal: u64, group: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("set {goal} {group}"));
     }
 }
 
 #[test]
 fn a_town_building_joins_the_only_town_or_a_new_one() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { towns: vec![100, 101], town_units: vec![1, 2], takes: vec![(101, 1)], ..Default::default() };
-    assert!(w.add_unit_to_town(1));
-    assert!(w.add_unit_to_town(2));
-    assert!(!w.add_unit_to_town(3), "not a town building");
+    assert!(w.add_unit_to_town(1, sim_world));
+    assert!(w.add_unit_to_town(2, sim_world));
+    assert!(!w.add_unit_to_town(3, sim_world), "not a town building");
     assert_eq!(w.log, ["add Town 101 1", "new Town 2", "publish 150", "add Town 150 2", "append 150"]);
 }
 
 #[test]
 fn of_several_towns_the_largest_merges_the_others() {
+    let sim_world = &mut crate::World::new();
     let mut w = World {
         towns: vec![100, 101, 102],
         town_units: vec![1],
@@ -223,7 +231,7 @@ fn of_several_towns_the_largest_merges_the_others() {
         patrols: vec![(1, 3, 7)],
         ..Default::default()
     };
-    assert!(w.add_unit_to_town(1));
+    assert!(w.add_unit_to_town(1, sim_world));
     assert_eq!(
         w.log,
         [
@@ -249,7 +257,7 @@ fn of_several_towns_the_largest_merges_the_others() {
         tiles: vec![(100, 5), (101, 5)],
         ..Default::default()
     };
-    w.add_unit_to_town(1);
+    w.add_unit_to_town(1, sim_world);
     assert_eq!(w.log, ["merge 100 101", "unregister 101", "erase Town 1", "delete 101", "add Town 100 1"]);
 }
 
@@ -274,6 +282,7 @@ fn herd_tie_draw_uses_the_pre_callback_order() {
 
 #[test]
 fn an_animal_joins_a_herd_by_its_holder_or_at_random() {
+    let sim_world = &mut crate::World::new();
     let mut w = World {
         herds: vec![200, 201, 202],
         animals: vec![1],
@@ -282,27 +291,28 @@ fn an_animal_joins_a_herd_by_its_holder_or_at_random() {
         holds: vec![(201, 9), (202, 9)],
         ..Default::default()
     };
-    assert!(w.add_unit_to_herd(1));
+    assert!(w.add_unit_to_herd(1, sim_world));
     assert_eq!(w.log, ["add Herd 201 1"]);
     w.log.clear();
     w.holds.clear();
     w.random = 0;
-    w.add_unit_to_herd(1);
+    w.add_unit_to_herd(1, sim_world);
     assert_eq!(w.log, ["random 0 2", "add Herd 202 1"], "the candidates from the back: index 0 is the last herd");
     // a herd that holds it already: nothing
     w.log.clear();
     w.holds = vec![(202, 1)];
-    assert!(w.add_unit_to_herd(1));
+    assert!(w.add_unit_to_herd(1, sim_world));
     assert!(w.log.is_empty());
     // none can take it: a new herd
     w.takes.clear();
     w.holds.clear();
-    w.add_unit_to_herd(1);
+    w.add_unit_to_herd(1, sim_world);
     assert_eq!(w.log, ["new Herd 1", "publish 250", "add Herd 250 1", "append 250"]);
 }
 
 #[test]
 fn leaving_units_drop_the_emptied_areas() {
+    let sim_world = &mut crate::World::new();
     let mut w = World {
         herds: vec![200, 201],
         towns: vec![100, 101],
@@ -313,8 +323,8 @@ fn leaving_units_drop_the_emptied_areas() {
         contains: vec![(100, (20, 21)), (101, (20, 21))],
         ..Default::default()
     };
-    w.remove_unit_from_herd(1);
-    w.remove_unit_from_town(2);
+    w.remove_unit_from_herd(1, sim_world);
+    w.remove_unit_from_town(2, sim_world);
     assert_eq!(
         w.log,
         [
@@ -334,6 +344,7 @@ fn leaving_units_drop_the_emptied_areas() {
 
 #[test]
 fn the_assignments_take_the_units_no_area_holds() {
+    let sim_world = &mut crate::World::new();
     let unit = |complex: u64, land: bool| EeUnitsPlayerUnit { complex, land_building: land, ..Default::default() };
     let mut w = World {
         units: vec![unit(1, true), unit(2, true), unit(3, false), unit(0, true)],
@@ -343,8 +354,8 @@ fn the_assignments_take_the_units_no_area_holds() {
         animals: vec![3],
         ..Default::default()
     };
-    w.assign_towns();
-    w.assign_herds();
+    w.assign_towns(sim_world);
+    w.assign_herds(sim_world);
     // unit 1's tile is in town 100; unit 2 joins a new town; every town gets its patrol; unit 3 a new herd
     assert_eq!(
         w.log,
@@ -365,15 +376,17 @@ fn the_assignments_take_the_units_no_area_holds() {
 
 #[test]
 fn a_rejected_herd_is_deleted_without_listing() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { animals: vec![5], reject: true, ..Default::default() };
-    assert!(!w.add_unit_to_herd(5));
+    assert!(!w.add_unit_to_herd(5, sim_world));
     assert!(w.herds.is_empty());
     assert_eq!(w.log, ["new Herd 5", "publish 250", "add Herd 250 5", "delete 250"]);
 }
 #[test]
 fn patrol_points_die_before_retaining_the_group_and_deleting_the_town() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { towns: vec![10, 20], groups: vec![(20, 77)], points: vec![55], ..Default::default() };
-    assert_eq!(w.merge(10, 20), 77);
+    assert_eq!(w.merge(10, 20, sim_world), 77);
     assert_eq!(
         w.log,
         [
@@ -389,18 +402,19 @@ fn patrol_points_die_before_retaining_the_group_and_deleting_the_town() {
         ]
     );
     w.log.clear();
-    assert_eq!(w.merge(10, 20), 0);
+    assert_eq!(w.merge(10, 20, sim_world), 0);
     assert_eq!(w.log, ["merge 10 20", "unregister 20"]);
 }
 #[test]
 fn patrol_goals_move_before_releasing_both_old_groups() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { patrols: vec![(1, 100, 62), (2, 101, 63), (3, 102, 61)], ..Default::default() };
-    w.repatrol(10, &[61, 62]);
+    w.repatrol(10, &[61, 62], sim_world);
     assert!(w.log.is_empty());
     w.groups.push((10, 70));
     w.towns.push(10);
-    w.refresh_towns(TownRefresh::Assigned);
-    w.repatrol(10, &[61, 62]);
+    w.refresh_towns(TownRefresh::Assigned, sim_world);
+    w.repatrol(10, &[61, 62], sim_world);
     assert_eq!(w.log, ["set 100 70", "set 102 70", "release 61", "release 62"]);
 }
 #[test]
@@ -439,6 +453,7 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
 
 #[test]
 fn town_removal_rechecks_earlier_areas_after_membership_changes() {
+    let sim_world = &mut crate::World::new();
     let mut w = World {
         towns: vec![100, 101, 102],
         town_units: vec![1],
@@ -446,12 +461,13 @@ fn town_removal_rechecks_earlier_areas_after_membership_changes() {
         after_removal: Some((100, (10, 11))),
         ..Default::default()
     };
-    w.remove_unit_from_town(1);
+    w.remove_unit_from_town(1, sim_world);
     assert_eq!(w.log, ["remove Town 102 1", "remove Town 100 1"]);
 }
 
 #[test]
 fn each_membership_decision_scans_all_candidates_before_the_first_callback() {
+    let sim_world = &mut crate::World::new();
     let mut w = World {
         towns: vec![101, 102, 103],
         town_units: vec![1],
@@ -460,30 +476,32 @@ fn each_membership_decision_scans_all_candidates_before_the_first_callback() {
         takes: vec![(102, 1), (201, 2), (202, 2)],
         ..Default::default()
     };
-    assert!(w.add_unit_to_town(1));
+    assert!(w.add_unit_to_town(1, sim_world));
     assert_eq!(w.scans, 1);
-    assert!(w.add_unit_to_herd(2));
+    assert!(w.add_unit_to_herd(2, sim_world));
     assert_eq!(w.scans, 2);
     assert_eq!(w.log, ["add Town 102 1", "random 0 1", "add Herd 202 2"]);
 }
 
 #[test]
 fn registration_and_retirement_complete_before_their_next_callback() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { towns: vec![10, 0, 20], herds: vec![30, 40], groups: vec![(20, 77)], ..Default::default() };
-    w.register_areas(Town);
-    w.register_areas(Herd);
+    w.register_areas(Town, sim_world);
+    w.register_areas(Herd, sim_world);
     assert_eq!(w.log, ["publish 20", "publish 10", "publish 40", "publish 30"]);
     assert_eq!(w.scans, 2);
     w.log.clear();
-    assert_eq!(w.merge(10, 20), 77);
+    assert_eq!(w.merge(10, 20, sim_world), 77);
     assert_eq!(w.scans, 3);
     assert_eq!(w.log, ["merge 10 20", "unregister 20", "erase Town 2", "retain 77", "delete 20"]);
 }
 
 #[test]
 fn new_town_joins_the_roster_before_the_next_building_is_checked() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { town_units: vec![1, 2], takes: vec![(150, 1)], ..Default::default() };
-    assert!(w.assign_members(Town, &[1, 2]));
+    assert!(w.assign_members(Town, &[1, 2], sim_world));
     assert_eq!(w.scans, 2);
     assert_eq!(w.log, ["new Town 2", "publish 150", "add Town 150 2", "append 150", "add Town 150 1"]);
 }

@@ -131,6 +131,7 @@ fn installed_near(
     map: &crate::world::Map,
     records: &super::world_views::ScenarioRecords<'_>,
     f: &EeScenarioObjectFields,
+    sim_world: &crate::World,
 ) -> bool {
     let lists = records.lists();
     let Some(source) = lists.object(f.mNearObject as usize) else { return false };
@@ -151,7 +152,9 @@ fn installed_near(
     let members = if anchor.mSelectedByCheck != 0 && !source.mUnits.items.is_empty() {
         source.mUnits.items.clone()
     } else {
-        let Some(candidates) = records.rebuild_candidates(f.mNearObject, &mut geometry) else { return false };
+        let Some(candidates) = records.rebuild_candidates(f.mNearObject, &mut geometry, sim_world) else {
+            return false;
+        };
         candidates.members
     };
     members.into_iter().all(|id| valid_source(map, super::world_views::placement_source(world, None, id, f.mNearMode)))
@@ -284,6 +287,7 @@ pub(super) fn installed_creation(
     trigger: super::trigger_members::OfflineTrigger,
     object: &super::elements::EESMObject,
     continents: Option<&crate::astar::cm::EeAStarCmRecord>,
+    sim_world: &crate::World,
 ) -> bool {
     use crate::unit_ids::{
         EEUnitCategory as Category,
@@ -358,7 +362,7 @@ pub(super) fn installed_creation(
         (0, 0, _) if off_map => marker,
         (1, 0, Some(a)) if a.mFields.mSelectMode == 1 => land && installed_continent(world, map, a, continents),
         (1, 0, Some(a)) => installed_rectangle(map, a),
-        (0, 1, _) => land && installed_near(world, map, &records, f),
+        (0, 1, _) => land && installed_near(world, map, &records, f, sim_world),
         _ => false,
     };
     if !supported {
@@ -781,16 +785,17 @@ pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
     h: &mut H,
     object: u32,
     f: &EeScenarioObjectFields,
+    sim_world: &mut crate::World,
 ) {
-    let count = h.read(ScenarioRead::Random(f.mMinCount as i32, f.mMaxCount as i32)) as u32;
+    let count = h.read(ScenarioRead::Random(f.mMinCount as i32, f.mMaxCount as i32), sim_world) as u32;
     for _ in 0..count {
-        for player in choose_player_recorded(h, f.mOwner as i32, true, true).1 {
-            if h.read(ScenarioRead::PlayerExists(player)) == 0 {
+        for player in choose_player_recorded(h, f.mOwner as i32, true, true, sim_world).1 {
+            if h.read(ScenarioRead::PlayerExists(player), sim_world) == 0 {
                 continue;
             }
-            let Some(unit_type) = h.pick_object_class(object) else { continue };
-            if h.read(ScenarioRead::ClassExists(unit_type as i32)) != 0 {
-                h.create_unit(player, unit_type as i32);
+            let Some(unit_type) = h.pick_object_class(object, sim_world) else { continue };
+            if h.read(ScenarioRead::ClassExists(unit_type as i32), sim_world) != 0 {
+                h.create_unit(player, unit_type as i32, sim_world);
             }
         }
     }
@@ -814,7 +819,7 @@ mod tests {
             assert_eq!(op, super::super::effect_trace::Trace::ObjectPick);
             self.picks.remove(0)
         }
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             match op {
                 ScenarioRead::Random(a, b) => {
                     self.log.push(format!("random {a} {b}"));
@@ -829,14 +834,14 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn create_unit(&mut self, player: i32, unit_type: i32) {
+        fn create_unit(&mut self, player: i32, unit_type: i32, _sim_world: &mut crate::World) {
             self.log.push(format!("unit {player} {unit_type}"));
         }
     }
 
-    fn create_units(h: &mut World, object: u32, f: &EeScenarioObjectFields) -> bool {
+    fn create_units(h: &mut World, object: u32, f: &EeScenarioObjectFields, sim_world: &mut crate::World) -> bool {
         if creates(f, h.list.len()) {
-            create_new(h, object, f);
+            create_new(h, object, f, sim_world);
             return true;
         }
         let mut copies = Copies { next: 0, count: h.list.len() };
@@ -870,39 +875,41 @@ mod tests {
 
     #[test]
     fn an_empty_object_creates_a_random_count_for_the_chosen_owner() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
         w.picks = vec![5, -1, 9];
         // owner 9: player 3; the draw answers the maximum
         let f = EeScenarioObjectFields { mOwner: 9, mMinCount: 1, mMaxCount: 3, ..Default::default() };
-        assert!(create_units(&mut w, 4, &f));
+        assert!(create_units(&mut w, 4, &f, sim_world));
         // no class (-1) and a class missing from the table (9) make nothing
         assert_eq!(w.log, ["random 1 3", "unit 3 5"]);
         // a missing owner makes nothing either
         let mut w = world();
         let f = EeScenarioObjectFields { mOwner: 11, mMinCount: 2, mMaxCount: 2, ..Default::default() };
-        assert!(create_units(&mut w, 4, &f));
+        assert!(create_units(&mut w, 4, &f, sim_world));
         assert_eq!(w.log, ["random 2 2"]);
     }
 
     #[test]
     fn an_object_containing_units_copies_the_living_ones_for_the_first_units_player() {
+        let sim_world = &mut crate::World::new();
         let mut w = world();
         // unit 0 is gone, unit 2 dead: the player is unit 1's (2); units 1 and 3 copied
         w.list = vec![0, 1, 2, 3];
         let f = EeScenarioObjectFields { mIsSelectOnMap: true, mIsDynamic: true, ..Default::default() };
-        assert!(!create_units(&mut w, 4, &f));
+        assert!(!create_units(&mut w, 4, &f, sim_world));
         assert_eq!(w.log, ["unit 2 20 0 1", "unit 2 22 0 3"]);
         // a static object with units that does not pick on the map copies too; a dynamic one creates
         let mut w = world();
         w.list = vec![3];
-        assert!(!create_units(&mut w, 4, &EeScenarioObjectFields::default()));
+        assert!(!create_units(&mut w, 4, &EeScenarioObjectFields::default(), sim_world));
         assert_eq!(w.log, ["unit 3 22 0 0"]);
         let mut w = world();
         w.list = vec![3];
         w.picks = vec![7];
         let f =
             EeScenarioObjectFields { mIsDynamic: true, mOwner: 8, mMinCount: 1, mMaxCount: 1, ..Default::default() };
-        assert!(create_units(&mut w, 4, &f));
+        assert!(create_units(&mut w, 4, &f, sim_world));
         assert_eq!(w.log, ["random 1 1", "unit 2 7"]);
     }
 }

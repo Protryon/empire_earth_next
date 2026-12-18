@@ -3,16 +3,17 @@ use crate::screens::panel_groups::{c_printf, PrintArg};
 use ee_sim::scenario::text_file::{Action, ErrorArgs, Transfer};
 
 pub(crate) fn transfer_text(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     view: Option<ee_sim::world::WorldView<'_>>,
     manager: Option<ee_sim::ids::ScenarioManagerId>,
     file: &mut ee_base::fs::spec::FileSpec,
     action: Action,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     let mut transfer = Transfer::new(view, manager, file, action);
     let mut pending = None;
     loop {
-        match owner.update(|world| transfer.resume(world, pending.take())) {
+        match transfer.resume(sim_world, pending.take()) {
             Ok(status) => return status,
             Err(error) => {
                 let (resource, args) = error.details();

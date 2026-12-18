@@ -6,8 +6,8 @@
 use core::ffi::c_void;
 
 use crate::gamecpp::records::{
-    complex_of_in, cx, g_player, g_world, rts, stats, try_with_class, try_with_class_in, try_with_unit_class_in, uc,
-    uc_at, uc_at_in, un, unit_class_in, unit_handle_opt_in, unit_player_in, world_current_player,
+    complex_of_in, current_player_in, cx, player_at, rts, stats, try_with_class_in, try_with_unit_class_in, uc,
+    uc_at_in, un, unit_class_in, unit_handle_opt_in, unit_player_in,
 };
 use crate::screens::editor_actions as a;
 use crate::screens::editor_place as pl;
@@ -40,6 +40,7 @@ pub(crate) fn native(
     t: Option<&mut GeTransformation>,
     integers: &[i32],
     f: &mut [f32],
+    sim_world: &mut ee_sim::World,
 ) -> Option<isize> {
     const SEA: u32 = EE_SCREENS_SEAX_SEA;
     const SEW: u32 = EE_SCREENS_SEAX_SEW;
@@ -86,119 +87,135 @@ pub(crate) fn native(
     // the C++'s (long)i[k] (and its conversion to unsigned long)
     let l = |k: usize| i(k) as i32;
     let u = |k: usize| i(k) as i32 as u32;
-    let map = || crate::gamecpp::records::world_rts().mMap as *mut c_void;
+    let map = || crate::gamecpp::records::world_rts(&sim_world.shared).mMap as *mut c_void;
     // `EEUnitClass::IsLandBuilding()` (its class body)
     let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
-    let terrain = || crate::rts::map::terrain_mut(crate::gamecpp::map::world_map());
+    let terrain = || crate::rts::map::terrain_mut(crate::gamecpp::map::map_in(sim_world));
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
-    let cell = match owner {
-        Some(owner) => owner,
-        None => crate::sim_world::cell(),
-    };
-    let class_at = |idx: usize| match owner {
-        Some(owner) => uc_at_in(owner, idx),
-        None => uc_at(idx),
-    };
-    let u_class = |u: usize| unit_class_in(cell, u);
-    let u_player = |u: usize| unit_player_in(cell, u);
-    let u_complex = |u: usize| complex_of_in(cell, u);
+
+    let class_at = |idx: usize| uc_at_in(sim_world, idx);
+    let u_class = |u: usize, sim_world: &mut ee_sim::World| unit_class_in(u, sim_world);
+    let u_player = |u: usize, sim_world: &mut ee_sim::World| unit_player_in(u, sim_world);
+    let u_complex = |u: usize, sim_world: &mut ee_sim::World| complex_of_in(u, sim_world);
     use crate::gamecpp::map::editor_tile_at;
     Some(match op {
         PAINT_RECT => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_paint_rect(cell, map(), [l(0), l(1), l(2), l(3)], l(4), l(5));
+            crate::gamecpp::map_more::ee_gamecpp_mx_paint_rect(owner?, map(), [l(0), l(1), l(2), l(3)], l(4), l(5));
             0
         }
         SEA_CLIFFS | SEW_CLIFFS => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_update_cliffs(cell, map(), l(0), l(1), l(2), l(3));
+            crate::gamecpp::map_more::ee_gamecpp_mx_update_cliffs(owner?, map(), l(0), l(1), l(2), l(3));
             0
         }
         FLAT_CLIFFS => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_remove_flat_cliffs(cell, map(), u(0), u(1), u(2), u(3));
+            crate::gamecpp::map_more::ee_gamecpp_mx_remove_flat_cliffs(owner?, map(), u(0), u(1), u(2), u(3));
             0
         }
         PAINT_TERRAIN => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_paint(cell, map(), l(0), l(1), l(2));
+            crate::gamecpp::map_more::ee_gamecpp_mx_paint(owner?, map(), l(0), l(1), l(2));
             0
         }
         SEA_MM_RECT => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([l(0), l(1), l(2), l(3)]);
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([l(0), l(1), l(2), l(3)], sim_world);
             0
         }
         SEA_MM_REFRESH | EE_SCREENS_SEAX_MINIMAP_REFRESH => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh();
+            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(sim_world);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_SET_MAP => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(map() as usize);
+            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(map() as usize, sim_world);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all();
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all(sim_world);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_REDRAW => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw();
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
             0
         }
         ROTATE => {
             crate::screens::editor_actions_ffi::ee_screens_seu_rotate(
                 owner.expect("editor rotation requires a world"),
                 f[0],
+                sim_world,
             );
             0
         }
-        PLAYER_COUNT => crate::gamecpp::records::world_rts().mNumPlayers as i32 as isize,
-        LOCAL_PLAYER => crate::gamecpp::player_id(world_current_player(g_world())) as i32 as isize,
+        PLAYER_COUNT => crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers as i32 as isize,
+        LOCAL_PLAYER => crate::gamecpp::player_id(current_player_in(&sim_world.shared), sim_world) as i32 as isize,
         SEP_PITCHES => uc(class_at(i(0) as usize)).mPitchesWithTerrain as isize,
         HAS_COMPLEX => un(p).mComplexUnit.is_some() as isize,
-        TURNS => (uc(u_class(p)).mAngularAcceleration > 0.0) as isize,
-        SEU_PATH_POINT | EE_SCREENS_SEAX_UNIT_PATH_POINT => (uc(u_class(p)).mUnitType == PATH_POINT) as isize,
-        EE_SCREENS_SEAX_UNIT_RESOURCE => (uc(u_class(p)).mCategory == CATEGORY_RESOURCE) as isize,
+        TURNS => (uc(u_class(p, sim_world)).mAngularAcceleration > 0.0) as isize,
+        SEU_PATH_POINT | EE_SCREENS_SEAX_UNIT_PATH_POINT => {
+            (uc(u_class(p, sim_world)).mUnitType == PATH_POINT) as isize
+        }
+        EE_SCREENS_SEAX_UNIT_RESOURCE => (uc(u_class(p, sim_world)).mCategory == CATEGORY_RESOURCE) as isize,
         OFF_MAP => (rts(p).mTileX == -10000 && rts(p).mTileY == -10000) as isize,
         ON_TILE | EE_SCREENS_SEAX_UNIT_ON_TILE => rts(p).mTileNode.is_some() as isize,
-        SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => u_player(p) as isize,
-        EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (u_player(p) == q) as isize,
+        SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => u_player(p, sim_world) as isize,
+        EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (u_player(p, sim_world) == q) as isize,
         CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
-        CARGO => unit_handle_opt_in(cell, cx(p).mCargo[q as u32 as usize]) as isize,
+        CARGO => unit_handle_opt_in(cx(p).mCargo[q as u32 as usize], sim_world) as isize,
         KILL_CARGO => {
-            ee_sim::units::cu_cargo::kill_cargo(&mut ee_sim::units::cu_body::game::Game::for_owner(cell), p as u64);
+            ee_sim::units::cu_cargo::kill_cargo(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner?),
+                p as u64,
+                sim_world,
+            );
             0
         }
         EE_SCREENS_SEAX_UNIT_KILL | EE_SCREENS_SEAX_COMPLEX_KILL => {
-            ee_sim::units::unit_calls::game::kill_for(cell, p as u64, false, false, false);
+            ee_sim::units::unit_calls::game::kill_for(owner?, p as u64, false, false, false, sim_world);
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
-            ee_sim::units::player_units::kill_unit(cell, u_player(p) as u64, p as u64, false);
+            ee_sim::units::player_units::kill_unit(owner?, u_player(p, sim_world) as u64, p as u64, false, sim_world);
             0
         }
         EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX => {
-            ee_sim::units::player_units::kill_unit(cell, p as u64, q as u64, false);
+            ee_sim::units::player_units::kill_unit(owner?, p as u64, q as u64, false, sim_world);
             0
         }
-        EE_SCREENS_SEAX_PLANT_CAN_PLACE => {
-            ee_sim::units::uu_ffi::can_build_at(cell, g_player(0) as u64, i(0), [i(1), i(2)], false) as isize
-        }
+        EE_SCREENS_SEAX_PLANT_CAN_PLACE => ee_sim::units::uu_ffi::can_build_at(
+            owner?,
+            player_at(&sim_world.shared, 0) as u64,
+            i(0),
+            [i(1), i(2)],
+            false,
+            sim_world,
+        ) as isize,
         EE_SCREENS_SEAX_PLANT_CREATE => {
-            let player = crate::gamecpp::player_id(g_player(0));
+            let player = crate::gamecpp::player_id(player_at(&sim_world.shared, 0), sim_world);
             let class = class_at(i(0) as usize) as u64;
-            ee_sim::units::uck_dispatch::game::create_unit(cell, class, 0, [l(1), l(2)], player as i32, false);
+            ee_sim::units::uck_dispatch::game::create_unit(
+                owner?,
+                class,
+                0,
+                [l(1), l(2)],
+                player as i32,
+                false,
+                sim_world,
+            );
             0
         }
         EE_SCREENS_SEAX_PAUSE_POST => {
             crate::gamecpp::globals::graphics_post_pause();
             0
         }
-        EE_SCREENS_SEAX_PLAYER => g_player(i(0) as usize) as isize,
+        EE_SCREENS_SEAX_PLAYER => player_at(&sim_world.shared, i(0) as usize) as isize,
         EE_SCREENS_SEAX_PLAYER_HUMAN => {
-            (cell.inspect(std::panic::Location::caller(), |w| ee_sim::units::player_kind::kind_of(w, p as u64))
-                == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human) as isize
+            (({
+                let w = &*sim_world;
+                ee_sim::units::player_kind::kind_of(w, p as u64)
+            }) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human) as isize
         }
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
             let complex = rts(p).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let foundation = complex && cx(p).mIsFoundation;
-            ee_sim::units::unit_calls::game::load_media(cell, p as u64, foundation);
+            ee_sim::units::unit_calls::game::load_media(owner?, p as u64, foundation, sim_world);
             0
         }
         EE_SCREENS_SEAX_CLASS => class_at(i(0) as usize) as isize,
@@ -207,25 +224,22 @@ pub(crate) fn native(
             f[0] = uc(p).mCruiseAltitude;
             0
         }
-        EE_SCREENS_SEAX_UNIT_TRANSPORTS => (uc(u_class(p)).mTransportCapacity > 0) as isize,
+        EE_SCREENS_SEAX_UNIT_TRANSPORTS => (uc(u_class(p, sim_world)).mTransportCapacity > 0) as isize,
         EE_SCREENS_SEAX_COMPLEX_ROOM_FOR => (cx(p).mCargoRoom >= uc(q).mWeight) as isize,
         EE_SCREENS_SEAX_CLASS_CAN_ENTER => {
-            let other = try_with_unit_class_in(cell, q, |class| class.fields);
+            let other = try_with_unit_class_in(q, |class| class.fields, sim_world);
             let Some(other) = other else {
                 return Some(0);
             };
             let check = |class: &ee_sim::world::UnitClass| {
                 (ee_sim::units::cls_answers::ee_units_cls_can_enter(&class.fields, &other) != 0) as isize
             };
-            match owner {
-                Some(owner) => try_with_class_in(owner, p, check),
-                None => try_with_class(p, check),
-            }
-            .unwrap_or(0)
+            try_with_class_in(sim_world, p, check).unwrap_or(0)
         }
         EE_SCREENS_SEAX_CREATE_AT_WORLD => {
-            let mat = crate::gamecpp::records::world_rts().mTransformation.m;
-            ee_sim::units::uck_dispatch::game::create_unit_at(cell, p as u64, 0, Some(mat), i(0) as i64, 0) as isize
+            let mat = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation.m;
+            ee_sim::units::uck_dispatch::game::create_unit_at(owner?, p as u64, 0, Some(mat), i(0) as i64, 0, sim_world)
+                as isize
         }
         EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
             let change = if op == EE_SCREENS_SEAX_UNIT_CLOAKED {
@@ -233,36 +247,48 @@ pub(crate) fn native(
             } else {
                 sys::CloakChange::Cloakable(true)
             };
-            cell.update(std::panic::Location::caller(), |world| change.apply_to_complex(world, p as u64));
+            ({
+                let world = &mut *sim_world;
+                change.apply_to_complex(world, p as u64)
+            });
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {
-            ee_sim::units::cu_body::game::set_built(cell, u_complex(p) as u64, true, false, true);
+            ee_sim::units::cu_body::game::set_built(
+                owner?,
+                u_complex(p, sim_world) as u64,
+                true,
+                false,
+                true,
+                sim_world,
+            );
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {
             let animation = i(0) as i32 as i64;
             ee_sim::units::cu_body::set_animation(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(cell),
-                u_complex(p) as u64,
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner?),
+                u_complex(p, sim_world) as u64,
                 animation,
                 -1,
                 false,
+                sim_world,
             );
             0
         }
         EE_SCREENS_SEAX_UNIT_POWERED => (stats(ee_sim::ids::StatsHandle::opt_raw(un(p).mStats)).mPower > 0) as isize,
         EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT | EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX => {
             ee_sim::units::cu_cargo::load_cargo(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(cell),
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner?),
                 p as u64,
-                u_complex(q) as u64,
+                u_complex(q, sim_world) as u64,
                 false,
                 false,
+                sim_world,
             );
             0
         }
-        EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => u_class(p) as isize,
+        EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => u_class(p, sim_world) as isize,
         EE_SCREENS_SEAX_LEVEL_GROUND | SEP_LEVEL => {
             let site = if op == SEP_LEVEL {
                 if owner.is_none() {
@@ -273,7 +299,10 @@ pub(crate) fn native(
                 sys::LevelSite::Placed(p as u64)
             };
             let mesh = map() as u64;
-            cell.update(std::panic::Location::caller(), |w| site.level(w, mesh, &mut f[0]));
+            ({
+                let w = &mut *sim_world;
+                site.level(w, mesh, &mut f[0])
+            });
             0
         }
         // the terrain mesh's statements (GETerrainMesh's inline members over its Rust object)
@@ -306,31 +335,35 @@ pub(crate) fn native(
         // the map's tiles and their unit lists
         SEA_TILE => (tile(i(0), i(1)) != 0) as isize,
         EE_SCREENS_SEAX_TILE_HEIGHT => {
-            let Some(z) = editor_tile_at(i(0), i(1), |tile| tile.height()) else { return Some(0) };
+            let Some(z) = editor_tile_at(crate::gamecpp::map::map_in(sim_world), i(0), i(1), |tile| tile.height())
+            else {
+                return Some(0);
+            };
             f[0] = z;
             1
         }
         EE_SCREENS_SEAX_TILE_SET_HEIGHT => {
-            editor_tile_at(i(0), i(1), |tile| tile.set_height(f[0]));
+            editor_tile_at(crate::gamecpp::map::map_in(sim_world), i(0), i(1), |tile| tile.set_height(f[0]));
             0
         }
         SEP_TERRAIN_PITCH => {
-            f[0] = ee_sim::terrain::ground::editor_pitch(cell, t.expect("terrain pitch transformation"));
+            f[0] = ee_sim::terrain::ground::editor_pitch(owner?, t.expect("terrain pitch transformation"), sim_world);
             0
         }
         // `gWorld.GetUnit(id)`, `gWorld.GetPlayer(p)->GetUnit(id)`
         SEU_UNIT | EE_SCREENS_SEAX_UNIT_BY_ID => {
             let id = if op == SEU_UNIT { q as u32 } else { i(0) as u32 };
-            crate::rts::world::unit(cell, &crate::gamecpp::records::world_rts(), id) as isize
+            crate::rts::world::unit(&crate::gamecpp::records::world_rts(&sim_world.shared), id, sim_world) as isize
         }
-        SEU_PLAYER_UNIT => cell.inspect(std::panic::Location::caller(), |world| {
-            let player = crate::gamecpp::records::g_player(p as i32 as u32 as usize);
+        SEU_PLAYER_UNIT => {
+            let world = &*sim_world;
+            let player = crate::gamecpp::records::player_at(&sim_world.shared, p as i32 as u32 as usize);
             ee_sim::units::player_units::player_unit_in(world, player as u64, q as u32)
                 .map_or(0, |record| record.as_handle() as isize)
-        }),
+        }
         // `gWorld.mMap->PrepareSave()`
         PREPARE_SAVE => {
-            crate::gamecpp::map::prepare_save();
+            crate::gamecpp::map::prepare_save(sim_world);
             0
         }
         SEA_TIME => ee_base::time::current_time() as i32 as isize,
@@ -350,21 +383,24 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CLASS_SMALL => (uc(p).mTileSize <= 1 && !land(p)) as isize,
         EE_SCREENS_SEAX_CLASS_LAND_BUILDING => land(p) as isize,
-        EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => (land(u_class(p)) && cx(u_complex(p)).mIsBuilt) as isize,
+        EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => {
+            (land(u_class(p, sim_world)) && cx(u_complex(p, sim_world)).mIsBuilt) as isize
+        }
         EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT => {
-            let class = u_class(p);
+            let class = u_class(p, sim_world);
             (land(class) && uc(class).mAirTrafficType != 0) as isize
         }
         EE_SCREENS_SEAX_CREATE_AT => {
             let mat = t.map(|transform| transform.m);
-            ee_sim::units::uck_dispatch::game::create_unit_at(cell, p as u64, 0, mat, i(0) as i64, 0) as isize
+            ee_sim::units::uck_dispatch::game::create_unit_at(owner?, p as u64, 0, mat, i(0) as i64, 0, sim_world)
+                as isize
         }
         EE_SCREENS_SEAX_PLAYERS_CLEAR => {
             SEAX_RMAP.lock().unwrap().0.clear();
             0
         }
         EE_SCREENS_SEAX_PLAYERS_PUSH => {
-            SEAX_RMAP.lock().unwrap().0.push(g_player(i(0) as usize));
+            SEAX_RMAP.lock().unwrap().0.push(player_at(&sim_world.shared, i(0) as usize));
             0
         }
         EE_SCREENS_SEAX_POINT_ZERO => {
@@ -386,6 +422,7 @@ pub(crate) fn native(
                 catalog.script_at(i(1) as u32),
                 (seed, map() as usize),
                 &mut point,
+                sim_world,
             );
             SEAX_RMAP.lock().unwrap().1 = point;
             0
@@ -403,15 +440,15 @@ pub(crate) fn native(
             0
         }
         SEA_ELEV => {
-            if let Some(rust) = crate::gamecpp::fx_world::current() {
-                crate::sim_world::WorldScope::with_current(|scope| {
-                    rust.elevation_changed(scope.token(), l(0).into(), l(1).into(), l(2).into(), l(3).into())
+            if let Some(rust) = crate::gamecpp::fx_world::current(sim_world) {
+                crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
+                    rust.elevation_changed(scope.token(), l(0).into(), l(1).into(), l(2).into(), l(3).into(), sim_world)
                 });
             }
             0
         }
         SEW_CAM => {
-            sys::ee_screenscpp_camera_set_location(f[0], f[1], f[2], true, true);
+            sys::ee_screenscpp_camera_set_location(f[0], f[1], f[2], true, true, sim_world, owner?);
             0
         }
         EE_SCREENS_SEAX_SLEEP => {
@@ -430,14 +467,14 @@ pub(crate) fn native(
             let _ = crate::rts::graphics::request_pause(false);
             0
         }
-        EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => owner.map_or(0, |owner| {
-            owner.inspect(std::panic::Location::caller(), |w| {
-                ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i(0) as u32)
-            })
+        EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => owner.map_or(0, |_owner| {
+            let w = &*sim_world;
+            ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i(0) as u32)
         }) as isize,
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
-            cell.inspect(std::panic::Location::caller(), |w| {
+            ({
+                let w = &*sim_world;
                 sys::facing_quarter_in(w, r.mTileX as i32, r.mTileY as i32)
             }) as isize
         }
@@ -451,6 +488,6 @@ pub(crate) fn native(
             }
             0
         }
-        _ => return crate::screens::editor_seax_more::more(op, p, q, integers),
+        _ => return crate::screens::editor_seax_more::more(op, p, q, integers, sim_world),
     })
 }

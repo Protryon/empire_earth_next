@@ -5,7 +5,6 @@ use ee_sim::ids::TechTreeId;
 use ee_sim::tech::nodes::EeTechTreeRecord;
 use ee_sim::tech::tech_ids::DatabaseEntry;
 use ee_sim::world::unit_class_fields::ButtonHandle;
-use std::panic::Location;
 
 use crate::gamecpp::persistent::Pf;
 
@@ -34,23 +33,38 @@ fn read_record(data: &ee_data::tables::SimulationData, f: Pf) -> (DatabaseEntry,
 /// Each allocation precedes its file reads. File callbacks run
 /// outside the database borrow. A failed node still receives its record before
 /// Unload, but is never indexed by the epoch.
-pub(super) fn load_epoch(cell: &crate::sim_world::WorldCell, tree: TechTreeId, index: usize, file: Pf) -> i64 {
-    let (epoch, data) =
-        cell.update(Location::caller(), |w| (w.tech_mut().prepare_epoch(tree, index), w.data().clone()));
+pub(super) fn load_epoch(
+    _cell: &crate::sim_world::WorldCell,
+    tree: TechTreeId,
+    index: usize,
+    file: Pf,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    let (epoch, data) = {
+        let w = &mut *sim_world;
+        (w.tech_mut().prepare_epoch(tree, index), w.data().clone())
+    };
     let mut node_count = 0;
     file.read_ulong(&mut node_count);
     let (entry, mut result) = read_record(&data, file);
     let epoch_id = entry.record.mID;
-    cell.update(Location::caller(), |w| w.tech_mut().load_database_epoch(epoch, entry));
+    ({
+        let w = &mut *sim_world;
+        w.tech_mut().load_database_epoch(epoch, entry)
+    });
     for _ in 0..node_count {
         if result != TB_OK {
             break;
         }
-        let node = cell.update(Location::caller(), |w| w.tech_mut().prepare_node(epoch));
+        let node = {
+            let w = &mut *sim_world;
+            w.tech_mut().prepare_node(epoch)
+        };
         let (entry, status) = read_record(&data, file);
         result = status as i32 as i64;
         let valid = result == TB_OK && entry.record.mID >= TB_FIRST_NODE_ID;
-        cell.update(Location::caller(), |w| {
+        ({
+            let w = &mut *sim_world;
             let s = w.tech_mut();
             s.load_database_node(node, entry);
             if valid {

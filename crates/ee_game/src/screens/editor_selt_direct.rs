@@ -41,9 +41,9 @@ pub(crate) fn new(
     id
 }
 
-pub(crate) fn post_editor(message: u32, p1: usize, p2: usize) {
+pub(crate) fn post_editor(message: u32, p1: usize, p2: usize, sim_world: &mut ee_sim::World) {
     use super::editor_form::EE_SCREENS_SEFM_LOAD_THREAD;
-    post(super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_LOAD_THREAD), message, p1, p2);
+    post(super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_LOAD_THREAD), message, p1, p2, sim_world);
 }
 
 /// Flush pending work before the scripted editor reads loaded names and tech trees.
@@ -52,9 +52,9 @@ pub(crate) fn drain_editor_queue() {
     queue::drain(super::editor_form_ffi::editor_handle(EE_SCREENS_SEFM_LOAD_THREAD));
 }
 
-pub(crate) fn post(thread: usize, message: u32, p1: usize, p2: usize) {
+pub(crate) fn post(thread: usize, message: u32, p1: usize, p2: usize, sim_world: &mut ee_sim::World) {
     let post = Command::Post { id: message, first: p1, second: p2 };
     if let Err(item) = queue::send(thread, post) {
-        super::editor_selt_ffi::discard_post(thread, item);
+        super::editor_selt_ffi::discard_post(thread, item, sim_world);
     }
 }

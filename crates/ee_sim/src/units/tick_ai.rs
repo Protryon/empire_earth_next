@@ -26,11 +26,14 @@ pub struct AiTick<'w> {
 impl<'w> TickLog<'w> {
     /// Sample the log after it advances. Collect the checksum under a read
     /// before the game loads scripts or samples a language model response.
-    pub fn after_log(self, log_open: bool, inputs: &i32) -> (TickCompletion<'w>, Option<AiTick<'w>>) {
+    pub fn after_log(
+        self,
+        log_open: bool,
+        inputs: &i32,
+        sim_world: &crate::World,
+    ) -> (TickCompletion<'w>, Option<AiTick<'w>>) {
         let owner = self.tick.owner;
-        let ai = owner
-            .inspect(|world| Tick::begin_in(world, self.time, log_open, inputs))
-            .map(|tick| AiTick { owner, tick });
+        let ai = Tick::begin_in(sim_world, self.time, log_open, inputs).map(|tick| AiTick { owner, tick });
         (TickCompletion { owner, clock: self.tick.clock }, ai)
     }
 
@@ -51,7 +54,7 @@ impl<'w> TickLog<'w> {
         let start =
             Start::Offline { store, publication: &mut publication, time: self.time, processed, scripts, victory };
         let pending = Decisions { owner, run: None };
-        if let Some(decisions) = pending.begin(start)? {
+        if let Some(decisions) = store.update(|world| pending.begin(start, world))? {
             decisions.replay(store, civilizations.expect("admitted script inputs"));
         }
         Ok(TickCompletion { owner, clock: self.tick.clock })
@@ -89,7 +92,7 @@ impl<'w> AiTick<'w> {
         let world = self.tick.publication.clone().read_for(store.as_ref());
         let scripts = ScriptInputs::standalone(store, &world, catalog);
         let pending = Decisions { owner: self.owner, run: Some(self.tick.start(scripts)) };
-        match pending.begin(Start::Prepared(input)) {
+        match store.update(|world| pending.begin(Start::Prepared(input), world)) {
             Ok(Some(decisions)) => decisions.replay(store, civilizations),
             Ok(None) => {}
             Err(Error::Ai(message)) => return Err(message),
@@ -106,11 +109,12 @@ impl<'w> AiTick<'w> {
         token: &'s crate::world::WorldRead<'s>,
         catalog: &'s [Entry],
         reply: Option<Delivery>,
+        sim_world: &mut crate::World,
     ) -> Option<Decisions<'w, 's>> {
         assert!(std::ptr::addr_eq(self.owner, owner), "AI tick belongs to another world");
         let run = self.tick.start(ScriptInputs::new(owner, token, catalog));
         Decisions { owner: self.owner, run: Some(run) }
-            .begin(Start::Prepared(TurnInput::Live(reply)))
+            .begin(Start::Prepared(TurnInput::Live(reply)), sim_world)
             .expect("only replay admission can fail")
     }
 }
@@ -142,16 +146,16 @@ pub struct Decisions<'w, 's> {
 }
 
 impl<'w, 's> Decisions<'w, 's> {
-    fn begin(mut self, start: Start<'s, '_>) -> Result<Option<Self>, Error> {
-        match self.advance(Some(start))? {
+    fn begin(mut self, start: Start<'s, '_>, sim_world: &mut crate::World) -> Result<Option<Self>, Error> {
+        match self.advance(Some(start), sim_world)? {
             Advance::Work => Ok(Some(self)),
             Advance::Done => Ok(None),
             Advance::Profile { .. } => unreachable!("micro scan has no strategy profile"),
         }
     }
 
-    fn advance(&mut self, initial: Option<Start<'s, '_>>) -> Result<Advance, Error> {
-        self.owner.update(|world| {
+    fn advance(&mut self, initial: Option<Start<'s, '_>>, sim_world: &mut crate::World) -> Result<Advance, Error> {
+        (|world: &mut crate::World| {
             if let Some(start) = initial {
                 let input = match start {
                     Start::Prepared(input) => input,
@@ -168,17 +172,17 @@ impl<'w, 's> Decisions<'w, 's> {
                 self.run.as_ref().expect("sampled turn").admit_in(world, input).map_err(Error::Ai)?;
             }
             Ok(self.run.as_mut().expect("admitted turn").advance_in(world))
-        })
+        })(sim_world)
     }
 
     fn replay(mut self, store: &WorldStore, civilizations: &BTreeMap<Vec<u8>, Civilization>) {
-        while let Some(request) = self.run() {
+        while let Some(request) = self.run(store) {
             match request {
                 Request::StartProfile => {}
-                Request::EndProfile => self.report_profile(0),
+                Request::EndProfile => store.update(|world| self.report_profile(0, world)),
                 Request::Civilization { player, path } => {
                     if let Some(choice) = civilizations.get(path) {
-                        choice.apply(store, player);
+                        store.update(|world| choice.apply(store, player, world));
                     }
                 }
             }
@@ -187,12 +191,12 @@ impl<'w, 's> Decisions<'w, 's> {
 
     /// Run through all internal decisions. Resume only after an external
     /// request returns, including a failed civilization file application.
-    pub fn run(&mut self) -> Option<Request> {
+    pub fn run(&mut self, store: &crate::world::game_hooks::WorldStore) -> Option<Request> {
         loop {
-            if let std::ops::ControlFlow::Break(request) = self.run.as_mut().expect("admitted turn").dispatch() {
+            if let std::ops::ControlFlow::Break(request) = self.run.as_mut().expect("admitted turn").dispatch(store) {
                 return request;
             }
-            match self.advance(None).expect("already admitted") {
+            match store.update(|world| self.advance(None, world)).expect("already admitted") {
                 Advance::Work => {}
                 Advance::Done => return None,
                 Advance::Profile { .. } => unreachable!("profile requires an external clock sample"),
@@ -202,8 +206,9 @@ impl<'w, 's> Decisions<'w, 's> {
 
     /// Resolve the current seat after sampling the clock. Report after
     /// releasing the arena, then commit the cursor on the next edit.
-    pub fn report_profile(&mut self, micros: i64) {
-        let Advance::Profile { session, player, time } = self.advance(None).expect("already admitted") else {
+    pub fn report_profile(&mut self, micros: i64, sim_world: &mut crate::World) {
+        let Advance::Profile { session, player, time } = self.advance(None, sim_world).expect("already admitted")
+        else {
             unreachable!("AI turn did not request a profile")
         };
         trace::ee_ai_trace_profile(&session, player, time, micros);

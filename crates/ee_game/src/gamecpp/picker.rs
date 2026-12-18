@@ -62,12 +62,13 @@ pub(crate) fn pick_default_at(
     at: [f32; 2],
     prefer_resources: i32,
     reference: bool,
+    sim_world: &mut ee_sim::World,
 ) -> P {
     let _world = super::WorldReadGuard::acquire();
     let _guard = PickGuard::acquire();
-    let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources);
+    let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources, sim_world);
     if reference && unit != 0 {
-        super::unit_reference(owner, unit);
+        super::unit_reference(owner, unit, sim_world);
     }
     unit
 }
@@ -94,17 +95,19 @@ pub fn reset() {
 /// pick.rs admits): its id, and its complex unit's physical model at the transformation, or its graphic's first model
 /// at its stats' scale.
 pub fn add_unit(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     unit: P,
     loc: &GeTransformation,
     pixel_size: f32,
+    sim_world: &ee_sim::World,
 ) {
     let mut picker = unit_picker();
     let index = picker.count;
     let free_camera = camera.free();
-    let (admitted, id, model, simple_graphic) =
-        super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, u| {
+    let (admitted, id, model, simple_graphic) = super::records::read_unit_in(
+        super::records::UnitKey::Handle(unit),
+        |world, u| {
             let class = &world.class(u.unit.mUnitClass?)?.fields;
             let add = EeGfxPickAdd {
                 count: index as u32,
@@ -130,8 +133,10 @@ pub fn add_unit(
                 None
             };
             Some((admitted, u.rts.mUnitID, model, simple_graphic))
-        })
-        .expect("live picker unit");
+        },
+        sim_world,
+    )
+    .expect("live picker unit");
     if !admitted {
         return;
     }
@@ -157,8 +162,7 @@ pub fn add_unit(
     picker.count += 1;
 }
 
-struct Walk<'a> {
-    owner: &'a crate::sim_world::WorldCell,
+struct Walk {
     viewport: GeViewport,
     orthographic: bool,
     ids: Vec<u32>,
@@ -166,6 +170,7 @@ struct Walk<'a> {
 
 #[derive(Clone, Copy)]
 struct Candidate {
+    viewer: P,
     id: ee_sim::ids::UnitId,
     owner: P,
     land_building: bool,
@@ -180,47 +185,57 @@ impl Candidate {
     }
 }
 
-impl PickHost for Walk<'_> {
+impl PickHost for Walk {
     type Candidate = Candidate;
     type Picked = P;
-    fn find_unit(&mut self, _: u32, id: u32) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
-        let key = super::records::UnitKey::message(id)?;
-        let gaia = super::records::g_player(0) as u64;
-        super::records::read_unit_in(self.owner, key, |world, u| {
-            let class = &world.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-            let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
-            let facts = EeGfxPickUnit {
-                complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
-                gaia: owner == gaia,
-                wall: class.mIsWall,
-                hit_points: u.unit.mHitPoints,
-                family: class.mFamily,
-                category: class.mCategory,
-                resource_type: u.unit.mResourceType,
-                resource_amount: u.unit.mResourceAmount as i32,
-            };
-            Some((
-                Candidate {
-                    id: world.units().id_of_handle(u.as_handle())?,
-                    owner: owner as P,
-                    land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory as usize),
-                },
-                EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX },
-            ))
-        })
+    fn find_unit(
+        &mut self,
+        _: u32,
+        id: u32,
+        sim_world: &ee_sim::World,
+    ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
+        let key = super::records::UnitKey::message(id, sim_world)?;
+        let gaia = super::records::player_at(&sim_world.shared, 0) as u64;
+        super::records::read_unit_in(
+            key,
+            |world, u| {
+                let class = &world.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
+                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                let facts = EeGfxPickUnit {
+                    complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
+                    gaia: owner == gaia,
+                    wall: class.mIsWall,
+                    hit_points: u.unit.mHitPoints,
+                    family: class.mFamily,
+                    category: class.mCategory,
+                    resource_type: u.unit.mResourceType,
+                    resource_amount: u.unit.mResourceAmount as i32,
+                };
+                Some((
+                    Candidate {
+                        viewer: super::map::local_player(world),
+                        id: world.units().id_of_handle(u.as_handle())?,
+                        owner: owner as P,
+                        land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory as usize),
+                    },
+                    EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX },
+                ))
+            },
+            sim_world,
+        )
     }
 
     fn ask(&mut self, unit: Self::Candidate, question: EeGfxPickQuestion) -> bool {
         if question == EeGfxPickQuestion::LandBuilding {
             return unit.land_building;
         }
-        let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as P;
+        let current = unit.viewer;
         super::map::player_is_ally(current, unit.owner)
     }
 
-    fn group_nonempty(&mut self) -> bool {
-        let player = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-        super::message::with_selected_members(self.owner, player, |members| !members.is_empty())
+    fn group_nonempty(&mut self, sim_world: &ee_sim::World) -> bool {
+        let player = crate::gamecpp::map::local_player(sim_world);
+        super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
     }
 
     fn pixel_size(&mut self, entry: &EeGfxPickEntry) -> f32 {
@@ -244,40 +259,46 @@ impl PickHost for Walk<'_> {
         )
     }
 
-    fn carrier(&mut self, unit: Self::Candidate) -> Option<P> {
-        super::records::read_unit_in(self.owner, super::records::UnitKey::Id(unit.id), |world, _| {
-            unit.carrier(world.units())
-        })
+    fn carrier(&mut self, unit: Self::Candidate, sim_world: &ee_sim::World) -> Option<P> {
+        super::records::read_unit_in(
+            super::records::UnitKey::Id(unit.id),
+            |world, _| unit.carrier(world.units()),
+            sim_world,
+        )
     }
 
-    fn box_unit(&mut self, _: u32, id: u32) -> Option<EeGfxPickBoxUnit> {
-        let key = super::records::UnitKey::message(id)?;
-        super::records::read_unit_in(self.owner, key, |w, u| {
-            let units = w.units();
-            let uid = units.id_of_handle(u.as_handle())?;
-            let (_, oid) = super::records::outer_part_with_id_in(units, uid, u.as_handle() as P);
-            let outer = units.get(oid).expect("live outer unit");
-            let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-            let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.as_handle());
-            Some(EeGfxPickBoxUnit {
-                complex: u.unit.mComplexUnit.is_some(),
-                pickable: ee_sim::units::cls_dispatch::pickable(
-                    class.mCategory as usize,
-                    class.mUnitType,
-                    class.mIsFlare,
-                ),
-                alive: u.unit.mHitPoints > 0,
-                category: class.mCategory,
-                unit_type: class.mUnitType,
-                player,
-                outer_id: outer.rts.mUnitID,
-                outer_land_building: outer
-                    .unit
-                    .mUnitClass
-                    .and_then(|id| w.class(id))
-                    .is_some_and(|c| ee_sim::units::cls_dispatch::is_land_building(c.fields.mCategory as usize)),
-            })
-        })
+    fn box_unit(&mut self, _: u32, id: u32, sim_world: &ee_sim::World) -> Option<EeGfxPickBoxUnit> {
+        let key = super::records::UnitKey::message(id, sim_world)?;
+        super::records::read_unit_in(
+            key,
+            |w, u| {
+                let units = w.units();
+                let uid = units.id_of_handle(u.as_handle())?;
+                let (_, oid) = super::records::outer_part_with_id_in(units, uid, u.as_handle() as P);
+                let outer = units.get(oid).expect("live outer unit");
+                let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
+                let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.as_handle());
+                Some(EeGfxPickBoxUnit {
+                    complex: u.unit.mComplexUnit.is_some(),
+                    pickable: ee_sim::units::cls_dispatch::pickable(
+                        class.mCategory as usize,
+                        class.mUnitType,
+                        class.mIsFlare,
+                    ),
+                    alive: u.unit.mHitPoints > 0,
+                    category: class.mCategory,
+                    unit_type: class.mUnitType,
+                    player,
+                    outer_id: outer.rts.mUnitID,
+                    outer_land_building: outer
+                        .unit
+                        .mUnitClass
+                        .and_then(|id| w.class(id))
+                        .is_some_and(|c| ee_sim::units::cls_dispatch::is_land_building(c.fields.mCategory as usize)),
+                })
+            },
+            sim_world,
+        )
     }
 
     fn push(&mut self, id: u32) {
@@ -286,16 +307,21 @@ impl PickHost for Walk<'_> {
 }
 
 impl PickerFields {
-    fn walk<'a>(&mut self, owner: &'a crate::sim_world::WorldCell) -> (Walk<'a>, &mut [EeGfxPickEntry]) {
+    fn walk(&mut self) -> (Walk, &mut [EeGfxPickEntry]) {
         (
-            Walk { owner, viewport: self.viewport, orthographic: self.orthographic, ids: Vec::new() },
+            Walk { viewport: self.viewport, orthographic: self.orthographic, ids: Vec::new() },
             &mut self.entries[..self.count as usize],
         )
     }
 }
 
 /// EEUnitPicker::FindUnit: PickUnit's search (the picker's lock held), over the frame's view (ee_gfx pick_walk.rs).
-fn find_unit(owner: &crate::sim_world::WorldCell, point: Ge2DPoint, prefer_resources: i32) -> P {
+fn find_unit(
+    owner: &crate::sim_world::WorldCell,
+    point: Ge2DPoint,
+    prefer_resources: i32,
+    sim_world: &ee_sim::World,
+) -> P {
     let mut k = unit_picker();
     let Some(models) = k.models.upgrade() else { return 0 };
     let view = EeGfxPickView {
@@ -305,8 +331,9 @@ fn find_unit(owner: &crate::sim_world::WorldCell, point: Ge2DPoint, prefer_resou
         free_camera: owner.shared().camera.free(),
         window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
     };
-    let (mut host, entries) = k.walk(owner);
-    pick_walk::find_unit(&mut host, &models, entries, &view, point, prefer_resources != 0).unwrap_or_default()
+    let (mut host, entries) = k.walk();
+    pick_walk::find_unit(&mut host, &models, entries, &view, point, prefer_resources != 0, sim_world)
+        .unwrap_or_default()
 }
 
 /// The game's unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`).
@@ -349,22 +376,22 @@ pub enum PickScope {
 
 /// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units of `scope` and of
 /// a type inside a screen rectangle's frustum.
-pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32) -> Vec<u32> {
+pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_world: &ee_sim::World) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
     let _guard = PickGuard::acquire();
     let mut picker = unit_picker();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
-    let (mut host, entries) = picker.walk(crate::sim_world::cell());
+    let (mut host, entries) = picker.walk();
     if !entries.is_empty() {
         let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
         let unit_type = Some(unit_type as u32).filter(|&t| t != 0);
         match scope {
             PickScope::Pickable => {
-                pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), unit_type);
+                pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), unit_type, sim_world);
             }
             PickScope::Owned(player) => {
-                pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, unit_type);
+                pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, unit_type, sim_world);
             }
         }
     }
@@ -380,7 +407,7 @@ mod tests {
     fn a_ranked_pick_cannot_follow_a_recycled_slot() {
         let mut units = Units::new();
         let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
-        let hit = Candidate { id, owner: 0, land_building: false };
+        let hit = Candidate { viewer: 0, id, owner: 0, land_building: false };
         assert_eq!(hit.carrier(&units), Some(handle as P));
         units.remove(id).unwrap();
         let (next, _) = units.insert(Box::new(Unit::new(false)), false);

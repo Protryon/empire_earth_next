@@ -39,8 +39,8 @@ impl AcceptedReplant {
     /// Both connected games and standalone playback use this entry point.
     /// WorldStore playback has no live route to resubmit proposals.
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn GameWorld) {
-        self.into_pass().apply(owner);
+    pub fn apply(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
+        self.into_pass().apply(owner, sim_world);
     }
 
     #[cfg(not(test))]
@@ -95,8 +95,8 @@ impl ReplantOrders {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn apply(self, owner: &dyn GameWorld) {
-        super::UnitPass::Replant(ReplantPass::Selected(self)).apply(owner);
+    pub(crate) fn apply(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
+        super::UnitPass::Replant(ReplantPass::Selected(self)).apply(owner, sim_world);
     }
 }
 
@@ -129,15 +129,21 @@ impl ReplantOrders {
         plot.approved(world, self.player).then_some(plot)
     }
 
-    pub(super) fn plant(self, owner: &dyn GameWorld, plot: Option<FarmPlot>) -> Option<ReplantPass> {
+    pub(super) fn plant(
+        self,
+        owner: &dyn GameWorld,
+        plot: Option<FarmPlot>,
+        sim_world: &mut crate::World,
+    ) -> Option<ReplantPass> {
         if let Some(plot) = plot {
-            crate::units::uc_create::game::replant(owner, plot, self.player);
+            crate::units::uc_create::game::replant(owner, plot, self.player, sim_world);
         }
         // A refusal on one plot does not cancel later group members.
         if !self.remaining.is_empty() {
             return Some(ReplantPass::Selected(self));
         }
-        crate::app::active::flush_world(owner);
+        crate::app::active::flush_world(owner, sim_world);
+        owner.flush_outputs_in(sim_world);
         None
     }
 }

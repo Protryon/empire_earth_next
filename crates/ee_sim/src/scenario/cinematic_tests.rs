@@ -47,7 +47,7 @@ impl Cinematic for Log {
     fn set_in_cinematic(&mut self, enabled: bool) {
         self.cinematic = enabled
     }
-    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R) -> R {
+    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R, _sim_world: &mut crate::World) -> R {
         let result = step(
             &mut crate::scenario::world_views::ScenarioEdit::new(&mut self.fixture.world, None)
                 .transition(self.fixture.id),
@@ -75,32 +75,34 @@ impl Cinematic for Log {
     fn num_players(&mut self) -> u32 {
         self.players
     }
-    fn restore_camera(&mut self) {
+    fn restore_camera(&mut self, _sim_world: &mut crate::World) {
         let f = self.manager().fields;
         self.log.push(Restore(f.mSavedCameraMode, f.mSavedZoom))
     }
-    fn restore_game_speed(&mut self) {}
+    fn restore_game_speed(&mut self, _sim_world: &mut crate::World) {}
     fn save_game_speed(&mut self) {}
-    fn save_camera(&mut self) {
+    fn save_camera(&mut self, _sim_world: &mut crate::World) {
         let mode = self.mode;
         self.manager().fields.mSavedCameraMode = mode
     }
-    fn unselect(&mut self, index: u32) {
+    fn unselect(&mut self, index: u32, _sim_world: &mut crate::World) {
         self.log.push(Unselect(index))
     }
-    fn copy_selection(&mut self, index: u32) {
+    fn copy_selection(&mut self, index: u32, _sim_world: &mut crate::World) {
         self.log.push(CopySelection(index))
     }
 }
 #[test]
 fn an_end_outside_a_cinematic_changes_nothing() {
+    let sim_world = &mut crate::World::new();
     let mut l = Log::default();
-    end_cinematic(&mut l);
+    end_cinematic(&mut l, sim_world);
     assert_eq!(l.log, vec![Check]);
 }
 
 #[test]
 fn the_end_delays_the_other_triggers_and_restores_the_camera() {
+    let sim_world = &mut crate::World::new();
     let mut l = Log::default();
     l.manager().fields.mTime = 10_500.0;
     l.manager().fields.mCinematicStartTime = 2_000.0;
@@ -126,7 +128,7 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     l.manager().lists.list_mut(ScenarioElementKind::Triggers).extend_from_slice(&triggers);
     l.manager().timed.add(0, 9_000, false);
     l.manager().timed.add(1, 9_000, true);
-    end_cinematic(&mut l);
+    end_cinematic(&mut l, sim_world);
     assert_eq!(
         triggers
             .iter()
@@ -157,19 +159,20 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     );
     l.log.clear();
     // A second request in the same round cannot shift timers again.
-    end_cinematic(&mut l);
+    end_cinematic(&mut l, sim_world);
     assert!(l.manager().fields.mIsEndingCinematic);
     assert_eq!(l.log, [Check]);
 }
 #[test]
 fn dropped_messages_go_from_the_last() {
+    let sim_world = &mut crate::World::new();
     let mut l = Log::default();
     l.manager().messages.resize(4);
     for (i, msg) in l.manager().messages.items.iter_mut().enumerate() {
         msg.mFields.mIsCinematic = i % 2 == 0;
         msg.mFields.mUnitID = i as u32;
     }
-    start_cinematic(&mut l);
+    start_cinematic(&mut l, sim_world);
     assert_eq!(l.manager().messages.items.iter().map(|msg| msg.mFields.mUnitID).collect::<Vec<_>>(), [0, 2]);
     let fields = l.manager().fields;
     assert_eq!(fields.mCinematicStartTime, fields.mTime);
@@ -177,19 +180,21 @@ fn dropped_messages_go_from_the_last() {
 
 #[test]
 fn presentation_reentry_precedes_the_start_clock_and_message_filters() {
+    let sim_world = &mut crate::World::new();
     let mut l = Log { reenter: true, ..Default::default() };
-    start_cinematic(&mut l);
+    start_cinematic(&mut l, sim_world);
     assert_eq!(l.manager().fields.mCinematicStartTime, 94.);
     assert_eq!(l.manager().messages.items.len(), 1);
     assert!(l.manager().messages.items[0].mFields.mIsCinematic);
-    end_cinematic(&mut l);
+    end_cinematic(&mut l, sim_world);
     assert!(l.manager().messages.items.is_empty());
 }
 
 #[test]
 fn a_start_unselects_every_player_but_nature() {
+    let sim_world = &mut crate::World::new();
     let mut l = Log { players: 3, mode: 4, ..Default::default() };
-    start_cinematic(&mut l);
+    start_cinematic(&mut l, sim_world);
     assert_eq!(
         l.log,
         [
@@ -207,7 +212,7 @@ fn a_start_unselects_every_player_but_nature() {
         ]
     );
     l.log.clear();
-    exit_cinematic(&mut l);
+    exit_cinematic(&mut l, sim_world);
     assert_eq!(
         l.log,
         [
@@ -246,13 +251,14 @@ fn a_human_plays_unless_observing() {
 
 #[test]
 fn deferred_end_rearms_the_effect_without_starting_the_transition() {
+    let sim_world = &mut crate::World::new();
     let mut log = Log { cinematic: true, ..Default::default() };
     let id = log.fixture.world.scenario_mut().new_element(ScenarioElementKind::Effects);
     let m = log.manager();
     m.lists.list_mut(ScenarioElementKind::Effects).push(id);
     m.timed.add(0, 10, true);
     m.timed.entries[0].mHasRun = true;
-    end_after_dialogue(&mut log, Some(id));
+    end_after_dialogue(&mut log, Some(id), sim_world);
     assert!(!log.manager().timed.entries[0].mHasRun);
     assert!(log.log.is_empty());
 }

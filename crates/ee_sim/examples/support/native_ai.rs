@@ -171,13 +171,13 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     let cp = CpHandle::from(player);
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&Default::default())));
     let store = Arc::new(WorldStore::new(world));
-    next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
+    store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), cp, b"probe", sim_world));
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
     let key = |name: &str| OwnedKey::Str(name.as_bytes().to_vec());
     lua_value::encode(&Value::Map(vec![(key("count"), Value::Int(41))]), &mut memory);
     let saved = next_save::NextSave { started: true, script: b"saved".to_vec(), memory, ..Default::default() };
-    assert!(next_game::next_load(store.as_ref(), cp, &next_save::encode(&saved)));
+    assert!(store.update(|sim_world| next_game::next_load(store.as_ref(), cp, &next_save::encode(&saved), sim_world)));
     store.update(|w| w.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..w.saved_physics() }));
     let mut replies = ReplyReplay::default();
     let input = offline::Inputs { scripts: Some(data.scripts(&catalog, &mut replies)), ..Default::default() };
@@ -185,10 +185,11 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     replies.finish().unwrap();
     assert_eq!(store.inspect(schedule::snapshot), later);
     let mut bytes = Vec::new();
-    assert!(next_game::next_save(store.as_ref(), cp, &mut bytes));
+    assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
     let mut retirement = Some(PlayerRetirement::reset_scripts(player));
     while let Some(step) = retirement {
-        retirement = store.update(|w| step.advance(w)).continue_value().unwrap().resume(store.as_ref());
+        retirement = store
+            .update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store.as_ref(), sim_world));
     }
     let saved = next_save::decode(&bytes, 0).unwrap();
     assert!(!saved.failed);

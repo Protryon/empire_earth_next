@@ -95,8 +95,8 @@ fn read_whole_file(spec: FileHandle) -> Option<Vec<u8>> {
 
 /// `show_message(title, text, MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
 /// or rules document that cannot be served (the game stops at the verification).
-fn stop(title: &CStr, text: &CStr, line: u32) {
-    super::message_show(title, text, DX_MESSAGE_ERROR);
+fn stop(title: &CStr, text: &CStr, line: u32, sim_world: &mut ee_sim::World) {
+    super::message_show(title, text, DX_MESSAGE_ERROR, sim_world);
     ee_base::error::verify_bytes(DX_FILE.to_bytes(), line, text.to_bytes());
 }
 
@@ -164,8 +164,8 @@ fn dump_content(table: &[u8], data: &[u8]) {
 }
 
 /// A db table that cannot be served: the message box and the verification failure; NULL and kErrorFailed.
-fn failed(message: &[u8]) -> Result<Vec<u8>, i32> {
-    stop(c"Empire Earth: db text table", &c_text(message), DX_LINE);
+fn failed(message: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
+    stop(c"Empire Earth: db text table", &c_text(message), DX_LINE, sim_world);
     Err(DX_FAILED)
 }
 
@@ -220,9 +220,9 @@ pub(crate) const DB_EFFECTS_FILE: &CStr = c"db\\dbeffects.dat";
 pub(crate) const DB_AMBIENT_SOUNDS_FILE: &CStr = c"db\\dbambientsounds.dat";
 
 /// `EEDbFindFile(gDataPath, name, file)`: the table served into `file`; the error.
-pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle) -> i64 {
+pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle, sim_world: &mut ee_sim::World) -> i64 {
     *file = FileHandle::NULL;
-    let data = match compile_table(name.to_bytes()) {
+    let data = match compile_table(name.to_bytes(), sim_world) {
         Ok(data) => data,
         Err(status) => return i64::from(status),
     };
@@ -241,12 +241,12 @@ pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {
 }
 
 /// Compile a table into owned bytes. Only legacy file consumers need a memory-file handle.
-pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
+pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
     let (directory, stem) = split_name(name);
     let Some(extension) = text_extension(&stem) else {
         let mut m = name.to_vec();
         m.extend_from_slice(b": no text form of this db table");
-        return failed(&m);
+        return failed(&m, sim_world);
     };
     let mut file = directory.clone();
     file.extend_from_slice(&stem);
@@ -254,14 +254,14 @@ pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
     if super::startup::with_data_path(|path| path.has_file_bytes(c_text(&file).as_bytes())) != Some(true) {
         let mut m = file.clone();
         m.extend_from_slice(b": the db table is missing");
-        return failed(&m);
+        return failed(&m, sim_world);
     }
     let Some(t) = find_table(&stem) else {
         let mut m = file.clone();
         m.extend_from_slice(b": ");
         m.extend_from_slice(&stem);
         m.extend_from_slice(b": not a db table with a text form");
-        return failed(&m);
+        return failed(&m, sim_world);
     };
     let compiled = with_content(&directory, |c| c.compile(t));
     let data = match compiled {
@@ -270,7 +270,7 @@ pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
             let mut m = file.clone();
             m.extend_from_slice(b": ");
             m.extend_from_slice(&err.text); // a broken text table
-            return failed(&m);
+            return failed(&m, sim_world);
         }
     };
     dump_content(&stem, &data);
@@ -279,12 +279,12 @@ pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
 
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
 /// the same content; a broken one stops the game with its message.
-pub fn ee_gamecpp_db_load_rules() {
+pub fn ee_gamecpp_db_load_rules(sim_world: &mut ee_sim::World) {
     let res = with_content(br"db\", |c| ee_data::ffi::game_rules_mut().load(c));
     if let Err(err) = res {
         let mut m = b"db\\".to_vec();
         m.extend_from_slice(&err.text);
-        stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE);
+        stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE, sim_world);
     }
 }
 

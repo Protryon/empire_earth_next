@@ -59,21 +59,27 @@ pub(super) enum MediaStep {
 }
 
 impl MediaStep {
-    fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+    fn finish(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: usize,
+        load: bool,
+        sim_world: &mut crate::World,
+    ) {
         let (class, buttons) = match self {
             Self::Published => return,
-            Self::Area(areas, Some(template)) => return areas.template_media(owner, template, load),
+            Self::Area(areas, Some(template)) => return areas.template_media(owner, template, load, sim_world),
             Self::Area(_, None) => return,
             Self::Unit(class) => (class, true),
             Self::Replacement(class) => (class, false),
         };
         let slot = class as u32 as usize;
         let op = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
-        UpgradeRequest::slot(player as u64, slot, op).submit(owner);
+        UpgradeRequest::slot(player as u64, slot, op).submit(owner, sim_world);
         if buttons {
             // Resolve the same slot again after any callbacks from the class load.
             let op = if load { Request::LoadButtons } else { Request::UnloadButtons };
-            UpgradeRequest::slot(player as u64, slot, op).submit(owner);
+            UpgradeRequest::slot(player as u64, slot, op).submit(owner, sim_world);
         }
     }
 }
@@ -147,8 +153,14 @@ impl NodeMedia {
         None
     }
 
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
-        MediaWalk::Ready(self).apply(owner, player, load);
+    pub fn apply(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: usize,
+        load: bool,
+        sim_world: &mut crate::World,
+    ) {
+        MediaWalk::Ready(self).apply(owner, player, load, sim_world);
     }
 }
 
@@ -183,10 +195,16 @@ impl EpochMedia {
         Some((media, owner as usize))
     }
 
-    fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
-        self.first.apply(owner, player, load);
+    fn apply(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: usize,
+        load: bool,
+        sim_world: &mut crate::World,
+    ) {
+        self.first.apply(owner, player, load, sim_world);
         while !self.rest.as_slice().is_empty() {
-            MediaWalk::Next(&mut self.rest).apply(owner, player, load);
+            MediaWalk::Next(&mut self.rest).apply(owner, player, load, sim_world);
         }
     }
 }
@@ -226,13 +244,19 @@ impl MediaWalk<'_> {
         })
     }
 
-    pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+    pub(super) fn apply(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: usize,
+        load: bool,
+        sim_world: &mut crate::World,
+    ) {
         loop {
-            match owner.update(|world| self.advance(world, player, load)) {
-                ControlFlow::Continue(step) => step.finish(owner, player, load),
+            match self.advance(sim_world, player, load) {
+                ControlFlow::Continue(step) => step.finish(owner, player, load, sim_world),
                 ControlFlow::Break(epoch) => {
                     if let Some((media, tree_owner)) = epoch {
-                        media.apply(owner, tree_owner, load);
+                        media.apply(owner, tree_owner, load, sim_world);
                     }
                     break;
                 }
@@ -489,7 +513,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut advance = || {
             let Some(step) = owner.update(|world| walk.publish_next(world, true)) else { return false };
-            step.finish(owner, 7, true);
+            owner.update(|sim_world| step.finish(owner, 7, true, sim_world));
             true
         };
         assert!(advance());
@@ -538,7 +562,7 @@ mod tests {
                 sleep(),
             ]
         );
-        owner.inspect(|world| NodeMedia::read(world.tech(), n)).apply(owner, 7, false);
+        owner.update(|sim_world| NodeMedia::read(sim_world.tech(), n).apply(owner, 7, false, sim_world));
         let unloaded = owner.update(|world| world.take_outputs()).unwrap();
         assert_eq!(
             unloaded,

@@ -52,8 +52,8 @@ impl AcceptedUnload {
     }
 
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        self.into_pass().apply(owner);
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        self.into_pass().apply(owner, sim_world);
     }
 
     #[cfg(not(test))]
@@ -109,14 +109,18 @@ impl UnloadPass {
 
 #[cfg(not(test))]
 impl UnloadStep {
-    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<UnloadPass> {
+    pub(super) fn deliver(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<UnloadPass> {
         match self {
             Self::Place { source, carrier, plan } => {
                 let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-                (!plan.run(&mut game, carrier)).then_some(UnloadPass::Failed(source))
+                (!plan.run(&mut game, carrier, sim_world)).then_some(UnloadPass::Failed(source))
             }
             Self::Notify(events, notice) => {
-                notice.deliver(owner);
+                notice.deliver(owner, sim_world);
                 Some(UnloadPass::Events(events))
             }
         }

@@ -33,7 +33,8 @@ mod tests {
 
     #[test]
     fn only_the_published_grid_contributes_and_capture_keeps_all_entries_in_order() {
-        let f = crate::world::view_tests::fixture();
+        let sim_world = &mut crate::World::new();
+        let f = crate::world::view_tests::fixture(sim_world);
         crate::world::game_hooks::with_world_mut(|world| {
             let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
             tile.add_unit_raw(f.soldier_addr as u64);

@@ -3,8 +3,9 @@ use crate::units::uc_mock::Mock;
 
 #[test]
 fn a_simple_unit_is_created_on_its_tile_and_queued() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().allocating(70);
-    let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0);
+    let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0, sim_world);
     assert_eq!(made, 70);
     assert_eq!(h.creation_reads, [(0, 1)]);
     assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [3, 4], initialize: true })]);
@@ -16,8 +17,9 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
 
 #[test]
 fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().allocating(70);
-    create_at_point(&mut h, 1, 50, [0.; 3], -10000, -10000, 0, 0.0);
+    create_at_point(&mut h, 1, 50, [0.; 3], -10000, -10000, 0, 0.0, sim_world);
     assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [-10000, -10000], initialize: false })]);
     assert_eq!(
         h.notices,
@@ -27,11 +29,12 @@ fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive(
 
 #[test]
 fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1).pitch().allocating(80);
     h.grounded = Some([3.5, 4.5, 2.25]);
     h.projected = Some([3.5, 4.5, 2.]);
     h.leveled = Some(2.5);
-    let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0);
+    let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0, sim_world);
     assert_eq!(made, 80);
     assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
     assert_eq!(h.pitch_maps, [9]);
@@ -60,8 +63,9 @@ fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
 
 #[test]
 fn base_create_unit_faces_pi_and_lists_the_shot() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
-    let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0);
+    let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0, sim_world);
     assert_eq!(made, 80);
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
     assert_eq!(h.orientation(80).yaw, YAW_PI);
@@ -87,11 +91,12 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
 
 #[test]
 fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
+    let sim_world = &mut crate::World::new();
     let mut m = GeTransformation::IDENTITY.m;
     m[0][3] = -0.5;
     m[1][3] = 7.25;
     let mut h = Mock::default().complex(0).allocating(70);
-    base_create_unit_at(&mut h, 1, m, 2, true, 0);
+    base_create_unit_at(&mut h, 1, m, 2, true, 0, sim_world);
     assert_eq!(h.allocations[0].2, Placement::Tile { tile: [-1, 7], initialize: true });
     assert!(!h.notices.iter().any(|e| matches!(
         e,
@@ -103,10 +108,11 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
 
 #[test]
 fn replant_farm_plants_the_eight_plots_around_the_unit() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(2).with_coords(10, 20);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, 2, 3);
+    replant_farm(&mut h, 2, 3, sim_world);
     // the 3x3 grid from (8, 22) by steps of 2; the centre plot (10, 20) is skipped
     assert_eq!(h.spawn_tiles.len(), 8);
     assert_eq!(h.spawn_tiles[0].2, [8, 22]);
@@ -135,18 +141,20 @@ fn size_five_replant_preserves_the_double_offset_and_original_piece_indices() {
 
 #[test]
 fn replant_farm_stops_when_the_player_cannot_produce() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(1);
     h.takes = true;
-    replant_farm(&mut h, 2, 3);
+    replant_farm(&mut h, 2, 3, sim_world);
     assert!(h.spawn_tiles.is_empty());
 }
 
 #[test]
 fn a_wall_farm_turns_its_pieces() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(1);
     h.farm = Some(UNIT_TYPE_ROBOTIC_FARM);
     h.takes = true;
-    replant_farm(&mut h, 2, 3);
+    replant_farm(&mut h, 2, 3, sim_world);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
     assert_eq!(h.animations.iter().map(|a| a.1).collect::<Vec<_>>(), [0xb; 4]);
     assert_eq!(h.edits.iter().filter(|(_, _, e)| matches!(e, UnitEdit::Transform(_))).count(), 8);
@@ -154,11 +162,12 @@ fn a_wall_farm_turns_its_pieces() {
 
 #[test]
 fn remains_rise_to_a_minimum_height() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock { placement: true, ..Default::default() };
     let site = RemainsSite { class: 40, transform: GeTransformation::IDENTITY, tile: [0, 0], size: 1, human: true };
     let (request, mut transform) = site.placement(2);
-    assert!(h.find_placement(&request, &mut transform.m));
-    spawn_placed_remains(&mut h, request, transform);
+    assert!(h.find_placement(&request, &mut transform.m, sim_world));
+    spawn_placed_remains(&mut h, request, transform, sim_world);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
     assert_eq!(h.placements[0].target, 2);
     assert_eq!(h.spawn_points.len(), 1);
@@ -168,12 +177,13 @@ fn remains_rise_to_a_minimum_height() {
 
 #[test]
 fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(1).allocating(90).with_complex(91);
     h.projectile = 30;
     h.attack_goal = 92;
     h.creation.creation_effect = 1;
     h.velocity = 2.5;
-    launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0);
+    launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0, sim_world);
     assert_eq!(h.launch_tags, [TAG_CBLS]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
     assert_eq!(h.assigned, [(91, 92)]);
@@ -187,10 +197,11 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 
 #[test]
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_complex(77);
     h.class_by_unit.insert(77, 33);
     h.velocity = 2.5;
-    launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
+    launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77, sim_world);
     assert!(!h.projections_to_tile.is_empty());
     assert!(h.spawn_tiles.is_empty());
     assert_eq!(h.launches[0].1, 33);
@@ -201,19 +212,21 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
 
 #[test]
 fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(1);
     h.velocity = 2.5;
-    launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
+    launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0], sim_world);
     assert_eq!(h.tag_reads, [2]);
     assert_eq!(h.launch_tags, [TAG_CBLS]);
 }
 
 #[test]
 fn the_turret_launch_fires_from_the_part() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().allocating(90);
     h.turret = Some(2);
     h.velocity = 2.5;
-    launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
+    launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0], sim_world);
     assert_eq!(h.spawn_points[0].1, 2);
     assert_eq!(h.turret_reads, [2]);
     assert_eq!(h.launch_tags, [TAG_CBLT]);
@@ -223,10 +236,11 @@ fn the_turret_launch_fires_from_the_part() {
 
 #[test]
 fn a_dying_unit_spawns_plays_and_stops() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock { sound_params: [0.5, 0.25, 1.], ..Default::default() };
     h.death_audio = 7;
     h.creation.death_effect = 8;
-    unit_died(&mut h, 1, 2);
+    unit_died(&mut h, 1, 2, sim_world);
     assert_eq!(h.death_calls, [(1, 2)]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 2, effect: 8, keep: false }));
     assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
@@ -236,50 +250,55 @@ fn a_dying_unit_spawns_plays_and_stops() {
 
 #[test]
 fn an_icbm_dies_silently() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
     h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = 8;
-    unit_died(&mut h, 1, 2);
+    unit_died(&mut h, 1, 2, sim_world);
     assert!(h.sounds_played.is_empty() && h.notices.is_empty());
     assert!(h.animations.is_empty());
 }
 
 #[test]
 fn a_safe_location_is_sought_by_computer_players_only() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock { escape: Some([1.0, 2.0]), ..Default::default() };
-    find_safe_location(&mut h, 2);
+    find_safe_location(&mut h, 2, sim_world);
     assert!(h.start_actions.is_empty() && h.path_drops.is_empty());
     let mut h = Mock { computer: true, ..Default::default() };
     h.new_goal_2d = 44;
     h.escape = Some([1.0, 2.0]);
-    find_safe_location(&mut h, 2);
+    find_safe_location(&mut h, 2, sim_world);
     assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
     assert_eq!(h.assigned, [(2, 44)]);
 }
 
 #[test]
 fn a_goalless_unit_walks_to_its_tile_centre() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_coords(4, 5).at_height(1.5);
-    move_to_tile_centre(&mut h, 2);
+    move_to_tile_centre(&mut h, 2, sim_world);
     assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
     h.flying = Some(10.0);
-    move_to_tile_centre(&mut h, 2);
+    move_to_tile_centre(&mut h, 2, sim_world);
     assert_eq!(h.locations_3d[1], [4.5, 5.5, 10.0]);
 }
 
 #[test]
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_goal(3).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
-    move_to_tile_centre(&mut h, 2);
+    move_to_tile_centre(&mut h, 2, sim_world);
     assert_eq!(h.orientation(2).yaw, 0.0);
     assert_eq!(h.tile_updates, [(2, 1, [4.5, 6.25, 0.0])]);
 }
 
 #[test]
 fn a_created_unit_is_set_up_in_order() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    base_unit_created(&mut h, 1, 2);
+    base_unit_created(&mut h, 1, 2, sim_world);
     assert_eq!(h.restored, [2]);
     assert_eq!(h.class_actions, [(1, 2, 0, 4)]);
     assert_eq!(h.start_actions[0].1, ACTION_IDLE);
@@ -296,10 +315,11 @@ fn a_created_unit_is_set_up_in_order() {
 
 #[test]
 fn a_farm_placement_preserves_signed_tile_coordinates() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(2).with_coords(-9998, 5);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, 2, 3);
+    replant_farm(&mut h, 2, 3, sim_world);
     assert_eq!(h.spawn_tiles[0].2, [-10000, 7]);
 }
 
@@ -666,12 +686,13 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
 
 #[test]
 fn tile_creation_projects_only_units_that_need_a_transform() {
+    let sim_world = &mut crate::World::new();
     let mut simple = Mock::default().allocating(79);
-    base_create_unit(&mut simple, 1, 2, 3, 2, false, 0);
+    base_create_unit(&mut simple, 1, 2, 3, 2, false, 0, sim_world);
     assert!(simple.projections.is_empty());
     let mut path = Mock::default().allocating(80).unit_type(UNIT_TYPE_PATH_POINT);
     path.projected = Some([2.5, 3.5, 6.25]);
-    base_create_unit(&mut path, 1, 2, 3, 2, false, 0);
+    base_create_unit(&mut path, 1, 2, 3, 2, false, 0, sim_world);
     assert_eq!(path.projections, [[2.5, 3.5, 0.]]);
     assert_eq!(path.levels, [6.25]);
 }
@@ -702,7 +723,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
     let (_, shot) = w.units_mut().insert(part, false);
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
     let weapon = Projectile::Weapon { class, target };
-    assert_eq!(weapon.arm(owner, source, shot, [1., 2., 0.]), complex);
+    assert_eq!(owner.update(|sim_world| weapon.arm(owner, source, shot, [1., 2., 0.], sim_world)), complex);
     owner.inspect(|world| {
         let c = &world.units().get(id).unwrap().complex;
         assert_eq!(c.mOwner, Some(launcher));

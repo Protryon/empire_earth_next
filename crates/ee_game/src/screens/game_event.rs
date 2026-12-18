@@ -17,12 +17,12 @@ const _: () = assert!(core::mem::offset_of!(Record, kind) == 0x14);
 const _: () = assert!(core::mem::offset_of!(Record, code) == 0x18);
 
 pub(crate) trait Event: Any + Send + Sync + core::fmt::Debug {
-    fn process(&self, form: usize, entity: usize) -> i32;
+    fn process(&self, form: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32;
 }
 
 impl Record {
-    pub(crate) fn process(&self, form: usize, entity: usize) -> i32 {
-        self.handler.process(form, entity)
+    pub(crate) fn process(&self, form: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
+        self.handler.process(form, entity, sim_world)
     }
 
     pub(crate) fn handler<T: Event>(&self) -> Option<&T> {
@@ -75,9 +75,9 @@ pub(crate) fn lookup(handle: usize) -> Option<Arc<Record>> {
     EVENTS.lock().unwrap_or_else(|e| e.into_inner()).get(&handle).map(|e| Arc::clone(&e.record))
 }
 
-pub(crate) fn process(handle: usize, form: usize, entity: usize) -> i32 {
+pub(crate) fn process(handle: usize, form: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
     // No registry guard survives into a callback, which may destroy the binding.
-    lookup(handle).map_or(0, |event| event.process(form, entity))
+    lookup(handle).map_or(0, |event| event.process(form, entity, sim_world))
 }
 
 #[cfg(test)]
@@ -95,12 +95,12 @@ mod tests {
     }
 
     impl Event for Probe {
-        fn process(&self, form: usize, entity: usize) -> i32 {
+        fn process(&self, form: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
             release(form);
             assert!(lookup(form).is_none());
             assert!(!self.0.load(Ordering::SeqCst));
             if entity != 0 {
-                assert_eq!(process(entity, entity, 0), 73);
+                assert_eq!(process(entity, entity, 0, sim_world), 73);
             }
             73
         }
@@ -108,13 +108,14 @@ mod tests {
 
     #[test]
     fn callback_survives_release_of_the_last_control_reference() {
+        let sim_world = &mut ee_sim::World::new();
         let dropped = Arc::new(AtomicBool::new(false));
         let event = event_new(3, 42, Probe(Arc::clone(&dropped)));
         let fields = lookup(event).unwrap();
         assert_eq!(fields.diagnostics(), (3, 42));
         assert!(fields.handler::<Probe>().is_some());
         drop(fields);
-        assert_eq!(process(event, event, 0), 73);
+        assert_eq!(process(event, event, 0, sim_world), 73);
         assert!(dropped.load(Ordering::SeqCst));
     }
 
@@ -140,16 +141,17 @@ mod tests {
 
     #[test]
     fn queued_owner_can_release_itself_and_dispatch_another_event() {
+        let sim_world = &mut ee_sim::World::new();
         let first = Arc::new(AtomicBool::new(false));
         let second = Arc::new(AtomicBool::new(false));
         let event = event_new(3, 1, Probe(Arc::clone(&first)));
         let nested = event_new(3, 2, Probe(Arc::clone(&second)));
         retain(event);
         release(event);
-        assert_eq!(process(event, event, nested), 73);
+        assert_eq!(process(event, event, nested, sim_world), 73);
         assert!(first.load(Ordering::SeqCst));
         assert!(second.load(Ordering::SeqCst));
-        assert_eq!(process(0, 0, 0), 0);
+        assert_eq!(process(0, 0, 0, sim_world), 0);
     }
 }
 
@@ -173,9 +175,9 @@ pub(crate) mod shortcuts {
             }
         }
 
-        fn process(&self, key: HotKey, event: Event) {
+        fn process(&self, key: HotKey, event: Event, sim_world: &mut ee_sim::World) {
             if let Some(binding) = hotkeyobj::hotkey(key) {
-                super::process(event, binding.form(), key.0);
+                super::process(event, binding.form(), key.0, sim_world);
             }
         }
     }
@@ -203,6 +205,7 @@ pub(crate) mod shortcuts {
 
     #[test]
     fn copied_shortcut_owns_its_event_and_can_remove_itself_while_firing() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_base::input::hotkey::HotKeyEvent;
         use std::sync::Arc;
 
@@ -210,7 +213,7 @@ pub(crate) mod shortcuts {
         struct RemoveSelf(Arc<()>);
 
         impl super::Event for RemoveSelf {
-            fn process(&self, form: usize, entity: usize) -> i32 {
+            fn process(&self, form: usize, entity: usize, _sim_world: &mut ee_sim::World) -> i32 {
                 assert_eq!(form, 0x50);
                 EeUiHotKey::destroy(HotKey(entity));
                 assert_eq!(Arc::strong_count(&self.0), 2);
@@ -226,7 +229,7 @@ pub(crate) mod shortcuts {
         let bound = copy(0x50, source);
         EeUiHotKey::destroy(source);
         assert_eq!(Arc::strong_count(&probe), 2);
-        Bindings.process(bound, event);
+        Bindings.process(bound, event, sim_world);
         assert!(hotkeyobj::hotkey(bound).is_none());
         assert_eq!(Arc::strong_count(&probe), 1);
     }

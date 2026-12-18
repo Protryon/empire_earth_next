@@ -158,18 +158,20 @@ impl<U: UnitAddress> UnitQueries<U> {
 
     pub(crate) fn inspect_target_for<R>(
         &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
         read: impl FnOnce(Target<'_>) -> R,
+        sim_world: &crate::World,
     ) -> R {
-        owner.inspect(|world| read(self.resolve(world)))
+        read(self.resolve(sim_world))
     }
 
     pub(crate) fn inspect_link_for<R>(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R,
+        sim_world: &crate::World,
     ) -> R {
-        self.inspect_target_for(owner, |target| f(target.world, target.unit()))
+        self.inspect_target_for(owner, |target| f(target.world, target.unit()), sim_world)
     }
 
     #[cfg(test)]
@@ -223,75 +225,93 @@ impl ActionQueries<'_> {
     fn queries(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
     }
-    pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
-        self.queries().inspect_target_for(self.owner, read)
+    pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R, sim_world: &crate::World) -> R {
+        self.queries().inspect_target_for(self.owner, read, sim_world)
     }
-    pub(super) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
-        self.inspect_target(|target| f(target.world, target.unit()))
+    pub(super) fn inspect_link<R>(
+        &self,
+        f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R,
+        sim_world: &crate::World,
+    ) -> R {
+        self.inspect_target(|target| f(target.world, target.unit()), sim_world)
     }
     fn inspect<R>(
         &self,
         f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
+        sim_world: &crate::World,
     ) -> Option<R> {
-        self.inspect_target(|target| target.inspect_class(f))
+        self.inspect_target(|target| target.inspect_class(f), sim_world)
     }
-    pub(super) fn step<R>(&self, apply: impl FnOnce(super::step::UnitStep<'_>) -> R) -> R {
+    pub(super) fn step<R>(
+        &self,
+        apply: impl FnOnce(super::step::UnitStep<'_>) -> R,
+        sim_world: &mut crate::World,
+    ) -> R {
         // Each action batch can queue presentation work. Resolve the actor
         // again after a callback before any subsequent batch.
-        self.owner.update(|world| apply(super::step::UnitStep::for_tick(world, self.unit)))
+        apply(super::step::UnitStep::for_tick(sim_world, self.unit))
     }
-    pub(crate) fn is_wall(&self) -> bool {
-        self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
+    pub(crate) fn is_wall(&self, sim_world: &crate::World) -> bool {
+        self.inspect(|_, _, class, _| Some(class.wall()), sim_world).unwrap_or_default()
     }
-    pub(crate) fn rotting_time(&self) -> i32 {
-        self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mRottingTime)).unwrap_or_default()
+    pub(crate) fn rotting_time(&self, sim_world: &crate::World) -> i32 {
+        self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mRottingTime), sim_world).unwrap_or_default()
     }
-    pub(crate) fn path_attempts_exceeded(&self) -> bool {
-        let Some((attempts, call)) = self.inspect_target(|target| {
-            target.inspect_class(|w, u, _, _| {
-                let goal = crate::units::goal_obj::GoalLink::read(w, u.goal_id());
-                let call = goal.prepare(crate::units::rust_goal::GoalAction::MaxPathAttempts);
-                Some((goal.record.map_or(0, |g| g.path_attempts), call))
-            })
-        }) else {
+    pub(crate) fn path_attempts_exceeded(&self, sim_world: &mut crate::World) -> bool {
+        let Some((attempts, call)) = self.inspect_target(
+            |target| {
+                target.inspect_class(|w, u, _, _| {
+                    let goal = crate::units::goal_obj::GoalLink::read(w, u.goal_id());
+                    let call = goal.prepare(crate::units::rust_goal::GoalAction::MaxPathAttempts);
+                    Some((goal.record.map_or(0, |g| g.path_attempts), call))
+                })
+            },
+            sim_world,
+        ) else {
             return false;
         };
-        attempts as u32 > call.invoke_in(self.owner, (0, 0)) as i32 as u32
+        attempts as u32 > call.invoke_in(self.owner, (0, 0), sim_world) as i32 as u32
     }
-    pub(crate) fn no_heading(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0)).unwrap_or_default()
+    pub(crate) fn no_heading(&self, sim_world: &crate::World) -> bool {
+        self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0), sim_world)
+            .unwrap_or_default()
     }
-    pub(crate) fn build_queue_empty(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mCitizenBuildQueue.is_empty())).unwrap_or_default()
+    pub(crate) fn build_queue_empty(&self, sim_world: &crate::World) -> bool {
+        self.inspect(|_, u, _, _| Some(u.complex_fields().mCitizenBuildQueue.is_empty()), sim_world).unwrap_or_default()
     }
-    pub(crate) fn carrier_traffic(&self, require_clearance: bool) -> bool {
-        self.inspect(|_, u, class, _| {
-            Some(
-                matches!(class.unit_class().fields.mAirTrafficType, 2 | 4)
-                    && (!require_clearance || u.complex_fields().mIsClearanceGranted),
-            )
-        })
+    pub(crate) fn carrier_traffic(&self, require_clearance: bool, sim_world: &crate::World) -> bool {
+        self.inspect(
+            |_, u, class, _| {
+                Some(
+                    matches!(class.unit_class().fields.mAirTrafficType, 2 | 4)
+                        && (!require_clearance || u.complex_fields().mIsClearanceGranted),
+                )
+            },
+            sim_world,
+        )
         .unwrap_or_default()
     }
-    pub(crate) fn waypoints(&self) -> usize {
-        self.inspect_link(|_, u| {
-            u.and_then(|u| u.waypoints.as_deref()).map(crate::units::waypoints::EeUnitsWaypoints::len)
-        })
+    pub(crate) fn waypoints(&self, sim_world: &crate::World) -> usize {
+        self.inspect_link(
+            |_, u| u.and_then(|u| u.waypoints.as_deref()).map(crate::units::waypoints::EeUnitsWaypoints::len),
+            sim_world,
+        )
         .unwrap_or(0)
     }
-    pub(crate) fn home_base(&self) -> bool {
-        self.inspect_link(|_, u| u.is_some_and(|u| u.complex.mHomeBase.is_some()))
+    pub(crate) fn home_base(&self, sim_world: &crate::World) -> bool {
+        self.inspect_link(|_, u| u.is_some_and(|u| u.complex.mHomeBase.is_some()), sim_world)
     }
-    pub(crate) fn bomber(&self) -> bool {
-        self.inspect_target(|target| target.bomber())
+    pub(crate) fn bomber(&self, sim_world: &crate::World) -> bool {
+        self.inspect_target(|target| target.bomber(), sim_world)
     }
-    pub(crate) fn fleeing_bomber_needs_control(&self) -> bool {
-        self.inspect_target(|target| target.fleeing_bomber_needs_control())
+    pub(crate) fn fleeing_bomber_needs_control(&self, sim_world: &crate::World) -> bool {
+        self.inspect_target(|target| target.fleeing_bomber_needs_control(), sim_world)
     }
-    pub(crate) fn pending_conversion_time(&self) -> Option<i32> {
-        self.inspect(|world, u, _, _| {
-            Some((u.complex_fields().mConversionStartTime == 0).then(|| world.game_time_ms() as i32))
-        })
+    pub(crate) fn pending_conversion_time(&self, sim_world: &crate::World) -> Option<i32> {
+        self.inspect(
+            |world, u, _, _| Some((u.complex_fields().mConversionStartTime == 0).then(|| world.game_time_ms() as i32)),
+            sim_world,
+        )
         .unwrap_or(Some(0))
     }
 }
@@ -331,6 +351,7 @@ mod tests {
 
     #[test]
     fn current_goal_resolves_the_bound_generation_and_never_a_reused_slot() {
+        let sim_world = &mut crate::World::new();
         use crate::unit_ids::EEUnitGoalKind as K;
         let mut world = World::new();
         let id = world.goals_mut().alloc(K::kGoalLocation as u8, true, 9);
@@ -362,7 +383,7 @@ mod tests {
         assert!(stale.movement().is_none());
         // A missing service leaves the dump's seeded point untouched.
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        assert_eq!(prepared.point_for_owner(&owner, [9.; 3]), [9.; 3]);
+        assert_eq!(prepared.point_for_owner(&owner, [9.; 3], sim_world), [9.; 3]);
     }
 
     #[test]
@@ -412,21 +433,26 @@ mod tests {
         let owner_b = StandaloneOwner(std::sync::Mutex::new(World::new()));
 
         let setup = |owner: &StandaloneOwner, (unit_type, hp, growth): (u32, i32, f32)| {
-            eu_more::Game::for_owner(owner).records(|world| {
-                let mut set = DbUnitSet { mID: 1, ..Default::default() };
-                set.mUnitTypes[0] = 7;
-                ReplaceSets(&[set]).apply_in(world);
-                let cid = ClassId::new(1);
-                let mut cls = UnitClass::new();
-                cls.fields.mUnitType = unit_type;
-                let class = world.unit_classes_mut().insert(cid, cls);
-                let mut unit = Box::new(Unit::new(true));
-                unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                unit.unit.mUnitClass = Some(cid);
-                unit.unit.mHitPoints = hp;
-                unit.complex.mGrowth = growth;
-                let (id, handle) = world.units_mut().insert(unit, true);
-                (id, handle, class)
+            (owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+                eu_more::Game::for_owner(owner).records(
+                    |world| {
+                        let mut set = DbUnitSet { mID: 1, ..Default::default() };
+                        set.mUnitTypes[0] = 7;
+                        ReplaceSets(&[set]).apply_in(world);
+                        let cid = ClassId::new(1);
+                        let mut cls = UnitClass::new();
+                        cls.fields.mUnitType = unit_type;
+                        let class = world.unit_classes_mut().insert(cid, cls);
+                        let mut unit = Box::new(Unit::new(true));
+                        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        unit.unit.mUnitClass = Some(cid);
+                        unit.unit.mHitPoints = hp;
+                        unit.complex.mGrowth = growth;
+                        let (id, handle) = world.units_mut().insert(unit, true);
+                        (id, handle, class)
+                    },
+                    sim_world,
+                )
             })
         };
 
@@ -435,41 +461,105 @@ mod tests {
         assert_eq!(id_a, id_b, "both worlds occupy the same initial arena slot and generation");
 
         // Mutate owner_a through eu_more::Game::for_owner without touching owner_b.
-        eu_more::Game::for_owner(&owner_a).records(|world| {
-            UnitEdit::HitPoints(60).apply_in(world, unit_a);
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            eu_more::Game::for_owner(&owner_a).records(
+                |world| {
+                    UnitEdit::HitPoints(60).apply_in(world, unit_a);
+                },
+                sim_world,
+            )
         });
 
         // RecordQuery::live_in reads each owner independently and never bleeds across worlds.
-        assert_eq!(Query::HitPoints.live_in(&owner_a, unit_a), 60);
-        assert_eq!(Query::HitPoints.live_in(&owner_b, unit_b), 80);
-        assert_eq!(Query::HitPoints.live_in(&owner_b, unit_a), 0);
-        assert_eq!(FloatField::Growth.live_in(&owner_a, unit_a), 1.5);
-        assert_eq!(FloatField::Growth.live_in(&owner_b, unit_b), 3.25);
+        assert_eq!(
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| Query::HitPoints.live_in(&owner_a, unit_a, sim_world)),
+            60
+        );
+        assert_eq!(
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| Query::HitPoints.live_in(&owner_b, unit_b, sim_world)),
+            80
+        );
+        assert_eq!(
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| Query::HitPoints.live_in(&owner_b, unit_a, sim_world)),
+            0
+        );
+        assert_eq!(
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| FloatField::Growth.live_in(&owner_a, unit_a, sim_world)),
+            1.5
+        );
+        assert_eq!(
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| FloatField::Growth.live_in(&owner_b, unit_b, sim_world)),
+            3.25
+        );
 
         // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::in_world.
         let qa = UnitQueries { unit: unit_a, class: class_a };
         let qb = UnitQueries { unit: unit_b, class: class_b };
         assert_eq!(
-            qa.inspect_target_for(&owner_a, |t| (
-                t.unit().unwrap().unit.mHitPoints,
-                t.dispatch().unwrap().class.fields.mUnitType
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| qa.inspect_target_for(
+                &owner_a,
+                |t| (t.unit().unwrap().unit.mHitPoints, t.dispatch().unwrap().class.fields.mUnitType),
+                sim_world
             )),
             (60, 7),
         );
-        assert!(qa.inspect_target_for(&owner_b, |t| t.unit().is_none() && t.dispatch().is_none()));
-        assert_eq!(qb.inspect_target_for(&owner_b, |t| t.view().unwrap().hit_points()), 80,);
-        assert_eq!(qa.inspect_link_for(&owner_a, |_, u| u.map(|u| u.unit.mHitPoints)), Some(60));
+        assert!((&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| qa.inspect_target_for(
+            &owner_b,
+            |t| t.unit().is_none() && t.dispatch().is_none(),
+            sim_world
+        )));
+        assert_eq!(
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| qb.inspect_target_for(
+                &owner_b,
+                |t| t.view().unwrap().hit_points(),
+                sim_world
+            )),
+            80,
+        );
+        assert_eq!(
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| qa.inspect_link_for(
+                &owner_a,
+                |_, u| u.map(|u| u.unit.mHitPoints),
+                sim_world
+            )),
+            Some(60)
+        );
         // Read membership with the same records as the rest of the caller.
-        qa.inspect_target_for(&owner_a, |t| {
-            assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 7);
-            assert!(UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            qa.inspect_target_for(
+                &owner_a,
+                |t| {
+                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 7);
+                    assert!(UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+                },
+                sim_world,
+            )
         });
-        qb.inspect_target_for(&owner_b, |t| {
-            assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 9);
-            assert!(!UnitMembership { unit: unit_b, index: 0 }.resolve(t.world));
-            assert!(!UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+        (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            qb.inspect_target_for(
+                &owner_b,
+                |t| {
+                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 9);
+                    assert!(!UnitMembership { unit: unit_b, index: 0 }.resolve(t.world));
+                    assert!(!UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+                },
+                sim_world,
+            )
         });
-        assert_eq!(Query::InUnitSet(0).live_in(&owner_a, unit_a), 1);
-        assert_eq!(Query::InUnitSet(0).live_in(&owner_b, unit_b), 0);
+        assert_eq!(
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| Query::InUnitSet(0).live_in(&owner_a, unit_a, sim_world)),
+            1
+        );
+        assert_eq!(
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| Query::InUnitSet(0).live_in(&owner_b, unit_b, sim_world)),
+            0
+        );
     }
 }

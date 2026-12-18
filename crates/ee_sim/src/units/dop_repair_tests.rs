@@ -251,7 +251,7 @@ fn repair_does_not_replace_the_expired_list_until_its_last_destructor_returns() 
     assert_eq!(links.items, [effect]);
     assert_eq!(world.units().get(id).unwrap().complex.mAreaEffects.items, [effect]);
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    links.release(&session);
+    (&session as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| links.release(&session, sim_world));
     let mut world = session.0.into_inner().unwrap();
     assert!(tail.advance(&mut world, unit, NEW, false).is_none());
     let complex = &world.units().get(id).unwrap().complex;

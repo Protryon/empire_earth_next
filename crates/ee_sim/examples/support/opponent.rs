@@ -116,7 +116,7 @@ impl Opponent {
         };
         if saved.is_none() {
             let cp = CpHandle::from(player);
-            next_game::next_state_set_ai(store.as_ref(), cp, b"merchant");
+            store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), cp, b"merchant", sim_world));
             let block = units_save::encode(&units_save::UnitsSave::default());
             if !store.update(|w| units_bind::units_load(w, cp, &block)) {
                 return Err(invalid("initial opponent units"));
@@ -159,7 +159,9 @@ impl Drop for Opponent {
     fn drop(&mut self) {
         let mut step = Some(PlayerRetirement::reset_scripts(self.player));
         while let Some(current) = step {
-            step = self.store.update(|w| current.advance(w)).continue_value().unwrap().resume(self.store.as_ref());
+            step = self.store.update(|sim_world| {
+                current.advance(sim_world).continue_value().unwrap().resume(self.store.as_ref(), sim_world)
+            });
         }
     }
 }

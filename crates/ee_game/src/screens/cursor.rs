@@ -124,29 +124,29 @@ const CATEGORY_FORTRESS: i32 = 0x1d;
 /// The world's reads for the cursor. `a` and `b` are the op's arguments (a selected unit's index, a cargo index, a
 /// flag); `f` receives the floats of the position ops.
 pub trait CursorHost {
-    fn op(&mut self, op: u32, a: u32, b: u32, f: &mut [f32; 3]) -> i32;
+    fn op(&mut self, op: u32, a: u32, b: u32, f: &mut [f32; 3], sim_world: &mut ee_sim::World) -> i32;
 }
 
 struct Q<'a, H: CursorHost + ?Sized>(&'a mut H);
 
 impl<H: CursorHost + ?Sized> Q<'_, H> {
-    fn int(&mut self, op: u32, a: u32, b: u32) -> i32 {
-        self.0.op(op, a, b, &mut [0.0; 3])
+    fn int(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> i32 {
+        self.0.op(op, a, b, &mut [0.0; 3], sim_world)
     }
-    fn flag(&mut self, op: u32, a: u32) -> bool {
-        self.int(op, a, 0) != 0
+    fn flag(&mut self, op: u32, a: u32, sim_world: &mut ee_sim::World) -> bool {
+        self.int(op, a, 0, sim_world) != 0
     }
-    fn t(&mut self, op: u32) -> bool {
-        self.int(op, 0, 0) != 0
+    fn t(&mut self, op: u32, sim_world: &mut ee_sim::World) -> bool {
+        self.int(op, 0, 0, sim_world) != 0
     }
-    fn point(&mut self, op: u32, a: u32, b: u32) -> Ge3DPoint {
+    fn point(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Ge3DPoint {
         let mut f = [0.0; 3];
-        self.0.op(op, a, b, &mut f);
+        self.0.op(op, a, b, &mut f, sim_world);
         Ge3DPoint { x: f[0], y: f[1], z: f[2] }
     }
-    fn float(&mut self, op: u32, a: u32, b: u32) -> f32 {
+    fn float(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> f32 {
         let mut f = [0.0; 3];
-        self.0.op(op, a, b, &mut f);
+        self.0.op(op, a, b, &mut f, sim_world);
         f[0]
     }
 }
@@ -162,78 +162,83 @@ pub fn can_enter_unit(flags: u32, other: u32) -> bool {
 }
 
 /// `UpdateCursorKind` (0x666f8b): the cursor kind for the unit under the mouse.
-pub fn cursor_kind(h: &mut (impl CursorHost + ?Sized)) -> i32 {
+pub fn cursor_kind(h: &mut (impl CursorHost + ?Sized), sim_world: &mut ee_sim::World) -> i32 {
     let mut q = Q(h);
     let mut result = 0;
-    let first = q.int(EE_SCREENS_CURSOR_OP_FIRST, 0, 0);
-    let flags = q.int(EE_SCREENS_CURSOR_OP_FLAGS, 0, 0) as u32;
-    if q.t(EE_SCREENS_CURSOR_OP_MOUSE_OK)
+    let first = q.int(EE_SCREENS_CURSOR_OP_FIRST, 0, 0, sim_world);
+    let flags = q.int(EE_SCREENS_CURSOR_OP_FLAGS, 0, 0, sim_world) as u32;
+    if q.t(EE_SCREENS_CURSOR_OP_MOUSE_OK, sim_world)
         && first == 1
         && flags != 0
-        && q.t(EE_SCREENS_CURSOR_OP_IN_VIEW)
-        && q.flag(EE_SCREENS_CURSOR_OP_PICK, flags & KIND_CITIZEN)
+        && q.t(EE_SCREENS_CURSOR_OP_IN_VIEW, sim_world)
+        && q.flag(EE_SCREENS_CURSOR_OP_PICK, flags & KIND_CITIZEN, sim_world)
     {
-        let allow_dead = !q.t(EE_SCREENS_CURSOR_OP_SEEN);
-        let command = q.int(EE_SCREENS_CURSOR_OP_T_KIND, 0, 0) as u32;
-        if q.t(EE_SCREENS_CURSOR_OP_T_DISABLED) {
+        let allow_dead = !q.t(EE_SCREENS_CURSOR_OP_SEEN, sim_world);
+        let command = q.int(EE_SCREENS_CURSOR_OP_T_KIND, 0, 0, sim_world) as u32;
+        if q.t(EE_SCREENS_CURSOR_OP_T_DISABLED, sim_world) {
             result = 2;
         } else if command != 0 {
             if flags & KIND_BUILDING != 0 {
-                let next = attack_stance(&mut q, command, allow_dead);
+                let next = attack_stance(&mut q, command, allow_dead, sim_world);
                 if next != 0 {
                     result = next;
                 }
             }
-            if flags & KIND_PRIEST != 0 || q.t(EE_SCREENS_CURSOR_OP_FIRST_MEDIC) {
-                let next = transport_command(&mut q, command, flags, allow_dead);
+            if flags & KIND_PRIEST != 0 || q.t(EE_SCREENS_CURSOR_OP_FIRST_MEDIC, sim_world) {
+                let next = transport_command(&mut q, command, flags, allow_dead, sim_world);
                 if next != 0 {
                     result = next;
                 }
             }
             if flags & KIND_NAVAL_CITIZEN == KIND_NAVAL_CITIZEN {
-                let next = repair_command(&mut q);
+                let next = repair_command(&mut q, sim_world);
                 if next != 0 {
                     result = next;
                 }
             }
             if flags & KIND_CITIZEN == KIND_CITIZEN {
-                let next = command_on_unit(&mut q, command, flags, allow_dead);
+                let next = command_on_unit(&mut q, command, flags, allow_dead, sim_world);
                 if next != 0 {
                     result = next;
                 }
             }
             if flags & KIND_MILITARY == KIND_MILITARY {
-                let next = military_command(&mut q, command, flags, allow_dead);
+                let next = military_command(&mut q, command, flags, allow_dead, sim_world);
                 if next != 0 {
                     result = next;
                 }
             }
         }
-        q.t(EE_SCREENS_CURSOR_OP_RELEASE);
+        q.t(EE_SCREENS_CURSOR_OP_RELEASE, sim_world);
     }
     result
 }
 
 /// `GetAttackStance` (0x665791): the attack cursor for a selection holding armed buildings over an enemy.
-fn attack_stance<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, _allow_dead: bool) -> i32 {
-    let count = q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0) as u32;
+fn attack_stance<H: CursorHost + ?Sized>(
+    q: &mut Q<'_, H>,
+    command: u32,
+    _allow_dead: bool,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let count = q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0, sim_world) as u32;
     let (mut any, mut first, mut healthy) = (false, false, false);
     for i in 0..count {
-        if (q.int(EE_SCREENS_CURSOR_OP_SEL_KIND, i, 0) as u32) & KIND_BUILDING == 0
-            || !q.flag(EE_SCREENS_CURSOR_OP_SEL_ATTACK, i)
+        if (q.int(EE_SCREENS_CURSOR_OP_SEL_KIND, i, 0, sim_world) as u32) & KIND_BUILDING == 0
+            || !q.flag(EE_SCREENS_CURSOR_OP_SEL_ATTACK, i, sim_world)
         {
             continue;
         }
         // the target's attack (as the original: not the building's)
-        if q.t(EE_SCREENS_CURSOR_OP_T_ATTACK) {
+        if q.t(EE_SCREENS_CURSOR_OP_T_ATTACK, sim_world) {
             healthy = true;
         }
         any = true;
         if !first {
-            first = q.flag(EE_SCREENS_CURSOR_OP_SEL_BUILT, i);
+            first = q.flag(EE_SCREENS_CURSOR_OP_SEL_BUILT, i, sim_world);
         }
     }
-    if any && q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0) == 1 && command != 0 && command != 8 {
+    if any && q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0, sim_world) == 1 && command != 0 && command != 8 {
         if first {
             1
         } else if healthy {
@@ -247,39 +252,45 @@ fn attack_stance<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, _allow_
 }
 
 /// `GetCommandOnUnit` (0x66588c): a citizen selection's cursor: gather, repair, enter or attack.
-fn command_on_unit<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, flags: u32, allow_dead: bool) -> i32 {
+fn command_on_unit<H: CursorHost + ?Sized>(
+    q: &mut Q<'_, H>,
+    command: u32,
+    flags: u32,
+    allow_dead: bool,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let mut result = 0;
-    let count = q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0) as u32;
-    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE) {
-        let owner = q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0);
-        if q.flag(EE_SCREENS_CURSOR_OP_CAN_GATHER, KIND_CITIZEN) {
+    let count = q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0, sim_world) as u32;
+    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE, sim_world) {
+        let owner = q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0, sim_world);
+        if q.flag(EE_SCREENS_CURSOR_OP_CAN_GATHER, KIND_CITIZEN, sim_world) {
             result = 4;
         } else if owner == 0 {
-            let t = q.int(EE_SCREENS_CURSOR_OP_T_TYPE, 0, 0);
+            let t = q.int(EE_SCREENS_CURSOR_OP_T_TYPE, 0, 0, sim_world);
             let repairable = command & KIND_BUILDING != 0
                 || t == TYPE_MISSILE_BASE
                 || t == TYPE_CP_MISSILE_BASE
                 || t == TYPE_AIRPORT
                 || t == TYPE_TELEPORTER
-                || q.t(EE_SCREENS_CURSOR_OP_T_TOWER);
-            let hp = q.int(EE_SCREENS_CURSOR_OP_T_HP, 0, 0);
-            if repairable && (allow_dead || hp > 0 && hp < q.int(EE_SCREENS_CURSOR_OP_T_MAX_HP, 0, 0)) {
+                || q.t(EE_SCREENS_CURSOR_OP_T_TOWER, sim_world);
+            let hp = q.int(EE_SCREENS_CURSOR_OP_T_HP, 0, 0, sim_world);
+            if repairable && (allow_dead || hp > 0 && hp < q.int(EE_SCREENS_CURSOR_OP_T_MAX_HP, 0, 0, sim_world)) {
                 result = 5;
-            } else if can_enter_unit(flags, command) && q.t(EE_SCREENS_CURSOR_OP_T_ENTERABLE) {
-                if q.int(EE_SCREENS_CURSOR_OP_T_CATEGORY, 0, 0) == CATEGORY_FORTRESS
-                    && hp != q.int(EE_SCREENS_CURSOR_OP_T_MAX_HP, 0, 0)
+            } else if can_enter_unit(flags, command) && q.t(EE_SCREENS_CURSOR_OP_T_ENTERABLE, sim_world) {
+                if q.int(EE_SCREENS_CURSOR_OP_T_CATEGORY, 0, 0, sim_world) == CATEGORY_FORTRESS
+                    && hp != q.int(EE_SCREENS_CURSOR_OP_T_MAX_HP, 0, 0, sim_world)
                 {
                     result = 5;
                 } else {
                     result = 0xb;
                 }
             }
-        } else if owner == 1 && q.int(EE_SCREENS_CURSOR_OP_T_HP, 0, 0) > 0 {
+        } else if owner == 1 && q.int(EE_SCREENS_CURSOR_OP_T_HP, 0, 0, sim_world) > 0 {
             for i in 0..count {
-                if q.int(EE_SCREENS_CURSOR_OP_SEL_KIND, i, 0) as u32 & KIND_CITIZEN == 0 {
+                if q.int(EE_SCREENS_CURSOR_OP_SEL_KIND, i, 0, sim_world) as u32 & KIND_CITIZEN == 0 {
                     continue;
                 }
-                if q.flag(EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK, i) {
+                if q.flag(EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK, i, sim_world) {
                     result = 1;
                 }
                 break;
@@ -291,48 +302,53 @@ fn command_on_unit<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, flags
 
 /// `EEGetAttackRangeKind` (0x665a4f): 1 the selection (or an air base's aircraft) can attack the target from beyond
 /// its minimum range, 3 only too close, 2 only an armed unit that cannot attack it, 0 none.
-fn attack_range_kind<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, allow_dead: bool) -> i32 {
-    let count = q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0) as u32;
-    if command == 8 || !allow_dead && q.int(EE_SCREENS_CURSOR_OP_T_HP, 0, 0) < 1 {
+fn attack_range_kind<H: CursorHost + ?Sized>(
+    q: &mut Q<'_, H>,
+    command: u32,
+    allow_dead: bool,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let count = q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0, sim_world) as u32;
+    if command == 8 || !allow_dead && q.int(EE_SCREENS_CURSOR_OP_T_HP, 0, 0, sim_world) < 1 {
         return 0;
     }
-    let aim = q.point(EE_SCREENS_CURSOR_OP_AIM, 0, 0);
+    let aim = q.point(EE_SCREENS_CURSOR_OP_AIM, 0, 0, sim_world);
     let (mut can_attack, mut in_range, mut healthy) = (false, false, false);
     for i in 0..count {
         if can_attack && in_range {
             break;
         }
-        if q.flag(EE_SCREENS_CURSOR_OP_SEL_ON_MAP, i)
-            && (q.int(EE_SCREENS_CURSOR_OP_SEL_CARGO, i, 0) == 0
-                || q.int(EE_SCREENS_CURSOR_OP_SEL_TYPE, i, 0) == TYPE_CP_MISSILE_BASE)
+        if q.flag(EE_SCREENS_CURSOR_OP_SEL_ON_MAP, i, sim_world)
+            && (q.int(EE_SCREENS_CURSOR_OP_SEL_CARGO, i, 0, sim_world) == 0
+                || q.int(EE_SCREENS_CURSOR_OP_SEL_TYPE, i, 0, sim_world) == TYPE_CP_MISSILE_BASE)
         {
-            if q.flag(EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK, i)
-                || q.int(EE_SCREENS_CURSOR_OP_SEL_TYPE, i, 0) == TYPE_CP_MISSILE_BASE
+            if q.flag(EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK, i, sim_world)
+                || q.int(EE_SCREENS_CURSOR_OP_SEL_TYPE, i, 0, sim_world) == TYPE_CP_MISSILE_BASE
             {
                 can_attack = true;
-                if q.flag(EE_SCREENS_CURSOR_OP_SEL_ATTACK, i) {
+                if q.flag(EE_SCREENS_CURSOR_OP_SEL_ATTACK, i, sim_world) {
                     healthy = true;
                 }
-                if q.flag(EE_SCREENS_CURSOR_OP_SEL_COMPLEX, i) {
-                    let at = q.point(EE_SCREENS_CURSOR_OP_SEL_POSITION, i, 0);
-                    let range = q.float(EE_SCREENS_CURSOR_OP_SEL_MIN_RANGE, i, 0);
+                if q.flag(EE_SCREENS_CURSOR_OP_SEL_COMPLEX, i, sim_world) {
+                    let at = q.point(EE_SCREENS_CURSOR_OP_SEL_POSITION, i, 0, sim_world);
+                    let range = q.float(EE_SCREENS_CURSOR_OP_SEL_MIN_RANGE, i, 0, sim_world);
                     if at.distance_to_squared(aim) >= range * range {
                         in_range = true;
                     }
                 }
             }
-        } else if q.flag(EE_SCREENS_CURSOR_OP_SEL_AIR_BASE, i) {
-            let cargo = q.int(EE_SCREENS_CURSOR_OP_SEL_CARGO, i, 0) as u32;
+        } else if q.flag(EE_SCREENS_CURSOR_OP_SEL_AIR_BASE, i, sim_world) {
+            let cargo = q.int(EE_SCREENS_CURSOR_OP_SEL_CARGO, i, 0, sim_world) as u32;
             for j in 0..cargo {
-                if q.int(EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK, i, j) == 0 {
+                if q.int(EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK, i, j, sim_world) == 0 {
                     continue;
                 }
                 can_attack = true;
-                if q.int(EE_SCREENS_CURSOR_OP_CARGO_ATTACK, i, j) != 0 {
+                if q.int(EE_SCREENS_CURSOR_OP_CARGO_ATTACK, i, j, sim_world) != 0 {
                     healthy = true;
                 }
-                let at = q.point(EE_SCREENS_CURSOR_OP_CARGO_POSITION, i, j);
-                let range = q.float(EE_SCREENS_CURSOR_OP_CARGO_MIN_RANGE, i, j);
+                let at = q.point(EE_SCREENS_CURSOR_OP_CARGO_POSITION, i, j, sim_world);
+                let range = q.float(EE_SCREENS_CURSOR_OP_CARGO_MIN_RANGE, i, j, sim_world);
                 if at.distance_to_squared(aim) >= range * range {
                     in_range = true;
                 }
@@ -353,19 +369,25 @@ fn attack_range_kind<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, all
 }
 
 /// `Fn265D7A` (0x665d7a): a military selection's cursor: enter, patrol point or the attack range kind.
-fn military_command<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, flags: u32, allow_dead: bool) -> i32 {
+fn military_command<H: CursorHost + ?Sized>(
+    q: &mut Q<'_, H>,
+    command: u32,
+    flags: u32,
+    allow_dead: bool,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let mut result = 0;
-    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE) {
-        match q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0) {
+    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE, sim_world) {
+        match q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0, sim_world) {
             0 => {
-                if can_enter_unit(flags, command) && q.t(EE_SCREENS_CURSOR_OP_T_ENTERABLE) {
+                if can_enter_unit(flags, command) && q.t(EE_SCREENS_CURSOR_OP_T_ENTERABLE, sim_world) {
                     result = 0xb;
                 } else if command == 0x20 {
                     result = 0x14;
                 }
             }
             1 => {
-                result = attack_range_kind(q, command, allow_dead);
+                result = attack_range_kind(q, command, allow_dead, sim_world);
                 if result == 1 && allow_dead && flags & KIND_LONG_RANGE == KIND_LONG_RANGE {
                     result = 7;
                 }
@@ -377,8 +399,10 @@ fn military_command<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, flag
 }
 
 /// `GetRepairCommand` (0x665e35): a fishing boat selection's gather cursor.
-fn repair_command<H: CursorHost + ?Sized>(q: &mut Q<'_, H>) -> i32 {
-    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE) && q.flag(EE_SCREENS_CURSOR_OP_CAN_GATHER, KIND_NAVAL_CITIZEN) {
+fn repair_command<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, sim_world: &mut ee_sim::World) -> i32 {
+    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE, sim_world)
+        && q.flag(EE_SCREENS_CURSOR_OP_CAN_GATHER, KIND_NAVAL_CITIZEN, sim_world)
+    {
         4
     } else {
         0
@@ -386,27 +410,33 @@ fn repair_command<H: CursorHost + ?Sized>(q: &mut Q<'_, H>) -> i32 {
 }
 
 /// `GetTransportCommand` (0x665e89): a priest or medic selection's cursor: heal, enter, convert, shielded or attack.
-fn transport_command<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, flags: u32, allow_dead: bool) -> i32 {
+fn transport_command<H: CursorHost + ?Sized>(
+    q: &mut Q<'_, H>,
+    command: u32,
+    flags: u32,
+    allow_dead: bool,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let mut result = 0;
-    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE) {
-        let owner = q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0);
+    if q.t(EE_SCREENS_CURSOR_OP_T_TARGETABLE, sim_world) {
+        let owner = q.int(EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0, sim_world);
         if owner != 1 {
-            if q.t(EE_SCREENS_CURSOR_OP_CAN_HEAL) {
+            if q.t(EE_SCREENS_CURSOR_OP_CAN_HEAL, sim_world) {
                 result = 0x12;
             }
-            if owner == 0 && can_enter_unit(flags, command) && q.t(EE_SCREENS_CURSOR_OP_T_ENTERABLE) {
+            if owner == 0 && can_enter_unit(flags, command) && q.t(EE_SCREENS_CURSOR_OP_T_ENTERABLE, sim_world) {
                 result = 0xb;
             }
-        } else if q.t(EE_SCREENS_CURSOR_OP_T_COMPLEX) {
+        } else if q.t(EE_SCREENS_CURSOR_OP_T_COMPLEX, sim_world) {
             let (mut convert, mut shielded) = (false, false);
             let mut i = 0;
-            while i < q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0) as u32 {
+            while i < q.int(EE_SCREENS_CURSOR_OP_SEL_COUNT, 0, 0, sim_world) as u32 {
                 if convert || shielded {
                     break;
                 }
-                if !q.flag(EE_SCREENS_CURSOR_OP_SEL_CRUSADER, i) {
-                    convert = if q.flag(EE_SCREENS_CURSOR_OP_SEL_PRIEST, i) {
-                        let r = q.int(EE_SCREENS_CURSOR_OP_SEL_CONVERT, i, shielded as u32);
+                if !q.flag(EE_SCREENS_CURSOR_OP_SEL_CRUSADER, i, sim_world) {
+                    convert = if q.flag(EE_SCREENS_CURSOR_OP_SEL_PRIEST, i, sim_world) {
+                        let r = q.int(EE_SCREENS_CURSOR_OP_SEL_CONVERT, i, shielded as u32, sim_world);
                         shielded = r & 2 != 0;
                         r & 1 != 0
                     } else {
@@ -420,7 +450,7 @@ fn transport_command<H: CursorHost + ?Sized>(q: &mut Q<'_, H>, command: u32, fla
             } else if shielded {
                 0x10
             } else {
-                attack_range_kind(q, command, allow_dead)
+                attack_range_kind(q, command, allow_dead, sim_world)
             };
         }
     }

@@ -42,12 +42,13 @@ fn images(tile: P) -> Vec<ee_sim::ids::DoppelgangerId> {
 }
 
 /// Capture each building image's unit ID in tile order before doing any I/O.
-fn image_unit_ids(owner: &dyn GameWorld, tile: P) -> Vec<u32> {
+fn image_unit_ids(_owner: &dyn GameWorld, tile: P, sim_world: &ee_sim::World) -> Vec<u32> {
     let images = images(tile);
     if images.is_empty() {
         return Vec::new();
     }
-    owner.inspect(|world| {
+    {
+        let world = &*sim_world;
         images
             .into_iter()
             .map(|id| {
@@ -55,46 +56,57 @@ fn image_unit_ids(owner: &dyn GameWorld, tile: P) -> Vec<u32> {
                 image.unit().expect("live image unit").rts.mUnitID
             })
             .collect()
-    })
+    }
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.
 pub fn tile_load(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     t: P,
     version: (u32, u32),
     mut file: FileHandle,
     players: u32,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     base(|c| rts_tile::load(c, t as usize, file, players));
     let mut count: u32 = 0;
     let result = file.read_u32().store_in(&mut count);
     if result == 0 && count != 0 {
-        owner.update(std::panic::Location::caller(), |world| dm_body::load_tile(world, file, version, t as u64, count));
+        ({
+            let world = &mut *sim_world;
+            dm_body::load_tile(world, file, version, t as u64, count)
+        });
     }
     result
 }
 
 /// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-pub fn tile_dump(owner: &dyn GameWorld, t: P, file: FileHandle, players: u32) {
-    for (i, id) in image_unit_ids(owner, t).into_iter().enumerate() {
+pub fn tile_dump(owner: &dyn GameWorld, t: P, file: FileHandle, players: u32, sim_world: &mut ee_sim::World) {
+    for (i, id) in image_unit_ids(owner, t, sim_world).into_iter().enumerate() {
         let s = format!("Doppelganger {} has unit id of {}\n", i as u32, id);
-        fwrite_bytes(file, s.as_bytes());
+        fwrite_bytes(file, s.as_bytes(), sim_world);
     }
-    base(|c| rts_tile::dump(c, t as usize, file, players));
+    base(|c| rts_tile::dump(c, t as usize, file, players, sim_world));
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
-pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, mut file: FileHandle, players: u32) -> i32 {
+pub(super) fn tile_save(
+    _owner: &crate::sim_world::WorldCell,
+    t: P,
+    mut file: FileHandle,
+    players: u32,
+    sim_world: &ee_sim::World,
+) -> i32 {
     let mut result = base(|c| rts_tile::save(c, t as usize, file, players));
     if result == 0 {
         let ids = images(t);
         let kept = if ids.is_empty() {
             Vec::new()
         } else {
-            owner.inspect(std::panic::Location::caller(), |world| {
+            {
+                let world = &*sim_world;
                 ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
-            })
+            }
         };
         result = ee_base::fs::FsWrite::write_i32(&mut file, kept.len() as u32 as i32).code();
         for image in kept {

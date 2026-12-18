@@ -11,6 +11,7 @@ use crate::screens::scenario_screens::{
 
 /// A group's values (`EE_SCREENS_VIEW_*`; the world's and a player's members are the world views', filled after).
 pub(crate) fn view(
+    sim_world: &ee_sim::World,
     c: &mut impl Cpp,
     group: u32,
     arg: u32,
@@ -35,7 +36,7 @@ pub(crate) fn view(
             v.settings_zoom_enabled = c.gv_settings_zoom();
             v.zoom_enabled = c.gv_zoom_enabled();
             v.difficulty = c.gv_difficulty();
-            v.screen_active = c.gv_screen_active();
+            v.screen_active = c.gv_screen_active(sim_world);
             v.saved_main_form = c.gv_saved_main_form();
             v.max_zoom = c.gv_max_zoom();
             v.hidden_mode = c.gv_hidden_mode();
@@ -52,10 +53,10 @@ pub(crate) fn view(
             }
         }
         EE_SCREENS_VIEW_WORLD => {
-            v.camera_mode = c.gv_camera_mode();
-            v.lock_speed = c.gv_lock_speed();
+            v.camera_mode = c.gv_camera_mode(sim_world);
+            v.lock_speed = c.gv_lock_speed(sim_world);
             v.zoom = camera.map_or(0., |camera| camera.zoom());
-            v.scenario_game = c.gv_scenario_game();
+            v.scenario_game = c.gv_scenario_game(sim_world);
             v.speed_step = c.gv_speed_step();
             v.speed_low = c.gv_speed_low();
             v.speed_high = c.gv_speed_high();
@@ -79,7 +80,7 @@ pub(crate) fn view(
 }
 
 /// A text group's texts (`EE_SCREENS_VIEW_TEXTS_*`), each ended by a 0 byte.
-pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32) -> Vec<u8> {
+pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32, sim_world: &ee_sim::World) -> Vec<u8> {
     let mut out = Vec::new();
     {
         let mut add = |f: &mut dyn FnMut(EeScreensShimOut)| {
@@ -121,10 +122,10 @@ pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32) -> Vec<u8> {
                 add(&mut |o| c.gt_intro_history(o));
             }
             EE_SCREENS_VIEW_TEXTS_PLAYER => {
-                let player = c.gt_player(arg);
+                let player = c.gt_player(arg, sim_world);
                 if player != 0 {
-                    add(&mut |o| c.gt_player_name_of(player, o));
-                    add(&mut |o| c.gt_player_civilization(player, o));
+                    add(&mut |o| c.gt_player_name_of(player, o, sim_world));
+                    add(&mut |o| c.gt_player_civilization(player, o, sim_world));
                 }
             }
             EE_SCREENS_VIEW_TEXTS_WORLD => {
@@ -138,7 +139,7 @@ pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32) -> Vec<u8> {
                 }
             }
             EE_SCREENS_VIEW_TEXTS_MAP_TYPE => {
-                let options = crate::screens::lobby_calls::options_of(c, arg);
+                let options = crate::screens::lobby_calls::options_of(c, arg, sim_world);
                 add(&mut |o| c.gt_map_type(options, o))
             }
             _ => {}
@@ -157,7 +158,7 @@ mod tests {
         let mut f = Fake::default();
         f.answer("gv_rasterizer_count", &[3]).answer("gv_rasterizer_is_current", &[0, 1]);
         f.answer("gv_has_header", &[1]).answer("gv_header_players", &[4]);
-        let v = view(&mut f, EE_SCREENS_VIEW_SETTINGS, 0, None);
+        let v = view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_SETTINGS, 0, None);
         assert_eq!((v.current_rasterizer, v.header_players), (1, 4));
         assert!(!f.calls().contains("gv_pgs"));
         assert_eq!(f.log.iter().filter(|l| l.starts_with("gv_rasterizer_is_current")).count(), 2);
@@ -168,36 +169,37 @@ mod tests {
         let camera = ee_sim::world::camera_targets::CameraTargets::default();
         camera.set_zoom(0.75);
         let mut f = Fake::default();
-        assert_eq!(view(&mut f, EE_SCREENS_VIEW_WORLD, 0, Some(&camera)).zoom, 0.75);
-        assert_eq!(view(&mut f, EE_SCREENS_VIEW_WORLD, 0, None).zoom, 0.);
+        assert_eq!(view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_WORLD, 0, Some(&camera)).zoom, 0.75);
+        assert_eq!(view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_WORLD, 0, None).zoom, 0.);
     }
 
     #[test]
     fn the_session_and_the_intro() {
         let mut f = Fake::default();
-        assert_eq!(view(&mut f, EE_SCREENS_VIEW_SESSION, 0, None), EeScreensGameView::default());
+        assert_eq!(view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_SESSION, 0, None), EeScreensGameView::default());
         assert_eq!(f.calls(), "gv_comms()");
         let mut f = Fake::default();
         f.answer("gv_comms", &[1]).answer("gv_is_server", &[1]).answer("gv_server_migrating", &[1]);
-        assert!(view(&mut f, EE_SCREENS_VIEW_SESSION, 0, None).cannot_exit);
+        assert!(view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_SESSION, 0, None).cannot_exit);
         assert!(!f.calls().contains("gv_client_playback"));
         let mut f = Fake::default();
         f.answer("gv_intro_loading", &[1]).answer("gv_intro_scroll", &[1]);
-        let v = view(&mut f, EE_SCREENS_VIEW_INTRO, 0, None);
+        let v = view(&ee_sim::World::new(), &mut f, EE_SCREENS_VIEW_INTRO, 0, None);
         assert_eq!(v.si_flags, EE_SCREENS_SI_FLAG_LOADING | EE_SCREENS_SI_FLAG_SCROLL);
     }
 
     #[test]
     fn the_texts_end_each_with_a_zero() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.text("gt_intro_briefing", b"brief").text("gt_intro_history", b"h");
-        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_INTRO, 0), b"brief\0\0h\0");
+        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_INTRO, 0, sim_world), b"brief\0\0h\0");
         let mut f = Fake::default();
-        assert!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_PLAYER, 3).is_empty());
+        assert!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_PLAYER, 3, sim_world).is_empty());
         assert_eq!(f.calls(), "gt_player(3)");
         let mut f = Fake::default();
         f.answer("gt_record_count", &[2]).text("gt_record_name", b"r");
-        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_RECORD, 1), b"r\0");
-        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_SETTINGS, 0).len(), 19);
+        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_RECORD, 1, sim_world), b"r\0");
+        assert_eq!(texts(&mut f, EE_SCREENS_VIEW_TEXTS_SETTINGS, 0, sim_world).len(), 19);
     }
 }

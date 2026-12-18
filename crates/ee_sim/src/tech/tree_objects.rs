@@ -219,7 +219,7 @@ impl MediaUnload {
     }
 
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize) {
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, sim_world: &mut crate::World) {
         use super::node_media::MediaWalk;
         let walk = match self {
             Self::Node(media) => MediaWalk::Ready(media),
@@ -230,12 +230,13 @@ impl MediaUnload {
                         player as u64,
                         class,
                         crate::units::upgrade_media::Request::Unload,
+                        sim_world,
                     );
                 }
                 MediaWalk::AfterClasses(node)
             }
         };
-        walk.apply(owner, player, false);
+        walk.apply(owner, player, false, sim_world);
     }
 }
 
@@ -342,19 +343,19 @@ mod tests {
             node
         });
         if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
-            tree.walk_in(owner).make_available(node);
+            owner.update(|sim_world| tree.walk_in(owner).make_available(node, sim_world));
         }
         assert!(owner.inspect(|w| w.tech().fields(node).mIsAvailable));
         // Retiring a tree between walks invalidates the node's binding.
         owner.update(|w| w.tech_mut().remove_tree(second).unwrap());
         owner.update(|w| w.tech_mut().fields_mut(node).mIsAvailable = false);
         if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
-            tree.walk_in(owner).make_available(node);
+            owner.update(|sim_world| tree.walk_in(owner).make_available(node, sim_world));
         }
         assert!(!owner.inspect(|w| w.tech().fields(node).mIsAvailable));
         owner.update(|w| w.tech_mut().fields_mut(node).mTree = Some(first));
         if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
-            tree.walk_in(owner).make_available(node);
+            owner.update(|sim_world| tree.walk_in(owner).make_available(node, sim_world));
         }
         assert!(owner.inspect(|w| w.tech().fields(node).mIsAvailable));
         owner.update(|w| w.tech_mut().remove_node(node));

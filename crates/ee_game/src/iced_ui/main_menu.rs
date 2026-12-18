@@ -136,12 +136,13 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
-        let helps = BUTTONS.iter().map(|b| string(b.help)).collect();
-        let copyright = string(COPYRIGHT);
-        let version = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_VERSION, 0)).into_owned();
+    pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
+        let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
+        let copyright = string(COPYRIGHT, sim_world);
+        let version = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_VERSION, 0, sim_world)).into_owned();
         Texts { labels, helps, copyright, version }
     }
 }

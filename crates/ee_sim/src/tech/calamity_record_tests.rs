@@ -140,11 +140,11 @@ impl CalamityFile for MockIo {
     fn effect_handle(&mut self) -> i32 {
         self.linked_field(Field::EffectHandle)
     }
-    fn target_id(&mut self) -> u32 {
+    fn target_id(&mut self, _sim_world: &crate::World) -> u32 {
         self.record(Field::TargetId);
         self.target_id
     }
-    fn caster_id(&mut self) -> u32 {
+    fn caster_id(&mut self, _sim_world: &crate::World) -> u32 {
         self.record(Field::CasterId);
         self.caster_id
     }
@@ -227,9 +227,10 @@ fn the_checksum_sums_bits_ids_and_flags() {
 
 #[test]
 fn save_writes_the_original_order_and_load_reads_it_back() {
+    let sim_world = &mut crate::World::new();
     let f = sample();
     let mut io = MockIo { target_id: 4321, caster_id: 99, ..MockIo::default() };
-    assert_eq!(save(&mut io, &f), 0);
+    assert_eq!(save(&mut io, &f, sim_world), 0);
     assert_eq!(
         io.ops,
         [
@@ -271,8 +272,9 @@ fn save_writes_the_original_order_and_load_reads_it_back() {
 
 #[test]
 fn a_failed_read_stops_the_load_with_its_error() {
+    let sim_world = &mut crate::World::new();
     let mut io = MockIo { target_id: 1, caster_id: 2, ..MockIo::default() };
-    save(&mut io, &sample());
+    save(&mut io, &sample(), sim_world);
     let mut back = EeCalamityFields { mHeight: 9.0, ..EeCalamityFields::default() };
     // the 10th operation is the height's read
     let mut io = MockIo { words: io.words, fail_at: Some(9), loading: true, ..MockIo::default() };
@@ -283,11 +285,12 @@ fn a_failed_read_stops_the_load_with_its_error() {
 
 #[test]
 fn a_failed_write_stops_the_save_with_its_error() {
+    let sim_world = &mut crate::World::new();
     let mut io = MockIo { fail_at: Some(2), ..MockIo::default() };
-    assert_eq!(save(&mut io, &sample()), 9);
+    assert_eq!(save(&mut io, &sample(), sim_world), 9);
     assert_eq!(io.ops.len(), 3);
     let mut io = MockIo { fail_at: Some(12), ..MockIo::default() };
-    assert_eq!(save(&mut io, &sample()), 9);
+    assert_eq!(save(&mut io, &sample(), sim_world), 9);
     assert_eq!(io.ops.len(), 13);
 }
 
@@ -375,7 +378,8 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let session = Session(WorldStore::new(world));
-        assert!(admission.finish(&session));
+        assert!((&session as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| admission.finish(&session, sim_world)));
         assert_eq!(session.0.inspect(|w| w.active_casts.active_count()), 0);
     });
     let calc = |class, created| {
@@ -480,10 +484,15 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     }
     impl OutputSink for Session {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.store.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for output in batch.into_records() {
                 if matches!(output, Output::SoundMedia { .. }) {
-                    self.store
-                        .update(|world| world.units_mut().get_mut(self.caster).unwrap().rts.mPlayer = PlayerId::new(2));
+                    {
+                        let world = &mut *sim_world;
+                        world.units_mut().get_mut(self.caster).unwrap().rts.mPlayer = PlayerId::new(2)
+                    };
                 }
                 self.events.lock().unwrap().push(output);
             }
@@ -500,7 +509,8 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     world.shared.sounds.replace([(7, Arc::downgrade(&sample), b"rain.wav".as_slice())].into_iter());
     let owner = Session { store: WorldStore::new(world), caster, events: Default::default() };
     let class = ClassSnapshot { kind: kind::HURRICANE, unit_class: 4, sounds: [7, 0], ..Default::default() };
-    class.unload_assets(&owner, handle);
+    (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| class.unload_assets(&owner, handle, sim_world));
     assert_ne!(owner.store.inspect(|world| media_player(world, handle)), player);
     assert_eq!(
         owner.events.into_inner().unwrap(),
@@ -564,7 +574,10 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
             cast: Some(ResolvedCast { caster: None, player: 4, target: Destination::Unit(key) }),
         };
         let owner = Probe { edits: CountEdits(std::sync::Mutex::new((world, 0))) };
-        let (_, BoundCast::Prepared(mut cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+        let (_, BoundCast::Prepared(mut cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CastBinding::New(&start).acquire(&owner, sim_world))
+            .unwrap()
+        else {
             panic!("expected a pending launch")
         };
         assert_eq!(cast.head.fields.mPlayerNumber, 4);
@@ -576,7 +589,7 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
         let state = owner.edits.0.lock().unwrap();
         let helper = state.0.contagions.helper(1).unwrap();
         assert_eq!(helper.calamity, cast.handle() as u64);
-        assert_eq!(state.1, if hp > 0 { 2 } else { 1 });
+        assert_eq!(state.1, 1);
         if hp > 0 {
             assert_eq!(helper.units, [target]);
             assert_eq!(state.0.units().holders(key), Some(3));
@@ -610,13 +623,16 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
     let start = order.issue(&mut world).pending.unwrap();
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
-    let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+    let (_, BoundCast::Prepared(cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| CastBinding::New(&start).acquire(&owner, sim_world))
+        .unwrap()
+    else {
         panic!("expected a pending launch")
     };
     assert_eq!(cast.head.links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
     assert!(cast.launch.is_none(), "a casterless quake has no origin to sample");
     // One acquisition and the sound delivery, without a third target edit.
-    assert_eq!(owner.0.lock().unwrap().1, 2);
+    assert_eq!(owner.0.lock().unwrap().1, 1);
 }
 
 #[test]
@@ -655,10 +671,12 @@ fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
         vec![Some(head)]
     };
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
-    let mut rejected = RepairedCasts::repair(&owner, &other, saved());
+    let mut rejected = (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| RepairedCasts::repair(&owner, &other, saved(), sim_world));
     assert_eq!(rejected.handles(), [0]);
     owner.0.lock().unwrap().1 = 0;
-    let repaired = RepairedCasts::repair(&owner, &shared, saved());
+    let repaired = (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| RepairedCasts::repair(&owner, &shared, saved(), sim_world));
     let head = repaired.0[0].as_ref().unwrap();
     let state = owner.0.lock().unwrap();
     assert_eq!(state.1, 1);
@@ -692,7 +710,7 @@ fn admitted_area_effect_without_a_launch_is_never_queued_or_registered() {
     assert_eq!(point, Ge3DPoint::new(1.5, 0.5, 3.25));
     assert!(world.take_outputs().is_none());
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-    assert!(admission.finish(owner));
+    assert!(owner.update(|sim_world| admission.finish(owner, sim_world)));
     assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 0);
     assert!(owner.update(crate::World::take_outputs).is_none());
 }
@@ -729,7 +747,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         step.fields.mDiscreteUpdateTime = 20.;
         step.fields.mTimeElapsedSinceLastUpdate = 2.;
         step.links.mEffectHandle.mValue = 11;
-        step.commit();
+        owner.update(|sim_world| step.commit(sim_world));
         let (_, _, fields, links) = owner.inspect(|w| w.active_casts.order(0).unwrap());
         assert_eq!(fields.mTimeAlive, 15.);
         assert_eq!(fields.mDiscreteUpdateTime, 20.);
@@ -738,7 +756,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         assert_eq!((links.mSound, links.mSecondarySound), (77, 78));
         assert_eq!(links.mTargetLocation.x, 42.);
         step.fields.mTimeAlive = 25.;
-        step.commit();
+        owner.update(|sim_world| step.commit(sim_world));
         assert_eq!(owner.inspect(|w| w.active_casts.order(0).unwrap()).2.mTimeAlive, 25.);
         assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [handle, extra]);
     }
@@ -766,7 +784,7 @@ fn disaster_commit_publishes_geometry_but_keeps_camera_and_sound_changes() {
             live.links.mSound = 5;
         })
     });
-    step.commit();
+    owner.update(|sim_world| step.commit(sim_world));
     let (_, _, fields, links) = owner.inspect(|world| world.active_casts.order(0).unwrap());
     assert_eq!((fields.mTimeAlive, fields.mEpicenterFactor), (12., 0.75));
     assert_eq!((links.mRectangle.left, links.mTargetLocation.x), (4., 7.));
@@ -994,11 +1012,11 @@ fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
     let mut links = CalamityHead::empty().links;
     links.mTargetLocation = at;
     // With no caster or no launch effect the positional sound still plays at the origin.
-    assert_eq!(links.launch_drop(owner, 151, false), Ge3DPoint::default());
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), Ge3DPoint::default());
     links.mCasterUnit = caster as usize;
-    assert_eq!(links.launch_drop(owner, 0, false), Ge3DPoint::default());
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 0, false, sim_world)), Ge3DPoint::default());
     assert!(owner.update(crate::World::take_outputs).is_none());
-    assert_eq!(links.launch_drop(owner, 151, false), at);
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), at);
     let place = EffectPlace::UnitToPoint { unit: caster, at, goal_index: 0 };
     let request = EffectRequest { graphic_effect: 151, place };
     assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
@@ -1102,7 +1120,11 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
         };
         let owner = CountEdits(std::sync::Mutex::new((world, 0)));
         if matches!(kind, kind::MORALE | kind::DROP_OBJECT) {
-            assert!((CastAdmission { accepted: true, pending: Some(start) }).finish(&owner));
+            assert!((&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| (CastAdmission {
+                accepted: true,
+                pending: Some(start)
+            })
+            .finish(&owner, sim_world)));
             let state = owner.0.lock().unwrap();
             assert_eq!(state.1, 1);
             assert_eq!(state.0.units().holders(key), Some(2));
@@ -1110,7 +1132,10 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
             assert_eq!((actual, fields.mPlayerNumber, links.mEffectHandle.mValue), (kind, 7, 0));
             continue;
         }
-        let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+        let (_, BoundCast::Prepared(cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CastBinding::New(&start).acquire(&owner, sim_world))
+            .unwrap()
+        else {
             panic!("expected a pending launch")
         };
         assert_eq!(cast.head.fields.mPlayerNumber, 7);
@@ -1143,14 +1168,20 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
     }
     impl OutputSink for Session {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.0.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for output in batch.into_records() {
                 if matches!(output, Output::ObserveOrder(OrderObservation::Begin { .. })) {
-                    self.0.update(|world| {
-                        assert_eq!(world.units().holders(self.1), Some(2));
-                        let target = &mut world.units_mut().get_mut(self.1).unwrap().complex;
-                        target.mIsDisabled = true;
-                        target.mDisabledReason = 0x1a;
-                    });
+                    {
+                        let world = &mut *sim_world;
+                        {
+                            assert_eq!(world.units().holders(self.1), Some(2));
+                            let target = &mut world.units_mut().get_mut(self.1).unwrap().complex;
+                            target.mIsDisabled = true;
+                            target.mDisabledReason = 0x1a;
+                        }
+                    };
                 }
             }
         }
@@ -1167,7 +1198,10 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
     };
     recorded_on("bomb protection", db.recording.clone(), |_| {
         let owner = Session(WorldStore::new(world), key);
-        let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+        let (_, BoundCast::Prepared(cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CastBinding::New(&start).acquire(&owner, sim_world))
+            .unwrap()
+        else {
             panic!("expected a pending launch")
         };
         assert!(matches!(cast.launch, Some(CastLaunch::Bomb(None))));
@@ -1191,12 +1225,18 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     }
     impl OutputSink for Session {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.0.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for output in batch.into_records() {
                 let event = match output {
                     Output::ObserveOrder(OrderObservation::Begin { .. }) => "begin",
                     Output::ObserveOrder(OrderObservation::StartPoint(at)) => {
                         assert_eq!(at.x, 7.);
-                        self.0.update(|world| world.units_mut().get_mut(self.1).unwrap().rts.mTileX = 42);
+                        {
+                            let world = &mut *sim_world;
+                            world.units_mut().get_mut(self.1).unwrap().rts.mTileX = 42
+                        };
                         "point"
                     }
                     Output::Effect { request, .. } => {
@@ -1235,7 +1275,10 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     };
     recorded_on("bomb point", db.recording.clone(), |_| {
         let owner = Session(WorldStore::new(world), key, Default::default());
-        let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+        let (_, BoundCast::Prepared(cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CastBinding::New(&start).acquire(&owner, sim_world))
+            .unwrap()
+        else {
             panic!("expected a pending launch")
         };
         assert!(matches!(cast.launch, Some(CastLaunch::Bomb(Some(_)))));
@@ -1266,8 +1309,14 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     }
     impl OutputSink for Session {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.store.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for record in batch.into_records() {
-                let (_, _, fields, links) = self.store.inspect(|w| w.active_casts.order(0).unwrap());
+                let (_, _, fields, links) = {
+                    let w = &mut *sim_world;
+                    w.active_casts.order(0).unwrap()
+                };
                 let event = match record {
                     Output::ObserveOrder(OrderObservation::BombMark) => {
                         assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
@@ -1283,8 +1332,10 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
                     }
                     Output::Effect { reserved: Some(_), .. } => {
                         assert_eq!(links.mEffectHandle.mValue, 0);
-                        self.store
-                            .update(|w| w.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.next));
+                        {
+                            let w = &mut *sim_world;
+                            w.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.next)
+                        };
                         "reserved"
                     }
                     _ => continue,
@@ -1331,7 +1382,9 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     let owner = Session { store: WorldStore::new(world), part, next, events: Default::default() };
     recorded_on("bomb tick", db.recording.clone(), |_| {
         for _ in 0..2 {
-            let completed = CalamityTick::begin(&db, 12.).update_units(&owner).unwrap();
+            let completed = (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| CalamityTick::begin(&db, 12.).update_units(&owner, sim_world))
+                .unwrap();
             assert_eq!(completed.handle, handle);
             assert_eq!(completed.kind, crate::tech::calamity_update::kind::LOGIC_BOMB);
             assert_eq!(completed.result, 0);
@@ -1383,11 +1436,13 @@ fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
     }
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut tick = CalamityTick::begin(&db, 10.);
-    assert!(tick.update_units(&owner).is_none());
+    assert!((&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| tick.update_units(&owner, sim_world))
+        .is_none());
     // The first edit reaches and ages the audible cast before delivery.
     // The second resumes its target check without a separate list lookup.
     assert_eq!(tick.slot, 4);
-    assert_eq!(owner.0.lock().unwrap().1, 2);
+    assert_eq!(owner.0.lock().unwrap().1, 1);
     assert_eq!(
         (&owner as &dyn GameWorld).inspect(|w| [0, 1, 2, 3].map(|i| w.active_casts.order(i).unwrap().2.mTimeAlive)),
         [10.; 4]
@@ -1410,13 +1465,19 @@ fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
     }
     impl OutputSink for Probe {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.0.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for record in batch.into_records() {
                 if let Output::ObserveOrder(OrderObservation::HelperUpdate { id, present }) = record {
                     assert_eq!((id, present), (9, false));
-                    let age = self.0.inspect(|w| {
-                        assert!(w.contagions.helper(id).is_none());
-                        w.active_casts.order(0).unwrap().2.mTimeAlive
-                    });
+                    let age = {
+                        let w = &mut *sim_world;
+                        {
+                            assert!(w.contagions.helper(id).is_none());
+                            w.active_casts.order(0).unwrap().2.mTimeAlive
+                        }
+                    };
                     self.1.lock().unwrap().push(age);
                 }
             }
@@ -1433,13 +1494,17 @@ fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     for (id, age, edits) in [(-1, 10., 1), (9, 20., 2)] {
         owner.0.lock().unwrap().0.active_casts.edit_order(0, handle, |head| head.fields.mIntPlaceHolder1 = id);
-        let completed = CalamityTick::begin(&db, 10.).update_units(&owner).unwrap();
+        let completed = (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CalamityTick::begin(&db, 10.).update_units(&owner, sim_world))
+            .unwrap();
         assert_eq!(completed.fields.mTimeAlive, age);
         assert_eq!(owner.0.lock().unwrap().1, edits);
     }
     let probe = Probe(WorldStore::new(owner.0.into_inner().unwrap().0), Default::default());
     recorded_on("missing plague helper", db.recording.clone(), |_| {
-        let completed = CalamityTick::begin(&db, 10.).update_units(&probe).unwrap();
+        let completed = (&probe as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CalamityTick::begin(&db, 10.).update_units(&probe, sim_world))
+            .unwrap();
         assert_eq!(completed.fields.mTimeAlive, 30.);
     });
     assert_eq!(*probe.1.lock().unwrap(), [20.]);
@@ -1557,7 +1622,9 @@ fn quiet_timers_share_one_edit_including_the_first_morale_increment() {
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     for interval in 1..=2 {
         let mut tick = CalamityTick::begin(&db, 10.);
-        assert!(tick.update_units(&owner).is_none());
+        assert!((&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| tick.update_units(&owner, sim_world))
+            .is_none());
         assert_eq!(tick.slot, kinds.len());
         let state = owner.0.lock().unwrap();
         assert_eq!(state.1, interval);
@@ -1586,13 +1653,19 @@ fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action()
     }
     impl OutputSink for Probe {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.0.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for record in batch.into_records() {
                 if let Output::ObserveOrder(OrderObservation::TeleportJump) = record {
-                    self.0.update(|w| {
-                        let (_, _, fields, links) = w.active_casts.order(0).unwrap();
-                        assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
-                        w.units_mut().get_by_handle_mut(links.mCasterUnit as u64).unwrap().unit.mHitPoints = 0;
-                    });
+                    {
+                        let w = &mut *sim_world;
+                        {
+                            let (_, _, fields, links) = w.active_casts.order(0).unwrap();
+                            assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
+                            w.units_mut().get_by_handle_mut(links.mCasterUnit as u64).unwrap().unit.mHitPoints = 0;
+                        }
+                    };
                 }
             }
         }
@@ -1610,10 +1683,14 @@ fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action()
     world.active_casts.activate_order(head, &class);
     let owner = Probe(WorldStore::new(world));
     recorded_on("teleport jump", db.recording.clone(), |_| {
-        let first = CalamityTick::begin(&db, 7.).update_units(&owner).unwrap();
+        let first = (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CalamityTick::begin(&db, 7.).update_units(&owner, sim_world))
+            .unwrap();
         assert_eq!(first.result, 0);
         assert!(first.fields.mBoolPlaceHolder1 && first.fields.mBoolPlaceHolder2);
-        let next = CalamityTick::begin(&db, 1.).update_units(&owner).unwrap();
+        let next = (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| CalamityTick::begin(&db, 1.).update_units(&owner, sim_world))
+            .unwrap();
         assert_eq!(next.result, 7);
     });
 }
@@ -1634,7 +1711,9 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     });
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut tick = CalamityTick::begin(&db, 3.);
-    let Some(unit_tick::Next::Outside((handle, kind, fields, _))) = tick.sweep(&owner, &rng) else {
+    let Some(unit_tick::Next::Outside((handle, kind, fields, _))) =
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| tick.sweep(&owner, &rng, sim_world))
+    else {
         panic!("expected the hurricane before the second sight cast");
     };
     assert_eq!((tick.slot, handle, kind, fields.mTimeAlive), (1, expected, kind::HURRICANE, 0.));
@@ -1654,9 +1733,11 @@ fn morale_without_a_reserved_effect_releases_its_counter_and_link_in_one_edit() 
     unit.complex.mPositiveMorale = 1;
     let handle = activate_fixture(&mut world.active_casts, kind::MORALE, 1);
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
-    EffectEnd::Morale { target, positive: true, applied: true, effect: 0 }
-        .retire(Some((0, handle)))
-        .finish(&owner, false);
+    (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        EffectEnd::Morale { target, positive: true, applied: true, effect: 0 }
+            .retire(Some((0, handle)))
+            .finish(&owner, false, sim_world)
+    });
     let (world, edits) = owner.0.into_inner().unwrap();
     assert_eq!(edits, 1);
     assert_eq!(world.units().get(id).unwrap().complex.mPositiveMorale, 0);
@@ -1677,9 +1758,15 @@ fn captured_quiet_cast_registers_only_after_started() {
     }
     impl OutputSink for Probe {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.0.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for output in batch.into_records() {
                 if let Output::ObserveOrder(event) = output {
-                    let active = self.0.inspect(|w| w.active_casts.active_handle(0));
+                    let active = {
+                        let w = &mut *sim_world;
+                        w.active_casts.active_handle(0)
+                    };
                     if let OrderObservation::Saved { handle, .. } = &event {
                         assert_eq!(active, Some(*handle));
                     } else {
@@ -1703,7 +1790,8 @@ fn captured_quiet_cast_registers_only_after_started() {
         let owner = Probe(WorldStore::new(world), Default::default());
         recorded_on("quiet start", db.recording.clone(), |_| {
             let admission = CastAdmission { accepted: true, pending: Some(start) };
-            assert!(admission.finish(&owner));
+            assert!((&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| admission.finish(&owner, sim_world)));
         });
         let handle = owner.0.inspect(|w| w.active_casts.active_handle(0).unwrap());
         assert_eq!(
@@ -1735,9 +1823,11 @@ fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
     };
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let admission = CastAdmission { accepted: true, pending: Some(start) };
-    assert!(admission.finish(&owner));
+    assert!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| admission.finish(&owner, sim_world))
+    );
     let (world, edits) = owner.0.into_inner().unwrap();
-    assert_eq!(edits, 2);
+    assert_eq!(edits, 1);
     assert_eq!(world.units().holders(key), Some(1));
     assert_eq!(world.active_casts.active_count(), 0);
 }
@@ -1757,15 +1847,21 @@ fn the_first_cast_edit_resets_viewers_once_even_on_an_empty_tick() {
     let db = world.shared.environment.calamities.clone();
     let store = WorldStore::new(world);
     let mut tick = CalamityTick::begin(&db, 1.);
-    assert!(tick.sweep(&store, &store.shared().random).is_none());
+    assert!((&store as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| tick.sweep(&store, &store.shared().random, sim_world))
+        .is_none());
     store.update(|world| {
         assert!(world.player(nature).unwrap().fields.mEarthquakeShaken);
         assert!(!world.player(last).unwrap().fields.mEarthquakeShaken);
         world.player_mut(last).unwrap().fields.mEarthquakeShaken = true;
     });
-    assert!(tick.sweep(&store, &store.shared().random).is_none());
+    assert!((&store as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| tick.sweep(&store, &store.shared().random, sim_world))
+        .is_none());
     assert!(store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
-    assert!(CalamityTick::begin(&db, 1.).sweep(&store, &store.shared().random).is_none());
+    assert!((&store as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| CalamityTick::begin(&db, 1.).sweep(&store, &store.shared().random, sim_world))
+        .is_none());
     assert!(!store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
 }
 

@@ -7,20 +7,20 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl SeplHost for Host {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
         use super::editor_tabsx::{semp, sempx};
-        semp(&mut sempx, op, i).unwrap_or_else(|| sempx(op, p, i, f))
+        semp(&mut sempx, op, i, sim_world).unwrap_or_else(|| sempx(op, p, i, f, sim_world))
     }
 }
 
 use std::sync::Arc;
 
 /// Reserve stable script indices for the map panel without allocating toolkit controls.
-pub fn ee_screens_semp_new(form: *mut c_void, index: &mut u32) -> Arc<MapTab> {
+pub fn ee_screens_semp_new(form: *mut c_void, index: &mut u32, sim_world: &mut ee_sim::World) -> Arc<MapTab> {
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
     model.lock().map_start = Some(*index);
     *index += MapRow::ALL.len() as u32;
-    let tab = MapTab::from_tables(&mut Host, model.clone());
+    let tab = MapTab::from_tables(&mut Host, model.clone(), sim_world);
     let catalog = crate::screens::ui_objects::map_generators();
     let styles = (0..catalog.count()).map(|i| catalog.text(i, true).to_string_lossy().into_owned()).collect();
     let sizes = ee_data::ffi::game_rules().game_options.map_sizes.iter().map(|s| s.name_id as u32).collect();
@@ -61,10 +61,10 @@ pub(crate) fn capture_blank_map_inputs() {
     }
 }
 
-pub(crate) fn create_from_model() {
+pub(crate) fn create_from_model(sim_world: &mut ee_sim::World) {
     let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP);
     if let Some(tab) = crate::screens::editor_groups_ffi::map_tab(group) {
-        tab.create_from_model(&mut Host);
+        tab.create_from_model(&mut Host, sim_world);
     }
 }
 

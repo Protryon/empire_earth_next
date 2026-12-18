@@ -45,7 +45,7 @@ fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)>
 
 #[cfg(not(test))]
 impl super::tokens::TokenHost for super::host::EeScenarioHost<'_> {
-    fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
+    fn object_token(&mut self, number: i32, attribute: bool, sim_world: &mut crate::World) -> Option<i64> {
         let scene = self.scene;
         let mut value = None;
         super::entry::evaluate_then(
@@ -67,12 +67,13 @@ impl super::tokens::TokenHost for super::host::EeScenarioHost<'_> {
                     value = Some(i64::from(records.attribute(unit, attribute, percent)));
                 }
             }),
+            sim_world,
         )?;
         value
     }
 
-    fn player_token(&mut self, number: i32) -> Option<(u32, u32)> {
-        self.scene.records(|records| token_condition(&records.live_lists(), number))
+    fn player_token(&mut self, number: i32, sim_world: &crate::World) -> Option<(u32, u32)> {
+        self.scene.records(|records| token_condition(&records.live_lists(), number), sim_world)
     }
 }
 

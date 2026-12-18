@@ -60,10 +60,11 @@ pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
     skip_player_checks: bool,
     ignore_owner: bool,
     flag: &mut Option<bool>,
+    sim_world: &crate::World,
 ) -> bool {
     h.search_terrain(|reader| {
         let site = PlacementSite::read(reader, unit_type, [x, y]);
-        check_site(reader, player, unit, site, skip_player_checks, ignore_owner, flag)
+        check_site(reader, player, unit, site, skip_player_checks, ignore_owner, flag, sim_world)
     })
 }
 
@@ -77,6 +78,7 @@ pub(super) fn check_site(
     skip_player_checks: bool,
     ignore_owner: bool,
     flag: &mut Option<bool>,
+    _sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class, map, tile } = site;
     if tile == 0 {
@@ -135,11 +137,12 @@ pub fn block_takes(
     [x, y]: Tile,
     [width, height]: Tile,
     ignore_owner: bool,
+    sim_world: &crate::World,
 ) -> bool {
     for tx in x..x + width {
         for ty in y..y + height {
             let site = PlacementSite::read(h, unit_type, [tx, ty]);
-            if !check_site(h, player, 0, site, false, ignore_owner, &mut None) {
+            if !check_site(h, player, 0, site, false, ignore_owner, &mut None, sim_world) {
                 return false;
             }
         }

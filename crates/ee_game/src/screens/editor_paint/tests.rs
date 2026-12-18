@@ -8,18 +8,19 @@ fn matching_canvas_slots_use_the_whole_design_width_above_the_palette() {
 
 #[test]
 fn the_pick_offset_is_fixed_at_stroke_start() {
+    let sim_world = &ee_sim::World::new();
     let mut c = Fake::default();
     c.answer("shim_point_x", &[11, 11])
         .answer("shim_point_y", &[20, 20])
         .answer("map_tile_height", &[1])
         .answer("shim_tile_exists", &[1]);
-    let (last, found, p) = pick(&mut c, [300., 200.], true);
+    let (last, found, p) = pick(&mut c, [300., 200.], true, sim_world);
     assert!(found);
     assert_eq!(c.log[2], "pick_unit_or_tile(300.0, 200.0)");
     assert_eq!(p, [11., 20.]);
     assert_eq!(last, [10, 19]);
     assert_eq!(square(last, 2), [8, 21, 12, 17]);
-    assert_eq!(pick(&mut c, [300., 200.], false), ([11, 20], true, p));
+    assert_eq!(pick(&mut c, [300., 200.], false, sim_world), ([11, 20], true, p));
 }
 
 #[test]
@@ -40,6 +41,7 @@ fn the_full_path_is_queued_before_posting_a_single_change() {
 
 #[test]
 fn the_elevation_level_comes_from_the_sliders_unless_sampling() {
+    let sim_world = &ee_sim::World::new();
     for (tool, position, want) in
         [(ElevationTool::Hills, 30, 10), (ElevationTool::Cliffs, 7, 3), (ElevationTool::Cliffs, 16, -6)]
     {
@@ -47,29 +49,31 @@ fn the_elevation_level_comes_from_the_sliders_unless_sampling() {
         state.select(tool);
         state.set_position(tool, position);
         let mut c = Fake::default();
-        assert_eq!(level(&mut c, [5., 6.], state.paint(), None, || unreachable!()), want);
+        assert_eq!(level(&mut c, [5., 6.], state.paint(), None, || unreachable!(), sim_world), want);
         assert_eq!(c.calls(), "sh_key_load(2)\nsh_key_value()");
         c.answer("sh_key_value", &[1]).answer("shim_tile_exists", &[1]).answer("shim_tile_height", &[2]);
-        assert_eq!(level(&mut c, [5., 6.], state.paint(), None, || 1.), 4);
+        assert_eq!(level(&mut c, [5., 6.], state.paint(), None, || 1., sim_world), 4);
     }
 }
 
 #[test]
 fn elevation_actions_can_reanchor_to_the_new_tile() {
+    let sim_world = &ee_sim::World::new();
     let mut c = Fake::default();
     c.answer("pick_tile_xy", &[1]).out("pick_tile_xy", 12).out("pick_tile_xy", 34).answer("shim_tile_exists", &[1]);
     c.answer("shim_tile_height", &[2]);
-    assert_eq!(sample(&mut c, [5., 6.]), (Some([12, 34]), 2.));
+    assert_eq!(sample(&mut c, [5., 6.], sim_world), (Some([12, 34]), 2.));
     assert_eq!(c.log[2], "pick_tile_xy(5.0, 6.0, out, out)");
 }
 
 #[test]
 fn a_right_drag_raises_the_grabbed_square_within_the_tool_limits() {
+    let sim_world = &ee_sim::World::new();
     let mut c = Fake::default();
-    assert!(Grab::begin(&mut c, [5., 6.], 1).is_none());
+    assert!(Grab::begin(&mut c, [5., 6.], 1, sim_world).is_none());
     assert_eq!(c.log[2], "pick_map_location(5.0, 6.0)");
     c.answer("shim_point_x", &[5]).answer("shim_point_y", &[6]).answer("shim_tile_exists", &[1]);
-    let grab = Grab::begin(&mut c, [5., 6.], 1).unwrap();
+    let grab = Grab::begin(&mut c, [5., 6.], 1, sim_world).unwrap();
     for (tool, height, want) in [
         (ElevationTool::Hills, 1, Some(4)),
         (ElevationTool::Cliffs, 1, Some(1)),
@@ -80,7 +84,7 @@ fn a_right_drag_raises_the_grabbed_square_within_the_tool_limits() {
     ] {
         let mut c = Fake::default();
         c.answer("sh_line_start_z", &[height]).answer("sh_line_direction_z", &[-1]).answer("map_tile_height", &[1]);
-        assert_eq!(grab.drag(&mut c, [5., 6.], tool), want.map(|z| (z, [4, 7, 6, 5])));
+        assert_eq!(grab.drag(&mut c, [5., 6.], tool, sim_world), want.map(|z| (z, [4, 7, 6, 5])));
     }
 }
 #[test]
@@ -93,9 +97,10 @@ fn cvtt_is_the_x64_conversion() {
 
 #[test]
 fn a_missing_map_tile_is_distinct_from_a_zero_height_tile() {
+    let sim_world = &ee_sim::World::new();
     let mut c = Fake::default();
     c.answer("map_tile_height", &[1, 0, 1]).out("map_tile_height", -2);
-    assert_eq!(tile_height(&mut c, [2, 4]), Some(-2.));
-    assert_eq!(tile_height(&mut c, [-1, 4]), None);
-    assert_eq!(tile_height(&mut c, [0, 4]), Some(0.));
+    assert_eq!(tile_height(&mut c, [2, 4], sim_world), Some(-2.));
+    assert_eq!(tile_height(&mut c, [-1, 4], sim_world), None);
+    assert_eq!(tile_height(&mut c, [0, 4], sim_world), Some(0.));
 }

@@ -148,15 +148,16 @@ fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::UW
 /// `EEGameOptions()` over zeroed memory Rust allocated (player/tech round 13: the save header's options): the
 /// members' strings made, then the constructor.
 #[cfg(not(test))]
-pub(crate) fn construct_in_place(o: P) {
+pub(crate) fn construct_in_place(o: P, sim_world: &ee_sim::World) {
     for s in strings_of(o) {
         // SAFETY: the zeroed member of the caller's options
         *super::records::at_head_mut(s as usize, 0) = ee_base::ustring::UWideString::new();
     }
     init(
-        super::records::user_interface()
-            .owner
-            .inspect(std::panic::Location::caller(), |world| world.tech().epoch_count()),
+        {
+            let world = &*sim_world;
+            world.tech().epoch_count()
+        },
         o,
     );
 }
@@ -174,16 +175,16 @@ pub(crate) fn destruct_in_place(o: P) {
 
 /// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the
 /// defaults' mB407: the assignment leaves it).
-pub fn copy_construct(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P) {
-    let epochs = owner.inspect(|world| world.tech().epoch_count());
+pub fn copy_construct(_owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P, sim_world: &ee_sim::World) {
+    let epochs = sim_world.tech().epoch_count();
     construct(epochs, o);
     assign_with(o, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false));
 }
 
 /// `operator=`: each out-of-range setting replaced with a default (game_options.rs assign); the names, flags and
 /// the sixteen slots copied as they are. A new game's map type must be a known generator's, else the first one's.
-pub fn assign(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P) {
-    let epochs = owner.inspect(|world| world.tech().epoch_count());
+pub fn assign(_owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P, sim_world: &ee_sim::World) {
+    let epochs = sim_world.tech().epoch_count();
     assign_with(o, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false))
 }
 
@@ -218,19 +219,20 @@ fn first_generator(o: P, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
 
 /// `SetDefaults`: the lobby's defaults (all resources, random epochs, the first map type, cheats on, victory off,
 /// the preferred difficulty) with sixteen empty slots.
-pub fn set_lobby_defaults(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P) {
-    set_defaults(owner, o, &crate::screens::ui_objects::map_generators())
+pub fn set_lobby_defaults(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, sim_world: &ee_sim::World) {
+    set_defaults(owner, o, &crate::screens::ui_objects::map_generators(), sim_world)
 }
 
 /// Startup sets the defaults before the UI owning this catalog is installed.
 pub(super) fn set_defaults(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     o: P,
     catalog: &ee_sim::rmap::object::GeneratorCatalog,
+    sim_world: &ee_sim::World,
 ) {
     // gLobbyGameOptions: the preferences' last game options
     let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    let l = limits(owner.inspect(|world| world.tech().epoch_count()), false);
+    let l = limits(sim_world.tech().epoch_count(), false);
     assign_with(o, lobby, catalog, &l);
     // gDifficultyLevel: the settings' computer players' level
     let difficulty = gobj::with_settings(|s| s.mComputerPlayerDifficultyLevel);
@@ -313,14 +315,8 @@ fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {
 }
 
 /// `Load`: the options and the sixteen slots from a saved game (game_options.rs load) -> the first read error.
-pub fn load(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    o: P,
-    major: u32,
-    minor: u32,
-    file: ee_base::fs::FileHandle,
-) -> i32 {
-    let l = limits(owner.inspect(|world| world.tech().epoch_count()), true);
+pub fn load(o: P, major: u32, minor: u32, file: ee_base::fs::FileHandle, sim_world: &ee_sim::World) -> i32 {
+    let l = limits(sim_world.tech().epoch_count(), true);
     let mut f = crate::gamecpp::records::options(o);
     let mut p = slots_in(o);
     let r = game_options::load(&mut OptionsFile { o, file }, &mut f, &mut p, major as u32, minor as u32, &l);

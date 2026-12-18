@@ -196,13 +196,13 @@ pub(crate) fn manager_for(identity: usize) -> Option<Arc<EeScreensUiManagerField
 
 /// The render loop holds the frame lock. Release the stack lock before calling
 /// into a form, since its copy handler may change the active screen.
-pub(crate) fn copy_forms() {
+pub(crate) fn copy_forms(sim_world: &mut ee_sim::World) {
     crate::frame::take_redraw();
     #[cfg(not(test))]
     for address in super::world_stack::visible_forms() {
         let form = core::ptr::with_exposed_provenance_mut(address);
         if let Some(state) = super::world_form::get(form) {
-            state.dispatch(super::world_form::Slot::CopyData);
+            state.dispatch(super::world_form::Slot::CopyData, sim_world);
         }
     }
 }

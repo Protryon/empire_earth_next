@@ -129,18 +129,18 @@ impl UnitMutation for ChangePhase {
 }
 
 pub(super) trait ChangeHost {
-    fn advance(&mut self, phase: ChangePhase) -> Option<FollowUp>;
+    fn advance(&mut self, phase: ChangePhase, sim_world: &mut crate::World) -> Option<FollowUp>;
     fn random(&mut self, low: i32, high: i32) -> i32;
-    fn hit_points(&mut self, hp: i32);
-    fn kill(&mut self);
-    fn resource_taken(&mut self, owner: u64);
-    fn kill_resource(&mut self);
-    fn add_garrison(&mut self, garrison: GarrisonChange);
-    fn queue_load(&mut self, complex: u64);
-    fn wait_for_cost(&mut self, complex: u64);
-    fn action_changed(&mut self, notification: ActionChange);
-    fn pause(&mut self, animation: Animation, paused: bool);
-    fn built(&mut self, complex: u64, built: bool);
+    fn hit_points(&mut self, hp: i32, sim_world: &mut crate::World);
+    fn kill(&mut self, sim_world: &mut crate::World);
+    fn resource_taken(&mut self, owner: u64, sim_world: &mut crate::World);
+    fn kill_resource(&mut self, sim_world: &mut crate::World);
+    fn add_garrison(&mut self, garrison: GarrisonChange, sim_world: &mut crate::World);
+    fn queue_load(&mut self, complex: u64, sim_world: &mut crate::World);
+    fn wait_for_cost(&mut self, complex: u64, sim_world: &mut crate::World);
+    fn action_changed(&mut self, notification: ActionChange, sim_world: &mut crate::World);
+    fn pause(&mut self, animation: Animation, paused: bool, sim_world: &mut crate::World);
+    fn built(&mut self, complex: u64, built: bool, sim_world: &mut crate::World);
 }
 
 pub(crate) const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
@@ -169,41 +169,47 @@ fn amount<H: ChangeHost>(h: &mut H, percent: bool, minimum: i32, maximum: u32, r
 
 /// Resolve all initial random draws before borrowing the target. The
 /// resulting direct edits are visible to any subsequent callback.
-pub(super) fn change_unit<H: ChangeHost>(h: &mut H, mut change: AttributeChange, maximum: u32, random_amount: bool) {
+pub(super) fn change_unit<H: ChangeHost>(
+    h: &mut H,
+    mut change: AttributeChange,
+    maximum: u32,
+    random_amount: bool,
+    sim_world: &mut crate::World,
+) {
     change.amount = amount(h, change.percent, change.amount, maximum, random_amount);
-    let next = h.advance(ChangePhase::Start(change));
-    resume_change(h, next);
+    let next = h.advance(ChangePhase::Start(change), sim_world);
+    resume_change(h, next, sim_world);
 }
 
 /// Fixed scenario effects have already performed the initial edit while
 /// resolving the saved ID. Only callbacks and their follow-ups remain.
-pub(super) fn resume_change<H: ChangeHost>(h: &mut H, mut pending: Option<FollowUp>) {
+pub(super) fn resume_change<H: ChangeHost>(h: &mut H, mut pending: Option<FollowUp>, sim_world: &mut crate::World) {
     while let Some(next) = pending {
         let phase = match next {
-            FollowUp::HitPoints(hp) => return h.hit_points(hp),
-            FollowUp::Kill => return h.kill(),
+            FollowUp::HitPoints(hp) => return h.hit_points(hp, sim_world),
+            FollowUp::Kill => return h.kill(sim_world),
             FollowUp::Depleted { owner } => {
-                h.resource_taken(owner);
-                return h.kill_resource();
+                h.resource_taken(owner, sim_world);
+                return h.kill_resource(sim_world);
             }
             FollowUp::RandomResource => ChangePhase::ResourceChosen(h.random(2, 6) as u32),
             FollowUp::Garrison { change, capacity } => {
-                h.add_garrison(change);
+                h.add_garrison(change, sim_world);
                 ChangePhase::GarrisonAdded(capacity)
             }
             FollowUp::QueueLoad(complex) => {
-                h.queue_load(complex);
+                h.queue_load(complex, sim_world);
                 ChangePhase::LoadQueued
             }
             FollowUp::WaitForCost(complex) => {
-                h.wait_for_cost(complex);
+                h.wait_for_cost(complex, sim_world);
                 ChangePhase::CommandStarted
             }
-            FollowUp::Notify(notification) => return h.action_changed(notification),
-            FollowUp::Pause(animation, paused) => return h.pause(animation, paused),
-            FollowUp::Built { complex, built } => return h.built(complex, built),
+            FollowUp::Notify(notification) => return h.action_changed(notification, sim_world),
+            FollowUp::Pause(animation, paused) => return h.pause(animation, paused, sim_world),
+            FollowUp::Built { complex, built } => return h.built(complex, built, sim_world),
         };
-        pending = h.advance(phase);
+        pending = h.advance(phase, sim_world);
     }
 }
 
@@ -332,7 +338,7 @@ mod tests {
         log: Vec<String>,
     }
     impl ChangeHost for World {
-        fn advance(&mut self, phase: ChangePhase) -> Option<FollowUp> {
+        fn advance(&mut self, phase: ChangePhase, _sim_world: &mut crate::World) -> Option<FollowUp> {
             let state = self.state?;
             match phase {
                 ChangePhase::Start(change) => adjust(state, change, |edit| self.log.push(format!("{edit:?}"))),
@@ -351,36 +357,36 @@ mod tests {
             self.log.push(format!("random {low} {high}"));
             self.draws.remove(0)
         }
-        fn hit_points(&mut self, hp: i32) {
+        fn hit_points(&mut self, hp: i32, _sim_world: &mut crate::World) {
             self.log.push(format!("hp {hp}"))
         }
-        fn kill(&mut self) {
+        fn kill(&mut self, _sim_world: &mut crate::World) {
             self.log.push("kill".into())
         }
-        fn resource_taken(&mut self, _: u64) {
+        fn resource_taken(&mut self, _: u64, _sim_world: &mut crate::World) {
             self.log.push("taken".into())
         }
-        fn kill_resource(&mut self) {
+        fn kill_resource(&mut self, _sim_world: &mut crate::World) {
             self.log.push("kill_resource".into())
         }
-        fn add_garrison(&mut self, change: GarrisonChange) {
+        fn add_garrison(&mut self, change: GarrisonChange, _sim_world: &mut crate::World) {
             let delta = change.delta;
             self.log.push(format!("garrison {delta}"));
             self.state.as_mut().unwrap().garrison += delta
         }
-        fn queue_load(&mut self, _: u64) {
+        fn queue_load(&mut self, _: u64, _sim_world: &mut crate::World) {
             self.log.push("queue".into())
         }
-        fn wait_for_cost(&mut self, _: u64) {
+        fn wait_for_cost(&mut self, _: u64, _sim_world: &mut crate::World) {
             self.log.push("wait".into())
         }
-        fn action_changed(&mut self, _: ActionChange) {
+        fn action_changed(&mut self, _: ActionChange, _sim_world: &mut crate::World) {
             self.log.push("changed".into())
         }
-        fn pause(&mut self, _: Animation, paused: bool) {
+        fn pause(&mut self, _: Animation, paused: bool, _sim_world: &mut crate::World) {
             self.log.push(format!("pause {paused}"))
         }
-        fn built(&mut self, _: u64, built: bool) {
+        fn built(&mut self, _: u64, built: bool, _sim_world: &mut crate::World) {
             self.log.push(format!("built {built}"))
         }
     }
@@ -447,7 +453,7 @@ mod tests {
                 crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             (part, handle, first, second)
         });
-        let step = |phase: ChangePhase| owner.scene().edit_unit(handle, phase);
+        let step = |phase: ChangePhase| owner.update(|sim_world| owner.scene().edit_unit(handle, phase, sim_world));
         assert_eq!(step(ChangePhase::GarrisonAdded(4)), None);
         assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(first)));
         owner.update(|world| world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second.0));
@@ -473,72 +479,77 @@ mod tests {
 
     #[test]
     fn the_draws_come_first_and_skip_the_percent_range() {
+        let sim_world = &mut crate::World::new();
         let mut w = unit(ChangeState { hp: 50, max_hp: 100, ..complex() });
         w.draws = vec![30, 40];
-        change_unit(&mut w, AttributeChange { attribute: 0, percent: true, amount: 20, mode: 2 }, 60, true);
+        change_unit(&mut w, AttributeChange { attribute: 0, percent: true, amount: 20, mode: 2 }, 60, true, sim_world);
         // [20, 60], then [0, 20 + 40]: 40 >= 20 skips past 60 (40 + 41), 81 % of 100
         assert_eq!(w.log, ["random 20 60", "random 0 60", "hp 81"]);
         let mut w = unit(complex());
         w.state = None;
         w.draws = vec![3];
-        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 5, mode: 0 }, 0, true);
+        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 5, mode: 0 }, 0, true, sim_world);
         assert_eq!(w.log, ["random 0 5"]);
     }
 
     #[test]
     fn hit_points_kill_below_one() {
+        let sim_world = &mut crate::World::new();
         let mut w = unit(ChangeState { hp: 10, resource: true, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 20, mode: 1 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 20, mode: 1 }, 0, false, sim_world);
         assert_eq!(w.log, ["ResourceAmount(0)", "taken", "kill_resource"]);
         let mut w = unit(ChangeState { hp: 10, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 20, mode: 1 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 20, mode: 1 }, 0, false, sim_world);
         assert_eq!(w.log, ["kill"]);
         let mut w = unit(ChangeState { hp: 0, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 20, mode: 0 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 0, percent: false, amount: 20, mode: 0 }, 0, false, sim_world);
         assert!(w.log.is_empty());
     }
 
     #[test]
     fn resources_keep_a_gathered_type() {
+        let sim_world = &mut crate::World::new();
         let mut w = unit(ChangeState { amount: 10, ..complex() });
         w.draws = vec![4];
-        change_unit(&mut w, AttributeChange { attribute: 1, percent: false, amount: 5, mode: 0 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 1, percent: false, amount: 5, mode: 0 }, 0, false, sim_world);
         assert_eq!(w.log, ["ResourceAmount(15)", "random 2 6", "ResourceType(4)"]);
         let mut w = unit(ChangeState { gathering: true, resource_type: 3, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false, sim_world);
         assert!(w.log.is_empty());
         let mut w = unit(ChangeState { gathering: true, resource_type: 4, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false, sim_world);
         assert_eq!(w.log, ["ResourceAmount(5)", "ResourceType(4)"]);
     }
 
     #[test]
     fn flight_time_garrison_and_ammunition() {
+        let sim_world = &mut crate::World::new();
         let mut w = unit(ChangeState { flight: 1000, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 7, percent: false, amount: 3, mode: 0 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 7, percent: false, amount: 3, mode: 0 }, 0, false, sim_world);
         assert_eq!(w.log, ["FlightTime(4000)"]);
         let mut w = unit(ChangeState { capacity: 5, garrison: 2, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 9, percent: false, amount: 10, mode: 0 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 9, percent: false, amount: 10, mode: 0 }, 0, false, sim_world);
         assert_eq!(w.log, ["garrison 3", "queue", "wait", "changed"]);
         let mut w = unit(ChangeState { ammo: 4, ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 10, percent: false, amount: 4, mode: 2 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 10, percent: false, amount: 4, mode: 2 }, 0, false, sim_world);
         assert!(w.log.is_empty());
     }
 
     #[test]
     fn scale_counters_and_variables() {
+        let sim_world = &mut crate::World::new();
         let mut w = unit(ChangeState { scale: 1., ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 13, percent: false, amount: 3, mode: 1 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 13, percent: false, amount: 3, mode: 1 }, 0, false, sim_world);
         assert_eq!(w.log, ["Scale(0.001)"]);
         let mut w = unit(ChangeState { power: (200, 50), ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 14, percent: true, amount: 10, mode: 0 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 14, percent: true, amount: 10, mode: 0 }, 0, false, sim_world);
         assert_eq!(w.log, ["Power(70)"]);
         let mut w = unit(ChangeState { variables: [0, 0, 7], ..complex() });
-        change_unit(&mut w, AttributeChange { attribute: 19, percent: false, amount: 9, mode: 1 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 19, percent: false, amount: 9, mode: 1 }, 0, false, sim_world);
         assert_eq!(w.log, ["Variable(2, 0)"]);
         let mut w = unit(complex());
         w.state = Some(ChangeState::default());
-        change_unit(&mut w, AttributeChange { attribute: 16, percent: false, amount: 1, mode: 2 }, 0, false);
+        change_unit(&mut w, AttributeChange { attribute: 16, percent: false, amount: 1, mode: 2 }, 0, false, sim_world);
         assert!(w.log.is_empty());
     }
 }

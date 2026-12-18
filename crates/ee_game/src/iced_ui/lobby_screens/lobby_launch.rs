@@ -243,7 +243,7 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 }
 
 /// Once a pump (the UI thread): the next step of the launch.
-pub(super) fn pump() {
+pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
     let mut phase = phase();
     let next = match std::mem::replace(&mut *phase, Phase::Idle) {
         Phase::Ready { making, at } if Instant::now() < at => Phase::Ready { making, at },
@@ -258,7 +258,11 @@ pub(super) fn pump() {
             };
             eprintln!("lobby: {over}; making the game's session as the {role} ({} humans)", plan.humans);
             CONNECTION.store(0, Ordering::Release);
-            let made = if host { session::host_game(&plan) } else { session::join_game(&plan, &sockets.address()) };
+            let made = if host {
+                session::host_game(&plan, sim_world, world_cell)
+            } else {
+                session::join_game(&plan, &sockets.address(), sim_world, world_cell)
+            };
             if made {
                 Phase::Connecting { game, host, origin, until: Instant::now() + CONNECT_WAIT, again }
             } else {
@@ -267,7 +271,8 @@ pub(super) fn pump() {
             }
         }
         Phase::Connecting { game, host, origin, until, again } => {
-            let connected = if host { session::all_connected() } else { CONNECTION.load(Ordering::Acquire) == 1 };
+            let connected =
+                if host { session::all_connected(sim_world) } else { CONNECTION.load(Ordering::Acquire) == 1 };
             if connected {
                 eprintln!("lobby: everyone is connected; the game starts");
                 if crate::lobby::shell::launch_external(host) {

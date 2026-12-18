@@ -64,7 +64,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
     let store = WorldStore::new(world);
     let refs = refs_of(&store, owner).unwrap();
     for (key, handle) in actors {
-        with_ref(&refs, |p| p.add_unit(&store, handle, true));
+        with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, handle, true, sim_world)));
         store.update(|world| assert_eq!(world.units_mut().release_holder(key), Some(2)));
     }
     store
@@ -92,7 +92,7 @@ fn save(store: &WorldStore) -> Vec<u8> {
 fn full_restore_and_install_resume_temporary_inactivity_in_order() {
     let source = registered();
     check(&source, [vec![], vec![A, B], vec![]], [2, 2]);
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     queue(&source, A, false);
     queue(&source, B, true);
     // A redundant activation still owns its queue reference until the tick.
@@ -109,7 +109,7 @@ fn full_restore_and_install_resume_temporary_inactivity_in_order() {
     for store in [&source, &installed, &restored] {
         check(store, [vec![A, B], vec![B], vec![A]], [4, 4]);
         assert_eq!(save(store), bytes);
-        update_active_units(store);
+        store.update(|sim_world| update_active_units(store, sim_world));
         check(store, [vec![B], vec![], vec![]], [1, 3]);
         queue(store, A, true);
     }
@@ -118,19 +118,19 @@ fn full_restore_and_install_resume_temporary_inactivity_in_order() {
     assert_eq!(save(&restored), paused);
     let pending = UnitArchive::decode(&paused).unwrap();
     for store in [&source, &installed, &restored] {
-        update_active_units(store);
+        store.update(|sim_world| update_active_units(store, sim_world));
         check(store, [vec![B, A], vec![], vec![]], [3, 3]);
     }
     installed.update(|w| pending.restore(w)).unwrap();
     check(&installed, [vec![B], vec![A], vec![]], [2, 3]);
-    update_active_units(&installed);
+    installed.update(|sim_world| update_active_units(&installed, sim_world));
     assert_eq!(save(&source), save(&installed));
 }
 
 #[test]
 fn reject_missing_references_unregistered_ids_and_invalid_queues() {
     let source = registered();
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     let bytes = save(&source);
     // The tail is Update count, two IDs, then two empty queue counts.
     for replacement in [A, 0x01000077] {
@@ -159,12 +159,12 @@ fn inactive_archive_clears_previous_holders_and_keeps_the_old_format() {
     for id in [A, B] {
         queue(&source, id, false);
     }
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     check(&source, [vec![], vec![], vec![]], [1, 1]);
     let bytes = save(&source);
     assert!(bytes.starts_with(b"EEU2"));
     let dest = registered();
-    update_active_units(&dest);
+    dest.update(|sim_world| update_active_units(&dest, sim_world));
     let inactive = UnitArchive::decode(&bytes).unwrap();
     dest.update(|w| inactive.restore(w)).unwrap();
     check(&dest, [vec![], vec![], vec![]], [1, 1]);
@@ -195,13 +195,16 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         world
     }
     let source = registered_pair(configured(), FORTRESS);
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     let [fortress, worker] = source.update(|world| {
         let key = world.units().id_by_saved(SavedUnitId::new(A)).unwrap();
         world.units_mut().get_mut(key).unwrap().complex.mCargoRoom = 5;
         [A, B].map(|id| world.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle())
     });
-    assert_eq!(load_cargo(&mut Game::for_owner(&source), fortress, worker, false, false), 0);
+    assert_eq!(
+        source.update(|sim_world| load_cargo(&mut Game::for_owner(&source), fortress, worker, false, false, sim_world)),
+        0
+    );
     check(&source, [vec![A, B], vec![], vec![B]], [4, 6]);
     let bytes = save(&source);
     let archive = UnitArchive::decode(&bytes).unwrap();
@@ -210,7 +213,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
     let restored = WorldStore::new(dest);
     for store in [&source, &restored] {
         assert_eq!(save(store), bytes);
-        update_active_units(store);
+        store.update(|sim_world| update_active_units(store, sim_world));
         check(store, [vec![A], vec![], vec![]], [4, 3]);
         store.inspect(|world| {
             let carrier = world.units().id_by_saved(SavedUnitId::new(A)).unwrap();
@@ -252,7 +255,9 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
         if kind != SELECT {
             fields[record_member(kind, 1).offset as usize] = 3;
         }
-        AcceptedSelection::decode(1, kind, &mut fields, &id.to_le_bytes(), false).unwrap().apply(store);
+        store.update(|sim_world| {
+            AcceptedSelection::decode(1, kind, &mut fields, &id.to_le_bytes(), false).unwrap().apply(store, sim_world)
+        });
     }
     fn formation(store: &WorldStore, kind: i32) {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
@@ -261,7 +266,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
         store.update(|w| order.apply_in(w));
     }
     let source = registered();
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     let sender = source.update(|w| {
         let mut after = HEAD;
         for id in [A, B] {
@@ -280,7 +285,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     select(&source, SAVE, 0);
     select(&source, SELECT, B);
     select(&source, RECALL, 0);
-    FastSelection::copy_local(&source, sender);
+    source.update(|sim_world| FastSelection::copy_local(&source, sender, sim_world));
     formation(&source, 6);
     source.update(|w| {
         let active = w.player(slot()).unwrap().objects.mActiveGroup.raw() as u64;
@@ -352,22 +357,25 @@ fn issue_movement_groups(source: &WorldStore) {
     // and memberships by identity, even with the same initial arena size.
     for (id, list, x) in [(B, GroupList::Pending, 4.), (A, GroupList::Running, 7.)] {
         let unit = source.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle());
-        let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
-        group_obj::add_member(&mut host, group, unit, false);
-        let goal = goal_new_location_in(
-            source,
-            true,
-            EeUnitsLocationGoal {
-                location: [x, 9., 0.],
-                forced_move: true,
-                should_face: true,
-                yaw: 0.25,
-                ..Default::default()
-            },
-        );
-        set_group_movement_for(source, goal, true);
-        group_obj::set_goal(&mut host, group, goal, id == B);
-        host.player_groups_push(owner, list, group as u64);
+        let group = source.update(|sim_world| group_obj::new(&mut host, GroupKind::Active, owner, 0, sim_world));
+        source.update(|sim_world| group_obj::add_member(&mut host, group, unit, false, sim_world));
+        let goal = source.update(|sim_world| {
+            goal_new_location_in(
+                source,
+                true,
+                EeUnitsLocationGoal {
+                    location: [x, 9., 0.],
+                    forced_move: true,
+                    should_face: true,
+                    yaw: 0.25,
+                    ..Default::default()
+                },
+                sim_world,
+            )
+        });
+        source.update(|sim_world| set_group_movement_for(source, goal, true, sim_world));
+        source.update(|sim_world| group_obj::set_goal(&mut host, group, goal, id == B, sim_world));
+        source.update(|sim_world| host.player_groups_push(owner, list, group as u64, sim_world));
     }
 }
 
@@ -375,7 +383,7 @@ fn issue_movement_groups(source: &WorldStore) {
 fn movement_groups_keep_order_links_and_independent_goals_across_install() {
     use ee_sim::units::{goal_calls::location_goal_of_in, goal_obj::goal_base_in, group_host::GameGroups, group_obj};
     let source = registered();
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     let before = UnitArchive::decode(&save(&source)).unwrap();
     issue_movement_groups(&source);
     let bytes = save(&source);
@@ -411,7 +419,9 @@ fn movement_groups_keep_order_links_and_independent_goals_across_install() {
             keys
         });
         for key in keys {
-            group_obj::clear_goal(&mut GameGroups::for_owner(store), key as group_obj::G);
+            store.update(|sim_world| {
+                group_obj::clear_goal(&mut GameGroups::for_owner(store), key as group_obj::G, sim_world)
+            });
         }
         store.inspect(|w| assert!(w.goals().is_empty()));
     }
@@ -432,10 +442,10 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
         player_units::{add_pending_units, release_pending_units},
     };
     let source = registered();
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     issue_movement_groups(&source);
     let owner = source.inspect(|w| w.player_handle(slot()));
-    add_pending_units(&source, owner, false, false);
+    source.update(|sim_world| add_pending_units(&source, owner, false, false, sim_world));
     let [first, second] = source.update(|w| {
         let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
         let [a, b] = [lists.running[0], lists.running[1]];
@@ -450,7 +460,7 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
         [a, b]
     });
     for key in [second, first] {
-        group_obj::finish(&mut GameGroups::for_owner(&source), key as G);
+        source.update(|sim_world| group_obj::finish(&mut GameGroups::for_owner(&source), key as G, sim_world));
     }
     let bytes = save(&source);
     let snapshot = UnitArchive::decode(&bytes).unwrap();
@@ -476,8 +486,8 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
             }
             (w.player_handle(slot()), [a, b])
         });
-        release_pending_units(store, owner);
-        remove_killed_units(store, owner);
+        store.update(|sim_world| release_pending_units(store, owner, sim_world));
+        store.update(|sim_world| remove_killed_units(store, owner, sim_world));
         store.inspect(|w| {
             let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
             assert!(lists.pending.is_empty() && lists.running.is_empty() && lists.finished.is_empty());
@@ -532,7 +542,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
             w.set_standalone_rate(3, 1.5);
         });
         route::install(&store, false);
-        update_active_units(&store);
+        store.update(|sim_world| update_active_units(&store, sim_world));
         drop(store.update(World::take_outputs));
         store
     }
@@ -540,17 +550,20 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
         store.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().complex.mActiveGroup.unwrap().to_raw())
     }
     fn search(store: &WorldStore) -> u64 {
-        request::request_path(
-            store,
-            1,
-            (0, 0),
-            (11, 11),
-            &EePathAsgFlags { player: 1, flags: [true; 17] },
-            1,
-            500,
-            None,
-            false,
-        )
+        store.update(|sim_world| {
+            request::request_path(
+                store,
+                1,
+                (0, 0),
+                (11, 11),
+                &EePathAsgFlags { player: 1, flags: [true; 17] },
+                1,
+                500,
+                None,
+                false,
+                sim_world,
+            )
+        })
     }
     fn archive(store: &WorldStore, server: &Server) -> Vec<u8> {
         store.update(|w| drop(w.take_outputs()));
@@ -568,13 +581,18 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
         source.update(World::start_offline_projectiles);
         issue_movement_groups(&source);
         // Consume an ID first. A reload must not allocate this sequence again.
-        request::cancel_and_release(&source, search(&source));
+        {
+            let pending = search(&source);
+            source.update(|sim_world| request::cancel_and_release(&source, pending, sim_world))
+        };
         let mut server = Server::default();
         for id in [B, A] {
             let g = group(&source, id);
             let reply =
                 PathWork::Reply(PathRequest { path: search(&source), unit_ids: vec![id as i32], ..Default::default() });
-            assert!(GameGroups::for_owner(&source).prepare_path(g as G, reply, None).is_none());
+            assert!(source.update(|sim_world| GameGroups::for_owner(&source)
+                .prepare_path(g as G, reply, None, sim_world)
+                .is_none()));
             if with_weather && id == B {
                 source.update(|world| world.storms.install_manager(7));
                 let mut rain = StormState {
@@ -582,8 +600,10 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
                     ..Default::default()
                 };
-                let footprint = rain.route.footprint(&source, STORM_RAIN.into(), &source.shared().random);
-                rain.begin(&source, footprint.tiles);
+                let footprint = source.update(|sim_world| {
+                    rain.route.footprint(&source, STORM_RAIN.into(), &source.shared().random, sim_world)
+                });
+                source.update(|sim_world| rain.begin(&source, footprint.tiles, sim_world));
                 source.update(|world| world.storms.add_state(7, footprint.handle as usize, rain));
                 server.weather = Some(WeatherManager::Installed { manager: 7, schedule: StormSchedule::default() });
             }
@@ -655,7 +675,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         world
     }
     let source = registered_pair(configured(), CLASS);
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     let (owner, actor) = source.update(|w| {
         let actor = w.units().get_by_saved(SavedUnitId::new(A)).unwrap().as_handle();
         grow_unit_goal_queues(w.units_mut().get_by_handle_mut(actor).unwrap(), 1);
@@ -663,13 +683,14 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
     });
     // Reproduce the group plan and cloned order issued by scenario task 7.
     let mut host = GameGroups::for_owner(&source);
-    let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
-    host.player_groups_push(owner, GroupList::Pending, group as u64);
-    group_obj::add_member(&mut host, group, actor, false);
-    let plan = goal_calls::explore_in(&source, true);
-    group_obj::set_goal(&mut host, group, plan, false);
-    let member = goal_obj::clone_goal_in(&source, plan);
-    unit_set_goal_in(&source, actor, QueueEntry { goal: member, index: 0 }, false);
+    let group = source.update(|sim_world| group_obj::new(&mut host, GroupKind::Active, owner, 0, sim_world));
+    source.update(|sim_world| host.player_groups_push(owner, GroupList::Pending, group as u64, sim_world));
+    source.update(|sim_world| group_obj::add_member(&mut host, group, actor, false, sim_world));
+    let plan = source.update(|sim_world| goal_calls::explore_in(&source, true, sim_world));
+    source.update(|sim_world| group_obj::set_goal(&mut host, group, plan, false, sim_world));
+    let member = source.update(|sim_world| goal_obj::clone_goal_in(&source, plan, sim_world));
+    source
+        .update(|sim_world| unit_set_goal_in(&source, actor, QueueEntry { goal: member, index: 0 }, false, sim_world));
     let action = script::action_id(b"FindUnexploredArea");
     source.update(|w| {
         w.groups_mut().get_raw_mut(group as u64).unwrap().fields.mAction = action;
@@ -683,7 +704,9 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x;
         io.i[1] = y;
-        goal_obj::invoke_io_in(&source, goal, GoalAction::ExploreSetTile, (0, 0), &mut io);
+        source.update(|sim_world| {
+            goal_obj::invoke_io_in(&source, goal, GoalAction::ExploreSetTile, (0, 0), &mut io, sim_world)
+        });
     }
 
     let bytes = save(&source);
@@ -707,7 +730,9 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
     assert_ne!(group_goal, unit_goal);
     for (goal, expected) in [(group_goal, [3, 8]), (unit_goal, [9, 11])] {
         let mut io = EeUnitsGoalIo::default();
-        goal_obj::invoke_io_in(&restored, goal, GoalAction::ExploreTile, (0, 0), &mut io);
+        restored.update(|sim_world| {
+            goal_obj::invoke_io_in(&restored, goal, GoalAction::ExploreTile, (0, 0), &mut io, sim_world)
+        });
         assert_eq!([io.i[0], io.i[1]], expected);
     }
 }
@@ -841,16 +866,16 @@ fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
         world::group::GroupKind,
     };
     let source = registered();
-    update_active_units(&source);
+    source.update(|sim_world| update_active_units(&source, sim_world));
     let (owner, [actor, farm]) = source.inspect(|w| {
         (w.player_handle(slot()), [A, B].map(|id| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle()))
     });
     let mut host = GameGroups::for_owner(&source);
-    let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
-    group_obj::add_member(&mut host, group, actor, false);
-    let goal = goal_calls::gather_in(&source, true, farm, farm);
-    group_obj::set_goal(&mut host, group, goal, false);
-    host.player_groups_push(owner, GroupList::Pending, group as u64);
+    let group = source.update(|sim_world| group_obj::new(&mut host, GroupKind::Active, owner, 0, sim_world));
+    source.update(|sim_world| group_obj::add_member(&mut host, group, actor, false, sim_world));
+    let goal = source.update(|sim_world| goal_calls::gather_in(&source, true, farm, farm, sim_world));
+    source.update(|sim_world| group_obj::set_goal(&mut host, group, goal, false, sim_world));
+    source.update(|sim_world| host.player_groups_push(owner, GroupList::Pending, group as u64, sim_world));
     let bytes = save(&source);
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = empty();
@@ -867,7 +892,9 @@ fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
             assert_eq!(gather_units_in(w, goal), (farm, farm));
             key
         });
-        group_obj::clear_goal(&mut GameGroups::for_owner(store), key as group_obj::G);
+        store.update(|sim_world| {
+            group_obj::clear_goal(&mut GameGroups::for_owner(store), key as group_obj::G, sim_world)
+        });
         check(store, [vec![A, B], vec![], vec![]], [4, 3]);
     }
 }

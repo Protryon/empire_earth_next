@@ -227,9 +227,12 @@ fn the_digest_follows_the_captures_words() {
     assert_eq!(empty, x);
 }
 
-fn drive(owner: &dyn GameWorld, mut batch: EventBatch) -> Option<()> {
-    while let Some(boundary) = owner.update(|world| batch.advance(world)) {
-        boundary.deliver(owner);
+fn drive(owner: &dyn GameWorld, mut batch: EventBatch, sim_world: &mut crate::World) -> Option<()> {
+    while let Some(boundary) = {
+        let world = &mut *sim_world;
+        batch.advance(world)
+    } {
+        boundary.deliver(owner, sim_world);
     }
     batch.accepted
 }
@@ -252,18 +255,19 @@ impl GameWorld for AddingOwner {
     }
 
     fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-        let outputs = {
-            let mut world = self.world.try_lock().expect("nested alert write");
-            f(&mut world);
-            world.take_outputs().unwrap_or_default()
-        };
+        let mut world = self.world.try_lock().expect("nested alert write");
+        f(&mut world);
+        self.observe_phase(&mut world);
+    }
+    fn observe_phase(&self, sim_world: &mut crate::World) {
+        let outputs = sim_world.take_outputs().unwrap_or_default();
         for output in outputs {
             let crate::world::outputs::Output::PlayerAlert(alert) = output else { panic!("unexpected output") };
             self.log.lock().unwrap().push(alert);
             if let PlayerAlert::Ping { x: 40, y: 40 } = alert {
                 let owner: &dyn GameWorld = self;
                 let slot = crate::ids::PlayerId::new(1).unwrap();
-                let player = owner.inspect(|w| w.player_handle(slot));
+                let player = sim_world.player_handle(slot);
                 for tile in [(80, 80), (120, 120)] {
                     drive(
                         owner,
@@ -271,11 +275,12 @@ impl GameWorld for AddingOwner {
                             player,
                             DeferredAdd { local: None, tile, from: NONE, kind: 3, player, text: -1, force: false },
                         ),
+                        sim_world,
                     )
                     .expect("a live player");
                 }
                 assert_eq!(
-                    owner.inspect(|w| w.player(slot).unwrap().events.deferred.as_ref().map(Vec::len)),
+                    sim_world.player(slot).unwrap().events.deferred.as_ref().map(Vec::len),
                     Some(2),
                     "the nested events are pending while the list is out"
                 );
@@ -302,7 +307,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     // the outer alert locally. Its nested add still targets the actual player.
     let local =
         |tile| addition(p, DeferredAdd { local: None, tile, from: NONE, kind: 3, player: 0, text: -1, force: false });
-    drive(owner, local((1, 1))).unwrap();
+    owner.update(|sim_world| drive(owner, local((1, 1)), sim_world)).unwrap();
     let tiles = || {
         owner.inspect(|world| {
             crate::units::player::with_player_in(world, p, |pl| {
@@ -316,12 +321,15 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
         })
     };
     assert_eq!(tiles(), [(1, 1)]);
-    drive(owner, local((40, 40))).unwrap();
+    owner.update(|sim_world| drive(owner, local((40, 40)), sim_world)).unwrap();
     assert_eq!(tiles(), [(120, 120), (80, 80), (40, 40), (1, 1)]);
     // the list's own operations run with the list out of the World as well
     let pending = owner.update(|world| EventBatch::reset(world.player_by_handle_mut(p).unwrap())).unwrap();
-    assert!(drive(owner, EventBatch::clear(p, true)).is_none(), "a second clear cannot reserve the detached list");
-    drive(owner, pending).unwrap();
+    assert!(
+        owner.update(|sim_world| drive(owner, EventBatch::clear(p, true), sim_world)).is_none(),
+        "a second clear cannot reserve the detached list"
+    );
+    owner.update(|sim_world| drive(owner, pending, sim_world)).unwrap();
     assert_eq!(tiles(), []);
     assert!(owner
         .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
@@ -519,18 +527,24 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
         })
     };
     let attack = DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player, text: -1, force: false };
-    drive(&store, addition(player, attack)).unwrap();
+    (&store as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| drive(&store, addition(player, attack), sim_world))
+        .unwrap();
     assert_eq!(counts(), [2, 2, 0]);
     // Disabling sharing must hide the alert from the ally under the old
     // flag before restoring the owner's sight under the new one.
     let refs = crate::units::player::refs_of(&store, player).unwrap();
-    crate::units::player_diplomacy::set_shared_los(&refs, false);
+    store.update(|sim_world| crate::units::player_diplomacy::set_shared_los(&refs, false, sim_world));
     assert_eq!(counts(), [2, 1, 0]);
-    crate::units::player_diplomacy::set_shared_los(&refs, true);
+    store.update(|sim_world| crate::units::player_diplomacy::set_shared_los(&refs, true, sim_world));
     assert_eq!(counts(), [2, 2, 0]);
-    drive(&store, EventBatch::tick(player, 4999.)).unwrap();
+    (&store as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| drive(&store, EventBatch::tick(player, 4999.), sim_world))
+        .unwrap();
     assert_eq!(counts(), [2, 2, 0]);
-    drive(&store, EventBatch::tick(player, 2.)).unwrap();
+    (&store as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| drive(&store, EventBatch::tick(player, 2.), sim_world))
+        .unwrap();
     assert_eq!(counts(), [1, 1, 0]);
     assert!(store.update(crate::World::take_outputs).is_none());
 }
@@ -586,23 +600,23 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
             )
         })
     };
-    drive(&store, attack()).unwrap();
+    store.update(|sim_world| drive(&store, attack(), sim_world)).unwrap();
     assert_eq!(counts(), (2, 0));
     let tick = |elapsed| {
         let mut batch = EventBatch::tick(ally, elapsed);
         while let Some(boundary) = store.update(|w| batch.advance(w)) {
-            boundary.deliver(&store);
+            store.update(|sim_world| boundary.deliver(&store, sim_world));
         }
     };
     tick(4999.0);
     assert_eq!(counts(), (2, 0));
     tick(2.0);
     assert_eq!(counts(), (1, 0));
-    drive(&store, EventBatch::clear(ally, true)).unwrap();
+    store.update(|sim_world| drive(&store, EventBatch::clear(ally, true), sim_world)).unwrap();
     assert_eq!(counts(), (1, 0));
 
     store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mSharedLOS = false);
-    drive(&store, attack()).unwrap();
+    store.update(|sim_world| drive(&store, attack(), sim_world)).unwrap();
     assert_eq!(counts(), (1, 0));
     assert!(store.update(crate::World::take_outputs).is_none());
 }

@@ -189,11 +189,11 @@ impl Call {
         self
     }
     /// The call made (0 and nothing answered when no host is registered: a unit test).
-    pub fn run(mut self) -> Answer {
+    pub fn run(mut self, fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> Answer {
         let mut sink = EeFixtureSink::default();
         let result = if CONFIGURED.load(Ordering::Acquire) {
-            super::compound::run(&mut self.call, &self.text, &self.ids, &mut sink)
-                .or_else(|| crate::test_fixture::fixture_direct(&mut self.call))
+            super::compound::run(fixture_owner, &mut self.call, &self.text, &self.ids, &mut sink, sim_world)
+                .or_else(|| crate::test_fixture::fixture_direct(fixture_owner, &mut self.call, sim_world))
                 .unwrap_or(0)
         } else {
             0
@@ -201,8 +201,8 @@ impl Call {
         Answer { result, call: self.call, sink }
     }
     /// The call made, its result only.
-    pub fn go(self) -> i64 {
-        self.run().result
+    pub fn go(self, fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
+        self.run(fixture_owner, sim_world).result
     }
 }
 
@@ -220,16 +220,8 @@ pub fn exit(code: i32) -> ! {
 }
 
 /// Fixtures are inactive before configuration and between worlds.
-fn world_ready() -> bool {
+pub(super) fn world_ready() -> bool {
     CONFIGURED.load(Ordering::Acquire) && crate::sim_world::is_lock_ready()
-}
-
-pub(super) fn with_read_lock<T>(f: impl FnOnce(&crate::sim_world::WorldScope) -> T) -> Option<T> {
-    world_ready().then(|| f(&crate::sim_world::WorldScope::read()))
-}
-
-pub(super) fn with_write_lock<T>(f: impl FnOnce(&crate::sim_world::WorldScope) -> T) -> Option<T> {
-    world_ready().then(|| f(&crate::sim_world::WorldScope::write()))
 }
 
 /// The UI's copy lock taken for the closure's time.
@@ -249,12 +241,12 @@ pub const EE_FIXTURE_STATE_UI_MANAGER: i64 = 128;
 
 /// The state bits: 1 gPhysics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the
 /// lobby open, 128 registered UI manager (0 in a unit test).
-pub fn state() -> i64 {
+pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
     #[cfg(not(test))]
     {
         use crate::gamecpp::globals::have;
         let bit = |on: bool, b: i64| if on { b } else { 0 };
-        let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock();
+        let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock(sim_world);
         let keyboard = crate::screens::input_direct::ui_has_keyboard();
         bit(have!(gPhysics), EE_FIXTURE_STATE_PHYSICS)
             | bit(map != 0, EE_FIXTURE_STATE_MAP)
@@ -262,11 +254,14 @@ pub fn state() -> i64 {
             | bit(have!(gMouse), EE_FIXTURE_STATE_MOUSE)
             | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)
             | bit(have!(gUserInterface), EE_FIXTURE_STATE_UI)
-            | bit(Call::new(EeFixtureOp::FxLobbyOpen).go() != 0, EE_FIXTURE_STATE_LOBBY)
+            | bit(Call::new(EeFixtureOp::FxLobbyOpen).go(fixture_owner, sim_world) != 0, EE_FIXTURE_STATE_LOBBY)
             | bit(crate::screens::ui_objects::manager().is_some(), EE_FIXTURE_STATE_UI_MANAGER)
     }
     #[cfg(test)]
-    0
+    {
+        let _ = (fixture_owner, sim_world);
+        0
+    }
 }
 
 /// The fixture's input event kinds: a key's press and release, a mouse button's, the wheel.
@@ -299,8 +294,13 @@ pub fn input_event(kind: i64, code: i64, wheel: f32) {
 }
 
 /// The pointer to (x, y) under the input lock -> where it is now (None: no mouse).
-pub fn mouse_set(x: f32, y: f32) -> Option<(f32, f32)> {
-    let a = Call::new(EeFixtureOp::MouseSet).f(&[x, y]).run();
+pub fn mouse_set(
+    fixture_owner: &crate::sim_world::WorldCell,
+    x: f32,
+    y: f32,
+    sim_world: &mut ee_sim::World,
+) -> Option<(f32, f32)> {
+    let a = Call::new(EeFixtureOp::MouseSet).f(&[x, y]).run(fixture_owner, sim_world);
     (a.result != 0).then(|| (a.f(0), a.f(1)))
 }
 

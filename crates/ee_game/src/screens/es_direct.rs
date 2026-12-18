@@ -28,58 +28,62 @@ fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
 // ---- the lobby options' lock (`gWorld.mLobbyOptions.mLock` / `gWorld.GetLobbyOptions().mLock`)
 
 /// `->WriteLock()`.
-pub fn options_write_lock() {
-    crate::gamecpp::entry_options_write_lock(true)
+pub fn options_write_lock(sim_world: &ee_sim::World) {
+    crate::gamecpp::entry_options_write_lock(true, &sim_world.shared)
 }
 
 /// `->WriteUnlock()`.
-pub fn options_write_unlock() {
-    crate::gamecpp::entry_options_write_lock(false)
+pub fn options_write_unlock(sim_world: &ee_sim::World) {
+    crate::gamecpp::entry_options_write_lock(false, &sim_world.shared)
 }
 
 /// `->ReadLock()`.
-pub fn options_read_lock() {
-    crate::gamecpp::msg_direct::lobby_read_lock()
+pub fn options_read_lock(sim_world: &ee_sim::World) {
+    crate::gamecpp::msg_direct::lobby_read_lock(sim_world)
 }
 
 /// `->ReadUnlock()`.
-pub fn options_read_unlock() {
-    crate::gamecpp::msg_direct::lobby_read_unlock()
+pub fn options_read_unlock(sim_world: &ee_sim::World) {
+    crate::gamecpp::msg_direct::lobby_read_unlock(sim_world)
 }
 
-pub fn lobby_options_write_lock() {
-    options_write_lock()
+pub fn lobby_options_write_lock(sim_world: &ee_sim::World) {
+    options_write_lock(sim_world)
 }
 
-pub fn lobby_options_write_unlock() {
-    options_write_unlock()
+pub fn lobby_options_write_unlock(sim_world: &ee_sim::World) {
+    options_write_unlock(sim_world)
 }
 
-pub fn lobby_options_read_lock() {
-    options_read_lock()
+pub fn lobby_options_read_lock(sim_world: &ee_sim::World) {
+    options_read_lock(sim_world)
 }
 
-pub fn lobby_options_read_unlock() {
-    options_read_unlock()
+pub fn lobby_options_read_unlock(sim_world: &ee_sim::World) {
+    options_read_unlock(sim_world)
 }
 
 /// `set_lobby_defaults(&gWorld.mLobbyOptions)`.
-pub fn options_set_defaults() {
-    crate::gamecpp::options::set_lobby_defaults(records::user_interface().owner, records::lobby_options_ptr())
+pub fn options_set_defaults(sim_world: &ee_sim::World) {
+    crate::gamecpp::options::set_lobby_defaults(
+        records::user_interface().owner,
+        records::lobby_options_ptr(&sim_world.shared),
+        sim_world,
+    )
 }
 
-pub fn lobby_options_set_defaults() {
-    options_set_defaults()
+pub fn lobby_options_set_defaults(sim_world: &ee_sim::World) {
+    options_set_defaults(sim_world)
 }
 
 /// `gWorld.GetLobbyOptions().SetLoadType(type)`.
-pub fn lobby_options_set_load_type(load_type: i32) {
-    crate::gamecpp::records::edit_lobby_options(|r| r.mLoadType = load_type as u32);
+pub fn lobby_options_set_load_type(load_type: i32, sim_world: &ee_sim::World) {
+    crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = load_type as u32);
 }
 
 /// `&gWorld.mLobbyOptions`.
-pub fn game_options_ptr() -> usize {
-    records::lobby_options_ptr()
+pub fn game_options_ptr(sim_world: &ee_sim::World) -> usize {
+    records::lobby_options_ptr(&sim_world.shared)
 }
 
 // ---- plain globals
@@ -239,13 +243,13 @@ pub fn post_pause_information(paused: bool) {
 
 /// `gUserInterface->SwitchToForm(GetFormByID(id))`, by the form's id (a model-backed screen goes to the screen
 /// stack: `ui_objects_ffi::screens`).
-pub fn uh_switch_to_form(id: u32) {
-    crate::screens::ui_objects_ffi::screens(crate::screens::menus::EE_SCREENS_OP_SWITCH, id, 0);
+pub fn uh_switch_to_form(id: u32, sim_world: &mut ee_sim::World) {
+    crate::screens::ui_objects_ffi::screens(crate::screens::menus::EE_SCREENS_OP_SWITCH, id, 0, sim_world);
 }
 
 /// `gUserInterface->OpenForm(GetFormByID(id))`, by the form's id, as [`uh_switch_to_form`].
-pub fn uh_open_form(id: u32) {
-    crate::screens::ui_objects_ffi::screens(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, id, 0);
+pub fn uh_open_form(id: u32, sim_world: &mut ee_sim::World) {
+    crate::screens::ui_objects_ffi::screens(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, sim_world);
 }
 
 /// Whether the specified screen is on top of both the game and menu layers.
@@ -254,12 +258,12 @@ pub fn uh_current_form_is(id: u32) -> bool {
 }
 
 /// `gUserInterface->PostAction(action)`.
-pub fn post_action(action: usize) {
-    crate::screens::actions_ffi::ee_screens_actions_post(action)
+pub fn post_action(action: usize, sim_world: &mut ee_sim::World) {
+    crate::screens::actions_ffi::ee_screens_actions_post(action, sim_world)
 }
 
 /// `gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)`.
-pub fn rc_resize_menu() {
+pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
     let s = records::settings_snapshot();
     let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight);
     crate::screens::ui_calls_ffi::ee_screens_ui_resize_game_screen(
@@ -267,6 +271,7 @@ pub fn rc_resize_menu() {
         crate::gamecpp::posix_main::menu_height() as u32,
         true,
         false,
+        sim_world,
     );
 }
 
@@ -340,16 +345,16 @@ pub(crate) fn guaranteed_local(message: usize) {
 
 /// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.mName), kSlotNone)` of the lobby
 /// options' slot `index`.
-pub fn send_full_player(index: u32) {
+pub fn send_full_player(index: u32, sim_world: &ee_sim::World) {
     // The dispatch checks the slot range. The message builder reads the name from this same slot.
-    let slot = gobj::opt_slot(records::lobby_options_ptr(), index);
+    let slot = gobj::opt_slot(records::lobby_options_ptr(&sim_world.shared), index);
     let message = crate::gamecpp::session_objs::new_player_info(slot);
     guaranteed_local(message);
 }
 
 /// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &...mMapType), kSlotNone)`.
-pub fn send_full_options() {
-    let message = crate::gamecpp::mrecord::new_full_options();
+pub fn send_full_options(sim_world: &ee_sim::World) {
+    let message = crate::gamecpp::mrecord::new_full_options(&sim_world.shared);
     guaranteed_local(message);
 }
 
@@ -512,8 +517,8 @@ use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::str_direct;
 
 /// `gWorld.mLobbyOptions.mMapType = EEShimText(text)`.
-pub fn tp_le_map_type(text: EeScreensShimText) {
-    str_direct::assign_wide_text(records::lobby_options_ptr() + gobj::OPT_MAP_TYPE, text);
+pub fn tp_le_map_type(text: EeScreensShimText, sim_world: &ee_sim::World) {
+    str_direct::assign_wide_text(records::lobby_options_ptr(&sim_world.shared) + gobj::OPT_MAP_TYPE, text);
 }
 
 /// `GOP(p)->mName = EEShimText(name)`.
@@ -527,8 +532,8 @@ pub fn lp_name(p: usize, out: EeScreensShimOut) {
 }
 
 /// `gWorld.GetLobbyOptions().mPlayers[slot].mName = EEShimText(name)`.
-pub fn lobby_player_set_name(slot: u32, name: EeScreensShimText) {
-    lp_set_name(gobj::opt_slot(records::lobby_options_ptr(), slot), name);
+pub fn lobby_player_set_name(slot: u32, name: EeScreensShimText, sim_world: &ee_sim::World) {
+    lp_set_name(gobj::opt_slot(records::lobby_options_ptr(&sim_world.shared), slot), name);
 }
 
 /// `&GOPT(options)->mPlayers[index]`.
@@ -661,20 +666,18 @@ pub fn cl_set_blue(v: f32) {
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
 /// `gWorld.GetCurrentPlayer()`.
-pub fn current_player() -> usize {
-    records::world_current_player(records::g_world())
+pub fn current_player(sim_world: &ee_sim::World) -> usize {
+    records::current_player_in(&sim_world.shared)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
-pub fn mg_formation_type() -> i64 {
-    crate::sim_world::installed_cell().map_or(0, |owner| {
-        i64::from(owner.inspect(std::panic::Location::caller(), ee_sim::units::group_obj::selected_formation_type))
-    })
+pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
+    i64::from(ee_sim::units::group_obj::selected_formation_type(sim_world))
 }
 
 /// `gWorld.GetUnit(id)`.
-pub fn world_unit(id: u64) -> usize {
-    crate::rts::world::g_world_unit(id as u32)
+pub fn world_unit(id: u64, sim_world: &ee_sim::World) -> usize {
+    crate::rts::world::g_world_unit(id as u32, sim_world)
 }
 
 /// `gGamePreferences.GetSettings().mWindowMode`.
@@ -691,24 +694,24 @@ pub fn civ_builder_points() -> i32 {
 }
 
 /// Release the manager borrow before the file lookup.
-pub fn campaign_update_checksum() {
+pub fn campaign_update_checksum(sim_world: &mut ee_sim::World) {
     let name = with_cfm(|m| m.campaign_name.clone());
-    let checksum = crate::campaign::campaign_checksum(&name);
+    let checksum = crate::campaign::campaign_checksum(&name, sim_world);
     with_cfm(|m| m.checksum = checksum);
 }
 
-pub fn rc_campaign_update_checksum() {
-    campaign_update_checksum()
+pub fn rc_campaign_update_checksum(sim_world: &mut ee_sim::World) {
+    campaign_update_checksum(sim_world)
 }
 
 /// `EECampaignFormManager::GetBuiltInCampaign(EEShimText(text))`.
-pub fn cem_built_in(text: EeScreensShimText) -> u32 {
+pub fn cem_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let name = str_direct::shim_c_text(text);
-    crate::campaign::built_in_campaign(name.split(|&b| b == 0).next().unwrap_or(&[])) as u32
+    crate::campaign::built_in_campaign(name.split(|&b| b == 0).next().unwrap_or(&[]), sim_world) as u32
 }
 
-pub fn tp_campaign_built_in(text: EeScreensShimText) -> u32 {
-    cem_built_in(text)
+pub fn tp_campaign_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
+    cem_built_in(text, sim_world)
 }
 
 /// `GERasterizer::GetRasterizerCount()`.
@@ -782,32 +785,29 @@ pub fn gv_speed_high() -> f32 {
 }
 
 /// `gWorld.mGameOptions.GetLockSpeed()`.
-pub fn gv_lock_speed() -> bool {
-    crate::gamecpp::records::world_options(records::g_world()).mLockSpeed
+pub fn gv_lock_speed(sim_world: &ee_sim::World) -> bool {
+    crate::gamecpp::records::world_options(records::world_handle(&sim_world.shared)).mLockSpeed
 }
 
 /// `gWorld.GetGameOptions().GetIsScenarioGame()`.
-pub fn gv_scenario_game() -> bool {
-    crate::gamecpp::records::world_options(records::g_world()).mIsScenarioGame
+pub fn gv_scenario_game(sim_world: &ee_sim::World) -> bool {
+    crate::gamecpp::records::world_options(records::world_handle(&sim_world.shared)).mIsScenarioGame
 }
 
 /// `gWorld.mGameOptions.mCampaignName.GetLength() > 0 && gWorld.mGameOptions.mCampaignChecksum > 0`.
-pub fn uh_is_campaign() -> bool {
-    wstr::len(records::world_options_ptr(records::g_world()) + gobj::OPT_CAMPAIGN_NAME) > 0
-        && crate::gamecpp::records::world_options(records::g_world()).mCampaignChecksum > 0
+pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
+    wstr::len(records::world_options_ptr(records::world_handle(&sim_world.shared)) + gobj::OPT_CAMPAIGN_NAME) > 0
+        && crate::gamecpp::records::world_options(records::world_handle(&sim_world.shared)).mCampaignChecksum > 0
 }
 
 /// `gWorld.mScenarioManager != NULL`.
-pub fn uh_has_scenario() -> bool {
-    !crate::gamecpp::records::world_fields().mScenarioManager.is_null()
+pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
+    !crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager.is_null()
 }
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
-pub fn sc_units_first() -> usize {
-    crate::sim_world::installed_cell()
-        .and_then(|owner| {
-            records::read_unit_in(owner, records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize))
-        })
+pub fn sc_units_first(sim_world: &ee_sim::World) -> usize {
+    records::read_unit_in(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize), sim_world)
         .unwrap_or_default()
 }
 
@@ -864,8 +864,8 @@ pub fn tt_server_port(out: EeScreensShimOut) {
 }
 
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
-pub fn sc_dsu_first_selected() -> bool {
-    let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner);
+pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
+    let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, sim_world);
     if let Some(unit) = unit {
         slots::DSU_UNIT.set(unit as usize);
     }
@@ -913,28 +913,26 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
     assign_ustring_from_shim(gobj::LoadName::Scenario, text);
 }
 
-pub fn rc_save_send() {
+pub fn rc_save_send(sim_world: &mut ee_sim::World) {
     if let Some(save) = super::question_answers_ffi::SAVE.take() {
-        super::question_answers_ffi::submit_save(save);
+        super::question_answers_ffi::submit_save(save, sim_world);
     }
 }
 
-pub fn rc_save_post() {
-    rc_save_send();
+pub fn rc_save_post(sim_world: &mut ee_sim::World) {
+    rc_save_send(sim_world);
 }
 
 // ---- the selection
 
-pub fn sc_hk_update_selection() {
-    super::hud_views::dispatch(|screen| {
-        let Some(owner) = screen.owner else { return };
-        ee_sim::units::selection::update_selection(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            current_player() as u64,
-            0,
-            true,
-        );
-    });
+pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+    ee_sim::units::selection::update_selection(
+        &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+        current_player(sim_world) as u64,
+        0,
+        true,
+        sim_world,
+    );
 }
 
 /// `EEShimOut(out, UWideString(GOPT(options)->mMapType))` (the copy's text is the string's).
@@ -1147,34 +1145,34 @@ pub(super) fn active_campaign() -> usize {
 }
 
 /// Assign only after releasing the mailbox.
-fn set_lobby_text(offset: usize, text: &[u8]) {
-    crate::gamecpp::wstr::assign(records::lobby_options_ptr() + offset, text);
+fn set_lobby_text(offset: usize, text: &[u8], sim_world: &ee_sim::World) {
+    crate::gamecpp::wstr::assign(records::lobby_options_ptr(&sim_world.shared) + offset, text);
 }
 
-pub fn options_campaign_difficulty() {
+pub fn options_campaign_difficulty(sim_world: &ee_sim::World) {
     {
         let value = with_cfm(|m| m.difficulty as u32);
-        crate::gamecpp::records::edit_lobby_options(|r| r.mDifficulty = value)
+        crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mDifficulty = value)
     };
 }
 
-pub fn options_campaign_name() {
-    set_lobby_text(gobj::OPT_CAMPAIGN_NAME, &with_cfm(|m| m.campaign_name.clone()));
+pub fn options_campaign_name(sim_world: &ee_sim::World) {
+    set_lobby_text(gobj::OPT_CAMPAIGN_NAME, &with_cfm(|m| m.campaign_name.clone()), sim_world);
 }
 
-pub fn options_campaign_checksum() {
+pub fn options_campaign_checksum(sim_world: &ee_sim::World) {
     {
         let value = with_cfm(|m| m.checksum);
-        crate::gamecpp::records::edit_lobby_options(|r| r.mCampaignChecksum = value)
+        crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mCampaignChecksum = value)
     };
 }
 
-pub fn options_campaign_scenario() {
-    set_lobby_text(gobj::OPT_SCENARIO_NAME, &with_cfm(|m| m.scenario_name.clone()));
+pub fn options_campaign_scenario(sim_world: &ee_sim::World) {
+    set_lobby_text(gobj::OPT_SCENARIO_NAME, &with_cfm(|m| m.scenario_name.clone()), sim_world);
 }
 
-pub fn options_campaign_first_map() {
-    set_lobby_text(gobj::OPT_MAP_NAME, &with_cfm(|m| m.first_scenario.clone()));
+pub fn options_campaign_first_map(sim_world: &ee_sim::World) {
+    set_lobby_text(gobj::OPT_MAP_NAME, &with_cfm(|m| m.first_scenario.clone()), sim_world);
 }
 
 pub fn campaign_background_image(out: EeScreensShimOut) {
@@ -1262,38 +1260,40 @@ pub fn pgs_campaign_set_description(text: EeScreensShimText) {
 // ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
 
 /// The player of a view's argument (`EEScreensViewPlayer`: an index, or the current player); 0 for none.
-pub fn gt_player(index: u32) -> usize {
+pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> usize {
     if index == crate::screens::game_view::EE_SCREENS_VIEW_CURRENT {
-        current_player()
+        current_player(sim_world)
     } else if index < 17 {
         // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
         // world's players (whose names, civilizations and colours the view wants) are installed
-        records::world_player(records::g_world(), index as usize)
+        records::player_at(&sim_world.shared, index as usize)
     } else {
         0
     }
 }
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
-pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
+pub fn gt_player_name_of(player: usize, out: EeScreensShimOut, sim_world: &ee_sim::World) {
     let owner = super::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner.map(|o| crate::civilization::profile::Text::Name.read(o, player as u64)).unwrap_or_default(),
+        &owner.map(|_o| crate::civilization::profile::Text::Name.read(player as u64, sim_world)).unwrap_or_default(),
     );
 }
 
 /// `EEShimOut(out, UWideString(player->mCivilization.mName))`.
-pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
+pub fn gt_player_civilization(player: usize, out: EeScreensShimOut, sim_world: &ee_sim::World) {
     let owner = super::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner.map(|o| crate::civilization::profile::Text::Civilization.read(o, player as u64)).unwrap_or_default(),
+        &owner
+            .map(|_o| crate::civilization::profile::Text::Civilization.read(player as u64, sim_world))
+            .unwrap_or_default(),
     );
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
-pub fn player_is_human(index: u32) -> bool {
-    let p = crate::gamecpp::records::world_player(crate::gamecpp::records::g_world(), index as usize) as u64;
-    p != 0 && super::ui_objects::ui().is_some_and(|ui| crate::gamecpp::records::player_is_human(ui.owner, p as usize))
+pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
+    let p = crate::gamecpp::records::player_at(&sim_world.shared, index as usize) as u64;
+    p != 0 && super::ui_objects::ui().is_some_and(|_ui| crate::gamecpp::records::player_is_human(p as usize, sim_world))
 }
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
@@ -1605,15 +1605,19 @@ pub fn server_refuse_boot(server: usize, player: &super::lobby_form::LobbyPlayer
 }
 
 /// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
-pub fn validate_save_game(spec: FileHandle) -> bool {
+pub fn validate_save_game(spec: FileHandle, sim_world: &ee_sim::World) -> bool {
     let message = str_direct::scratch_handle(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec, message as *mut c_void)
+    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec, message as *mut c_void, sim_world)
 }
 
-/// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
-pub fn world_dump_media(spec: FileHandle, leaks: bool) {
-    let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(crate::sim_world::cell(), world, spec, leaks);
+/// Dump media usage for the supplied world.
+pub fn world_dump_media(
+    spec: FileHandle,
+    leaks: bool,
+    sim_world: &mut ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
+) {
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(world_cell, spec, leaks, sim_world);
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
@@ -1647,15 +1651,16 @@ pub fn load_scenario_name_from_intro() {
 }
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
-pub fn lobby_options_map_type_from_spec(spec: FileHandle) {
-    set_lobby_text(gobj::OPT_MAP_TYPE, &spec.file_name());
+pub fn lobby_options_map_type_from_spec(spec: FileHandle, sim_world: &ee_sim::World) {
+    set_lobby_text(gobj::OPT_MAP_TYPE, &spec.file_name(), sim_world);
 }
 
 /// The same of the scenario intro's file.
-pub fn options_map_type_from_intro() {
-    lobby_options_map_type_from_spec(crate::screens::fs_direct::spec_slot(
-        crate::screens::scratch::SpecSlot::kScratchScenario,
-    ))
+pub fn options_map_type_from_intro(sim_world: &ee_sim::World) {
+    lobby_options_map_type_from_spec(
+        crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario),
+        sim_world,
+    )
 }
 
 /// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
@@ -1723,15 +1728,19 @@ pub fn cem_password(o: EeScreensShimOut) {
 // round 12: were EEScreens.cpp's shims)
 
 /// `dsu->mComplexUnit != NULL`.
-pub fn sc_dsu_has_complex() -> bool {
+pub fn sc_dsu_has_complex(sim_world: &ee_sim::World) -> bool {
     let unit = slots::DSU_UNIT.get();
-    crate::gamecpp::records::with_unit_in(crate::sim_world::cell(), unit, |u| u.unit.mComplexUnit.is_some())
+    crate::gamecpp::records::with_unit_in(unit, |u| u.unit.mComplexUnit.is_some(), sim_world)
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
-fn dsu_class() -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
     let unit = slots::DSU_UNIT.get();
-    crate::gamecpp::records::with_class(crate::gamecpp::records::unit_complex_class(unit), |c| c.links)
+    crate::gamecpp::records::with_class(
+        crate::gamecpp::records::unit_complex_class(unit, sim_world),
+        |c| c.links,
+        sim_world,
+    )
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
@@ -1739,21 +1748,21 @@ fn set_debug_sound(sound: *mut c_void) {
     slots::DEBUG_SOUND.set(sound as usize)
 }
 
-pub fn sc_dsu_sound1() {
-    set_debug_sound(dsu_class().mAcknowledgeSounds[0].as_ptr().cast())
+pub fn sc_dsu_sound1(sim_world: &ee_sim::World) {
+    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[0].as_ptr().cast())
 }
-pub fn sc_dsu_sound2() {
-    set_debug_sound(dsu_class().mAcknowledgeSounds[1].as_ptr().cast())
+pub fn sc_dsu_sound2(sim_world: &ee_sim::World) {
+    set_debug_sound(dsu_class(sim_world).mAcknowledgeSounds[1].as_ptr().cast())
 }
-pub fn sc_dsu_sound3() {
-    set_debug_sound(dsu_class().mCreationSound.as_ptr().cast())
+pub fn sc_dsu_sound3(sim_world: &ee_sim::World) {
+    set_debug_sound(dsu_class(sim_world).mCreationSound.as_ptr().cast())
 }
-pub fn sc_dsu_sound4() {
-    set_debug_sound(dsu_class().mDeathSound.as_ptr().cast())
+pub fn sc_dsu_sound4(sim_world: &ee_sim::World) {
+    set_debug_sound(dsu_class(sim_world).mDeathSound.as_ptr().cast())
 }
-pub fn sc_dsu_sound5() {
-    set_debug_sound(dsu_class().mSelectionSounds[0].as_ptr().cast())
+pub fn sc_dsu_sound5(sim_world: &ee_sim::World) {
+    set_debug_sound(dsu_class(sim_world).mSelectionSounds[0].as_ptr().cast())
 }
-pub fn sc_dsu_sound6() {
-    set_debug_sound(dsu_class().mSelectionSounds[1].as_ptr().cast())
+pub fn sc_dsu_sound6(sim_world: &ee_sim::World) {
+    set_debug_sound(dsu_class(sim_world).mSelectionSounds[1].as_ptr().cast())
 }

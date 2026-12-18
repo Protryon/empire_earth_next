@@ -45,6 +45,7 @@ impl crate::app::ghosts::GhostMedia {
         class: super::ghost_body::Class,
         player: u64,
         no_media: bool,
+        sim_world: &mut crate::World,
     ) -> u64 {
         use super::upgrade_media;
         let Self { id, placement: initial, queue, .. } = self;
@@ -57,6 +58,7 @@ impl crate::app::ghosts::GhostMedia {
                         upgrade,
                         player,
                         upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                        sim_world,
                     );
                 }
             }
@@ -70,13 +72,19 @@ impl crate::app::ghosts::GhostMedia {
         g
     }
 
-    pub fn unload(self, world: &dyn crate::world::game_hooks::GameWorld) {
+    pub fn unload(self, world: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         use super::upgrade_media;
         let Self { placement: p, queue, shutdown, .. } = self;
         match Media::unload(p.free_camera, p.no_media, shutdown.started()) {
             Media::Immediate => {
                 if let Some(upgrade) = p.upgrade {
-                    upgrade_media::game::player_media(world, upgrade, p.player, upgrade_media::Request::Unload);
+                    upgrade_media::game::player_media(
+                        world,
+                        upgrade,
+                        p.player,
+                        upgrade_media::Request::Unload,
+                        sim_world,
+                    );
                 }
             }
             Media::Queued => {

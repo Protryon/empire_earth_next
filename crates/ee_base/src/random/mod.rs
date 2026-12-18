@@ -110,7 +110,7 @@ mod trace;
 pub use trace::{DrawTrace, PublishedTime, UnitTrace};
 
 #[cfg(any(test, feature = "test-rng"))]
-type Observer = Arc<dyn Fn(&RandomStream, u32) + Send + Sync>;
+type Observer = Arc<dyn Fn(&RandomStream, u32, &mut dyn std::any::Any) + Send + Sync>;
 
 #[derive(Default)]
 struct StreamState {
@@ -151,7 +151,22 @@ impl RandomStream {
     }
 
     #[cfg(any(test, feature = "test-rng"))]
-    pub fn set_trace(&self, observer: Option<Observer>) {
+    pub fn set_trace(&self, observer: Option<Arc<dyn Fn(&RandomStream, u32) + Send + Sync>>) {
+        self.replace_observer(
+            observer.map(|f| Arc::new(move |s: &RandomStream, seed, _: &mut dyn std::any::Any| f(s, seed)) as Observer),
+        );
+    }
+
+    /// A test observer can edit the caller's context without acquiring a second borrow.
+    #[cfg(any(test, feature = "test-rng"))]
+    pub fn set_trace_in<T: 'static>(&self, f: impl Fn(&RandomStream, u32, &mut T) + Send + Sync + 'static) {
+        self.replace_observer(Some(Arc::new(move |s, seed, context| {
+            f(s, seed, context.downcast_mut().expect("draw context"))
+        })));
+    }
+
+    #[cfg(any(test, feature = "test-rng"))]
+    fn replace_observer(&self, observer: Option<Observer>) {
         let old = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::replace(&mut state.observer, observer)
@@ -191,6 +206,13 @@ impl RandomStream {
             observer: state.observer.clone(),
         };
         (draw, notice)
+    }
+
+    /// Run a draw observer against the caller's current simulation state.
+    pub fn generate_in(&self, context: &mut dyn std::any::Any) -> f32 {
+        let (draw, notice) = self.begin_draw();
+        notice.deliver_in(context);
+        draw
     }
 
     pub fn generate(&self) -> f32 {
@@ -243,6 +265,9 @@ impl DrawNotice<'_> {
     }
 
     pub fn deliver(self) {
+        self.deliver_in(&mut ());
+    }
+    pub fn deliver_in(self, _context: &mut dyn std::any::Any) {
         if let Some(trace) = self.trace {
             let active = trace.lock().unwrap_or_else(|e| e.into_inner()).record(self.seed);
             if !active {
@@ -255,7 +280,7 @@ impl DrawNotice<'_> {
         }
         #[cfg(any(test, feature = "test-rng"))]
         if let Some(observer) = self.observer {
-            observer(self.stream, self.seed);
+            observer(self.stream, self.seed, _context);
         }
     }
 }

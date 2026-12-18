@@ -284,8 +284,8 @@ impl MediaRequest {
     }
 
     #[track_caller]
-    pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
-        let _ = self.submit_with_caster(owner, None);
+    pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let _ = self.submit_with_caster(owner, None, sim_world);
     }
 
     /// If this is the first unload request, sample the caster before the
@@ -295,12 +295,15 @@ impl MediaRequest {
         self,
         owner: &dyn super::game_hooks::GameWorld,
         caster: Option<u64>,
+        sim_world: &mut crate::World,
     ) -> Option<u64> {
-        owner.update(|world| {
+        {
+            let world = &mut *sim_world;
             let player = caster.map(|caster| crate::tech::calamity_record::media_player(world, caster));
             self.queue(world);
+            owner.flush_outputs_in(world);
             player
-        })
+        }
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {

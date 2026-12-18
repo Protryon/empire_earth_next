@@ -67,25 +67,12 @@ impl<'a> PwCtx<'a> {
 
 use super::persistent::{set_world_scenario, with_world_fields, world_scenario};
 
-fn num_players() -> u32 {
-    super::message::num_players()
+fn unit_id(u: P, sim_world: &ee_sim::World) -> u32 {
+    crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID, sim_world)
 }
 
-/// `gWorld.mMap` (0: none).
-fn map() -> P {
-    super::map::world_map()
-}
-
-fn player(i: u64) -> P {
-    crate::gamecpp::records::g_player(i as usize)
-}
-
-fn unit_id(u: P) -> u32 {
-    crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID)
-}
-
-fn world_unit(id: u32) -> P {
-    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as usize
+fn world_unit(id: u32, sim_world: &ee_sim::World) -> P {
+    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[], sim_world) as usize
 }
 
 /// `EEPWorldHelper()`: no teams, improvements, team lock and cheats allowed.
@@ -110,12 +97,16 @@ pub(super) fn ee_gamecpp_pwh_from_world(
     helper: *mut c_void,
     world: *mut c_void,
     camera: &ee_sim::world::camera_targets::CameraTargets,
+    sim_world: &ee_sim::World,
 ) {
     let helper = helper as P;
     let _ = world;
     set_world_scenario(helper, 0);
-    let (world, rts, zoom) =
-        (crate::gamecpp::records::world_fields(), crate::gamecpp::records::world_rts(), camera.zoom());
+    let (world, rts, zoom) = (
+        crate::gamecpp::records::world_fields(&sim_world.shared),
+        crate::gamecpp::records::world_rts(&sim_world.shared),
+        camera.zoom(),
+    );
     with_world_fields(helper, |f| {
         f.mTimeOfDay = world.mTimeOfDay;
         f.mZoom = zoom;
@@ -124,8 +115,8 @@ pub(super) fn ee_gamecpp_pwh_from_world(
         f.mNumberOfWondersToWin = world.mNumberOfWondersToWin;
         f.mC36 = 0;
     });
-    let ids = super::teams::helper_from_world(owner, helper);
-    let world = crate::gamecpp::records::world_fields();
+    let ids = super::teams::helper_from_world(owner, helper, sim_world);
+    let world = crate::gamecpp::records::world_fields(&sim_world.shared);
     with_world_fields(helper, |f| {
         f.mVictoryEnabled = world.mVictoryEnabled;
         f.mUnitImprovementsAllowed = world.mUnitImprovementsAllowed;
@@ -145,13 +136,14 @@ pub(super) fn ee_gamecpp_pwh_load(
     minor: u32,
     file: FileHandle,
     destination: super::persistent::LoadDestination<'_>,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file));
     super::teams::helper_load(helper, major, minor, file);
     with_world_fields(helper, |f| load_fields(f, major, minor, file));
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx::new(file.0, major, minor, destination.owner);
-        load_live(&mut ctx);
+        load_live(&mut ctx, sim_world);
     }
     chat_log_io(file, false);
     main_form_io(file, major, minor, false)
@@ -222,6 +214,7 @@ pub(super) fn ee_gamecpp_pwh_save(
     minor: u32,
     file: FileHandle,
     source: Option<&'static crate::sim_world::WorldCell>,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file));
     super::teams::helper_save(helper, file);
@@ -244,7 +237,7 @@ pub(super) fn ee_gamecpp_pwh_save(
             return super::persistent::PF_FAILED as i32;
         };
         let mut ctx = PwCtx::new(file.0, major, minor, source);
-        save_live(&mut ctx);
+        save_live(&mut ctx, sim_world);
     }
     chat_log_io(file, true);
     main_form_io(file, major, minor, true)
@@ -252,11 +245,16 @@ pub(super) fn ee_gamecpp_pwh_save(
 
 /// `EEPWorldHelper::Restore`: the loaded teams, world settings and id counters into the game state (and its scenario
 /// manager, if any).
-pub fn ee_gamecpp_pwh_restore(owner: &crate::sim_world::WorldCell, helper: *mut c_void, state: *mut c_void) {
+pub fn ee_gamecpp_pwh_restore(
+    owner: &crate::sim_world::WorldCell,
+    helper: *mut c_void,
+    state: *mut c_void,
+    sim_world: &mut ee_sim::World,
+) {
     let (helper, st) = (helper as P, state as P);
     let scenario = world_scenario(helper);
     if scenario != 0 {
-        super::persist_save::set_scenario(owner, st, scenario);
+        super::persist_save::set_scenario(owner, st, scenario, sim_world);
     }
     super::teams::helper_to_state(helper);
     let f = with_world_fields(helper, |f| *f);
@@ -303,7 +301,13 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
 
 /// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: ee_sim area_effect_save.rs); None for
 /// another part. A save's result is 0.
-fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
+fn area_effects_part(
+    ctx: &PwCtx<'_>,
+    file: FileHandle,
+    load: bool,
+    which: WorldPart,
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
     if which != WorldPart::AreaEffects {
         return None;
     }
@@ -312,11 +316,16 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
         let mut io = ee_base::fs::field_io::FileFieldIo(file);
         if load {
             let decoded = ee_sim::tech::area_effect_save::EeAreaEffectRunning::load_from(&mut io);
-            return Some(i64::from(decoded.map_or_else(|code| code, |state| WorldBlock::Areas(state).transfer(ctx))));
+            return Some(i64::from(
+                decoded.map_or_else(|code| code, |state| WorldBlock::Areas(state).transfer(ctx, sim_world)),
+            ));
         }
         // The active list, effects and owner units all belong to the world
         // being serialized, independent of the current graphics manager.
-        let saved = ctx.owner().inspect(std::panic::Location::caller(), |world| world.shared.areas.running(world));
+        let saved = {
+            let world = &*sim_world;
+            world.shared.areas.running(world)
+        };
         saved.save_to(&mut io);
     }
     #[cfg(test)]
@@ -344,8 +353,8 @@ enum WorldBlock {
     },
 }
 impl WorldBlock {
-    fn transfer(self, ctx: &PwCtx<'_>) -> i32 {
-        ctx.owner().update(std::panic::Location::caller(), |world| {
+    fn transfer(self, _ctx: &PwCtx<'_>, sim_world: &mut ee_sim::World) -> i32 {
+        (|world: &mut ee_sim::World| {
             let (status, loaded) = match self {
                 Self::Paths(paths) => return paths.install(world),
                 Self::Groups(lists) => {
@@ -373,7 +382,7 @@ impl WorldBlock {
                 world.fixups.restore_computer(block);
             }
             status
-        })
+        })(sim_world)
     }
 }
 
@@ -381,14 +390,24 @@ impl WorldBlock {
 /// `SaveGraphSearches`), the computer players' two state blocks (`EECPLoad/SaveExperimentTimers`,
 /// `EECPLoad/SaveResourceState`), the continent regions (`EELoad/SaveContinentRegions`) and the active groups
 /// (`EELoad/SaveActiveGroups`); a save's result is 0, as the C++ calls' was dropped. None for the other parts.
-fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
-    let path = |part: SavedPart| {
+fn rust_part(
+    ctx: &PwCtx<'_>,
+    mut file: FileHandle,
+    load: bool,
+    which: WorldPart,
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
+    let path = |part: SavedPart, sim_world: &mut ee_sim::World| {
         if load {
             i64::from(
-                LoadedPaths::read(part, file).map_or_else(|code| code, |paths| WorldBlock::Paths(paths).transfer(ctx)),
+                LoadedPaths::read(part, file)
+                    .map_or_else(|code| code, |paths| WorldBlock::Paths(paths).transfer(ctx, sim_world)),
             )
         } else {
-            if let Some(snapshot) = ctx.owner().update(std::panic::Location::caller(), |world| part.capture(world)) {
+            if let Some(snapshot) = {
+                let world = &mut *sim_world;
+                part.capture(world)
+            } {
                 snapshot.write(&mut CFile(file));
             }
             0
@@ -396,11 +415,11 @@ fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart
     };
     // SAFETY (the calls below): the saved game's file, its primitives and the game's continent record
     Some(match which {
-        WorldPart::PathRunning => path(SavedPart::Running),
-        WorldPart::PathSearches => path(SavedPart::Searches),
-        WorldPart::GraphSearches => path(SavedPart::GraphSearches),
+        WorldPart::PathRunning => path(SavedPart::Running, sim_world),
+        WorldPart::PathSearches => path(SavedPart::Searches, sim_world),
+        WorldPart::GraphSearches => path(SavedPart::GraphSearches, sim_world),
         WorldPart::ContinentRegions if !load => {
-            let bytes = ctx.owner().inspect(std::panic::Location::caller(), cm_file::encode_regions);
+            let bytes = cm_file::encode_regions(sim_world);
             let _ = cm_file::save(&mut file, &bytes);
             0
         }
@@ -408,7 +427,7 @@ fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart
             // A short read still replaces the old block with an empty one.
             let loaded = cm_file::load(&mut file);
             let status = ee_base::fs::status_code(&loaded);
-            WorldBlock::Regions(loaded.unwrap_or_default()).transfer(ctx);
+            WorldBlock::Regions(loaded.unwrap_or_default()).transfer(ctx, sim_world);
             i64::from(status)
         }
         WorldPart::ExperimentTimers | WorldPart::ResourceState => {
@@ -417,7 +436,7 @@ fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart
             } else {
                 WorldBlock::Resources { file, load }
             };
-            let status = block.transfer(ctx);
+            let status = block.transfer(ctx, sim_world);
             if load {
                 i64::from(status)
             } else {
@@ -425,33 +444,34 @@ fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart
             }
         }
         WorldPart::ActiveGroups if load => i64::from(
-            read_active_groups(file).map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(ctx)),
+            read_active_groups(file)
+                .map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(ctx, sim_world)),
         ),
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(ctx.owner(), file);
+            ee_units_groups_save_active(ctx.owner(), file, sim_world);
             0
         }
         _ => return None,
     })
 }
 
-fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 {
+fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim_world: &mut ee_sim::World) -> i64 {
     #[cfg(test)]
     let _ = town_areas;
     let file = Pf(ctx.file);
     match which {
         WorldPart::TechAllowed => {
             if load {
-                return load_tech_allowed(file, ctx.owner());
+                return load_tech_allowed(file, ctx.owner(), sim_world);
             }
-            save_tech_allowed(file);
+            save_tech_allowed(file, sim_world);
             0
         }
         WorldPart::TileTypes => {
             if load {
-                return load_tile_types(ctx.owner(), file);
+                return load_tile_types(ctx.owner(), file, sim_world);
             }
-            save_tile_types(ctx.owner(), file);
+            save_tile_types(ctx.owner(), file, sim_world);
             0
         }
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
@@ -459,18 +479,22 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if let Some(towns) = pending {
-                ctx.owner().update(std::panic::Location::caller(), |world| towns.install(world));
+                ({
+                    let world = &mut *sim_world;
+                    towns.install(world)
+                });
             }
             r as i64
         }
         #[cfg(not(test))]
         WorldPart::Towns => {
-            let towns =
-                ctx.owner().inspect(std::panic::Location::caller(), ee_sim::units::town_save::TownArchive::capture);
+            let towns = ee_sim::units::town_save::TownArchive::capture(sim_world);
             towns.save_file(file.0);
             0
         }
-        _ => rust_part(ctx, file.0, load, which).or_else(|| area_effects_part(ctx, file.0, load, which)).unwrap_or(0),
+        _ => rust_part(ctx, file.0, load, which, sim_world)
+            .or_else(|| area_effects_part(ctx, file.0, load, which, sim_world))
+            .unwrap_or(0),
     }
 }
 
@@ -483,43 +507,52 @@ impl WorldHost for PwCtx<'_> {
     fn has(&self, feature: SaveFeature) -> bool {
         predicate(feature)(self.major, self.minor)
     }
-    fn load_part(&mut self, section: WorldPart, town_areas: bool) -> i32 {
-        part(self, true, section, town_areas) as i32
+    fn load_part(&mut self, section: WorldPart, town_areas: bool, sim_world: &mut ee_sim::World) -> i32 {
+        part(self, true, section, town_areas, sim_world) as i32
     }
-    fn save_part(&mut self, section: WorldPart) {
-        part(self, false, section, false);
+    fn save_part(&mut self, section: WorldPart, sim_world: &mut ee_sim::World) {
+        part(self, false, section, false, sim_world);
     }
-    fn after_load(&mut self, pending: Pending) {
-        self.owner().update(std::panic::Location::caller(), |world| world.fixups.restore_world(pending));
+    fn after_load(&mut self, pending: Pending, sim_world: &mut ee_sim::World) {
+        ({
+            let world = &mut *sim_world;
+            world.fixups.restore_world(pending)
+        });
     }
-    fn order(&self, section: OrderSection) -> SavedOrder {
-        self.owner().inspect(std::panic::Location::caller(), |world| section.capture(world))
+    fn order(&self, section: OrderSection, sim_world: &ee_sim::World) -> SavedOrder {
+        {
+            let world = &*sim_world;
+            section.capture(world)
+        }
     }
-    fn timers(&self) -> SavedTimers {
-        self.owner().inspect(std::panic::Location::caller(), cm_io::saved_timers)
+    fn timers(&self, sim_world: &ee_sim::World) -> SavedTimers {
+        cm_io::saved_timers(sim_world)
     }
-    fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
-        self.owner().update(std::panic::Location::caller(), |world| schedule::queue_restore(saved, &mut world.fixups));
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule, sim_world: &mut ee_sim::World) {
+        ({
+            let world = &mut *sim_world;
+            schedule::queue_restore(saved, &mut world.fixups)
+        });
     }
-    fn ghosts(&self) -> (Vec<u64>, usize) {
-        let (dead, simple) = gather_ghosts(self.owner());
+    fn ghosts(&self, sim_world: &ee_sim::World) -> (Vec<u64>, usize) {
+        let (dead, simple) = gather_ghosts(self.owner(), sim_world);
         let complex = dead.len();
         (dead.into_iter().chain(simple).map(|u| u as u64).collect(), complex)
     }
-    fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost {
+    fn ghost_fields(&self, unit: u64, complex: bool, sim_world: &ee_sim::World) -> EeUnitsWorldGhost {
         let u = unit as P;
-        let r = crate::gamecpp::records::with_unit(u, |rec| rec.rts);
-        let class = super::records::unit_class(u);
-        let pl = super::records::unit_player(u);
-        let f = crate::gamecpp::records::with_unit(u, |rec| rec.unit);
+        let r = crate::gamecpp::records::with_unit(u, |rec| rec.rts, sim_world);
+        let class = super::records::unit_class(u, sim_world);
+        let pl = super::records::unit_player(u, sim_world);
+        let f = crate::gamecpp::records::with_unit(u, |rec| rec.unit, sim_world);
         let mut ghost = EeUnitsWorldGhost {
             id: r.mUnitID as u32,
             unit_type: if class != 0 {
-                crate::gamecpp::records::with_class(class, |rec| rec.fields.mUnitType) as u32
+                crate::gamecpp::records::with_class(class, |rec| rec.fields.mUnitType, sim_world) as u32
             } else {
                 u32::MAX
             },
-            player: if pl != 0 { super::records::player_rts(pl).mPlayerID as u32 } else { u32::MAX },
+            player: if pl != 0 { super::records::player_rts(pl, sim_world).mPlayerID as u32 } else { u32::MAX },
             hit_points: f.mHitPoints as i32,
             tile_x: r.mTileX as i32,
             tile_y: r.mTileY as i32,
@@ -529,23 +562,27 @@ impl WorldHost for PwCtx<'_> {
             ..Default::default()
         };
         if complex {
-            super::records::with_unit_in(self.owner(), u, |unit| {
-                ghost.is_built = unit.complex.mIsBuilt;
-                ghost.placement = unit.physical_model.location.m;
-                ghost.model_scale = Some(unit.physical_model.scale);
-            });
+            super::records::with_unit_in(
+                u,
+                |unit| {
+                    ghost.is_built = unit.complex.mIsBuilt;
+                    ghost.placement = unit.physical_model.location.m;
+                    ghost.model_scale = Some(unit.physical_model.scale);
+                },
+                sim_world,
+            );
         }
         ghost
     }
-    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
-        WorldBlock::Ghosts(records).transfer(self);
+    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>, sim_world: &mut ee_sim::World) {
+        WorldBlock::Ghosts(records).transfer(self, sim_world);
     }
 }
-fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
-    if u == 0 || world_unit(unit_id(u)) == u {
+fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>, sim_world: &ee_sim::World) {
+    if u == 0 || world_unit(unit_id(u, sim_world), sim_world) == u {
         return;
     }
-    let cx = super::complex_cast(u); // (a removed unit's store fields read 0)
+    let cx = super::complex_cast(u, sim_world); // (a removed unit's store fields read 0)
     if cx != 0 {
         if !complex.contains(&cx) {
             complex.push(cx);
@@ -557,81 +594,97 @@ fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
 
 /// 0.262: the dead attackers the units hold, then (0.272, 0.275) the goals' resources, drop sites and attack targets
 /// out of the world: the complex ones first, then the simple ones.
-fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, Vec<P>) {
+fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> (Vec<P>, Vec<P>) {
     let mut dead: Vec<P> = Vec::new();
     let mut simple: Vec<P> = Vec::new();
-    let players = num_players();
+    let roster = super::records::PublishedWorld::from_world(sim_world);
+    let players = roster.count;
     for p in 0..players as u64 {
-        let pl = player(p);
-        let mut u = if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit).raw() } else { 0 };
+        let pl = roster.at(p as i64);
+        let mut u =
+            if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
         while u != 0 {
-            let cx = crate::gamecpp::records::complex_of(u);
+            let cx = crate::gamecpp::records::complex_of(u, sim_world);
             let attacker = if cx != 0 {
-                crate::gamecpp::records::unit_handle_opt(crate::gamecpp::records::with_unit(cx, |rec| {
-                    rec.complex.mLastAttacker
-                }))
+                crate::gamecpp::records::unit_handle_opt(
+                    crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mLastAttacker, sim_world),
+                    sim_world,
+                )
             } else {
                 0
             };
-            if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
+            if !(attacker == 0
+                || world_unit(unit_id(attacker, sim_world), sim_world) == attacker
+                || dead.contains(&attacker))
+            {
                 dead.push(attacker);
             }
-            u = crate::gamecpp::records::unit_next(u);
+            u = crate::gamecpp::records::unit_next(u, sim_world);
         }
     }
     for p in 0..players as u64 {
-        let pl = player(p);
-        let mut u = if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit).raw() } else { 0 };
+        let pl = roster.at(p as i64);
+        let mut u =
+            if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
         while u != 0 {
-            let cx = crate::gamecpp::records::complex_of(u);
-            let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };
+            let cx = crate::gamecpp::records::complex_of(u, sim_world);
+            let queues =
+                if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[], sim_world) } else { 0 };
             for q in 0..queues {
-                let goals = super::with_goal_queue(owner, cx, q as usize, |queue| queue.len()) as i64;
+                let goals = super::with_goal_queue(owner, cx, q as usize, |queue| queue.len(), sim_world) as i64;
                 for g in 0..goals {
-                    let goal =
-                        super::with_goal_queue(owner, cx, q as usize, |queue| queue.goal(g as usize).unwrap_or(0)) as P;
-                    let attack = super::goal_cast(owner, goal, 2);
+                    let goal = super::with_goal_queue(
+                        owner,
+                        cx,
+                        q as usize,
+                        |queue| queue.goal(g as usize).unwrap_or(0),
+                        sim_world,
+                    ) as P;
+                    let attack = super::goal_cast(owner, goal, 2, sim_world);
                     if attack != 0 {
                         add_held_ghost(
-                            ee_sim::combat::goal_attack::attack_of_for(owner, attack as u64).target as P,
+                            ee_sim::combat::goal_attack::attack_of_for(owner, attack as u64, sim_world).target as P,
                             &mut dead,
                             &mut simple,
+                            sim_world,
                         );
                     } else {
-                        let gather = crate::gamecpp::gameops_direct::pw_gather_goal(owner, goal);
+                        let gather = crate::gamecpp::gameops_direct::pw_gather_goal(owner, goal, sim_world);
                         if gather != 0 {
-                            let (resource, storage) = crate::gamecpp::gameops_direct::pw_gather_units(owner, gather);
-                            add_held_ghost(resource, &mut dead, &mut simple);
-                            add_held_ghost(storage, &mut dead, &mut simple);
+                            let (resource, storage) =
+                                crate::gamecpp::gameops_direct::pw_gather_units(owner, gather, sim_world);
+                            add_held_ghost(resource, &mut dead, &mut simple, sim_world);
+                            add_held_ghost(storage, &mut dead, &mut simple, sim_world);
                         }
                     }
                 }
             }
-            u = crate::gamecpp::records::unit_next(u);
+            u = crate::gamecpp::records::unit_next(u, sim_world);
         }
     }
     (dead, simple)
 }
 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
-fn tree_ids(pl: P) -> (P, Vec<i32>) {
-    let tree = if pl != 0 { crate::tech_tree::objects::player_tree(pl) } else { 0 };
-    let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree) } else { Vec::new() };
+fn tree_ids(pl: P, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
+    let tree = if pl != 0 { crate::tech_tree::objects::player_tree(pl, sim_world) } else { 0 };
+    let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree, sim_world) } else { Vec::new() };
     (tree, ids)
 }
 
 /// 0.282 (EESaveHasTechAllowed): per player, the sorted ids of its tech nodes that are not allowed (EETechTreeNode::
 /// mIsAllowed false); they go back at the first tick, after the load's own passes.
-fn save_tech_allowed(file: Pf) -> i64 {
-    let players = num_players();
+fn save_tech_allowed(file: Pf, sim_world: &ee_sim::World) -> i64 {
+    let roster = super::records::PublishedWorld::from_world(sim_world);
+    let players = roster.count;
     let mut r = file.write_ulong(players);
     let mut p = 0;
     while p < players && r == PF_OK {
-        let (tree, ids) = tree_ids(player(p as u64));
+        let (tree, ids) = tree_ids(roster.at(p as i64), sim_world);
         let mut off: Vec<i32> = Vec::new();
         for &id in &ids {
-            let node = crate::tech_tree::objects::get(tree, id as i32);
-            if node.is_some_and(|n| !crate::tech_tree::objects::allowed(n)) {
+            let node = crate::tech_tree::objects::get(tree, id as i32, sim_world);
+            if node.is_some_and(|n| !crate::tech_tree::objects::allowed(n, sim_world)) {
                 off.push(id);
             }
         }
@@ -647,7 +700,7 @@ fn save_tech_allowed(file: Pf) -> i64 {
     r
 }
 
-fn load_tech_allowed(file: Pf, owner: &crate::sim_world::WorldCell) -> i64 {
+fn load_tech_allowed(file: Pf, _owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
     let mut lists: Vec<Vec<i32>> = Vec::new();
     let mut players: u32 = 0;
     let mut r = file.read_ulong(&mut players);
@@ -670,14 +723,20 @@ fn load_tech_allowed(file: Pf, owner: &crate::sim_world::WorldCell) -> i64 {
     if r != PF_OK {
         return r;
     }
-    owner.update(std::panic::Location::caller(), |world| world.fixups.restore_technologies(lists));
+    ({
+        let world = &mut *sim_world;
+        world.fixups.restore_technologies(lists)
+    });
     PF_OK
 }
 
 /// Take the map snapshot before any writes to the file.
-fn save_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
-    let map = map() as u64;
-    let (size, runs) = owner.inspect(std::panic::Location::caller(), |world| terrain_runs(world, map));
+fn save_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &ee_sim::World) -> i64 {
+    let map = super::map::map_in(sim_world) as u64;
+    let (size, runs) = {
+        let world = &*sim_world;
+        terrain_runs(world, map)
+    };
     let mut r = file.write_long(size);
     for (count, kind) in runs {
         if r != PF_OK {
@@ -691,7 +750,7 @@ fn save_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
     r
 }
 
-fn load_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
+fn load_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &mut ee_sim::World) -> i64 {
     let mut size: i32 = 0;
     let mut r = file.read_long(&mut size);
     if r != PF_OK {
@@ -719,8 +778,9 @@ fn load_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
     if r != PF_OK {
         return r;
     }
-    let map = map() as u64;
-    owner.update(std::panic::Location::caller(), |world| {
+    let map = super::map::map_in(sim_world) as u64;
+    ({
+        let world = &mut *sim_world;
         restore_terrain(world, map, &types);
         world.fixups.restore_terrain(types);
     });
@@ -736,7 +796,7 @@ mod tests {
         let destination = crate::sim_world::WorldCell::isolated();
         let other = crate::sim_world::WorldCell::isolated();
         let mut ctx = PwCtx::new(FileHandle::NULL, 0, 283, &destination);
-        ctx.after_load_ai_schedule(SavedSchedule::default());
+        destination.command(|sim_world| ctx.after_load_ai_schedule(SavedSchedule::default(), sim_world));
         let empty = |owner: &crate::sim_world::WorldCell| {
             owner.inspect(std::panic::Location::caller(), |world| world.fixups.is_empty())
         };
@@ -744,16 +804,18 @@ mod tests {
         assert!(!empty(&destination));
         // No player zero exists. The simulation handles the schedule warning
         // before returning, without exposing a resumable edit to the game.
-        assert!(LoadQueue::records_for(&destination).next().is_none());
+        assert!((&destination as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| LoadQueue::records_for(&destination, sim_world).next().is_none()));
         assert!(empty(&destination));
     }
 
     #[test]
     fn saving_keeps_the_source_without_scheduling_load_callbacks() {
+        let sim_world = &mut ee_sim::World::new();
         let source = crate::sim_world::WorldCell::isolated();
         let ctx = PwCtx::new(FileHandle::NULL, 0, 283, &source);
         assert!(std::ptr::eq(ctx.owner(), &source));
-        let _ = ctx.timers();
+        let _ = ctx.timers(sim_world);
         assert!(source.inspect(std::panic::Location::caller(), |world| world.fixups.is_empty()));
     }
 
@@ -797,6 +859,7 @@ mod tests {
     }
     #[test]
     fn area_effects_only_handles_its_own_section() {
+        let sim_world = &mut ee_sim::World::new();
         use WorldPart::*;
         for part in [
             PathRunning,
@@ -812,7 +875,7 @@ mod tests {
             TileTypes,
         ] {
             assert_eq!(
-                area_effects_part(&PwCtx::default(), FileHandle::NULL, true, part).is_some(),
+                area_effects_part(&PwCtx::default(), FileHandle::NULL, true, part, sim_world).is_some(),
                 part == AreaEffects
             );
         }

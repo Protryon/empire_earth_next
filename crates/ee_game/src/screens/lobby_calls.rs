@@ -26,7 +26,7 @@ const LC_OPTION_VICTORY: u32 = 17;
 
 /// The options of a source (`EE_SCREENS_LE_SOURCE_*`): the loaded header's, the game type's copy (when there is
 /// one), else the lobby options (`gGameOptions`); an `EEGameOptions*`.
-pub(crate) fn options_of<C: Cpp + ?Sized>(c: &mut C, source: u32) -> usize {
+pub(crate) fn options_of<C: Cpp + ?Sized>(c: &mut C, source: u32, sim_world: &ee_sim::World) -> usize {
     if source == EE_SCREENS_LE_SOURCE_HEADER {
         let header = c.lobby_header();
         if header != 0 {
@@ -39,22 +39,22 @@ pub(crate) fn options_of<C: Cpp + ?Sized>(c: &mut C, source: u32) -> usize {
             return copy;
         }
     }
-    c.game_options_ptr()
+    c.game_options_ptr(sim_world)
 }
 
 /// The slot `index` of a source; an
 /// `EEGameOptionsPlayer*`, 0 for none.
-pub(crate) fn slot_of<C: Cpp + ?Sized>(c: &mut C, source: u32, index: u32) -> usize {
+pub(crate) fn slot_of<C: Cpp + ?Sized>(c: &mut C, source: u32, index: u32, sim_world: &ee_sim::World) -> usize {
     if index >= 16 {
         return 0;
     }
-    let options = options_of(c, source);
+    let options = options_of(c, source, sim_world);
     c.options_player(options, index)
 }
 
 /// A slot of `source` and its name (a zero record and no name for none).
-pub(crate) fn player<C: Cpp + ?Sized>(c: &mut C, source: u32, index: u32) -> LobbyPlayer {
-    let p = slot_of(c, source, index);
+pub(crate) fn player<C: Cpp + ?Sized>(c: &mut C, source: u32, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
+    let p = slot_of(c, source, index, sim_world);
     if p == 0 {
         return LobbyPlayer::default();
     }
@@ -78,8 +78,14 @@ pub(crate) fn player<C: Cpp + ?Sized>(c: &mut C, source: u32, index: u32) -> Lob
 }
 
 /// A slot of `source` from a record and a name.
-pub(crate) fn put_player<C: Cpp + ?Sized>(c: &mut C, source: u32, index: u32, player: &LobbyPlayer) {
-    let p = slot_of(c, source, index);
+pub(crate) fn put_player<C: Cpp + ?Sized>(
+    c: &mut C,
+    source: u32,
+    index: u32,
+    player: &LobbyPlayer,
+    sim_world: &ee_sim::World,
+) {
+    let p = slot_of(c, source, index, sim_world);
     if p == 0 {
         return;
     }
@@ -104,8 +110,12 @@ pub(crate) fn write_slot<C: Cpp + ?Sized>(c: &mut C, p: usize, player: &LobbyPla
 }
 
 /// The options of `source`.
-pub(crate) fn options<C: Cpp + ?Sized>(c: &mut C, source: u32) -> EeScreensLobbyOptionsRecord {
-    let o = options_of(c, source);
+pub(crate) fn options<C: Cpp + ?Sized>(
+    c: &mut C,
+    source: u32,
+    sim_world: &ee_sim::World,
+) -> EeScreensLobbyOptionsRecord {
+    let o = options_of(c, source, sim_world);
     EeScreensLobbyOptionsRecord {
         load_type: c.lo_load_type(o) as u32,
         map_size: c.lo_map_size(o) as u32,
@@ -130,7 +140,7 @@ pub(crate) fn options<C: Cpp + ?Sized>(c: &mut C, source: u32) -> EeScreensLobby
 
 /// `EE_SCREENS_GAME_LE_APPLY_SAVED` (`LobbyApplySavedGameOptions`): the loaded header's options into the lobby
 /// options (all but the load type, the map type and the multiplayer flag), sent whole; nothing without a header.
-pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C) {
+pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World) {
     let header = c.lobby_header();
     if header == 0 {
         return;
@@ -155,29 +165,39 @@ pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C) {
     ];
     let victory = c.lo_victory(o) as i64;
     for (option, value) in values {
-        c.lobby_set_option(option as u32, value);
+        c.lobby_set_option(option as u32, value, sim_world);
     }
-    c.lobby_set_option(LC_OPTION_VICTORY, victory);
-    c.send_full_options();
+    c.lobby_set_option(LC_OPTION_VICTORY, victory, sim_world);
+    c.send_full_options(sim_world);
 }
 
 /// The random map's and the single player's slots into the world's lobby options (a single player game; a closed
 /// slot a new slot with its number), the options' write lock released (`ee_screenscpp_lobby_fill`).
-pub(crate) fn fill<C: Cpp + ?Sized>(c: &mut C, slots: &[EeScreensSinglePlayerSlot; 16], human: &[u8], computer: &[u8]) {
-    c.world_lobby_single();
+pub(crate) fn fill<C: Cpp + ?Sized>(
+    c: &mut C,
+    slots: &[EeScreensSinglePlayerSlot; 16],
+    human: &[u8],
+    computer: &[u8],
+    sim_world: &ee_sim::World,
+) {
+    c.world_lobby_single(sim_world);
     for (i, s) in slots.iter().enumerate() {
         let i = i as u32;
-        c.lobby_player_reset(i);
+        c.lobby_player_reset(i, sim_world);
         if s.source != EE_SCREENS_SP_CLOSED {
-            c.lobby_player_set_type(i, s.kind as u32);
-            c.lobby_player_set_color(i, s.color as u32);
-            c.lobby_player_set_local(i, s.local);
-            c.lobby_player_set_ready(i, s.ready);
-            c.lobby_player_set_name(i, Text::of(if s.source == EE_SCREENS_SP_HUMAN { human } else { computer }));
+            c.lobby_player_set_type(i, s.kind as u32, sim_world);
+            c.lobby_player_set_color(i, s.color as u32, sim_world);
+            c.lobby_player_set_local(i, s.local, sim_world);
+            c.lobby_player_set_ready(i, s.ready, sim_world);
+            c.lobby_player_set_name(
+                i,
+                Text::of(if s.source == EE_SCREENS_SP_HUMAN { human } else { computer }),
+                sim_world,
+            );
         }
-        c.lobby_player_set_slot(i, s.slot as u32);
+        c.lobby_player_set_slot(i, s.slot as u32, sim_world);
     }
-    c.lobby_options_write_unlock();
+    c.lobby_options_write_unlock(sim_world);
 }
 
 /// Where a saved game's check reads (`EEScreensLobbyLoad`'s header and file): the lobby's (`sLobbyHeader`,
@@ -192,7 +212,13 @@ pub(crate) enum LobbyLoad {
 
 /// `EEScreensLobbyLoad`: a save file's header and the options check, `EE_SCREENS_LE_LOAD_*`; the missing lines kept
 /// for `EE_SCREENS_TEXT_LE_MISSING`.
-pub(crate) fn lobby_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], directory: &[u8], how: LobbyLoad) -> u32 {
+pub(crate) fn lobby_load<C: Cpp + ?Sized>(
+    c: &mut C,
+    file: &[u8],
+    directory: &[u8],
+    how: LobbyLoad,
+    sim_world: &ee_sim::World,
+) -> u32 {
     match how {
         LobbyLoad::Lobby(load_type) => {
             if c.ll_open_lobby(Text::of(file), Text::of(directory)).is_err() {
@@ -200,16 +226,16 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], directory: &[u
             }
             let header = c.lobby_header();
             let spec = c.lobby_file();
-            ll_check(c, header, spec, Some(load_type))
+            ll_check(c, header, spec, Some(load_type), sim_world)
         }
         LobbyLoad::Start => {
-            let header = c.header_new();
+            let header = c.header_new(sim_world);
             c.ll_check_clear();
             let r = if c.ll_open_check(Text::of(file), Text::of(directory)).is_err() {
                 EE_SCREENS_LE_LOAD_NOT_FOUND
             } else {
                 let spec = c.ll_check_file();
-                ll_check(c, header, spec, None)
+                ll_check(c, header, spec, None, sim_world)
             };
             c.header_delete(header);
             r
@@ -218,20 +244,26 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], directory: &[u
 }
 
 /// The check after the file opened: the header's versions and load, then its options against the lobby's.
-fn ll_check<C: Cpp + ?Sized>(c: &mut C, header: usize, spec: ee_base::fs::FileHandle, load_type: Option<u32>) -> u32 {
+fn ll_check<C: Cpp + ?Sized>(
+    c: &mut C,
+    header: usize,
+    spec: ee_base::fs::FileHandle,
+    load_type: Option<u32>,
+    sim_world: &ee_sim::World,
+) -> u32 {
     c.header_set_major(header);
     c.header_set_minor(header);
-    if c.header_load(header, spec) != 0 {
+    if c.header_load(header, spec, sim_world) != 0 {
         return EE_SCREENS_LE_LOAD_READ_ERROR;
     }
-    c.ll_options_from_header(header);
+    c.ll_options_from_header(header, sim_world);
     c.ll_missing_clear();
     let matched = match load_type {
-        None => c.ll_check_start(header),
+        None => c.ll_check_start(header, sim_world),
         Some(t) => {
-            c.ll_current_from_game();
-            c.ll_current_load_type(t);
-            c.ll_check_load(header)
+            c.ll_current_from_game(sim_world);
+            c.ll_current_load_type(t, sim_world);
+            c.ll_check_load(header, sim_world)
         }
     };
     if matched {
@@ -251,21 +283,23 @@ mod tests {
 
     #[test]
     fn a_source_falls_back_to_the_lobby_options() {
+        let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("game_options_ptr", &[0x10, 0x10]).answer("lobby_copy", &[0x30]);
-        assert_eq!(options_of(&mut f, EE_SCREENS_LE_SOURCE_HEADER), 0x10);
-        assert_eq!(options_of(&mut f, EE_SCREENS_LE_SOURCE_COPY), 0x30);
-        assert_eq!(options_of(&mut f, 0), 0x10);
+        assert_eq!(options_of(&mut f, EE_SCREENS_LE_SOURCE_HEADER, sim_world), 0x10);
+        assert_eq!(options_of(&mut f, EE_SCREENS_LE_SOURCE_COPY, sim_world), 0x30);
+        assert_eq!(options_of(&mut f, 0, sim_world), 0x10);
         assert_eq!(f.calls(), "lobby_header()\ngame_options_ptr()\nlobby_copy()\ngame_options_ptr()");
     }
 
     #[test]
     fn a_slot_past_sixteen_is_none_and_a_boot_copy_serializes_the_slot() {
+        let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
-        assert_eq!(player(&mut f, 0, 16), LobbyPlayer::default());
+        assert_eq!(player(&mut f, 0, 16, sim_world), LobbyPlayer::default());
         let p = LobbyPlayer { r: EeScreensLobbyPlayerRecord { kind: 2, ..Default::default() }, name: b"Bob".to_vec() };
         f.answer("game_options_ptr", &[11]).answer("options_player", &[80]);
-        put_player(&mut f, 0, 3, &p);
+        put_player(&mut f, 0, 3, &p, sim_world);
         let live = f.calls();
         let mut f = Fake::default();
         write_slot(&mut f, 80, &p);
@@ -278,26 +312,28 @@ mod tests {
 
     #[test]
     fn a_slot_reads_every_field_and_its_name() {
+        let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("game_options_ptr", &[0x10]).answer("options_player", &[0x60]);
         f.answer("lp_kind", &[3]).answer("lp_is_ready", &[1]).text("lp_name", b"Ann");
-        let p = player(&mut f, 0, 2);
+        let p = player(&mut f, 0, 2, sim_world);
         assert_eq!((p.r.kind, p.r.is_ready, p.name.as_slice()), (3, true, &b"Ann"[..]));
         assert!(f.calls().contains("options_player(16, 2)"));
         let mut f = Fake::default();
         f.answer("game_options_ptr", &[0x10]).answer("lo_unit_limit", &[200]).answer("lo_victory", &[1]);
-        let o = options(&mut f, 0);
+        let o = options(&mut f, 0, sim_world);
         assert_eq!((o.unit_limit, o.victory, o.reveal_map), (200, true, false));
     }
 
     #[test]
     fn the_saved_options_apply_only_with_a_header() {
+        let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
-        apply_saved(&mut f);
+        apply_saved(&mut f, sim_world);
         assert_eq!(f.calls(), "lobby_header()");
         let mut f = Fake::default();
         f.answer("lobby_header", &[0x70]).answer("lobby_header_options", &[0x71]).answer("lo_map_size", &[4]);
-        apply_saved(&mut f);
+        apply_saved(&mut f, sim_world);
         let calls = f.calls();
         assert!(calls.contains("lobby_set_option(1, 4)"));
         assert!(calls.contains("lobby_set_option(17, 0)\nsend_full_options()"));
@@ -306,11 +342,12 @@ mod tests {
 
     #[test]
     fn a_fill_resets_every_slot_and_names_the_open_ones() {
+        let sim_world = &ee_sim::World::new();
         let mut slots = [EeScreensSinglePlayerSlot { source: EE_SCREENS_SP_CLOSED, slot: 4, ..Default::default() }; 16];
         slots[0] =
             EeScreensSinglePlayerSlot { source: EE_SCREENS_SP_HUMAN, kind: 1, local: true, ..Default::default() };
         let mut f = Fake::default();
-        fill(&mut f, &slots, b"Me", b"CPU");
+        fill(&mut f, &slots, b"Me", b"CPU", sim_world);
         let calls = f.calls();
         assert!(calls.starts_with("world_lobby_single()\nlobby_player_reset(0)\nlobby_player_set_type(0, 1)"));
         assert!(calls.contains("lobby_player_set_name(0, \"Me\")\nlobby_player_set_slot(0, 0)\nlobby_player_reset(1)"));
@@ -319,23 +356,24 @@ mod tests {
 
     #[test]
     fn a_load_checks_the_header_and_keeps_the_missing_lines() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("ll_open_lobby", &[1]);
-        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2)), EE_SCREENS_LE_LOAD_NOT_FOUND);
+        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), EE_SCREENS_LE_LOAD_NOT_FOUND);
         let mut f = Fake::default();
         f.answer("lobby_header", &[0x70]).answer("lobby_file", &[0x80]).answer("ll_missing_count", &[2]);
-        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2)), EE_SCREENS_LE_LOAD_MISMATCH);
+        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), EE_SCREENS_LE_LOAD_MISMATCH);
         let calls = f.calls();
         assert!(calls.contains("header_load(112, FileHandle(128))\nll_options_from_header(112)\nll_missing_clear()"));
         assert!(calls.contains("ll_current_load_type(2)\nll_check_load(112)\nlobby_missing_clear()"));
         assert!(calls.ends_with("lobby_missing_add(0)\nlobby_missing_add(1)"));
         let mut f = Fake::default();
         f.answer("header_new", &[0x90]).answer("ll_check_file", &[0x91]).answer("ll_check_start", &[1]);
-        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start), EE_SCREENS_LE_LOAD_OK);
+        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), EE_SCREENS_LE_LOAD_OK);
         assert!(f.calls().ends_with("ll_check_start(144)\nheader_delete(144)"));
         let mut f = Fake::default();
         f.answer("header_new", &[0x90]).answer("header_load", &[1]);
-        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start), EE_SCREENS_LE_LOAD_READ_ERROR);
+        assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), EE_SCREENS_LE_LOAD_READ_ERROR);
         assert!(f.calls().ends_with("header_delete(144)"));
     }
 }

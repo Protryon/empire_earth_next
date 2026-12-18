@@ -39,7 +39,7 @@ impl ImageMedia {
 }
 
 pub trait ImageRecord: DmHost {
-    fn media(&mut self, media: ImageMedia, load: bool);
+    fn media(&mut self, media: ImageMedia, load: bool, sim_world: &mut crate::World);
 }
 
 impl Links {
@@ -100,7 +100,12 @@ pub(super) struct RestoredImage {
     pub media: ImageMedia,
 }
 
-pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, restored: RestoredImage) -> i64 {
+pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(
+    h: &mut H,
+    d: u64,
+    restored: RestoredImage,
+    sim_world: &mut crate::World,
+) -> i64 {
     let RestoredImage { linked, complex, media } = restored;
     if !linked {
         if complex {
@@ -108,11 +113,11 @@ pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, restor
         }
         // A surviving unit's media must balance the unload performed by clear.
         if media.unit != 0 {
-            h.media(media, true)
+            h.media(media, true, sim_world)
         }
-        free(h, d);
+        free(h, d, sim_world);
     } else if !complex {
-        h.media(media, true);
+        h.media(media, true, sim_world);
     }
     0
 }

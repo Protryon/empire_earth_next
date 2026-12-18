@@ -88,7 +88,7 @@ pub(crate) fn effect_graphic(graphics: &GraphicLibrary, row: Arc<GraphicRow>, lo
 }
 
 fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
-    crate::sim_world::shared().graphics.lookup(handle)
+    crate::graphics_owner::active().media().graphics.lookup(handle)
 }
 
 fn replace_graphics(session: &ee_sim::world::game_hooks::SharedWorld, file: Option<FileHandle>) -> i32 {
@@ -1105,7 +1105,7 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
             return result_code(if load { song.load() } else { song.unload() });
         }
     }
-    let environment = crate::sim_world::shared().environment.clone();
+    let environment = crate::graphics_owner::active().media().environment.clone();
     if graphic {
         let graphics = environment.graphics();
         return graphics.lookup(handle).map_or(0, |row| graphic_request(graphics, row, load));
@@ -1376,11 +1376,11 @@ mod tests {
 
     #[test]
     fn absent_graphic_has_no_model_tags_or_parts() {
-        let part = crate::sim_world::shared().graphics.part(0, 0, Tags::WeaponWithTurrets);
+        let part = crate::graphics_owner::active().media().graphics.part(0, 0, Tags::WeaponWithTurrets);
         assert!(part.model.is_none());
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
-        assert!(crate::sim_world::shared().graphics.turret(0, 0).is_none());
+        assert!(crate::graphics_owner::active().media().graphics.turret(0, 0).is_none());
     }
 
     #[test]

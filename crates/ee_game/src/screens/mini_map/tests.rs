@@ -8,7 +8,7 @@ struct Log<F: FnMut(u32, i64, i64, i64) -> i64> {
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         self.ops.push(op);
         (self.answer)(op, a, b, c)
     }
@@ -16,7 +16,8 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> MouseHost for Log<F> {
     fn read_mouse(&mut self) -> EeScreensMiniMapMouse {
-        self.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, 0);
+        let sim_world = &mut ee_sim::World::new();
+        self.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, 0, sim_world);
         self.mouse
     }
 }
@@ -66,6 +67,7 @@ fn copy_data_blinks_the_flare() {
 /// A small map's units texture covers its share of 64; the flare cursor's release sends a flare.
 #[test]
 fn update_extent_and_flare_release() {
+    let sim_world = &mut ee_sim::World::new();
     let mut u = EeScreensMiniMapUpdate { width: 32, height: 48, size: 48, ..Default::default() };
     update(&mut u);
     assert_eq!(u.extent, 0.5);
@@ -82,7 +84,7 @@ fn update_extent_and_flare_release() {
             _ => 0,
         },
     };
-    assert_eq!(mouse_l_up(&mut h), 0);
+    assert_eq!(mouse_l_up(&mut h, sim_world), 0);
     assert!(h.ops.contains(&EE_SCREENS_MM_OP_SEND_FLARE));
     assert_eq!(h.ops.last(), Some(&EE_SCREENS_MM_OP_RELEASE));
 }
@@ -184,13 +186,14 @@ struct Replay {
 
 impl MouseHost for Replay {
     fn read_mouse(&mut self) -> EeScreensMiniMapMouse {
-        self.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, 0);
+        let sim_world = &mut ee_sim::World::new();
+        self.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, 0, sim_world);
         from_bytes(&self.ops[self.at - 1].4)
     }
 }
 
 impl UiHost for Replay {
-    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         let (line, at) = (self.line, self.at);
         let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {op}"));
         assert_eq!((op, a, b), (want.0, want.1, want.2), "line {line}: op {at}");
@@ -203,6 +206,7 @@ impl UiHost for Replay {
 /// (`build/sc26/mm`, seed 1): the same records out of the same records in, the same ops in order, the same results.
 #[test]
 fn golden_mini_map() {
+    let sim_world = &mut ee_sim::World::new();
     let mut count = 0;
     for (n, line) in GOLDEN.lines().enumerate() {
         let (body, result) = line.rsplit_once('=').unwrap();
@@ -237,7 +241,7 @@ fn golden_mini_map() {
         }
         if kind == "L" || kind == "V" {
             let mut h = Replay { ops, at: 0, line: n + 1 };
-            let r = if kind == "L" { mouse_l_up(&mut h) } else { mouse_move(&mut h) };
+            let r = if kind == "L" { mouse_l_up(&mut h, sim_world) } else { mouse_move(&mut h, sim_world) };
             assert_eq!(h.at, h.ops.len(), "line {}: ops left", n + 1);
             assert_eq!(r, result.parse::<i64>().unwrap(), "line {}: result", n + 1);
         }

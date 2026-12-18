@@ -83,31 +83,44 @@ impl EventEffects for Fake {
     fn current_player(&mut self) -> u64 {
         PLAYER
     }
-    fn research(&mut self, _target: TreeTarget<TechNodeId>) -> i32 {
+    fn research(&mut self, _target: TreeTarget<TechNodeId>, _sim_world: &mut crate::World) -> i32 {
         0
     }
-    fn make_area_effects(&mut self, _unit: u64) {}
-    fn sight(&mut self, unit: u64, on: bool) {
+    fn make_area_effects(&mut self, _unit: u64, _sim_world: &mut crate::World) {}
+    fn sight(&mut self, unit: u64, on: bool, _sim_world: &mut crate::World) {
         self.sight.push((unit, on))
     }
-    fn set_flight(&mut self, _unit: u64, _value: i32) {}
-    fn set_hit_points(&mut self, unit: u64, value: i32) {
+    fn set_flight(&mut self, _unit: u64, _value: i32, _sim_world: &mut crate::World) {}
+    fn set_hit_points(&mut self, unit: u64, value: i32, _sim_world: &mut crate::World) {
         self.hp.push((unit, value))
     }
-    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize) {
+    fn class_media(
+        &mut self,
+        upgrade: StatsHandle,
+        slot: MediaSlot,
+        value: NonZeroUsize,
+        _sim_world: &mut crate::World,
+    ) {
         self.media.push((upgrade, slot, value.get()))
     }
     fn refresh_group(&mut self, group: usize) {
         self.groups.push(group)
     }
     fn background(&mut self) {}
-    fn swap_graphic(&mut self, _progress: AnimationProgress, _old: u64, _model: NonZeroUsize) {}
-    fn obsolete(&mut self, _target: TreeTarget<i32>) {}
-    fn prerequisite(&mut self, _target: TreeTarget<i32>, _id: i32) {}
-    fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
+    fn swap_graphic(
+        &mut self,
+        _progress: AnimationProgress,
+        _old: u64,
+        _model: NonZeroUsize,
+        _sim_world: &mut crate::World,
+    ) {
+    }
+    fn obsolete(&mut self, _target: TreeTarget<i32>, _sim_world: &mut crate::World) {}
+    fn prerequisite(&mut self, _target: TreeTarget<i32>, _id: i32, _sim_world: &mut crate::World) {}
+    fn replace_queued(&mut self, player: u64, class: u64, technology: i32, _sim_world: &mut crate::World) {
         self.queued.push((player, class, technology))
     }
-    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement, _sim_world: &mut crate::World) -> u64 {
         self.replaced.push((request.unit, request.player as i32, request.class));
         self.replacement
     }
@@ -137,14 +150,14 @@ impl EvHost for Fake {
     fn rescale(&mut self, what: i32, unit: u32, value: i32, _old: u32, _new: i32, _amount: f32) {
         self.rescales.push((what, unit, value));
     }
-    fn units_of_type(&mut self, _unit_type: i32, _index: i32) -> Vec<u64> {
+    fn units_of_type(&mut self, _unit_type: i32, _index: i32, _sim_world: &crate::World) -> Vec<u64> {
         self.of_type.clone()
     }
     type Records = Self;
-    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self>) -> R) -> R {
+    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self>) -> R, _sim_world: &crate::World) -> R {
         read(EventTargets::new(self))
     }
-    fn edit_event<R>(&mut self, edit: impl FnOnce(EventMutation<'_, Self>) -> R) -> R {
+    fn edit_event<R>(&mut self, edit: impl FnOnce(EventMutation<'_, Self>) -> R, _sim_world: &mut crate::World) -> R {
         edit(EventMutation::new(self))
     }
 }
@@ -356,11 +369,12 @@ fn the_upgrade_block_zeroes_the_media_counts() {
 
 #[test]
 fn an_attack_effect_changes_the_upgrade_and_records_evat_then_evrn() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![effect(9, 0), EeScenarioEvEffect { mOffset: 3.0, ..effect(2, 1) }];
     h.events = vec![vec![1]];
     h.capture = true;
-    assert_eq!(trigger(&mut h, 0, 4, 77, 0, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 4, 77, 0, 0, sim_world), 0);
     assert_eq!(h.upgrade.mAttack, 15.0); // the upgrade's 12 plus the offset
     let tags: Vec<u32> = h.records.iter().map(|r| r.tag).collect();
     assert_eq!(tags, vec![tag(b"EVAT"), tag(b"EVAT"), tag(b"EVRN")]);
@@ -378,12 +392,13 @@ fn an_attack_effect_changes_the_upgrade_and_records_evat_then_evrn() {
 
 #[test]
 fn a_missing_upgrade_records_both_empty_blocks_without_mutating_stats() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.upgrade_slot = None;
     h.effects = vec![EeScenarioEvEffect { mOffset: 3.0, ..effect(2, 1) }];
     h.events = vec![vec![0]];
     h.capture = true;
-    assert_eq!(trigger(&mut h, 0, 4, 77, 0, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 4, 77, 0, 0, sim_world), 0);
     assert_eq!(h.upgrade.mAttack, 12.0);
     let tags: Vec<_> = h.records.iter().map(|r| r.tag).collect();
     assert_eq!(tags, [tag(b"EVAT"), tag(b"EVAT"), tag(b"EVRN")]);
@@ -394,6 +409,7 @@ fn a_missing_upgrade_records_both_empty_blocks_without_mutating_stats() {
 
 #[test]
 fn tribute_fee_capture_contains_both_sides_of_one_player_edit() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.capture = true;
     h.player.mPopulationLimitBonus = 7;
@@ -401,7 +417,7 @@ fn tribute_fee_capture_contains_both_sides_of_one_player_edit() {
     h.player.mBB44 = true;
     h.effects = vec![EeScenarioEvEffect { mFactor: 0.25, ..effect(2, 38) }];
     h.events = vec![vec![0]];
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world), 0);
     assert_eq!(h.player_edits, 1);
     assert_eq!(h.records[0].tag, tag(b"EVAT"));
     let words = [0, 0, 38, 2, 2, 7, 0.5f32.to_bits(), 1, 0, 0, 2, 7, 0.25f32.to_bits(), 1];
@@ -412,10 +428,11 @@ fn tribute_fee_capture_contains_both_sides_of_one_player_edit() {
 
 #[test]
 fn without_capture_no_record_and_the_player_attributes_apply_once() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mFactor: 0.25, ..effect(2, 38) }];
     h.events = vec![vec![0]];
-    trigger(&mut h, 0, 1, 0, PLAYER, 0);
+    trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world);
     assert_eq!(h.player.mTributeFee, 0.25);
     assert!(h.records.is_empty());
     assert!(h.upgrades.is_empty());
@@ -423,11 +440,12 @@ fn without_capture_no_record_and_the_player_attributes_apply_once() {
 
 #[test]
 fn a_bad_event_or_effect_runs_nothing() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.events = vec![vec![5]];
-    assert_eq!(trigger(&mut h, -1, 0, 0, 0, 0), 0);
-    assert_eq!(trigger(&mut h, 3, 0, 0, 0, 0), 0);
-    assert_eq!(trigger(&mut h, 0, 0, 0, 0, 0), 9); // effect 5 is not in the table
+    assert_eq!(trigger(&mut h, -1, 0, 0, 0, 0, sim_world), 0);
+    assert_eq!(trigger(&mut h, 3, 0, 0, 0, 0, sim_world), 0);
+    assert_eq!(trigger(&mut h, 0, 0, 0, 0, 0, sim_world), 9); // effect 5 is not in the table
 }
 
 #[test]
@@ -461,11 +479,12 @@ fn reentrant_research_uses_the_replacement_tree_for_the_next_event_slot() {
     let key = EventKey { event: 0, id: 0 };
     let mut actor = EventActor { player, player_index: 1, unit: 0, unit_number: -1 };
     let mut read = |index| {
-        let (count, step) = owner.scene().edit(|edit| edit.event().slot(&mut actor, key, index));
+        let (count, step) =
+            owner.update(|sim_world| owner.scene().edit(|edit| edit.event().slot(&mut actor, key, index), sim_world));
         assert_eq!(count, 2);
         let EventAction::Research(target) = step.unwrap().action else { panic!("expected research") };
         let mut walk = target.tree.walk_in(&owner);
-        assert_eq!(walk.node(0), Some(target.technology));
+        assert_eq!(owner.update(|sim_world| walk.node(0, sim_world)), Some(target.technology));
         (walk.tree().0, target.technology)
     };
     assert_eq!(read(0), first);
@@ -652,8 +671,9 @@ fn single_conversions_delay_research_and_mass_conversions_move_queued_improvemen
 
 #[test]
 fn roster_resolves_the_snapshot_and_first_record_under_the_same_world_guard() {
+    let sim_world = &mut crate::World::new();
     use crate::scenario::world_views::{read_world, write_world};
-    let f = crate::world::view_tests::fixture();
+    let f = crate::world::view_tests::fixture(sim_world);
     let player = f.player_addr as u64;
     let mut snapshot = RosterWalk::Snapshot { player, handles: None };
     let mut linked = RosterWalk::Linked { player, previous: None };
@@ -681,7 +701,9 @@ fn event_targets_sample_current_units_between_capture_steps() {
         u.unit.mHitPoints = 18;
         world.units_mut().insert(u, false)
     });
-    let sample = || owner.scene().records(|r| r.event_targets().state(handle).view.hit_points);
+    let sample = || {
+        owner.update(|sim_world| owner.scene().records(|r| r.event_targets().state(handle).view.hit_points, sim_world))
+    };
     assert_eq!(sample(), 18);
     owner.update(|world| world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 9);
     assert_eq!(sample(), 9);
@@ -754,6 +776,7 @@ fn sight_keeps_its_order_but_pending_rechecks_each_slot_and_both_read_live_state
 
 #[test]
 fn sparse_rescale_emits_misses_only_when_capturing() {
+    let sim_world = &mut crate::World::new();
     for capture in [false, true] {
         let mut records = Fake::new();
         records.capture = capture;
@@ -761,7 +784,7 @@ fn sparse_rescale_emits_misses_only_when_capturing() {
         records.units.insert(20, (40, true, 30));
         records.units.insert(30, (0, true, 0));
         let change = Rescale { flight: false, unit_type: 7, old: 100, new: 200 };
-        Ev { h: &mut records }.rescale_units(PLAYER, change, capture, 1);
+        Ev { h: &mut records }.rescale_units(PLAYER, change, capture, 1, sim_world);
         assert_eq!(records.hp, [(20, 80)]);
         if capture {
             assert_eq!(records.steps, [(10, false, 0), (20, true, 80), (30, false, 0)]);
@@ -775,6 +798,7 @@ fn sparse_rescale_emits_misses_only_when_capturing() {
 
 #[test]
 fn max_hit_points_rescale_the_units_then_the_pending_ones() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mOffset: 100.0, ..effect(2, 6) }];
     h.events = vec![vec![0]];
@@ -782,7 +806,7 @@ fn max_hit_points_rescale_the_units_then_the_pending_ones() {
     h.units.insert(0x20, (25, true, 0));
     h.units.insert(0x10, (50, true, 0));
     h.capture = true;
-    trigger(&mut h, 0, 1, 0, PLAYER, 0);
+    trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world);
     assert_eq!(h.upgrade.mMaxHitPoints, 200);
     assert_eq!(h.hp, [(0x10, 100), (0x20, 50)]);
     assert_eq!(h.rescales, [(0, 0x10, 50), (0, 0x20, 25)]);
@@ -792,11 +816,12 @@ fn max_hit_points_rescale_the_units_then_the_pending_ones() {
 
 #[test]
 fn line_of_sight_turns_sight_off_changes_it_and_on_again() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mValue: 9.0, ..effect(2, 4) }];
     h.events = vec![vec![0]];
     h.units.insert(0x10, (50, false, 0));
-    trigger(&mut h, 0, 1, 0, PLAYER, 0);
+    trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world);
     assert_eq!(h.sight, [(0x10, false), (0x10, true)]);
     assert_eq!(h.upgrade.mLineOfSight, 9.0);
 }
@@ -834,17 +859,18 @@ fn event_edits_use_the_owned_class_and_projectile_and_preserve_the_last_name() {
 
 #[test]
 fn terrain_changes_the_mask_and_walks_the_set() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mValue: 1.0, mTerrainType: 3, mUnitSet: 4, ..effect(2, 42) }];
     h.events = vec![vec![0]];
-    trigger(&mut h, 0, 1, 0, PLAYER, 0);
+    trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world);
     assert_eq!(h.upgrade.mTerrainMask as u32, effects::terrain_mask(0, 3, true));
     assert_eq!(h.paths, [4]);
     // Visit every member in order, skipping missing upgrades without stopping.
     h.path_members = vec![2, 12, 1];
     h.upgrades.clear();
     h.effects[0].mValue = 2.0;
-    trigger(&mut h, 0, 1, 0, PLAYER, 0);
+    trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world);
     assert_eq!(h.paths, [4, 4]);
     assert_eq!(h.upgrades, [(PLAYER, 7), (PLAYER, 2), (PLAYER, 1)]);
     // A nonzero value enables the class, but set members require exactly 1.0.
@@ -853,6 +879,7 @@ fn terrain_changes_the_mask_and_walks_the_set() {
 
 #[test]
 fn the_button_refreshes_the_local_players_groups_of_the_class() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mButton: 4, mTechnology: 9, ..effect(1, 0) }];
     h.events = vec![vec![0]];
@@ -861,17 +888,17 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
     h.button = 0x60;
     h.group_first = 0x10;
     h.group_class = CLASS;
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world), 0);
     assert_eq!(h.buttons, [(node, 4)]);
     assert_eq!(h.media.len(), 1);
     assert_eq!(Some(h.media[0].0), UPGRADE);
     assert_eq!((h.media[0].1, h.media[0].2), (MediaSlot::Button, 0x60));
     assert_eq!(h.groups, (1..=20).collect::<Vec<_>>());
     h.button = 0;
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 9);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world), 9);
     h.node = None;
     h.button = 0x60;
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 9);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world), 9);
     assert_eq!(h.buttons.len(), 1);
     assert_eq!(h.media.len(), 1);
     assert_eq!(h.groups.len(), 20);
@@ -879,6 +906,7 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
 
 #[test]
 fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mNewUnitClass: 5, ..effect(19, 0) }];
     h.events = vec![vec![0]];
@@ -887,7 +915,7 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     h.units.insert(0x10, (50, true, 0));
     h.capture = true;
     h.of_type = vec![0x10];
-    assert_eq!(trigger(&mut h, 0, 1, 0, 0, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 1, 0, 0, 0, sim_world), 0);
     assert_eq!(*h.unit_reads.borrow(), [0x10]);
     assert_eq!(h.steps, [(0x10, true, 0)]);
     assert_eq!(h.copies, [(UPGRADE, UPGRADE)]);
@@ -896,12 +924,13 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     assert_eq!(h.walks, vec![[7, 0, 3, 0, 5]]);
     h.of_type.clear();
     h.walks.clear();
-    assert_eq!(trigger(&mut h, 0, 1, 0, 0, 0), 3);
+    assert_eq!(trigger(&mut h, 0, 1, 0, 0, 0, sim_world), 3);
     assert_eq!(h.walks, vec![[7, 0, 3, 4, 5]]);
 }
 
 #[test]
 fn conversion_restores_the_last_replacement_before_the_next_read_and_at_the_end() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mNewUnitClass: 5, ..effect(19, 0) }];
     h.events = vec![vec![0]];
@@ -913,7 +942,7 @@ fn conversion_restores_the_last_replacement_before_the_next_read_and_at_the_end(
     for id in [0x10, 0x12, 0x13] {
         h.units.insert(id, (50, true, 0));
     }
-    assert_eq!(trigger(&mut h, 0, 1, 0x413, 0, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 1, 0x413, 0, 0, sim_world), 0);
     assert_eq!(*h.unit_reads.borrow(), h.of_type);
     assert_eq!(h.replaced, [(0x10, 1, CLASS), (0x13, 1, CLASS)]);
     // A dead unit skips the write. A carried unit keeps the previous replacement.
@@ -1005,27 +1034,29 @@ fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
 
 #[test]
 fn attribute_uses_the_set_snapshot_in_order_and_skips_empty_sets() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mOffset: 3.0, mUnitClass: -1, mUnitSet: 4, ..effect(2, 1) }];
     h.events = vec![vec![0]];
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world), 0);
     assert!(h.visited_classes.is_empty());
     assert_eq!(h.upgrade.mAttack, 12.0);
     h.class_sets.insert(4, vec![CLASS + 2, CLASS]);
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0, sim_world), 0);
     assert_eq!(h.visited_classes, [CLASS + 2, CLASS]);
     assert_eq!(h.upgrade.mAttack, 18.0);
 }
 
 #[test]
 fn event_dispatch_resolves_the_next_slot_after_callbacks_but_keeps_the_original_bound() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
     h.capture = true;
     h.enabled = true;
     h.effects = vec![effect(7, 0)];
     h.events = vec![vec![0, 0]];
     h.next_event = Some(vec![0, -1, 0]);
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 11), 9);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 11, sim_world), 9);
     assert_eq!(h.records.len(), 2);
     assert_eq!(&h.records[1].data[..4], &u32::MAX.to_le_bytes());
     // The same callback changed the bound player's ID. Each EVRN uses the ID for its own slot.

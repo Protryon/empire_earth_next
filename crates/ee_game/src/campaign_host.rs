@@ -55,7 +55,7 @@ fn format_two_s(format: &[u8], first: &[u8], second: &[u8]) -> Vec<u8> {
 }
 
 /// Answers one [`crate::campaign::EeCampaignCpp`] operation.
-pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
+pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut ee_sim::World) -> i64 {
     match op {
         O::StartupVolume => {
             output.extend_from_slice(startup_path(false).bytes());
@@ -70,26 +70,26 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             0
         }
         O::AvailablePoints => {
-            let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            i64::from(crate::civilization::profile::points(crate::sim_world::cell(), pl as u64).0)
+            let pl = crate::gamecpp::map::local_player(sim_world);
+            i64::from(crate::civilization::profile::points(pl as u64, sim_world).0)
         }
         O::AddPoints(points) => {
-            let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            crate::civilization::ee_gamecpp_civ_add_points(crate::sim_world::cell(), pl as u64, points as i32);
+            let pl = crate::gamecpp::map::local_player(sim_world);
+            crate::civilization::ee_gamecpp_civ_add_points(pl as u64, points as i32, sim_world);
             0
         }
         O::CivBuilderEdit => {
-            crate::screens::civ_whole_ffi::ee_screens_cb_edit_current();
+            crate::screens::civ_whole_ffi::ee_screens_cb_edit_current(sim_world);
             0
         }
         O::CivBuilderSave(value) => {
             let bytes = value.to_bytes();
-            crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true) as i64
+            crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true, sim_world) as i64
         }
         O::ApplyCivilization(owner, value) => {
             let text = value.to_bytes();
-            let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl) as i64
+            let pl = crate::gamecpp::map::local_player(sim_world);
+            crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl, sim_world) as i64
         }
         O::DataPathFindFile(name, out) => {
             match with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(ee_base::fs::Error::NotFound)) {

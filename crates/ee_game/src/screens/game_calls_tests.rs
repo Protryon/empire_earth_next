@@ -5,27 +5,29 @@ use crate::screens::game_cpp::Fake;
 
 const FORM: usize = 0x100;
 
-fn run(fake: &mut Fake, op: u32, a: u32, b: u32, c: u32) -> Option<u32> {
-    call(fake, FORM, op, a, b, c, 0)
+fn run(fake: &mut Fake, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+    call(fake, FORM, op, a, b, c, 0, sim_world, crate::sim_world::cell())
 }
 
 #[test]
 fn an_op_that_is_not_here_goes_on() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    assert_eq!(run(&mut f, 0xdead_beef, 0, 0, 0), None);
+    assert_eq!(run(&mut f, 0xdead_beef, 0, 0, 0, sim_world), None);
     assert!(f.log.is_empty());
 }
 
 #[test]
 fn the_window_mode() {
+    let sim_world = &mut ee_sim::World::new();
     // no window: nothing
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(f.calls(), "game_window()");
     // full screen
     let mut f = Fake::default();
     f.answer("game_window", &[8]).answer("game_window_os", &[9]);
-    run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
         "game_window()\ngame_window_os(8)\nsettings_window_mode()\nwindow_set_fixed_size(9, 0)\nwindow_set_fullscreen(9, 1)"
@@ -37,7 +39,7 @@ fn the_window_mode() {
         .answer("settings_window_mode", &[1])
         .answer("display_logical_size", &[1]);
     f.out("display_logical_size", 1920).out("display_logical_size", 1080);
-    run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(
         f.log[3..],
         [
@@ -52,16 +54,17 @@ fn the_window_mode() {
 
 #[test]
 fn the_sounds() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_TEST_SOUND, 3, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_TEST_SOUND, 3, 0, 0, sim_world);
     assert_eq!(f.calls(), "sound_object(3)");
     let mut f = Fake::default();
     f.answer("sound_object", &[40]);
-    run(&mut f, EE_SCREENS_GAME_TEST_SOUND, 3, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_TEST_SOUND, 3, 0, 0, sim_world);
     assert_eq!(f.calls(), "sound_object(3)\nsound_load_media(40)\nsound_play(40)");
     let mut f = Fake::default();
     f.answer("sound_hot_key_alarm", &[41, 41]);
-    run(&mut f, crate::screens::hot_keys::EE_SCREENS_GAME_HK_ALARM, 0, 0, 0);
+    run(&mut f, crate::screens::hot_keys::EE_SCREENS_GAME_HK_ALARM, 0, 0, 0, sim_world);
     assert_eq!(f.calls(), "sound_hot_key_alarm()\nsound_hot_key_alarm()\nsound_play(41)");
 }
 
@@ -76,10 +79,11 @@ fn the_folders() {
 
 #[test]
 fn the_briefing_sound() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("spec_new", &[70]).text("spec_file", b"brief");
     f.out("load_sound", 12).out("load_sound", 77);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_SI_PLAY_SOUND, 5, 0, 0), Some(77));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_SI_PLAY_SOUND, 5, 0, 0, sim_world), Some(77));
     assert_eq!(
         f.calls(),
         "spec_new()\nintro_get_sound(FileHandle(70))\nspec_file(FileHandle(70), out)\nspec_delete(FileHandle(70))\nsound_set_latency(500)\n\
@@ -96,8 +100,9 @@ fn the_scenario_backdrop() {
 
 #[test]
 fn the_scenario_start() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
         "options_write_lock()\noptions_set_defaults()\noptions_set_load_type(1)\nload_scenario_name_from_intro()\n\
@@ -106,7 +111,7 @@ fn the_scenario_start() {
          server_stop_ping()\nserver_set_load_state(true)\nset_local_player_out(false)\nsend_scenario_start_loading()"
     );
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 1, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_SI_START_GAME, 1, 0, 0, sim_world);
     assert_eq!(
         f.log[2..8],
         [
@@ -138,27 +143,29 @@ fn the_campaign_backdrop() {
 
 #[test]
 fn the_lobby() {
+    let sim_world = &mut ee_sim::World::new();
     // WON's rejoin: closes unless the room says no
     let mut f = Fake::default();
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0), Some(1));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0, sim_world), Some(1));
     let mut f = Fake::default();
     f.answer("lobby_net", &[1]).answer("lobby_rejoin_room", &[0]);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0), Some(0));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0, sim_world), Some(0));
     assert_eq!(f.calls(), "lobby_net()\nlobby_clear_game_list()\nlobby_rejoin_room(true)");
     // the generator's line, bit 31 for none
     let mut f = Fake::default();
     f.out("find_generator", 0x8000_0005u32 as i64);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0), Some(5));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0, sim_world), Some(5));
     let mut f = Fake::default();
     f.answer("find_generator", &[3]).out("find_generator", 6);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0), Some(0x8000_0006));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_FIND_GENERATOR, 2, 0, 0, sim_world), Some(0x8000_0006));
 }
 
 #[test]
 fn the_lobby_start_and_boot() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("lobby_net", &[1]).answer("lobby_info_flags", &[7]);
-    run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0);
+    run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0, sim_world);
     assert_eq!(
         f.calls(),
         "lobby_info_reset()\nlobby_start_time_now()\nserver_allow_new_players(false)\nserver_set_game_state(2)\n\
@@ -183,20 +190,22 @@ fn the_lobby_start_and_boot() {
 
 #[test]
 fn the_lobby_transfer() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_XFER, 2, 9, 0), Some(0));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_XFER, 2, 9, 0, sim_world), Some(0));
     assert_eq!(f.calls(), "lobby_has_file()");
     let mut f = Fake::default();
     f.answer("lobby_has_file", &[1]).out("server_xfer_lobby_file", 44);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_XFER, 2, 9, 0), Some(44));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_XFER, 2, 9, 0, sim_world), Some(44));
     assert_eq!(f.calls(), "lobby_has_file()\nserver_abort_xfer(9)\nserver_xfer_lobby_file(2, out)");
 }
 
 #[test]
 fn the_options_menu() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.text("form_music", b"menu.mp3").answer("server_dynamic", &[50]);
-    run(&mut f, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
         "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(20)\n\
@@ -207,55 +216,70 @@ fn the_options_menu() {
 
 #[test]
 fn pause_from_options_or_hud_releases_the_posters_reference() {
+    let sim_world = &mut ee_sim::World::new();
     for source in [0, 1] {
         let mut f = Fake::default();
         f.answer("user_pause_new", &[8]);
-        run(&mut f, EE_SCREENS_GAME_GO_USER_PAUSE, source, 0, 0);
+        run(&mut f, EE_SCREENS_GAME_GO_USER_PAUSE, source, 0, 0, sim_world);
         assert_eq!(f.calls(), "user_pause_new()\npost_action(8)\naction_dereference(8)");
     }
 }
 
 #[test]
 fn the_small_ones() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("server_dynamic", &[50, 50]).answer("server_paused", &[1]);
-    run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
     assert_eq!(f.calls(), "server_dynamic()\nserver_paused(50)");
-    run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
     assert_eq!(f.log[4..], ["server_pause(50)", "post_pause_information(true)"]);
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_SI_SET_FLAG, 4, 1, 0);
+    run(&mut f, EE_SCREENS_GAME_SI_SET_FLAG, 4, 1, 0, sim_world);
     assert_eq!(f.calls(), "intro_set_flag(2, true)");
     let mut f = Fake::default();
     f.answer("civ_builder_points", &[600]);
-    run(&mut f, EE_SCREENS_GAME_CIV_BUILDER, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_CIV_BUILDER, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
         "civ_clear_upgrades()\nciv_reset_points()\nciv_builder_points()\nciv_set_points_and_max(600)\n\
          open_civ_builder()"
     );
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, 2, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, 2, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
         "campaign_set_difficulty(2)\nset_difficulty_level(2)\nset_difficulty_level2(2)\noptions_write_lock()\n\
          options_set_difficulty(2)\noptions_write_unlock()"
     );
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_WRITE_UNLOCK, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_WRITE_UNLOCK, 0, 0, sim_world);
     assert_eq!(f.calls(), "options_write_unlock()");
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_VIEW, 0, 0, 0);
+    run(&mut f, EE_SCREENS_GAME_VIEW, 0, 0, 0, sim_world);
     assert_eq!(f.calls(), "set_game_view(0.0, 35.0, 1600.0, 1085.0)");
 }
 
 #[test]
 fn reentrant_lobby_options_release_in_reverse_order_on_unwind() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        with_lobby_options(&mut f, Cpp::options_write_lock, Cpp::options_write_unlock, |c| {
-            with_lobby_options(c, Cpp::options_read_lock, Cpp::options_read_unlock, |_| panic!("interrupted"));
-        });
+        with_lobby_options(
+            &mut f,
+            |c, sim_world| Cpp::options_write_lock(c, sim_world),
+            |c, sim_world| Cpp::options_write_unlock(c, sim_world),
+            |c, sim_world| {
+                with_lobby_options(
+                    c,
+                    |c, sim_world| Cpp::options_read_lock(c, sim_world),
+                    |c, sim_world| Cpp::options_read_unlock(c, sim_world),
+                    |_, _| panic!("interrupted"),
+                    sim_world,
+                );
+            },
+            sim_world,
+        );
     }));
     assert!(result.is_err());
     assert_eq!(f.calls(), "options_write_lock()\noptions_read_lock()\noptions_read_unlock()\noptions_write_unlock()");
@@ -263,15 +287,16 @@ fn reentrant_lobby_options_release_in_reverse_order_on_unwind() {
 
 #[test]
 fn random_map_hands_off_one_write_lock_to_fill_or_end() {
+    let sim_world = &mut ee_sim::World::new();
     for valid in [false, true] {
         let mut f = Fake::default();
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0), Some(0));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0, sim_world), Some(0));
         assert_eq!(f.calls(), "lobby_options_write_lock()\noptions_from_last_game()");
         if valid {
             let slots = crate::screens::single_player::random_map_slots();
-            crate::screens::lobby_calls::fill(&mut f, &slots, b"Me", b"CPU");
+            crate::screens::lobby_calls::fill(&mut f, &slots, b"Me", b"CPU", sim_world);
         } else {
-            assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0), Some(0));
+            assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0, sim_world), Some(0));
         }
         let calls = f.calls();
         assert_eq!(calls.matches("lobby_options_write_unlock()").count(), 1);

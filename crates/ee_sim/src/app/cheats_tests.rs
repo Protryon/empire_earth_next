@@ -25,60 +25,63 @@ impl CheatHost for Mock {
     fn chat(&mut self, line: &[u8]) {
         self.log.push(String::from_utf8_lossy(line).into_owned());
     }
-    fn goto(&mut self, x: f32, y: f32) {
+    fn goto(&mut self, x: f32, y: f32, _sim_world: &mut crate::World) {
         self.log.push(format!("goto {x} {y}"));
     }
-    fn find(&mut self, id: u32) {
+    fn find(&mut self, id: u32, _sim_world: &mut crate::World) {
         self.log.push(format!("find {id}"));
     }
 }
 
-fn parse(t: &EeAppCheats, h: &mut Mock, text: &str) -> (i32, i32) {
+fn parse(t: &EeAppCheats, h: &mut Mock, text: &str, sim_world: &mut crate::World) -> (i32, i32) {
     let (mut code, mut parameter) = (-7, -7);
-    t.parse(h, text.as_bytes(), &mut code, &mut parameter);
+    t.parse(h, text.as_bytes(), &mut code, &mut parameter, sim_world);
     (code, parameter)
 }
 
 #[test]
 fn the_parse_strips_a_trailing_number_and_lowers_the_text() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let t = EeAppCheats::new(&mut h);
     // a line longer than one character always takes atoi of its last two (0 here)
-    assert_eq!(parse(&t, &mut h, "atm"), (5, 0));
-    assert_eq!(parse(&t, &mut h, "ATM"), (5, 0));
-    assert_eq!(parse(&t, &mut h, "brainstorm"), (0xd, 0));
-    assert_eq!(parse(&t, &mut h, "bam 3"), (0xc, 3));
-    assert_eq!(parse(&t, &mut h, "atm 77"), (5, 77));
-    assert_eq!(parse(&t, &mut h, "atm 0"), (5, 0));
-    assert_eq!(parse(&t, &mut h, "headshot 10"), (1, 10));
+    assert_eq!(parse(&t, &mut h, "atm", sim_world), (5, 0));
+    assert_eq!(parse(&t, &mut h, "ATM", sim_world), (5, 0));
+    assert_eq!(parse(&t, &mut h, "brainstorm", sim_world), (0xd, 0));
+    assert_eq!(parse(&t, &mut h, "bam 3", sim_world), (0xc, 3));
+    assert_eq!(parse(&t, &mut h, "atm 77", sim_world), (5, 77));
+    assert_eq!(parse(&t, &mut h, "atm 0", sim_world), (5, 0));
+    assert_eq!(parse(&t, &mut h, "headshot 10", sim_world), (1, 10));
     // the last two characters "m7": 0 and not " 0", the text kept (and unknown)
-    assert_eq!(parse(&t, &mut h, "atm7"), (0, 0));
+    assert_eq!(parse(&t, &mut h, "atm7", sim_world), (0, 0));
     // a negative number: steps back a character
-    assert_eq!(parse(&t, &mut h, "atm-5"), (0, -5));
-    assert_eq!(parse(&t, &mut h, "a"), (0, -7));
-    assert_eq!(parse(&t, &mut h, ""), (0, -7));
-    assert_eq!(parse(&t, &mut h, "nothing here"), (0, 0));
+    assert_eq!(parse(&t, &mut h, "atm-5", sim_world), (0, -5));
+    assert_eq!(parse(&t, &mut h, "a", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "nothing here", sim_world), (0, 0));
 }
 
 #[test]
 fn single_player_codes_are_refused_in_a_multiplayer_game() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock { multiplayer: true, ..Default::default() };
     let t = EeAppCheats::new(&mut h);
-    assert_eq!(parse(&t, &mut h, "headshot"), (0, 0));
-    assert_eq!(parse(&t, &mut h, "atm"), (5, 0));
+    assert_eq!(parse(&t, &mut h, "headshot", sim_world), (0, 0));
+    assert_eq!(parse(&t, &mut h, "atm", sim_world), (5, 0));
 }
 
 #[test]
 fn goto_and_find_move_the_camera() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let t = EeAppCheats::new(&mut h);
-    assert_eq!(parse(&t, &mut h, "goto 40 50.5"), (0, -7));
-    assert_eq!(parse(&t, &mut h, "goto 12"), (0, -7));
-    assert_eq!(parse(&t, &mut h, "goto  1e2x  -3"), (0, -7));
-    assert_eq!(parse(&t, &mut h, "find 2 5"), (0, -7));
-    assert_eq!(parse(&t, &mut h, "find 33554440"), (0, -7));
-    assert_eq!(parse(&t, &mut h, "find"), (0, -7));
-    assert_eq!(parse(&t, &mut h, "find 1 2 3"), (0, -7));
+    assert_eq!(parse(&t, &mut h, "goto 40 50.5", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "goto 12", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "goto  1e2x  -3", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "find 2 5", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "find 33554440", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "find", sim_world), (0, -7));
+    assert_eq!(parse(&t, &mut h, "find 1 2 3", sim_world), (0, -7));
     assert_eq!(h.log, vec!["goto 40 50.5", "goto 100 -3", "find 33554437", "find 33554440"]);
 }
 

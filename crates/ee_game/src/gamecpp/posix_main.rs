@@ -53,10 +53,10 @@ pub fn missing_data_text(root: &str) -> String {
     )
 }
 
-fn message(text: &str) {
+fn message(text: &str, sim_world: &mut ee_sim::World) {
     let title = c"Empire Earth";
     let text = CString::new(text.replace('\0', "")).unwrap_or_default();
-    super::message_show(title, &text, 0x10);
+    super::message_show(title, &text, 0x10, sim_world);
 }
 
 /// EE-SIM's arguments: the count to skip before EESimMain's (1 for `--sim`, 0 for an executable named `ee-sim*`),
@@ -98,7 +98,7 @@ pub fn start_of(args: &[&[u8]]) -> Start {
 
 /// The POSIX `main`'s start after EE-SIM's turn: `Ok(command_line)` to run the game (`entry::run`), else `Err(code)`
 /// (the smoke test's exit code, 3 for no game data, 1 when the data root cannot be entered).
-pub fn posix_start(args: &[String]) -> Result<String, i32> {
+pub fn posix_start(args: &[String], sim_world: &mut ee_sim::World) -> Result<String, i32> {
     let byte_args: Vec<&[u8]> = args.iter().map(String::as_bytes).collect();
     let line = match start_of(&byte_args) {
         Start::SmokeTest => return Err(smoke_test()),
@@ -106,11 +106,11 @@ pub fn posix_start(args: &[String]) -> Result<String, i32> {
     };
     let (present, root) = data_present();
     if !present {
-        message(&missing_data_text(&root));
+        message(&missing_data_text(&root), sim_world);
         return Err(3);
     }
     if sys::enter_data_root().is_err() {
-        message("The game's data directory could not be entered (EE_DATA_ROOT).");
+        message("The game's data directory could not be entered (EE_DATA_ROOT).", sim_world);
         return Err(1);
     }
     Ok(String::from_utf8_lossy(&line).into_owned())
@@ -120,22 +120,22 @@ pub fn posix_start(args: &[String]) -> Result<String, i32> {
 /// `ee-sim*`), else the game; the arguments' test, the command line, the data root's check and entry, and
 /// `--smoke-test`.
 #[cfg(unix)]
-pub fn run(args: &[String]) -> i32 {
+pub fn run(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 {
     let byte_args: Vec<&[u8]> = args.iter().map(String::as_bytes).collect();
     let skip = sim_skip(&byte_args);
     let mut game_args = args;
     if skip >= 0 {
-        let result = crate::sim_driver::ffi::sim_main(&args[skip as usize..]);
+        let result = crate::sim_driver::ffi::sim_main(owner, &args[skip as usize..]);
         if result != -1 {
             return result;
         }
         game_args = &args[..1.min(args.len())]; // the simulation's own options are not the game's command line
     }
-    let line = match posix_start(game_args) {
+    let line = match owner.command(|sim_world| posix_start(game_args, sim_world)) {
         Ok(line) => line,
         Err(code) => return code,
     };
-    let result = super::entry::run(&line);
+    let result = super::entry::run(owner, &line);
     if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         crate::sim_driver::ffi::ee_sim_driver_game_ended(result); // (does not return)
     }
@@ -313,8 +313,9 @@ mod tests {
 
     #[test]
     fn the_smoke_test_and_no_data() {
+        let sim_world = &mut ee_sim::World::new();
         let args = ["ee-aoc".to_owned(), "--smoke-test".to_owned()];
-        assert_eq!(posix_start(&args), Err(9));
+        assert_eq!(posix_start(&args, sim_world), Err(9));
         assert_eq!(sim_skip(&[b"ee-aoc", b"--smoke-test"]), -1);
     }
 }

@@ -12,23 +12,27 @@ fn attackable_modifiers_hold_both_units_until_the_search_returns() {
     let owner: &dyn GameWorld = &session();
     let [(a, unit), (b, target), (c, other)] =
         owner.update(|w| std::array::from_fn(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false)));
-    let holders = || owner.inspect(|w| [a, b, c].map(|id| w.units().holders(id).unwrap()));
-    owner.update(|w| AttackModifier::retain(w, unit, target)).search(owner, |plan| {
-        assert!(matches!(plan.0, Kind::Attackable { unit: walker, .. } if walker == unit));
-        assert_eq!(holders(), [2, 2, 1]);
-        owner.update(|w| AttackModifier::retain(w, unit, other)).search(owner, |_| assert_eq!(holders(), [3, 2, 2]));
-        assert_eq!(holders(), [2, 2, 1]);
+    let holders = |w: &crate::World| [a, b, c].map(|id| w.units().holders(id).unwrap());
+    owner.update(|w| {
+        AttackModifier::retain(w, unit, target).search(owner, w, |plan, w| {
+            assert!(matches!(plan.0, Kind::Attackable { unit: walker, .. } if walker == unit));
+            assert_eq!(holders(w), [2, 2, 1]);
+            AttackModifier::retain(w, unit, other).search(owner, w, |_, w| assert_eq!(holders(w), [3, 2, 2]));
+            assert_eq!(holders(w), [2, 2, 1]);
+        })
     });
-    assert_eq!(holders(), [1, 1, 1]);
+    assert_eq!(owner.inspect(holders), [1, 1, 1]);
 }
 
 #[test]
 fn attackable_search_releases_both_units_on_unwind() {
     let owner: &dyn GameWorld = &session();
     let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        owner.update(|w| AttackModifier::retain(w, unit, unit)).search(owner, |_| panic!("interrupted search"));
-    }));
+    let result = owner.update(|w| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            AttackModifier::retain(w, unit, unit).search(owner, w, |_, _| panic!("interrupted search"))
+        }))
+    });
     assert!(result.is_err());
     assert_eq!(owner.inspect(|w| w.units().holders(id)), Some(1));
 }
@@ -229,8 +233,10 @@ fn attack_search_retains_the_initial_weapon_range_across_callbacks() {
         w.units_mut().get_mut(id).unwrap().unit.mStats = None;
         (unit, modifier)
     });
-    modifier.search(owner, |plan| {
-        assert_eq!(plan.0, Kind::Attackable { unit, range_squared: 9. });
+    owner.update(|w| {
+        modifier.search(owner, w, |plan, _| {
+            assert_eq!(plan.0, Kind::Attackable { unit, range_squared: 9. });
+        })
     });
     owner.inspect(|w| assert_eq!(w.units().holders(w.units().id_of_handle(unit).unwrap()), Some(1)));
 }

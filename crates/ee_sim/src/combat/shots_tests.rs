@@ -69,17 +69,17 @@ impl Shot<'_> {
     fn new(command: u32) -> Self {
         Self { state: Flight { command, ..Default::default() }, ..Default::default() }
     }
-    pub(super) fn flight(&self) -> Flight {
+    pub(super) fn flight(&self, _sim_world: &mut crate::World) -> Flight {
         self.state
     }
-    fn run(&mut self, execute: impl FnOnce(&mut Self, ShotStart) -> ShotEnd) {
+    fn run(&mut self, execute: impl FnOnce(&mut Self, ShotStart, &mut crate::World) -> ShotEnd) {
         let start = ShotStart { flight: self.state, impact: self.impact, target: self.target };
-        let end = execute(self, start);
+        let end = execute(self, start, &mut crate::World::new());
         self.finish(end);
     }
-    fn tick_shot(&mut self, timer: FlightTimer) {
+    fn tick_shot(&mut self, timer: FlightTimer, sim_world: &mut crate::World) {
         let tile_x = self.tile_x;
-        let end = advance(self, tile_x, timer);
+        let end = advance(self, tile_x, timer, sim_world);
         self.finish(end);
     }
     fn finish(&mut self, end: ShotEnd) {
@@ -108,7 +108,7 @@ impl Shot<'_> {
         }
         self.events.push(PhysicsAction(2));
     }
-    pub(super) fn animate(&mut self, animation: ShotAnimation) -> Flight {
+    pub(super) fn animate(&mut self, animation: ShotAnimation, _sim_world: &mut crate::World) -> Flight {
         if let ShotAnimation::Impact(effect) = animation {
             self.begin_impact(effect);
         }
@@ -119,21 +119,21 @@ impl Shot<'_> {
         }
         self.state
     }
-    pub(super) fn unload(&mut self, x: i32, y: i32) {
+    pub(super) fn unload(&mut self, x: i32, y: i32, _sim_world: &mut crate::World) {
         self.events.push(Unload(x, y));
     }
-    pub(super) fn kill_cargo(&mut self) {
+    pub(super) fn kill_cargo(&mut self, _sim_world: &mut crate::World) {
         if self.cargo != 0 {
             self.events.push(KillCargo);
         }
     }
-    pub(super) fn fire(&mut self) {
+    pub(super) fn fire(&mut self, _sim_world: &mut crate::World) {
         self.events.push(Fire);
         if let Some(next) = self.after_fire.take() {
             self.state = next;
         }
     }
-    pub(super) fn settle_projectile(&mut self) -> i32 {
+    pub(super) fn settle_projectile(&mut self, _sim_world: &mut crate::World) -> i32 {
         if self.state.untints_target() {
             self.events.push(Untint);
         }
@@ -157,28 +157,28 @@ impl Shot<'_> {
         }
         self.state.goal
     }
-    pub(super) fn start_action(&mut self, action: i32) {
+    pub(super) fn start_action(&mut self, action: i32, _sim_world: &mut crate::World) {
         self.events.push(Start(action));
     }
-    pub(super) fn action_changed(&mut self) {
+    pub(super) fn action_changed(&mut self, _sim_world: &mut crate::World) {
         self.events.push(ActionChanged);
     }
-    pub(super) fn create_remains(&mut self) {
+    pub(super) fn create_remains(&mut self, _sim_world: &mut crate::World) {
         if self.remains {
             self.events.push(Remains);
         }
     }
 
-    pub(super) fn attack_ground(&mut self, at: [f32; 3]) {
+    pub(super) fn attack_ground(&mut self, at: [f32; 3], _sim_world: &mut crate::World) {
         self.events.push(Ground(at, false));
     }
-    pub(super) fn retarget(&mut self, goal: u64, target: u64) {
+    pub(super) fn retarget(&mut self, goal: u64, target: u64, _sim_world: &mut crate::World) {
         self.events.push(Retarget(goal, target));
     }
-    pub(super) fn base_action(&mut self) {
+    pub(super) fn base_action(&mut self, _sim_world: &mut crate::World) {
         self.events.push(BaseAction);
     }
-    pub(super) fn switch_to_ground(&mut self, goal: u64) {
+    pub(super) fn switch_to_ground(&mut self, goal: u64, _sim_world: &mut crate::World) {
         assert_eq!(goal, self.target.goal);
         self.events.push(Ground(self.attack_location.0, self.attack_location.1));
     }
@@ -188,7 +188,7 @@ impl Shot<'_> {
         }
         self.events.push(Hide);
     }
-    pub(super) fn step_physics(&mut self) {
+    pub(super) fn step_physics(&mut self, _sim_world: &mut crate::World) {
         if self.physics {
             self.events.push(Step);
             if let Some(next) = self.after_step.take() {
@@ -196,13 +196,13 @@ impl Shot<'_> {
             }
         }
     }
-    pub(super) fn orbitals(&mut self) {
+    pub(super) fn orbitals(&mut self, _sim_world: &mut crate::World) {
         self.events.push(Orbitals);
     }
-    pub(super) fn effects(&mut self) {
+    pub(super) fn effects(&mut self, _sim_world: &mut crate::World) {
         self.events.push(Effects);
     }
-    pub(super) fn refresh_sound(&mut self) {
+    pub(super) fn refresh_sound(&mut self, _sim_world: &mut crate::World) {
         self.events.push(SoundRefresh);
     }
     pub(super) fn finish_motion(&mut self, timer: FlightTimer) -> Option<[[f32; 4]; 4]> {
@@ -383,17 +383,18 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
 
 #[test]
 fn a_physics_step_can_change_the_order_and_flight_timer() {
+    let sim_world = &mut crate::World::new();
     let mut m = Shot::new(A_ADVANCE as u32);
     m.physics = true;
     m.tick = 50;
     m.after_step = Some(Flight { command: A_UNIT_ROTTING, flight_time: 100, ..Default::default() });
-    m.tick_shot(FlightTimer::Projectile);
+    m.tick_shot(FlightTimer::Projectile, sim_world);
     assert_eq!(m.events, [Step, Orbitals, Effects, SoundRefresh, RotTick, FlightTime(150)]);
     let mut m = Shot::new(A_FADING_OUT_IN_SPACE);
     m.physics = true;
     m.tile_x = OFF_MAP;
     m.position_z = -3.;
-    m.tick_shot(FlightTimer::Projectile);
+    m.tick_shot(FlightTimer::Projectile, sim_world);
     assert_eq!(m.events, [Orbitals, Effects, SoundRefresh, Opacity(1.0 - -3.0 * -0.16666667), FlightTime(1)]);
 }
 
@@ -409,16 +410,17 @@ fn flight_timers_preserve_signed_cloak_checks_and_wrapping_projectile_time() {
 
 #[test]
 fn the_missile_and_torpedo_ticks() {
+    let sim_world = &mut crate::World::new();
     let mut m = Shot::new(0);
     m.state.flight_time = 20;
     m.state.cloak = 1000;
     m.state.location[2] = 0.25;
     m.tick = 40;
-    m.tick_shot(FlightTimer::Torpedo);
+    m.tick_shot(FlightTimer::Torpedo, sim_world);
     assert_eq!(m.events, [Effects, SoundRefresh, FlightTime(0), Cloak(960), WaterPlane]);
     let mut m = Shot::new(0);
     m.state.cloak = i32::MIN;
-    m.tick_shot(FlightTimer::Missile);
+    m.tick_shot(FlightTimer::Missile, sim_world);
     assert_eq!(m.events, [Effects, SoundRefresh]);
 }
 #[test]

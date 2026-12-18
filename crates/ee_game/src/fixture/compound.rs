@@ -17,8 +17,8 @@ fn on(op: Op, h: u64) -> Call {
 }
 
 /// A fine operation's result.
-fn go(op: Op, h: u64, i: &[i64]) -> i64 {
-    on(op, h).i(i).go()
+fn go(fixture_owner: &crate::sim_world::WorldCell, op: Op, h: u64, i: &[i64], sim_world: &mut ee_sim::World) -> i64 {
+    on(op, h).i(i).go(fixture_owner, sim_world)
 }
 
 /// A game message as local input (`gCommunications->ProcessLocalUserInput(message, kSlotNone)`; it takes the
@@ -28,12 +28,19 @@ fn send_local(message: usize) {
 }
 
 /// A fine operation's float answer (its f0).
-fn fl(op: Op, h: u64, i: &[i64]) -> f32 {
-    on(op, h).i(i).run().f(0)
+fn fl(fixture_owner: &crate::sim_world::WorldCell, op: Op, h: u64, i: &[i64], sim_world: &mut ee_sim::World) -> f32 {
+    on(op, h).i(i).run(fixture_owner, sim_world).f(0)
 }
 
 /// The compound operations: Some(result) when `call` is one (its outputs written), None for a host operation.
-pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &mut EeFixtureSink) -> Option<i64> {
+pub(super) fn run(
+    fixture_owner: &crate::sim_world::WorldCell,
+    call: &mut EeFixtureCall,
+    command: &str,
+    ids: &[i32],
+    sink: &mut EeFixtureSink,
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
     let i = call.i;
     let c = call;
     let result = match c.op {
@@ -66,7 +73,7 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             0
         }
         Op::MouseSet | Op::MouseFix => {
-            if go(Op::FxMousePresent, 0, &[]) == 0 {
+            if go(fixture_owner, Op::FxMousePresent, 0, &[], sim_world) == 0 {
                 if c.op == Op::MouseSet {
                     0
                 } else {
@@ -75,26 +82,29 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             } else {
                 let (x, y) = (c.f[0], c.f[1]);
                 let mut result = 1;
-                go(Op::FxMouseLock, 0, &[]);
-                if c.op == Op::MouseSet || fl(Op::FxMouseX, 0, &[]) != x || fl(Op::FxMouseY, 0, &[]) != y {
+                go(fixture_owner, Op::FxMouseLock, 0, &[], sim_world);
+                if c.op == Op::MouseSet
+                    || fl(fixture_owner, Op::FxMouseX, 0, &[], sim_world) != x
+                    || fl(fixture_owner, Op::FxMouseY, 0, &[], sim_world) != y
+                {
                     gc::mouse_set_position_xy(x, y);
                 } else {
                     result = 0;
                 }
-                c.f[0] = fl(Op::FxMouseX, 0, &[]);
-                c.f[1] = fl(Op::FxMouseY, 0, &[]);
-                go(Op::FxMouseUnlock, 0, &[]);
+                c.f[0] = fl(fixture_owner, Op::FxMouseX, 0, &[], sim_world);
+                c.f[1] = fl(fixture_owner, Op::FxMouseY, 0, &[], sim_world);
+                go(fixture_owner, Op::FxMouseUnlock, 0, &[], sim_world);
                 result
             }
         }
-        Op::Modifiers => match go(Op::FxModifierState, 0, &[]) {
+        Op::Modifiers => match go(fixture_owner, Op::FxModifierState, 0, &[], sim_world) {
             0 => 0,
-            s if s == go(Op::FxShiftModifier, 0, &[]) => 1,
+            s if s == go(fixture_owner, Op::FxShiftModifier, 0, &[], sim_world) => 1,
             _ => 2,
         },
         Op::ViewRect => {
             for k in 0..4 {
-                c.f[k] = fl(Op::FxViewSide, 0, &[k as i64]);
+                c.f[k] = fl(fixture_owner, Op::FxViewSide, 0, &[k as i64], sim_world);
             }
             0
         }
@@ -127,9 +137,9 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
         }
         Op::CenterCamera => {
             // posted outside the world's lock, as the mini map's click does
-            let action = go(Op::FxNewCenterCamera, 0, &[]) as u64;
-            go(Op::FxCenterCameraAt, action, &[i[0], i[1]]);
-            crate::gamecpp::game_actions_cpp_host::release(action as usize);
+            let action = go(fixture_owner, Op::FxNewCenterCamera, 0, &[], sim_world) as u64;
+            go(fixture_owner, Op::FxCenterCameraAt, action, &[i[0], i[1]], sim_world);
+            crate::gamecpp::game_actions_cpp_host::release(action as usize, sim_world);
             0
         }
         Op::Physics => {
@@ -150,21 +160,21 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             1
         }
         Op::Comms => {
-            if go(Op::FxCommsPresent, 0, &[]) == 0 {
+            if go(fixture_owner, Op::FxCommsPresent, 0, &[], sim_world) == 0 {
                 0
             } else {
                 for k in 0..6 {
-                    c.i[k] = go(Op::FxCommsValue, 0, &[k as i64]);
+                    c.i[k] = go(fixture_owner, Op::FxCommsValue, 0, &[k as i64], sim_world);
                 }
                 1
             }
         }
         Op::Camera => {
             // The scroll check compares polls a second apart.
-            if crate::sim_driver::sim_host::world_map_and_lock().0 == 0 {
+            if crate::sim_driver::sim_host::world_map_and_lock(sim_world).0 == 0 {
                 0
             } else {
-                let Some(cam) = gc::camera_io::snapshot() else { return Some(0) };
+                let Some(cam) = sim_world.shared.camera.snapshot() else { return Some(0) };
                 let focus = cam.focus;
                 c.f[0] = focus.x;
                 c.f[1] = focus.y;
@@ -173,34 +183,47 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
                 c.f[4] = cam.end_focus.y;
                 c.f[5] = cam.zoom;
                 c.i[0] = i64::from(cam.mode);
-                c.i[1] = go(Op::FxMapSize, 0, &[]);
-                c.i[2] = i64::from(crate::gamecpp::camera_io::mesh_valid(c.f[0], c.f[1], false));
-                c.i[3] = i64::from(crate::gamecpp::camera_io::mesh_valid(c.f[3], c.f[4], false));
+                c.i[1] = go(fixture_owner, Op::FxMapSize, 0, &[], sim_world);
+                c.i[2] = i64::from(crate::gamecpp::camera_io::mesh_valid(
+                    crate::gamecpp::map::map_in(sim_world),
+                    c.f[0],
+                    c.f[1],
+                    false,
+                ));
+                c.i[3] = i64::from(crate::gamecpp::camera_io::mesh_valid(
+                    crate::gamecpp::map::map_in(sim_world),
+                    c.f[3],
+                    c.f[4],
+                    false,
+                ));
                 1
             }
         }
         Op::ActiveGroup => {
-            let group = go(Op::FxActiveGroup, 0, &[]) as u64;
+            let group = go(fixture_owner, Op::FxActiveGroup, 0, &[], sim_world) as u64;
             if group == 0 {
                 0
             } else {
-                for u in 0..go(Op::FxGroupUnitCount, group, &[]) {
-                    sink.ids.push(go(Op::FxGroupUnit, group, &[u]));
+                for u in 0..go(fixture_owner, Op::FxGroupUnitCount, group, &[], sim_world) {
+                    sink.ids.push(go(fixture_owner, Op::FxGroupUnit, group, &[u], sim_world));
                 }
                 1
             }
         }
         Op::Pick => {
-            let unit = Call::new(Op::FxPickUnit).i(&[i[0]]).f(&[c.f[0], c.f[1]]).go() as u64;
+            let unit = Call::new(Op::FxPickUnit).i(&[i[0]]).f(&[c.f[0], c.f[1]]).go(fixture_owner, sim_world) as u64;
             if unit != 0 {
-                gc::unit_id(unit as usize)
+                gc::unit_id(unit as usize, sim_world)
             } else {
                 -1
             }
         }
         Op::PointTile => {
-            let a = Call::new(Op::FxPointUnitOrTile).f(&[c.f[0], c.f[1]]).run();
-            if a.result == 0 || a.call.h2 == 0 || go(Op::FxTileSeenByLocal, a.call.h2, &[]) == 0 {
+            let a = Call::new(Op::FxPointUnitOrTile).f(&[c.f[0], c.f[1]]).run(fixture_owner, sim_world);
+            if a.result == 0
+                || a.call.h2 == 0
+                || go(fixture_owner, Op::FxTileSeenByLocal, a.call.h2, &[], sim_world) == 0
+            {
                 0
             } else {
                 c.f[0] = a.f(2);
@@ -211,14 +234,19 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
         }
         Op::NearestRoute => {
             // EEMPatrol(-1): the first unit's nearest town's route (EEUnitHost town point)
-            let town = go(Op::FxNearestTown, c.h, &[]) as u64;
-            let route = if town != 0 { go(Op::FxTownPatrolGroup, town, &[]) as u64 } else { 0 };
+            let town = go(fixture_owner, Op::FxNearestTown, c.h, &[], sim_world) as u64;
+            let route =
+                if town != 0 { go(fixture_owner, Op::FxTownPatrolGroup, town, &[], sim_world) as u64 } else { 0 };
             let point = if route != 0 {
                 use crate::gamecpp::records::{read_unit_in, UnitKey};
-                read_unit_in(crate::sim_world::cell(), UnitKey::Handle(c.h as usize), |world, unit| {
-                    let route = world.patrol_groups().get_raw(route)?;
-                    Some(route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]))
-                })
+                read_unit_in(
+                    UnitKey::Handle(c.h as usize),
+                    |world, unit| {
+                        let route = world.patrol_groups().get_raw(route)?;
+                        Some(route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]))
+                    },
+                    sim_world,
+                )
                 .unwrap_or(0)
             } else {
                 0
@@ -226,11 +254,11 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             if point == 0 {
                 -1
             } else {
-                c.h2 = go(Op::FxUnitPatrolGroup, point, &[]) as u64;
-                gc::unit_id(point as usize)
+                c.h2 = go(fixture_owner, Op::FxUnitPatrolGroup, point, &[], sim_world) as u64;
+                gc::unit_id(point as usize, sim_world)
             }
         }
-        Op::Goal => goal(c),
+        Op::Goal => goal(fixture_owner, c, sim_world),
         Op::MessageValue => {
             // the game record's member i0 (an int32, a bool or a float: EEMRecord::Get, its size verified)
             use crate::gamecpp::mrecord::field;
@@ -246,8 +274,8 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             }
         }
         Op::BuildQueue => {
-            for k in 0..go(Op::FxBuildQueueSize, c.h, &[]) {
-                sink.ids.push(go(Op::FxBuildQueueAt, c.h, &[k]));
+            for k in 0..go(fixture_owner, Op::FxBuildQueueSize, c.h, &[], sim_world) {
+                sink.ids.push(go(fixture_owner, Op::FxBuildQueueAt, c.h, &[k], sim_world));
             }
             0
         }
@@ -256,8 +284,10 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
         // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
         Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
         Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
-        Op::FxUnitPatrolGroup => crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mPatrolGroup)
-            .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
+        Op::FxUnitPatrolGroup => {
+            crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mPatrolGroup, sim_world)
+                .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
+        }
         Op::FxTownPatrolGroup => {
             gc::records::town(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
         }
@@ -287,26 +317,26 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
 pub const FIXTURE_GOAL_KINDS: [i64; 7] = [6, 1, 2, 3, 9, 4, 10];
 
 /// [`Op::Goal`]: goal h's kind; i0 its class, i1 its target's id, h2 its target or patrol group, (f0, f1) its point.
-fn goal(c: &mut EeFixtureCall) -> i64 {
-    let kind = go(Op::FxGoalKind, c.h, &[]);
+fn goal(fixture_owner: &crate::sim_world::WorldCell, c: &mut EeFixtureCall, sim_world: &mut ee_sim::World) -> i64 {
+    let kind = go(fixture_owner, Op::FxGoalKind, c.h, &[], sim_world);
     let class = FIXTURE_GOAL_KINDS.iter().position(|&k| k == kind).map_or(7, |p| p as i64);
     c.i[0] = class;
     let mut target = 0u64;
     match class {
-        0 => target = go(Op::FxGoalGatherResource, c.h, &[]) as u64,
+        0 => target = go(fixture_owner, Op::FxGoalGatherResource, c.h, &[], sim_world) as u64,
         1 | 3 => {
             let point = if class == 3 { Op::FxGoalGroundAt } else { Op::FxGoalLocationAt };
-            c.f[0] = fl(point, c.h, &[0]);
-            c.f[1] = fl(point, c.h, &[1]);
+            c.f[0] = fl(fixture_owner, point, c.h, &[0], sim_world);
+            c.f[1] = fl(fixture_owner, point, c.h, &[1], sim_world);
         }
-        2 => target = go(Op::FxGoalAttackTarget, c.h, &[]) as u64,
+        2 => target = go(fixture_owner, Op::FxGoalAttackTarget, c.h, &[], sim_world) as u64,
         4 => {
-            target = go(Op::FxGoalPatrolTarget, c.h, &[]) as u64;
-            c.i[2] = go(Op::FxGoalPatrolGroup, c.h, &[]);
+            target = go(fixture_owner, Op::FxGoalPatrolTarget, c.h, &[], sim_world) as u64;
+            c.i[2] = go(fixture_owner, Op::FxGoalPatrolGroup, c.h, &[], sim_world);
         }
         _ => {}
     }
-    c.i[1] = if target != 0 { gc::unit_id(target as usize) } else { -1 };
+    c.i[1] = if target != 0 { gc::unit_id(target as usize, sim_world) } else { -1 };
     c.h2 = target;
     kind
 }
@@ -347,11 +377,16 @@ fn debug_to_stderr(text: &std::ffi::CStr) {
 ///
 /// # Safety
 /// `message` is the executing message.
-fn message_hook(message: usize, phase: i32) {
+fn message_hook(
+    fixture_owner: &crate::sim_world::WorldCell,
+    message: usize,
+    phase: i32,
+    sim_world: &mut ee_sim::World,
+) {
     let m = message as u64;
-    let kind = go(Op::FxMessageType, m, &[]) as u64;
-    let local = go(Op::FxMessageLocal, m, &[]) != 0;
-    crate::sim_world::WorldScope::with_current(|scope| super::orders::message(scope.token(), m, kind, local, phase));
+    let kind = go(fixture_owner, Op::FxMessageType, m, &[], sim_world) as u64;
+    let local = go(fixture_owner, Op::FxMessageLocal, m, &[], sim_world) != 0;
+    super::orders::message(fixture_owner, m, kind, local, phase, sim_world);
 }
 
 #[cfg(test)]

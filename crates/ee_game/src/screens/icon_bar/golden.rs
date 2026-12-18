@@ -36,7 +36,7 @@ impl IconBarHost for Replay<'_> {
         assert!(want.before.is_empty());
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], _sim_world: &ee_sim::World) -> i64 {
         let want = self.ops.next().unwrap_or_else(|| panic!("{}: an extra op {op} {a} {b}", self.case));
         assert_eq!((op, a, b), (want.op, want.a, want.b), "{}", self.case);
         let bits: Vec<u32> = f.iter().map(|x| x.to_bits()).collect();
@@ -68,6 +68,7 @@ fn parse_op(line: &str) -> Op {
 
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let mut bar: Option<IconBar> = None;
     let mut case = String::new();
     let mut kind = ' ';
@@ -93,16 +94,16 @@ fn replays_the_golden() {
             let mut h = Replay { ops: ops.iter(), case: format!("{case} {kind}") };
             let got = match kind {
                 'U' => {
-                    b.update(&mut h);
+                    b.update(&mut h, sim_world);
                     0
                 }
-                'C' => b.copy_data(&mut h),
-                'D' => b.draw(&mut h),
-                'L' => b.mouse_l_up(&mut h),
-                'R' => b.mouse_r_up(&mut h),
-                'M' => b.mouse_move(&mut h),
+                'C' => b.copy_data(&mut h, sim_world),
+                'D' => b.draw(&mut h, sim_world),
+                'L' => b.mouse_l_up(&mut h, sim_world),
+                'R' => b.mouse_r_up(&mut h, sim_world),
+                'M' => b.mouse_move(&mut h, sim_world),
                 'F' => {
-                    b.release(&mut h);
+                    b.release(&mut h, sim_world);
                     0
                 }
                 _ => panic!("{kind}"),
@@ -137,12 +138,13 @@ fn an_icon_is_a_twenty_fifth_of_the_bar_less_24() {
 /// The air base's scramble asks each family's own queue (the golden reaches the atomic bomber's rarely).
 #[test]
 fn an_air_base_asks_the_family_s_queue() {
+    let sim_world = &mut ee_sim::World::new();
     struct Base(i64, Vec<(u32, i64, i64)>);
     impl IconBarHost for Base {
         fn select_these(&mut self, _ids: &[i32]) {
             panic!("unexpected unit selection");
         }
-        fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
+        fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], _sim_world: &ee_sim::World) -> i64 {
             self.1.push((op, a, b));
             match op {
                 EE_SCREENS_IB_OP_CONTAINS | EE_SCREENS_IB_OP_GROUP_COUNT | EE_SCREENS_IB_OP_NO_GOALS => 1,
@@ -165,7 +167,7 @@ fn an_air_base_asks_the_family_s_queue() {
         bar.selection.show_cargo = true;
         bar.spacing = 1.0;
         let mut h = Base(family, Vec::new());
-        bar.mouse_l_up(&mut h);
+        bar.mouse_l_up(&mut h, sim_world);
         assert!(h.1.contains(&(EE_SCREENS_IB_OP_QUEUED_GOAL, 10, queue)), "{family}");
         assert!(h.1.iter().any(|o| o.0 == EE_SCREENS_IB_OP_SCRAMBLE), "{family}");
     }
@@ -173,13 +175,14 @@ fn an_air_base_asks_the_family_s_queue() {
 
 #[test]
 fn hud_click_uses_the_captured_slot_and_modifiers() {
+    let sim_world = &mut ee_sim::World::new();
     let mut bar = IconBar::new(500.0, 40.0);
     bar.buttons = vec![1, 2, 3];
     let click = UnitIconClick { slot: 1, ctrl: false, shift: false, right_button: false };
     let op = |op, a, b, ret| Op { op, a, b, ret, ..Op::default() };
     let run = |bar: &mut IconBar, click: UnitIconClick, expected: Vec<Op>| {
         let mut h = Replay { ops: expected.iter(), case: format!("{click:?}") };
-        bar.selection.hud_click(&mut h, bar.buttons.len(), click);
+        bar.selection.hud_click(&mut h, bar.buttons.len(), click, sim_world);
         assert!(h.ops.next().is_none(), "missing op for {click:?}");
     };
     let count = || op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, 3);
@@ -265,12 +268,13 @@ fn hud_click_uses_the_captured_slot_and_modifiers() {
 
 #[test]
 fn fresh_cargo_snapshot_resolves_only_the_visible_buttons() {
+    let sim_world = &mut ee_sim::World::new();
     struct Cargo(usize);
     impl IconBarHost for Cargo {
         fn select_these(&mut self, _ids: &[i32]) {
             panic!("unexpected unit selection");
         }
-        fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
+        fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], _sim_world: &ee_sim::World) -> i64 {
             match op {
                 EE_SCREENS_IB_OP_GROUP_COUNT | EE_SCREENS_IB_OP_GROUP_UNIT => 1,
                 EE_SCREENS_IB_OP_CARGO_COUNT => self.0 as i64,
@@ -288,7 +292,7 @@ fn fresh_cargo_snapshot_resolves_only_the_visible_buttons() {
         }
     }
     let mut bar = IconBar::new(524.0, 40.0);
-    bar.update(&mut Cargo(42));
+    bar.update(&mut Cargo(42), sim_world);
     let first = bar.snapshot(|b| b as i32 - 100);
     assert_eq!(bar.buttons.len(), 42);
     assert!(bar.selection.show_cargo);
@@ -296,7 +300,7 @@ fn fresh_cargo_snapshot_resolves_only_the_visible_buttons() {
     assert_eq!((first.icon_w, first.icon_h), (20.0, 40.0));
     assert_eq!(first.slots[34].button_id, 44);
     assert_eq!(first.slots[0].health, 0.75);
-    bar.update(&mut Cargo(0));
+    bar.update(&mut Cargo(0), sim_world);
     let next = bar.snapshot(|b| b as i32 - 100);
     assert!(!bar.selection.show_cargo);
     assert_eq!(next.slots.len(), 1);

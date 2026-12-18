@@ -207,7 +207,10 @@ impl NativeSetup {
             server: Server { weather: Some(weather), ..Server::default() },
             counters: self.counters,
         };
-        session.round.start_saved(session.store.as_ref(), inputs).map_err(|_| "native scenario startup failed")?;
+        session
+            .store
+            .update(|world| session.round.start_saved(session.store.as_ref(), inputs, world))
+            .map_err(|_| "native scenario startup failed")?;
         session.server.time_of_day = session.round.time_of_day;
         Ok(session)
     }

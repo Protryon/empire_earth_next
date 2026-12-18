@@ -40,6 +40,7 @@ impl ActionEntry {
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
         sequence: crate::units::actions::ActionSequence,
+        sim_world: &mut crate::World,
     ) {
         let target = self.target.expect("a live unit");
         let host = crate::units::unit_queries::ActionQueries { unit: target.unit, class, owner };
@@ -53,7 +54,7 @@ impl ActionEntry {
                 }
             },
             |target| {
-                sequence.run(host, owner, &session, capture.as_deref(), target.id);
+                sequence.run(host, owner, &session, capture.as_deref(), target.id, sim_world);
             },
             || {
                 if let Some(owner) = capture {

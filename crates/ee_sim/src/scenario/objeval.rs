@@ -46,10 +46,17 @@ impl ObjectEdit<'_> {
             }
             Self::FilterParent(owners) => {
                 let object = super::store::ScenarioLists::current(world).object_by_id(id).expect("live object");
-                super::world_views::matching_parent_units(world, view, &object.mFields, &object.mUnits.items, owners)
+                super::world_views::matching_parent_units(
+                    world,
+                    view,
+                    &object.mFields,
+                    &object.mUnits.items,
+                    owners,
+                    world,
+                )
             }
             Self::Rebuild(players, filter) => {
-                super::world_views::matching_player_units(world, view, manager, players, filter)
+                super::world_views::matching_player_units(world, view, manager, players, filter, world)
             }
             _ => Vec::new(),
         };
@@ -343,18 +350,18 @@ fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
 
 pub(super) trait ObjectHost: Host {
     #[cfg(test)]
-    fn advance(&mut self, scan: &mut Scan, resume: Resume) -> Boundary;
+    fn advance(&mut self, scan: &mut Scan, resume: Resume, sim_world: &crate::World) -> Boundary;
     fn shuffle(&mut self, items: &mut [u32]);
 }
 
 #[cfg(test)]
-pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool) -> bool {
+pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool, sim_world: &mut crate::World) -> bool {
     let f = h.selection(None).fields;
     let mut scan = Scan::new(include_dead, &f);
     let mut resume = Resume::Start(f);
     loop {
-        let boundary = h.advance(&mut scan, resume);
-        match boundary.resolve(h, &scan) {
+        let boundary = h.advance(&mut scan, resume, sim_world);
+        match boundary.resolve(h, &scan, sim_world) {
             std::ops::ControlFlow::Break(result) => return result,
             std::ops::ControlFlow::Continue(next) => resume = next,
         }
@@ -363,25 +370,32 @@ pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool) -
 
 impl Boundary {
     /// Resolve only the operation that required releasing the scan's world.
-    pub(super) fn resolve<H: ObjectHost>(self, h: &mut H, scan: &Scan) -> std::ops::ControlFlow<bool, Resume> {
+    pub(super) fn resolve<H: ObjectHost>(
+        self,
+        h: &mut H,
+        scan: &Scan,
+        sim_world: &mut crate::World,
+    ) -> std::ops::ControlFlow<bool, Resume> {
         use std::ops::ControlFlow::{Break, Continue};
-        let players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true).1;
+        let mut players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true, sim_world).1;
         Continue(match self {
             Boundary::Complete(result) => return Break(result),
             Boundary::Parent(index) => {
-                h.read(ScenarioRead::EvaluateObject(index as i32, scan.include_dead as i32));
+                h.read(ScenarioRead::EvaluateObject(index as i32, scan.include_dead as i32), sim_world);
                 Resume::Parent(index as usize)
             }
             Boundary::Owners { from_parent, choice } => Resume::Owners { from_parent, players: players(h, choice) },
             Boundary::Selected(candidate, choice) => Resume::Selected(candidate, players(h, choice)),
             Boundary::Visible(id, choice) => Resume::Visible(id, players(h, choice)),
-            Boundary::Area(id) => Resume::Area(id, h.read(ScenarioRead::AreaContainsUnit(scan.area as i32, id))),
+            Boundary::Area(id) => {
+                Resume::Area(id, h.read(ScenarioRead::AreaContainsUnit(scan.area as i32, id), sim_world))
+            }
             Boundary::Near(id, mode) => {
                 let target = scan.near_object as i32;
-                let near = if h.read(ScenarioRead::ObjectExists(target)) == 0 {
+                let near = if h.read(ScenarioRead::ObjectExists(target), sim_world) == 0 {
                     -1
                 } else {
-                    near_unit(h, target, id, mode, false) as i64
+                    near_unit(h, target, id, mode, false, sim_world) as i64
                 };
                 Resume::Near(near)
             }
@@ -471,10 +485,17 @@ mod tests {
     }
 
     impl Host for World {
-        fn proximity(&mut self, scan: &mut NearScan) -> NearStep {
+        fn class_query(&mut self, op: ScenarioRead, _: &crate::World) -> i64 {
+            match op {
+                ScenarioRead::ClassSelectable(_) | ScenarioRead::ClassExists(_) => 1,
+                ScenarioRead::ClassCategory(_) | ScenarioRead::CategoryInSet(_, _) => 0,
+                _ => panic!("unexpected class query {op:?}"),
+            }
+        }
+        fn proximity(&mut self, scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {
             scan.step(self)
         }
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             match op {
                 ScenarioRead::Random(low, high) => {
                     self.log.push(format!("draw {low} {high}"));
@@ -508,7 +529,7 @@ mod tests {
     }
 
     impl ObjectHost for World {
-        fn advance(&mut self, scan: &mut Scan, resume: Resume) -> Boundary {
+        fn advance(&mut self, scan: &mut Scan, resume: Resume, _sim_world: &crate::World) -> Boundary {
             scan.advance(self, resume)
         }
         fn shuffle(&mut self, items: &mut [u32]) {
@@ -541,6 +562,7 @@ mod tests {
             Selection { fields: self.f, count: self.list.len(), candidate }
         }
         fn edit_object(&mut self, op: ObjectEdit<'_>) {
+            let sim_world = &crate::World::new();
             match op {
                 ObjectEdit::Created(_) => unreachable!("creation only runs in effects"),
                 ObjectEdit::Clear => self.list.clear(),
@@ -550,7 +572,7 @@ mod tests {
                     let mut units = std::mem::take(&mut self.list);
                     units.retain(|&id| {
                         let (unit, class, owner, _, _) = self.units[id as usize];
-                        unit.is_some() && accepts_class(self, &filter, class) && owners.contains(&owner)
+                        unit.is_some() && accepts_class(self, &filter, class, sim_world) && owners.contains(&owner)
                     });
                     self.list = units;
                 }
@@ -561,7 +583,7 @@ mod tests {
                     for &player in players {
                         for id in self.chains[player as usize].clone() {
                             let class = self.units[id as usize].1;
-                            if accepts_class(self, filter, class) {
+                            if accepts_class(self, filter, class, sim_world) {
                                 self.list.push(id);
                             }
                         }
@@ -582,54 +604,58 @@ mod tests {
 
     #[test]
     fn a_static_object_collects_its_owners_units_once_and_then_picks_on_the_map() {
+        let sim_world = &mut crate::World::new();
         let mut w = world(fields());
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         // the dead unit 2 and the later part 4 dropped; the tree kept; shuffled (reversed here)
         assert_eq!(w.list, vec![3, 0]);
         assert!(w.f.mIsSelectOnMap);
         assert_eq!(w.log, ["shuffle"]);
         // picked on the map: no rebuild, the first passing unit ends the loop
         w.log.clear();
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![3, 0]);
         assert!(w.log.is_empty());
         // the dead included
         let mut w = world(fields());
-        assert!(evaluate(&mut w, true));
+        assert!(evaluate(&mut w, true, sim_world));
         assert_eq!(w.list, vec![3, 2, 0]);
     }
 
     #[test]
     fn final_limit_is_applied_before_marking_a_static_selection() {
+        let sim_world = &mut crate::World::new();
         let mut w = world(EeScenarioObjectFields { mMaxCount: 0, ..fields() });
-        assert!(!evaluate(&mut w, false));
+        assert!(!evaluate(&mut w, false, sim_world));
         assert_eq!(w.log, ["shuffle"]);
         assert!(w.list.is_empty());
         assert!(!w.f.mIsSelectOnMap);
         w.f.mMaxCount = 1;
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, [3]);
         assert!(w.f.mIsSelectOnMap);
     }
 
     #[test]
     fn min_and_max_counts_and_a_dynamic_object() {
+        let sim_world = &mut crate::World::new();
         let mut w = world(EeScenarioObjectFields { mMinCount: 3, ..fields() });
-        assert!(!evaluate(&mut w, false));
+        assert!(!evaluate(&mut w, false, sim_world));
         assert!(w.list.is_empty());
         assert!(!w.f.mIsSelectOnMap);
         let mut w = world(EeScenarioObjectFields { mMaxCount: 1, mIsDynamic: true, ..fields() });
         w.list = vec![1];
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![3]);
         assert!(!w.f.mIsSelectOnMap);
     }
 
     #[test]
     fn the_parents_units_of_the_owners_players() {
+        let sim_world = &mut crate::World::new();
         // owner 4: every computer (player 2)
         let mut w = world(EeScenarioObjectFields { mParent: 6, mOwner: 4, ..fields() });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.log[0], "parent 6 0");
         assert_eq!(w.list, vec![1]);
     }
@@ -658,6 +684,7 @@ mod tests {
 
     #[test]
     fn failed_state_still_draws_the_selection_player_for_eligible_members() {
+        let sim_world = &mut crate::World::new();
         let mut w = world(EeScenarioObjectFields {
             mHasStateCheck: 1,
             mState: 99,
@@ -667,18 +694,19 @@ mod tests {
             ..fields()
         });
         w.list = vec![0, 2, 4, 5]; // living, dead, later part, missing
-        assert!(!evaluate(&mut w, false));
+        assert!(!evaluate(&mut w, false, sim_world));
         assert_eq!(w.log, ["draw 1 2"]);
     }
 
     #[test]
     fn the_filters() {
+        let sim_world = &mut crate::World::new();
         // the state: units with command 7 (only complex units have one)
         let mut w = world(EeScenarioObjectFields { mHasStateCheck: 1, mState: 7, ..fields() });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![0]);
         let mut w = world(EeScenarioObjectFields { mHasStateCheck: 2, mState: 7, ..fields() });
-        assert!(!evaluate(&mut w, false));
+        assert!(!evaluate(&mut w, false, sim_world));
         // the attribute in [20, 60], then outside it
         let mut w = world(EeScenarioObjectFields {
             mHasAttributeCheck: 1,
@@ -687,35 +715,35 @@ mod tests {
             mAttributeMax: 60,
             ..fields()
         });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![0]);
         let mut w =
             world(EeScenarioObjectFields { mHasAttributeCheck: 2, mAttributeMin: 20, mAttributeMax: 60, ..fields() });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![3]);
         // selected by every human (player 1): only unit 3
         let mut w = world(EeScenarioObjectFields { mSelectedByCheck: 1, mSelectedByPlayer: 3, ..fields() });
         w.selected = vec![(1, 3)];
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![3]);
         // visible by player 2 (7 = player 1 is unseen by all: 8 = player 2 sees every unit)
         let mut w = world(EeScenarioObjectFields { mVisibleByCheck: 1, mVisibleByPlayer: 8, ..fields() });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![3, 0]);
         let mut w = world(EeScenarioObjectFields { mVisibleByCheck: 1, mVisibleByPlayer: 7, ..fields() });
-        assert!(!evaluate(&mut w, false));
+        assert!(!evaluate(&mut w, false, sim_world));
         // in the area (unit 0 only); without the area nothing passes either way
         let mut w = world(EeScenarioObjectFields { mInAreaCheck: 1, mArea: 2, ..fields() });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![0]);
         let mut w = world(EeScenarioObjectFields { mInAreaCheck: 2, mArea: 9, ..fields() });
-        assert!(!evaluate(&mut w, false));
+        assert!(!evaluate(&mut w, false, sim_world));
         // near the target (unit 3 only), not near it
         let mut w = world(EeScenarioObjectFields { mNearCheck: 1, mNearObject: 1, ..fields() });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![3]);
         let mut w = world(EeScenarioObjectFields { mNearCheck: 2, mNearObject: 1, ..fields() });
-        assert!(evaluate(&mut w, false));
+        assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![0]);
     }
 }

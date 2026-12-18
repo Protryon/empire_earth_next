@@ -4,12 +4,18 @@
 use crate::combat::world::ShotClass;
 use crate::world::game_hooks::GameWorld;
 /// `unit->SetTransformation(*m, true)` (its x and y are its last column).
-pub(crate) fn cg_set_transformation(owner: &dyn GameWorld, unit: u64, m: &ee_base::math::types::GeTransformation) {
+pub(crate) fn cg_set_transformation(
+    owner: &dyn GameWorld,
+    unit: u64,
+    m: &ee_base::math::types::GeTransformation,
+    sim_world: &mut crate::World,
+) {
     crate::units::u12a_small::set_transformation(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
         unit,
         &m.m,
         true,
+        sim_world,
     );
 }
 

@@ -27,9 +27,9 @@ const TAG_HOME: u32 = u32::from_le_bytes(*b"CBMH");
 /// The unit's reads and writes the steps make (the game's: pm_host.rs).
 pub trait FlightHost {
     /// `EECombatFindDropLocation(unit, NULL, target)`'s target
-    fn drop_target(&mut self, obj: u64) -> [f32; 3];
+    fn drop_target(&mut self, obj: u64, sim_world: &mut crate::World) -> [f32; 3];
     /// `EEUpdateUnitTile(&matrix, unit, &x, &y)`
-    fn update_tile(&mut self, obj: u64, m: &[f32; 16]);
+    fn update_tile(&mut self, obj: u64, m: &[f32; 16], sim_world: &mut crate::World);
     /// `EECombatCapture(tag, in, out)`: a record of the two byte ranges while the capture runs
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]);
 }
@@ -75,14 +75,14 @@ pub(super) enum FlightResume {
 }
 
 impl FlightQuery {
-    pub(super) fn resolve(self, h: &mut impl FlightHost, obj: u64) -> FlightResume {
+    pub(super) fn resolve(self, h: &mut impl FlightHost, obj: u64, sim_world: &mut crate::World) -> FlightResume {
         match self {
             Self::Arc(input) => {
                 let out = arc(&input);
                 capture(h, TAG_ARC, &input, &out);
                 FlightResume::Launch(out)
             }
-            Self::Drop => FlightResume::Home(h.drop_target(obj)),
+            Self::Drop => FlightResume::Home(h.drop_target(obj, sim_world)),
         }
     }
 }
@@ -133,9 +133,9 @@ impl FlightRecord {
         Self { tag: if target.is_some() { TAG_HOME } else { TAG_ACCELERATE }, input, output }
     }
 
-    pub(super) fn publish(self, h: &mut impl FlightHost, obj: u64) {
+    pub(super) fn publish(self, h: &mut impl FlightHost, obj: u64, sim_world: &mut crate::World) {
         capture(h, self.tag, &self.input, &self.output);
-        h.update_tile(obj, &self.output.matrix);
+        h.update_tile(obj, &self.output.matrix, sim_world);
     }
 }
 
@@ -149,13 +149,18 @@ fn with_ground(mut input: EeCombatFlightIn, ground: impl FnOnce([f32; 3]) -> f32
 }
 
 /// Publish CBPS before the tile callback, even when the projectile did not move.
-pub(super) fn projectile_step2<H: FlightHost + ?Sized>(h: &mut H, obj: u64, input: EeCombatFlightIn) {
+pub(super) fn projectile_step2<H: FlightHost + ?Sized>(
+    h: &mut H,
+    obj: u64,
+    input: EeCombatFlightIn,
+    sim_world: &mut crate::World,
+) {
     let out: EeCombatFlightOut = projectile_step(&input);
     capture(h, TAG_PROJECTILE_STEP, &input, &out);
     if out.moved == 0 {
         return;
     }
-    h.update_tile(obj, &out.matrix);
+    h.update_tile(obj, &out.matrix, sim_world);
 }
 
 fn advance(mut input: EeCombatFlightIn, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut) {
@@ -406,11 +411,11 @@ mod tests {
     }
 
     impl FlightHost for Unit {
-        fn drop_target(&mut self, _: u64) -> [f32; 3] {
+        fn drop_target(&mut self, _: u64, _sim_world: &mut crate::World) -> [f32; 3] {
             self.log.push("drop".into());
             self.target
         }
-        fn update_tile(&mut self, _: u64, m: &[f32; 16]) {
+        fn update_tile(&mut self, _: u64, m: &[f32; 16], _sim_world: &mut crate::World) {
             self.log.push("tile".into());
             self.tile = Some(*m);
         }
@@ -426,6 +431,7 @@ mod tests {
 
     #[test]
     fn projectile_step0_launches_on_the_arc_of_the_launcher_speed() {
+        let sim_world = &mut crate::World::new();
         let mut u = Unit {
             location: identity_at(1.0, 2.0, 3.0),
             flight_time: 500,
@@ -437,8 +443,10 @@ mod tests {
             ..Default::default()
         };
         let input = u.launch_arc(1);
-        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1) else { unreachable!() };
-        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1);
+        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1, sim_world) else {
+            unreachable!()
+        };
+        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1, sim_world);
         assert_eq!(u.contact, Some([1.0, 2.0, 3.0]));
         // the launcher's speed is too small: the projectile's own is read
         assert_eq!(u.log, ["launch true", "launch false", "CBPA", "CBPJ", "tile"]);
@@ -493,21 +501,25 @@ mod tests {
 
     #[test]
     fn a_meteor_reads_its_top_speed_and_no_launch_speed() {
+        let sim_world = &mut crate::World::new();
         let mut u = Unit { meteor: true, max_velocity: 30.0, ..Default::default() };
         let input = u.launch_arc(1);
-        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1) else { unreachable!() };
-        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1);
+        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1, sim_world) else {
+            unreachable!()
+        };
+        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1, sim_world);
         assert_eq!(u.log, ["max_velocity", "CBPA", "CBPJ", "tile"]);
     }
 
     #[test]
     fn projectile_step2_reads_the_ground_only_at_or_below_height_0() {
+        let sim_world = &mut crate::World::new();
         let mut u = Unit { location: identity_at(5.0, 5.0, 2.0), ..Default::default() };
         let input = with_ground(u.projectile_motion(1), |_| {
             u.log.push("ground".into());
             u.ground
         });
-        projectile_step2(&mut u, 1, input);
+        projectile_step2(&mut u, 1, input, sim_world);
         // above height 0: no ground read, no move
         assert_eq!(u.log, ["CBPS"]);
         let mut u = Unit {
@@ -521,12 +533,13 @@ mod tests {
             u.log.push("ground".into());
             u.ground
         });
-        projectile_step2(&mut u, 1, input);
+        projectile_step2(&mut u, 1, input, sim_world);
         assert_eq!(u.log, ["ground", "CBPS", "tile"]);
     }
 
     #[test]
     fn the_missile_boosts_then_homes() {
+        let sim_world = &mut crate::World::new();
         use crate::units::{
             pm::{Kind, StepStart},
             step::UnitStep,
@@ -552,13 +565,13 @@ mod tests {
         assert_eq!(unit.complex.mVelocity, record.output.speed);
         assert_eq!(record.input.max_angular, 0.);
         assert_eq!(record.output.speed, 3.);
-        record.publish(&mut host, handle);
+        record.publish(&mut host, handle, sim_world);
         assert_eq!(host.log, ["CBMA", "tile"]);
 
         world.units_mut().get_mut(key).unwrap().complex.mFlightTime = 0;
         let home = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Missile, 0);
         let StepStart::Query(query) = home else { panic!("missing target query") };
-        let resume = query.resolve(&mut host, handle);
+        let resume = query.resolve(&mut host, handle, sim_world);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.physical_model.location.m[2][3] = 9.;
         unit.complex.mVelocity = 4.;
@@ -567,12 +580,13 @@ mod tests {
         let unit = world.units().get(key).unwrap();
         assert_eq!(unit.complex.mInitialContactLocation.z, 10.);
         assert_eq!(unit.complex.mVelocity, record.output.speed);
-        record.publish(&mut host, handle);
+        record.publish(&mut host, handle, sim_world);
         assert_eq!(host.log, ["CBMA", "tile", "drop", "CBMH", "tile"]);
     }
 
     #[test]
     fn projectile_reads_the_post_capture_origin_without_replacing_contact() {
+        let sim_world = &mut crate::World::new();
         use crate::units::{
             pm::{Kind, StepStart},
             step::UnitStep,
@@ -585,7 +599,7 @@ mod tests {
         let start = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Projectile, 0);
         let StepStart::Query(query) = start else { panic!("arc capture skipped") };
         let mut host = Unit::default();
-        let resume = query.resolve(&mut host, handle);
+        let resume = query.resolve(&mut host, handle, sim_world);
         assert_eq!(host.log, ["CBPA"]);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.complex.mProjectileStart = ee_base::math::types::Ge3DPoint::new(1., 4., 2.);
@@ -595,7 +609,7 @@ mod tests {
         assert_eq!(world.units().get(key).unwrap().complex.mInitialContactLocation.x, 5.);
         assert_eq!((shot.input.start, shot.input.yaw), ([1., 4., 2.], 0.25));
         let expected = shot.output.matrix;
-        shot.publish(&mut host, handle);
+        shot.publish(&mut host, handle, sim_world);
         assert_eq!(host.log, ["CBPA", "CBPJ", "tile"]);
         let quiet = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
         let StepStart::Flight(record) = quiet else { panic!("unexpected callback") };

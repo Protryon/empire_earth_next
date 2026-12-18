@@ -77,7 +77,7 @@ impl FixtureReads for World {
     }
 }
 impl QueryHost for World {
-    fn complex_unit(&mut self, object: u64) -> u64 {
+    fn complex_unit(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
         self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
     }
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -86,7 +86,7 @@ impl QueryHost for World {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::GoalTarget, object)).copied().unwrap_or(0)
     }
-    fn unit_player(&mut self, object: u64) -> u64 {
+    fn unit_player(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
     fn attack_target(&mut self) -> u64 {
@@ -107,10 +107,10 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
-    fn other_continent(&mut self, _: u64, _: u64) -> bool {
+    fn other_continent(&mut self, _: u64, _: u64, _sim_world: &mut crate::World) -> bool {
         self.separate
     }
-    fn obstruction(&mut self, _: u64, _: u64) -> Option<Obstruction> {
+    fn obstruction(&mut self, _: u64, _: u64, _sim_world: &crate::World) -> Option<Obstruction> {
         self.log.push(Line);
         self.obstruction
     }
@@ -254,11 +254,12 @@ fn reach_tries_the_direct_test_the_link_then_the_connection_with_the_target() {
 }
 
 fn bordering(unit: (i32, i32), target: (i32, i32), size: u32, range: f32, blocked: &[usize]) -> (bool, World) {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
     w.tile(UNIT, unit.0, unit.1).tile(TARGET, target.0, target.1).set(Field::TileSize, TARGET, size);
     w.real(Field::Range, UNIT, range);
     w.blocked = blocked.to_vec();
-    let r = on_tile_bordering(&mut w, UNIT, TARGET);
+    let r = on_tile_bordering(&mut w, UNIT, TARGET, sim_world);
     (r, w)
 }
 
@@ -368,46 +369,50 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
 
 #[test]
 fn an_attack_off_the_map_or_on_another_continent_leaves_the_tile() {
+    let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
     w.tile(TARGET, -10000, 3);
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, None));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (false, None));
     let mut w = reachable_world();
     w.separate = true;
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, None));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (false, None));
 }
 
 #[test]
 fn a_unit_that_does_not_move_or_is_close_reaches_at_once() {
+    let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
     w.real(Field::ClassMaxVelocity, UNIT, 0.0);
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (true, Some((0, 0))));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (true, Some((0, 0))));
     let mut w = reachable_world();
     w.set(Field::Domains, UNIT, 1);
-    assert!(attack_reachable(&mut w, UNIT, TARGET).0);
+    assert!(attack_reachable(&mut w, UNIT, TARGET, sim_world).0);
     let mut w = reachable_world();
     w.real(Field::DistanceSquared, TARGET, 9.0);
-    assert!(attack_reachable(&mut w, UNIT, TARGET).0);
+    assert!(attack_reachable(&mut w, UNIT, TARGET, sim_world).0);
     // a range below the square root of 2 counts as 2
     let mut w = reachable_world();
     w.real(Field::Range, UNIT, 0.5).real(Field::DistanceSquared, TARGET, 2.0);
-    assert!(attack_reachable(&mut w, UNIT, TARGET).0);
+    assert!(attack_reachable(&mut w, UNIT, TARGET, sim_world).0);
     assert!(w.paths.is_empty());
 }
 
 #[test]
 fn a_contained_unit_or_target_searches_no_path() {
+    let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
     w.set(Field::Container, TARGET, 1);
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, Some((0, 0))));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (false, Some((0, 0))));
     assert!(w.paths.is_empty());
 }
 
 #[test]
 fn the_path_window_is_the_two_tiles_grown_by_twice_the_sight() {
+    let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
     w.first_tile = Some((18, 13));
     // the first tile (18, 13) is 5 from (20, 14): within the range squared 9
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (true, Some((18, 13))));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (true, Some((18, 13))));
     let path = w.paths[0];
     // sight 6.2 > 9? no: the range squared 9 is the radius (ceil 9), margin 18; bounds top 10-18 -> 0, left 0,
     // bottom min(14 + 18, 24), right min(20 + 18, 24); the limit max(116, 18) * 2 capped at 35
@@ -423,20 +428,21 @@ fn the_path_window_is_the_two_tiles_grown_by_twice_the_sight() {
     );
     // the first tile out of range
     w.first_tile = Some((10, 13));
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, Some((10, 13))));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (false, Some((10, 13))));
     // no path: the tile stays (0, 0)
     w.first_tile = None;
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, Some((0, 0))));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (false, Some((0, 0))));
 }
 
 #[test]
 fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_tile() {
+    let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
     w.real(Field::Range, UNIT, 1.0).real(Field::LineOfSight, UNIT, 2.2);
     w.set(Field::TileSize, TARGET, 3);
     w.footprint = (19, 13);
     w.set(Field::MapSize, 0, 200);
-    attack_reachable(&mut w, UNIT, TARGET);
+    attack_reachable(&mut w, UNIT, TARGET, sim_world);
     let path = w.paths[0];
     // the range 1 counts 2; the sight 2.2 > 2: radius ceil(2.2) 3, margin 6; the limit 9*9+3*3 = 90 -> 35
     assert_eq!(
@@ -453,18 +459,20 @@ fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_
 
 #[test]
 fn a_legionnaires_special_attack_reaches_by_its_heal_range() {
+    let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
     w.set(Field::UnitType, UNIT, W_TYPE_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
     w.real(Field::HealRange, UNIT, 11.0);
-    assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (true, Some((0, 0))));
+    assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (true, Some((0, 0))));
 }
 
 #[test]
 fn the_short_limit_is_doubled() {
+    let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
     w.tile(TARGET, 12, 10).real(Field::Range, UNIT, 1.0).real(Field::LineOfSight, UNIT, 1.0);
     w.real(Field::DistanceSquared, TARGET, 4.0);
-    attack_reachable(&mut w, UNIT, TARGET);
+    attack_reachable(&mut w, UNIT, TARGET, sim_world);
     let path = w.paths[0];
     // margin 2 * ceil(2) = 4, the squared distance 4: limit 4 * 2 = 8
     assert_eq!(path.limit, 8);
@@ -480,16 +488,16 @@ const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
 impl World {
-    fn begin_shot(&mut self, unit: u64) -> Option<u32> {
+    fn begin_shot(&mut self, unit: u64, sim_world: &mut crate::World) -> Option<u32> {
         use crate::combat::query_views::QueryReads;
-        let count = self.weapon_tag_count(unit);
+        let count = self.weapon_tag_count(sim_world, unit);
         if self.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
             return None;
         }
         if let Some(time) = ReloadSource::Expired.duration(self.reload_timer(unit), || self.reload_time(unit)) {
             self.log.push(Reload(time));
         }
-        if self.fire_over_walls(unit) && self.firing_high(unit) {
+        if self.fire_over_walls(unit) && self.firing_high(sim_world, unit) {
             if let Some(time) = ReloadSource::HighShot.duration(self.reload_timer(unit), || self.reload_time(unit)) {
                 self.log.push(Reload(time));
             }
@@ -498,17 +506,17 @@ impl World {
     }
 }
 
-fn fire_shot(h: &mut World, unit: u64) {
-    let tags = h.begin_shot(unit);
-    super::fire_shot(h, unit, tags);
+fn fire_shot(h: &mut World, unit: u64, sim_world: &mut crate::World) {
+    let tags = h.begin_shot(unit, sim_world);
+    super::fire_shot(h, unit, tags, sim_world);
 }
 
 impl ShotHost for World {
-    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind, sim_world: &mut crate::World) -> HitResult {
         use crate::combat::query_views::QueryReads;
         if kind == HitKind::Obstacle {
-            let other = self.unit_player(target);
-            let player = self.unit_player(unit);
+            let other = self.unit_player(target, sim_world);
+            let player = self.unit_player(unit, sim_world);
             let id = self.player_id(other);
             if other == player || !self.is_enemy(player, id) {
                 return HitResult::Friendly;
@@ -523,18 +531,18 @@ impl ShotHost for World {
         }
         HitResult::Complete
     }
-    fn launch_stored(&mut self, _: u64) {
+    fn launch_stored(&mut self, _: u64, _sim_world: &mut crate::World) {
         self.log.push(StoredMissile);
     }
-    fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
+    fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool, _sim_world: &mut crate::World) {
         assert_eq!(point, [1., 2., 3.]);
         self.log.push(if turret { Turret } else { Launch });
     }
-    fn idle(&mut self, _: u64) {
+    fn idle(&mut self, _: u64, _sim_world: &mut crate::World) {
         self.log.push(Idle);
     }
 
-    fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan) {
+    fn aim(&mut self, unit: u64, sim_world: &mut crate::World) -> (u64, [f32; 3], ShotPlan) {
         use crate::combat::query_views::QueryReads;
         self.log.push(Drop);
         (
@@ -545,24 +553,24 @@ impl ShotHost for World {
                 turret: self.turret,
                 check_line: self.range(unit) > 1. && !self.fire_over_walls(unit),
                 unit_type: self.unit_type(unit),
-                special: self.special_attack(unit),
+                special: self.special_attack(sim_world, unit),
             },
         )
     }
 
-    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>) {
+    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>, sim_world: &mut crate::World) {
         for event in events {
-            self.show(unit, event);
+            self.show(unit, event, sim_world);
         }
     }
 }
 
 impl World {
-    fn show(&mut self, unit: u64, effect: ShotEvent) {
+    fn show(&mut self, unit: u64, effect: ShotEvent, sim_world: &mut crate::World) {
         use crate::combat::query_views::QueryReads;
         if matches!(&effect, ShotEvent::Trail { .. })
             && self.category(unit) == W_CATEGORY_LAND_CITIZEN
-            && !self.high_tech_tools(unit)
+            && !self.high_tech_tools(sim_world, unit)
         {
             return;
         }
@@ -571,13 +579,13 @@ impl World {
             self.set(Field::WeaponTag, unit, tag);
         }
         if matches!(&effect, ShotEvent::Special { .. }) {
-            let last = self.weapon_tag_count(unit).wrapping_sub(1);
-            if self.weapon_tag(unit) != last {
+            let last = self.weapon_tag_count(sim_world, unit).wrapping_sub(1);
+            if self.weapon_tag(sim_world, unit) != last {
                 self.set_weapon_tag(unit, last);
             }
         }
         let output = match effect {
-            ShotEvent::Finish(end) => return self.finish_shot(unit, end),
+            ShotEvent::Finish(end) => return self.finish_shot(unit, end, sim_world),
             ShotEvent::Impact(Obstruction::Unit(unit)) if self.sparks == Some(unit) => Sparks(unit),
             ShotEvent::Impact(Obstruction::Unit(_)) => return,
             ShotEvent::Impact(Obstruction::Terrain(tile)) => Terrain(tile),
@@ -598,15 +606,15 @@ impl World {
         self.log.push(output);
     }
 
-    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>) {
+    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>, sim_world: &mut crate::World) {
         self.finished.push(end.is_some());
         let Some(end) = end else { return };
         use crate::combat::query_views::QueryReads;
         let changes = end.changes(
             capital(self.unit_type(unit)),
-            self.special_attack(unit),
+            self.special_attack(sim_world, unit),
             self.ammunition,
-            self.weapon_tag(unit),
+            self.weapon_tag(sim_world, unit),
         );
         if let Some(left) = changes.ammunition {
             self.log.push(Ammo(left));
@@ -678,18 +686,17 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     let random = world.shared.random.clone();
     random.set_seed(1);
     let session = Arc::new(TestOwner(Mutex::new(world)));
-    let observer = session.clone();
-    random.set_trace(Some(Arc::new(move |stream, _| {
+    random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
         stream.set_trace(None);
-        let owner: &dyn GameWorld = observer.as_ref();
-        owner.update(|w| {
+        {
+            let w = &mut *_sim_world;
             let shooter = w.units_mut().get_mut(key).unwrap();
             assert_eq!(shooter.complex.mReloadTimer, 0);
             shooter.complex.mIsFiringHigh = true;
-        });
-    })));
+        }
+    });
     let owner: &dyn GameWorld = session.as_ref();
-    let shot = || ShotTrigger::Direct { class }.timing(owner, unit);
+    let shot = || owner.update(|sim_world| ShotTrigger::Direct { class }.timing(owner, unit, sim_world));
     assert_eq!(shot(), (0, Some(ShotLaunch { class, tags: Some(0) })));
     assert_eq!(random.seed(), 1_210_316_419);
     let timer = || owner.inspect(|w| w.units().get(key).unwrap().complex.mReloadTimer);
@@ -706,18 +713,17 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     // A new arena can reuse the exact key sampled by the shooter. Its
     // timer and launch must be independent of the retired stream.
     owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0);
-    let observer = session.clone();
-    random.set_trace(Some(Arc::new(move |stream, _| {
+    random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
         stream.set_trace(None);
-        let owner: &dyn GameWorld = observer.as_ref();
-        owner.update(|w| {
+        {
+            let w = &mut *_sim_world;
             *w = crate::World::new();
             let mut replacement = Box::new(crate::world::Unit::new(true));
             replacement.complex.mReloadTimer = 47;
             let (next, _) = w.units_mut().insert(replacement, false);
             assert_eq!(next, key);
-        });
-    })));
+        }
+    });
     assert_eq!(shot(), (0, None));
     assert_eq!(timer(), 47);
 }
@@ -833,9 +839,10 @@ fn shot_world(shot: ShotClass) -> World {
 
 #[test]
 fn a_missile_base_only_launches_its_missile() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass::default());
     w.set(Field::UnitType, UNIT, W_TYPE_CP_MISSILE_BASE);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![StoredMissile]);
     assert_eq!(w.finished, [false]);
     assert!(w.acts.is_empty());
@@ -843,13 +850,14 @@ fn a_missile_base_only_launches_its_missile() {
 
 #[test]
 fn the_reload_timer_is_drawn_when_run_out_and_half_again_when_firing_high_over_walls() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass::default());
     w.set(Field::ReloadTimer, UNIT, 0).set(Field::ReloadTime, UNIT, 2500);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log[0], Reload(2500));
     let mut w = shot_world(ShotClass::default());
     w.set(Field::FireOverWalls, UNIT, 1).set(Field::FiringHigh, UNIT, 1).set(Field::ReloadTimer, UNIT, 1001);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     // lrintf(1001 * 1.5) = 1502 (1501.5 to even)
     assert_eq!(w.log[0], Reload(1502));
     // over walls the line is not tested
@@ -858,8 +866,9 @@ fn the_reload_timer_is_drawn_when_run_out_and_half_again_when_firing_high_over_w
 
 #[test]
 fn a_direct_shot_hits_the_target_or_its_blocker() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass::default());
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Line, Hit(w.drop_target)]);
     assert_eq!(w.finished, [true]);
     // the weapon tag point moves on (0 + 1) % 3
@@ -872,123 +881,129 @@ fn a_direct_shot_hits_the_target_or_its_blocker() {
     w.handles.insert((Link::Player, BLOCKER), ENEMY);
     w.set(Field::PlayerId, ENEMY, 3);
     w.reads.insert((Field::Enemy, PLAYER), 1);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log.last(), Some(&Hit(BLOCKER)));
 
     // an allied blocker only sparks (when its class has sparks)
     w.reads.insert((Field::Enemy, PLAYER), 0);
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert!(w.log == [Drop, Line]);
     w.sparks = Some(BLOCKER);
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log.last(), Some(&Sparks(BLOCKER)));
 
     // open ground blocks: the sparks on its tile
     let mut w = shot_world(ShotClass::default());
     w.obstruction = Some(Obstruction::Terrain([7, 9]));
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log.last(), Some(&Terrain([7, 9])));
 
     // a melee unit (range 1) or no target: no line test
     let mut w = shot_world(ShotClass::default());
     w.real(Field::Range, UNIT, 1.0);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
 }
 
 #[test]
 fn a_projectile_class_launches_from_the_model_or_its_turrets() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Launch]);
     w.turret = true;
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Turret]);
     // a legionnaire without its special attack hits directly
     w.set(Field::UnitType, UNIT, W_TYPE_ROMAN_LEGIONNAIRE);
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     // with it, it throws (and plays no shot effect)
     w.set(Field::SpecialAttack, UNIT, 1);
     w.shot.shot_effect = true;
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Launch]);
 }
 
 #[test]
 fn a_capital_ships_special_attack_fires_from_its_last_tag_point_once() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
     w.set(Field::UnitType, UNIT, W_TYPE_SP15_CAPITAL_SHIP).set(Field::SpecialAttack, UNIT, 1);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Special, Hit(w.drop_target), CanAttack, Idle, EndSpecial,]);
     // the last tag point (2) set; the mock keeps the read at 0, so the next is (0 + 1) % 3 = 1
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 2), Effect::WeaponTag(UNIT, 1)]);
     // a capital ship skips its last (special) tag point in the turn
     let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
     w.set(Field::UnitType, UNIT, W_TYPE_CAPITAL_SHIP_YAMATO).set(Field::WeaponTag, UNIT, 1);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 0)]);
 }
 
 #[test]
 fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
+    let sim_world = &mut crate::World::new();
     let all = ShotClass { muzzle_flash: true, shot_effect: true, ..Default::default() };
     let mut w = shot_world(all);
     w.real(Field::Range, UNIT, 1.0);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash, Between]);
     w.drop_target = 0;
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash, At]);
     w.set(Field::Category, UNIT, W_CATEGORY_LAND_CITIZEN);
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash]);
     w.set(Field::HighTechTools, UNIT, 1);
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash, At]);
     // no tag points: no effect and the weapon tag point stays 0
     w.set(Field::TagCount, UNIT, 0);
     w.log.clear();
     w.acts.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     assert!(w.acts.is_empty());
 }
 
 #[test]
 fn trail_delivery_precedes_ammunition_and_tag_advance() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass { ammunition: true, shot_effect: true, ..Default::default() });
     w.ammunition = 2;
     // Reentry can replace the tag. Finish the shot using the new live tag.
     w.tag_during_trail = Some(1);
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert!(w.log.ends_with(&[Between, Ammo(1)]));
     assert_eq!(w.acts, [Effect::WeaponTag(UNIT, 2)]);
 }
 
 #[test]
 fn the_ammunition_runs_down_and_the_last_round_ends_the_flight() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass { ammunition: true, ..Default::default() });
     w.ammunition = 4;
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log.last(), Some(&Ammo(3)));
     w.ammunition = 1;
     w.log.clear();
-    fire_shot(&mut w, UNIT);
+    fire_shot(&mut w, UNIT, sim_world);
     assert!(w.log.ends_with(&[Ammo(0), EndFlight]));
 }
 
 #[test]
 fn stored_queries_distinguish_an_unset_tile_from_zero() {
+    let sim_world = &mut crate::World::new();
     // Exercise the complete callback table with a world owned by this invocation.
     use crate::combat::cg_query::QueryContext;
     use std::cell::RefCell;
@@ -1009,14 +1024,15 @@ fn stored_queries_distinguish_an_unset_tile_from_zero() {
     };
     let mut host = host;
     let h = &mut Stored::new(&mut host);
-    assert_eq!(attack_reachable(h, UNIT, TARGET), (false, Some((0, 0))));
+    assert_eq!(attack_reachable(h, UNIT, TARGET, sim_world), (false, Some((0, 0))));
     *fixture(Some(&ctx)) =
         World { reads: reachable_world().tile(TARGET, -10000, 0).reads.clone(), ..Default::default() };
-    assert_eq!(attack_reachable(h, UNIT, TARGET), (false, None));
+    assert_eq!(attack_reachable(h, UNIT, TARGET, sim_world), (false, None));
 }
 
 #[test]
 fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
+    let sim_world = &mut crate::World::new();
     use crate::combat::query_views::QueryReads;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
@@ -1046,7 +1062,7 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     assert_eq!(crate::combat::damage::tile_occupants(&world, 3, 1), [13, 12]);
     assert!(crate::combat::damage::tile_occupants(&world, -1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.
-    stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false);
+    stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false, sim_world);
 }
 
 #[test]

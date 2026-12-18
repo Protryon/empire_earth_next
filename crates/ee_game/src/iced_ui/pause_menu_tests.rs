@@ -36,17 +36,17 @@ struct FakeOptionsHost {
 
 impl FakeOptionsHost {
     /// The menu's open run, then its texts read from the model.
-    fn opened(mut self) -> (Texts, Model) {
+    fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
         let state = std::sync::Mutex::new(crate::screens::main_game_options::MainGameOptions::new());
         let open = crate::screens::main_game_options::EE_SCREENS_GO_OPEN;
-        assert_eq!(crate::screens::main_game_options::dispatch(&mut self, &state, open), Some(0));
+        assert_eq!(crate::screens::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
         let model = self.model.clone();
-        (Texts::read(&mut self, &model), model)
+        (Texts::read(&mut self, &model, sim_world), model)
     }
 }
 
 impl OptionsHost for FakeOptionsHost {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::HotKey;
         use crate::screens::main_game_options::*;
         let m = &mut self.model;
@@ -70,13 +70,13 @@ impl OptionsHost for FakeOptionsHost {
         }
     }
 
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         if which == crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
             self.model.set_label(arg, text);
         }
     }
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -133,7 +133,8 @@ fn set_texts_clears_hover_and_updates_mode() {
 
 #[test]
 fn texts_read_single_player_host() {
-    let (t, model) = FakeOptionsHost { is_server: true, ..Default::default() }.opened();
+    let sim_world = &mut ee_sim::World::new();
+    let (t, model) = FakeOptionsHost { is_server: true, ..Default::default() }.opened(sim_world);
     assert_eq!(
         model.hot_key(1, crate::iced_ui::nav::HotKey::NO_MODIFIER),
         Some(EE_SCREENS_GO_RETURN_TO_GAME),
@@ -156,14 +157,15 @@ fn texts_read_single_player_host() {
 
 #[test]
 fn texts_read_paused_multiplayer_client_and_editor() {
-    let (t, _) = FakeOptionsHost { user_paused: true, multiplayer: true, ..Default::default() }.opened();
+    let sim_world = &mut ee_sim::World::new();
+    let (t, _) = FakeOptionsHost { user_paused: true, multiplayer: true, ..Default::default() }.opened(sim_world);
     assert!(t.user_paused);
     assert_eq!(t.labels[2], "S30666"); // Unpause
     assert!(!t.visible[3] && !t.visible[5] && !t.visible[6]); // SP-only buttons hidden
     assert!(!t.visible[7]); // Save hidden for non-server
 
     let editor = FakeOptionsHost { is_server: true, in_editor: true, hide_resign: true, ..Default::default() };
-    let (te, model) = editor.opened();
+    let (te, model) = editor.opened(sim_world);
     assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_GO_RETURN_TO_EDITOR));
     assert!(te.in_editor);
     assert!(!te.visible[1]); // Resign hidden

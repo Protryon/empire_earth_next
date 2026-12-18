@@ -22,52 +22,54 @@ pub(crate) fn call<C: Cpp + ?Sized>(
     a: u32,
     b: u32,
     f: &mut [f32; 3],
+    sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     Some(match op {
         EE_SCREENS_CURSOR_OP_MOUSE_OK => c.cursor_on_map() as i32,
         EE_SCREENS_CURSOR_OP_PICK => {
-            c.cur_pick(ctx, a);
+            c.cur_pick(ctx, a, sim_world);
             c.cur_has_target(ctx) as i32
         }
         EE_SCREENS_CURSOR_OP_T_DISABLED => {
-            (c.cur_t_on_tile(ctx) && c.cur_t_disabled(ctx) && !c.cur_t_protected(ctx)) as i32
+            (c.cur_t_on_tile(ctx, sim_world) && c.cur_t_disabled(ctx, sim_world) && !c.cur_t_protected(ctx, sim_world))
+                as i32
         }
         EE_SCREENS_CURSOR_OP_AIM => {
             let mut aim = [0.0f32; 3];
-            if c.cur_t_has_complex(ctx) && c.cur_t_has_model(ctx) {
-                let scale = c.cur_t_scale(ctx);
+            if c.cur_t_has_complex(ctx, sim_world) && c.cur_t_has_model(ctx, sim_world) {
+                let scale = c.cur_t_scale(ctx, sim_world);
                 let mut point = [0.0f32; 3];
-                c.cur_t_default_point(ctx, F32Out(&mut point));
-                c.cur_t_place(ctx, point[0] * scale, point[1] * scale, point[2] * scale, F32Out(&mut aim));
+                c.cur_t_default_point(ctx, F32Out(&mut point), sim_world);
+                c.cur_t_place(ctx, point[0] * scale, point[1] * scale, point[2] * scale, F32Out(&mut aim), sim_world);
             } else {
-                aim[0] = c.cur_t_tile_x(ctx) as f32 + 0.5;
-                aim[1] = c.cur_t_tile_y(ctx) as f32 + 0.5;
-                aim[2] = c.cur_t_tile_height(ctx);
+                aim[0] = c.cur_t_tile_x(ctx, sim_world) as f32 + 0.5;
+                aim[1] = c.cur_t_tile_y(ctx, sim_world) as f32 + 0.5;
+                aim[2] = c.cur_t_tile_height(ctx, sim_world);
             }
             *f = aim;
             0
         }
-        EE_SCREENS_CURSOR_OP_CAN_GATHER => c.cur_can_gather(ctx, a) as i32,
+        EE_SCREENS_CURSOR_OP_CAN_GATHER => c.cur_can_gather(ctx, a, sim_world) as i32,
         EE_SCREENS_CURSOR_OP_SEL_CONVERT => {
             c.cur_set_shielded(b != 0);
-            let converts = c.cur_convert(ctx, a);
+            let converts = c.cur_convert(ctx, a, sim_world);
             converts as i32 | if c.cur_shielded() { 2 } else { 0 }
         }
         // the one-call ops (the C++ host's switch until UI lane round 16)
-        EE_SCREENS_CURSOR_OP_FLAGS => c.cur_flags(ctx),
+        EE_SCREENS_CURSOR_OP_FLAGS => c.cur_flags(ctx, sim_world),
         EE_SCREENS_CURSOR_OP_IN_VIEW => c.cur_in_view() as i32,
         EE_SCREENS_CURSOR_OP_RELEASE => {
-            c.cur_release(ctx);
+            c.cur_release(ctx, sim_world);
             0
         }
-        EE_SCREENS_CURSOR_OP_SEEN => c.cur_seen(ctx) as i32,
-        EE_SCREENS_CURSOR_OP_T_TARGETABLE => c.cur_t_targetable(ctx) as i32,
-        EE_SCREENS_CURSOR_OP_CAN_HEAL => c.cur_can_heal(ctx) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_AIR_BASE => c.cur_sel_air_base(ctx, a) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_CRUSADER => c.cur_sel_crusader(ctx, a) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_PRIEST => c.cur_sel_priest(ctx, a) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK => c.cur_sel_can_attack(ctx, a) as i32,
-        EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK => c.cur_cargo_can_attack(ctx, a, b) as i32,
+        EE_SCREENS_CURSOR_OP_SEEN => c.cur_seen(ctx, sim_world) as i32,
+        EE_SCREENS_CURSOR_OP_T_TARGETABLE => c.cur_t_targetable(ctx, sim_world) as i32,
+        EE_SCREENS_CURSOR_OP_CAN_HEAL => c.cur_can_heal(ctx, sim_world) as i32,
+        EE_SCREENS_CURSOR_OP_SEL_AIR_BASE => c.cur_sel_air_base(ctx, a, sim_world) as i32,
+        EE_SCREENS_CURSOR_OP_SEL_CRUSADER => c.cur_sel_crusader(ctx, a, sim_world) as i32,
+        EE_SCREENS_CURSOR_OP_SEL_PRIEST => c.cur_sel_priest(ctx, a, sim_world) as i32,
+        EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK => c.cur_sel_can_attack(ctx, a, sim_world) as i32,
+        EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK => c.cur_cargo_can_attack(ctx, a, b, sim_world) as i32,
         _ => return None,
     })
 }
@@ -79,17 +81,18 @@ mod tests {
 
     #[test]
     fn mouse_pick_and_disabled() {
+        let sim_world = &mut ee_sim::World::new();
         let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
         let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cursor_on_map", &[1, 1, 0]).answer("cur_has_target", &[1]);
         fake.answer("cur_t_on_tile", &[1]).answer("cur_t_disabled", &[1]);
         let mut f = [0.0; 3];
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f), Some(0));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_PICK, 3, 0, &mut f), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_T_DISABLED, 0, 0, &mut f), Some(1));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f, sim_world), Some(1));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f, sim_world), Some(1));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f, sim_world), Some(0));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_PICK, 3, 0, &mut f, sim_world), Some(1));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_T_DISABLED, 0, 0, &mut f, sim_world), Some(1));
         assert_eq!(
             fake.calls(),
             "cursor_on_map()\ncursor_on_map()\ncursor_on_map()\n\
@@ -99,18 +102,19 @@ mod tests {
 
     #[test]
     fn aim_is_the_tile_centre_without_a_model() {
+        let sim_world = &mut ee_sim::World::new();
         let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
         let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cur_t_tile_x", &[4]).answer("cur_t_tile_y", &[6]).answer("cur_t_tile_height", &[2]);
         let mut f = [9.0; 3];
-        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_AIM, 0, 0, &mut f);
+        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_AIM, 0, 0, &mut f, sim_world);
         assert_eq!(f, [4.5, 6.5, 2.0]);
         let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
         let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cur_t_has_complex", &[1]).answer("cur_t_has_model", &[1]).answer("cur_t_scale", &[2]);
-        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_AIM, 0, 0, &mut f);
+        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_AIM, 0, 0, &mut f, sim_world);
         assert_eq!(
             fake.calls(),
             "cur_t_has_complex(cursor)\ncur_t_has_model(cursor)\ncur_t_scale(cursor)\ncur_t_default_point(cursor, out)\n\
@@ -120,31 +124,33 @@ mod tests {
 
     #[test]
     fn gather_and_convert() {
+        let sim_world = &mut ee_sim::World::new();
         let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
         let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cur_convert", &[1]).answer("cur_shielded", &[1]);
         let mut f = [0.0; 3];
-        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_CAN_GATHER, 8, 0, &mut f);
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_SEL_CONVERT, 2, 1, &mut f), Some(3));
+        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_CAN_GATHER, 8, 0, &mut f, sim_world);
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_SEL_CONVERT, 2, 1, &mut f, sim_world), Some(3));
         assert_eq!(
             fake.calls(),
             "cur_can_gather(cursor, 8)\ncur_set_shielded(true)\ncur_convert(cursor, 2)\ncur_shielded()"
         );
-        assert_eq!(call(&mut fake, &mut ctx, 999, 0, 0, &mut f), None);
+        assert_eq!(call(&mut fake, &mut ctx, 999, 0, 0, &mut f, sim_world), None);
     }
 
     #[test]
     fn the_one_call_ops() {
+        let sim_world = &mut ee_sim::World::new();
         let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
         let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cur_flags", &[6]).answer("cur_sel_priest", &[1]);
         let mut f = [0.0; 3];
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_FLAGS, 0, 0, &mut f), Some(6));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_RELEASE, 0, 0, &mut f), Some(0));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_SEL_PRIEST, 4, 0, &mut f), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK, 4, 2, &mut f), Some(0));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_FLAGS, 0, 0, &mut f, sim_world), Some(6));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_RELEASE, 0, 0, &mut f, sim_world), Some(0));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_SEL_PRIEST, 4, 0, &mut f, sim_world), Some(1));
+        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK, 4, 2, &mut f, sim_world), Some(0));
         assert_eq!(
             fake.calls(),
             "cur_flags(cursor)

@@ -83,7 +83,7 @@ pub trait MiniMapHost: CellVisibility {
     /// the tile's sight (None: no tile)
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight>;
     /// `TellTile`: the tile's own doppelgangers of the local player and its living visible units, in its order
-    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>);
+    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, sim_world: &crate::World);
     /// `EETerrainTable::Get(id)->mColor`
     fn terrain_color(&mut self, id: u32) -> [f32; 3];
     // the terrain mesh
@@ -354,7 +354,7 @@ impl EeAppMiniMap {
 
     /// `Redraw` clears the unit layer, lists and counts, then visits each tile's sight,
     /// then each tile's buildings and units, diagonal by diagonal.
-    pub fn redraw(&mut self, h: &mut impl MiniMapHost) {
+    pub fn redraw(&mut self, h: &mut impl MiniMapHost, sim_world: &crate::World) {
         self.cell_pixels.fill(0xf000);
         for i in 0..CELLS {
             self.dots[i].clear();
@@ -368,7 +368,7 @@ impl EeAppMiniMap {
         let mut items = Vec::new();
         for &(x, y) in &order {
             items.clear();
-            h.tile_items(x, y, &mut items);
+            h.tile_items(x, y, &mut items, sim_world);
             for item in &items {
                 if item.unit {
                     self.move_unit(h, item, [OFF_MAP; 2], [item.x, item.y]);
@@ -790,10 +790,19 @@ pub mod live {
         Hide,
         MoveTo([i32; 2]),
     }
-    pub fn move_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, movement: Movement) {
-        if let Some(dot) =
-            crate::units::rec::with_world_unit_in(owner, unit, |world, _, record| UnitDot::read(world, record))
-                .flatten()
+    pub fn move_unit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        movement: Movement,
+        sim_world: &crate::World,
+    ) {
+        if let Some(dot) = crate::units::rec::with_world_unit_in(
+            owner,
+            unit,
+            |world, _, record| UnitDot::read(world, record),
+            sim_world,
+        )
+        .flatten()
         {
             dot.apply(movement);
         }
@@ -821,14 +830,22 @@ pub mod live {
     }
 
     /// Resolve a building's image and placement before entering the renderer.
-    pub(crate) fn building(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64, change: Building, wall: bool) {
+    pub(crate) fn building(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        handle: u64,
+        change: Building,
+        wall: bool,
+        sim_world: &crate::World,
+    ) {
         let add = matches!(change, Building::AddAt(_));
         use crate::units::rec::{with_unit_and_class_in, UnitKey};
         let Some(image) = crate::units::obj_fields::doppelganger_id(handle) else {
             return;
         };
-        let Some(Some((item, [x, y], display, publication))) =
-            with_unit_and_class_in(owner, UnitKey::Doppelganger(image), |world, unit, class| {
+        let Some(Some((item, [x, y], display, publication))) = with_unit_and_class_in(
+            owner,
+            UnitKey::Doppelganger(image),
+            |world, unit, class| {
                 let at = match change {
                     Building::AddAt(source) => {
                         world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
@@ -837,8 +854,9 @@ pub mod live {
                 };
                 let item = EeAppMiniMapItem::from_class(world, unit, class?, Dot::Building(Some(wall)))?;
                 Some((item, at, SightDisplay::new(world), WorldPublication::from_world(world)))
-            })
-        else {
+            },
+            sim_world,
+        ) else {
             return;
         };
         edit(&display, publication.read().view(), |map, viewer| map.building(viewer, &item, x, y, add));

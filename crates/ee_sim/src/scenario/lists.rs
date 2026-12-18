@@ -982,8 +982,8 @@ impl CreateMedia {
     }
 
     #[cfg(not(test))]
-    pub(super) fn choose(self, host: &mut impl Host) -> Option<EeScenarioUnitClassMedia> {
-        let (_, players) = choose_player_recorded(host, self.owner, false, true);
+    pub(super) fn choose(self, host: &mut impl Host, sim_world: &mut crate::World) -> Option<EeScenarioUnitClassMedia> {
+        let (_, players) = choose_player_recorded(host, self.owner, false, true, sim_world);
         self.selected(&players)
     }
 }

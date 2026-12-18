@@ -98,7 +98,7 @@ pub trait PortraitHost {
     #[cfg(test)]
     fn level_text(&mut self, _text: &str) {}
     /// `EE_SCREENS_PT_OP_*` with its arguments and floats; its answer.
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64;
+    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], sim_world: &ee_sim::World) -> i64;
 }
 
 /// The portrait's own state (its C++ members).
@@ -110,19 +110,19 @@ struct State {
 }
 
 impl State {
-    fn read<H: PortraitHost + ?Sized>(h: &mut H) -> State {
-        let v = h.op(EE_SCREENS_PT_OP_STATE, 0, 0, &mut []);
+    fn read<H: PortraitHost + ?Sized>(h: &mut H, sim_world: &ee_sim::World) -> State {
+        let v = h.op(EE_SCREENS_PT_OP_STATE, 0, 0, &mut [], sim_world);
         State { level: v as u32, first: v >> 32 & 1 != 0, second: v >> 33 & 1 != 0 }
     }
-    fn write<H: PortraitHost + ?Sized>(&self, h: &mut H) {
+    fn write<H: PortraitHost + ?Sized>(&self, h: &mut H, sim_world: &ee_sim::World) {
         let v = self.level as i64 | (self.first as i64) << 32 | (self.second as i64) << 33;
-        h.op(EE_SCREENS_PT_OP_SET_STATE, v, 0, &mut []);
+        h.op(EE_SCREENS_PT_OP_SET_STATE, v, 0, &mut [], sim_world);
     }
 }
 
-fn read_rect<H: PortraitHost + ?Sized>(h: &mut H, op: u32, a: i64) -> [f32; 4] {
+fn read_rect<H: PortraitHost + ?Sized>(h: &mut H, op: u32, a: i64, sim_world: &ee_sim::World) -> [f32; 4] {
     let mut f = [0.0f32; 4];
-    h.op(op, a, 0, &mut f);
+    h.op(op, a, 0, &mut f, sim_world);
     f
 }
 
@@ -147,156 +147,162 @@ fn cvtt(value: f32) -> i32 {
 }
 
 /// The node's build time with the upgrade's scale, rounded as `(long)(t * scale + 0.5)`.
-fn total_time<H: PortraitHost + ?Sized>(h: &mut H, node: i64) -> i32 {
-    let scale = h.op(EE_SCREENS_PT_OP_SCALE, node, 0, &mut []);
+fn total_time<H: PortraitHost + ?Sized>(h: &mut H, node: i64, sim_world: &ee_sim::World) -> i32 {
+    let scale = h.op(EE_SCREENS_PT_OP_SCALE, node, 0, &mut [], sim_world);
     let scale = if scale == -1 { 1.0f32 } else { f32::from_bits(scale as u32) };
-    cvtt(h.op(EE_SCREENS_PT_OP_BUILD_TIME, node, 0, &mut []) as i32 as f32 * scale + 0.5)
+    cvtt(h.op(EE_SCREENS_PT_OP_BUILD_TIME, node, 0, &mut [], sim_world) as i32 as f32 * scale + 0.5)
 }
 
 /// The improvement's time: the world table's first value at level 1, its second after.
-fn improvement_time<H: PortraitHost + ?Sized>(h: &mut H, unit: i64, improvement: i64) -> f32 {
-    let which = if h.op(EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL, unit, improvement, &mut []) as i32 == 1 { 1 } else { 2 };
-    h.op(EE_SCREENS_PT_OP_IMPROVEMENT_TIME, which, improvement, &mut []) as u32 as i32 as f32
+fn improvement_time<H: PortraitHost + ?Sized>(
+    h: &mut H,
+    unit: i64,
+    improvement: i64,
+    sim_world: &ee_sim::World,
+) -> f32 {
+    let which =
+        if h.op(EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL, unit, improvement, &mut [], sim_world) as i32 == 1 { 1 } else { 2 };
+    h.op(EE_SCREENS_PT_OP_IMPROVEMENT_TIME, which, improvement, &mut [], sim_world) as u32 as i32 as f32
 }
 
 /// `Update`: the research bar while the unit produces, the improvement bar while its type's improvement is
 /// researched (both: the research the top half), their lengths from the time done; the level (the improvements'
 /// total cost, at most the world's maximum) and its text when it changed; the form's help text when a bar
 /// appeared or went.
-pub fn update<H: PortraitHost + ?Sized>(h: &mut H) {
-    let mut s = State::read(h);
+pub fn update<H: PortraitHost + ?Sized>(h: &mut H, sim_world: &ee_sim::World) {
+    let mut s = State::read(h, sim_world);
     let old = s;
-    let unit = h.op(EE_SCREENS_PT_OP_COMPLEX, 0, 0, &mut []);
+    let unit = h.op(EE_SCREENS_PT_OP_COMPLEX, 0, 0, &mut [], sim_world);
     if unit != 0 {
-        if h.op(EE_SCREENS_PT_OP_LOCAL, unit, 0, &mut []) != 0 {
-            let production = h.op(EE_SCREENS_PT_OP_PRODUCTION, unit, 0, &mut []) as i32;
+        if h.op(EE_SCREENS_PT_OP_LOCAL, unit, 0, &mut [], sim_world) != 0 {
+            let production = h.op(EE_SCREENS_PT_OP_PRODUCTION, unit, 0, &mut [], sim_world) as i32;
             if production > 0 {
                 s.first = true;
-                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut []);
+                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut [], sim_world);
             } else if s.first {
                 s.first = false;
-                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut []);
+                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut [], sim_world);
             }
-            let improvement = h.op(EE_SCREENS_PT_OP_RESEARCHED, unit, 0, &mut []);
+            let improvement = h.op(EE_SCREENS_PT_OP_RESEARCHED, unit, 0, &mut [], sim_world);
             if improvement != NO_IMPROVEMENT {
                 s.second = true;
-                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut []);
+                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut [], sim_world);
             } else if s.second {
                 s.second = false;
-                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut []);
+                h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut [], sim_world);
             }
-            let r = read_rect(h, EE_SCREENS_PT_OP_RECT, 0);
+            let r = read_rect(h, EE_SCREENS_PT_OP_RECT, 0, sim_world);
             let (width, height) = (r[2] - r[0], r[3] - r[1]);
             if s.first {
-                let research = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut []);
-                let node = h.op(EE_SCREENS_PT_OP_NODE, research, 0, &mut []);
+                let research = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut [], sim_world);
+                let node = h.op(EE_SCREENS_PT_OP_NODE, research, 0, &mut [], sim_world);
                 // Production can outlive the current research node. Its absence must not
                 // prevent the independent improvement timer from updating.
                 if node != 0 {
-                    let total = total_time(h, node);
+                    let total = total_time(h, node, sim_world);
                     let right = width * (total.wrapping_sub(production) as f32 / total as f32) + r[0];
                     let bottom = if s.second { height * 0.5 + r[1] + 1.0 } else { height + r[1] };
-                    h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_FIRST, 0, &mut [r[0], r[1], right, bottom]);
+                    h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_FIRST, 0, &mut [r[0], r[1], right, bottom], sim_world);
                 }
             }
             if s.second {
-                let maximum = improvement_time(h, unit, improvement);
-                let progress = f32::from_bits(h.op(EE_SCREENS_PT_OP_PROGRESS, unit, 0, &mut []) as u32);
+                let maximum = improvement_time(h, unit, improvement, sim_world);
+                let progress = f32::from_bits(h.op(EE_SCREENS_PT_OP_PROGRESS, unit, 0, &mut [], sim_world) as u32);
                 let right = (maximum - progress) / maximum * width + r[0] + 1.0;
                 let top = if s.first { height * 0.5 + r[1] } else { r[1] };
-                h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_SECOND, 0, &mut [r[0], top, right, r[3] + 1.0]);
+                h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_SECOND, 0, &mut [r[0], top, right, r[3] + 1.0], sim_world);
             }
         }
-        s.level = h.op(EE_SCREENS_PT_OP_TOTAL_COST, unit, 0, &mut []) as u32;
+        s.level = h.op(EE_SCREENS_PT_OP_TOTAL_COST, unit, 0, &mut [], sim_world) as u32;
     } else {
         s.level = 0;
     }
-    let maximum = h.op(EE_SCREENS_PT_OP_POINTS_MAX, 0, 0, &mut []) as u32;
+    let maximum = h.op(EE_SCREENS_PT_OP_POINTS_MAX, 0, 0, &mut [], sim_world) as u32;
     if s.level > maximum {
         s.level = maximum;
     }
-    s.write(h);
+    s.write(h, sim_world);
     #[cfg(test)]
     if s.level != old.level {
         let text = if s.level > 0 { (s.level as i32).to_string() } else { String::new() };
         h.level_text(&text);
     }
     if old.second != s.second || old.first != s.first {
-        h.op(EE_SCREENS_PT_OP_UPDATE_HELP, 0, 0, &mut []);
+        h.op(EE_SCREENS_PT_OP_UPDATE_HELP, 0, 0, &mut [], sim_world);
     }
 }
 
 /// `SetUnit` (0x258f82): the shown unit and button released, the unit (0 none) shown: referenced, its button
 /// acquired and its face on the portrait, both bars off, redrawn and updated.
 #[cfg(test)]
-pub fn set_unit<H: PortraitHost + ?Sized>(h: &mut H, unit: i64) {
-    if h.op(EE_SCREENS_PT_OP_HAS_UNIT, 0, 0, &mut []) != 0 {
-        h.op(EE_SCREENS_PT_OP_RELEASE, 0, 0, &mut []);
+pub fn set_unit<H: PortraitHost + ?Sized>(h: &mut H, unit: i64, sim_world: &ee_sim::World) {
+    if h.op(EE_SCREENS_PT_OP_HAS_UNIT, 0, 0, &mut [], sim_world) != 0 {
+        h.op(EE_SCREENS_PT_OP_RELEASE, 0, 0, &mut [], sim_world);
     }
-    h.op(EE_SCREENS_PT_OP_SET_UNIT, unit, 0, &mut []);
+    h.op(EE_SCREENS_PT_OP_SET_UNIT, unit, 0, &mut [], sim_world);
     if unit == 0 {
         return;
     }
-    h.op(EE_SCREENS_PT_OP_ACQUIRE, 0, 0, &mut []);
-    h.op(EE_SCREENS_PT_OP_FACE, 0, 0, &mut []);
-    let state = State { first: false, second: false, ..State::read(h) };
-    state.write(h);
-    h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut []);
-    update(h);
+    h.op(EE_SCREENS_PT_OP_ACQUIRE, 0, 0, &mut [], sim_world);
+    h.op(EE_SCREENS_PT_OP_FACE, 0, 0, &mut [], sim_world);
+    let state = State { first: false, second: false, ..State::read(h, sim_world) };
+    state.write(h, sim_world);
+    h.op(EE_SCREENS_PT_OP_DIRTY, 0, 0, &mut [], sim_world);
+    update(h, sim_world);
 }
 
 /// `DrawPolygons`: the portrait, then each shown bar with the background over the rest of its row to the copied
 /// rectangle's right; the last draw's result.
 #[cfg(test)]
-pub fn draw<H: PortraitHost + ?Sized>(h: &mut H) -> i64 {
-    h.op(EE_SCREENS_PT_OP_DRAW_BASE, 0, 0, &mut []);
-    let s = State::read(h);
-    let mut result = h.op(EE_SCREENS_PT_OP_DRAW, DRAW_PORTRAIT, 0, &mut []);
+pub fn draw<H: PortraitHost + ?Sized>(h: &mut H, sim_world: &ee_sim::World) -> i64 {
+    h.op(EE_SCREENS_PT_OP_DRAW_BASE, 0, 0, &mut [], sim_world);
+    let s = State::read(h, sim_world);
+    let mut result = h.op(EE_SCREENS_PT_OP_DRAW, DRAW_PORTRAIT, 0, &mut [], sim_world);
     for (shown, bar) in [(s.first, BAR_FIRST), (s.second, BAR_SECOND)] {
         if !shown {
             continue;
         }
-        h.op(EE_SCREENS_PT_OP_DRAW, bar + 1, 0, &mut []);
-        let b = read_rect(h, EE_SCREENS_PT_OP_BAR, bar);
-        let copied = read_rect(h, EE_SCREENS_PT_OP_DRAW_RECT, 0);
-        h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_BACKGROUND, 0, &mut [b[2], b[1], copied[2] + 1.0, b[3]]);
-        result = h.op(EE_SCREENS_PT_OP_DRAW, DRAW_BACKGROUND, 0, &mut []);
+        h.op(EE_SCREENS_PT_OP_DRAW, bar + 1, 0, &mut [], sim_world);
+        let b = read_rect(h, EE_SCREENS_PT_OP_BAR, bar, sim_world);
+        let copied = read_rect(h, EE_SCREENS_PT_OP_DRAW_RECT, 0, sim_world);
+        h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_BACKGROUND, 0, &mut [b[2], b[1], copied[2] + 1.0, b[3]], sim_world);
+        result = h.op(EE_SCREENS_PT_OP_DRAW, DRAW_BACKGROUND, 0, &mut [], sim_world);
     }
     result
 }
 
 /// The research tooltip of the shown unit's complex unit's current research; false when it has no node.
-fn help_research<H: PortraitHost + ?Sized>(h: &mut H) -> bool {
-    let unit = h.op(EE_SCREENS_PT_OP_COMPLEX, 0, 0, &mut []);
-    let research = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut []);
-    let node = h.op(EE_SCREENS_PT_OP_NODE, research, 0, &mut []);
+fn help_research<H: PortraitHost + ?Sized>(h: &mut H, sim_world: &ee_sim::World) -> bool {
+    let unit = h.op(EE_SCREENS_PT_OP_COMPLEX, 0, 0, &mut [], sim_world);
+    let research = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut [], sim_world);
+    let node = h.op(EE_SCREENS_PT_OP_NODE, research, 0, &mut [], sim_world);
     if node == 0 {
         return false;
     }
-    h.op(EE_SCREENS_PT_OP_HELP_RESEARCH, node, 0, &mut []);
+    h.op(EE_SCREENS_PT_OP_HELP_RESEARCH, node, 0, &mut [], sim_world);
     true
 }
 
 /// `GetHelpString`: over the second bar of a building with both bars, or the first bar of a building alone, the
 /// research's "cancel"; otherwise with the improvement bar, the improvement's; false (an empty text) for none.
-pub fn help<H: PortraitHost + ?Sized>(h: &mut H) -> bool {
-    let s = State::read(h);
+pub fn help<H: PortraitHost + ?Sized>(h: &mut H, sim_world: &ee_sim::World) -> bool {
+    let s = State::read(h, sim_world);
     if s.second && s.first {
-        let rect = read_rect(h, EE_SCREENS_PT_OP_RECT, 0);
+        let rect = read_rect(h, EE_SCREENS_PT_OP_RECT, 0, sim_world);
         let (_, mut second) = bar_rectangles(rect, s);
-        if h.op(EE_SCREENS_PT_OP_CONTAINS, 0, 0, &mut second) != 0
-            && h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut []) != 0
+        if h.op(EE_SCREENS_PT_OP_CONTAINS, 0, 0, &mut second, sim_world) != 0
+            && h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut [], sim_world) != 0
         {
-            help_research(h)
+            help_research(h, sim_world)
         } else {
-            h.op(EE_SCREENS_PT_OP_HELP_IMPROVEMENT, 0, 0, &mut []);
+            h.op(EE_SCREENS_PT_OP_HELP_IMPROVEMENT, 0, 0, &mut [], sim_world);
             true
         }
     } else if s.second {
-        h.op(EE_SCREENS_PT_OP_HELP_IMPROVEMENT, 0, 0, &mut []);
+        h.op(EE_SCREENS_PT_OP_HELP_IMPROVEMENT, 0, 0, &mut [], sim_world);
         true
-    } else if s.first && h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut []) != 0 {
-        help_research(h)
+    } else if s.first && h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut [], sim_world) != 0 {
+        help_research(h, sim_world)
     } else {
         false
     }
@@ -304,38 +310,38 @@ pub fn help<H: PortraitHost + ?Sized>(h: &mut H) -> bool {
 
 /// `MouseLButtonDown` (and the right press): for a live unit on the map, cancels the building's research (over
 /// the second bar's rectangle with the first bar shown, or with no improvement) or the type's improvement.
-pub fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H) -> i64 {
-    if h.op(EE_SCREENS_PT_OP_ALIVE, 0, 0, &mut []) == 0 {
+pub fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H, sim_world: &ee_sim::World) -> i64 {
+    if h.op(EE_SCREENS_PT_OP_ALIVE, 0, 0, &mut [], sim_world) == 0 {
         return 0;
     }
-    let unit = h.op(EE_SCREENS_PT_OP_COMPLEX_FIELD, 0, 0, &mut []);
-    let technology = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut []);
-    let improvement = h.op(EE_SCREENS_PT_OP_RESEARCHED, unit, 0, &mut []);
-    let remove_technology = |h: &mut H| {
-        h.op(EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY, unit, technology, &mut []);
-        h.op(EE_SCREENS_PT_OP_SOUND, 0, 0, &mut []);
+    let unit = h.op(EE_SCREENS_PT_OP_COMPLEX_FIELD, 0, 0, &mut [], sim_world);
+    let technology = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut [], sim_world);
+    let improvement = h.op(EE_SCREENS_PT_OP_RESEARCHED, unit, 0, &mut [], sim_world);
+    let remove_technology = |h: &mut H, sim_world: &ee_sim::World| {
+        h.op(EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY, unit, technology, &mut [], sim_world);
+        h.op(EE_SCREENS_PT_OP_SOUND, 0, 0, &mut [], sim_world);
     };
-    let remove_improvement = |h: &mut H| {
-        h.op(EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT, unit, improvement, &mut []);
-        h.op(EE_SCREENS_PT_OP_SOUND, 0, 0, &mut []);
+    let remove_improvement = |h: &mut H, sim_world: &ee_sim::World| {
+        h.op(EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT, unit, improvement, &mut [], sim_world);
+        h.op(EE_SCREENS_PT_OP_SOUND, 0, 0, &mut [], sim_world);
     };
     if technology as i32 != TECH_NONE as i32 {
         if improvement != NO_IMPROVEMENT {
-            let s = State::read(h);
-            let rect = read_rect(h, EE_SCREENS_PT_OP_RECT, 0);
+            let s = State::read(h, sim_world);
+            let rect = read_rect(h, EE_SCREENS_PT_OP_RECT, 0, sim_world);
             let (_, mut second) = bar_rectangles(rect, s);
-            if s.first && h.op(EE_SCREENS_PT_OP_CONTAINS, 0, 0, &mut second) != 0 {
-                if h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut []) != 0 {
-                    remove_technology(h);
+            if s.first && h.op(EE_SCREENS_PT_OP_CONTAINS, 0, 0, &mut second, sim_world) != 0 {
+                if h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut [], sim_world) != 0 {
+                    remove_technology(h, sim_world);
                 }
             } else if s.second {
-                remove_improvement(h);
+                remove_improvement(h, sim_world);
             }
-        } else if h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut []) != 0 {
-            remove_technology(h);
+        } else if h.op(EE_SCREENS_PT_OP_BUILDING, 0, 0, &mut [], sim_world) != 0 {
+            remove_technology(h, sim_world);
         }
     } else if improvement != NO_IMPROVEMENT {
-        remove_improvement(h);
+        remove_improvement(h, sim_world);
     }
     0
 }
@@ -345,9 +351,10 @@ mod golden;
 
 #[test]
 fn missing_research_node_still_updates_the_improvement_bar() {
+    let sim_world = &mut ee_sim::World::new();
     struct Host(Option<[f32; 4]>);
     impl PortraitHost for Host {
-        fn op(&mut self, op: u32, a: i64, _: i64, f: &mut [f32]) -> i64 {
+        fn op(&mut self, op: u32, a: i64, _: i64, f: &mut [f32], _sim_world: &ee_sim::World) -> i64 {
             match op {
                 EE_SCREENS_PT_OP_COMPLEX | EE_SCREENS_PT_OP_LOCAL => 1,
                 EE_SCREENS_PT_OP_PRODUCTION => 10,
@@ -371,6 +378,6 @@ fn missing_research_node_still_updates_the_improvement_bar() {
         }
     }
     let mut host = Host(None);
-    update(&mut host);
+    update(&mut host, sim_world);
     assert_eq!(host.0, Some([0.0, 40.0, 61.0, 81.0]));
 }

@@ -125,14 +125,20 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
 fn missing_required_target_does_not_allocate_a_goal() {
     use crate::units::goal_obj;
     let before = goal_obj::ee_units_goal_counter();
-    assert!(new_goal(&EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true }).is_null());
+    assert!(crate::world::game_hooks::with_world_mut(|sim_world| new_goal(
+        &EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true },
+        sim_world
+    ))
+    .is_null());
     assert_eq!(goal_obj::ee_units_goal_counter(), before);
-    let goal = new_goal(&EeGoalSpec::Explore { b1c: true }) as usize as u64;
-    let fields = goal_obj::goal_base(goal).unwrap();
+    let goal =
+        crate::world::game_hooks::with_world_mut(|sim_world| new_goal(&EeGoalSpec::Explore { b1c: true }, sim_world))
+            as usize as u64;
+    let fields = crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::goal_base(goal, sim_world)).unwrap();
     assert_eq!(fields.kind, GOAL_EXPLORE);
     assert!(fields.b1c);
     assert_eq!(goal_obj::ee_units_goal_counter(), before.wrapping_add(1));
-    goal_obj::dealloc(goal);
+    crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::dealloc(goal, sim_world));
 }
 
 #[test]
@@ -220,7 +226,10 @@ fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_b
     assert_eq!(world.units().holders(carrier), Some(holders + 1));
     world.unit_ids.register(7, 0);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    assert_eq!(finish(&owner, pending), goal);
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| finish(&owner, pending, sim_world)),
+        goal
+    );
     let owner: &dyn crate::world::game_hooks::GameWorld = &owner;
     owner.inspect(|world| {
         let GoalKind::Unload(u) = &world.goals().get_raw(goal).unwrap().state else { panic!("completed unload order") };

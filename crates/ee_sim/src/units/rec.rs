@@ -77,8 +77,9 @@ pub fn with_unit_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     handle: impl Into<UnitKey>,
     f: impl FnOnce(&Unit) -> R,
+    sim_world: &crate::World,
 ) -> Option<R> {
-    with_world_unit_in(owner, handle, |_, _, unit| f(unit))
+    with_world_unit_in(owner, handle, |_, _, unit| f(unit), sim_world)
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
@@ -103,15 +104,16 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 /// from the same owner and callbacks must run after this borrow ends.
 #[track_caller]
 pub fn with_world_unit_in<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    _owner: &dyn crate::world::game_hooks::GameWorld,
     key: impl Into<UnitKey>,
     read: impl FnOnce(&crate::World, crate::ids::UnitId, &Unit) -> R,
+    sim_world: &crate::World,
 ) -> Option<R> {
     let key = key.into();
     if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
         return None;
     }
-    owner.inspect(|w| key.resolve(w).map(|(id, u)| read(w, id, u)))
+    key.resolve(sim_world).map(|(id, u)| read(sim_world, id, u))
 }
 
 /// Resolve the unit and its generational ID once. Linked records are read
@@ -134,8 +136,9 @@ pub fn with_unit_and_class_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl Into<UnitKey>,
     f: impl FnOnce(&crate::world::World, &Unit, Option<&crate::world::UnitClass>) -> R,
+    sim_world: &crate::World,
 ) -> Option<R> {
-    with_world_unit_in(owner, unit, |w, _, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
+    with_world_unit_in(owner, unit, |w, _, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))), sim_world)
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
@@ -145,8 +148,9 @@ pub(crate) fn with_unit_class_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     handle: u64,
     f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R,
+    sim_world: &crate::World,
 ) -> Option<R> {
-    with_unit_and_class_in(owner, handle, |_, u, class| class.map(|c| f(u, c)))?
+    with_unit_and_class_in(owner, handle, |_, u, class| class.map(|c| f(u, c)), sim_world)?
 }
 
 /// Resolves an `Option<PlayerId>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
@@ -325,10 +329,11 @@ impl MapSource {
 
     pub(crate) fn read<R>(
         self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
         f: impl FnOnce(&crate::World, &crate::world::Map) -> R,
+        sim_world: &crate::World,
     ) -> Option<R> {
-        owner.inspect(|world| self.select(world).map(|map| f(world, map)))
+        self.select(sim_world).map(|map| f(sim_world, map))
     }
 
     pub(crate) fn select_mut(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
@@ -490,6 +495,7 @@ mod terrain_tests {
 
     #[test]
     fn map_and_tile_reads_and_edits_stay_with_their_owner() {
+        let sim_world = &mut crate::World::new();
         use crate::world::game_hooks::{GameWorld, TestOwner};
         let a: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
         let b: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
@@ -527,7 +533,7 @@ mod terrain_tests {
         assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![occupant]));
         assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
         let source = MapSource::Installed(map);
-        assert!(source.read(b, |_, _| ()).is_none());
+        assert!(source.read(b, |_, _| (), sim_world).is_none());
         assert!(b.update(|w| source.select_mut(w).is_none()));
         a.update(|w| source.select_mut(w).unwrap().tile_mut(0, 0).unwrap().set_height(4.0));
         assert_eq!(a.inspect(|w| src.in_world(w).map(|t| t.height())), Some(4.0));

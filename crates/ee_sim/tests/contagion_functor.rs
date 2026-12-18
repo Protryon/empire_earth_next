@@ -44,14 +44,14 @@ fn plague_and_morale_steps_stay_with_their_own_arena() {
     };
     let plague = functor(EE_CALAMITY_FUNCTOR_PLAGUE);
     let morale = functor(EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE);
-    plague.infect(&first, unit, Cast::default());
-    morale.infect(&first, unit, Cast::default());
+    first.update(|sim_world| plague.infect(&first, unit, Cast::default(), sim_world));
+    first.update(|sim_world| morale.infect(&first, unit, Cast::default(), sim_world));
     assert_eq!(first.inspect(|w| flags(w, unit)), (false, 1));
     assert_eq!(second.inspect(|w| flags(w, other)), (true, 0));
-    plague.cure(&first, unit);
-    morale.cure(&first, unit);
+    first.update(|sim_world| plague.cure(&first, unit, sim_world));
+    first.update(|sim_world| morale.cure(&first, unit, sim_world));
     assert_eq!(first.inspect(|w| flags(w, unit)), (true, 0));
-    plague.apply(&first, unit, Cast::default());
+    first.update(|sim_world| plague.apply(&first, unit, Cast::default(), sim_world));
     assert_eq!(first.inspect(|w| flags(w, unit)), (false, 0));
 }
 
@@ -66,15 +66,15 @@ fn transported_fire_preserves_health_and_finishes_one_effect() {
     });
     let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
     fire.fields.mUpdates = 1;
-    fire.infect(&owner, unit, Cast::default());
-    fire.apply(&owner, unit, Cast::default());
+    owner.update(|sim_world| fire.infect(&owner, unit, Cast::default(), sim_world));
+    owner.update(|sim_world| fire.apply(&owner, unit, Cast::default(), sim_world));
     owner.inspect(|w| {
         let victim = w.units().get_by_handle(unit).unwrap();
         assert_eq!(victim.unit.mHitPoints, 100);
         assert!(!victim.complex.mIsDeletable);
     });
-    fire.cure(&owner, unit);
-    fire.cure(&owner, unit);
+    owner.update(|sim_world| fire.cure(&owner, unit, sim_world));
+    owner.update(|sim_world| fire.cure(&owner, unit, sim_world));
     assert_eq!(owner.update(World::take_outputs).unwrap(), [Output::FinishFire(EffectHandle(23))]);
     owner.inspect(|w| {
         let cx = &w.units().get_by_handle(unit).unwrap().complex;
@@ -101,7 +101,7 @@ fn area_effect_uses_water_level_and_the_cast_target() {
     cast.target.x = 0.25;
     cast.target.y = 0.75;
     cast.target.z = 17.;
-    functor(EE_CALAMITY_FUNCTOR_AREA).infect(&owner, unit, cast);
+    owner.update(|sim_world| functor(EE_CALAMITY_FUNCTOR_AREA).infect(&owner, unit, cast, sim_world));
     cast.target.z = 0.;
     assert_eq!(
         owner.update(World::take_outputs).unwrap(),
@@ -132,25 +132,30 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     }
     impl OutputSink for Session {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.store.update(|world| self.deliver_in(batch, world))
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut ee_sim::World) {
             for output in batch.into_records() {
                 match output {
                     Output::Effect { request, reserved: Some(handle) } => {
                         assert_eq!(request.graphic_effect, self.store.shared().graphic_effects.get(0) as u64);
                         assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == self.unit));
-                        assert_eq!(state(&self.store, self.unit), (100, false, 0));
+                        assert_eq!(state_in(world, self.unit), (100, false, 0));
                         self.events.lock().unwrap().push(handle);
                         if handle == EffectHandle(1) {
                             // Presentation boards the victim and creates a nested effect before
                             // the simulation can bind the outer handle or decide on damage.
                             let owner: &dyn GameWorld = self;
-                            owner.update(|world| {
+                            {
                                 let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
                                 world.units_mut().get_by_handle_mut(self.unit).unwrap().complex.mPreviousPart =
                                     Some(carrier);
-                            });
-                            let nested = owner.update(|w| w.create_effect(request));
+                            }
+                            let nested = world.create_effect(request);
+                            owner.flush_outputs_in(world);
                             assert_eq!(nested.handle, EffectHandle(2));
-                            owner.update(|w| w.destroy_effect(nested.handle));
+                            world.destroy_effect(nested.handle);
+                            owner.flush_outputs_in(world);
                         }
                     }
                     Output::DestroyEffect(handle) | Output::FinishFire(handle) => {
@@ -177,10 +182,11 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
         (store, unit)
     }
     fn state(store: &WorldStore, unit: u64) -> (i32, bool, u32) {
-        store.inspect(|world| {
-            let u = world.units().get_by_handle(unit).unwrap();
-            (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
-        })
+        store.inspect(|world| state_in(world, unit))
+    }
+    fn state_in(world: &World, unit: u64) -> (i32, bool, u32) {
+        let u = world.units().get_by_handle(unit).unwrap();
+        (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
     }
 
     let (store, unit) = fire_world(false);
@@ -189,14 +195,14 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
     fire.fields.mUpdates = 1;
     for (owner, handle) in [(&live as &dyn GameWorld, unit), (&headless, other)] {
-        fire.effects[0] = owner.inspect(|world| world.shared.graphic_effects.get(0));
-        fire.infect(owner, handle, Cast::default());
-        fire.apply(owner, handle, Cast::default());
+        fire.effects[0] = support_session::inspect(owner, |world| world.shared.graphic_effects.get(0));
+        support_session::update(owner, |world| fire.infect(owner, handle, Cast::default(), world));
+        support_session::update(owner, |world| fire.apply(owner, handle, Cast::default(), world));
     }
     assert_eq!(state(&live.store, unit), (100, false, 1));
     assert_eq!(state(&headless, other), state(&live.store, unit));
-    fire.cure(&headless, other);
-    fire.cure(&live, unit);
+    support_session::update(&headless, |world| fire.cure(&headless, other, world));
+    support_session::update(&live, |world| fire.cure(&live, unit, world));
     assert_eq!(state(&live.store, unit), (100, true, 0));
     assert_eq!(state(&live.store, unit), state(&headless, other));
     assert_eq!(*live.events.lock().unwrap(), [EffectHandle(1), EffectHandle(2), EffectHandle(2), EffectHandle(1)]);
@@ -206,3 +212,6 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
         [Output::Effect { reserved: Some(EffectHandle(1)), .. }, Output::FinishFire(EffectHandle(1))]
     ));
 }
+
+#[path = "support/session.rs"]
+mod support_session;

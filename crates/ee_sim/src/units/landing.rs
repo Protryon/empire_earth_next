@@ -143,12 +143,15 @@ impl Search {
         Ok((false, [x, y]))
     }
 
-    fn run(mut self, owner: &dyn GameWorld) -> Option<(bool, [f32; 2])> {
+    fn run(mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<(bool, [f32; 2])> {
         use crate::world::game_hooks::DrawStep::{Done, Wait};
-        owner.draw_phase(|world, resumed| match self.advance(world, resumed.map(|((), draw)| radius(draw))) {
-            Ok(result) => Done(Some(result)),
-            Err(wait) => Wait((), wait),
-        })
+        owner.draw_phase(
+            |world, resumed| match self.advance(world, resumed.map(|((), draw)| radius(draw))) {
+                Ok(result) => Done(Some(result)),
+                Err(wait) => Wait((), wait),
+            },
+            sim_world,
+        )
     }
 }
 
@@ -197,22 +200,30 @@ fn heading(
     wait: PendingDraw,
     from: [f32; 3],
     to: [f32; 3],
+    sim_world: &mut crate::World,
 ) -> Option<f32> {
     use super::uu_note::{Note, Session};
     let angle = super::uu_note::heading_between(recording, from, to);
     let note = Note::for_session(48, Some(Session::borrowed(recording)));
     note.f(angle).f(-20.).f(20.);
-    let angle = super::uu::jitter(owner, wait, angle, -20., 20.)?;
+    let angle = super::uu::jitter(owner, wait, angle, -20., 20., sim_world)?;
     note.f(angle);
     Some(angle)
 }
 
 /// Resolve the goal before drawing jitter. The callback may have replaced
 /// this session, in which case its successor must not supply any draws.
-pub fn random_point_ahead_in(owner: &dyn GameWorld, unit: u64, out: &mut [f32; 2]) -> bool {
+pub fn random_point_ahead_in(
+    owner: &dyn GameWorld,
+    unit: u64,
+    out: &mut [f32; 2],
+    sim_world: &mut crate::World,
+) -> bool {
     *out = [0.; 2];
-    let Some((goal, position, tile, recording, wait)) =
-        crate::units::unit_geom::geometry_for(owner, unit, |world, u| {
+    let Some((goal, position, tile, recording, wait)) = crate::units::unit_geom::geometry_for(
+        owner,
+        unit,
+        |world, u| {
             let handle = u.goal_handle();
             if handle == 0 {
                 return None;
@@ -228,13 +239,14 @@ pub fn random_point_ahead_in(owner: &dyn GameWorld, unit: u64, out: &mut [f32; 2
                 world.shared.recording.clone(),
                 world.defer_gameplay_draw(),
             ))
-        })
-    else {
+        },
+        sim_world,
+    ) else {
         return false;
     };
-    let location = goal.point_for_owner(owner, [0.; 3]);
-    let Some(angle) = heading(owner, &recording, wait, location, position) else { return false };
-    let Some((found, point)) = Search::new(angle, position, tile).run(owner) else { return false };
+    let location = goal.point_for_owner(owner, [0.; 3], sim_world);
+    let Some(angle) = heading(owner, &recording, wait, location, position, sim_world) else { return false };
+    let Some((found, point)) = Search::new(angle, position, tile).run(owner, sim_world) else { return false };
     *out = point;
     found
 }
@@ -323,6 +335,7 @@ mod tests {
 
     #[test]
     fn no_goal_and_no_land_give_the_fallbacks() {
+        let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -330,7 +343,7 @@ mod tests {
         let seed = world.gameplay_seed();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut point = [1., 1.];
-        assert!(!random_point_ahead_in(&owner, handle, &mut point));
+        assert!(!random_point_ahead_in(&owner, handle, &mut point, sim_world));
         assert_eq!(point, [0., 0.]);
         assert_eq!(owner.0.lock().unwrap().gameplay_seed(), seed);
         let mut w = Ahead { radii: vec![100.0; 13], land: vec![((3, 4), 1)], asked: Vec::new() };
@@ -353,13 +366,15 @@ mod tests {
         world.restore_gameplay_seed(8000);
         let random = world.shared.random.clone();
         let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-        let observer = owner.clone();
-        random.set_trace(Some(Arc::new(move |stream, _| {
+
+        random.set_trace_in(move |stream, _, world: &mut crate::World| {
             stream.set_trace(None);
-            observer.0.try_lock().unwrap().restore_gameplay_seed(1);
-        })));
+            world.restore_gameplay_seed(1);
+        });
         let mut expected = ee_base::random::URandom::new(1);
-        let result = Search::new(0., [59., 1.5, 0.], (59, 1)).run(owner.as_ref()).unwrap();
+        let result = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
+            .update(|world| Search::new(0., [59., 1.5, 0.], (59, 1)).run(owner.as_ref(), world))
+            .unwrap();
         assert!(result.0);
         assert_eq!(result.1[0], 59. + radius(expected.generate()));
         assert_eq!(random.seed(), expected.seed);

@@ -279,29 +279,42 @@ mod game {
     }
 
     /// The goal host's `GATHER_SPOT`.
-    pub fn game_find_spot(owner: &dyn GameWorld, unit: u64, resource: u64) -> Option<[f32; 3]> {
-        crate::units::uu_cases::read_records_in(owner, |map| find_spot(map, unit, resource))
+    pub fn game_find_spot(
+        owner: &dyn GameWorld,
+        unit: u64,
+        resource: u64,
+        sim_world: &crate::World,
+    ) -> Option<[f32; 3]> {
+        crate::units::uu_cases::read_records_in(owner, |map| find_spot(map, unit, resource), sim_world)
     }
 
     /// The goal host's `ACCESSIBLE`.
-    pub fn game_accessible(owner: &dyn GameWorld, unit: u64, resource: u64) -> bool {
+    pub fn game_accessible(owner: &dyn GameWorld, unit: u64, resource: u64, sim_world: &crate::World) -> bool {
         use crate::units::{host_fwd, kinds, ucn_noted, unit_queries::UnitQueries};
         // Resolve the citizen class for the UCBD note only if the route
         // passes both checks. The gather-point search can re-enter.
-        let class = (UnitQueries { unit, class: 0 }).inspect_target_for(owner, |actor| {
-            let world = actor.world;
-            let class = actor.view().and_then(|u| u.class_in(world));
-            let category = class.as_ref().map_or(0, |c| c.category());
-            let terrain = crate::world::UnitView::from_world_handle(world, resource)
-                .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
-            if !compatible_terrain(category, terrain)
-                || !crate::astar::cm_queries::in_same_continent(world, rec::order_terrain(world)?, unit, resource)
-            {
-                return None;
-            }
-            Some(host_fwd::class_of_kind_in(world, class.map_or(0, |c| c.handle()), kinds::EE_CLASS_KIND_BASIC_CITIZEN))
-        });
-        class.is_some_and(|class| ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource))
+        let class = (UnitQueries { unit, class: 0 }).inspect_target_for(
+            owner,
+            |actor| {
+                let world = actor.world;
+                let class = actor.view().and_then(|u| u.class_in(world));
+                let category = class.as_ref().map_or(0, |c| c.category());
+                let terrain = crate::world::UnitView::from_world_handle(world, resource)
+                    .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
+                if !compatible_terrain(category, terrain)
+                    || !crate::astar::cm_queries::in_same_continent(world, rec::order_terrain(world)?, unit, resource)
+                {
+                    return None;
+                }
+                Some(host_fwd::class_of_kind_in(
+                    world,
+                    class.map_or(0, |c| c.handle()),
+                    kinds::EE_CLASS_KIND_BASIC_CITIZEN,
+                ))
+            },
+            sim_world,
+        );
+        class.is_some_and(|class| ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource, sim_world))
     }
 }
 

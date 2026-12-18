@@ -72,24 +72,41 @@ impl<'w> Forests<'w> {
     }
 }
 
-fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reference: bool, order: CombatOrder) {
+fn order_common(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    reference: bool,
+    order: CombatOrder,
+    sim_world: &mut crate::World,
+) {
     if reference {
-        crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
+        crate::units::cu_fwd_view::add_unit_ref_in(owner, unit, sim_world);
     }
-    pw::clear_goals(owner, unit);
-    order.assign(owner, unit);
-    pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE);
+    pw::clear_goals(owner, unit, sim_world);
+    order.assign(owner, unit, sim_world);
+    pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE, sim_world);
     if reference {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
     }
 }
 
-pub(super) fn order_attack(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64, reference: bool) {
-    order_common(owner, unit, reference, CombatOrder::Attack { target, flag: false });
+pub(super) fn order_attack(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    target: u64,
+    reference: bool,
+    sim_world: &mut crate::World,
+) {
+    order_common(owner, unit, reference, CombatOrder::Attack { target, flag: false }, sim_world);
 }
 
-pub(super) fn order_move(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tile: [i32; 2]) {
-    order_common(owner, unit, true, CombatOrder::ForcedMove([tile[0] as f32, tile[1] as f32, 0.]));
+pub(super) fn order_move(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    tile: [i32; 2],
+    sim_world: &mut crate::World,
+) {
+    order_common(owner, unit, true, CombatOrder::ForcedMove([tile[0] as f32, tile[1] as f32, 0.]), sim_world);
 }
 
 /// EE-SIM's AREAS line: the continent manager's areas (serial/kind), its serial counter and its lists' sizes.

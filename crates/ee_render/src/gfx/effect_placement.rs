@@ -43,7 +43,7 @@ pub trait DecalHost {
     /// the decal's age back to 0
     fn renew(&mut self, effect: usize);
     fn height(&mut self, point: &Ge3DPoint) -> f32;
-    fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint);
+    fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World);
 }
 
 impl DecalHost for &EeGfxDecalHost<'_> {
@@ -63,7 +63,7 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         }
     }
     fn next(&mut self, effect: usize) -> usize {
-        crate::gfx::effect_obj::current_next(effect)
+        crate::gfx::effect_obj::current_next(effect, self.token.world)
     }
     fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
         crate::gfx::effect_obj::with_key_record(effect, |r| test(r)).unwrap_or(false)
@@ -72,10 +72,10 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         crate::gfx::effect_obj::with_key_record(effect, |r| r.ambient.age = 0.0);
     }
     fn height(&mut self, point: &Ge3DPoint) -> f32 {
-        (crate::gfx::effect_obj::world().height)(point)
+        self.token.terrain().mesh_z(point.x, point.y)
     }
-    fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint) {
-        crate::gfx::effect_obj::place(self.token, effect, *point);
+    fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World) {
+        crate::gfx::effect_obj::place(self.token, effect, *point, sim_world);
     }
 }
 
@@ -146,7 +146,7 @@ const BATTLEFIELD_DECAL: EffectKind = crate::gfx::effect_decal::EE_GFX_EFFECT_KI
 /// int parameter 2 decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
 /// stops); the first renews a type-0 decal on the spot (its age 0) unless its scatter roll moved it, the others spread
 /// over parameter 5 at the map's height.
-pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DPoint) {
+pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DPoint, sim_world: &mut ee_sim::World) {
     let e = h.effect(Some(effect));
     let mut at = *location;
     at.z += 0.005;
@@ -168,7 +168,7 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DP
             at.y = (0.5 - h.rng().random()) * e.param5 + location.y;
             at.z = h.height(&at) + 0.005;
         }
-        h.place(variant, &at);
+        h.place(variant, &at, sim_world);
     }
 }
 
@@ -181,6 +181,7 @@ pub fn track<H: DecalHost>(
     position: &Ge3DPoint,
     animal: TrackAnimal,
     [m00, m10]: [f32; 2],
+    sim_world: &mut ee_sim::World,
 ) {
     let variant = pick_variant(h, effect);
     let v = h.effect(variant);
@@ -200,7 +201,7 @@ pub fn track<H: DecalHost>(
         at.y += um_cos(1.570_796_4 - angle) * distance;
     }
     at.z += 0.005;
-    h.place(variant, &at);
+    h.place(variant, &at, sim_world);
 }
 
 /// The animal leaving a track: the giraffe's and the horse's are placed ahead of the unit.
@@ -227,13 +228,20 @@ impl TrackAnimal {
 
 impl EeGfxDecalHost<'_> {
     /// `impact` over a host table.
-    pub fn impact(&self, effect: GraphicEffectId, location: &Ge3DPoint) {
-        impact(&mut &*self, effect, location)
+    pub fn impact(&self, effect: GraphicEffectId, location: &Ge3DPoint, sim_world: &mut ee_sim::World) {
+        impact(&mut &*self, effect, location, sim_world)
     }
 
     /// `track` over a host table.
-    pub fn track(&self, effect: GraphicEffectId, position: &Ge3DPoint, animal: TrackAnimal, heading: [f32; 2]) {
-        track(&mut &*self, effect, position, animal, heading)
+    pub fn track(
+        &self,
+        effect: GraphicEffectId,
+        position: &Ge3DPoint,
+        animal: TrackAnimal,
+        heading: [f32; 2],
+        sim_world: &mut ee_sim::World,
+    ) {
+        track(&mut &*self, effect, position, animal, heading, sim_world)
     }
 }
 
@@ -280,7 +288,7 @@ mod tests {
         fn height(&mut self, _point: &Ge3DPoint) -> f32 {
             7.0
         }
-        fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint) {
+        fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, _sim_world: &mut ee_sim::World) {
             self.placed.push((crate::gfx::effect_reads::graphic_handle(effect), *point));
         }
     }
@@ -296,8 +304,9 @@ mod tests {
 
     #[test]
     fn sure_holes_spread_round_the_first() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = log(vec![fx(1.0, 3, 0)]);
-        impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
+        impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }, sim_world);
         assert_eq!(h.placed.len(), 3);
         assert_eq!(h.placed[0], (1, Ge3DPoint { x: 10.0, y: 20.0, z: 1.005 }));
         assert!(h.placed[1..]
@@ -307,13 +316,14 @@ mod tests {
 
     #[test]
     fn scatter_and_spread_consume_only_the_placing_sessions_stream() {
+        let sim_world = &mut ee_sim::World::new();
         let mut effect = fx(1.0, 2, 0);
         effect.param3 = 1.0;
         let mut h = log(vec![effect]);
         let other = log(vec![effect]);
         let mut check = ee_base::random::URandom::new(1);
         h.decals.push(EeGfxEffectRecord::new(BATTLEFIELD_DECAL));
-        impact(&mut h, id(1), &Ge3DPoint::default());
+        impact(&mut h, id(1), &Ge3DPoint::default(), sim_world);
         // The first placement skips both the variant and chance draws.
         // Its nearby decal triggers one scatter roll and two offsets.
         check.generate();
@@ -334,26 +344,28 @@ mod tests {
 
     #[test]
     fn a_hole_on_a_hole_renews_it() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = log(vec![fx(1.0, 1, 0)]);
         let mut r = EeGfxEffectRecord::new(BATTLEFIELD_DECAL);
         r.ambient.center = Ge3DPoint { x: 10.01, y: 20.0, z: 0.0 };
         r.ambient.age = 0.5;
         h.decals.push(EeGfxEffectRecord::new(EffectKind(3)));
         h.decals.push(r);
-        impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
+        impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }, sim_world);
         assert!(h.placed.is_empty());
         assert_eq!(h.decals[1].ambient.age, 0.0);
     }
 
     #[test]
     fn a_failed_roll_places_nothing_and_variants_are_picked() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = log(vec![fx(-1.0, 2, 0)]);
-        impact(&mut h, id(1), &Ge3DPoint::default());
-        track(&mut h, id(1), &Ge3DPoint::default(), TrackAnimal::Other, [1.0, 0.0]);
+        impact(&mut h, id(1), &Ge3DPoint::default(), sim_world);
+        track(&mut h, id(1), &Ge3DPoint::default(), TrackAnimal::Other, [1.0, 0.0], sim_world);
         assert!(h.placed.is_empty());
         let mut h = log(vec![fx(1.0, 1, 3), fx(1.0, 1, 0), fx(1.0, 1, 0), fx(1.0, 1, 0)]);
         for _ in 0..40 {
-            track(&mut h, id(1), &Ge3DPoint::default(), TrackAnimal::Giraffe, [1.0, 0.0]);
+            track(&mut h, id(1), &Ge3DPoint::default(), TrackAnimal::Giraffe, [1.0, 0.0], sim_world);
         }
         let mut seen: Vec<usize> = h.placed.iter().map(|(e, _)| *e).collect();
         seen.sort_unstable();

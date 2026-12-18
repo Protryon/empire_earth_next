@@ -140,6 +140,7 @@ impl PlayerArchive for Mock {
         &mut self,
         commit: QueueCommit,
         phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R,
+        _sim_world: &mut crate::World,
     ) -> R {
         let mut saved = self.saved;
         let result = phase(self, &mut saved);
@@ -149,18 +150,18 @@ impl PlayerArchive for Mock {
         }
         result
     }
-    fn load_rts(&mut self) -> i32 {
+    fn load_rts(&mut self, _sim_world: &mut crate::World) -> i32 {
         self.obj("rts", 0)
     }
-    fn save_rts(&mut self) -> i32 {
+    fn save_rts(&mut self, _sim_world: &mut crate::World) -> i32 {
         self.out.push(Tok::Obj("rts", 0));
         OK
     }
     type HerdSnapshot = (u32, bool);
-    fn new_herd(&mut self) -> u64 {
+    fn new_herd(&mut self, _sim_world: &mut crate::World) -> u64 {
         1
     }
-    fn transfer_herd(&mut self, (index, save): Self::HerdSnapshot) -> i32 {
+    fn transfer_herd(&mut self, (index, save): Self::HerdSnapshot, _sim_world: &mut crate::World) -> i32 {
         self.log.push((Trace::HerdTransfer, index, i64::from(save)));
         if save {
             self.out.push(Tok::Obj("herd", i64::from(index)));
@@ -172,17 +173,17 @@ impl PlayerArchive for Mock {
     fn missing_upgrade(&mut self, _line: u32) {
         panic!("unexpected stand-in failure")
     }
-    fn end_upgrades(&mut self) {
+    fn end_upgrades(&mut self, _sim_world: &mut crate::World) {
         self.log.push((Trace::UpgradeDummyDelete, 0, 0));
     }
     type Technology = ();
-    fn delete_tech(&mut self, _: Self::Technology) {
+    fn delete_tech(&mut self, _: Self::Technology, _sim_world: &mut crate::World) {
         self.log.push((Trace::TechDelete, 0, 0));
     }
-    fn copy_database(&mut self, _: Self::Technology) {
+    fn copy_database(&mut self, _: Self::Technology, _sim_world: &mut crate::World) {
         self.log.push((Trace::TechCopy, 0, 0));
     }
-    fn load_patrol(&mut self) -> ee_base::fs::Result<()> {
+    fn load_patrol(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()> {
         ee_base::fs::Error::check(self.obj("patrol", -1))
     }
     fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()> {
@@ -190,7 +191,7 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("patrol", -1));
         Ok(())
     }
-    fn release_wonders(&mut self, _: WonderReleases) {
+    fn release_wonders(&mut self, _: WonderReleases, _sim_world: &mut crate::World) {
         self.log.push((Trace::WondersClear, 0, 0));
     }
 }
@@ -427,24 +428,31 @@ fn save_host() -> Mock {
     }
 }
 
-fn saved(major: u32, minor: u32, record: &EeUnitsPlayerSaved) -> (Vec<Tok>, Mock) {
+fn saved(major: u32, minor: u32, record: &EeUnitsPlayerSaved, sim_world: &mut crate::World) -> (Vec<Tok>, Mock) {
     let mut h = save_host();
     h.saved = *record;
-    let r = save(&mut h, major, minor);
+    let r = save(&mut h, major, minor, sim_world);
     assert_eq!(r, 0);
     assert_eq!(h.saved, *record, "a save leaves the record");
     (h.out.clone(), h)
 }
 
-fn loaded(major: u32, minor: u32, file: &[Tok], start: EeUnitsPlayerSaved) -> (i32, EeUnitsPlayerSaved, Mock) {
+fn loaded(
+    major: u32,
+    minor: u32,
+    file: &[Tok],
+    start: EeUnitsPlayerSaved,
+    sim_world: &mut crate::World,
+) -> (i32, EeUnitsPlayerSaved, Mock) {
     let mut h = Mock { saved: start, input: file.iter().cloned().collect(), ..Default::default() };
-    let r = load(&mut h, major, minor);
+    let r = load(&mut h, major, minor, sim_world);
     (r, h.saved, h)
 }
 
 #[test]
 fn save_writes_the_original_order() {
-    let (file, h) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, h) = saved(0, 280, &sample(), sim_world);
     let u = |v: i64| Tok::U(v);
     // the scenario variables, the upgrades' count and version, the present upgrades by index
     let mut head: Vec<Tok> = (100..110).map(u).collect();
@@ -492,7 +500,8 @@ fn save_writes_the_original_order() {
 
 #[test]
 fn an_old_save_leaves_the_towns_patrols_out_and_writes_backwards() {
-    let (file, h) = saved(0, 253, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, h) = saved(0, 253, &sample(), sim_world);
     let patrols: Vec<u32> = h.log.iter().filter(|e| e.0 == Trace::PatrolSave).map(|e| e.1).collect();
     assert_eq!(patrols, [3, 0]);
     let caps = file.iter().position(|x| *x == Tok::L(-306)).unwrap();
@@ -501,9 +510,10 @@ fn an_old_save_leaves_the_towns_patrols_out_and_writes_backwards() {
 
 #[test]
 fn load_reads_back_what_save_wrote() {
+    let sim_world = &mut crate::World::new();
     let record = sample();
-    let (file, _) = saved(0, 280, &record);
-    let (r, got, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default());
+    let (file, _) = saved(0, 280, &record, sim_world);
+    let (r, got, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 0);
     assert!(h.input.is_empty(), "every value read: {:?}", h.input);
     // mNumCapitols is read and dropped
@@ -529,12 +539,14 @@ fn load_reads_back_what_save_wrote() {
 
 #[test]
 fn each_era_stops_where_its_body_ended() {
-    let (file, _) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, _) = saved(0, 280, &sample(), sim_world);
     let mut left = Vec::new();
     for (minor, line, clear) in
         [(0xd6, 4282, false), (0xe0, 4610, false), (0xe1, 4960, true), (0xe7, 4960, false), (0xe8, 5331, false)]
     {
-        let (_, got, h) = loaded(0, minor, &file, EeUnitsPlayerSaved { mFreeUnitCounter: 99, ..Default::default() });
+        let (_, got, h) =
+            loaded(0, minor, &file, EeUnitsPlayerSaved { mFreeUnitCounter: 99, ..Default::default() }, sim_world);
         let dummy = h.log.iter().find(|e| e.0 == Trace::UpgradeDummyNew).unwrap();
         assert_eq!(dummy.1, line, "minor {minor:#x}: the era's assertion line");
         assert_eq!(h.log.iter().any(|e| e.0 == Trace::WondersClear), clear, "minor {minor:#x}");
@@ -555,20 +567,21 @@ fn each_era_stops_where_its_body_ended() {
     // 0xf5, 0xf6)
     assert_eq!(left, [18, 16, 13, 13, 13]);
     for (minor, rest) in [(0xe9, 12), (0xf1, 7), (0xf2, 2), (0xf5, 1), (0xf6, 0)] {
-        let (_, _, h) = loaded(0, minor, &file, EeUnitsPlayerSaved::default());
+        let (_, _, h) = loaded(0, minor, &file, EeUnitsPlayerSaved::default(), sim_world);
         assert_eq!(h.input.len(), rest, "minor {minor:#x}");
     }
-    let (_, _, h) = loaded(1, 0, &file, EeUnitsPlayerSaved::default());
+    let (_, _, h) = loaded(1, 0, &file, EeUnitsPlayerSaved::default(), sim_world);
     assert!(h.input.is_empty(), "a later major reads everything");
 }
 
 #[test]
 fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
+    let sim_world = &mut crate::World::new();
     let record = sample();
-    let (file, _) = saved(0, 280, &record);
+    let (file, _) = saved(0, 280, &record, sim_world);
     // only three scenario variables
     let start = EeUnitsPlayerSaved { mScenarioVariables: [7; 10], mPopLimit: 11, ..Default::default() };
-    let (r, got, h) = loaded(0, 280, &file[..3], start);
+    let (r, got, h) = loaded(0, 280, &file[..3], start, sim_world);
     assert_eq!(r, 5);
     assert_eq!(got.mScenarioVariables, [100, 101, 102, 7, 7, 7, 7, 7, 7, 7]);
     assert_eq!(got.mPopLimit, 11);
@@ -580,9 +593,10 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
 
 #[test]
 fn truncated_lists_keep_completed_ids_and_only_resize_after_a_count() {
-    let (file, _) = saved(0, 280, &sample());
-    let trace = |end, op| {
-        let (_, _, h) = loaded(0, 280, &file[..end], EeUnitsPlayerSaved::default());
+    let sim_world = &mut crate::World::new();
+    let (file, _) = saved(0, 280, &sample(), sim_world);
+    let mut trace = |end, op| {
+        let (_, _, h) = loaded(0, 280, &file[..end], EeUnitsPlayerSaved::default(), sim_world);
         h.log.into_iter().filter(|entry| entry.0 == op).map(|entry| entry.2).collect::<Vec<_>>()
     };
     let herd = file.iter().position(|t| *t == Tok::Obj("herd", 0)).unwrap();
@@ -599,18 +613,20 @@ fn truncated_lists_keep_completed_ids_and_only_resize_after_a_count() {
 
 #[test]
 fn a_failed_id_read_goes_on_to_the_next_queued_entry() {
-    let (file, _) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, _) = saved(0, 280, &sample(), sim_world);
     let q = file.iter().position(|x| *x == Tok::Obj("civ file", 0)).unwrap();
     // the count says 2: the file ends after it; both entries try their id (then era 4's free-unit counter)
-    let (r, _, h) = loaded(0, 280, &file[..q + 2], EeUnitsPlayerSaved::default());
+    let (r, _, h) = loaded(0, 280, &file[..q + 2], EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 5);
     assert_eq!(h.reads_tried - (q + 2), 3);
 }
 
 #[test]
 fn counts_past_the_arrays_read_into_a_scratch_word() {
+    let sim_world = &mut crate::World::new();
     // 9 resource caps, then 3 x 5 tributes: no panic, the extra words skipped, the arrays filled
-    let (file, _) = saved(0, 280, &sample());
+    let (file, _) = saved(0, 280, &sample(), sim_world);
     let caps = file.iter().position(|x| *x == Tok::U(7)).unwrap();
     let mut long = file[..caps].to_vec();
     long.push(Tok::U(9));
@@ -621,7 +637,7 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     long.extend([Tok::L(3), Tok::L(5)]);
     long.extend((0..15).map(|i| Tok::U(1000 + i)));
     long.extend_from_slice(&rest[t + 13..]);
-    let (r, got, h) = loaded(0, 0xe8, &long, EeUnitsPlayerSaved::default());
+    let (r, got, h) = loaded(0, 0xe8, &long, EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 0);
     assert_eq!(got.mResourceCaps, [1, 2, 3, 4, 5, 6, 7]);
     assert_eq!(got.mTributes, [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009]);
@@ -727,9 +743,10 @@ fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
 
 #[test]
 fn tech_reset_on_failed_counter_read_preserves_counter_and_deletes_old_tree() {
-    let (mut file, _) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
     file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap());
-    let (_, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default());
+    let (_, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
     assert!(!h.log.iter().any(|e| e.0 == Trace::SetGoalCounter));
     assert_eq!(h.log.iter().filter(|e| e.0 == Trace::TechDelete).count(), 1);
 }
@@ -807,10 +824,11 @@ fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
 
 #[test]
 fn short_tree_flag_clears_the_slot_without_copying_the_database() {
-    let (mut file, _) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
     file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap() + 1);
     let mut h = Mock { tech: true, input: file.into(), ..Default::default() };
-    load(&mut h, 0, 280);
+    load(&mut h, 0, 280, sim_world);
     assert!(!h.tech);
     assert!(h.log.contains(&(Trace::SetGoalCounter, 0, 4242)));
     assert!(h.log.contains(&(Trace::TechDelete, 0, 0)));
@@ -819,8 +837,9 @@ fn short_tree_flag_clears_the_slot_without_copying_the_database() {
 
 #[test]
 fn herd_archives_resolve_the_next_entry_after_transfer() {
-    let (file, writer) = saved(0, 280, &sample());
-    let (_, _, reader) = loaded(0, 280, &file, EeUnitsPlayerSaved::default());
+    let sim_world = &mut crate::World::new();
+    let (file, writer) = saved(0, 280, &sample(), sim_world);
+    let (_, _, reader) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
     for (host, saving) in [(writer, 1), (reader, 0)] {
         let herds: Vec<_> = host
             .log

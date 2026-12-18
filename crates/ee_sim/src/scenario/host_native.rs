@@ -7,17 +7,21 @@ use crate::units::goal_calls as gc;
 use crate::units::player_kind::resource_taken;
 
 /// Remaining reads after scenario composition and world queries.
-pub(crate) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> i64 {
+pub(crate) fn read(
+    scene: super::world_views::ScenarioContext<'_>,
+    op: ScenarioRead,
+    sim_world: &mut crate::World,
+) -> i64 {
     use crate::scenario::entry::evaluate_indexed;
     use crate::scenario::host::*;
 
     match op {
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
         ScenarioRead::PopulationLimit(slot) => {
-            i64::from(scene.edit(|edit| edit.population_limit(slot, scene.inputs.population)))
+            i64::from(scene.edit(|edit| edit.population_limit(slot, scene.inputs.population), sim_world))
         }
         ScenarioRead::EvaluateObject(a, b) => {
-            i64::from(evaluate_indexed(scene, a as u32, b != 0).expect("live scenario element id"))
+            i64::from(evaluate_indexed(scene, a as u32, b != 0, sim_world).expect("live scenario element id"))
         }
         ScenarioRead::CaptureSeed => {
             if scene.capturing() {
@@ -42,71 +46,77 @@ impl<'w> LiveChange<'w> {
     }
 }
 impl ChangeHost for LiveChange<'_> {
-    fn advance(&mut self, phase: ChangePhase) -> Option<FollowUp> {
-        self.scene.edit_unit(self.unit, phase)
+    fn advance(&mut self, phase: ChangePhase, sim_world: &mut crate::World) -> Option<FollowUp> {
+        self.scene.edit_unit(self.unit, phase, sim_world)
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         self.scene.draw(low, high)
     }
-    fn hit_points(&mut self, hp: i32) {
-        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit, i64::from(hp));
+    fn hit_points(&mut self, hp: i32, sim_world: &mut crate::World) {
+        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit, i64::from(hp), sim_world);
     }
-    fn kill(&mut self) {
-        crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit, false, false, false);
+    fn kill(&mut self, sim_world: &mut crate::World) {
+        crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit, false, false, false, sim_world);
     }
-    fn resource_taken(&mut self, owner: u64) {
-        resource_taken(self.scene.owner(), owner, self.unit);
+    fn resource_taken(&mut self, owner: u64, sim_world: &mut crate::World) {
+        resource_taken(self.scene.owner(), owner, self.unit, sim_world);
     }
-    fn kill_resource(&mut self) {
+    fn kill_resource(&mut self, sim_world: &mut crate::World) {
         crate::units::player_units::kill_unit(
             self.scene.owner(),
             crate::units::player_units::Roster::OwnerOf(self.unit),
             self.unit,
             false,
+            sim_world,
         );
     }
-    fn add_garrison(&mut self, change: GarrisonChange) {
+    fn add_garrison(&mut self, change: GarrisonChange, sim_world: &mut crate::World) {
         crate::units::cu_cargo::add_garrison(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             change.complex,
             i64::from(change.delta),
             change.population,
+            sim_world,
         );
     }
-    fn queue_load(&mut self, cx: u64) {
+    fn queue_load(&mut self, cx: u64, sim_world: &mut crate::World) {
         let goal = gc::new_load_in(
             self.scene.owner(),
             crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
             false,
             cx,
             &mut Vec::new(),
+            sim_world,
         );
         crate::units::goals::unit_queue_goal_in(
             self.scene.owner(),
             cx,
             crate::units::goals::QueueEntry { goal, index: 0 },
+            sim_world,
         );
     }
-    fn wait_for_cost(&mut self, c: u64) {
+    fn wait_for_cost(&mut self, c: u64, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             c,
             ACTION_WAIT_FOR_GARRISON_COST,
+            sim_world,
         );
     }
-    fn action_changed(&mut self, notification: crate::units::uck_kinds::ActionChange) {
-        notification.deliver(self.scene.owner());
+    fn action_changed(&mut self, notification: crate::units::uck_kinds::ActionChange, sim_world: &mut crate::World) {
+        notification.deliver(self.scene.owner(), sim_world);
     }
-    fn pause(&mut self, animation: Animation, paused: bool) {
+    fn pause(&mut self, animation: Animation, paused: bool, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             animation.complex,
             animation.animation,
             animation.frame,
             paused,
+            sim_world,
         );
     }
-    fn built(&mut self, complex: u64, built: bool) {
-        crate::units::cu_body::game::set_built(self.scene.owner(), complex, built, true, true);
+    fn built(&mut self, complex: u64, built: bool, sim_world: &mut crate::World) {
+        crate::units::cu_body::game::set_built(self.scene.owner(), complex, built, true, true, sim_world);
     }
 }

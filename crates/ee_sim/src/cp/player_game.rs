@@ -52,16 +52,21 @@ pub(crate) struct Cp<'a, Context = EeCpPlaceCtx> {
 }
 
 impl<'a> Cp<'a> {
-    pub(crate) fn in_world(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Cp<'a> {
-        Self::with_inputs(owner, player, |_, _| ()).0
+    pub(crate) fn in_world(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        sim_world: &crate::World,
+    ) -> Cp<'a> {
+        Self::with_inputs(owner, player, |_, _| (), sim_world).0
     }
     /// Read event arguments alongside the CP context, before any callbacks.
     pub(crate) fn with_inputs<R>(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         player: u64,
         inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
+        sim_world: &crate::World,
     ) -> (Self, R) {
-        let (ctx, facts) = try_context_in(owner, player, inputs).expect("registered computer player");
+        let (ctx, facts) = try_context_in(owner, player, inputs, sim_world).expect("registered computer player");
         (Self { owner, ctx }, facts)
     }
     pub(super) fn me(&self) -> u64 {
@@ -76,14 +81,24 @@ impl<'a> Cp<'a> {
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on(self.session())
     }
-    fn scope(&self, method: u32) -> Scope<'a> {
-        Scope::open_in(&self.ctx, self.owner, method, true, None)
+    fn scope(&self, method: u32, sim_world: &crate::World) -> Scope<'a> {
+        Scope::open_in(&self.ctx, self.owner, method, true, None, sim_world)
     }
-    fn scope_in<'o>(&self, owner: &'o dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope<'o> {
-        Scope::open_in(&self.ctx, owner, method, true, None)
+    fn scope_in<'o>(
+        &self,
+        owner: &'o dyn crate::world::game_hooks::GameWorld,
+        method: u32,
+        sim_world: &crate::World,
+    ) -> Scope<'o> {
+        Scope::open_in(&self.ctx, owner, method, true, None, sim_world)
     }
-    fn place_scope_in<'o>(&self, owner: &'o dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope<'o> {
-        Scope::open_in(&self.ctx, owner, method, false, None)
+    fn place_scope_in<'o>(
+        &self,
+        owner: &'o dyn crate::world::game_hooks::GameWorld,
+        method: u32,
+        sim_world: &crate::World,
+    ) -> Scope<'o> {
+        Scope::open_in(&self.ctx, owner, method, false, None, sim_world)
     }
 }
 
@@ -98,11 +113,17 @@ pub(crate) fn recipient<'a, R>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     target: pk::Recipient,
     inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
+    sim_world: &crate::World,
 ) -> Option<Recipient<'a, R>> {
-    let (player, selected) = target.read_for(owner, |world, (handle, computer)| {
-        let selected = computer.map(|p| (controller(world, p).expect("registered computer player"), inputs(world, p)));
-        (handle, selected)
-    })?;
+    let (player, selected) = target.read_for(
+        owner,
+        |world, (handle, computer)| {
+            let selected =
+                computer.map(|p| (controller(world, p).expect("registered computer player"), inputs(world, p)));
+            (handle, selected)
+        },
+        sim_world,
+    )?;
     let computer = selected.map(|(mut ctx, values)| {
         ctx.capture = ctx.session.recording.active();
         (Cp { owner, ctx }, values)
@@ -111,8 +132,12 @@ pub(crate) fn recipient<'a, R>(
 }
 
 impl<'a> Cp<'a> {
-    pub(crate) fn controller(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Self> {
-        recipient(owner, pk::Recipient::Player(player), |_, _| ())?.computer.map(|(cp, ())| cp)
+    pub(crate) fn controller(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        sim_world: &crate::World,
+    ) -> Option<Self> {
+        recipient(owner, pk::Recipient::Player(player), |_, _| (), sim_world)?.computer.map(|(cp, ())| cp)
     }
 }
 
@@ -120,9 +145,13 @@ fn try_context_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
+    sim_world: &crate::World,
 ) -> Option<(EeCpPlaceCtx, R)> {
-    let (mut ctx, facts) =
-        super::Owner::Player(player).read_for(owner, |world, p| Some((controller(world, p)?, inputs(world, p))))??;
+    let (mut ctx, facts) = super::Owner::Player(player).read_for(
+        owner,
+        |world, p| Some((controller(world, p)?, inputs(world, p))),
+        sim_world,
+    )??;
     ctx.capture = ctx.session.recording.active();
     Some((ctx, facts))
 }
@@ -154,6 +183,7 @@ impl<'a> Scope<'a> {
         method: u32,
         events: bool,
         unit: Option<u64>,
+        sim_world: &crate::World,
     ) -> Scope<'a> {
         Scope {
             owner,
@@ -164,6 +194,7 @@ impl<'a> Scope<'a> {
                 method,
                 events,
                 unit,
+                sim_world,
             )),
             events,
         }
@@ -177,8 +208,8 @@ impl<'a> Scope<'a> {
             event.finish_event(world);
         }
     }
-    fn close_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        pc::scope_end_in(owner, self.s.get_mut().take(), self.events);
+    fn close_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &crate::World) {
+        pc::scope_end_in(owner, self.s.get_mut().take(), self.events, sim_world);
     }
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.s.borrow_mut().as_mut() {
@@ -196,7 +227,9 @@ impl<'a> Scope<'a> {
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
-        pc::scope_end_in(self.owner, self.s.get_mut().take(), self.events)
+        if let Some(scope) = self.s.get_mut().take() {
+            scope.cancel();
+        }
     }
 }
 
@@ -404,8 +437,13 @@ fn group_resources_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, rebuild: boo
     }
 }
 
-pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    owner.update(|world| {
+pub fn refresh_resource_centers_in(
+    _owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut crate::World,
+) {
+    {
+        let world = &mut *sim_world;
         let p = super::Owner::Player(player).select_in(world).expect("registered player");
         let mut ctx = controller(world, p).expect("computer player");
         ctx.capture = ctx.session.recording.active();
@@ -416,7 +454,7 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
         if p.computer().expect("computer player").fields.lists().centers.is_empty() {
             group_resources_in(world, &ctx, true);
         }
-    });
+    };
 }
 
 /// Ordinary player calls honor the live kind tag even during installation and teardown.
@@ -582,13 +620,14 @@ impl<Context> Cp<'_, Context> {
         &self,
         key: impl Into<UnitKey>,
         read: impl FnOnce(&crate::World, UnitView<'_>) -> R,
+        sim_world: &crate::World,
     ) -> Option<R> {
-        LiveUnit(key.into()).read_for(self.owner, read)
+        LiveUnit(key.into()).read_for(self.owner, read, sim_world)
     }
     /// Finish the notification and collect any reaction inputs before live
     /// placement, tracing or reflexes can reenter the player.
-    pub(crate) fn notify<N: PlayerMutation>(&self, notice: N) -> N::Output {
-        self.owner.update(|world| notice.apply_in(world))
+    pub(crate) fn notify<N: PlayerMutation>(&self, notice: N, sim_world: &mut crate::World) -> N::Output {
+        notice.apply_in(sim_world)
     }
 }
 
@@ -670,12 +709,13 @@ pub(crate) fn stage_current(
     Ok(())
 }
 
-pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
+pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
-    let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit));
-    pk::own_unit_placed(owner, player, unit);
+    let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit), sim_world);
+    pk::own_unit_placed(owner, player, unit, sim_world);
     let kind = UnitArrival::Placed(&cp.session().recording);
-    cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit });
+    cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit }, sim_world);
+    scope.finish_event(sim_world);
 }
 
 /// Both unit completion and roster repair pin the active controller in
@@ -685,13 +725,19 @@ pub(crate) fn computer_context(world: &crate::World, player: u64) -> Option<EeCp
     Some(controller(world, computer?).expect("registered computer player"))
 }
 
-pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, mut ctx: EeCpPlaceCtx, unit: u64) {
+pub(crate) fn unit_completed_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut ctx: EeCpPlaceCtx,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     ctx.capture = ctx.session.recording.active();
     let cp = Cp { owner, ctx };
     let (owner, player) = (cp.owner, cp.me());
-    let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit));
-    pk::own_unit_completed(owner, player, unit);
-    cp.notify(ArrivalNotice { kind: UnitArrival::Completed(&cp.ctx), player: cp.cp_handle(), unit });
+    let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit), sim_world);
+    pk::own_unit_completed(owner, player, unit, sim_world);
+    cp.notify(ArrivalNotice { kind: UnitArrival::Completed(&cp.ctx), player: cp.cp_handle(), unit }, sim_world);
+    scope.finish_event(sim_world);
 }
 
 #[derive(Clone, Copy)]
@@ -749,11 +795,11 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
     }
 }
 
-pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
+pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
-    let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit));
+    let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit), sim_world);
     s.i(swapped as i64);
-    pk::own_unit_taken(owner, player, unit, swapped);
+    pk::own_unit_taken(owner, player, unit, swapped, sim_world);
     let phase = if swapped {
         Departure::Swap
     } else if cp.trace_on() {
@@ -763,15 +809,16 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
     };
     let mut departure = UnitDeparture { ctx: &cp.ctx, unit, phase, releases: None };
     loop {
-        match cp.notify(&mut departure) {
+        match cp.notify(&mut departure, sim_world) {
             std::ops::ControlFlow::Break(None) => break,
-            std::ops::ControlFlow::Break(Some(last)) => last.finish(owner),
+            std::ops::ControlFlow::Break(Some(last)) => last.finish(owner, sim_world),
             std::ops::ControlFlow::Continue(trace) => {
                 trace.write();
                 departure.phase = Departure::AfterTrace;
             }
         }
     }
+    s.finish_event(sim_world);
 }
 
 /// Each roster scan and its adoptions finish before the base-player
@@ -813,9 +860,9 @@ impl SwapNotifications {
         true
     }
 
-    pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let player = self.current.take().expect("pending swap notification");
-        pk::own_units_swapped(owner, player, &self.pairs);
+        pk::own_units_swapped(owner, player, &self.pairs, sim_world);
     }
 }
 
@@ -918,15 +965,24 @@ impl DamageTaken {
         None
     }
 
-    pub(crate) fn deliver(&self, owner: &dyn crate::world::game_hooks::GameWorld, response: DamageResponse) {
+    pub(crate) fn deliver(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        response: DamageResponse,
+        sim_world: &mut crate::World,
+    ) {
         let mut ctx = self.ctx.clone();
         ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner, ctx };
         let me = cp.cp_handle();
         match response {
-            DamageResponse::Naval(publication, flight) => {
-                crate::ai::next_game::reflex::ee_ai_next_naval_flee(&cp, &publication.read_for(owner), me, flight)
-            }
+            DamageResponse::Naval(publication, flight) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
+                &cp,
+                &publication.read_for(owner),
+                me,
+                flight,
+                sim_world,
+            ),
             DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::ee_ai_next_note_danger(
                 &cp,
                 &publication.read_for(owner),
@@ -934,6 +990,7 @@ impl DamageTaken {
                 self.unit,
                 self.attacker as u32,
                 militia,
+                sim_world,
             ),
         }
     }
@@ -1036,26 +1093,29 @@ impl GoalCallback {
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         pending: Option<&mut GoalDone>,
+        sim_world: &mut crate::World,
     ) {
         match self {
             Self::Leave(group) => crate::units::group_obj::remove_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(owner),
                 ptr_mut(group.to_raw()),
                 unit,
+                sim_world,
             ),
             Self::Passenger(complex) => {
-                pw::clear_goals(owner, complex);
-                pw::start_action(owner, complex, ops::ACTION_IDLE);
+                pw::clear_goals(owner, complex, sim_world);
+                pw::start_action(owner, complex, ops::ACTION_IDLE, sim_world);
             }
             Self::Return { goal } => {
                 let queued = crate::units::goals::append_and_set_owner_in(
                     owner,
                     unit,
                     crate::units::goals::QueueEntry { index: 0, goal },
+                    sim_world,
                 );
                 pending.expect("computer transport").returning = Some(ops::ReturnToBase { unit, queued });
             }
-            Self::ClearGoals => pw::clear_goals(owner, unit),
+            Self::ClearGoals => pw::clear_goals(owner, unit, sim_world),
             Self::ClearLoad(load) => {
                 if let Some(g) = load {
                     if crate::units::goal_obj::invoke_in(
@@ -1063,6 +1123,7 @@ impl GoalCallback {
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
                         (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
+                        sim_world,
                     ) != 0
                     {
                         let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
@@ -1072,6 +1133,7 @@ impl GoalCallback {
                             crate::units::rust_goal::GoalAction::LoadFields,
                             (0, 0),
                             &mut data,
+                            sim_world,
                         );
                         let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
                         crate::units::cu_cargo::unload_cargo_at_tile(
@@ -1080,10 +1142,11 @@ impl GoalCallback {
                             x,
                             y,
                             true,
+                            sim_world,
                         );
                     }
                 }
-                pw::clear_goals(owner, unit);
+                pw::clear_goals(owner, unit, sim_world);
             }
             Self::RetryUnload(g) => {
                 // GetUnloadTransport(&x, &y): the goal's own fields
@@ -1094,19 +1157,28 @@ impl GoalCallback {
                     crate::units::rust_goal::GoalAction::UnloadFields,
                     (0, 0),
                     &mut gio,
+                    sim_world,
                 );
-                let new = crate::units::goal_calls::unload_in(owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
+                let new = crate::units::goal_calls::unload_in(
+                    owner,
+                    true,
+                    unit,
+                    [gio.i[0] as i32, gio.i[1] as i32],
+                    sim_world,
+                );
                 if crate::units::goal_obj::invoke_in(
                     owner,
                     new,
                     crate::units::rust_goal::GoalAction::UnloadCanUnload,
                     (0, 0),
+                    sim_world,
                 ) != 0
                 {
                     crate::units::goals::unit_queue_goal_in(
                         owner,
                         unit,
                         crate::units::goals::QueueEntry { index: 0, goal: new },
+                        sim_world,
                     );
                 }
             }
@@ -1311,17 +1383,21 @@ impl EpochReached {
         Some(Self { ctx, epoch, node, scope })
     }
 
-    pub(crate) fn enter(mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> EpochComplete {
+    pub(crate) fn enter(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> EpochComplete {
         let mut guard = Scope { owner, s: std::cell::RefCell::new(self.scope), events: true };
         self.ctx.capture = self.ctx.session.recording.active();
         let cp = Cp { owner, ctx: self.ctx };
-        let s = cp.scope_in(owner, cpev::ENTER_EPOCH);
+        let s = cp.scope_in(owner, cpev::ENTER_EPOCH, sim_world);
         s.i(self.epoch as i64);
         if let Some(node) = self.node {
-            node.tree.walk_in(owner).research_epoch_kind(node.node, 7);
+            node.tree.walk_in(owner).research_epoch_kind(node.node, 7, sim_world);
         }
-        choose_favorites(&cp, None);
-        s.close_in(owner);
+        choose_favorites(&cp, None, sim_world);
+        s.close_in(owner, sim_world);
         EpochComplete { player: cp.me(), scope: guard.s.get_mut().take() }
     }
 }
@@ -1532,6 +1608,7 @@ impl<'t> Update<'t> {
         &mut self,
         action: ops::TurnAction,
         scripts: crate::ai::next_game::ScriptInputs<'_>,
+        store: &crate::world::game_hooks::WorldStore,
     ) -> Option<TurnPause> {
         let cp = &self.cp;
         match action {
@@ -1539,10 +1616,10 @@ impl<'t> Update<'t> {
             ops::TurnAction::Regroup => unreachable!("grouping finishes in the current world edit"),
             ops::TurnAction::Engine { .. } => {
                 if let Some(strategy) = &mut self.strategy {
-                    if !strategy.issue(cp) {
+                    if !store.update(|world| strategy.issue(cp, world)) {
                         return None;
                     }
-                    let saved = self.strategy.take().expect("completed strategy").finish(cp.session(), scripts);
+                    let saved = self.strategy.take().expect("completed strategy").finish(cp.session(), scripts, store);
                     if crate::ai::personality::trace_on(cp.session()) {
                         return Some(TurnPause::Activity { saved });
                     }
@@ -1550,10 +1627,12 @@ impl<'t> Update<'t> {
                 }
                 self.finish_engine();
             }
-            ops::TurnAction::Kill(unit) => {
-                crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false)
+            ops::TurnAction::Kill(unit) => store.update(|world| {
+                crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)
+            }),
+            ops::TurnAction::Release(unit) => {
+                store.update(|world| crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit, world))
             }
-            ops::TurnAction::Release(unit) => crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit),
         }
         None
     }
@@ -1568,10 +1647,10 @@ impl<'t> Update<'t> {
     }
 }
 
-pub(crate) fn clear_in(cp: Cp<'_>) {
+pub(crate) fn clear_in(cp: Cp<'_>, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
-    pk::own_clear(owner, player);
-    pg::clear_centers_and_placement(&cp);
+    pk::own_clear(owner, player, sim_world);
+    pg::clear_centers_and_placement(&cp, sim_world);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1727,23 +1806,29 @@ pub(crate) fn stage_managers(
     Ok(())
 }
 
-fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
+fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: &mut crate::World) -> i32 {
     let mut pass = FavoritePass::new(&cp.ctx, load);
-    while let Some(lines) = cp.notify(&mut pass) {
+    while let Some(lines) = cp.notify(&mut pass, sim_world) {
         pass.selected = Some(lines.draw(&cp.ctx.random));
     }
     for unit in pass.retirements.into_iter().rev() {
-        crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false);
+        crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false, sim_world);
     }
     pass.result
 }
 
-pub(crate) fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
-    let s = cp.scope(cpev::RESTORE_MANAGERS);
+pub(crate) fn restore_managers(
+    cp: &Cp<'_>,
+    (major, minor): (u32, u32),
+    result: i32,
+    sim_world: &mut crate::World,
+) -> i32 {
+    let s = cp.scope(cpev::RESTORE_MANAGERS, sim_world);
     s.i(major as i64).i(minor as i64).i(result as i64);
     let roster = RestoreRoster::new(&cp.ctx, (major, minor), ManagerLinks::Live);
-    let r = choose_favorites(cp, Some((result, roster)));
+    let r = choose_favorites(cp, Some((result, roster)), sim_world);
     s.i(r as i64);
+    s.finish_event(sim_world);
     r
 }
 
@@ -1754,8 +1839,8 @@ pub(crate) fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: 
 /// `EECPPlacement::Load` and `Save`: the town centre tile (U2DPoint's own: x, then y while the result is 0; 4 when
 /// the file is closed), in its PLCE scope (TEST ONLY: a load records the result and the state after, a save the state
 /// before and the result).
-fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool) -> i32 {
-    let s = c.cp.place_scope_in(c.owner, if load { plce::LOAD } else { plce::SAVE });
+fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool, sim_world: &mut crate::World) -> i32 {
+    let s = c.cp.place_scope_in(c.owner, if load { plce::LOAD } else { plce::SAVE }, sim_world);
     if !load {
         s.state(c.placement.as_deref());
     }
@@ -1764,14 +1849,14 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool) -> i32 {
         let mut tile = save::Sections::town_tile(c);
         result = save::town_section(file, &mut tile, load);
         if load {
-            save::Sections::set_town_tile(c, tile);
+            save::Sections::set_town_tile(c, tile, sim_world);
         }
     }
     s.i(i64::from(result));
     if load {
         s.state(c.placement.as_deref());
     }
-    s.close_in(c.owner);
+    s.close_in(c.owner, sim_world);
     result
 }
 
@@ -1786,36 +1871,41 @@ struct SaveCtx<'a> {
 }
 
 impl save::Sections for SaveCtx<'_> {
-    fn load_placement(&mut self, file: &mut SaveFile) -> i32 {
-        placement_file(self, file, true)
+    fn load_placement(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32 {
+        placement_file(self, file, true, sim_world)
     }
-    fn save_placement(&mut self, file: &mut SaveFile) -> i32 {
-        placement_file(self, file, false)
+    fn save_placement(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32 {
+        placement_file(self, file, false, sim_world)
     }
     fn town_tile(&self) -> [i32; 2] {
         self.placement.as_ref().map_or([0; 2], |p| p.town)
     }
-    fn set_town_tile(&mut self, tile: [i32; 2]) {
+    fn set_town_tile(&mut self, tile: [i32; 2], sim_world: &mut crate::World) {
         self.placement = None;
-        self.placement = self.cp.notify(LoadTown(self.cp.me(), tile));
+        self.placement = self.cp.notify(LoadTown(self.cp.me(), tile), sim_world);
     }
-    fn load_center(&mut self, file: &mut SaveFile) -> i32 {
-        pg::center_load_in(&self.cp, file, (self.major, self.minor))
+    fn load_center(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32 {
+        pg::center_load_in(&self.cp, file, (self.major, self.minor), sim_world)
     }
-    fn save_center(&mut self, file: &mut SaveFile, index: usize) -> i32 {
-        pg::center_save_at_in(&self.cp, index, file, (self.major, self.minor))
+    fn save_center(&mut self, file: &mut SaveFile, index: usize, sim_world: &mut crate::World) -> i32 {
+        pg::center_save_at_in(&self.cp, index, file, (self.major, self.minor), sim_world)
     }
 }
 
 fn file_snapshot(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
+    sim_world: &crate::World,
 ) -> (u32, EeCpFields, Option<Arc<EeCpPlacementObj>>) {
     super::Owner::Player(player)
-        .read_for(owner, |world, p| {
-            let cp = p.computer().expect("computer player");
-            (clock(world), cp.fields.clone(), cp.objects.placement.clone())
-        })
+        .read_for(
+            owner,
+            |world, p| {
+                let cp = p.computer().expect("computer player");
+                (clock(world), cp.fields.clone(), cp.objects.placement.clone())
+            },
+            sim_world,
+        )
         .expect("registered player")
 }
 
@@ -1832,25 +1922,26 @@ impl<'a> ComputerArchive<'a> {
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         player: u64,
         archive: crate::units::player_save::SaveFile,
+        sim_world: &crate::World,
     ) -> Option<Self> {
-        let cp = Cp::controller(owner, player)?;
+        let cp = Cp::controller(owner, player, sim_world)?;
         Some(Self { cp, player, archive })
     }
 
-    pub fn save(self, r: i32) -> i32 {
+    pub fn save(self, r: i32, sim_world: &mut crate::World) -> i32 {
         let Self { cp, player, archive } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-        let (now, snapshot, placement) = file_snapshot(owner, player);
+        let (now, snapshot, placement) = file_snapshot(owner, player, sim_world);
         let mut stream = Stream(file);
         let mut c = SaveCtx { owner, cp, placement, file, major, minor };
         let mut sf = SaveFile::new(&mut stream);
-        save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
+        save::save(&mut c, &mut sf, &snapshot, major, minor, now, r, sim_world)
     }
 
     /// Load the computer block after the player. The favourites, history and running values are
     /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-    pub fn load(self, r: i32) -> i32 {
+    pub fn load(self, r: i32, sim_world: &mut crate::World) -> i32 {
         let Self { cp, player, archive } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
@@ -1859,11 +1950,11 @@ impl<'a> ComputerArchive<'a> {
         let mut sf = SaveFile::new(&mut stream);
         // File operations call the live placement and centre handlers. Never borrow
         // the world across them, and retain their changes even on a partial load.
-        let (_, mut snapshot, placement) = file_snapshot(owner, player);
+        let (_, mut snapshot, placement) = file_snapshot(owner, player, sim_world);
         let mut c = SaveCtx { owner, cp, placement, file, major, minor };
-        let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
+        let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded, sim_world);
         let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
-        c.cp.notify(change);
+        c.cp.notify(change, sim_world);
         r
     }
 }

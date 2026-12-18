@@ -179,22 +179,25 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
     TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     for world in [source, target] {
         let store = WorldStore::new(world);
-        let request = pm::call(
-            &store,
-            pm::PathCall::RequestPath {
-                from: (0, 0),
-                to: (0, 1),
-                player: 1,
-                flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                kind: 1,
-                revs: 500,
-                modifier: None,
-                unlimited: false,
-            },
-        )
-        .request();
-        let mut tick = pm::PathUpdate::begin(&store).unwrap();
-        assert!(tick.run().is_none(), "isolated routes need no sector repair");
+        let request = store.update(|sim_world| {
+            pm::call(
+                &store,
+                pm::PathCall::RequestPath {
+                    from: (0, 0),
+                    to: (0, 1),
+                    player: 1,
+                    flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                    kind: 1,
+                    revs: 500,
+                    modifier: None,
+                    unlimited: false,
+                },
+                sim_world,
+            )
+            .request()
+        });
+        let mut tick = store.update(|sim_world| pm::PathUpdate::begin(&store, sim_world).unwrap());
+        assert!(store.update(|sim_world| tick.run(sim_world).is_none()), "isolated routes need no sector repair");
         let path = store.update(|world| take_completed(world, request)).unwrap();
         assert_eq!(path.last(), Some(&[0, 1]));
     }
@@ -254,20 +257,23 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
             target.set_standalone_rate(1, 1.);
             target.storms.install_manager(1);
             let store = WorldStore::new(target);
-            let request = pm::call(
-                &store,
-                pm::PathCall::RequestPath {
-                    from: (0, 1),
-                    to: (2, 1),
-                    player: 1,
-                    flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                    kind: 1,
-                    revs: 500,
-                    modifier: None,
-                    unlimited: false,
-                },
-            )
-            .request();
+            let request = store.update(|sim_world| {
+                pm::call(
+                    &store,
+                    pm::PathCall::RequestPath {
+                        from: (0, 1),
+                        to: (2, 1),
+                        player: 1,
+                        flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                        kind: 1,
+                        revs: 500,
+                        modifier: None,
+                        unlimited: false,
+                    },
+                    sim_world,
+                )
+                .request()
+            });
             let pending = StormSchedule::default().checkpoint_with_requests(&store, 1, &[(1, request)]).unwrap();
             assert_eq!(checkpoint.get_or_insert_with(|| pending.clone()), &pending);
         }
@@ -365,7 +371,7 @@ fn region_deadline_requires_the_matching_pending_tiles() {
             ..world.shared.clock.saved()
         })
     });
-    pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: false });
+    source.update(|sim_world| pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: false }, sim_world));
     let land = source.inspect(pm::land::checkpoint).unwrap();
     assert!(land.starts_with(b"LR02"));
     let mut target = World::new();

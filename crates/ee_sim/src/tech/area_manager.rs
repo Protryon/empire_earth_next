@@ -238,19 +238,19 @@ mod live {
             self.tick.get_or_insert_with(|| Tick::Clear(Pass::start(world), None)).advance(world, elapsed, cinematic)
         }
 
-        pub(crate) fn deliver(&mut self, owner: &dyn GameWorld, callback: Callback) {
+        pub(crate) fn deliver(&mut self, owner: &dyn GameWorld, callback: Callback, sim_world: &mut crate::World) {
             match callback {
                 Callback::Show(dot) => dot.apply(Movement::Show),
                 Callback::Publish => {}
                 Callback::Select { unit, links, kept } => {
-                    links.replace(owner, kept.items());
+                    links.replace(owner, kept.items(), sim_world);
                     self.replacement = Some((unit, kept));
                 }
                 Callback::Replace { unit, links, kept } => {
-                    links.release(owner);
+                    links.release(owner, sim_world);
                     self.replacement = Some((unit, kept));
                 }
-                Callback::Release(links) => links.release(owner),
+                Callback::Release(links) => links.release(owner, sim_world),
                 Callback::Notify(ui) => ui.deliver(),
             }
         }

@@ -163,11 +163,18 @@ impl Launch {
         Some(Event::Launched(order))
     }
 
-    pub(super) fn run(mut self, owner: &dyn GameWorld, at: Ge3DPoint) -> Option<ProjectileOrder> {
+    pub(super) fn run(
+        mut self,
+        owner: &dyn GameWorld,
+        at: Ge3DPoint,
+        sim_world: &mut crate::World,
+    ) -> Option<ProjectileOrder> {
         #[cfg(not(test))]
         use crate::units::{cu_body::game::Game, u12a_small, uu_body};
         loop {
-            self = match owner.update(|world| self.advance(world, at))? {
+            let next = self.advance(sim_world, at);
+            owner.flush_outputs_in(sim_world);
+            self = match next? {
                 Event::Creation(next) => next,
                 Event::Attached(order, actor) => {
                     #[cfg(test)]
@@ -177,24 +184,24 @@ impl Launch {
                     }
                     #[cfg(not(test))]
                     {
-                        u12a_small::set_owner(&mut Game::for_owner(owner), actor, actor);
+                        u12a_small::set_owner(&mut Game::for_owner(owner), actor, actor, sim_world);
                         Self::Install(order)
                     }
                 }
                 Event::Replace(order, pending) => {
-                    pending.finish(owner);
+                    pending.finish(owner, sim_world);
                     Self::Fly(order)
                 }
                 #[cfg(not(test))]
                 Event::Launched(order @ ProjectileOrder::Meteor { actor, .. }) => {
-                    u12a_small::set_location(&mut Game::for_owner(owner), actor, [at.x, at.y, at.z], true);
+                    u12a_small::set_location(&mut Game::for_owner(owner), actor, [at.x, at.y, at.z], true, sim_world);
                     Self::Orient(order)
                 }
                 Event::Launched(order) => return Some(order),
                 #[cfg(not(test))]
                 Event::Tile(order, pose) => {
                     let ProjectileOrder::Meteor { actor, .. } = order else { unreachable!() };
-                    uu_body::game::update_tile(owner, actor, &pose.m);
+                    uu_body::game::update_tile(owner, actor, &pose.m, sim_world);
                     return Some(order);
                 }
             };
@@ -207,11 +214,15 @@ pub(super) fn perform(
     owner: &dyn crate::world::game_hooks::GameWorld,
     links: &EeCalamityLinks,
     class: &super::calamity_class::ClassSnapshot,
+    sim_world: &mut crate::World,
 ) {
     use crate::units::uck_dispatch;
 
-    let Some((created, drop)) = uck_dispatch::game::create_drop(owner, links, class.unit_class) else { return };
-    let _ = Launch::Drop { unit: created.unit, class: created.class, target: drop.target }.run(owner, drop.at);
+    let Some((created, drop)) = uck_dispatch::game::create_drop(owner, links, class.unit_class, sim_world) else {
+        return;
+    };
+    let _ =
+        Launch::Drop { unit: created.unit, class: created.class, target: drop.target }.run(owner, drop.at, sim_world);
 }
 
 #[cfg(test)]
@@ -268,9 +279,10 @@ mod tests {
         crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(second).unwrap(), 1);
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let at = Ge3DPoint::new(1., 2., 3.);
-        let rebound = Launch::Drop { unit: handle_part, class: 0, target: 0 }.run(owner, at);
+        let rebound =
+            owner.update(|sim_world| Launch::Drop { unit: handle_part, class: 0, target: 0 }.run(owner, at, sim_world));
         assert!(matches!(rebound,Some(ProjectileOrder::Drop{part:key,..}) if key==part));
-        Launch::Install(attack).run(owner, at).unwrap();
+        owner.update(|sim_world| Launch::Install(attack).run(owner, at, sim_world)).unwrap();
         owner.inspect(|world| {
             let row = world.units().get(second).unwrap();
             assert_eq!(row.complex.mProjectileStart, at);

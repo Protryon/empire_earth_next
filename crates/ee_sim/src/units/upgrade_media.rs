@@ -11,8 +11,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 #[cfg(not(test))]
 impl crate::tech::area_records::AreaRecords {
-    pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
-        load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load)
+    pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool, sim_world: &mut crate::World) {
+        load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load, sim_world)
     }
 }
 
@@ -25,14 +25,15 @@ pub(crate) fn load_object(
     sounds: &crate::units::audio::Sounds,
     handle: usize,
     load: bool,
+    sim_world: &mut crate::World,
 ) {
     if handle == 0 {
         return;
     }
     if let Some(graphic) = graphics.lookup(handle) {
-        graphic.load_media(owner, load);
-    } else if !sounds.try_load_media(owner, handle, load) {
-        effects.load(owner, graphics, handle, load, false);
+        graphic.load_media(owner, load, sim_world);
+    } else if !sounds.try_load_media(owner, handle, load, sim_world) {
+        effects.load(owner, graphics, handle, load, false, sim_world);
     }
 }
 
@@ -764,19 +765,19 @@ impl UpgradeRequest {
     }
 
     #[track_caller]
-    pub fn submit(self, owner: &dyn GameWorld) {
+    pub fn submit(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         #[cfg(test)]
-        crate::world::outputs::MediaRequest::upgrade(self).submit(owner);
+        crate::world::outputs::MediaRequest::upgrade(self).submit(owner, sim_world);
         #[cfg(not(test))]
         {
             // Resolve the live slot after earlier notifications. Each edit
             // delivers its sound before advancing to the next slot. Neither
             // loader waits nor callbacks may hold the arena borrow.
-            owner.flush_before_transaction();
+            owner.flush_before_transaction(sim_world);
             let mut driver = UpgradeDriver::new(self);
             while driver.phase().is_some() {
-                match owner.update(|world| driver.advance(world)) {
-                    Some(work) => driver.deliver(owner, work),
+                match driver.advance(sim_world) {
+                    Some(work) => driver.deliver(owner, work, sim_world),
                     None => driver.resume(),
                 }
             }
@@ -947,10 +948,16 @@ pub mod game {
     use super::*;
 
     impl Media {
-        fn apply(self, owner: &dyn GameWorld, assets: &crate::tech::area_records::AreaRecords, load: bool) {
+        fn apply(
+            self,
+            owner: &dyn GameWorld,
+            assets: &crate::tech::area_records::AreaRecords,
+            load: bool,
+            sim_world: &mut crate::World,
+        ) {
             match self {
-                Self::Model(object) => assets.object_media(owner, object as usize, load),
-                Self::Sound(object) => assets.sounds.load_media(owner, object as usize, load),
+                Self::Model(object) => assets.object_media(owner, object as usize, load, sim_world),
+                Self::Sound(object) => assets.sounds.load_media(owner, object as usize, load, sim_world),
                 Self::Button(button) => {
                     button.apply(load);
                 }
@@ -962,7 +969,7 @@ pub mod game {
 
     impl UpgradeDriver {
         /// Called only after the world edit and its sound outputs have returned.
-        pub(super) fn deliver(&mut self, owner: &dyn GameWorld, delivery: Work) {
+        pub(super) fn deliver(&mut self, owner: &dyn GameWorld, delivery: Work, sim_world: &mut crate::World) {
             let job = self.job.as_mut().expect("active upgrade");
             let assets = &job.assets;
             let cursor = &mut job.cursor;
@@ -976,14 +983,16 @@ pub mod game {
                 }
                 Work::Relock => job.enter(),
                 Work::SoundQueued => {}
-                Work::Member { asset, load } => asset.apply(owner, &assets.areas, load),
-                Work::Template { template, load } => assets.areas.template_media(owner, template, load),
+                Work::Member { asset, load } => asset.apply(owner, &assets.areas, load, sim_world),
+                Work::Template { template, load } => assets.areas.template_media(owner, template, load, sim_world),
                 Work::Class { assets: class, load } => {
-                    if let Some(buttons) = class.apply(owner, &assets.areas, cursor.player, load) {
+                    if let Some(buttons) = class.apply(owner, &assets.areas, cursor.player, load, sim_world) {
                         cursor.stage = Stage::Research { buttons, load };
                     }
                 }
-                Work::Research { asset, data, load } => asset.apply(owner, assets, cursor.player, &data, load),
+                Work::Research { asset, data, load } => {
+                    asset.apply(owner, assets, cursor.player, &data, load, sim_world)
+                }
                 Work::Removed(removed) => {
                     drop(removed);
                     self.finish();
@@ -993,13 +1002,17 @@ pub mod game {
         }
     }
 
-    pub(in crate::units) fn unload_player_upgrade(owner: &dyn GameWorld, session: MediaSession) {
-        UpgradeRequest(Order::Release(session)).submit(owner);
+    pub(in crate::units) fn unload_player_upgrade(
+        owner: &dyn GameWorld,
+        session: MediaSession,
+        sim_world: &mut crate::World,
+    ) {
+        UpgradeRequest(Order::Release(session)).submit(owner, sim_world);
     }
 
-    pub fn destroy_upgrade(owner: &dyn GameWorld, upgrade: u64) {
+    pub fn destroy_upgrade(owner: &dyn GameWorld, upgrade: u64, sim_world: &mut crate::World) {
         if let Some(handle) = StatsHandle::from_u64(upgrade) {
-            UpgradeRequest(Order::Destroy(handle)).submit(owner);
+            UpgradeRequest(Order::Destroy(handle)).submit(owner, sim_world);
         }
     }
 
@@ -1008,18 +1021,30 @@ pub mod game {
         upgrade: StatsHandle,
         slot: MediaSlot,
         value: u64,
+        sim_world: &mut crate::World,
     ) {
-        UpgradeRequest(Order::Replace(upgrade, slot, value)).submit(owner);
+        UpgradeRequest(Order::Replace(upgrade, slot, value)).submit(owner, sim_world);
     }
 
-    pub fn player_media(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: u64, player: u64, request: Request) {
+    pub fn player_media(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        upgrade: u64,
+        player: u64,
+        request: Request,
+        sim_world: &mut crate::World,
+    ) {
         if let Some(handle) = StatsHandle::from_u64(upgrade) {
-            UpgradeRequest::begin(MediaSource::Handle(handle), player, request).submit(owner);
+            UpgradeRequest::begin(MediaSource::Handle(handle), player, request).submit(owner, sim_world);
         }
     }
 
-    pub(crate) fn unit_class_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, request: Request) {
-        UpgradeRequest::begin(MediaSource::Unit(unit), 0, request).submit(owner);
+    pub(crate) fn unit_class_media(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        request: Request,
+        sim_world: &mut crate::World,
+    ) {
+        UpgradeRequest::begin(MediaSource::Unit(unit), 0, request).submit(owner, sim_world);
     }
 }
 
@@ -1033,7 +1058,7 @@ mod tests {
         let key = cursor.upgrade.raw_u64();
         let owner = crate::world::game_hooks::TestOwner(Mutex::new(world));
         let request = UpgradeRequest(Order::Replace(cursor.upgrade, MediaSlot::Model, 55));
-        request.submit(&owner);
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| request.submit(&owner, sim_world));
         let mut world = owner.0.lock().unwrap();
         let mut outputs = world.take_outputs().unwrap();
         let Some(crate::world::outputs::Output::UpgradeMedia(request)) = outputs.pop() else {

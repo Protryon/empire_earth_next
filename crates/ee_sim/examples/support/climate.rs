@@ -57,11 +57,22 @@ impl Climate {
         let shared = store.shared();
         store.update(|world| world.set_standalone_rate(1, 1.));
         let schedule = if let Some(bytes) = saved {
-            StormSchedule::restore_checkpoint(store, MANAGER, StormSchedule::default().max_storms, bytes)
+            store
+                .update(|sim_world| {
+                    StormSchedule::restore_checkpoint(
+                        store,
+                        MANAGER,
+                        StormSchedule::default().max_storms,
+                        bytes,
+                        sim_world,
+                    )
+                })
                 .map_err(invalid)?
         } else {
             for kind in [StormKind::Rain, StormKind::Snow] {
-                StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain);
+                store.update(|sim_world| {
+                    StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain, sim_world)
+                });
             }
             let next_step = (shared.clock.saved().mGameClock as u32).wrapping_add(1000);
             store.update(|world| world.storms.install_manager(MANAGER));

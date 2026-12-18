@@ -111,7 +111,7 @@ pub(crate) fn mf_mouse_position(x: f32, y: f32) {
 
 // ---- the UI manager, the world's lock, the rasterizer
 
-pub(crate) fn manager_update_ui() {
+pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
     use super::ui_helpers::WorldInput::{Keyboard, Mouse};
     use super::world_stack;
     use crate::frame::FrameGuard;
@@ -126,7 +126,7 @@ pub(crate) fn manager_update_ui() {
         }
         // F9 may synchronously request a frame. Keep it outside the frame lock.
         let screenshot = !world_stack::current_form_ptr().is_null()
-            && super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi);
+            && super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi, sim_world);
         // Keyboard callbacks can switch forms or open a dialog. Reacquire the frame
         // and read the active form again before offering the pointer.
         for pass in [Keyboard, Mouse] {
@@ -147,15 +147,15 @@ pub(crate) fn manager_update_ui() {
                 world.update_mouse_location(UiPoint { x: p.x, y: p.y });
             }
             match world.id() {
-                crate::iced_ui::FORM_MAIN_GAME => super::main_form_ffi::update_input(&world, pass),
-                crate::iced_ui::FORM_SCENARIO_EDITOR => super::editor_form_ffi::update_input(&world, pass),
+                crate::iced_ui::FORM_MAIN_GAME => super::main_form_ffi::update_input(&world, pass, sim_world),
+                crate::iced_ui::FORM_SCENARIO_EDITOR => super::editor_form_ffi::update_input(&world, pass, sim_world),
                 _ => {}
             }
         }
         world_stack::finish_input();
         {
             let _frame = FrameGuard::hold();
-            crate::iced_ui::dispatch_nav_events(super::cpp_events::dispatch_nav_event);
+            crate::iced_ui::dispatch_nav_events(|event| super::cpp_events::dispatch_nav_event(event, sim_world));
         }
         if let Some(m) = crate::gamecpp::globals::sound_manager() {
             ee_audio::sound::menu_music::update(m);

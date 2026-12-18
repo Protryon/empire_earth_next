@@ -61,17 +61,17 @@ fn event_name(event: u32) -> &'static str {
 }
 
 impl CustomCampaignHost for Driver {
-    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32) {
+    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32, _sim_world: &mut ee_sim::World) {
         assert_eq!(form, 34);
         self.line(&format!("trigger {control} {trigger} {}", event_name(event)));
     }
-    fn set_open_event(&mut self, form: u32, event: u32) {
+    fn set_open_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
         self.line(&format!("openevent {form} {}", event_name(event)));
     }
-    fn set_close_event(&mut self, form: u32, event: u32) {
+    fn set_close_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
         self.line(&format!("closeevent {form} {}", event_name(event)));
     }
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_FORM_LIST_CLEAR => {
                 assert_eq!((a, b), (34, 2));
@@ -91,7 +91,7 @@ impl CustomCampaignHost for Driver {
         }
         0
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_CAMPAIGN_FILES => {
                 self.line("volume 'C:'");
@@ -113,7 +113,7 @@ impl CustomCampaignHost for Driver {
             _ => panic!("text {which:#x}"),
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         match which {
             EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN => return BUILT_IN.contains(&text) as u32,
             EE_SCREENS_TEXT_FORM_LIST_APPEND => {
@@ -150,12 +150,12 @@ impl CustomCampaignHost for Driver {
         }
         0
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.line(&format!("string {id}"));
         format!("S{id}").into_bytes()
     }
-    fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
-        let s = self.string(id);
+    fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        let s = self.string(id, sim_world);
         (!(self.missing && id == 31842)).then_some(s)
     }
 }
@@ -176,6 +176,7 @@ const KINDS: [u32; 6] = [
 
 #[test]
 fn replays_the_cpp_golden() {
+    let sim_world = &mut ee_sim::World::new();
     // the driver's text-mode stdout ends its lines CR LF
     let lines: Vec<&[u8]> =
         GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
@@ -200,7 +201,7 @@ fn replays_the_cpp_golden() {
         d.missing = field("missing") == "1";
         d.open = field("open") == "1";
         d.out = vec![lines[a].to_vec()];
-        assert!(dispatch(&mut d, KINDS[kind]));
+        assert!(dispatch(&mut d, KINDS[kind], sim_world));
         let result = cat(&[
             b"  result name '",
             &d.name,

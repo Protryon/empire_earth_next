@@ -23,7 +23,7 @@ fn node_load_and_unload_balance_both_class_references_without_a_sink() {
     });
     for (load, count) in [(true, 1), (true, 2), (false, 1), (false, 0)] {
         let media = store.inspect(|world| NodeMedia::read(world.tech(), node));
-        media.apply(&store, player, load);
+        store.update(|sim_world| media.apply(&store, player, load, sim_world));
         store.update(|world| {
             let fields = &world.upgrade(key).unwrap().fields;
             assert_eq!((fields.mMediaCount, fields.mButtonLoadCount), (count, count));

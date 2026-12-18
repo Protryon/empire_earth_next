@@ -48,7 +48,13 @@ fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
 }
 
 /// The text `which` (its argument `arg`): `Some(None)` for a missing one, `None` for a text that is not here.
-pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32) -> Option<Option<Vec<u8>>> {
+pub(crate) fn text<C: Cpp + ?Sized>(
+    c: &mut C,
+    _form: usize,
+    which: u32,
+    arg: u32,
+    sim_world: &ee_sim::World,
+) -> Option<Option<Vec<u8>>> {
     Some(match which {
         EE_SCREENS_TEXT_STRING => Some(string(arg)),
         EE_SCREENS_TEXT_STRING_CHECKED => crate::screens::hud_direct::resource_string(arg as i64).map(|s| s.to_vec()),
@@ -71,7 +77,7 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
         }
         EE_SCREENS_TEXT_LE_MAP_DISPLAY => {
             // the options' map type's generator display name
-            let options = options_of(c, arg);
+            let options = options_of(c, arg, sim_world);
             Some(out_text(|o| c.le_map_display(options, o)))
         }
         _ => return None,
@@ -79,7 +85,15 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
 }
 
 /// The texts `text` into `which` (its argument `arg`): its answer, `None` for a text that is not here.
-pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32, text: &[u8]) -> Option<u32> {
+pub(crate) fn put<C: Cpp + ?Sized>(
+    c: &mut C,
+    _form: usize,
+    which: u32,
+    arg: u32,
+    text: &[u8],
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) -> Option<u32> {
     let t = Text::of(text);
     Some(match which {
         EE_SCREENS_TEXT_CS_ARCHIVE => {
@@ -91,7 +105,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             let added = found.is_ok() && arg != 0;
             if added {
                 c.archive_set(archive, file);
-                c.data_add_archive(archive);
+                c.data_add_archive(archive, sim_world);
                 c.set_data_paths();
             }
             if !file.is_null() {
@@ -103,7 +117,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
         EE_SCREENS_TEXT_CS_SCENARIO_HEADER | EE_SCREENS_TEXT_CS_START => {
             // a campaign scenario's header: for Start, its media strings (the campaign's prefix on the sound and map)
             // and file into the intro form's manager (2; 1: the header does not load, 0: no file)
-            let header = c.header_new();
+            let header = c.header_new(sim_world);
             let prefix = out_text(|o| c.scenario_prefix(o));
             let extension = out_text(|o| c.scenario_extension(o));
             let name = [&b"Scenarios\\"[..], &prefix, cut(text), &extension].concat();
@@ -113,14 +127,14 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
                     c.spec_delete(file);
                 }
                 0
-            } else if c.header_load(header, file) != 0 {
+            } else if c.header_load(header, file, sim_world) != 0 {
                 c.spec_delete(file);
                 (which == EE_SCREENS_TEXT_CS_START) as u32
             } else if which == EE_SCREENS_TEXT_CS_SCENARIO_HEADER {
                 c.spec_delete(file);
                 1
             } else {
-                c.campaign_update_checksum();
+                c.campaign_update_checksum(sim_world);
                 c.intro_media_from_header(header);
                 c.intro_prefix_media();
                 c.intro_set_file(file);
@@ -132,7 +146,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
         }
         EE_SCREENS_TEXT_CH_CHEAT => {
             let (mut code, mut parameter): (i32, i32) = (0, 0);
-            c.parse_cheat(t, OutL::of(&mut code), OutL::of(&mut parameter));
+            c.parse_cheat(t, OutL::of(&mut code), OutL::of(&mut parameter), sim_world, world_cell);
             if code != 0 {
                 c.send_cheat(code as i64, parameter as i64);
             }
@@ -157,11 +171,11 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             let extension = out_text(|o| c.campaign_extension(o));
             let file = [&b"Campaigns\\"[..], cut(text), &extension].concat();
             c.campaign_error_reset();
-            c.campaign_load(Text::of(&file)) as u32
+            c.campaign_load(Text::of(&file), sim_world) as u32
         }
         EE_SCREENS_TEXT_SERVER => {
             // the random map's local server (the old communications deleted) and the human's connection request
-            new_local_server(c);
+            new_local_server(c, world_cell);
             c.send_connection_request(t);
             0
         }
@@ -191,19 +205,19 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             c.spec_delete(spec);
             r
         }
-        EE_SCREENS_TEXT_LOAD_SAVED_GAME => load_saved_game(c, &parts(text)),
+        EE_SCREENS_TEXT_LOAD_SAVED_GAME => load_saved_game(c, &parts(text), sim_world, world_cell),
         EE_SCREENS_TEXT_SCENARIO_INTRO => {
             // a scenario's header into the scenario intro's form manager (2; the caller opens the form), the scenario
             // the last loaded one; 1: the file is not a scenario, 0: not found
             let p = parts(text);
-            let header = c.header_new();
+            let header = c.header_new(sim_world);
             let mut file = FileHandle::NULL;
             let r = if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutFile::of(&mut file)).is_err() {
                 0
             } else {
                 c.header_set_major(header);
                 c.header_set_minor(header);
-                if c.header_load(header, file) != 0 {
+                if c.header_load(header, file, sim_world) != 0 {
                     if !file.is_null() {
                         c.spec_delete(file);
                     }
@@ -223,14 +237,14 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             // the load screen's: the header kept for the transfers, the options and the slots
             let p = parts(text);
             c.lobby_header_delete();
-            c.lobby_header_new();
+            c.lobby_header_new(sim_world);
             c.lobby_file_clear();
-            lobby_load(c, p[0], p[1], LobbyLoad::Lobby(arg))
+            lobby_load(c, p[0], p[1], LobbyLoad::Lobby(arg), sim_world)
         }
         EE_SCREENS_TEXT_LE_CHECK_LOAD => {
             // the start's check of the chosen file (its own header, freed after)
             let p = parts(text);
-            lobby_load(c, p[0], p[1], LobbyLoad::Start)
+            lobby_load(c, p[0], p[1], LobbyLoad::Start, sim_world)
         }
         EE_SCREENS_TEXT_PGS_SEND => {
             // "host\0payload" to the stats server
@@ -242,7 +256,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
         EE_SCREENS_TEXT_PDCS_LOAD => {
             c.pdcs_name_reset();
             c.pdcs_upgrades_clear();
-            c.pdcs_load(t)
+            c.pdcs_load(t, sim_world)
         }
         _ => return None,
     })
@@ -255,26 +269,37 @@ fn cut(text: &[u8]) -> &[u8] {
 
 /// The single player load: the saved game validated, the lobby options and a new local server set up for it, its
 /// loading started; an invalid file shows the reason (the file is freed on every path).
-fn load_saved_game<C: Cpp + ?Sized>(c: &mut C, p: &[&[u8]]) -> u32 {
+fn load_saved_game<C: Cpp + ?Sized>(
+    c: &mut C,
+    p: &[&[u8]],
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) -> u32 {
     let mut file = FileHandle::NULL;
     if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutFile::of(&mut file)).is_ok()
         && c.spec_open_read(file).is_ok()
     {
         c.shim_message_reset();
-        if !c.validate_save_game(file) {
+        if !c.validate_save_game(file, sim_world) {
             c.display_shim_message();
             c.spec_delete(file);
             return 0;
         }
-        with_lobby_options(c, Cpp::lobby_options_write_lock, Cpp::lobby_options_write_unlock, |c| {
-            c.lobby_options_set_defaults();
-            c.lobby_options_set_load_type(2);
-            c.lobby_options_map_type_from_spec(file);
-        });
+        with_lobby_options(
+            c,
+            |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
+            |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
+            |c, sim_world| {
+                c.lobby_options_set_defaults(sim_world);
+                c.lobby_options_set_load_type(2, sim_world);
+                c.lobby_options_map_type_from_spec(file, sim_world);
+            },
+            sim_world,
+        );
         c.load_saved_game_name_from_spec(file);
         c.spec_delete(file);
         c.game_state_single();
-        new_local_server(c);
+        new_local_server(c, world_cell);
         c.set_game_state_load_type(2);
         c.server_stop_ping();
         c.server_set_load_state(true);

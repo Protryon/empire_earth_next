@@ -767,10 +767,10 @@ pub(crate) fn search_site(
 
 /// The centre destructor releases members in list order, never the main
 /// building. Resolve later members only after a final release has finished.
-pub(super) fn clear_centers_and_placement(cp: &Cp<'_>) {
+pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::World) {
     let mut centers = None;
     let mut index = 0;
-    while let Some(last) = cp.owner.update(|world| {
+    while let Some(last) = (|world: &mut crate::World| {
         let mut game = game_in(world, &cp.ctx);
         let remaining =
             centers.get_or_insert_with(|| game.with_fields(|r| std::mem::take(&mut r.lists_mut().centers)).into_iter());
@@ -788,8 +788,9 @@ pub(super) fn clear_centers_and_placement(cp: &Cp<'_>) {
         super::player_ops::ClearAfterCenters { player: cp.me(), recording: &cp.session().recording }
             .apply_in(game.world);
         None
-    }) {
-        last.finish(cp.owner);
+    })(sim_world)
+    {
+        last.finish(cp.owner, sim_world);
     }
 }
 
@@ -853,9 +854,21 @@ impl CenterReleases {
     }
 }
 
-pub(super) fn center_load_in(cp: &Cp<'_>, f: &mut SaveFile<'_>, version: (u32, u32)) -> i32 {
-    let mut scope =
-        pc::scope_begin_in(cp.owner, &cp.session().recording, cp.me(), lists::EE_CP_PLCE_CENTER_LOAD, false, None);
+pub(super) fn center_load_in(
+    cp: &Cp<'_>,
+    f: &mut SaveFile<'_>,
+    version: (u32, u32),
+    sim_world: &mut crate::World,
+) -> i32 {
+    let mut scope = pc::scope_begin_in(
+        cp.owner,
+        &cp.session().recording,
+        cp.me(),
+        lists::EE_CP_PLCE_CENTER_LOAD,
+        false,
+        None,
+        sim_world,
+    );
     let (r, center) = lists::load(version.0, version.1, f, |word| {
         if let Some(scope) = &mut scope {
             scope.word(word);
@@ -864,14 +877,22 @@ pub(super) fn center_load_in(cp: &Cp<'_>, f: &mut SaveFile<'_>, version: (u32, u
     if let Some(scope) = scope {
         scope.finish_placement(None);
     }
-    cp.owner.update(|world| {
+    {
+        let world = &mut *sim_world;
         game_in(world, &cp.ctx).with_fields(|r| r.lists_mut().centers.push(center));
-    });
+    };
     r
 }
 
-pub(super) fn center_save_at_in(cp: &Cp<'_>, i: usize, f: &mut SaveFile<'_>, version: (u32, u32)) -> i32 {
-    let (scope, record) = cp.owner.update(|world| {
+pub(super) fn center_save_at_in(
+    cp: &Cp<'_>,
+    i: usize,
+    f: &mut SaveFile<'_>,
+    version: (u32, u32),
+    sim_world: &mut crate::World,
+) -> i32 {
+    let (scope, record) = {
+        let world = &mut *sim_world;
         let mut h = game_in(world, &cp.ctx);
         let c = h.with_fields(|r| r.lists().handle_at(i));
         let mut scope = pc::placement_in(h.world, &cp.session().recording, cp.me(), lists::EE_CP_PLCE_CENTER_SAVE);
@@ -881,7 +902,7 @@ pub(super) fn center_save_at_in(cp: &Cp<'_>, i: usize, f: &mut SaveFile<'_>, ver
             h.with_center(c, |center| scope.center_state(center));
         }
         (scope, super::resource_center::save_record(&mut h, c))
-    });
+    };
     let status = super::resource_center::save(f, &record);
     if let Some(mut scope) = scope {
         scope.word(status as u32);

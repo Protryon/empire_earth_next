@@ -27,8 +27,8 @@ fn is_granary(unit_type: i32) -> bool {
 }
 
 /// A unit's tile from the store ((0, 0) for a unit in no list: the bodies read only units of groups just filled).
-fn tile(host: &mut impl Host, id: u32) -> (i64, i64) {
-    host.unit(id).map_or((0, 0), |u| (u.tile_x, u.tile_y))
+fn tile(host: &mut impl Host, id: u32, sim_world: &crate::World) -> (i64, i64) {
+    host.unit(id, sim_world).map_or((0, 0), |u| (u.tile_x, u.tile_y))
 }
 
 /// The class and the player's capitol count must describe the same technology tree.
@@ -92,20 +92,20 @@ impl CastRequest<OrderMember> {
 pub(super) trait CastChecks {
     type Player;
     fn target_matches(&mut self, request: CastRequest) -> bool;
-    fn eligible(&mut self, player: Self::Player, caster: Caster) -> bool;
+    fn eligible(&mut self, player: Self::Player, caster: Caster, sim_world: &crate::World) -> bool;
 }
 
 impl CastRequest {
-    pub(super) fn allowed<C: CastChecks>(self, checks: &mut C, player: C::Player) -> bool {
+    pub(super) fn allowed<C: CastChecks>(self, checks: &mut C, player: C::Player, sim_world: &crate::World) -> bool {
         let caster = |check| Caster { unit: self.unit, technology: self.technology, check };
         match self.scope {
             CastScope::Group => checks.target_matches(self),
             CastScope::Single => {
                 let check =
                     if checks.target_matches(self) { CastCheck::Single(self.class) } else { CastCheck::RejectedTarget };
-                checks.eligible(player, caster(check))
+                checks.eligible(player, caster(check), sim_world)
             }
-            CastScope::All => checks.eligible(player, caster(CastCheck::All)) && checks.target_matches(self),
+            CastScope::All => checks.eligible(player, caster(CastCheck::All), sim_world) && checks.target_matches(self),
         }
     }
 }
@@ -120,15 +120,15 @@ impl CastChecks for &crate::World {
             .is_some_and(|cast| cast.check(&[0.; 3], request.tile.map(|v| v as u32), true) == 0)
     }
 
-    fn eligible(&mut self, player: u64, caster: Caster) -> bool {
+    fn eligible(&mut self, player: u64, caster: Caster, _sim_world: &crate::World) -> bool {
         super::player::PlayerQuery::read(caster, self, player).is_some_and(|status| status.allowed())
     }
 }
 
 impl super::player::PlayerQuery for CastRequest {
     type Output = bool;
-    fn read(self, mut world: &crate::World, player: u64) -> bool {
-        self.allowed(&mut world, player)
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        self.allowed(&mut &*world, player, world)
     }
 }
 
@@ -249,24 +249,25 @@ impl BuildJob<'_> {
         self,
         host: &mut H,
         worker: u32,
-        choose: impl FnOnce(&mut H, usize) -> Option<usize>,
+        choose: impl FnOnce(&mut H, usize, &mut crate::World) -> Option<usize>,
+        sim_world: &mut crate::World,
     ) -> Option<()> {
         let Self { queued, building, farms, ordinal, .. } = self;
         if queued {
-            host.unit_add_build_target(worker, building);
-            let kind = host.unit(worker).map_or(-1, |u| u.goal_kind);
+            host.unit_add_build_target(worker, building, sim_world);
+            let kind = host.unit(worker, sim_world).map_or(-1, |u| u.goal_kind);
             if kind != -1 && kind != EE_GOAL_KIND_VALUE_BUILD_REPAIR {
-                host.unit_start_action(worker, EE_ACTION_IDLE);
+                host.unit_start_action(worker, EE_ACTION_IDLE, sim_world);
             }
         } else {
-            host.unit_order_build(worker, building);
+            host.unit_order_build(worker, building, sim_world);
         }
         if !farms.is_empty() {
             let farm = match farms.get(ordinal) {
                 Some(&farm) => farm,
-                None => farms[choose(host, farms.len())?],
+                None => farms[choose(host, farms.len(), sim_world)?],
             };
-            host.unit_add_farm_target(worker, farm);
+            host.unit_add_farm_target(worker, farm, sim_world);
         }
         Some(())
     }
@@ -289,35 +290,39 @@ pub fn build_unit(
     x: i64,
     y: i64,
     queued: bool,
+    sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
-    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
-    host.group_keep_citizens(group);
+    let group =
+        host.form_group(player, selection, Formation::Pending, sim_world).expect("whole selection keeps empty groups");
+    host.group_keep_citizens(group, sim_world);
     let Some((first, class, _)) =
-        host.building_technology(player, technology, super::host::BuildingRequest::Group(group))
+        host.building_technology(player, technology, super::host::BuildingRequest::Group(group), sim_world)
     else {
         return;
     };
-    if !host.can_place_on_tile(player, class, x, y) {
+    if !host.can_place_on_tile(player, class, x, y, sim_world) {
         return;
     }
-    let building = host.make_building(player, class, x, y);
+    let building = host.make_building(player, class, x, y, sim_world);
     let granary = is_granary(class);
     let mut farms = Vec::new();
     if granary {
-        host.granary_farms(building, first, &mut farms);
+        host.granary_farms(building, first, &mut farms, sim_world);
     }
     let mut moved = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
     loop {
         let order = BuildJob { index: i, building, queued, farms: &farms, ordinal: j };
-        let Some(worker) = host.read_group(group, &mut ids, super::host::GroupRead::Build(order)) else { break };
+        let Some(worker) = host.read_group(group, &mut ids, super::host::GroupRead::Build(order), sim_world) else {
+            break;
+        };
         let count = ids.len();
-        host.group_ids(group, &mut ids);
+        host.group_ids(group, &mut ids, sim_world);
         if ids.len() != count {
             moved.push(worker);
         } else {
@@ -326,9 +331,9 @@ pub fn build_unit(
         j += 1;
     }
     for &unit in &moved {
-        host.group_add_member(group, unit);
+        host.group_add_member(group, unit, sim_world);
     }
-    host.acknowledge_group(player, group);
+    host.acknowledge_group(player, group, sim_world);
 }
 
 /// `EEMSmartFarmers::Execute`: with a selection and a target that is a complex unit, one active group of the whole
@@ -340,30 +345,37 @@ pub fn build_unit(
 /// carrying something the target takes is sent to drop it (`new EEUGGather(NULL, target, true)`, Move To Storage),
 /// any other moves to the target's tile (`new EEUGLocation(GE2DPoint(tile), true, true, false, 0, false, 0)`, Prepare
 /// To Move). One unit, drawn, acknowledges. The group then goes to the player's pending groups and finishes.
-pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: u32) {
+pub fn smart_farmers(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    target_id: u32,
+    sim_world: &mut crate::World,
+) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     let first = ids.first().copied();
-    let target = world_complex_unit(host, target_id);
+    let target = world_complex_unit(host, target_id, sim_world);
     let (Some(_), Some(target)) = (first, target) else { return };
-    let group = host.form_group(player, selection, Formation::Whole).expect("whole selection keeps empty groups");
-    host.group_keep_citizens(group);
-    host.group_ids(group, &mut ids);
+    let group =
+        host.form_group(player, selection, Formation::Whole, sim_world).expect("whole selection keeps empty groups");
+    host.group_keep_citizens(group, sim_world);
+    host.group_ids(group, &mut ids, sim_world);
     let count = ids.len();
     if count > 0 {
         let mut farms = Vec::new();
-        host.free_farms(target, &mut farms);
+        host.free_farms(target, &mut farms, sim_world);
         let mut sites = Vec::new();
         for i in 0..count {
-            host.group_ids(group, &mut ids);
+            host.group_ids(group, &mut ids, sim_world);
             // (the original read past a group that shrank: none of these calls takes a unit out of it)
             let Some(&unit) = ids.get(i) else { break };
-            let mut farm = host.farm_route(unit, &mut sites);
+            let mut farm = host.farm_route(unit, &mut sites, sim_world);
             if farm != EE_UNIT_ID_NONE {
                 if !sites.is_empty() {
-                    if sites.contains(&target) && host.can_take(target, unit) {
-                        host.unit_drop_gathered(unit);
-                        host.unit_start_action(unit, EE_ACTION_MOVE_TO_STORAGE);
+                    if sites.contains(&target) && host.can_take(target, unit, sim_world) {
+                        host.unit_drop_gathered(unit, sim_world);
+                        host.unit_start_action(unit, EE_ACTION_MOVE_TO_STORAGE, sim_world);
                         continue;
                     }
                 } else {
@@ -371,35 +383,43 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
                 }
             }
             if farm == EE_UNIT_ID_NONE && !farms.is_empty() {
-                host.sort_farms(&mut farms, unit, true);
+                host.sort_farms(&mut farms, unit, true, sim_world);
                 farm = farms.pop().unwrap_or(EE_UNIT_ID_NONE);
             }
             if farm != EE_UNIT_ID_NONE {
-                host.work_farm(farm, unit);
+                host.work_farm(farm, unit, sim_world);
                 continue;
             }
-            let (goal, action) = if host.can_drop_carried(target, unit) {
+            let (goal, action) = if host.can_drop_carried(target, unit, sim_world) {
                 let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: target, b1c: true };
-                (host.goal_new(&spec), EE_ACTION_MOVE_TO_STORAGE)
+                (host.goal_new(&spec, sim_world), EE_ACTION_MOVE_TO_STORAGE)
             } else {
-                let (tx, ty) = tile(host, target);
+                let (tx, ty) = tile(host, target, sim_world);
                 let spec = EeGoalSpec::Move { point: [tx as f32, ty as f32], b1c: true };
-                (host.goal_new(&spec), EE_ACTION_PREPARE_TO_MOVE)
+                (host.goal_new(&spec, sim_world), EE_ACTION_PREPARE_TO_MOVE)
             };
             if let Some(goal) = goal {
-                host.unit_set_goal(unit, goal);
+                host.unit_set_goal(unit, goal, sim_world);
             }
-            host.unit_start_action(unit, action);
+            host.unit_start_action(unit, action, sim_world);
         }
-        host.acknowledge_group(player, group);
+        host.acknowledge_group(player, group, sim_world);
     }
-    host.finish_pending_group(player, group);
+    host.finish_pending_group(player, group, sim_world);
 }
 
 /// A new cast goal for the unit (`new EEUGCastCalamity(unit, target, x, y, technology, true)`).
-fn cast_goal(host: &mut impl Host, unit: u32, target: u32, x: i32, y: i32, technology: i32) -> Option<GoalHandle> {
+fn cast_goal(
+    host: &mut impl Host,
+    unit: u32,
+    target: u32,
+    x: i32,
+    y: i32,
+    technology: i32,
+    sim_world: &mut crate::World,
+) -> Option<GoalHandle> {
     let spec = EeGoalSpec::Cast { caster: unit, target, tile: [x, y], technology, b1c: true };
-    host.goal_new(&spec)
+    host.goal_new(&spec, sim_world)
 }
 
 /// `EEMCastCalamity::Execute`: the caster is the complex unit with the id, alive; the technology's node and calamity
@@ -424,70 +444,76 @@ pub fn cast_calamity(
     x: i32,
     y: i32,
     technology: i32,
+    sim_world: &mut crate::World,
 ) {
-    let Some(caster) = world_complex_unit(host, caster_id) else { return };
-    if host.unit(caster).map_or(0, |u| u.hit_points) <= 0 {
+    let Some(caster) = world_complex_unit(host, caster_id, sim_world) else { return };
+    if host.unit(caster, sim_world).map_or(0, |u| u.hit_points) <= 0 {
         return;
     }
     // Behaviour change: a node without a calamity class is refused (the original read through NULL)
-    let Some((class, class_enum, cast_by_all)) = host.calamity_of(player, technology) else { return };
+    let Some((class, class_enum, cast_by_all)) = host.calamity_of(player, technology, sim_world) else { return };
     let target = if target_id != -1 {
-        world_unit(host, target_id as u32).map_or(EE_UNIT_ID_NONE, |_| target_id as u32)
+        world_unit(host, target_id as u32, sim_world).map_or(EE_UNIT_ID_NONE, |_| target_id as u32)
     } else {
         EE_UNIT_ID_NONE
     };
     let mut ids = Vec::new();
     let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class: class.0 as u64, technology, scope };
     if class_enum == EE_CALAMITY_CLASS_GROUP_CAST {
-        if !matches!(host.cast_member(player, request(OrderMember::Unit(caster), CastScope::Group)), Some((_, true))) {
+        if !matches!(
+            host.cast_member(player, request(OrderMember::Unit(caster), CastScope::Group), sim_world),
+            Some((_, true))
+        ) {
             return;
         }
-        let group = host.form_group(player, selection, Formation::Whole).expect("whole selection keeps empty groups");
-        host.group_split_calamity_casters(group, class, player, technology, target);
-        host.group_ids(group, &mut ids);
+        let group = host
+            .form_group(player, selection, Formation::Whole, sim_world)
+            .expect("whole selection keeps empty groups");
+        host.group_split_calamity_casters(group, class, player, technology, target, sim_world);
+        host.group_ids(group, &mut ids, sim_world);
         if !ids.is_empty() {
-            let goal = cast_goal(host, caster, target, x, y, technology);
+            let goal = cast_goal(host, caster, target, x, y, technology, sim_world);
             let units = ids.clone();
             for unit in units {
-                host.group_remove_unit(group, unit);
-                host.unit_clear_goals(unit);
-                if let Some(copy) = goal.as_ref().and_then(|g| host.goal_clone(g)) {
-                    host.unit_set_goal(unit, copy);
+                host.group_remove_unit(group, unit, sim_world);
+                host.unit_clear_goals(unit, sim_world);
+                if let Some(copy) = goal.as_ref().and_then(|g| host.goal_clone(g, sim_world)) {
+                    host.unit_set_goal(unit, copy, sim_world);
                 }
-                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE);
+                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE, sim_world);
             }
             if let Some(goal) = goal {
-                host.goal_release(goal);
+                host.goal_release(goal, sim_world);
             }
-            host.group_release(group);
+            host.group_release(group, sim_world);
         }
         return;
     }
-    let caster_player = host.unit_player(caster);
-    let group = host.active_group_new(caster_player);
+    let caster_player = host.unit_player(caster, sim_world);
+    let group = host.active_group_new(caster_player, sim_world);
     if technology != EE_TECH_TELEPORT && !cast_by_all {
-        host.group_ids(selection, &mut ids);
+        host.group_ids(selection, &mut ids, sim_world);
         let count = ids.len();
         let mut i = 0usize;
         while i < count {
             let Some((unit, casts)) =
-                host.cast_member(player, request(OrderMember::Slot(selection, i), CastScope::Single))
+                host.cast_member(player, request(OrderMember::Slot(selection, i), CastScope::Single), sim_world)
             else {
                 break;
             };
             if casts {
-                if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
-                    host.unit_set_goal(unit, goal);
+                if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
+                    host.unit_set_goal(unit, goal, sim_world);
                 }
-                let action = if unit_type(host, unit) == i64::from(EE_UNIT_TYPE_CAPITOL)
+                let action = if unit_type(host, unit, sim_world) == i64::from(EE_UNIT_TYPE_CAPITOL)
                     || technology == EE_TECH_CONQUISTADORS_SPELL
                 {
                     EE_ACTION_CALAMITY_PRE_CAST
                 } else {
                     EE_ACTION_PREPARE_TO_MOVE
                 };
-                host.unit_start_action(unit, action);
-                host.group_add_member(group, unit);
+                host.unit_start_action(unit, action, sim_world);
+                host.group_add_member(group, unit, sim_world);
                 break;
             }
             i += 1;
@@ -495,19 +521,19 @@ pub fn cast_calamity(
     } else {
         let mut i = 0usize;
         while let Some((unit, casts)) =
-            host.cast_member(player, request(OrderMember::Slot(selection, i), CastScope::All))
+            host.cast_member(player, request(OrderMember::Slot(selection, i), CastScope::All), sim_world)
         {
             if casts {
-                if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
-                    host.unit_set_goal(unit, goal);
+                if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
+                    host.unit_set_goal(unit, goal, sim_world);
                 }
-                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE);
-                host.group_add_member(group, unit);
+                host.unit_start_action(unit, EE_ACTION_PREPARE_TO_MOVE, sim_world);
+                host.group_add_member(group, unit, sim_world);
             }
             i += 1;
         }
     }
-    host.pending_push(player, group);
+    host.pending_push(player, group, sim_world);
 }
 
 #[test]
@@ -609,6 +635,7 @@ mod tests {
 
     #[test]
     fn build_unit_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (a, b, c) = (0x0100_0001, 0x0100_0002, 0x0100_0003);
         let mut host = host_with(&[a, b, c]);
         host.fills.insert(0, vec![a, b, c]);
@@ -621,7 +648,7 @@ mod tests {
         // b leaves the group at its order: it is added back after the loop
         host.leave_on_order = vec![b];
         host.draws = vec![1, 2];
-        build_unit(&mut host, r(P), r(S), 77, 30, 40, false);
+        build_unit(&mut host, r(P), r(S), 77, 30, 40, false, sim_world);
         let sorted = [0x0100_0061, 0x0100_0062];
         assert_eq!(
             host.calls,
@@ -653,6 +680,7 @@ mod tests {
 
     #[test]
     fn membership_only_needs_a_draw_for_present_workers_past_the_farm_list_or_attack_picks() {
+        let sim_world = &mut crate::World::new();
         use crate::units::host::GroupRead;
         let ids = [10, 20];
         let job =
@@ -665,13 +693,14 @@ mod tests {
         assert!(!job(2, 2).needs_draw(&ids));
 
         let mut host = host_with(&ids);
-        assert_eq!(GroupRead::Pick.finish(&mut host, &ids, |_, _| None), None);
-        assert_eq!(job(1, 1).finish(&mut host, &ids, |_, _| None), None);
+        assert_eq!(GroupRead::Pick.finish(&mut host, &ids, |_, _, _| None, sim_world), None);
+        assert_eq!(job(1, 1).finish(&mut host, &ids, |_, _, _| None, sim_world), None);
         assert_eq!(host.calls, [Call::OrderBuild(20, 40)]);
     }
 
     #[test]
     fn build_unit_queued_idles_a_unit_with_another_goal() {
+        let sim_world = &mut crate::World::new();
         let (a, b) = (0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
         host.units.get_mut(&a).unwrap().goal_kind = 6;
@@ -682,7 +711,7 @@ mod tests {
         host.produce = true;
         host.place = true;
         host.building = 0x0100_0050;
-        build_unit(&mut host, r(P), r(S), 5, 1, 2, true);
+        build_unit(&mut host, r(P), r(S), 5, 1, 2, true, sim_world);
         assert_eq!(
             &host.calls[7..],
             &[
@@ -698,11 +727,12 @@ mod tests {
 
     #[test]
     fn build_unit_refusals() {
+        let sim_world = &mut crate::World::new();
         let a = 0x0100_0001;
         // no citizen left: no class read
         let mut host = host_with(&[a]);
         host.fills.insert(0, vec![a]);
-        build_unit(&mut host, r(P), r(S), 5, 1, 2, false);
+        build_unit(&mut host, r(P), r(S), 5, 1, 2, false, sim_world);
         assert_eq!(host.calls.last(), Some(&Call::KeepCitizens(r(G))));
         // a second capitol, no production, no place
         for (capitols, produce, place, last) in [
@@ -717,17 +747,18 @@ mod tests {
             host.capitols = capitols;
             host.produce = produce;
             host.place = place;
-            build_unit(&mut host, r(P), r(S), 5, 1, 2, false);
+            build_unit(&mut host, r(P), r(S), 5, 1, 2, false, sim_world);
             assert_eq!(host.calls.last(), Some(&last));
         }
         // no selection: nothing
         let mut host = MockHost::default();
-        build_unit(&mut host, r(P), r(S), 5, 1, 2, false);
+        build_unit(&mut host, r(P), r(S), 5, 1, 2, false, sim_world);
         assert!(host.calls.is_empty());
     }
 
     #[test]
     fn smart_farmers_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (a, b, c, d) = (0x0100_0001, 0x0100_0002, 0x0100_0003, 0x0100_0004);
         let target = 0x0100_0040;
         let mut host = host_with(&[a, b, c, d]);
@@ -743,7 +774,7 @@ mod tests {
         host.drop_sites.insert(0x0100_0071, vec![0x0100_0090]);
         host.takes = vec![a, d];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), target);
+        smart_farmers(&mut host, r(P), r(S), target, sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -775,6 +806,7 @@ mod tests {
 
     #[test]
     fn a_farm_without_drop_sites_does_not_inherit_the_previous_workers_route() {
+        let sim_world = &mut crate::World::new();
         let (a, b, target, farm, abandoned) = (0x0100_0001, 0x0100_0002, 0x0100_0040, 0x0100_0070, 0x0100_0071);
         let mut host = host_with(&[a, b]);
         host.units.insert(target, complex(target));
@@ -785,7 +817,7 @@ mod tests {
         host.load_farms.insert(b, abandoned);
         host.drop_sites.insert(farm, vec![target]);
         host.takes = vec![a, b];
-        smart_farmers(&mut host, r(P), r(S), target);
+        smart_farmers(&mut host, r(P), r(S), target, sim_world);
         assert!(host.calls.contains(&Call::DropGathered(a)));
         assert!(!host.calls.contains(&Call::DropGathered(b)));
         assert!(host.calls.contains(&Call::WorkFarm(farm, b)));
@@ -793,6 +825,7 @@ mod tests {
 
     #[test]
     fn smart_farmers_without_farms_gathers_or_moves() {
+        let sim_world = &mut crate::World::new();
         let (a, b) = (0x0100_0001, 0x0100_0002);
         let target = 0x0100_0040;
         let mut host = host_with(&[a, b]);
@@ -803,7 +836,7 @@ mod tests {
         host.citizens = vec![a, b];
         host.takes = vec![a];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), target);
+        smart_farmers(&mut host, r(P), r(S), target, sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             &host.calls[4..],
@@ -830,19 +863,21 @@ mod tests {
 
     #[test]
     fn smart_farmers_needs_a_selection_and_a_complex_target() {
+        let sim_world = &mut crate::World::new();
         let a = 0x0100_0001;
         let mut host = host_with(&[a]);
-        smart_farmers(&mut host, r(P), r(S), 0x0100_0040);
+        smart_farmers(&mut host, r(P), r(S), 0x0100_0040, sim_world);
         assert!(host.calls.is_empty());
         // no citizen: the group still goes to the pending groups and finishes
         let mut host = host_with(&[a]);
         host.units.insert(0x0100_0040, complex(0x0100_0040));
-        smart_farmers(&mut host, r(P), r(S), 0x0100_0040);
+        smart_farmers(&mut host, r(P), r(S), 0x0100_0040, sim_world);
         assert_eq!(&host.calls[2..], &[Call::KeepCitizens(r(G)), Call::Pending(r(P), r(G)), Call::Finish(r(G))]);
     }
 
     #[test]
     fn group_cast_preserves_signed_coordinates_and_the_missing_target() {
+        let sim_world = &mut crate::World::new();
         let mut host = host_with(&[]);
         let request = CastRequest {
             unit: OrderMember::Unit(1),
@@ -852,12 +887,13 @@ mod tests {
             technology: 900,
             scope: CastScope::Group,
         };
-        assert_eq!(host.cast_member(r(P), request), Some((1, false)));
+        assert_eq!(host.cast_member(r(P), request, sim_world), Some((1, false)));
         assert_eq!(host.calls, vec![Call::CanCast(1, -1, 2, EE_UNIT_ID_NONE)]);
     }
 
     #[test]
     fn cast_calamity_one_caster() {
+        let sim_world = &mut crate::World::new();
         let (caster, a, b) = (0x0100_0009, 0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
@@ -869,7 +905,7 @@ mod tests {
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             host.calls,
@@ -895,6 +931,7 @@ mod tests {
 
     #[test]
     fn cast_calamity_by_all_selected() {
+        let sim_world = &mut crate::World::new();
         let (caster, a, b) = (0x0100_0009, 0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
@@ -902,7 +939,7 @@ mod tests {
         host.calamity = Some((0x77, 3, true));
         host.cast_at.insert(b, 0);
         host.contains = vec![3];
-        cast_calamity(&mut host, r(P), r(S), caster, 0x0100_0001, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, 0x0100_0001, 5, 6, 900, sim_world);
         assert_eq!(
             &host.calls[3..],
             &[
@@ -919,6 +956,7 @@ mod tests {
 
     #[test]
     fn cast_calamity_group_cast() {
+        let sim_world = &mut crate::World::new();
         let (caster, a, b) = (0x0100_0009, 0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
@@ -926,7 +964,7 @@ mod tests {
         host.cast_at.insert(caster, 0);
         host.fills.insert(0, vec![a, b]);
         host.mobile = vec![b];
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -949,22 +987,23 @@ mod tests {
         let mut host = host_with(&[a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, EE_CALAMITY_CLASS_GROUP_CAST, false));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert_eq!(host.calls.len(), 2);
     }
 
     #[test]
     fn cast_calamity_refusals() {
+        let sim_world = &mut crate::World::new();
         let caster = 0x0100_0009;
         // no caster, a dead caster, no class
         let mut host = host_with(&[]);
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, EeUnitRecord { hit_points: 0, ..complex(caster) });
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, complex(caster));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert_eq!(host.calls, vec![Call::CalamityOf(900)]);
         // a selected unit out of its list: its hit points read on the object
         let a = 0x0100_0001;
@@ -972,7 +1011,7 @@ mod tests {
         host.groups.insert(0x10, vec![a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, 3, true));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900);
+        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, 900, sim_world);
         assert_eq!(host.calls[3], Call::ObjectHitPoints(a));
         assert_eq!(host.calls.len(), 5);
     }

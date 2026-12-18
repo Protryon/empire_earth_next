@@ -15,7 +15,7 @@ struct FakeChatInputHost {
 }
 
 impl ChatHost for FakeChatInputHost {
-    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_CH_OBSERVER => u32::from(self.is_observer),
             EE_SCREENS_OP_RADIO => u32::from(a == self.active_radio),
@@ -23,7 +23,7 @@ impl ChatHost for FakeChatInputHost {
         }
     }
 
-    fn text(&mut self, which: u32, _arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         if which == EE_SCREENS_TEXT_EDIT {
             self.text.as_bytes().to_vec()
         } else {
@@ -31,9 +31,9 @@ impl ChatHost for FakeChatInputHost {
         }
     }
 
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -73,8 +73,9 @@ fn update_handles_edit_send_cancel_and_recipient() {
 
 #[test]
 fn snapshot_read_reads_labels_text_and_active_radio() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatInputHost { text: "Hello".into(), active_radio: CTL_ENEMY, is_observer: false };
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.title, "S7066");
     assert_eq!(snap.radio_labels, ["S7067", "S7068", "S7069", "S7070"]);
     assert_eq!(snap.text, "Hello");
@@ -177,7 +178,7 @@ struct ModelChatHost {
 }
 
 impl ChatHost for ModelChatHost {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::HotKey;
         use crate::screens::chat::*;
         let m = &mut self.model;
@@ -214,7 +215,7 @@ impl ChatHost for ModelChatHost {
         }
     }
 
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         if which == EE_SCREENS_TEXT_EDIT {
             self.model.edit_text(arg)
         } else {
@@ -222,19 +223,20 @@ impl ChatHost for ModelChatHost {
         }
     }
 
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
 
 #[test]
 fn the_open_writes_the_model_and_tab_cycles_its_radios() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::iced_ui::nav::HotKey;
     use crate::screens::chat::*;
     let mut host = ModelChatHost { player_type: 1, ..Default::default() };
-    assert_eq!(dispatch(&mut host, EE_SCREENS_CH_OPEN), Some(0));
+    assert_eq!(dispatch(&mut host, EE_SCREENS_CH_OPEN, sim_world), Some(0));
     // the player's chat type (allies) checked before the radios' events were hung: nothing fired
     assert!(host.model.radio_checked(CTL_ALLY) && host.fired.is_empty());
     assert_eq!(host.model.hot_key(HotKey::KEY_RETURN, HotKey::NO_MODIFIER), Some(EE_SCREENS_CH_SEND));
@@ -243,28 +245,29 @@ fn the_open_writes_the_model_and_tab_cycles_its_radios() {
     assert_eq!(host.model.hot_key(HotKey::KEY_TAB, HotKey::KEY_SHIFT), Some(EE_SCREENS_CH_PREVIOUS_TYPE));
     // the snapshot reads the model
     host.model.set_edit_text(CTL_EDIT, b"gg");
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!((snap.text.as_str(), snap.recipient, snap.is_observer), ("gg", Recipient::Allies, false));
     // Tab: allies -> all, its check's event fired (the chat type), once
-    dispatch(&mut host, EE_SCREENS_CH_NEXT_TYPE);
+    dispatch(&mut host, EE_SCREENS_CH_NEXT_TYPE, sim_world);
     assert!(host.model.radio_checked(CTL_ALL));
     assert_eq!(host.fired, vec![EE_SCREENS_CH_SEND_TYPE_ALL]);
     // Shift+Tab: back to allies
-    dispatch(&mut host, EE_SCREENS_CH_PREVIOUS_TYPE);
+    dispatch(&mut host, EE_SCREENS_CH_PREVIOUS_TYPE, sim_world);
     assert!(host.model.radio_checked(CTL_ALLY));
     assert_eq!(host.fired, vec![EE_SCREENS_CH_SEND_TYPE_ALL, EE_SCREENS_CH_SEND_TYPE_ALLIES]);
     // a radio checked again fires nothing
-    host.call(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, CTL_ALLY, 0, 0);
+    host.call(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, CTL_ALLY, 0, 0, sim_world);
     assert_eq!(host.fired.len(), 2);
 }
 
 #[test]
 fn an_observers_open_hides_the_radios_on_the_model() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = ModelChatHost { observer: true, ..Default::default() };
-    crate::screens::chat::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CH_OPEN);
+    crate::screens::chat::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CH_OPEN, sim_world);
     for radio in [CTL_ALLY, CTL_ALL, CTL_ENEMY, CTL_CUSTOM] {
         assert_eq!(host.model.shown(radio), Some(false), "{radio}");
     }
     assert!(host.model.radio_checked(CTL_ALL));
-    assert!(Snapshot::read(&mut host).is_observer);
+    assert!(Snapshot::read(&mut host, sim_world).is_observer);
 }

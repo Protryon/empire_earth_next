@@ -126,7 +126,7 @@ fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle
             world.area_templates.push(template);
             AreaVariant::capture(world, index)
         });
-        areas.install_generated(&store, handle, variant).unwrap()
+        store.update(|sim_world| areas.install_generated(&store, handle, variant, sim_world).unwrap())
     });
     // A repeated generated effect must resolve to its last index.
     store.update(|world| {
@@ -163,7 +163,7 @@ fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
         assert_eq!(world.units().holders(key), Some(1));
         (key, handle)
     });
-    store.update(|world| checkpoint.restore(world)).unwrap().deliver(&store);
+    store.update(|sim_world| checkpoint.restore(sim_world).unwrap().deliver(&store, sim_world));
     store.inspect(|world| {
         assert_eq!(world.units().holders(key), Some(3));
         assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
@@ -215,7 +215,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         file.state_mut().rewind();
         let status = FileHandle::lend_memory(&mut file, |handle| load_areas(&mut FileFieldIo(handle), &target));
         assert_eq!(status, 0);
-        assert!(LoadQueue::records_for(&target).next().is_none());
+        assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
         assert_eq!(encode(&target).state().contents(), file.state().contents());
         target.inspect(|world| {
             let record = world.area_effects.fields(new_morale.raw());
@@ -234,12 +234,12 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         std::mem::take(&mut world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items)
     });
     for effect in owned {
-        areas.release(&target, effect);
+        target.update(|sim_world| areas.release(&target, effect, sim_world));
     }
     let mut empty = EeAreaEffectRunning::default();
     empty.add_unit(ID);
     target.update(|world| world.fixups.restore_areas(empty));
-    assert!(LoadQueue::records_for(&target).next().is_none());
+    assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
     target.inspect(|world| {
         assert_eq!(world.units().holders(key), Some(1));
         assert_eq!(areas.running(world), EeAreaEffectRunning::default());
@@ -336,7 +336,7 @@ impl Match {
             std::mem::take(&mut world.units_mut().get_mut(self.generator).unwrap().complex.mAreaEffects.items)
         });
         for effect in owned {
-            self.store.shared().areas.release(self.store.as_ref(), effect);
+            self.store.update(|sim_world| self.store.shared().areas.release(self.store.as_ref(), effect, sim_world));
         }
     }
 }
@@ -361,7 +361,9 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
             FileHandle::lend_memory(&mut file, |file| load_areas(&mut FileFieldIo(file), replay.store.as_ref())),
             0
         );
-        assert!(LoadQueue::records_for(replay.store.as_ref()).next().is_none());
+        assert!(replay
+            .store
+            .update(|sim_world| LoadQueue::records_for(replay.store.as_ref(), sim_world).next().is_none()));
         assert_eq!(replay.store.inspect(|world| world.shared.areas.running(world)), initial);
 
         for game in [&mut live, &mut replay] {
@@ -476,7 +478,7 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
         AreaCheckpointError::DestinationOccupied
     );
     let mut replay = empty(16);
-    replay.store.update(|world| checkpoint.restore(world)).unwrap().deliver(&replay.store);
+    replay.store.update(|sim_world| checkpoint.restore(sim_world).unwrap().deliver(&replay.store, sim_world));
     assert_eq!(capture(&replay).encode().unwrap(), bytes);
     for game in [&mut live, &mut replay] {
         game.store.inspect(|world| {
@@ -496,7 +498,7 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
     assert_eq!(capture(&replay), retired);
     let mut late = empty(22);
     let restored = AreaCheckpoint::decode(&retired.encode().unwrap()).unwrap();
-    late.store.update(|world| restored.restore(world)).unwrap().deliver(&late.store);
+    late.store.update(|sim_world| restored.restore(sim_world).unwrap().deliver(&late.store, sim_world));
     assert_eq!(capture(&late), retired);
     for game in [&mut live, &mut replay, &mut late] {
         assert_eq!(game.store.inspect(|w| w.units().holders(game.generator)), Some(3));
@@ -528,7 +530,7 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     assert_eq!(shared.clock.saved().mAreaEffectsClock, 875.);
     assert_eq!(target.store.inspect(|w| w.units().holders(target.generator)), Some(1));
     target.store.update(|w| w.area_templates[1] = Some(second));
-    target.store.update(|world| checkpoint.restore(world)).unwrap().deliver(&target.store);
+    target.store.update(|sim_world| checkpoint.restore(sim_world).unwrap().deliver(&target.store, sim_world));
     assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
 }
 
@@ -547,7 +549,7 @@ fn restored_effect_graph_is_complete_before_template_loads() {
         assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
         loads
     });
-    loads.deliver(&target.store);
+    target.store.update(|sim_world| loads.deliver(&target.store, sim_world));
     assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
     target.retire();
     assert_eq!(target.store.inspect(|world| world.units().holders(target.generator)), Some(1));
@@ -781,7 +783,9 @@ mod match_effects {
     fn tick(game: &Match, elapsed: f32) {
         use ee_sim::tech::calamity_record::CalamityTick;
         let shared = game.store.shared();
-        CalamityTick::begin(&shared.environment.calamities, elapsed).advance(game.store.as_ref());
+        game.store.update(|sim_world| {
+            CalamityTick::begin(&shared.environment.calamities, elapsed).advance(game.store.as_ref(), sim_world)
+        });
     }
 
     #[test]
@@ -797,7 +801,7 @@ mod match_effects {
             target.mU32C = 103;
             CastOrder { class: 3, caster: ID, player: 2, target: CastTarget::Global }.issue(world)
         });
-        assert!(admission.finish(live.store.as_ref()));
+        assert!(live.store.update(|sim_world| admission.finish(live.store.as_ref(), sim_world)));
         tick(&live, 7.);
         let server = Server::default();
         let (replay, replay_server) = resume(&save(&live, &server, MatchUnits::All).unwrap());
@@ -838,7 +842,7 @@ mod match_effects {
             target.complex.mIsDeletable = true;
             CastOrder { class: 2, caster: ID, player: 2, target: CastTarget::Unit(ID + 1) }.issue(world)
         });
-        assert!(admission.finish(live.store.as_ref()));
+        assert!(live.store.update(|sim_world| admission.finish(live.store.as_ref(), sim_world)));
         let server = Server::default();
         tick(&live, 9.);
         let bytes = save(&live, &server, MatchUnits::All).unwrap();
@@ -893,7 +897,7 @@ mod match_effects {
         for (class, caster) in [(0, ID), (1, ID + 1)] {
             let order = CastOrder { class, caster, player: 2, target: CastTarget::Unit(ID + 1) };
             let admission = live.store.update(|world| order.issue(world));
-            assert!(admission.finish(live.store.as_ref()));
+            assert!(live.store.update(|sim_world| admission.finish(live.store.as_ref(), sim_world)));
         }
         live.interval(16);
         check(&live, [3, 1], 4, 4);
@@ -931,7 +935,7 @@ fn area_capture_rejects_dangling_and_uncounted_aliases_without_claiming_a_holder
         std::mem::take(&mut world.units_mut().get_mut(source).unwrap().complex.mAreaEffects.items)
     });
     for handle in owned {
-        store.shared().areas.release(&store, handle);
+        store.update(|sim_world| store.shared().areas.release(&store, handle, sim_world));
     }
     store.update(|world| {
         world.active_area_effects.items.push(morale);

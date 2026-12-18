@@ -191,9 +191,24 @@ impl Evaluation {
     }
 
     #[cfg(test)]
-    pub(super) fn evaluate(mut self, host: &mut impl Host, time: f32, cinematic: bool) -> Outcome {
+    pub(super) fn evaluate(
+        mut self,
+        host: &mut impl Host,
+        time: f32,
+        cinematic: bool,
+        sim_world: &mut crate::World,
+    ) -> Outcome {
         let mut timed = Vec::new();
-        trigger::evaluate(host, &mut self.state, cinematic, &self.conditions, &self.effects, time, &mut timed);
+        trigger::evaluate(
+            host,
+            &mut self.state,
+            cinematic,
+            &self.conditions,
+            &self.effects,
+            time,
+            &mut timed,
+            sim_world,
+        );
         Outcome { state: self.state, timed }
     }
 }
@@ -307,8 +322,13 @@ impl OfflineTrigger {
     /// whether this evaluation fired. The caller advances the manager clock
     /// and runs due effects separately. An unsupported condition stops this
     /// trigger before committing state or drawing an effect group.
-    pub fn evaluate(self, owner: &dyn crate::world::game_hooks::GameWorld, index: usize) -> Result<bool, TriggerError> {
-        self.evaluate_with_inputs(owner, index, Default::default())
+    pub fn evaluate(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: usize,
+        sim_world: &mut crate::World,
+    ) -> Result<bool, TriggerError> {
+        self.evaluate_with_inputs(owner, index, Default::default(), sim_world)
     }
 
     /// Use the session's A* manager for continent area checks without
@@ -319,11 +339,13 @@ impl OfflineTrigger {
         owner: &dyn crate::world::game_hooks::GameWorld,
         index: usize,
         continents: &crate::astar::cm::EeAStarCmRecord,
+        sim_world: &mut crate::World,
     ) -> Result<bool, TriggerError> {
         self.evaluate_with_inputs(
             owner,
             index,
             super::round::OfflineInputs { continents: Some(continents), ..Default::default() },
+            sim_world,
         )
     }
 
@@ -333,9 +355,10 @@ impl OfflineTrigger {
         owner: &dyn crate::world::game_hooks::GameWorld,
         index: usize,
         inputs: super::round::OfflineInputs<'_>,
+        sim_world: &mut crate::World,
     ) -> Result<bool, TriggerError> {
         use super::round::{OfflineRun, RoundError};
-        match OfflineRun::Trigger(self, index).drive(owner, inputs) {
+        match OfflineRun::Trigger(self, index).drive(owner, inputs, sim_world) {
             Ok(super::round::Completed::Trigger(fired)) => Ok(fired),
             Err(RoundError::MissingSession) => Err(TriggerError::MissingSession),
             Err(RoundError::Trigger(error)) => Err(error),
@@ -387,7 +410,7 @@ impl TriggerCheck {
 
     pub(super) fn advance(
         &mut self,
-        world: &crate::World,
+        world: &mut crate::World,
         scene: super::world_views::ScenarioContext<'_>,
         difficulty: i32,
     ) -> Result<std::ops::ControlFlow<Outcome, TriggerCall>, TriggerError> {
@@ -395,11 +418,11 @@ impl TriggerCheck {
         use std::ops::ControlFlow::{Break, Continue};
 
         if let Some(mut chain) = self.chain.take() {
-            let lists = match scene.offline {
-                Some(trigger) => store::ScenarioLists::new(world.scenario(), Some(trigger.manager)),
-                None => store::ScenarioLists::current(world),
-            };
             while let Some(index) = chain.next(&self.input.conditions) {
+                let lists = match scene.offline {
+                    Some(trigger) => store::ScenarioLists::new(world.scenario(), Some(trigger.manager)),
+                    None => store::ScenarioLists::current(world),
+                };
                 if scene.offline.is_some() && lists.manager().is_none() {
                     return Err(TriggerError::MissingManager);
                 }
@@ -478,12 +501,13 @@ impl TriggerCheck {
         scene: super::world_views::ScenarioContext<'_>,
         difficulty: i32,
         call: TriggerCall,
+        sim_world: &mut crate::World,
     ) {
         match call {
             TriggerCall::Condition { id, seed, check } => {
-                self.answer(super::entry::game::resolve_condition(scene, difficulty, id, seed, check));
+                self.answer(super::entry::game::resolve_condition(scene, difficulty, id, seed, check, sim_world));
             }
-            TriggerCall::Draw(last) => self.chosen = scene.draw(0, last),
+            TriggerCall::Draw(last) => self.chosen = scene.draw_in(0, last, sim_world),
         }
     }
 }
@@ -511,7 +535,8 @@ impl OfflineCheck {
     ) -> Result<std::ops::ControlFlow<bool, TriggerCall>, TriggerError> {
         use super::lists::ScenarioElementKind::Triggers;
         use std::ops::ControlFlow::{Break, Continue};
-        let scene = Self::scene(self.trigger, &world.shared, inputs);
+        let shared = world.shared.clone();
+        let scene = Self::scene(self.trigger, &shared, inputs);
         let outcome = match self.check.advance(world, scene, self.trigger.difficulty)? {
             Continue(call) => return Ok(Continue(call)),
             Break(outcome) => outcome,
@@ -534,10 +559,11 @@ impl OfflineCheck {
         shared: &crate::world::game_hooks::SharedWorld,
         inputs: super::round::OfflineInputs<'_>,
         call: TriggerCall,
+        sim_world: &mut crate::World,
     ) {
         let mut scene = Self::scene(self.trigger, shared, inputs);
         scene.owner = Some(owner);
-        self.check.resume(scene, self.trigger.difficulty, call);
+        self.check.resume(scene, self.trigger.difficulty, call, sim_world);
     }
 }
 

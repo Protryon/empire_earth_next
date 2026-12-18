@@ -103,9 +103,10 @@ pub trait Queries {
     fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
     #[cfg(test)]
     fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool;
-    fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
-    fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32;
-    fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool;
+    fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3], sim_world: &mut crate::World)
+        -> u64;
+    fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
+    fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool, sim_world: &crate::World) -> bool;
     /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
     #[cfg(test)]
     fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32);
@@ -354,9 +355,11 @@ impl Aim {
         source: (u64, u64),
         at: AimAt,
         tolerance: bool,
+        sim_world: &crate::World,
     ) -> bool {
-        let aim = crate::units::rec::with_world_unit_in(owner, source.1, |w, _, u| Self::read(w, source, u, at))
-            .expect("a live unit");
+        let aim =
+            crate::units::rec::with_world_unit_in(owner, source.1, |w, _, u| Self::read(w, source, u, at), sim_world)
+                .expect("a live unit");
         aim.faces(tolerance)
     }
 
@@ -444,14 +447,33 @@ mod game {
     }
 
     impl Queries for Game<'_> {
-        fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64 {
-            with(self.world, (unit, 0), 0, |h| crate::combat::leaves::host_find_drop_location(unit, target, h, point))
+        fn find_drop_location(
+            &mut self,
+            unit: u64,
+            target: u64,
+            point: &mut [f32; 3],
+            sim_world: &mut crate::World,
+        ) -> u64 {
+            with(self.world, (unit, 0), 0, |h| {
+                crate::combat::leaves::host_find_drop_location(unit, target, h, point, sim_world)
+            })
         }
-        fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32 {
-            with(self.world, (unit, 0), 0, |h| crate::combat::leaves::host_hit_distance_squared(unit, target, x, y, h))
+        fn hit_distance_squared(
+            &mut self,
+            unit: u64,
+            target: u64,
+            x: f32,
+            y: f32,
+            sim_world: &mut crate::World,
+        ) -> f32 {
+            with(self.world, (unit, 0), 0, |h| {
+                crate::combat::leaves::host_hit_distance_squared(unit, target, x, y, h, sim_world)
+            })
         }
-        fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool {
-            with(self.world, (0, 0), 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
+        fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool, sim_world: &crate::World) -> bool {
+            with(self.world, (0, 0), 0, |h| {
+                crate::combat::leaves::host_is_seen_by(unit, player, explored, h, sim_world)
+            })
         }
     }
 }
@@ -464,8 +486,9 @@ pub fn find_drop_location_for(
     unit: u64,
     target: u64,
     point: &mut [f32; 3],
+    sim_world: &mut crate::World,
 ) -> u64 {
-    game::Game::for_owner(owner).find_drop_location(unit, target, point)
+    game::Game::for_owner(owner).find_drop_location(unit, target, point, sim_world)
 }
 
 #[cfg(not(test))]
@@ -474,18 +497,29 @@ pub(crate) fn hit_distance_squared_for(
     unit: u64,
     target: u64,
     (x, y): (f32, f32),
+    sim_world: &mut crate::World,
 ) -> f32 {
-    game::Game::for_owner(owner).hit_distance_squared(unit, target, x, y)
+    game::Game::for_owner(owner).hit_distance_squared(unit, target, x, y, sim_world)
 }
 
 #[cfg(not(test))]
-pub fn is_seen_by_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, player: u64, explored: bool) -> bool {
-    game::Game::for_owner(owner).is_seen_by(unit, Some(player), explored)
+pub fn is_seen_by_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    player: u64,
+    explored: bool,
+    sim_world: &crate::World,
+) -> bool {
+    game::Game::for_owner(owner).is_seen_by(unit, Some(player), explored, sim_world)
 }
 
 #[cfg(not(test))]
-pub(crate) fn seen_by_current(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    game::Game::for_owner(owner).is_seen_by(unit, None, true)
+pub(crate) fn seen_by_current(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &crate::World,
+) -> bool {
+    game::Game::for_owner(owner).is_seen_by(unit, None, true, sim_world)
 }
 
 /// `EECombatIsInReach(unit, target)`
@@ -495,10 +529,11 @@ pub(crate) fn cgq_in_reach(
     unit: u64,
     target: u64,
     scope: CaptureScope,
+    sim_world: &mut crate::World,
 ) -> bool {
     super::cg_context::with_stored_query_for(owner, unit, 0, |h| {
-        let weapon = h.read_records(|w| super::reads::WeaponReach::read(w, unit, target));
-        weapon.resolve(h, unit, target, scope)
+        let weapon = h.read_records(|w| super::reads::WeaponReach::read(w, unit, target), sim_world);
+        weapon.resolve(h, unit, target, scope, sim_world)
     })
 }
 
@@ -570,14 +605,20 @@ pub(super) enum ReachRequest<'a> {
 
 #[cfg(not(test))]
 impl ReachRequest<'_> {
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
+    fn run(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        target: u64,
+        sim_world: &mut crate::World,
+    ) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
         let mut completed = None;
         loop {
-            let result = owner.update(|world| self.advance(world, [unit, target], completed.take()));
+            let result = self.advance(sim_world, [unit, target], completed.take());
             match result {
                 Break(reachable) => return reachable,
-                Continue(search) => completed = Some(search.run(owner)),
+                Continue(search) => completed = Some(search.run(owner, sim_world)),
             }
         }
     }
@@ -638,20 +679,34 @@ impl ReachRequest<'_> {
 
 #[cfg(not(test))]
 impl ReachCheck {
-    pub(super) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        ReachRequest::Goal(self).run(owner, self.unit, self.target)
+    pub(super) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> bool {
+        ReachRequest::Goal(self).run(owner, self.unit, self.target, sim_world)
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn can_reach_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-    ReachRequest::Direct.run(owner, unit, target)
+pub(crate) fn can_reach_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    target: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    ReachRequest::Direct.run(owner, unit, target, sim_world)
 }
 
 #[cfg(not(test))]
-pub(crate) fn enemy_within_range_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    crate::units::rec::with_world_unit_in(owner, unit, |world, _, source| super::reads::search_enemies(world, source))
-        .expect("a live unit")
+pub(crate) fn enemy_within_range_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &crate::World,
+) -> bool {
+    crate::units::rec::with_world_unit_in(
+        owner,
+        unit,
+        |world, _, source| super::reads::search_enemies(world, source),
+        sim_world,
+    )
+    .expect("a live unit")
 }
 
 #[cfg(not(test))]
@@ -660,8 +715,9 @@ pub(crate) fn is_attack_reachable_for(
     unit: u64,
     target: u64,
     (x, y): (&mut i32, &mut i32),
+    sim_world: &mut crate::World,
 ) -> bool {
-    ReachRequest::Candidate(x, y).run(owner, unit, target)
+    ReachRequest::Candidate(x, y).run(owner, unit, target, sim_world)
 }
 
 /// Record work reach before the caller asks for surrounding tiles.
@@ -705,13 +761,13 @@ mod tests {
                 None => false,
             }
         }
-        fn find_drop_location(&mut self, _: u64, _: u64, _: &mut [f32; 3]) -> u64 {
+        fn find_drop_location(&mut self, _: u64, _: u64, _: &mut [f32; 3], _sim_world: &mut crate::World) -> u64 {
             0
         }
-        fn hit_distance_squared(&mut self, _: u64, _: u64, _: f32, _: f32) -> f32 {
+        fn hit_distance_squared(&mut self, _: u64, _: u64, _: f32, _: f32, _sim_world: &mut crate::World) -> f32 {
             0.0
         }
-        fn is_seen_by(&mut self, _: u64, _: Option<u64>, _: bool) -> bool {
+        fn is_seen_by(&mut self, _: u64, _: Option<u64>, _: bool, _sim_world: &crate::World) -> bool {
             false
         }
         fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32) {

@@ -230,6 +230,7 @@ pub fn unit_order(
     player: u64,
     group: u64,
     order: Order,
+    sim_world: &mut crate::World,
 ) -> OrderResult {
     use crate::units::{boarding, commands, group, hack, rally, research};
     let h = &mut GameHost::orders(owner);
@@ -237,47 +238,50 @@ pub fn unit_order(
     let p = HostRef(core::ptr::with_exposed_provenance_mut(player as usize));
     let g = HostRef(core::ptr::with_exposed_provenance_mut(group as usize));
     match order {
-        AddPatrolPoint { x, y } => group::add_patrol_point(h, p, g, x, y),
-        AttackGround { x, y } => group::attack_ground(h, p, g, x, y),
-        AttackUnit { target, queued, convert } => group::attack_unit(h, p, g, target, queued, convert),
-        BuildGate(gate) => gate.apply(owner),
-        BuildUnit { technology, x, y, queued } => commands::build_unit(h, p, g, technology, x, y, queued),
-        BuildWall { technology, start, end } => group::build_wall(h, p, g, technology, start, end),
+        AddPatrolPoint { x, y } => group::add_patrol_point(h, p, g, x, y, sim_world),
+        AttackGround { x, y } => group::attack_ground(h, p, g, x, y, sim_world),
+        AttackUnit { target, queued, convert } => group::attack_unit(h, p, g, target, queued, convert, sim_world),
+        BuildGate(gate) => gate.apply(owner, sim_world),
+        BuildUnit { technology, x, y, queued } => commands::build_unit(h, p, g, technology, x, y, queued, sim_world),
+        BuildWall { technology, start, end } => group::build_wall(h, p, g, technology, start, end, sim_world),
         CastCalamity { caster, target, x, y, technology } => {
-            commands::cast_calamity(h, p, g, caster, target, x, y, technology)
+            commands::cast_calamity(h, p, g, caster, target, x, y, technology, sim_world)
         }
-        ClearAirportCommands => rally::clear_airport_commands(h, g),
-        DropoffResource { target } => group::dropoff_resource(h, p, g, target),
-        Explore => group::explore(h, p, g),
-        Gather { target, queued } => group::gather(h, p, g, target, queued),
+        ClearAirportCommands => rally::clear_airport_commands(h, g, sim_world),
+        DropoffResource { target } => group::dropoff_resource(h, p, g, target, sim_world),
+        Explore => group::explore(h, p, g, sim_world),
+        Gather { target, queued } => group::gather(h, p, g, target, queued, sim_world),
         HackNewUnit { unit_type, x, y, player_id } => {
-            return OrderResult::Created(hack::hack_new_unit(h, p, unit_type, x, y, player_id))
+            return OrderResult::Created(hack::hack_new_unit(h, p, unit_type, x, y, player_id, sim_world))
         }
-        HealUnit { target } => group::heal_unit(h, p, g, target),
-        LoadGarrison { target } => boarding::load_garrison(h, p, g, target),
-        LoadTransport { transport, passenger } => boarding::load_transport(h, p, g, transport, passenger),
+        HealUnit { target } => group::heal_unit(h, p, g, target, sim_world),
+        LoadGarrison { target } => boarding::load_garrison(h, p, g, target, sim_world),
+        LoadTransport { transport, passenger } => boarding::load_transport(h, p, g, transport, passenger, sim_world),
         PathTo { x, y, facing, forced, rotating, queued, group_movement } => {
             let opts = group::PathToOptions { facing, forced, rotating, queued, group_movement };
-            let (x, y) = group::path_to(h, p, g, x, y, opts).unwrap_or((x, y));
+            let (x, y) = group::path_to(h, p, g, x, y, opts, sim_world).unwrap_or((x, y));
             return OrderResult::Moved { x, y };
         }
-        Patrol { target } => group::patrol(h, p, g, target),
-        Repair { target, queued } => group::repair(h, p, g, target, queued),
+        Patrol { target } => group::patrol(h, p, g, target, sim_world),
+        Repair { target, queued } => group::repair(h, p, g, target, queued, sim_world),
         Research { building, technology, five } => {
             let mut order = research::Research::new(p, research::Selection::Group(g), building, technology, five != 0);
-            while let Some(queue) = owner.inspect(|mut world| order.next(&mut world, |_, _| {})) {
-                queue.issue(h, technology);
+            while let Some(queue) = {
+                let mut world = &*sim_world;
+                order.next(&mut world, |_, _| {})
+            } {
+                queue.issue(h, technology, sim_world);
             }
         }
         SetAirportCommand { x, y, command, target, queued } => {
-            rally::set_airport_command(h, p, g, x, y, command, target, queued != 0)
+            rally::set_airport_command(h, p, g, x, y, command, target, queued != 0, sim_world)
         }
         SetRallyGoal { building, x, y, target, queued } => {
-            rally::set_rally_goal(h, p, building, x, y, target, queued != 0)
+            rally::set_rally_goal(h, p, building, x, y, target, queued != 0, sim_world)
         }
-        SmartFarmers { target } => commands::smart_farmers(h, p, g, target),
-        StopActiveGroup => rally::stop_active_group(h, g),
-        UnloadTransport { x, y } => group::unload_transport(h, p, g, x, y),
+        SmartFarmers { target } => commands::smart_farmers(h, p, g, target, sim_world),
+        StopActiveGroup => rally::stop_active_group(h, g, sim_world),
+        UnloadTransport { x, y } => group::unload_transport(h, p, g, x, y, sim_world),
     }
     OrderResult::Done
 }
@@ -471,6 +475,7 @@ mod tests {
 
     #[test]
     fn linked_edits_follow_the_complex_link_and_reject_retired_parts() {
+        let sim_world = &mut crate::World::new();
         use crate::units::uc_body::{ready_placed_unit, EditTarget};
         use crate::world::Unit;
         let editor_id = 0xe500_0023;
@@ -486,10 +491,10 @@ mod tests {
             (parent, handle, part)
         });
         let matrix = [[42.; 4]; 4];
-        assert!(EditTarget::EditorUnit(u32::MAX).set_transform(matrix).is_none());
+        assert!(EditTarget::EditorUnit(u32::MAX).set_transform(matrix, sim_world).is_none());
         let direct = [[13.; 4]; 4];
-        EditTarget::Direct(handle).set_transform(direct).unwrap();
-        EditTarget::EditorUnit(editor_id).set_transform(matrix).unwrap();
+        EditTarget::Direct(handle).set_transform(direct, sim_world).unwrap();
+        EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world).unwrap();
         with_world_mut(|w| {
             assert_eq!(ready_placed_unit(w, handle), None);
             assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
@@ -502,7 +507,7 @@ mod tests {
             assert_eq!(w.units().get(parent).unwrap().physical_model.location.m, direct);
             w.units_mut().remove(part);
         });
-        assert_eq!(EditTarget::EditorUnit(editor_id).set_transform(matrix), None);
+        assert_eq!(EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world), None);
         with_world_mut(|w| {
             assert_eq!(ready_placed_unit(w, handle), None);
             w.units_mut().remove(parent);

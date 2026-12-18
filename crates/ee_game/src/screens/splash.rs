@@ -35,52 +35,52 @@ const SS_TYPE_OBSERVER: u32 = 2;
 /// The calls of the loading screen.
 pub trait SplashHost {
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32;
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     /// Initialize a visible row. Observers have no player colour slot.
-    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>);
+    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, sim_world: &mut ee_sim::World);
     /// The original host placed the row backdrop here. Iced derives it from the visible rows at draw time.
     fn layout_rows(&mut self, _last_label: Option<u32>) {}
     /// A text of the game.
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A text into the game.
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]);
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World);
 }
 
 /// `EEUIESSEOpen`: under the lobby options' read lock, the two lines, then (with several humans) a row per human or
 /// observer slot (its name, a full-opacity bar in its colour, white for an observer, at 0) and the rows' backdrop
 /// down to the last row, or no backdrop.
-fn open<H: SplashHost + ?Sized>(h: &mut H) {
+fn open<H: SplashHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     crate::screens::game_calls::with_lobby_options(
         h,
-        |h| {
-            h.call(EE_SCREENS_GAME_SS_LOCK, 1, 0, 0, 0);
+        |h, sim_world| {
+            h.call(EE_SCREENS_GAME_SS_LOCK, 1, 0, 0, 0, sim_world);
         },
-        |h| {
-            h.call(EE_SCREENS_GAME_SS_LOCK, 0, 0, 0, 0);
+        |h, sim_world| {
+            h.call(EE_SCREENS_GAME_SS_LOCK, 0, 0, 0, 0, sim_world);
         },
-        |h| {
-            let mut title = h.text(EE_SCREENS_TEXT_SS_TITLE, 0);
-            let copyright = h.text(EE_SCREENS_TEXT_SS_COPYRIGHT, 0);
-            title.extend_from_slice(&h.text(EE_SCREENS_TEXT_SS_SUFFIX, 0));
-            h.put_text(EE_SCREENS_TEXT_LABEL, SS_REGISTERED_TO, &title);
-            h.put_text(EE_SCREENS_TEXT_LABEL, SS_COPYRIGHT, &copyright);
-            if h.call(EE_SCREENS_GAME_SS_HUMANS, 0, 0, 0, 0) > 1 {
+        |h, sim_world| {
+            let mut title = h.text(EE_SCREENS_TEXT_SS_TITLE, 0, sim_world);
+            let copyright = h.text(EE_SCREENS_TEXT_SS_COPYRIGHT, 0, sim_world);
+            title.extend_from_slice(&h.text(EE_SCREENS_TEXT_SS_SUFFIX, 0, sim_world));
+            h.put_text(EE_SCREENS_TEXT_LABEL, SS_REGISTERED_TO, &title, sim_world);
+            h.put_text(EE_SCREENS_TEXT_LABEL, SS_COPYRIGHT, &copyright, sim_world);
+            if h.call(EE_SCREENS_GAME_SS_HUMANS, 0, 0, 0, 0, sim_world) > 1 {
                 let mut count: u32 = 0;
                 for slot in 0..16 {
-                    let player = h.call(EE_SCREENS_GAME_SS_PLAYER, slot, 0, 0, 0);
+                    let player = h.call(EE_SCREENS_GAME_SS_PLAYER, slot, 0, 0, 0, sim_world);
                     if player & 1 << 8 != 0 {
-                        h.call(EE_SCREENS_GAME_SS_LOCAL, count, 0, 0, 0);
+                        h.call(EE_SCREENS_GAME_SS_LOCAL, count, 0, 0, 0, sim_world);
                     }
                     let kind = player & 0xff;
                     if kind != SS_TYPE_HUMAN && kind != SS_TYPE_OBSERVER {
                         continue;
                     }
                     let (label, bar) = (count + 4, count + 0x14);
-                    h.call(EE_SCREENS_OP_SHOW, label, SS_SHOWN, 0, 0);
-                    let name = h.text(EE_SCREENS_TEXT_SS_NAME, slot);
-                    h.put_text(EE_SCREENS_TEXT_LABEL, label, &name);
-                    h.call(EE_SCREENS_OP_SHOW, bar, SS_SHOWN, 0, 0);
-                    h.init_bar(bar, (kind == SS_TYPE_HUMAN).then_some(slot));
+                    h.call(EE_SCREENS_OP_SHOW, label, SS_SHOWN, 0, 0, sim_world);
+                    let name = h.text(EE_SCREENS_TEXT_SS_NAME, slot, sim_world);
+                    h.put_text(EE_SCREENS_TEXT_LABEL, label, &name, sim_world);
+                    h.call(EE_SCREENS_OP_SHOW, bar, SS_SHOWN, 0, 0, sim_world);
+                    h.init_bar(bar, (kind == SS_TYPE_HUMAN).then_some(slot), sim_world);
                     count += 1;
                 }
                 h.layout_rows(Some(count + 3));
@@ -88,15 +88,16 @@ fn open<H: SplashHost + ?Sized>(h: &mut H) {
                 h.layout_rows(None);
             }
         },
+        sim_world,
     );
 }
 
 /// The loading screen's event; `None` for another form's.
-pub fn dispatch<H: SplashHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> {
+pub fn dispatch<H: SplashHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if event != EE_SCREENS_SS_OPEN {
         return None;
     }
-    open(h);
+    open(h, sim_world);
     Some(0)
 }
 

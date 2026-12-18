@@ -54,10 +54,10 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
 }
 
 /// Adds `gWorld.Checksum` and the UI's random seed to `checksum`.
-pub(crate) fn world_checksum(checksum: &mut ErrorChecksum) {
+pub(crate) fn world_checksum(checksum: &mut ErrorChecksum, sim_world: &ee_sim::World) {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum);
+        crate::rts::world::ffi::checksum_direct(sim_world.shared.host_world_ptr() as usize, checksum, sim_world);
         let seed = super::records::user_interface().seed();
         checksum.add(b"EEWorld", seed);
     }
@@ -78,7 +78,7 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
 
 /// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
 /// world's read lock when asked) and whether it matches `expected`, its differences logged in verbose mode.
-pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorChecksum>) {
+pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorChecksum>, sim_world: &ee_sim::World) {
     let mut text = message.to_bytes().to_vec();
     if let Some(expected) = expected {
         let verbose = expected.verbose;
@@ -86,7 +86,7 @@ pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorCh
         if lock {
             super::world_read_lock(true);
         }
-        world_checksum(&mut state);
+        world_checksum(&mut state, sim_world);
         if lock {
             super::world_read_lock(false);
         }
@@ -221,14 +221,22 @@ pub fn enumerate_display_devices() {
 }
 
 /// The volume, pan and pitch of a sound at a location (falloff 4).
-fn parameters(sound: P, location: &Ge3DPoint) -> [f32; 3] {
+fn parameters(sound: P, location: &Ge3DPoint, sim_world: &ee_sim::World) -> [f32; 3] {
     let volume = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
-    super::compute_sound(volume, [location.x, location.y, location.z])
+    super::compute_sound(volume, [location.x, location.y, location.z], sim_world)
 }
 
 /// `PlayAnimationSound`: an animation frame's sound at a location started, restarted or updated; the referenced
 /// instance now playing (the given one when nothing changes).
-pub fn play_animation_sound(loc: &Ge3DPoint, go: P, animation: i32, node: P, frame: u32, start: bool) -> P {
+pub fn play_animation_sound(
+    loc: &Ge3DPoint,
+    go: P,
+    animation: i32,
+    node: P,
+    frame: u32,
+    start: bool,
+    sim_world: &ee_sim::World,
+) -> P {
     let mut result = node;
     if node != 0 {
         crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
@@ -263,7 +271,7 @@ pub fn play_animation_sound(loc: &Ge3DPoint, go: P, animation: i32, node: P, fra
             return result;
         }
         if super::app_direct::sound_sample(sound) == node_sample() {
-            let [v, pan, pitch] = parameters(sound, loc);
+            let [v, pan, pitch] = parameters(sound, loc, sim_world);
             if node_looping() {
                 set_parameters([v, pan, pitch]);
                 return result;
@@ -281,7 +289,7 @@ pub fn play_animation_sound(loc: &Ge3DPoint, go: P, animation: i32, node: P, fra
             if node != 0 {
                 crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
             }
-            let [v, pan, pitch] = parameters(sound, loc);
+            let [v, pan, pitch] = parameters(sound, loc, sim_world);
             result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
         }
     } else if node != 0 {
@@ -294,7 +302,7 @@ pub fn play_animation_sound(loc: &Ge3DPoint, go: P, animation: i32, node: P, fra
             }
         }
         if sound != 0 {
-            set_parameters(parameters(sound, loc));
+            set_parameters(parameters(sound, loc, sim_world));
         }
     }
     result
@@ -306,93 +314,129 @@ pub fn order_at_cursor(
     session: &ee_sim::world::game_hooks::SharedWorld,
     screen: &Ge2DPoint,
     unit: P,
+    sim_world: &mut ee_sim::World,
 ) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
     let mut tile = core::ptr::null_mut();
-    point_unit_or_tile(screen, &mut tile, &mut point, true);
-    make_click_effect(owner, session, &point, unit);
+    point_unit_or_tile(screen, &mut tile, &mut point, true, sim_world);
+    make_click_effect(owner, session, &point, unit, sim_world);
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
 pub fn make_click_effect(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: &Ge3DPoint,
     u: P,
+    sim_world: &mut ee_sim::World,
 ) {
     let mut at = *location;
     let graphic = if u == 0 {
         let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
-        at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
+        at.z = super::map::terrain_in(sim_world).mesh_z(at.x, at.y);
         graphic
     } else {
         let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
-        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
+        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[], sim_world) as usize != 0 {
             crate::gamecpp::gameops_direct::un_position(
-                crate::gamecpp::records::complex_of_in(owner, u),
+                crate::gamecpp::records::complex_of_in(u, sim_world),
                 &[ptr(&mut at)],
                 &[],
+                sim_world,
             );
         } else {
-            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
+            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[], sim_world);
         }
         graphic
     };
     let made = super::fx_world::create(
         graphic,
         super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+        sim_world,
     );
-    let flare = super::fx_world::find(made.handle.unwrap_or(0));
-    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-    let id = super::records::player_rts(local).mPlayerID;
+    let flare = super::fx_world::find(made.handle.unwrap_or(0), sim_world);
+    let local = crate::gamecpp::map::local_player(sim_world);
+    let id = super::records::player_rts(local, sim_world).mPlayerID;
     super::fx_world::set_local(flare, id as i32);
 }
 
-/// `gWorld.mMap`.
-fn world_map() -> *mut c_void {
-    crate::gamecpp::records::world_rts().mMap.cast()
-}
-
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.
-pub fn first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Option<u64> {
-    let player = super::records::world_current_player(super::records::g_world());
-    super::message::with_selected_members(owner, player, |members| members.first().copied())
+pub fn first_selected_unit(
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    sim_world: &ee_sim::World,
+) -> Option<u64> {
+    let player = crate::gamecpp::map::local_player(sim_world);
+    super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
 }
 
 /// `EEPointUnitOrTileXY`: the tile under a screen point (the visible tile picked first); false when only the plain
 /// map lookup hit.
-pub fn point_tile_xy(screen: &Ge2DPoint, tile: &mut *mut c_void, x: &mut i32, y: &mut i32, flag: bool) -> bool {
-    let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen, x, y, flag);
+pub fn point_tile_xy(
+    screen: &Ge2DPoint,
+    tile: &mut *mut c_void,
+    x: &mut i32,
+    y: &mut i32,
+    flag: bool,
+    sim_world: &ee_sim::World,
+) -> bool {
+    point_tile_xy_on(super::map::map_in(sim_world), screen, tile, x, y, flag)
+}
+
+pub(super) fn point_tile_xy_on(
+    map: P,
+    screen: &Ge2DPoint,
+    tile: &mut *mut c_void,
+    x: &mut i32,
+    y: &mut i32,
+    flag: bool,
+) -> bool {
+    let picked = super::map_more::ee_gamecpp_mx_pick_tile(map as *mut c_void, screen, x, y, flag);
     let found = !picked.is_null();
-    *tile = if found { picked } else { super::map::ee_gamecpp_map_tile_at(world_map(), screen, x, y) };
+    *tile = if found { picked } else { super::map::ee_gamecpp_map_tile_at(map as *mut c_void, screen, x, y) };
     found
 }
 
 /// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
 /// and false.
-pub fn point_unit_or_tile(screen: &Ge2DPoint, tile: &mut *mut c_void, out: &mut Ge3DPoint, flag: bool) -> bool {
-    let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen, out, flag);
+pub fn point_unit_or_tile(
+    screen: &Ge2DPoint,
+    tile: &mut *mut c_void,
+    out: &mut Ge3DPoint,
+    flag: bool,
+    sim_world: &ee_sim::World,
+) -> bool {
+    point_unit_or_tile_on(super::map::map_in(sim_world), screen, tile, out, flag)
+}
+
+pub(super) fn point_unit_or_tile_on(
+    map: P,
+    screen: &Ge2DPoint,
+    tile: &mut *mut c_void,
+    out: &mut Ge3DPoint,
+    flag: bool,
+) -> bool {
+    let at = super::map_more::ee_gamecpp_mx_location_at(map as *mut c_void, screen, out, flag);
     if !at.is_null() {
         *tile = at;
         return true;
     }
     let (mut x, mut y): (i32, i32) = (0, 0);
-    *tile = super::map::ee_gamecpp_map_tile_at(world_map(), screen, &mut x, &mut y);
+    *tile = super::map::ee_gamecpp_map_tile_at(map as *mut c_void, screen, &mut x, &mut y);
     let px = x as f32 + 0.5;
     let py = y as f32 + 0.5;
-    let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
+    let pz = crate::rts::map::terrain(map).mesh_z(px, py);
     *out = Ge3DPoint::new(px, py, pz);
     false
 }
 
 /// `EEExitGame`: a client removes itself (the server lost) or tells the server; the server posts the removal of
 /// every player when the game is open, running or paused.
-pub fn exit_game() {
+pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
             if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
-                let me = crate::gamecpp::records::world_fields().mCurrentPlayer;
-                super::session_objs::remove_player(me as u8, false, false, true);
+                let me = crate::gamecpp::records::world_fields(&sim_world.shared).mCurrentPlayer;
+                super::session_objs::remove_player(me as u8, false, false, true, sim_world);
             } else {
                 let val: u32 = 1;
                 let msg = crate::lle::nemsg::make_fixed(36, &[val]);
@@ -403,8 +447,8 @@ pub fn exit_game() {
         let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64;
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
             let action = super::app_direct::remove_player_action(0xfe, true);
-            super::post_action(action);
-            super::game_actions_cpp_host::release(action);
+            super::post_action(action, sim_world);
+            super::game_actions_cpp_host::release(action, sim_world);
         }
     }
 }

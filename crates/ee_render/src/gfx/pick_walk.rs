@@ -64,12 +64,17 @@ pub trait PickHost {
     type Candidate: Copy;
     type Picked;
     /// Resolve this frame's entry and copy its facts together. Deleted units are skipped.
-    fn find_unit(&mut self, index: u32, id: u32) -> Option<(Self::Candidate, EeGfxPickFindUnit)>;
+    fn find_unit(
+        &mut self,
+        index: u32,
+        id: u32,
+        sim_world: &ee_sim::World,
+    ) -> Option<(Self::Candidate, EeGfxPickFindUnit)>;
     fn ask(&mut self, unit: Self::Candidate, question: EeGfxPickQuestion) -> bool;
-    fn group_nonempty(&mut self) -> bool;
+    fn group_nonempty(&mut self, sim_world: &ee_sim::World) -> bool;
     fn pixel_size(&mut self, entry: &EeGfxPickEntry) -> f32;
-    fn carrier(&mut self, unit: Self::Candidate) -> Option<Self::Picked>;
-    fn box_unit(&mut self, index: u32, id: u32) -> Option<EeGfxPickBoxUnit>;
+    fn carrier(&mut self, unit: Self::Candidate, sim_world: &ee_sim::World) -> Option<Self::Picked>;
+    fn box_unit(&mut self, index: u32, id: u32, sim_world: &ee_sim::World) -> Option<EeGfxPickBoxUnit>;
     fn push(&mut self, id: u32);
 }
 
@@ -245,6 +250,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     view: &EeGfxPickView,
     point: Ge2DPoint,
     prefer_resources: bool,
+    sim_world: &ee_sim::World,
 ) -> Option<H::Picked> {
     let tolerances = pick::tolerances(&view.viewport, view.free_camera, view.window_width);
     if entries.is_empty() {
@@ -258,7 +264,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     let mut hits: Vec<EeGfxPickHit> = Vec::new();
     let mut units: Vec<H::Candidate> = Vec::new();
     for i in (0..entries.len()).rev() {
-        let Some((unit, facts)) = h.find_unit(i as u32, entries[i].unit_id) else {
+        let Some((unit, facts)) = h.find_unit(i as u32, entries[i].unit_id, sim_world) else {
             continue;
         };
         let saved = entries[i].scale;
@@ -298,8 +304,8 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         }
     }
     let (first, second) = pick::rank(&hits, tolerances.tolerance, view.show_hidden);
-    let best = pick::choose(&hits, first, second, || h.group_nonempty())?;
-    h.carrier(units[best])
+    let best = pick::choose(&hits, first, second, || h.group_nonempty(sim_world))?;
+    h.carrier(units[best], sim_world)
 }
 
 /// The unit categories and types the box selection leaves out or matches (`EEUnitClassIDs.h`).
@@ -329,12 +335,13 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<u64>,
     unit_type: Option<u32>,
+    sim_world: &ee_sim::World,
 ) {
     let mut units = Vec::new();
     let mut others = Vec::new();
     if let Some(planes) = planes {
         for i in (0..entries.len()).rev() {
-            let Some(u) = h.box_unit(i as u32, entries[i].unit_id) else {
+            let Some(u) = h.box_unit(i as u32, entries[i].unit_id, sim_world) else {
                 continue;
             };
             if !u.complex
@@ -378,12 +385,13 @@ pub fn pick_units<H: PickHost, M: PickModels>(
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<u64>,
     unit_type: Option<u32>,
+    sim_world: &ee_sim::World,
 ) {
     if unit_type == Some(TYPE_CITIZEN) || unit_type == Some(TYPE_FEMALE_CITIZEN) {
-        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_CITIZEN));
-        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_FEMALE_CITIZEN));
+        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_CITIZEN), sim_world);
+        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_FEMALE_CITIZEN), sim_world);
     } else {
-        pick_units_of_type(h, a, entries, planes, player, unit_type);
+        pick_units_of_type(h, a, entries, planes, player, unit_type, sim_world);
     }
 }
 
@@ -395,10 +403,11 @@ pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     unit_type: Option<u32>,
+    sim_world: &ee_sim::World,
 ) {
     let Some(planes) = planes else { return };
     for i in (0..entries.len()).rev() {
-        let Some(u) = h.box_unit(i as u32, entries[i].unit_id) else {
+        let Some(u) = h.box_unit(i as u32, entries[i].unit_id, sim_world) else {
             continue;
         };
         if !u.pickable {
@@ -538,23 +547,28 @@ mod tests {
     impl PickHost for Host {
         type Candidate = usize;
         type Picked = usize;
-        fn find_unit(&mut self, index: u32, id: u32) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
+        fn find_unit(
+            &mut self,
+            index: u32,
+            id: u32,
+            _sim_world: &ee_sim::World,
+        ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
             self.visit(index, id);
             Some((index as usize + 1, *self.facts.get(index as usize)?))
         }
         fn ask(&mut self, _unit: Self::Candidate, question: EeGfxPickQuestion) -> bool {
             question == EeGfxPickQuestion::Ally
         }
-        fn group_nonempty(&mut self) -> bool {
+        fn group_nonempty(&mut self, _sim_world: &ee_sim::World) -> bool {
             false
         }
         fn pixel_size(&mut self, _entry: &EeGfxPickEntry) -> f32 {
             self.pixels
         }
-        fn carrier(&mut self, unit: Self::Candidate) -> Option<Self::Picked> {
+        fn carrier(&mut self, unit: Self::Candidate, _sim_world: &ee_sim::World) -> Option<Self::Picked> {
             Some(unit * 10)
         }
-        fn box_unit(&mut self, index: u32, id: u32) -> Option<EeGfxPickBoxUnit> {
+        fn box_unit(&mut self, index: u32, id: u32, _sim_world: &ee_sim::World) -> Option<EeGfxPickBoxUnit> {
             self.visit(index, id);
             *self.units.get(index as usize)?
         }
@@ -578,6 +592,7 @@ mod tests {
 
     #[test]
     fn the_box_puts_units_before_buildings_and_one_building_alone() {
+        let sim_world = &mut ee_sim::World::new();
         let a = Models { radius: 0.5, hit: vec![] };
         let p = planes();
         let entries = [entry(0, 3.0), entry(0, 4.0), entry(0, 0.0), entry(0, 5.0)];
@@ -585,23 +600,23 @@ mod tests {
             units: vec![soldier(1, true), soldier(2, false), soldier(3, false), soldier(4, true)],
             ..Default::default()
         };
-        pick_units(&mut h, &a, &entries, Some(&p), None, None);
+        pick_units(&mut h, &a, &entries, Some(&p), None, None, sim_world);
         // walked from the last; entry 2 is out of view
         assert_eq!(h.pushed, [2]);
         h.pushed.clear();
         h.units[1].as_mut().unwrap().alive = false;
-        pick_units(&mut h, &a, &entries, Some(&p), None, None);
+        pick_units(&mut h, &a, &entries, Some(&p), None, None, sim_world);
         assert_eq!(h.pushed, [4]);
         h.pushed.clear();
         // a citizen type: both passes (male, then female: none here), units then buildings
-        pick_units(&mut h, &a, &entries, Some(&p), None, Some(0x20));
+        pick_units(&mut h, &a, &entries, Some(&p), None, Some(0x20), sim_world);
         assert_eq!(h.pushed, [4, 1]);
         h.pushed.clear();
         // the lasso: no life test, either citizen type
-        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), Some(0x1e0));
+        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), Some(0x1e0), sim_world);
         assert_eq!(h.pushed, [4, 2, 1]);
         h.pushed.clear();
-        pick_units_in_rectangle(&mut h, &a, &entries, None, None);
+        pick_units_in_rectangle(&mut h, &a, &entries, None, None, sim_world);
         assert!(h.pushed.is_empty());
     }
 
@@ -617,6 +632,7 @@ mod tests {
 
     #[test]
     fn find_takes_the_exact_hit_and_puts_the_scale_back() {
+        let sim_world = &mut ee_sim::World::new();
         let unit = EeGfxPickFindUnit {
             facts: EeGfxPickUnit { complex: true, hit_points: 5, ..Default::default() },
             tile_x: 1,
@@ -625,7 +641,7 @@ mod tests {
             Host { facts: vec![unit, unit, EeGfxPickFindUnit { tile_x: -10000, ..unit }], ..Default::default() };
         let mut entries = [entry(1, 3.0), entry(99, 1.0), entry(1, 0.5)];
         let a = Models { radius: 1.0, hit: vec![(1, true), (2, true)] };
-        let got = find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false);
+        let got = find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
         // entry 1 (model 99) never hits, entry 2 is off the map: entry 0's unit (1), its carrier 10
         assert_eq!(got, Some(10));
         assert_eq!(h.seen, [(2, 1), (1, 99), (0, 1)]);
@@ -633,14 +649,15 @@ mod tests {
         // no exact hit, and the bounding hit large: nothing
         let a = Models { radius: 1.0, hit: vec![(1, true)] };
         h.pixels = 1000.0;
-        assert!(find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false).is_none());
+        assert!(find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world).is_none());
         h.pixels = 1.0;
-        assert_eq!(find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false), Some(10));
-        assert!(find_unit(&mut h, &a, &mut [], &view(), Ge2DPoint::default(), false).is_none());
+        assert_eq!(find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world), Some(10));
+        assert!(find_unit(&mut h, &a, &mut [], &view(), Ge2DPoint::default(), false, sim_world).is_none());
     }
 
     #[test]
     fn collision_store_pick_models_never_holds_lock_across_callbacks() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_base::math::types::GeBoundingBox;
         use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel};
 
@@ -688,8 +705,8 @@ mod tests {
             insert_into_store: Some(std::sync::Arc::clone(&store)),
             ..Default::default()
         };
-        let _ = find_unit(&mut h, store.as_ref(), &mut entries, &view(), Ge2DPoint::default(), false);
-        pick_units(&mut h, store.as_ref(), &entries, Some(&planes()), None, None);
+        let _ = find_unit(&mut h, store.as_ref(), &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
+        pick_units(&mut h, store.as_ref(), &entries, Some(&planes()), None, None, sim_world);
         assert_eq!(h.pushed, [42]);
         assert_eq!(h.inserted_models.len(), 2);
     }

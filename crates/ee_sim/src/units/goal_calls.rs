@@ -61,12 +61,20 @@ pub fn attack_in(
     attacker: u64,
     target: u64,
     convert: bool,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    GoalSeed::Attack { attacker, target, convert }.allocate_for(owner, arg).expect("attack accepts absent targets")
+    GoalSeed::Attack { attacker, target, convert }
+        .allocate_for(owner, arg, sim_world)
+        .expect("attack accepts absent targets")
 }
 
-pub fn attack_ground_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, point: [f32; 3]) -> u64 {
-    GoalSeed::Ground(point).allocate_for(owner, arg).expect("a ground point needs no targets")
+pub fn attack_ground_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    point: [f32; 3],
+    sim_world: &mut crate::World,
+) -> u64 {
+    GoalSeed::Ground(point).allocate_for(owner, arg, sim_world).expect("a ground point needs no targets")
 }
 pub fn calamity_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -74,9 +82,10 @@ pub fn calamity_in(
     targets: (u64, u64),
     tile: [i32; 2],
     technology: i32,
+    sim_world: &mut crate::World,
 ) -> u64 {
     GoalSeed::Cast(super::calamity::Cast::new(targets, tile, technology))
-        .allocate_for(owner, arg)
+        .allocate_for(owner, arg, sim_world)
         .expect("cast accepts absent targets")
 }
 pub fn unload_in(
@@ -84,38 +93,71 @@ pub fn unload_in(
     arg: bool,
     transport: impl super::unit_queries::UnitAddress,
     tile: [i32; 2],
+    sim_world: &mut crate::World,
 ) -> u64 {
-    make_from(owner, Construction::Unload(UnloadOrder { transport, arg, tile }))
+    make_from(owner, Construction::Unload(UnloadOrder { transport, arg, tile }), sim_world)
         .expect("an unload goal accepts an absent carrier")
 }
-pub fn gather_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, resource: u64, storage: u64) -> u64 {
-    GoalSeed::Gather { resource, storage }.allocate_for(owner, arg).expect("a gather goal accepts absent targets")
+pub fn gather_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    resource: u64,
+    storage: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    GoalSeed::Gather { resource, storage }
+        .allocate_for(owner, arg, sim_world)
+        .expect("a gather goal accepts absent targets")
 }
 
 #[cfg(not(test))]
-pub(super) fn build_by_worker(owner: &dyn crate::world::game_hooks::GameWorld, worker: u64, site: u64) -> u64 {
-    GoalSeed::BuildByWorker { worker, target: site }.allocate_for(owner, true).expect("a build accepts absent targets")
+pub(super) fn build_by_worker(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    worker: u64,
+    site: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    GoalSeed::BuildByWorker { worker, target: site }
+        .allocate_for(owner, true, sim_world)
+        .expect("a build accepts absent targets")
 }
 
-pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, player: u64, building: u64) -> u64 {
-    GoalSeed::Build { player, target: building }.allocate_for(owner, arg).expect("a build accepts absent targets")
+pub fn build_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    player: u64,
+    building: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    GoalSeed::Build { player, target: building }
+        .allocate_for(owner, arg, sim_world)
+        .expect("a build accepts absent targets")
 }
 pub fn heal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     arg: bool,
     healee: impl super::unit_queries::UnitAddress,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    make_from(owner, Construction::Heal { patient: healee, arg }).expect("heal accepts absent targets")
+    make_from(owner, Construction::Heal { patient: healee, arg }, sim_world).expect("heal accepts absent targets")
 }
 
-pub fn patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, group: u64, target: u64) -> u64 {
-    GoalSeed::PatrolRoute { group, target }.allocate_for(owner, arg).expect("a patrol accepts absent targets")
+pub fn patrol_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    group: u64,
+    target: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    GoalSeed::PatrolRoute { group, target }
+        .allocate_for(owner, arg, sim_world)
+        .expect("a patrol accepts absent targets")
 }
 pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> u64 {
     GoalSeed::Patrol.insert_in(world, arg).expect("an empty patrol needs no targets")
 }
-pub fn explore_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> u64 {
-    GoalSeed::Explore.allocate_for(owner, arg).expect("exploration needs no targets")
+pub fn explore_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, sim_world: &mut crate::World) -> u64 {
+    GoalSeed::Explore.allocate_for(owner, arg, sim_world).expect("exploration needs no targets")
 }
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
 fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>) {
@@ -180,13 +222,13 @@ impl GoalMutation for LoadPhase<'_> {
     }
 }
 impl LoadPhase<'_> {
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
         use std::ops::ControlFlow::{Break, Continue};
         loop {
-            match self.commit_for(owner) {
+            match self.commit_for(owner, sim_world) {
                 Break(goal) => return goal,
                 Continue(mut manifest) => {
-                    manifest.rendezvous(owner);
+                    manifest.rendezvous(owner, sim_world);
                     self = Self::Publish(manifest);
                 }
             }
@@ -198,8 +240,9 @@ impl LoadPhase<'_> {
 pub(crate) fn append_load_order(
     owner: &dyn crate::world::game_hooks::GameWorld,
     passengers: super::load::AddPassengers<'_>,
+    sim_world: &mut crate::World,
 ) {
-    LoadPhase::Append(passengers).run(owner);
+    LoadPhase::Append(passengers).run(owner, sim_world);
 }
 
 #[cfg(not(test))]
@@ -209,8 +252,9 @@ pub(super) fn load_order(
     arg: bool,
     carrier: u32,
     passengers: &[u32],
+    sim_world: &mut crate::World,
 ) -> u64 {
-    LoadPhase::Registered(RegisteredLoad { kind, arg, carrier, passengers }).run(owner)
+    LoadPhase::Registered(RegisteredLoad { kind, arg, carrier, passengers }).run(owner, sim_world)
 }
 
 pub fn new_load_in(
@@ -219,8 +263,9 @@ pub fn new_load_in(
     arg: bool,
     container: u64,
     handles: &mut Vec<u64>,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    LoadPhase::New(LoadOrder { kind, arg, container, handles }).run(owner)
+    LoadPhase::New(LoadOrder { kind, arg, container, handles }).run(owner, sim_world)
 }
 
 pub fn goal_call3_in(
@@ -229,13 +274,19 @@ pub fn goal_call3_in(
     goal: u64,
     targets: (u64, u64),
     vals: [i64; 3],
+    sim_world: &mut crate::World,
 ) -> i64 {
     let mut io = io3(vals);
-    crate::units::goal_obj::invoke_io_in(owner, goal, action, targets, &mut io)
+    crate::units::goal_obj::invoke_io_in(owner, goal, action, targets, &mut io, sim_world)
 }
 
-pub fn set_path_attempts_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, value: i32) {
-    crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_for(owner, goal);
+pub fn set_path_attempts_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    value: i32,
+    sim_world: &mut crate::World,
+) {
+    crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_for(owner, goal, sim_world);
 }
 
 pub fn set_path_attempts_in(world: &mut crate::World, goal: u64, value: i32) {
@@ -283,9 +334,14 @@ pub fn location_goal_of_in(world: &crate::World, goal: u64) -> EeUnitsLocationGo
     crate::units::location::get_in(world, goal)
 }
 
-pub fn set_group_movement_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, group_movement: bool) {
+pub fn set_group_movement_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    group_movement: bool,
+    sim_world: &mut crate::World,
+) {
     crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Movement(group_movement))
-        .apply_for(owner, goal);
+        .apply_for(owner, goal, sim_world);
 }
 
 pub fn set_group_movement_in(world: &mut crate::World, goal: u64, group_movement: bool) {
@@ -293,8 +349,14 @@ pub fn set_group_movement_in(world: &mut crate::World, goal: u64, group_movement
 }
 
 /// `SetLocation(point)`: the record's location.
-pub fn location_goal_set_point_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, point: [f32; 3]) {
-    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Point(point)).apply_for(owner, goal);
+pub fn location_goal_set_point_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    point: [f32; 3],
+    sim_world: &mut crate::World,
+) {
+    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Point(point))
+        .apply_for(owner, goal, sim_world);
 }
 
 pub fn location_goal_set_point_in(world: &mut crate::World, goal: u64, point: [f32; 3]) {
@@ -312,9 +374,10 @@ pub fn goal_new_location_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     arg: bool,
     record: EeUnitsLocationGoal,
+    sim_world: &mut crate::World,
 ) -> u64 {
     GoalSeed::Location(EeUnitsLocationGoal { group_movement: false, ..record })
-        .allocate_for(owner, arg)
+        .allocate_for(owner, arg, sim_world)
         .expect("a location needs no targets")
 }
 
@@ -325,12 +388,13 @@ pub fn goal_point_in(
     unit: u64,
     point: &mut [f32; 3],
     seed: bool,
+    sim_world: &mut crate::World,
 ) {
     let mut io = EeUnitsGoalIo::default();
     if seed {
         io.f[..3].copy_from_slice(point);
     }
-    crate::units::goal_obj::invoke_io_in(owner, goal, action, (unit, 0), &mut io);
+    crate::units::goal_obj::invoke_io_in(owner, goal, action, (unit, 0), &mut io, sim_world);
     point.copy_from_slice(&io.f[..3]);
 }
 
@@ -339,17 +403,18 @@ pub fn goal_explore_center_in(
     action: GoalAction,
     goal: u64,
     point: &mut [f32; 3],
+    sim_world: &mut crate::World,
 ) {
     let mut io = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io_in(owner, goal, action, (0, 0), &mut io);
+    crate::units::goal_obj::invoke_io_in(owner, goal, action, (0, 0), &mut io, sim_world);
     point[0] = io.i[0] as i32 as f32 + 0.5;
     point[1] = io.i[1] as i32 as f32 + 0.5;
 }
 
 /// `EELocationGoalPoint(goal)`: a location goal's point, a heal goal's location, else 0, 0, 0.
 #[cfg(test)]
-pub fn ee_units_goal_location_point_any(goal: u64) -> Ge3DPoint {
-    let [x, y, z] = crate::units::location::movement(goal).location;
+pub fn ee_units_goal_location_point_any(goal: u64, sim_world: &crate::World) -> Ge3DPoint {
+    let [x, y, z] = crate::units::location::movement(goal, sim_world).location;
     Ge3DPoint { x, y, z }
 }
 
@@ -360,10 +425,10 @@ pub fn goal_location_point_any_in(world: &crate::World, goal: u64) -> Ge3DPoint 
 
 /// `EESetLocationGoalPoint(goal, point)`: a location goal's point, a heal goal's location (another goal untouched).
 #[cfg(test)]
-pub fn ee_units_goal_set_location_point_any(goal: u64, x: f32, y: f32, z: f32) {
+pub fn ee_units_goal_set_location_point_any(goal: u64, x: f32, y: f32, z: f32, sim_world: &mut crate::World) {
     if goal != 0 {
         crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::MovementPoint([x, y, z]))
-            .apply(goal);
+            .apply(goal, sim_world);
     }
 }
 
@@ -400,8 +465,8 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8) -> Option<crate::wo
 }
 
 /// A load record gives its provisional number back. The saved ID is read later.
-pub fn goal_create_in(owner: &dyn crate::world::game_hooks::GameWorld, kind: u8) -> u64 {
-    GoalSeed::Saved(kind).allocate_for(owner, false).unwrap_or(0)
+pub fn goal_create_in(owner: &dyn crate::world::game_hooks::GameWorld, kind: u8, sim_world: &mut crate::World) -> u64 {
+    GoalSeed::Saved(kind).allocate_for(owner, false, sim_world).unwrap_or(0)
 }
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
@@ -540,6 +605,7 @@ mod tests {
 
     #[test]
     fn saved_goal_initializes_each_kind_without_consuming_an_id() {
+        let sim_world = &mut crate::World::new();
         use crate::world::GoalKind;
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
@@ -570,23 +636,35 @@ mod tests {
         }
         assert_eq!(world.goals().len(), 12);
         assert_eq!(world.goals().counter(), 29);
-        assert_eq!(goal_create_in(crate::units::rust_goal::TEST_GOAL_OWNER, 5), 0);
+        assert_eq!(goal_create_in(crate::units::rust_goal::TEST_GOAL_OWNER, 5, sim_world), 0);
     }
 
     #[test]
     fn the_location_setters_change_one_field() {
         let g = 0x9a10;
-        crate::units::location::put(
-            g,
-            EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.5, forced_move: true, ..Default::default() },
-        );
-        set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, true);
-        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::GroupState(7)).apply(g);
-        location_goal_set_point_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, [4.0, 5.0, 6.0]);
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            crate::units::location::put(
+                g,
+                EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.5, forced_move: true, ..Default::default() },
+                sim_world,
+            )
+        });
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, true, sim_world)
+        });
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::GroupState(7))
+                .apply(g, sim_world)
+        });
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            location_goal_set_point_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, [4.0, 5.0, 6.0], sim_world)
+        });
         let r = crate::units::rust_goal::TEST_GOAL_OWNER.inspect(|w| location_goal_of_in(w, g));
         assert_eq!(r.location, [4.0, 5.0, 6.0]);
         assert_eq!((r.yaw, r.forced_move, r.group_movement, r.group_path_state), (0.5, true, true, 7));
-        set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, false);
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, false, sim_world)
+        });
         assert!(!crate::units::rust_goal::TEST_GOAL_OWNER.inspect(|w| location_goal_of_in(w, g)).group_movement);
     }
 
@@ -606,7 +684,7 @@ mod tests {
         let p = owner.inspect(|w| goal_location_point_any_in(w, id));
         assert_eq!([p.x, p.y, p.z].map(f32::to_bits), [-0.0, nan, 2.25].map(f32::to_bits));
         assert_eq!(owner.inspect(|w| goal_location_yaw_any_in(w, id)), 0.0);
-        let state = heal_of_for(owner, id);
+        let state = owner.update(|sim_world| heal_of_for(owner, id, sim_world));
         assert_eq!((state.target, state.elapsed), (17, 8));
     }
 

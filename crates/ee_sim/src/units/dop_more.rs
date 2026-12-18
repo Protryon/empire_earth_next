@@ -205,17 +205,21 @@ impl RepairWalk {
 }
 
 impl ImageRepair {
-    pub fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<ModelRepair> {
+    pub fn deliver(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<ModelRepair> {
         use crate::units::{dm_body, dm_dop};
         let mut host = dm_body::game::Game::for_owner(owner);
         if let Some((model, restored)) = self.bound {
-            let repaired = dm_dop::repair_pointers(&mut host, self.dop, restored) == 0;
+            let repaired = dm_dop::repair_pointers(&mut host, self.dop, restored, sim_world) == 0;
             let model = model?;
             if repaired && !model.is_null() {
                 return Some(ModelRepair { dop: self.dop, model });
             }
         }
-        dm_body::free(&mut host, self.dop);
+        dm_body::free(&mut host, self.dop, sim_world);
         None
     }
 }

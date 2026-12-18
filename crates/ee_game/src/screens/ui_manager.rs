@@ -76,7 +76,7 @@ pub(crate) struct EditorPlayer {
 }
 
 pub(crate) trait EditorHost: UiHost {
-    fn set_player(&mut self, player: EditorPlayer);
+    fn set_player(&mut self, player: EditorPlayer, sim_world: &ee_sim::World);
 }
 
 /// The port's settings controls after the texture resolution box: (template, form index, group, left, right, top,
@@ -123,46 +123,50 @@ pub(crate) fn settings_port_controls() -> impl Iterator<Item = (u32, u32, [i32; 
 const TEXTURE_RESOLUTION_TEMPLATE: i32 = 151;
 
 /// `EEUIManager::EEUIManager` (0x671319) after its base loads the database, finds the main game form and sets music volume.
-pub fn construct(h: &mut impl UiHost) {
-    h.op(EE_SCREENS_UM_OP_LOAD_DATABASE, 0, 0, 0);
-    h.op(EE_SCREENS_UM_OP_FORMS, 0, 0, 0);
-    h.op(EE_SCREENS_UM_OP_MUSIC, 0, 0, 0);
+pub fn construct(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
+    h.op(EE_SCREENS_UM_OP_LOAD_DATABASE, 0, 0, 0, sim_world);
+    h.op(EE_SCREENS_UM_OP_FORMS, 0, 0, 0, sim_world);
+    h.op(EE_SCREENS_UM_OP_MUSIC, 0, 0, 0, sim_world);
 }
 
 /// `EEUIManager::StartScenarioEditor` (0x674e69): under the lobby options' lock, a local server, the options'
 /// defaults, a ready local human in slot 0 (colour 0) and ready computers in slots 1..15 (colour = slot), each
 /// with the default starting citizens; then the load.
-pub(crate) fn start_scenario_editor(h: &mut impl EditorHost) {
+pub(crate) fn start_scenario_editor(h: &mut impl EditorHost, sim_world: &mut ee_sim::World) {
     crate::screens::game_calls::with_lobby_options(
         h,
-        |h| {
-            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 1, 0, 0);
+        |h, sim_world| {
+            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 1, 0, 0, sim_world);
         },
-        |h| {
-            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 0, 0, 0);
+        |h, sim_world| {
+            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 0, 0, 0, sim_world);
         },
-        |h| {
-            h.op(EE_SCREENS_UM_OP_EDITOR_ON, 0, 0, 0);
-            h.op(EE_SCREENS_UM_OP_NEW_SERVER, 0, 0, 0);
-            h.op(EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0, 0, 0);
+        |h, sim_world| {
+            h.op(EE_SCREENS_UM_OP_EDITOR_ON, 0, 0, 0, sim_world);
+            h.op(EE_SCREENS_UM_OP_NEW_SERVER, 0, 0, 0, sim_world);
+            h.op(EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0, 0, 0, sim_world);
             for slot in 0..16 {
                 let human = slot == 0;
                 if slot < 2 {
-                    h.op(EE_SCREENS_UM_OP_NAME, i64::from(slot), 0, 0);
+                    h.op(EE_SCREENS_UM_OP_NAME, i64::from(slot), 0, 0, sim_world);
                 }
-                let citizens = h.op(EE_SCREENS_UM_OP_CITIZENS, 0, 0, 0) as u32;
-                h.set_player(EditorPlayer {
-                    slot,
-                    color: slot,
-                    kind: u32::from(human),
-                    starting_citizens: citizens,
-                    is_local: human,
-                    is_ready: true,
-                    name: usize::from(!human),
-                });
+                let citizens = h.op(EE_SCREENS_UM_OP_CITIZENS, 0, 0, 0, sim_world) as u32;
+                h.set_player(
+                    EditorPlayer {
+                        slot,
+                        color: slot,
+                        kind: u32::from(human),
+                        starting_citizens: citizens,
+                        is_local: human,
+                        is_ready: true,
+                        name: usize::from(!human),
+                    },
+                    sim_world,
+                );
             }
-            h.op(EE_SCREENS_UM_OP_SERVER_LOAD, 0, 0, 0);
+            h.op(EE_SCREENS_UM_OP_SERVER_LOAD, 0, 0, 0, sim_world);
         },
+        sim_world,
     );
 }
 

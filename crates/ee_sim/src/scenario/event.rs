@@ -319,11 +319,11 @@ pub struct ConversionWalk {
 }
 
 impl ConversionWalk {
-    fn next<H: EvHost + ?Sized>(&mut self, h: &mut H) -> Option<(u64, EventUnit)> {
+    fn next<H: EvHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut crate::World) -> Option<(u64, EventUnit)> {
         if self.start.is_none() && self.restore.is_none() {
-            return self.units.next().map(|unit| (unit, h.read_targets(|targets| targets.state(unit))));
+            return self.units.next().map(|unit| (unit, h.read_targets(|targets| targets.state(unit), sim_world)));
         }
-        h.edit_event(|edit| edit.0.advance_conversion(self))
+        h.edit_event(|edit| edit.0.advance_conversion(self), sim_world)
     }
 }
 
@@ -586,19 +586,25 @@ pub trait EventEffects {
     fn loading(&mut self) -> bool;
     fn published_player(&self, index: i32) -> Option<u64>;
     fn current_player(&mut self) -> u64;
-    fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32;
-    fn make_area_effects(&mut self, complex: u64);
-    fn sight(&mut self, unit: u64, on: bool);
-    fn set_flight(&mut self, unit: u64, value: i32);
-    fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize);
+    fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32;
+    fn make_area_effects(&mut self, complex: u64, sim_world: &mut crate::World);
+    fn sight(&mut self, unit: u64, on: bool, sim_world: &mut crate::World);
+    fn set_flight(&mut self, unit: u64, value: i32, sim_world: &mut crate::World);
+    fn set_hit_points(&mut self, unit: u64, value: i32, sim_world: &mut crate::World);
+    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize, sim_world: &mut crate::World);
     fn refresh_group(&mut self, group: usize);
     fn background(&mut self);
-    fn swap_graphic(&mut self, progress: AnimationProgress, old: u64, model: NonZeroUsize);
-    fn obsolete(&mut self, target: TreeTarget<i32>);
-    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32);
-    fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
-    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64;
+    fn swap_graphic(
+        &mut self,
+        progress: AnimationProgress,
+        old: u64,
+        model: NonZeroUsize,
+        sim_world: &mut crate::World,
+    );
+    fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World);
+    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32, sim_world: &mut crate::World);
+    fn replace_queued(&mut self, player: u64, class: u64, technology: i32, sim_world: &mut crate::World);
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement, sim_world: &mut crate::World) -> u64;
 }
 
 /// EVUN headers distinguish before/after sight walks, rescaling,
@@ -844,8 +850,16 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
 /// Playback and capture share the same effect ordering.
 pub trait EvHost: EventEffects {
     type Records: EventEdits + EventRoster;
-    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self::Records>) -> R) -> R;
-    fn edit_event<R>(&mut self, edit: impl FnOnce(EventMutation<'_, Self::Records>) -> R) -> R;
+    fn read_targets<R>(
+        &mut self,
+        read: impl FnOnce(EventTargets<'_, Self::Records>) -> R,
+        sim_world: &crate::World,
+    ) -> R;
+    fn edit_event<R>(
+        &mut self,
+        edit: impl FnOnce(EventMutation<'_, Self::Records>) -> R,
+        sim_world: &mut crate::World,
+    ) -> R;
     /// `EESimCaptureRecord::Active()`.
     fn capturing(&mut self) -> bool;
     fn record(&self, tag: u32) -> Record;
@@ -858,7 +872,7 @@ pub trait EvHost: EventEffects {
     /// EVHP (`ee_tech_capture_rescale`).
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32);
     /// `ee_units_uu_player_units_of_type(unit_type, index)` into an empty list.
-    fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64>;
+    fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<u64>;
 }
 
 /// Scenario edits share one borrow of the upgrade, player, class and
@@ -1039,25 +1053,31 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::Trigger`.
-    fn trigger(&mut self, key: EventKey, mut actor: EventActor, first: (usize, Option<PreparedStep>)) -> i32 {
+    fn trigger(
+        &mut self,
+        key: EventKey,
+        mut actor: EventActor,
+        first: (usize, Option<PreparedStep>),
+        sim_world: &mut crate::World,
+    ) -> i32 {
         let mut result = 0;
         // Fix the loop bound once but resolve subsequent slots after each callback.
         let (count, mut step) = first;
         for i in 0..count {
             if i != 0 {
-                step = self.h.edit_event(|edit| edit.slot(&mut actor, key, i)).1;
+                step = self.h.edit_event(|edit| edit.slot(&mut actor, key, i), sim_world).1;
             }
             if let Some(slot) = step.take() {
-                result = self.run_effect(slot, key.id, &actor);
+                result = self.run_effect(slot, key.id, &actor, sim_world);
             }
         }
         result
     }
 
     /// `EEEvent::RunEffect`: the EVRN record around the run.
-    fn run_effect(&mut self, slot: PreparedStep, id: i32, actor: &EventActor) -> i32 {
+    fn run_effect(&mut self, slot: PreparedStep, id: i32, actor: &EventActor, sim_world: &mut crate::World) -> i32 {
         if !self.h.capturing() {
-            return self.run_uncaptured(slot, id, actor);
+            return self.run_uncaptured(slot, id, actor, sim_world);
         }
         let mut r = self.h.record(tag(b"EVRN"));
         let EventStep { key, effect: e, enabled } = slot.step;
@@ -1068,28 +1088,28 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         r.i32(id);
         r.i32(actor.unit_number);
         r.u32((if slot.context.loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
-        let result = self.run_uncaptured(slot, id, actor);
+        let result = self.run_uncaptured(slot, id, actor, sim_world);
         r.i32(result as i32);
         self.h.commit(&r);
         result
     }
 
-    fn run_uncaptured(&mut self, slot: PreparedStep, id: i32, actor: &EventActor) -> i32 {
+    fn run_uncaptured(&mut self, slot: PreparedStep, id: i32, actor: &EventActor, sim_world: &mut crate::World) -> i32 {
         let e = slot.step.effect.unwrap_or_default();
         let k = slot.step.key as i32;
         let p = slot.context.player;
         match slot.action {
             EventAction::Return(result) => result,
-            EventAction::Attribute(targets) => self.attribute(k, &e, actor, p, targets),
+            EventAction::Attribute(targets) => self.attribute(k, &e, actor, p, targets, sim_world),
             EventAction::Prerequisite(target) => {
-                self.h.prerequisite(target, id);
+                self.h.prerequisite(target, id, sim_world);
                 0
             }
             EventAction::Obsolete(target) => {
-                self.h.obsolete(target);
+                self.h.obsolete(target, sim_world);
                 0
             }
-            EventAction::UnitModel(media) => self.unit_model(p, media),
+            EventAction::UnitModel(media) => self.unit_model(p, media, sim_world),
             EventAction::RefreshBackground => {
                 self.h.background();
                 if p == self.h.current_player() {
@@ -1097,32 +1117,40 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 }
                 0
             }
-            EventAction::Research(target) => self.h.research(target),
-            EventAction::Button { change, asset, step } => self.button(change, asset, step),
-            EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound),
-            EventAction::Convert => self.convert(k, &e, id, actor),
+            EventAction::Research(target) => self.h.research(target, sim_world),
+            EventAction::Button { change, asset, step } => self.button(change, asset, step, sim_world),
+            EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound, sim_world),
+            EventAction::Convert => self.convert(k, &e, id, actor, sim_world),
         }
     }
 
     /// `SetEventButton`.
-    fn button(&mut self, mut change: EventButton, button: NonZeroUsize, mut step: ButtonStep) -> i32 {
+    fn button(
+        &mut self,
+        mut change: EventButton,
+        button: NonZeroUsize,
+        mut step: ButtonStep,
+        sim_world: &mut crate::World,
+    ) -> i32 {
         let p = change.player;
         let target = loop {
             match step {
                 ButtonStep::Swap(swap) => swap.apply(),
                 ButtonStep::Complete(target) => break target,
             }
-            step = self.h.edit_event(|edit| edit.0.advance_button(&mut change));
+            step = self.h.edit_event(|edit| edit.0.advance_button(&mut change), sim_world);
         };
         if let Some(target) = target {
             let class = target.class.handle;
             if let Some(slot) = target.active {
-                self.h.class_media(slot, MediaSlot::Button, button);
+                self.h.class_media(slot, MediaSlot::Button, button, sim_world);
             }
             if !self.h.loading() && p == self.h.current_player() {
                 let target = GroupClass { player: p, class };
                 let mut groups = 0..20;
-                while let Some(index) = self.h.read_targets(|targets| targets.next_group(&mut groups, target)) {
+                while let Some(index) =
+                    self.h.read_targets(|targets| targets.next_group(&mut groups, target), sim_world)
+                {
                     self.h.refresh_group(index + 1);
                 }
             }
@@ -1131,21 +1159,29 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitModel`.
-    fn unit_model(&mut self, p: u64, media: EventMedia) -> i32 {
+    fn unit_model(&mut self, p: u64, media: EventMedia, sim_world: &mut crate::World) -> i32 {
         let EventMedia { target, upgrade, old_model: old, model: Some(model) } = media else { return 9 };
         let class = target.class.handle;
         if let Some(slot) = target.active {
-            self.h.class_media(slot, MediaSlot::Model, model);
+            self.h.class_media(slot, MediaSlot::Model, model, sim_world);
         }
         let mut walk = RosterWalk::Linked { player: p, previous: None };
-        while let Some(progress) = self.h.read_targets(|targets| targets.next_model(&mut walk, class, upgrade)) {
-            self.h.swap_graphic(progress, old, model);
+        while let Some(progress) =
+            self.h.read_targets(|targets| targets.next_model(&mut walk, class, upgrade), sim_world)
+        {
+            self.h.swap_graphic(progress, old, model, sim_world);
         }
         0
     }
 
     /// `SetEventUnitSound`.
-    fn unit_sound(&mut self, e: &EeScenarioEvEffect, media: EventMedia, sound: NonZeroUsize) -> i32 {
+    fn unit_sound(
+        &mut self,
+        e: &EeScenarioEvEffect,
+        media: EventMedia,
+        sound: NonZeroUsize,
+        sim_world: &mut crate::World,
+    ) -> i32 {
         let EventMedia { target, .. } = media;
         let slot = match e.mKind {
             0xf => MediaSlot::AcknowledgeFirst,
@@ -1157,13 +1193,20 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             _ => return 0,
         };
         if let Some(upgrade) = target.active {
-            self.h.class_media(upgrade, slot, sound);
+            self.h.class_media(upgrade, slot, sound, sim_world);
         }
         0
     }
 
     /// `ConvertEventUnits`.
-    fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, id: i32, actor: &EventActor) -> i32 {
+    fn convert(
+        &mut self,
+        k: i32,
+        e: &EeScenarioEvEffect,
+        id: i32,
+        actor: &EventActor,
+        sim_world: &mut crate::World,
+    ) -> i32 {
         let EventActor { player_index: index, unit, .. } = *actor;
         let published = self.h.published_player(index);
         let to = e.mNewUnitClass as u32;
@@ -1171,13 +1214,13 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         // Source resolution and level copying form one edit. The queued
         // replacement may re-enter the event engine, so dispatch it afterwards.
         let Some(ConversionPlan { player: p, from, in_set, conversion, queued }) =
-            self.h.edit_event(|edit| edit.conversion(e, actor, published, id))
+            self.h.edit_event(|edit| edit.conversion(e, actor, published, id), sim_world)
         else {
             return 3;
         };
         let units = if let Some((from_class, technology)) = queued {
-            self.h.replace_queued(p, from_class, technology);
-            self.h.units_of_type(from as i32, index)
+            self.h.replace_queued(p, from_class, technology, sim_world);
+            self.h.units_of_type(from as i32, index, sim_world)
         } else {
             vec![unit]
         };
@@ -1189,7 +1232,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 units: units.into_iter(),
             };
             let mut new = 0;
-            while let Some((u, state)) = walk.next(self.h) {
+            while let Some((u, state)) = walk.next(self.h, sim_world) {
                 let step = effects::conversion_unit(&state.view);
                 if step == 0 {
                     self.step(state, false, 0);
@@ -1198,11 +1241,14 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 let replace = step == 2;
                 self.step(state, replace, (new != 0) as i32);
                 if replace {
-                    new = self.h.replace_unit(crate::units::uu_body::Replacement {
-                        unit: u,
-                        player: i64::from(index as u32),
-                        class: walk.class,
-                    });
+                    new = self.h.replace_unit(
+                        crate::units::uu_body::Replacement {
+                            unit: u,
+                            player: i64::from(index as u32),
+                            class: walk.class,
+                        },
+                        sim_world,
+                    );
                 }
                 if conversion.set_behavior && new != 0 {
                     walk.restore = Some(new);
@@ -1221,7 +1267,14 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
 
     /// Follow current links, then pending slots. The EVHP callback precedes
     /// EVUN, which samples fresh state before the actual unit mutation.
-    fn rescale_units(&mut self, player: u64, change: Rescale, capture: bool, effect: i32) {
+    fn rescale_units(
+        &mut self,
+        player: u64,
+        change: Rescale,
+        capture: bool,
+        effect: i32,
+        sim_world: &mut crate::World,
+    ) {
         let Rescale { flight, unit_type, old, new } = change;
         for pending in [false, true] {
             let mut roster = if pending {
@@ -1238,9 +1291,10 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             };
             loop {
                 let record_steps = self.h.capturing();
-                let next = self
-                    .h
-                    .read_targets(|targets| targets.next_rescale(&mut roster, walk, change, record_steps, capture));
+                let next = self.h.read_targets(
+                    |targets| targets.next_rescale(&mut roster, walk, change, record_steps, capture),
+                    sim_world,
+                );
                 let Some((TargetUnit { handle, mut state }, step)) = next else { break };
                 if !step.rescaled {
                     self.step(state, false, 0);
@@ -1249,24 +1303,24 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 if capture {
                     let value = if flight { state.view.flight_time } else { state.view.hit_points };
                     self.h.rescale(i32::from(flight), state.id, value, old, new, step.amount);
-                    state = self.h.read_targets(|targets| targets.state(handle));
+                    state = self.h.read_targets(|targets| targets.state(handle), sim_world);
                 }
                 self.step(state, step.applies, step.value);
                 if step.applies && flight {
-                    self.h.set_flight(handle, step.value);
+                    self.h.set_flight(handle, step.value, sim_world);
                 } else if step.applies {
-                    self.h.set_hit_points(handle, step.value);
+                    self.h.set_hit_points(handle, step.value, sim_world);
                 }
             }
             self.h.unit_walk(WalkRecord::Rescale { effect, flight, pending, unit_type, old, new });
         }
     }
 
-    fn capture_player(&mut self, call: &mut Record, player: u64) {
+    fn capture_player(&mut self, call: &mut Record, player: u64, sim_world: &mut crate::World) {
         if player == 0 {
             call.i32(-1);
         } else {
-            self.h.edit_event(|edit| edit.capture_player(call, player));
+            self.h.edit_event(|edit| edit.capture_player(call, player), sim_world);
         }
     }
 
@@ -1278,6 +1332,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         actor: &EventActor,
         p: u64,
         targets: AttributeTargets,
+        sim_world: &mut crate::World,
     ) -> i32 {
         let index = actor.player_index;
         let mut result: i32 = 0;
@@ -1292,7 +1347,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let values = EeTechEffectValues { value: e.mValue, offset: e.mOffset, factor: e.mFactor };
         let classes = match targets {
             AttributeTargets::Player(op) => {
-                self.h.edit_event(|edit| edit.player_attribute(p, op, &values, capture.then_some(&mut call)));
+                self.h
+                    .edit_event(|edit| edit.player_attribute(p, op, &values, capture.then_some(&mut call)), sim_world);
                 if capture {
                     self.h.commit(&call);
                 }
@@ -1301,31 +1357,44 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             AttributeTargets::Classes(classes) => classes,
         };
         if capture {
-            self.capture_player(&mut call, p);
+            self.capture_player(&mut call, p, sim_world);
         }
         if p != 0 {
             for &class in &classes {
                 let mut rec = self.h.record(tag(b"EVAT"));
-                let follow = self.h.edit_event(|edit| {
-                    apply_class(
-                        edit.0,
-                        ClassTargetInput { class, player: p, effect: e, key: k },
-                        &values,
-                        &mut result,
-                        capture.then_some(&mut rec),
-                    )
-                });
+                let follow = self.h.edit_event(
+                    |edit| {
+                        apply_class(
+                            edit.0,
+                            ClassTargetInput { class, player: p, effect: e, key: k },
+                            &values,
+                            &mut result,
+                            capture.then_some(&mut rec),
+                        )
+                    },
+                    sim_world,
+                );
                 if let Some((upgrade, unit_type, work)) = follow {
                     match work {
                         UnitWork::Sight(base) => {
-                            self.refresh_units(ClassTarget { player: p, unit_type }, k, Refresh::Sight(false));
-                            self.h.edit_event(|edit| edit.sight(upgrade, base, &values));
-                            self.refresh_units(ClassTarget { player: p, unit_type }, k, Refresh::Sight(true));
+                            self.refresh_units(
+                                ClassTarget { player: p, unit_type },
+                                k,
+                                Refresh::Sight(false),
+                                sim_world,
+                            );
+                            self.h.edit_event(|edit| edit.sight(upgrade, base, &values), sim_world);
+                            self.refresh_units(
+                                ClassTarget { player: p, unit_type },
+                                k,
+                                Refresh::Sight(true),
+                                sim_world,
+                            );
                         }
                         UnitWork::Rescale { flight, old, new } => {
                             if !self.h.loading() {
                                 let change = Rescale { flight, unit_type: unit_type as i32, old, new };
-                                self.rescale_units(p, change, capture, k);
+                                self.rescale_units(p, change, capture, k, sim_world);
                             }
                         }
                         UnitWork::Area => {
@@ -1336,13 +1405,13 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                                     actor.player
                                 };
                                 let target = ClassTarget { player, unit_type };
-                                self.refresh_units(target, k, Refresh::Area);
+                                self.refresh_units(target, k, Refresh::Area, sim_world);
                             }
                         }
                     }
                     if capture {
                         rec.i32(result);
-                        self.h.edit_event(|edit| capture_upgrade(edit.0, &mut rec, upgrade));
+                        self.h.edit_event(|edit| capture_upgrade(edit.0, &mut rec, upgrade), sim_world);
                     }
                 }
                 if capture {
@@ -1355,25 +1424,27 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if capture {
             call.u32(classes.len() as u32);
             call.i32(result as i32);
-            self.capture_player(&mut call, p);
+            self.capture_player(&mut call, p, sim_world);
             self.h.commit(&call);
         }
         result
     }
 
-    fn refresh_units(&mut self, target: ClassTarget, effect: i32, refresh: Refresh) {
+    fn refresh_units(&mut self, target: ClassTarget, effect: i32, refresh: Refresh, sim_world: &mut crate::World) {
         let unit_type = target.unit_type as i32;
         let mut walk = RosterWalk::Snapshot { player: target.player, handles: None };
         loop {
             let record_steps = self.h.capturing();
-            let next = self.h.read_targets(|targets| targets.next_refresh(&mut walk, refresh, unit_type, record_steps));
+            let next = self
+                .h
+                .read_targets(|targets| targets.next_refresh(&mut walk, refresh, unit_type, record_steps), sim_world);
             let Some((TargetUnit { handle, state }, applies)) = next else { break };
             let complex = state.complex;
             self.step(state, applies, 0);
             if applies {
                 match refresh {
-                    Refresh::Sight(enabled) => self.h.sight(handle, enabled),
-                    Refresh::Area => self.h.make_area_effects(complex),
+                    Refresh::Sight(enabled) => self.h.sight(handle, enabled, sim_world),
+                    Refresh::Area => self.h.make_area_effects(complex, sim_world),
                 }
             }
         }
@@ -1593,11 +1664,19 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 }
 
 /// `EEEvent::Trigger` over a host.
-pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
+pub fn trigger<H: EvHost + ?Sized>(
+    h: &mut H,
+    event: i32,
+    index: i32,
+    id: i32,
+    player: u64,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> i32 {
     let mut actor = EventActor { player_index: index, player, unit, unit_number: -1 };
     let key = EventKey { event, id };
-    let first = h.edit_event(|edit| edit.slot(&mut actor, key, 0));
-    Ev { h }.trigger(key, actor, first)
+    let first = h.edit_event(|edit| edit.slot(&mut actor, key, 0), sim_world);
+    Ev { h }.trigger(key, actor, first, sim_world)
 }
 
 // ---- the tables (were EEEvent.cpp's `gEventEffects` and `EEEvent::sEvents`)
@@ -1877,15 +1956,23 @@ impl EvHost for EeScenarioEvGame<'_> {
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32) {
         crate::tech::capture_rec::ee_tech_capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
-    fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64> {
-        crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index)
+    fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<u64> {
+        crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world)
     }
     type Records = crate::World;
-    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self::Records>) -> R) -> R {
-        self.scene.records(|records| read(records.event_targets()))
+    fn read_targets<R>(
+        &mut self,
+        read: impl FnOnce(EventTargets<'_, Self::Records>) -> R,
+        sim_world: &crate::World,
+    ) -> R {
+        self.scene.records(|records| read(records.event_targets()), sim_world)
     }
-    fn edit_event<R>(&mut self, edit: impl FnOnce(EventMutation<'_, Self::Records>) -> R) -> R {
-        self.scene.edit(|phase| edit(phase.event()))
+    fn edit_event<R>(
+        &mut self,
+        edit: impl FnOnce(EventMutation<'_, Self::Records>) -> R,
+        sim_world: &mut crate::World,
+    ) -> R {
+        self.scene.edit(|phase| edit(phase.event()), sim_world)
     }
 }
 
@@ -1926,7 +2013,7 @@ impl PendingEvent {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn dispatch(self, arena: &dyn crate::world::game_hooks::GameWorld) -> i32 {
+    pub(crate) fn dispatch(self, arena: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> i32 {
         let Self { key, actor, first, ui, recording, publication, native_restore } = self;
         let read = publication.read_for(arena);
         let mut host = EeScenarioEvGame {
@@ -1936,7 +2023,7 @@ impl PendingEvent {
             recording,
             unit_steps: Default::default(),
         };
-        Ev { h: &mut host }.trigger(key, actor, first)
+        Ev { h: &mut host }.trigger(key, actor, first, sim_world)
     }
 }
 

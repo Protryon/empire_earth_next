@@ -32,22 +32,22 @@ impl UnitChanges for World {
     fn activate(&mut self, unit: u64) {
         self.log.push(format!("activate {unit}"));
     }
-    fn placed(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn placed(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("placed {unit}"));
     }
     fn reset_deaths(&mut self, unit: u64) {
         self.log.push(format!("reset_deaths {unit}"));
     }
-    fn join_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn join_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("join_town {unit}"));
     }
-    fn join_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn join_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("join_herd {unit}"));
     }
-    fn leave_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn leave_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("leave_town {unit}"));
     }
-    fn leave_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn leave_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("leave_herd {unit}"));
     }
     fn remove_site(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
@@ -56,10 +56,16 @@ impl UnitChanges for World {
     fn lost(&mut self, unit: u64) {
         self.log.push(format!("lost {unit}"));
     }
-    fn pulse(&mut self, unit: u64) {
+    fn pulse(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("pulse {unit}"));
     }
-    fn wall(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
+    fn wall(
+        &mut self,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        remove: bool,
+        _sim_world: &mut crate::World,
+    ) {
         self.log.push(format!("wall {unit} {remove}"));
     }
     fn recompute(&mut self) {
@@ -68,7 +74,7 @@ impl UnitChanges for World {
     fn remove_tree(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("remove_tree {unit}"));
     }
-    fn camouflage(&mut self, on: bool) {
+    fn camouflage(&mut self, on: bool, _sim_world: &mut crate::World) {
         self.log.push(format!("camouflage {on}"));
     }
     fn register_wonder(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
@@ -150,10 +156,22 @@ impl PlayerHost for World {
     fn local(&self) -> bool {
         true
     }
-    fn request_sharing(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
+    fn request_sharing(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        other: u64,
+        add: bool,
+        _sim_world: &mut crate::World,
+    ) {
         self.log.push(format!("request {other} {add}"));
     }
-    fn complex_sight(&mut self, _: &dyn crate::world::game_hooks::GameWorld, u: u64, on: bool) {
+    fn complex_sight(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        u: u64,
+        on: bool,
+        _sim_world: &mut crate::World,
+    ) {
         self.log.push(format!("sight {u} {on}"));
     }
 
@@ -255,6 +273,7 @@ impl Records {
 
 #[test]
 fn add_unit_counts_population_vital_units_and_the_first_capitol() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], nodes: vec![(500, 0, 0)], ..Default::default() };
     let mut capitol = complex(1, unit(TYPE_CAPITOL));
     capitol.population = 0;
@@ -267,8 +286,18 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     w.units = vec![capitol, king];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false);
-        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 2, true);
+        p.add_unit(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1,
+            false,
+            sim_world,
+        );
+        p.add_unit(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            2,
+            true,
+            sim_world,
+        );
     });
     assert_eq!(r.saved.mPopulationCount, 2);
     assert_eq!(r.saved.mEndOfGameCount, 1, "the king (not a land building) is vital");
@@ -293,11 +322,17 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
 
 #[test]
 fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], obsolete: true, ..Default::default() };
     w.units = vec![unit(TYPE_CAPITOL)];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
+        p.add_unit(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1,
+            false,
+            sim_world,
+        )
     });
     let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("allow ")).collect();
     assert_eq!(allows, ["allow 1025 true", "allow 1053 false"]);
@@ -311,7 +346,12 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     };
     w.units = vec![unit(TYPE_CAPITOL)];
     r.run(&mut w, |p| {
-        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
+        p.add_unit(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1,
+            false,
+            sim_world,
+        )
     });
     assert_eq!(r.saved.mNumCapitols, 2);
     assert!(!w.log.iter().any(|l| l.starts_with("allow ")));
@@ -319,6 +359,7 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
 
 #[test]
 fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
+    let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
@@ -331,21 +372,22 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
     w.units = vec![hero, gate];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_placed(owner, 1);
-        p.unit_placed(owner, 2);
+        p.unit_placed(owner, 1, sim_world);
+        p.unit_placed(owner, 2, sim_world);
     });
     assert_eq!((r.fields.mNumHeroes, r.fields.mNumTeleporters), (1, 1));
     assert_eq!(w.log, ["join_town 1", "join_herd 1", "join_town 2", "join_herd 2", "wall 2 false"]);
     // while loading nothing
     w.state.loading = true;
     w.log.clear();
-    r.run(&mut w, |p| p.unit_placed(owner, 1));
+    r.run(&mut w, |p| p.unit_placed(owner, 1, sim_world));
     assert!(w.log.is_empty());
     assert_eq!(r.fields.mNumHeroes, 1);
 }
 
 #[test]
 fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
+    let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, interface: true, ..Default::default() },
@@ -363,7 +405,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     r.saved.mEndOfGameCount = 1;
     r.saved.mNumVitalBuildings = 1;
     r.saved.mNumCapitols = 1;
-    r.run(&mut w, |p| p.unit_taken(owner, 1, false));
+    r.run(&mut w, |p| p.unit_taken(owner, 1, false, sim_world));
     assert_eq!((r.saved.mPopulationCount, r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (4, 0, 0));
     assert_eq!(r.saved.mNumCapitols, 0);
     assert_eq!(
@@ -383,6 +425,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
 
 #[test]
 fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
+    let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
@@ -400,19 +443,20 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
     w.units = vec![tree, wall];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_taken(owner, 1, true);
-        p.unit_taken(owner, 2, true);
+        p.unit_taken(owner, 1, true, sim_world);
+        p.unit_taken(owner, 2, true, sim_world);
     });
     assert_eq!(w.log, ["wall 1 true", "remove_tree 1", "leave_town 2", "leave_herd 2", "remove_site 2"]);
     // while the world clears, no town and no walls
     w.state.clearing = true;
     w.log.clear();
-    r.run(&mut w, |p| p.unit_taken(owner, 1, true));
+    r.run(&mut w, |p| p.unit_taken(owner, 1, true, sim_world));
     assert!(w.log.is_empty());
 }
 
 #[test]
 fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
+    let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
@@ -426,7 +470,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     wonder.vital = true;
     w.units = vec![wonder];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.unit_completed(owner, 1));
+    r.run(&mut w, |p| p.unit_completed(owner, 1, sim_world));
     assert_eq!((r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1));
     assert_eq!(w.log, ["register_wonder 1", "camouflage true", "clear_footprint 1", "join_town 1"]);
 }
@@ -465,6 +509,7 @@ fn population_and_hero_totals_include_only_the_requested_categories() {
 
 #[test]
 fn wonders_count_per_type_and_grant_their_power_once() {
+    let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { players: 4, me: 1, ..Default::default() };
     let mut sight = complex(1, unit(0x80));
@@ -475,16 +520,16 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     r.saved.mEnemies[2] = 1;
     r.saved.mEnemies[3] = 0;
     r.run(&mut w, |p| {
-        p.add_wonder(owner, 1, false);
-        p.add_wonder(owner, 2, true);
+        p.add_wonder(owner, 1, false, sim_world);
+        p.add_wonder(owner, 2, true, sim_world);
     });
     assert_eq!(r.fields.mWonderState.powers, [5]);
     assert_eq!(r.fields.mWonderState.counts.get(&0x80), Some(&2));
     assert_eq!(w.log, ["wonder 1 true", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
-        p.remove_wonder(owner, 1);
-        p.remove_wonder(owner, 2);
+        p.remove_wonder(owner, 1, sim_world);
+        p.remove_wonder(owner, 2, sim_world);
     });
     assert!(r.fields.mWonderState.powers.is_empty());
     assert!(r.fields.mWonderState.counts.is_empty());
@@ -493,6 +538,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
 
 #[test]
 fn wonder_powers_set_their_members() {
+    let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { upgrades: vec![5, -1, 6, 7], set: vec![5, 7], ..Default::default() };
     let mut u = complex(1, unit(0x81));
@@ -501,7 +547,7 @@ fn wonder_powers_set_their_members() {
     for bonus in 1..=6 {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.add_wonder_power(owner, 1));
+        r.run(&mut w, |p| p.add_wonder_power(owner, 1, sim_world));
     }
     assert_eq!(r.fields.mWonderState.powers, [1, 2, 3, 4, 5, 6]);
     assert!(r.fields.mAreaConversion && r.fields.mHealsUnits);
@@ -511,7 +557,7 @@ fn wonder_powers_set_their_members() {
     for bonus in [2, 4, 6, 1] {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.remove_wonder_power(owner, 1));
+        r.run(&mut w, |p| p.remove_wonder_power(owner, 1, sim_world));
     }
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert!(!r.fields.mAreaConversion && !r.fields.mHealsUnits);
@@ -519,7 +565,7 @@ fn wonder_powers_set_their_members() {
     // a power not held: nothing to take
     u.wonder_bonus = 1;
     w.units[0] = u;
-    r.run(&mut w, |p| p.remove_wonder_power(owner, 1));
+    r.run(&mut w, |p| p.remove_wonder_power(owner, 1, sim_world));
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
 }
@@ -581,6 +627,7 @@ fn the_share_bonus_entry_changes_every_present_player() {
 
 #[test]
 fn an_improvement_rescales_the_units_of_its_type() {
+    let sim_world = &mut crate::World::new();
     let mut w =
         World { upgrade: Some([0, 0, 40, 100]), changed: Some([0, 0, 50, 120]), values: (0, 30), ..Default::default() };
     let mut a = complex(1, unit(0x90));
@@ -592,26 +639,26 @@ fn an_improvement_rescales_the_units_of_its_type() {
     w.units = vec![a, unbuilt, other];
     w.order = vec![1, 2, 3];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false, sim_world));
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
     assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, true));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, true, sim_world));
     assert_eq!(w.log, ["level 144 8 -1", "power 1 37", "power 2 37"]);
     // A flying class rescales the remaining flight time and leaves power alone.
     w.log.clear();
     w.values = (8, 30);
     w.upgrade = Some([1, 12, 40, 100]);
     w.changed = Some([1, 20, 50, 120]);
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, false, sim_world));
     assert_eq!(w.log, ["level 144 8 1", "flight 1 13", "flight 2 13"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
-        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 11, false);
-        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 3, false);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 11, false, sim_world);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 3, false, sim_world);
     });
     assert_eq!(
         w.log,
@@ -620,7 +667,7 @@ fn an_improvement_rescales_the_units_of_its_type() {
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
-    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false, sim_world));
     assert!(w.log.is_empty());
 }
 
@@ -873,7 +920,11 @@ fn kills_are_queued_once_unless_forced() {
     let (_, u) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
     for force in [false, false, true] {
-        assert_eq!(RosterEdit::Kill(force).run(&owner, player, u), None);
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| RosterEdit::Kill(force).run(&owner, player, u, sim_world)),
+            None
+        );
     }
     let w = owner.0.lock().unwrap();
     assert!(w.units().get_by_handle(u).unwrap().rts.mIsQueuedForDelete);
@@ -1268,14 +1319,30 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
         let w = owner.0.lock().unwrap();
         [capitol, settlement, center].map(|node| w.tech().fields(node).mIsAllowed)
     };
-    assert_eq!(RosterEdit::Account(CapitolChange::Placed).run(&owner, player, unit), None);
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| RosterEdit::Account(CapitolChange::Placed).run(&owner, player, unit, sim_world)),
+        None
+    );
     assert_eq!(flags(), [false, true, false]);
     owner.0.lock().unwrap().tech_mut().fields_mut(settlement).mIsAllowed = false;
-    assert_eq!(RosterEdit::Account(CapitolChange::Placed).run(&owner, player, unit), None);
-    assert_eq!(RosterEdit::Remove(Removal::Counts).run(&owner, player, unit), None);
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| RosterEdit::Account(CapitolChange::Placed).run(&owner, player, unit, sim_world)),
+        None
+    );
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| RosterEdit::Remove(Removal::Counts).run(&owner, player, unit, sim_world)),
+        None
+    );
     assert_eq!(owner.0.lock().unwrap().player_by_handle(player).unwrap().saved.mNumCapitols, 1);
     assert_eq!(flags(), [false, false, false]);
-    assert_eq!(RosterEdit::Account(CapitolChange::Taken).run(&owner, player, unit), None);
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| RosterEdit::Account(CapitolChange::Taken).run(&owner, player, unit, sim_world)),
+        None
+    );
     assert_eq!(flags(), [true, false, false]);
 }
 

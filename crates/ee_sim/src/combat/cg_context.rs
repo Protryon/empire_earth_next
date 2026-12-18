@@ -15,20 +15,27 @@ use crate::world::game_hooks::GameWorld;
 
 use crate::units::rec;
 
-pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
+pub(super) fn goal_location(
+    owner: &dyn GameWorld,
+    goal: u64,
+    sim_world: &mut crate::World,
+) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];
-    crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut p, true);
+    crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut p, true, sim_world);
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
 }
 
-pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
-    let clone = crate::units::goal_obj::clone_goal_in(owner, goal);
+pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64, sim_world: &mut crate::World) {
+    let clone = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
-    let action = start_action(owner, clone);
-    if rec::with_unit_and_class_in(owner, helper, |world, _, class| {
-        class.map_or(0, |class| crate::units::script::class_action(world, class, action))
-    })
+    let action = start_action(owner, clone, sim_world);
+    if rec::with_unit_and_class_in(
+        owner,
+        helper,
+        |world, _, class| class.map_or(0, |class| crate::units::script::class_action(world, class, action)),
+        sim_world,
+    )
     .unwrap_or(0)
         == 0
     {
@@ -39,20 +46,22 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
         helper,
         crate::units::goals::QueueEntry { index: 0, goal: clone },
         true,
+        sim_world,
     );
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
         helper,
-        start_action(owner, clone) as i64,
+        start_action(owner, clone, sim_world) as i64,
+        sim_world,
     );
     // The goal or action may have changed the helper's class.
-    crate::units::uck_kinds::game::current_action(owner, helper, true);
+    crate::units::uck_kinds::game::current_action(owner, helper, true, sim_world);
 }
 
 /// `mHelpGoal->GetStartAction()`
-fn start_action(owner: &dyn GameWorld, help_goal: u64) -> i32 {
+fn start_action(owner: &dyn GameWorld, help_goal: u64, sim_world: &mut crate::World) -> i32 {
     let what = GoalAction::StartAction;
-    crate::units::goal_obj::invoke_in(owner, help_goal, what, (0, 0)) as i32
+    crate::units::goal_obj::invoke_in(owner, help_goal, what, (0, 0), sim_world) as i32
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).

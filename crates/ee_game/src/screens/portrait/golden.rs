@@ -30,12 +30,13 @@ struct Replay<'a> {
 
 impl PortraitHost for Replay<'_> {
     fn level_text(&mut self, text: &str) {
+        let sim_world = &mut ee_sim::World::new();
         let want = self.ops.as_slice().first().expect("extra portrait text");
         assert_eq!(text, want.text, "{}: the text", self.case);
-        self.op(EE_SCREENS_PT_OP_TEXT, 0, text.len() as i64, &mut []);
+        self.op(EE_SCREENS_PT_OP_TEXT, 0, text.len() as i64, &mut [], sim_world);
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], _sim_world: &ee_sim::World) -> i64 {
         let want = self.ops.next().unwrap_or_else(|| panic!("{}: an extra op {op} {a} {b}", self.case));
         assert_eq!((op, a, b), (want.op, want.a, want.b), "{}", self.case);
         let bits: Vec<u32> = f.iter().map(|x| x.to_bits()).collect();
@@ -67,6 +68,7 @@ fn parse_op(line: &str) -> Op {
 
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let mut case = String::new();
     let mut kind = ' ';
     let mut ops: Vec<Op> = Vec::new();
@@ -86,14 +88,14 @@ fn replays_the_golden() {
             let mut h = Replay { ops: ops.iter(), case: format!("{case} {kind}") };
             let got = match kind {
                 'U' => {
-                    update(&mut h);
+                    update(&mut h, sim_world);
                     0
                 }
-                'D' => draw(&mut h),
-                'H' => help(&mut h) as i64,
-                'M' => mouse_down(&mut h),
+                'D' => draw(&mut h, sim_world),
+                'H' => help(&mut h, sim_world) as i64,
+                'M' => mouse_down(&mut h, sim_world),
                 'S' => {
-                    set_unit(&mut h, arg);
+                    set_unit(&mut h, arg, sim_world);
                     0
                 }
                 _ => panic!("{kind}"),

@@ -196,15 +196,19 @@ pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// after callbacks. Placements and removals share the initial player count,
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
-pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(true).run(owner, None, None);
+pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+    Phase::placement(true).run(owner, None, None, sim_world);
 }
 
 /// Deliver swaps to the installed round only. The game path instead reads
 /// the current published manager after each camera notification.
 #[cfg(not(test))]
-pub fn flush_scenario(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId) {
-    Phase::placement(true).run(owner, Some(manager), None);
+pub fn flush_scenario(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    manager: crate::ids::ScenarioManagerId,
+    sim_world: &mut crate::World,
+) {
+    Phase::placement(true).run(owner, Some(manager), None, sim_world);
 }
 
 #[cfg(not(test))]
@@ -213,8 +217,9 @@ pub(crate) fn finish_tick(
     manager: Option<crate::ids::ScenarioManagerId>,
     clock: &crate::units::physics_save::SessionClock,
     end_ms: u32,
+    sim_world: &mut crate::World,
 ) -> bool {
-    Phase::placement(true).run(owner, manager, Some((clock, end_ms)))
+    Phase::placement(true).run(owner, manager, Some((clock, end_ms)), sim_world)
 }
 
 /// Keep all swaps visible to swap-kind queries until the last release.
@@ -301,8 +306,8 @@ pub struct LastHolder {
 #[cfg(not(test))]
 impl LastHolder {
     /// Run destruction only after leaving the edit that found the last reference.
-    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        owner.release_generation(self.handle, self.generation);
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        owner.release_generation(self.handle, self.generation, sim_world);
     }
 }
 
@@ -426,16 +431,17 @@ fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item 
 }
 
 #[cfg(not(test))]
-pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(false).run(owner, None, None);
+pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+    Phase::placement(false).run(owner, None, None, sim_world);
 }
 
 #[cfg(not(test))]
 pub(crate) fn drain_roster(
     owner: &dyn crate::world::game_hooks::GameWorld,
     walk: crate::units::player_roster::RosterWalk,
+    sim_world: &mut crate::World,
 ) {
-    Phase::Roster(walk).run(owner, None, None);
+    Phase::Roster(walk).run(owner, None, None, sim_world);
 }
 
 #[cfg(not(test))]
@@ -652,11 +658,12 @@ impl Phase<'_> {
         owner: &dyn crate::world::game_hooks::GameWorld,
         installed: Option<crate::ids::ScenarioManagerId>,
         completion: Option<(&crate::units::physics_save::SessionClock, u32)>,
+        sim_world: &mut crate::World,
     ) -> bool {
         let mut started = false;
         let mut drained = false;
         loop {
-            let step = owner.update(|world| {
+            let step = (|world: &mut crate::World| {
                 // A callback can retire the round between any two edits.
                 // Never drain a replacement arena or charge it an old tick.
                 if completion.is_some_and(|(clock, _)| !std::ptr::eq(clock, world.shared.clock.as_ref())) {
@@ -676,23 +683,26 @@ impl Phase<'_> {
                 }
                 started = completion.is_some_and(|(_, end)| world.finish_physics_tick(end));
                 DrainStep::Done
-            });
+            })(sim_world);
+            if !matches!(step, DrainStep::Done) {
+                owner.flush_outputs_in(sim_world);
+            }
             match step {
                 DrainStep::Draw(start, data) => {
                     let Self::Start { activation: Some(check), resumed, .. } = &mut self else { unreachable!() };
-                    let Some(draw) = owner.draw_after_delivery(check.session) else { return started };
+                    let Some(draw) = owner.draw_after_delivery(check.session, sim_world) else { return started };
                     *resumed = Some((start, draw, data));
                 }
                 DrainStep::NotifyRoster => {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
-                    walk.deliver(owner);
+                    walk.deliver(owner, sim_world);
                 }
                 DrainStep::NotifySwaps => {
                     let Self::Notifications(notices, _) = &mut self else { unreachable!() };
-                    notices.deliver(owner);
+                    notices.deliver(owner, sim_world);
                 }
-                DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry),
-                DrainStep::Destroy(last) => last.finish(owner),
+                DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry, sim_world),
+                DrainStep::Destroy(last) => last.finish(owner, sim_world),
                 DrainStep::Deliver => continue,
                 DrainStep::Done => return started,
             }
@@ -701,8 +711,8 @@ impl Phase<'_> {
 }
 
 #[cfg(not(test))]
-pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::Tick(Transfers::default(), None).run(owner, None, None);
+pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+    Phase::Tick(Transfers::default(), None).run(owner, None, None, sim_world);
 }
 
 #[cfg(not(test))]
@@ -729,7 +739,47 @@ pub(crate) fn activate_for_turn(
 ) -> Option<AdmittedTurn> {
     let mut turn = None;
     let activation = Some(Activation { session, turn: &mut turn, inputs });
-    Phase::Start { start_ms, setup, activation, resumed: None }.run(owner, None, None);
+    use crate::world::game_hooks::Access;
+    let (store, sink) = match owner.access(std::panic::Location::caller()) {
+        Access::Connected { store, sink } => (store, Some(sink)),
+        Access::Standalone(store) => (store, None),
+        _ => return None,
+    };
+    let mut phase = Phase::Start { start_ms, setup, activation, resumed: None };
+    // Tick admission can suspend before consuming the debt. Publish the
+    // clock and any queued output before invoking the random observer.
+    let mut destroy: Option<LastHolder> = None;
+    loop {
+        let advance = |world: &mut crate::World| {
+            if let Some(last) = destroy.take() {
+                last.finish(owner, world);
+            }
+            phase.advance(world, None)
+        };
+        let step = if let Some(sink) = sink {
+            let (step, pending) = store.commit_at(std::panic::Location::caller(), advance);
+            if let Some(batch) = pending {
+                sink.deliver(batch);
+            }
+            step
+        } else {
+            store.update(advance)
+        };
+        match step {
+            DrainStep::Done => break,
+            DrainStep::Deliver => continue,
+            DrainStep::Destroy(last) => destroy = Some(last),
+            DrainStep::Draw(start, data) => {
+                let (value, notice) = store.inspect(|world| {
+                    std::ptr::eq(session, world.shared.as_ref()).then(|| session.random.begin_draw())
+                })?;
+                notice.deliver();
+                let Phase::Start { resumed, .. } = &mut phase else { unreachable!() };
+                *resumed = Some((start, value, data));
+            }
+            _ => unreachable!("admission processes only the active list"),
+        }
+    }
     turn
 }
 

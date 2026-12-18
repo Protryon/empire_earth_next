@@ -148,9 +148,13 @@ pub mod game {
     }
     /// Retain only the caller's published view over callbacks. Resolve the current
     /// manager anew even when a preceding operation used the same world.
-    pub fn end_current_cinematic(owner: &dyn crate::world::game_hooks::GameWorld, view: crate::world::WorldView<'_>) {
+    pub fn end_current_cinematic(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        view: crate::world::WorldView<'_>,
+        sim_world: &mut crate::World,
+    ) {
         let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
-        cinematic::end_cinematic(&mut scene.round());
+        cinematic::end_cinematic(&mut scene.round(), sim_world);
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
@@ -169,39 +173,48 @@ pub mod game {
         fn set_in_cinematic(&mut self, enabled: bool) {
             v::set_in_cinematic(self.world(), enabled)
         }
-        fn transition<R>(&mut self, step: impl FnOnce(&mut cinematic::Transition<'_, '_>) -> R) -> R {
-            self.scene.edit(|edit| step(&mut edit.transition(self.manager)))
+        fn transition<R>(
+            &mut self,
+            step: impl FnOnce(&mut cinematic::Transition<'_, '_>) -> R,
+            sim_world: &mut crate::World,
+        ) -> R {
+            self.scene.edit(|edit| step(&mut edit.transition(self.manager)), sim_world)
         }
         fn num_players(&mut self) -> u32 {
             self.world().num_players() as u32
         }
-        fn restore_camera(&mut self) {
+        fn restore_camera(&mut self, sim_world: &mut crate::World) {
             use crate::world::outputs::{Output, ScenarioCamera};
-            self.scene.owner().deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Restore(self.manager)));
+            self.scene
+                .owner()
+                .deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Restore(self.manager)), sim_world);
         }
-        fn restore_game_speed(&mut self) {
+        fn restore_game_speed(&mut self, sim_world: &mut crate::World) {
             let speed = self.world().fields().get().mSavedGameSpeed;
-            self.scene.change_speed(speed);
+            self.scene.change_speed(speed, sim_world);
         }
         fn save_game_speed(&mut self) {
             let view = self.world();
             let speed = view.game_speed();
             v::put_rec(view.fields(), |fields| fields.mSavedGameSpeed = speed);
         }
-        fn save_camera(&mut self) {
+        fn save_camera(&mut self, sim_world: &mut crate::World) {
             use crate::world::outputs::{Output, ScenarioCamera};
-            self.scene.owner().deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Save(self.manager)));
+            self.scene.owner().deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Save(self.manager)), sim_world);
         }
-        fn unselect(&mut self, index: u32) {
+        fn unselect(&mut self, index: u32, sim_world: &mut crate::World) {
             crate::units::player_body::unselect_all_units(
                 &mut crate::units::group_host::GameGroups::for_owner(self.scene.owner()),
                 self.world().player(index as usize).map(|p| p.handle()).unwrap_or(0),
+                sim_world,
             );
         }
-        fn copy_selection(&mut self, index: u32) {
+        fn copy_selection(&mut self, index: u32, sim_world: &mut crate::World) {
             let mut pending = None;
-            while let Some(last) = self.transition(|state| state.copy_selection(index as usize, &mut pending)) {
-                last.finish(self.scene.owner());
+            while let Some(last) =
+                self.transition(|state| state.copy_selection(index as usize, &mut pending), sim_world)
+            {
+                last.finish(self.scene.owner(), sim_world);
             }
         }
     }
@@ -230,29 +243,39 @@ pub mod game {
         id: crate::ids::ScenarioElementId,
         seed: Option<u32>,
         evaluation: crate::scenario::condition::Evaluation,
+        sim_world: &mut crate::World,
     ) -> bool {
         let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
-        let result = evaluation.resolve(&mut host(&mut ctx, scene));
+        let result = evaluation.resolve(&mut host(&mut ctx, scene), sim_world);
         if let Some(seed) = seed {
-            cap::ee_scenario_cap_condition(scene, id, result, seed);
+            cap::ee_scenario_cap_condition(scene, id, result, seed, sim_world);
         }
         result
     }
 
     // ------------------------------------------------------------------------------------------ the object
     /// `EESMObject::Evaluate` (with the SMOB record).
-    pub(crate) fn evaluate_indexed(scene: v::ScenarioContext<'_>, index: u32, include_dead: bool) -> Option<bool> {
-        evaluate_selected(scene, include_dead, |records, seed| {
-            Some((objeval::Start::at(&records.current_lists(), index, seed)?, ()))
-        })
+    pub(crate) fn evaluate_indexed(
+        scene: v::ScenarioContext<'_>,
+        index: u32,
+        include_dead: bool,
+        sim_world: &mut crate::World,
+    ) -> Option<bool> {
+        evaluate_selected(
+            scene,
+            include_dead,
+            |records, seed| Some((objeval::Start::at(&records.current_lists(), index, seed)?, ())),
+            sim_world,
+        )
     }
 
     pub(in crate::scenario) fn evaluate_selected(
         scene: v::ScenarioContext<'_>,
         include_dead: bool,
         select: impl FnOnce(v::ScenarioRecords<'_>, Option<u32>) -> Option<(objeval::Start, ())>,
+        sim_world: &mut crate::World,
     ) -> Option<bool> {
-        evaluate_then(scene, include_dead, select, None::<fn(v::ScenarioEdit<'_, '_>, ())>)
+        evaluate_then(scene, include_dead, select, None::<fn(v::ScenarioEdit<'_, '_>, ())>, sim_world)
     }
 
     /// Selection, resumed scans and token or dialogue lookups share one
@@ -263,6 +286,7 @@ pub mod game {
         include_dead: bool,
         select: impl FnOnce(v::ScenarioRecords<'_>, Option<u32>) -> Option<(objeval::Start, T)>,
         mut finish: Option<impl FnOnce(v::ScenarioEdit<'_, '_>, T)>,
+        sim_world: &mut crate::World,
     ) -> Option<bool> {
         use objeval::{Boundary, Evaluation, Resume, Scan};
         enum Phase<S, T> {
@@ -274,42 +298,45 @@ pub mod game {
         let mut phase = Phase::Select(select);
         let mut ctx = EeScenarioHostContext::default();
         loop {
-            let next = scene.edit(|mut edit| {
-                let (id, before, scan, boundary, inputs) = match phase {
-                    Phase::Select(select) => {
-                        let Evaluation { start, scan, boundary, inputs } =
-                            edit.start_scan(include_dead, seed, select)?;
-                        (start.id, start.before, scan, boundary, inputs)
-                    }
-                    Phase::Resume(id, before, mut scan, resume, inputs) => {
-                        let boundary = edit.evaluate_object(id, &mut scan, resume, scene.capturing());
-                        (id, before, scan, boundary, inputs)
-                    }
-                    Phase::Finish(result, inputs) => {
-                        finish.take().expect("post-evaluation work")(edit, inputs);
-                        return Some(Break(result));
-                    }
-                };
-                if let Boundary::Complete(result) = boundary {
-                    if before.is_none() && !edit.has_outputs() {
-                        if let Some(finish) = finish.take() {
-                            finish(edit, inputs);
+            let next = scene.edit(
+                |mut edit| {
+                    let (id, before, scan, boundary, inputs) = match phase {
+                        Phase::Select(select) => {
+                            let Evaluation { start, scan, boundary, inputs } =
+                                edit.start_scan(include_dead, seed, select)?;
+                            (start.id, start.before, scan, boundary, inputs)
                         }
-                        return Some(Break(result));
+                        Phase::Resume(id, before, mut scan, resume, inputs) => {
+                            let boundary = edit.evaluate_object(id, &mut scan, resume, scene.capturing());
+                            (id, before, scan, boundary, inputs)
+                        }
+                        Phase::Finish(result, inputs) => {
+                            finish.take().expect("post-evaluation work")(edit, inputs);
+                            return Some(Break(result));
+                        }
+                    };
+                    if let Boundary::Complete(result) = boundary {
+                        if before.is_none() && !edit.has_outputs() {
+                            if let Some(finish) = finish.take() {
+                                finish(edit, inputs);
+                            }
+                            return Some(Break(result));
+                        }
                     }
-                }
-                Some(Continue((id, before, scan, boundary, inputs)))
-            })?;
+                    Some(Continue((id, before, scan, boundary, inputs)))
+                },
+                sim_world,
+            )?;
             let (id, before, scan, boundary, inputs) = match next {
                 Break(result) => return Some(result),
                 Continue(evaluation) => evaluation,
             };
             ctx.object = elem_ptr(id);
-            phase = match boundary.resolve(&mut host(&mut ctx, scene.for_object()), &scan) {
+            phase = match boundary.resolve(&mut host(&mut ctx, scene.for_object()), &scan, sim_world) {
                 Continue(resume) => Phase::Resume(id, before, scan, resume, inputs),
                 Break(result) => {
                     if let Some(before) = before {
-                        cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before);
+                        cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before, sim_world);
                     }
                     if finish.is_none() {
                         return Some(result);
@@ -321,8 +348,8 @@ pub mod game {
     }
 
     /// `EESMObject::PickUnitType`.
-    pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
-        let pick = scene.records(|records| records.class_pick(&records.current_lists(), index));
+    pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32, sim_world: &mut crate::World) -> i32 {
+        let pick = scene.records(|records| records.class_pick(&records.current_lists(), index, sim_world), sim_world);
         scene.choose_class(pick)
     }
 
@@ -332,9 +359,10 @@ pub mod game {
         search: placement::Search,
         unit_type: u32,
         point: &mut ee_base::math::types::Ge2DPoint,
+        sim_world: &mut crate::World,
     ) -> bool {
         let mut location = [point.x, point.y];
-        let found = attempt_placement(scene, search, unit_type, &mut location, true);
+        let found = attempt_placement(scene, search, unit_type, &mut location, true, sim_world);
         [point.x, point.y] = location;
         found
     }
@@ -345,21 +373,29 @@ pub mod game {
         unit_type: u32,
         location: &mut [f32; 2],
         random: bool,
+        sim_world: &mut crate::World,
     ) -> bool {
         let seed = scene.capturing().then(|| scene.seed());
         let mut ctx = EeScenarioHostContext::default();
         let mut h = host(&mut ctx, scene);
-        let result =
-            placement::find_placement(&mut h, &search.fields, search.area.as_ref(), unit_type, random, location);
+        let result = placement::find_placement(
+            &mut h,
+            &search.fields,
+            search.area.as_ref(),
+            unit_type,
+            random,
+            location,
+            sim_world,
+        );
         let found = if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
-            let retry = scene.records(|records| placement::Search::read(&records.lists(), search.object));
-            attempt_placement(scene, retry, unit_type, location, false)
+            let retry = scene.records(|records| placement::Search::read(&records.lists(), search.object), sim_world);
+            attempt_placement(scene, retry, unit_type, location, false, sim_world)
         } else {
             result == placement::EE_SCENARIO_PLACEMENT_FOUND
         };
         if let Some(seed) = seed {
             let position = if found { *location } else { [0., 0.] };
-            cap::ee_scenario_cap_placement(scene, search.object, unit_type, random, found, position, seed);
+            cap::ee_scenario_cap_placement(scene, search.object, unit_type, random, found, position, seed, sim_world);
         }
         found
     }
@@ -382,26 +418,30 @@ pub mod game {
         change: crate::scenario::effect_types::AttributeChange,
         maximum: u32,
         random: bool,
+        sim_world: &mut crate::World,
     ) {
         let seed = if scene.capturing() { scene.seed() } else { 0 };
         let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
-        crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
-        capture_change(scene, target.id, change, maximum, random, seed);
+        crate::scenario::unit_change::change_unit(&mut h, change, maximum, random, sim_world);
+        capture_change(scene, target.id, change, maximum, random, seed, sim_world);
     }
 
     pub(in crate::scenario) fn apply_attributes(
         scene: v::ScenarioContext<'_>,
         targets: crate::scenario::unit_effects::AttributeTargets,
         change: crate::scenario::effect_types::AttributeChange,
+        sim_world: &mut crate::World,
     ) {
         let mut walk = crate::scenario::unit_effects::AttributeWalk::new(targets, change);
         while !walk.finished() {
             let recording = scene.capturing();
             let seed = if recording { scene.seed() } else { 0 };
-            let Some((target, next)) = scene.edit(|edit| edit.apply_attributes(&mut walk, recording)) else { break };
+            let Some((target, next)) = scene.edit(|edit| edit.apply_attributes(&mut walk, recording), sim_world) else {
+                break;
+            };
             let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
-            crate::scenario::unit_change::resume_change(&mut h, next);
-            capture_change(scene, target.id, change, 0, false, seed);
+            crate::scenario::unit_change::resume_change(&mut h, next, sim_world);
+            capture_change(scene, target.id, change, 0, false, seed, sim_world);
         }
     }
 
@@ -412,6 +452,7 @@ pub mod game {
         maximum: u32,
         random: bool,
         s: u32,
+        sim_world: &mut crate::World,
     ) {
         let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         if scene.capturing() {
@@ -423,6 +464,7 @@ pub mod game {
                 &args,
                 s,
                 crate::save_versions::CURRENT,
+                sim_world,
             );
         }
     }
@@ -483,8 +525,8 @@ pub mod game {
         /// for a cinematic exit or selecting further work.
         /// Resume after each presentation request until the single result
         /// check is returned. The caller must drive that check to completion.
-        pub fn run(&mut self) -> ControlFlow<VictoryCheck, round::RoundAction> {
-            match self.drive() {
+        pub fn run(&mut self, sim_world: &mut crate::World) -> ControlFlow<VictoryCheck, round::RoundAction> {
+            match self.drive(sim_world) {
                 Boundary::Present(action) => Continue(action),
                 Boundary::Check(check) => Break(check),
                 Boundary::Resolved(_) => unreachable!("only the offline driver resolves the result"),
@@ -497,7 +539,7 @@ pub mod game {
             before.after(manager, self.host.world().into())
         }
 
-        fn drive(&mut self) -> Boundary {
+        fn drive(&mut self, sim_world: &mut crate::World) -> Boundary {
             use round::{RoundAction, Work};
             let scene = self.host.scene;
             let offline = self.offline_manager.is_some();
@@ -506,7 +548,7 @@ pub mod game {
                 if !offline && self.schedule.finished() {
                     return Boundary::Check(self.result());
                 }
-                let work = scene.owner().update(|world| loop {
+                let work = (|world: &mut crate::World| loop {
                     if self.schedule.finished() {
                         return Break(self.result().resolve_offline(world));
                     }
@@ -521,27 +563,30 @@ pub mod game {
                         }
                     }
                     return Continue((work, capture));
-                });
+                })(sim_world);
                 let (work, capture) = match work {
                     Break(result) => return Boundary::Resolved(result),
                     Continue(next) => next,
                 };
+                scene.owner().flush_outputs_in(sim_world);
                 capture.publish(scene.recording.expect("live scenario recording"));
                 match work {
                     Work::Dialog => return Boundary::Present(RoundAction::Dialog),
                     Work::Camera if offline => {}
                     Work::Camera => return Boundary::Present(RoundAction::Camera),
                     Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene),
-                    Work::TriggerCall(call) => self.schedule.resume_trigger(scene, self.host.difficulty(), call),
-                    Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic),
+                    Work::TriggerCall(call) => {
+                        self.schedule.resume_trigger(scene, self.host.difficulty(), call, sim_world)
+                    }
+                    Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic, sim_world),
                     Work::EndCinematic { manager, elapsed } => {
-                        cinematic::finish_end(&mut EeScenarioRoundHost::new(manager, None, scene), elapsed)
+                        cinematic::finish_end(&mut EeScenarioRoundHost::new(manager, None, scene), elapsed, sim_world)
                     }
                     Work::Weather(Some(change)) => {
-                        crate::scenario::player_effects::finish_weather(scene.owner(), change)
+                        crate::scenario::player_effects::finish_weather(scene.owner(), change, sim_world)
                     }
                     Work::Weather(None) => {}
-                    Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host),
+                    Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host, sim_world),
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
                 }
             }
@@ -555,23 +600,26 @@ pub mod game {
         source: Option<crate::ids::ScenarioElementId>,
         player: i32,
         request: crate::scenario::player::SetAttribute,
+        sim_world: &mut crate::World,
     ) {
         use crate::scenario::player::{Plan, SetAttribute};
         let SetAttribute { attribute, mode, amount } = request;
+        let seed = scene.capturing().then(|| scene.seed());
         let mut run = || match request.plan(scene.view, player) {
             Plan::Skip => {}
             Plan::RandomResource => {
                 let attribute = scene.draw(2, 6) as u32;
-                set_player_attribute(scene, source, player, SetAttribute { attribute, ..request });
+                set_player_attribute(scene, source, player, SetAttribute { attribute, ..request }, sim_world);
             }
             Plan::AllResources => {
                 for attribute in 2..=6 {
-                    set_player_attribute(scene, source, player, SetAttribute { attribute, ..request });
+                    set_player_attribute(scene, source, player, SetAttribute { attribute, ..request }, sim_world);
                 }
             }
-            Plan::Apply(change) => scene.edit(|edit| edit.attribute(player, source, change)),
+            Plan::Apply(change) => scene.edit(|edit| edit.attribute(player, source, change), sim_world),
         };
-        captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
+        run();
+        if let Some(s) = seed {
             cap::ee_scenario_cap_player_attribute(
                 scene,
                 player,
@@ -580,24 +628,37 @@ pub mod game {
                 amount,
                 s,
                 crate::save_versions::CURRENT,
+                sim_world,
             )
-        });
+        }
     }
 
     /// The scheduler selected the ID and fields together. Execute outside
     /// its borrow and resolve the live element again during capture.
-    pub(crate) fn execute_effect(scene: v::ScenarioContext<'_>, effect: mc::ScheduledEffect, cinematic: bool) {
+    pub(crate) fn execute_effect(
+        scene: v::ScenarioContext<'_>,
+        effect: mc::ScheduledEffect,
+        cinematic: bool,
+        sim_world: &mut crate::World,
+    ) {
         let e = elem_ptr(effect.id);
-        let mut run = || with_run(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic));
-        captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
-            cap::ee_scenario_cap_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT)
-        });
+        let seed = scene.capturing().then(|| scene.seed());
+        let mut run =
+            || with_run(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic, sim_world));
+        run();
+        if let Some(s) = seed {
+            cap::ee_scenario_cap_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
+        }
     }
 
     /// `EESMEffect::CreateUnits`: on its own effect run, the effect's object (none: nothing); create.rs's units, which
     /// become the object's units when it made any.
-    pub(crate) fn ee_scenario_en_effect_create_units(scene: v::ScenarioContext<'_>, e: *mut c_void) {
-        with_run(e, scene, |h| crate::scenario::placement_effects::create_batch(h, elem_id(e)));
+    pub(crate) fn ee_scenario_en_effect_create_units(
+        scene: v::ScenarioContext<'_>,
+        e: *mut c_void,
+        sim_world: &mut crate::World,
+    ) {
+        with_run(e, scene, |h| crate::scenario::placement_effects::create_batch(h, elem_id(e), sim_world));
     }
 
     /// The scheduled message remains valid across nested evaluations.
@@ -605,12 +666,13 @@ pub mod game {
         scene: v::ScenarioContext<'_>,
         run: &mut crate::scenario::run_state::EeScenarioRun,
         kept: &[u8],
+        sim_world: &mut crate::World,
     ) {
         let effect = run.ctx.effect;
         let capture = scene.capturing();
         let s = if capture { scene.seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };
-        let expanded = crate::scenario::tokens::expand_tokens(&mut host(&mut ctx, scene), kept);
+        let expanded = crate::scenario::tokens::expand_tokens(&mut host(&mut ctx, scene), kept, sim_world);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
         if capture {
             cap::ee_scenario_cap_tokens(scene, kept, result.as_bytes(), s);
@@ -680,6 +742,7 @@ pub mod game {
         player_id: i32,
         upgrade: Option<&crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>,
         seed: u32,
+        sim_world: &mut crate::World,
     ) {
         cap::ee_scenario_cap_unit_change(
             scene,
@@ -687,6 +750,7 @@ pub mod game {
             args,
             seed,
             crate::save_versions::CURRENT,
+            sim_world,
         );
     }
 
@@ -722,6 +786,7 @@ pub mod game {
         shared: &'w crate::world::game_hooks::SharedWorld,
         speed: f32,
         tick_seconds: f32,
+        sim_world: &mut crate::World,
     ) -> i64 {
         let scene = v::ScenarioContext::live(view, owner, shared);
         let mut round = Round {
@@ -730,7 +795,7 @@ pub mod game {
             before: None,
             offline_manager: Some(manager),
         };
-        match round.drive() {
+        match round.drive(sim_world) {
             Boundary::Resolved(result) => result,
             _ => unreachable!("offline round has no presentation boundary"),
         }
@@ -837,10 +902,10 @@ pub mod game {
 
         /// Media resolution can draw a player. Loads and effects may reenter
         /// the store, so perform all three after releasing the startup borrow.
-        pub fn apply(&mut self, step: StartupStep) {
+        pub fn apply(&mut self, step: StartupStep, sim_world: &mut crate::World) {
             match step {
                 StartupStep::Choose(candidate) => {
-                    let chosen = candidate.choose(&mut host(&mut self.ctx, self.scene));
+                    let chosen = candidate.choose(&mut host(&mut self.ctx, self.scene), sim_world);
                     self.media.as_mut().expect("active media preparation").chosen = chosen;
                 }
                 StartupStep::Load { player, media } => {
@@ -849,10 +914,11 @@ pub mod game {
                         player,
                         media.mUnitClass,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                        sim_world,
                     );
                     self.media.as_mut().expect("active media preparation").loaded = Some(media);
                 }
-                StartupStep::Apply(effect) => execute_effect(self.scene, *effect, false),
+                StartupStep::Apply(effect) => execute_effect(self.scene, *effect, false, sim_world),
             }
         }
     }
@@ -864,6 +930,7 @@ pub mod game {
             &mut self,
             owner: &dyn crate::world::game_hooks::GameWorld,
             mut inputs: round::OfflineInputs<'_>,
+            sim_world: &mut crate::World,
         ) -> Result<(), round::RoundError> {
             use crate::scenario::{effect::TimedEffect, round::RoundError, trigger_members::OfflineTrigger};
             let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
@@ -896,7 +963,7 @@ pub mod game {
             loop {
                 // Empty media passes lead directly into pending replay. Only
                 // release the world for a player draw, media, effect or output.
-                let call = owner.update(|world| -> Result<_, RoundError> {
+                let call = (|world: &mut crate::World| -> Result<_, RoundError> {
                     let state = world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
                     if starting {
                         if !state.fields.mB234 {
@@ -934,7 +1001,10 @@ pub mod game {
                             return Ok(Continue(SavedWork::Replay(next.map(Box::new))));
                         }
                     }
-                })?;
+                })(sim_world)?;
+                if call.is_continue() {
+                    owner.flush_outputs_in(sim_world);
+                }
                 match call {
                     Break(()) => return Ok(()),
                     Continue(SavedWork::Unload { player, class }) => crate::units::host_fwd::player_class_media(
@@ -942,24 +1012,34 @@ pub mod game {
                         player,
                         class,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                        sim_world,
                     ),
-                    Continue(SavedWork::Media(step)) => startup.apply(step),
+                    Continue(SavedWork::Media(step)) => startup.apply(step, sim_world),
                     Continue(SavedWork::Replay(None)) => {}
-                    Continue(SavedWork::Replay(Some(boundary))) => pending = boundary.run(owner, shared, inputs),
+                    Continue(SavedWork::Replay(Some(boundary))) => {
+                        pending = boundary.run(owner, shared, inputs, sim_world)
+                    }
                 }
             }
         }
     }
     // -------------------------------------------------------------------------------------------- the area
-    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> Option<area::AreaCenter> {
-        let (center, record) = scene.edit(|edit| {
-            let mut area = edit.area(index)?;
-            let center = area.effect_center()?;
-            let (x, y) = center.tile;
-            let record =
-                if scene.capturing() { area.capture(scene.capture_scope, AreaResult::Center(x, y)) } else { None };
-            Some((center, record))
-        })?;
+    pub(crate) fn area_center(
+        scene: v::ScenarioContext<'_>,
+        index: u32,
+        sim_world: &mut crate::World,
+    ) -> Option<area::AreaCenter> {
+        let (center, record) = scene.edit(
+            |edit| {
+                let mut area = edit.area(index)?;
+                let center = area.effect_center()?;
+                let (x, y) = center.tile;
+                let record =
+                    if scene.capturing() { area.capture(scene.capture_scope, AreaResult::Center(x, y)) } else { None };
+                Some((center, record))
+            },
+            sim_world,
+        )?;
         scene.deliver_area(record);
         Some(center)
     }
@@ -968,9 +1048,10 @@ pub mod game {
         scene: v::ScenarioContext<'_>,
         index: u32,
         request: crate::scenario::host::AreaRequest,
+        sim_world: &mut crate::World,
     ) -> Option<crate::scenario::host::AreaTarget> {
         let scope = scene.capturing().then_some(scene.capture_scope);
-        let (target, record) = scene.edit(|edit| edit.area_target(index, request, scope))?;
+        let (target, record) = scene.edit(|edit| edit.area_target(index, request, scope), sim_world)?;
         scene.deliver_area(record);
         Some(target)
     }

@@ -128,7 +128,7 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: tick * 250, ..world.shared.clock.saved() })
         });
-        assert_eq!(round.run(&store), Ok(if tick == 8 { 2 } else { 0 }));
+        assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(if tick == 8 { 2 } else { 0 }));
         store.inspect(|world| {
             let m = world.scenario().manager(victory.manager).unwrap();
             assert_eq!(m.fields.mTime, (tick * 250) as f32);
@@ -169,7 +169,7 @@ fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
     manager.timed.add(0, 500, false);
     manager.timed.add(1, 500, false);
     let store = WorldStore::new(world);
-    assert!(matches!(round.run(&store), Err(RoundError::Effect(_))));
+    assert!(matches!(store.update(|sim_world| round.run(&store, sim_world)), Err(RoundError::Effect(_))));
     assert_eq!(round.time_of_day, 0.25);
     store.update(|world| {
         let manager = world.scenario_mut().manager_mut(victory.manager).unwrap();
@@ -178,7 +178,7 @@ fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
         manager.timed.remove_effect(1);
     });
     round.time_of_day = 0.75;
-    assert_eq!(round.run(&store), Ok(0));
+    assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(0));
     assert_eq!(round.time_of_day, 0.75);
     store.inspect(|world| assert!(world.scenario().manager(victory.manager).unwrap().timed.entries.is_empty()));
 }
@@ -190,7 +190,7 @@ fn dialog_completion_advances_the_queue_once_and_respects_pause() {
     world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.125, ..world.shared.clock.saved() });
     world.scenario_mut().manager_mut(victory.manager).unwrap().messages.resize(3);
     let store = WorldStore::new(world);
-    assert_eq!(round.run(&store), Ok(0));
+    assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(0));
     store.update(|world| {
         let showing = |world: &World| world.scenario().manager(victory.manager).unwrap().fields.mShowingDialog;
         let first = showing(world).unwrap();
@@ -205,7 +205,7 @@ fn dialog_completion_advances_the_queue_once_and_respects_pause() {
         assert_eq!(m.fields.mTime, 125.);
         assert_eq!(m.messages.items.len(), 1);
     });
-    assert_eq!(round.run(&store), Ok(0));
+    assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(0));
     store.inspect(|world| {
         let m = world.scenario().manager(victory.manager).unwrap();
         assert_eq!(m.fields.mTime, 250.);
@@ -235,7 +235,7 @@ fn cinematic_exit_shifts_timers_once_and_exposes_a_win_after_the_scaled_tick() {
     assert_eq!(m.messages.items.len(), 1);
     assert!(!m.messages.items[0].mFields.mIsCinematic);
     let store = WorldStore::new(world);
-    assert_eq!(round.run(&store), Ok(1));
+    assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(1));
     assert!(!round.victory.cinematic);
     store.inspect(|world| {
         let m = world.scenario().manager(victory.manager).unwrap();

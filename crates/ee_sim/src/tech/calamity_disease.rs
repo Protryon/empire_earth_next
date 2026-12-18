@@ -10,17 +10,17 @@ use super::{
 use super::{calamity_infection as infection, calamity_record::OrderObservation, calamity_spread};
 
 #[cfg(test)]
-pub(super) fn start(step: &mut UnitSpell<'_>) -> bool {
+pub(super) fn start(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) -> bool {
     let mut launch = step.owner.update(|world| fx::Launch::prepare(world, step));
     match &mut launch {
-        fx::Launch::Area(area) => area.observe(step.owner),
+        fx::Launch::Area(area) => area.observe(step.owner, sim_world),
         fx::Launch::Scatter(scatter) => scatter.release(step.owner),
         fx::Launch::Targeted(_) => {}
     }
-    finish_start(step, launch)
+    finish_start(step, launch, sim_world)
 }
 
-pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch) -> bool {
+pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_world: &mut crate::World) -> bool {
     let handle = step.handle;
     let sound = OrderMedia::StartSound { handle };
     let owner = step.owner;
@@ -28,12 +28,12 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch) -> bool
         fx::Launch::Targeted(false) => return false,
         fx::Launch::Targeted(true) => {
             if step.class.kind == kind::FIRE && step.class.sounds[0] != 0 {
-                sound.emit(owner);
+                sound.emit(owner, sim_world);
             }
         }
         fx::Launch::Scatter(scatter) => {
             debug_assert!(scatter.exhausted());
-            sound.emit(owner);
+            sound.emit(owner, sim_world);
         }
         fx::Launch::Area(area) => {
             let placed = area.result();
@@ -42,14 +42,14 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch) -> bool
                     return false;
                 };
                 step.links.mEffectHandle.mValue = effect;
-                step.commit();
+                step.commit(sim_world);
                 if step.class.sounds[0] != 0 {
-                    sound.emit(owner);
+                    sound.emit(owner, sim_world);
                 }
             } else {
                 // Only the impact is retained for staged spells.
                 let at = placed.map(|(at, _)| at).unwrap_or_default();
-                OrderMedia::StartAt { handle, at }.emit(owner);
+                OrderMedia::StartAt { handle, at }.emit(owner, sim_world);
             }
         }
     }
@@ -99,12 +99,9 @@ fn due(step: &UnitSpell<'_>) -> Phase {
     }
 }
 
-fn advance(step: &mut UnitSpell<'_>, time: f32, world: Option<&mut crate::World>) -> Phase {
+fn advance(step: &mut UnitSpell<'_>, time: f32, sim_world: &mut crate::World) -> Phase {
     step.fields.mTimeAlive = time;
-    match world {
-        Some(world) => step.commit_in(world),
-        None => step.commit(),
-    }
+    step.commit_in(sim_world);
     due(step)
 }
 
@@ -126,13 +123,14 @@ pub(super) struct Disease {
 }
 
 impl Disease {
-    pub(super) fn begin(step: &mut UnitSpell<'_>, elapsed: f32, world: Option<&mut crate::World>) -> Self {
+    pub(super) fn begin(step: &mut UnitSpell<'_>, elapsed: f32, sim_world: &mut crate::World) -> Self {
         let owner = step.owner;
         let class = step.class;
         let handle = step.handle;
-        let sound = || OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
+        let sound =
+            |sim_world: &mut crate::World| OrderMedia::UpdateSound { handle, secondary: false }.emit(owner, sim_world);
         if class.kind == kind::FIRE && class.sounds[0] != 0 {
-            sound();
+            sound(sim_world);
         }
         let area_sound = matches!(class.kind, kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL)
             && class.sounds[0] != 0;
@@ -140,9 +138,9 @@ impl Disease {
         let phase = match ticking_helper(class.kind, &step.fields) {
             Some(id) => Phase::Helper(id),
             None => {
-                let next = advance(step, age.time_alive, world);
+                let next = advance(step, age.time_alive, sim_world);
                 if area_sound {
-                    sound();
+                    sound(sim_world);
                 }
                 next
             }
@@ -169,7 +167,7 @@ impl Disease {
             }
         }
         if self.phase == Phase::Advance {
-            self.phase = advance(step, self.age.time_alive, Some(world));
+            self.phase = advance(step, self.age.time_alive, world);
             if self.area_sound {
                 return Event::Sound;
             }
@@ -214,24 +212,27 @@ impl Disease {
         elapsed: f32,
         event: Event,
         random: &ee_base::random::RandomStream,
+        sim_world: &mut crate::World,
     ) -> bool {
         let owner = step.owner;
         match event {
-            Event::Helper(id, pending) => self.returning = infection::update(step, id, elapsed, pending, random),
-            Event::Sound => OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(owner),
-            Event::Placed(at, effect) => fx::publish_impact(step, (at, effect)),
+            Event::Helper(id, pending) => {
+                self.returning = infection::update(step, id, elapsed, pending, random, sim_world)
+            }
+            Event::Sound => OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(owner, sim_world),
+            Event::Placed(at, effect) => fx::publish_impact(step, (at, effect), sim_world),
             Event::Announce(created) => {
                 if let Some(id) = created {
                     // The creation observation sees the old ID. The apply
                     // observation sees its replacement before the unit scan.
-                    OrderObservation::CreateHelper(id).emit(owner);
+                    OrderObservation::CreateHelper(id).emit(owner, sim_world);
                     step.fields.mIntPlaceHolder1 = id;
-                    step.commit();
+                    step.commit(sim_world);
                 }
-                OrderObservation::ApplyEffect.emit(owner);
+                OrderObservation::ApplyEffect.emit(owner, sim_world);
             }
             Event::Target(calamity_spread::Spread::Infect { unit, active }) => {
-                infection::infect(step, &active, unit);
+                infection::infect(step, &active, unit, sim_world);
                 self.returning = Some(active);
             }
             Event::Target(calamity_spread::Spread::Immunity) => {}
@@ -241,20 +242,20 @@ impl Disease {
         self.needs_world()
     }
 
-    pub(super) fn finish(&self, step: &mut UnitSpell<'_>) -> i32 {
+    pub(super) fn finish(&self, step: &mut UnitSpell<'_>, sim_world: &mut crate::World) -> i32 {
         if self.phase == Phase::Targets && matches!(step.class.kind, kind::LEPROSY | kind::AREA_EFFECT) {
             step.fields.mBoolPlaceHolder1 = true;
             if step.class.kind == kind::LEPROSY {
-                step.commit();
+                step.commit(sim_world);
             }
         }
         if step.class.kind == kind::LEPROSY {
-            OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner);
+            OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner, sim_world);
         }
         // Quiet helpers already published their timers during the edit.
         // Only target completion or the sound callback can require a final write.
         if self.phase == Phase::Targets || step.class.kind == kind::LEPROSY {
-            step.commit();
+            step.commit(sim_world);
         }
         if self.age.done {
             7
@@ -265,15 +266,15 @@ impl Disease {
 }
 
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut UnitSpell<'_>) {
+pub(super) fn stop(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
     let id = step.fields.mIntPlaceHolder1;
     let effect = step.links.mEffectHandle.mValue;
     if matches!(step.class.kind, kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL) && effect != 0 {
-        step.links.retire_effect(step.owner, step.capture);
-        step.commit();
+        step.links.retire_effect(step.owner, step.capture, sim_world);
+        step.commit(sim_world);
     }
-    OrderMedia::StopSounds { handle: step.handle }.emit(step.owner);
-    infection::destroy(step, id);
+    OrderMedia::StopSounds { handle: step.handle }.emit(step.owner, sim_world);
+    infection::destroy(step, id, sim_world);
 }
 
 #[cfg(test)]
@@ -293,8 +294,14 @@ mod tests {
         };
         let owner = TestOwner::default();
         let mut step = UnitSpell::fixture(&owner, &class, CalamityHead::empty().links);
-        assert_eq!(advance(&mut step, 199., None), Phase::Done);
-        assert_eq!(advance(&mut step, 200., None), Phase::Impact);
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| advance(&mut step, 199., world)),
+            Phase::Done
+        );
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| advance(&mut step, 200., world)),
+            Phase::Impact
+        );
         step.fields.mBoolPlaceHolder1 = true;
         assert_eq!(due(&step), Phase::Spread);
         step.fields.mBoolPlaceHolder2 = true;

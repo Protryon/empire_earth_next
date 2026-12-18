@@ -74,7 +74,7 @@ impl World {
 const RADIO_ORDER: [u32; 4] = [3, 2, 4, 5]; // all, ally, enemy, custom (the driver's kRadios)
 
 impl ChatHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_CH_CHAT_TYPE => self.line(format!("  local 161 255 {a}")),
             EE_SCREENS_OP_CH_SEND_KEYS => {
@@ -141,7 +141,7 @@ impl ChatHost for World {
         }
         0
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_EDIT => {
                 assert_eq!(arg, 1);
@@ -153,7 +153,7 @@ impl ChatHost for World {
             _ => panic!("text {which:#x}"),
         }
     }
-    fn put_text(&mut self, which: u32, _arg: u32, text: &[u8]) {
+    fn put_text(&mut self, which: u32, _arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         let t = String::from_utf8_lossy(text).into_owned();
         match which {
             EE_SCREENS_TEXT_CH_CHEAT => {
@@ -170,7 +170,7 @@ impl ChatHost for World {
             _ => panic!("put {which:#x}"),
         }
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -220,6 +220,7 @@ fn read_state(w: &mut World, line: &str) {
 
 #[test]
 fn golden_chat() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -260,7 +261,7 @@ fn golden_chat() {
             if action[0] != "fire" {
                 assert_eq!(event_name(e), action[1..].join(" "), "case {n}");
             }
-            let result = dispatch(&mut w, e).unwrap();
+            let result = dispatch(&mut w, e, sim_world).unwrap();
             w.line(format!("  result {result}"));
         }
         let r = |i: usize| w.radios[RADIO_ORDER[i] as usize] as i32;

@@ -12,51 +12,64 @@ struct Shortcut<'a> {
 }
 
 /// One of the hot key events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
+pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if !hot_keys::is_hot_key_event(event) {
         return None;
     }
     let Some(manager) = super::ui_objects::manager() else { return Some(0) };
     let mut shortcut = Shortcut { owner: manager.owner, host, camera: &manager.session.camera, complexes: Vec::new() };
-    hot_keys::dispatch(&mut shortcut, event)
+    hot_keys::dispatch(&mut shortcut, event, sim_world)
 }
 
-pub(crate) fn select_idle(owner: &crate::sim_world::WorldCell, unit: IdleUnit, shift: bool, camera: &CameraTargets) {
+pub(crate) fn select_idle(
+    owner: &crate::sim_world::WorldCell,
+    unit: IdleUnit,
+    shift: bool,
+    camera: &CameraTargets,
+    sim_world: &mut ee_sim::World,
+) {
     let mut host = Form::model();
-    unit.select(&mut Shortcut { owner, host: &mut host, camera, complexes: Vec::new() }, shift);
+    unit.select(&mut Shortcut { owner, host: &mut host, camera, complexes: Vec::new() }, shift, sim_world);
 }
 
 impl HotKeyHost for Shortcut<'_> {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
-        self.host.op(op, a, b, c, 0)
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
+        self.host.op(op, a, b, c, 0, sim_world)
     }
-    fn units(&mut self, aircraft: bool) -> Vec<EeScreensHotKeyUnit> {
+    fn units(&mut self, aircraft: bool, sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit> {
         let begun = crate::screens::sgvw::begin();
-        let target =
-            if aircraft { super::screens_more_calls::hot_key_target(&mut super::game_cpp::Ffi) } else { [0.; 2] };
-        let out = super::hud_views::hot_key_units(aircraft, target, &mut self.complexes);
+        let target = if aircraft {
+            super::screens_more_calls::hot_key_target(&mut super::game_cpp::Ffi, sim_world)
+        } else {
+            [0.; 2]
+        };
+        let out = super::hud_views::hot_key_units(aircraft, target, &mut self.complexes, sim_world);
         if let Some(g) = begun {
             crate::screens::sgvw::record(g, &format!("HK {} {out:?}", aircraft as u32));
         }
         out
     }
-    fn center(&mut self, index: usize) {
+    fn center(&mut self, index: usize, sim_world: &mut ee_sim::World) {
         // Read the position after the selection callback. A stale generation
         // resolves to the original zero location, never to a replacement unit.
         use crate::gamecpp::records::{read_unit_in, UnitKey};
-        let owner = self.owner;
+        let _owner = self.owner;
         let at = self
             .complexes
             .get(index)
             .copied()
             .flatten()
             .and_then(|id| {
-                read_unit_in(owner, UnitKey::Id(id), |_, unit| {
-                    let m = unit.physical_model.location.m;
-                    Some([m[0][3], m[1][3], m[2][3]])
-                })
+                read_unit_in(
+                    UnitKey::Id(id),
+                    |_, unit| {
+                        let m = unit.physical_model.location.m;
+                        Some([m[0][3], m[1][3], m[2][3]])
+                    },
+                    sim_world,
+                )
             })
             .unwrap_or_default();
-        super::game_calls_more::center(&mut super::game_cpp::Ffi, self.camera, at);
+        super::game_calls_more::center(&mut super::game_cpp::Ffi, self.camera, at, sim_world, self.owner);
     }
 }

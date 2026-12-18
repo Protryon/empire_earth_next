@@ -33,7 +33,7 @@ impl super::uu::SearchHost for &crate::World {
     fn position(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self, obj)
     }
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
+    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, _sim_world: &crate::World) -> bool {
         let mut reader = super::uu_cases::View(self);
         let endpoints = super::uu_world::LineEndpoints::read(&mut reader, [x1, y1], [x2, y2]);
         super::uu_world::check_line(&mut reader, endpoints).0
@@ -41,19 +41,19 @@ impl super::uu::SearchHost for &crate::World {
 }
 
 impl UuHost for &crate::World {
-    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader), _sim_world: &crate::World) {
         read(&mut super::uu_cases::View(self))
     }
-    fn published_map(&mut self) -> PublishedMap {
+    fn published_map(&mut self, _sim_world: &crate::World) -> PublishedMap {
         rec::MapSource::Published
             .select(self)
             .map(|m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
             .unwrap_or_default()
     }
-    fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
+    fn map_tile(&mut self, map: u64, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
         super::uu_cases::View(self).tile_handle(map, [x, y])
     }
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
+    fn is_edge_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> bool {
         crate::World::map(self).is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
     }
     fn tile_line(
@@ -167,8 +167,9 @@ impl Session<'_> {
         &self,
         source: super::rec::MapSource,
         read: impl FnOnce(&crate::World, &crate::world::Map) -> R,
+        sim_world: &crate::World,
     ) -> Option<R> {
-        source.read(self.0, read)
+        source.read(self.0, read, sim_world)
     }
 }
 
@@ -223,49 +224,59 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
 }
 
 impl crate::units::uu::UnitEdits for Session<'_> {
-    fn set_animation(&mut self, complex: u64, animation: i32) {
+    fn set_animation(&mut self, complex: u64, animation: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.0),
             complex,
             animation as i64,
             -1,
             false,
+            sim_world,
         );
     }
-    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
+    fn set_transformation(
+        &mut self,
+        complex: u64,
+        m: &GeTransformation,
+        sim_world: &mut crate::World,
+    ) -> [[f32; 4]; 4] {
         crate::units::u12a_small::place_transform(
             &mut crate::units::cu_body::game::Game::for_owner(self.0),
             complex,
             &m.m,
             true,
+            sim_world,
         )
     }
-    fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
-        crate::units::cu_more::game::center_offset(self.0, complex, x, y)
+    fn center_offset(&mut self, complex: u64, x: f32, y: f32, sim_world: &mut crate::World) -> (f32, f32) {
+        crate::units::cu_more::game::center_offset(self.0, complex, x, y, sim_world)
     }
 }
 
 impl UuHost for Session<'_> {
-    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
-        super::uu_cases::read_records_in(self.0, |view| read(view))
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader), sim_world: &crate::World) {
+        super::uu_cases::read_records_in(self.0, |view| read(view), sim_world)
     }
-    fn published_map(&mut self) -> PublishedMap {
+    fn published_map(&mut self, sim_world: &crate::World) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
-        self.read_map(super::rec::MapSource::Published, |_, m| PublishedMap {
-            handle: m.as_handle(),
-            size: m.size() as i32,
-        })
+        self.read_map(
+            super::rec::MapSource::Published,
+            |_, m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 },
+            sim_world,
+        )
         .unwrap_or_default()
     }
-    fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
-        self.read_map(super::rec::MapSource::Active(map), |_, m| {
-            m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle())
-        })
+    fn map_tile(&mut self, map: u64, x: i32, y: i32, sim_world: &crate::World) -> u64 {
+        self.read_map(
+            super::rec::MapSource::Active(map),
+            |_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()),
+            sim_world,
+        )
         .unwrap_or(0)
     }
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+    fn is_edge_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> bool {
+        self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y), sim_world)
             .unwrap_or(false)
     }
 
@@ -343,18 +354,22 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
 }
 
 impl UuWorld for Session<'_> {
-    fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn super::uu_world::WorldSearch) -> R) -> R {
-        super::uu_cases::read_records_in(self.0, |reader| read(reader))
+    fn read_search<R>(
+        &mut self,
+        read: impl FnOnce(&mut dyn super::uu_world::WorldSearch) -> R,
+        sim_world: &crate::World,
+    ) -> R {
+        super::uu_cases::read_records_in(self.0, |reader| read(reader), sim_world)
     }
 
-    fn add_build_target(&mut self, unit: u64, piece: u64) {
-        uu_world_ops::UuOps::add_build_target(&mut super::uu_cases::OwnedOps(self.0), unit, piece);
+    fn add_build_target(&mut self, unit: u64, piece: u64, sim_world: &mut crate::World) {
+        uu_world_ops::UuOps::add_build_target(&mut super::uu_cases::OwnedOps(self.0), unit, piece, sim_world);
     }
-    fn restart_idle(&mut self, unit: u64) {
-        uu_world_ops::restart_idle(&mut super::uu_cases::OwnedOps(self.0), unit);
+    fn restart_idle(&mut self, unit: u64, sim_world: &mut crate::World) {
+        uu_world_ops::restart_idle(&mut super::uu_cases::OwnedOps(self.0), unit, sim_world);
     }
-    fn wall_rise(&mut self, wall: u64) -> f32 {
-        uu_world_ops::wall_rise(&mut super::uu_cases::OwnedOps(self.0), wall)
+    fn wall_rise(&mut self, wall: u64, sim_world: &crate::World) -> f32 {
+        uu_world_ops::wall_rise(&mut super::uu_cases::OwnedOps(self.0), wall, sim_world)
     }
     fn find_path(
         &mut self,
@@ -364,6 +379,7 @@ impl UuWorld for Session<'_> {
         search: SearchWindow,
         limit: u32,
         walls: bool,
+        sim_world: &mut crate::World,
     ) -> Option<Tile> {
         // FindPath(unit, the map, from, to, (left, top, right, bottom), kind 0xb, the limit, the walls' modifier)
         let SearchWindow { map, bounds } = search;
@@ -385,6 +401,7 @@ impl UuWorld for Session<'_> {
                 0xb,
                 limit as i32,
                 modifier,
+                sim_world,
             )
         };
         path.first().map(|p| [p.x, p.y])
@@ -397,7 +414,17 @@ impl UuWorld for Session<'_> {
         y: i32,
         corner: i32,
         placement: &mut crate::units::uu_world::WallPlacement<'_>,
+        sim_world: &mut crate::World,
     ) -> u64 {
-        uu_world_ops::make_wall_piece(&mut super::uu_cases::OwnedOps(self.0), class, player, x, y, corner, placement)
+        uu_world_ops::make_wall_piece(
+            &mut super::uu_cases::OwnedOps(self.0),
+            class,
+            player,
+            x,
+            y,
+            corner,
+            placement,
+            sim_world,
+        )
     }
 }

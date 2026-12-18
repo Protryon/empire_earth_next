@@ -120,165 +120,170 @@ impl Default for MainGameOptions {
 /// The toolkit's and the game's calls of the menu, on the event's form (none for a posted event or an answer).
 pub trait OptionsHost {
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32;
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text into the game.
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]);
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World);
     /// A resource string.
-    fn string(&mut self, id: u32) -> Vec<u8>;
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
 }
 
-fn op<H: OptionsHost + ?Sized>(h: &mut H, op: u32, a: u32) -> u32 {
-    h.call(op, a, 0, 0)
+fn op<H: OptionsHost + ?Sized>(h: &mut H, op: u32, a: u32, sim_world: &mut ee_sim::World) -> u32 {
+    h.call(op, a, 0, 0, sim_world)
 }
-fn ask<H: OptionsHost + ?Sized>(h: &mut H, id: u32, answer: u32) {
-    let text = h.string(id);
-    h.put_text(EE_SCREENS_TEXT_GO_QUESTION, answer, &text);
+fn ask<H: OptionsHost + ?Sized>(h: &mut H, id: u32, answer: u32, sim_world: &mut ee_sim::World) {
+    let text = h.string(id, sim_world);
+    h.put_text(EE_SCREENS_TEXT_GO_QUESTION, answer, &text, sim_world);
 }
-fn button_up<H: OptionsHost + ?Sized>(h: &mut H, control: u32, event: u32) {
-    h.call(EE_SCREENS_OP_TRIGGER_HERE, control, GO_BUTTON_UP, event);
+fn button_up<H: OptionsHost + ?Sized>(h: &mut H, control: u32, event: u32, sim_world: &mut ee_sim::World) {
+    h.call(EE_SCREENS_OP_TRIGGER_HERE, control, GO_BUTTON_UP, event, sim_world);
 }
 
 /// `EEUIEMGOEOpenOptionsScreen`: the game paused, the options button's blinking stopped, Pause or Unpause, every
 /// button's event; Save for the host only, restart and the loads in single player only, Exit or Return to Editor,
 /// Resign hidden for an observer or a scenario.
-fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &Mutex<MainGameOptions>) {
-    op(h, EE_SCREENS_GAME_PAUSE, 0);
-    op(h, EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF, 0);
-    if op(h, EE_SCREENS_GAME_GO_USER_PAUSED, 0) != 0 {
-        let text = h.string(GO_IDS_UNPAUSE);
-        h.put_text(EE_SCREENS_TEXT_GO_BUTTON, GO_PAUSE, &text);
+fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &Mutex<MainGameOptions>, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_GAME_PAUSE, 0, sim_world);
+    op(h, EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF, 0, sim_world);
+    if op(h, EE_SCREENS_GAME_GO_USER_PAUSED, 0, sim_world) != 0 {
+        let text = h.string(GO_IDS_UNPAUSE, sim_world);
+        h.put_text(EE_SCREENS_TEXT_GO_BUTTON, GO_PAUSE, &text, sim_world);
     }
-    h.call(EE_SCREENS_OP_CLOSE_EVENT, GO_FORM, EE_SCREENS_GO_CLOSE, 0);
+    h.call(EE_SCREENS_OP_CLOSE_EVENT, GO_FORM, EE_SCREENS_GO_CLOSE, 0, sim_world);
     // divergence: Escape closes the menu (the other half of the main game's Escape toggle); the form keeps its hot
     // keys between openings, so the previous opening's go first
-    op(h, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, 0);
-    h.call(EE_SCREENS_OP_GO_HOT_KEY, GO_KEY_ESCAPE, EE_SCREENS_GO_RETURN_TO_GAME, 0);
-    button_up(h, GO_RETURN, EE_SCREENS_GO_RETURN_TO_GAME);
-    button_up(h, GO_RESIGN, EE_SCREENS_GO_RESIGN);
-    button_up(h, GO_PAUSE, EE_SCREENS_GO_PAUSE);
-    button_up(h, GO_MESSAGES, EE_SCREENS_GO_PREVIOUS_MESSAGES);
-    button_up(h, GO_BRIEFING, EE_SCREENS_GO_BRIEFING);
-    button_up(h, GO_SETTINGS, EE_SCREENS_GO_SETTINGS);
-    if op(h, EE_SCREENS_GAME_IS_SERVER, 0) != 0 {
-        button_up(h, GO_SAVE, EE_SCREENS_GO_SAVE_GAME);
-        h.call(EE_SCREENS_OP_SHOW, GO_SAVE, GO_SHOWN, 0);
+    op(h, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, 0, sim_world);
+    h.call(EE_SCREENS_OP_GO_HOT_KEY, GO_KEY_ESCAPE, EE_SCREENS_GO_RETURN_TO_GAME, 0, sim_world);
+    button_up(h, GO_RETURN, EE_SCREENS_GO_RETURN_TO_GAME, sim_world);
+    button_up(h, GO_RESIGN, EE_SCREENS_GO_RESIGN, sim_world);
+    button_up(h, GO_PAUSE, EE_SCREENS_GO_PAUSE, sim_world);
+    button_up(h, GO_MESSAGES, EE_SCREENS_GO_PREVIOUS_MESSAGES, sim_world);
+    button_up(h, GO_BRIEFING, EE_SCREENS_GO_BRIEFING, sim_world);
+    button_up(h, GO_SETTINGS, EE_SCREENS_GO_SETTINGS, sim_world);
+    if op(h, EE_SCREENS_GAME_IS_SERVER, 0, sim_world) != 0 {
+        button_up(h, GO_SAVE, EE_SCREENS_GO_SAVE_GAME, sim_world);
+        h.call(EE_SCREENS_OP_SHOW, GO_SAVE, GO_SHOWN, 0, sim_world);
     } else {
-        h.call(EE_SCREENS_OP_SHOW, GO_SAVE, GO_HIDDEN, 0);
+        h.call(EE_SCREENS_OP_SHOW, GO_SAVE, GO_HIDDEN, 0, sim_world);
     }
-    if op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0) != 0 {
-        h.call(EE_SCREENS_OP_SHOW, GO_RESTART, GO_HIDDEN, 0);
-        h.call(EE_SCREENS_OP_SHOW, GO_SAVED_GAME, GO_HIDDEN, 0);
-        h.call(EE_SCREENS_OP_SHOW, GO_SCENARIO, GO_HIDDEN, 0);
+    if op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, sim_world) != 0 {
+        h.call(EE_SCREENS_OP_SHOW, GO_RESTART, GO_HIDDEN, 0, sim_world);
+        h.call(EE_SCREENS_OP_SHOW, GO_SAVED_GAME, GO_HIDDEN, 0, sim_world);
+        h.call(EE_SCREENS_OP_SHOW, GO_SCENARIO, GO_HIDDEN, 0, sim_world);
     } else {
-        h.call(EE_SCREENS_OP_SHOW, GO_RESTART, GO_SHOWN, 0);
-        h.call(EE_SCREENS_OP_SHOW, GO_SAVED_GAME, GO_SHOWN, 0);
-        h.call(EE_SCREENS_OP_SHOW, GO_SCENARIO, GO_SHOWN, 0);
-        button_up(h, GO_SAVED_GAME, EE_SCREENS_GO_LOAD_SAVED_GAME);
-        button_up(h, GO_SCENARIO, EE_SCREENS_GO_LOAD_SCENARIO);
+        h.call(EE_SCREENS_OP_SHOW, GO_RESTART, GO_SHOWN, 0, sim_world);
+        h.call(EE_SCREENS_OP_SHOW, GO_SAVED_GAME, GO_SHOWN, 0, sim_world);
+        h.call(EE_SCREENS_OP_SHOW, GO_SCENARIO, GO_SHOWN, 0, sim_world);
+        button_up(h, GO_SAVED_GAME, EE_SCREENS_GO_LOAD_SAVED_GAME, sim_world);
+        button_up(h, GO_SCENARIO, EE_SCREENS_GO_LOAD_SCENARIO, sim_world);
         s.lock().unwrap().posted = false; // a new Play Scenario event on the button
-        button_up(h, GO_RESTART, EE_SCREENS_GO_RESTART);
+        button_up(h, GO_RESTART, EE_SCREENS_GO_RESTART, sim_world);
     }
-    if op(h, EE_SCREENS_GAME_IN_EDITOR, 0) != 0 {
-        button_up(h, GO_EXIT, EE_SCREENS_GO_RETURN_TO_EDITOR);
-        let text = h.string(GO_IDS_RETURN_TO_EDITOR);
-        h.put_text(EE_SCREENS_TEXT_GO_BUTTON, GO_EXIT, &text);
-        h.call(EE_SCREENS_OP_GO_STRING_ID, GO_EXIT, GO_IDS_TO_EDITOR, 0);
+    if op(h, EE_SCREENS_GAME_IN_EDITOR, 0, sim_world) != 0 {
+        button_up(h, GO_EXIT, EE_SCREENS_GO_RETURN_TO_EDITOR, sim_world);
+        let text = h.string(GO_IDS_RETURN_TO_EDITOR, sim_world);
+        h.put_text(EE_SCREENS_TEXT_GO_BUTTON, GO_EXIT, &text, sim_world);
+        h.call(EE_SCREENS_OP_GO_STRING_ID, GO_EXIT, GO_IDS_TO_EDITOR, 0, sim_world);
     } else {
-        button_up(h, GO_EXIT, EE_SCREENS_GO_EXIT);
-        h.call(EE_SCREENS_OP_GO_STRING_ID, GO_EXIT, GO_IDS_QUIT_AND_VIEW, 0);
+        button_up(h, GO_EXIT, EE_SCREENS_GO_EXIT, sim_world);
+        h.call(EE_SCREENS_OP_GO_STRING_ID, GO_EXIT, GO_IDS_QUIT_AND_VIEW, 0, sim_world);
     }
-    if op(h, EE_SCREENS_GAME_GO_HIDE_RESIGN, 0) != 0 {
-        h.call(EE_SCREENS_OP_SHOW, GO_RESIGN, GO_HIDDEN, 0);
+    if op(h, EE_SCREENS_GAME_GO_HIDE_RESIGN, 0, sim_world) != 0 {
+        h.call(EE_SCREENS_OP_SHOW, GO_RESIGN, GO_HIDDEN, 0, sim_world);
     }
 }
 
 /// Play Scenario's load: the scenario load form swapped in for a single player host's game.
-fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H) {
-    let single_host = op(h, EE_SCREENS_GAME_IS_SERVER, 0) != 0
-        && op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0) > 0
-        && op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0) == 0;
-    if single_host && op(h, EE_SCREENS_GAME_GO_FORM_EXISTS, GO_FORM_INTRO) != 0 {
-        op(h, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0);
+fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let single_host = op(h, EE_SCREENS_GAME_IS_SERVER, 0, sim_world) != 0
+        && op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0, sim_world) > 0
+        && op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, sim_world) == 0;
+    if single_host && op(h, EE_SCREENS_GAME_GO_FORM_EXISTS, GO_FORM_INTRO, sim_world) != 0 {
+        op(h, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, sim_world);
     }
 }
 
 /// One of the menu's events; `None` for another form's, else its `ProcessEvent` result (Return to Game's and
 /// Pause's: `CloseForm`'s; Game Settings': `OpenForm`'s; the rest `kErrorOK`).
-pub fn dispatch<H: OptionsHost + ?Sized>(h: &mut H, s: &Mutex<MainGameOptions>, event: u32) -> Option<i32> {
+pub fn dispatch<H: OptionsHost + ?Sized>(
+    h: &mut H,
+    s: &Mutex<MainGameOptions>,
+    event: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     if !is_options_event(event) {
         return None;
     }
-    let single_host = |h: &mut H| {
-        op(h, EE_SCREENS_GAME_IS_SERVER, 0) != 0
-            && op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0) > 0
-            && op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0) == 0
+    let single_host = |h: &mut H, sim_world: &mut ee_sim::World| {
+        op(h, EE_SCREENS_GAME_IS_SERVER, 0, sim_world) != 0
+            && op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0, sim_world) > 0
+            && op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, sim_world) == 0
     };
     let mut result: i32 = 0;
     match event {
-        EE_SCREENS_GO_RETURN_TO_GAME => result = op(h, EE_SCREENS_OP_CLOSE_FORM, 0) as i32,
-        EE_SCREENS_GO_RESIGN => ask(h, GO_IDS_RESIGN, EE_SCREENS_GO_RESIGN_YES),
+        EE_SCREENS_GO_RETURN_TO_GAME => result = op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world) as i32,
+        EE_SCREENS_GO_RESIGN => ask(h, GO_IDS_RESIGN, EE_SCREENS_GO_RESIGN_YES, sim_world),
         EE_SCREENS_GO_RESIGN_YES => {
-            op(h, EE_SCREENS_GAME_GO_RESIGN, 0);
-            op(h, EE_SCREENS_OP_CLOSE_FORM, 0);
+            op(h, EE_SCREENS_GAME_GO_RESIGN, 0, sim_world);
+            op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world);
         }
-        EE_SCREENS_GO_RESTART => ask(h, GO_IDS_RESTART, EE_SCREENS_GO_RESTART_YES),
+        EE_SCREENS_GO_RESTART => ask(h, GO_IDS_RESTART, EE_SCREENS_GO_RESTART_YES, sim_world),
         EE_SCREENS_GO_RESTART_YES => {
-            op(h, EE_SCREENS_GAME_GO_RESTART, 0);
+            op(h, EE_SCREENS_GAME_GO_RESTART, 0, sim_world);
         }
-        EE_SCREENS_GO_RETURN_TO_EDITOR => ask(h, GO_IDS_TO_EDITOR, EE_SCREENS_GO_RETURN_TO_EDITOR_YES),
+        EE_SCREENS_GO_RETURN_TO_EDITOR => ask(h, GO_IDS_TO_EDITOR, EE_SCREENS_GO_RETURN_TO_EDITOR_YES, sim_world),
         EE_SCREENS_GO_RETURN_TO_EDITOR_YES => {
-            if single_host(h) {
-                op(h, EE_SCREENS_GAME_GO_TO_EDITOR, 0);
+            if single_host(h, sim_world) {
+                op(h, EE_SCREENS_GAME_GO_TO_EDITOR, 0, sim_world);
             }
         }
         EE_SCREENS_GO_LOAD_SAVED_GAME => {
-            op(h, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SL_LOAD_SCREEN_GAME);
+            op(h, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SL_LOAD_SCREEN_GAME, sim_world);
         }
         EE_SCREENS_GO_SAVE_GAME => {
-            let editor = op(h, EE_SCREENS_GAME_IN_EDITOR, 0) != 0;
+            let editor = op(h, EE_SCREENS_GAME_IN_EDITOR, 0, sim_world) != 0;
             let screen = if editor { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
-            op(h, EE_SCREENS_OP_POST_EVENT, screen);
+            op(h, EE_SCREENS_OP_POST_EVENT, screen, sim_world);
         }
         EE_SCREENS_GO_PAUSE => {
-            if op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0) > 0 {
-                if op(h, EE_SCREENS_GAME_IS_SERVER, 0) != 0 {
-                    op(h, EE_SCREENS_GAME_GO_USER_PAUSE, 0);
+            if op(h, EE_SCREENS_GAME_CTS_PROCESSED, 0, sim_world) > 0 {
+                if op(h, EE_SCREENS_GAME_IS_SERVER, 0, sim_world) != 0 {
+                    op(h, EE_SCREENS_GAME_GO_USER_PAUSE, 0, sim_world);
                 } else {
-                    op(h, EE_SCREENS_GAME_GO_REQUEST_PAUSE, 0);
+                    op(h, EE_SCREENS_GAME_GO_REQUEST_PAUSE, 0, sim_world);
                 }
             }
-            result = op(h, EE_SCREENS_OP_CLOSE_FORM, 0) as i32;
+            result = op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world) as i32;
         }
         EE_SCREENS_GO_PREVIOUS_MESSAGES => {
-            op(h, EE_SCREENS_OP_OPEN_FORM, GO_FORM_CHAT_LOG);
+            op(h, EE_SCREENS_OP_OPEN_FORM, GO_FORM_CHAT_LOG, sim_world);
         }
         EE_SCREENS_GO_LOAD_SCENARIO => {
             // the first press posts the event again; its later runs load (a single player host's)
             let posted = std::mem::replace(&mut s.lock().unwrap().posted, true);
             if !posted {
-                op(h, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_GO_LOAD_SCENARIO_POSTED);
+                op(h, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_GO_LOAD_SCENARIO_POSTED, sim_world);
             } else {
-                load_scenario(h);
+                load_scenario(h, sim_world);
             }
         }
-        EE_SCREENS_GO_LOAD_SCENARIO_POSTED => load_scenario(h),
+        EE_SCREENS_GO_LOAD_SCENARIO_POSTED => load_scenario(h, sim_world),
         EE_SCREENS_GO_BRIEFING | EE_SCREENS_GO_DISPLAY_INTRO => {
-            op(h, EE_SCREENS_GAME_GO_BRIEFING, 0);
+            op(h, EE_SCREENS_GAME_GO_BRIEFING, 0, sim_world);
         }
         EE_SCREENS_GO_SETTINGS => {
-            h.call(EE_SCREENS_OP_OPEN_EVENT, GO_FORM_SETTINGS, EE_SCREENS_GS_IN_GAME_OPEN, 0);
-            result = op(h, EE_SCREENS_OP_OPEN_FORM, GO_FORM_SETTINGS) as i32;
+            h.call(EE_SCREENS_OP_OPEN_EVENT, GO_FORM_SETTINGS, EE_SCREENS_GS_IN_GAME_OPEN, 0, sim_world);
+            result = op(h, EE_SCREENS_OP_OPEN_FORM, GO_FORM_SETTINGS, sim_world) as i32;
         }
-        EE_SCREENS_GO_EXIT => ask(h, GO_IDS_QUIT, EE_SCREENS_GO_EXIT_YES),
+        EE_SCREENS_GO_EXIT => ask(h, GO_IDS_QUIT, EE_SCREENS_GO_EXIT_YES, sim_world),
         EE_SCREENS_GO_EXIT_YES => {
-            if op(h, EE_SCREENS_GAME_GO_CANNOT_EXIT, 0) == 0 {
-                op(h, EE_SCREENS_GAME_GO_EXIT, 0);
+            if op(h, EE_SCREENS_GAME_GO_CANNOT_EXIT, 0, sim_world) == 0 {
+                op(h, EE_SCREENS_GAME_GO_EXIT, 0, sim_world);
             } else {
-                let text = h.string(GO_IDS_CANNOT_EXIT);
-                h.put_text(crate::screens::menus::EE_SCREENS_TEXT_MESSAGE, 1, &text);
+                let text = h.string(GO_IDS_CANNOT_EXIT, sim_world);
+                h.put_text(crate::screens::menus::EE_SCREENS_TEXT_MESSAGE, 1, &text, sim_world);
             }
         }
-        EE_SCREENS_GO_OPEN => open(h, s),
+        EE_SCREENS_GO_OPEN => open(h, s, sim_world),
         EE_SCREENS_GO_CLOSE => {}
         _ => return None,
     }

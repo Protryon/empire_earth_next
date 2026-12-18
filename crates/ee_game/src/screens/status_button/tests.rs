@@ -45,10 +45,10 @@ impl HelpHost for Replay {
 }
 
 impl ButtonHost for Replay {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64 {
         if op == EE_SCREENS_SB_OP_BUTTON_UP {
             // the host's virtual ButtonUp runs the left press first (its ops are recorded before this one)
-            button_up(self);
+            button_up(self, sim_world);
         }
         let want = self.ops.get(self.at).copied().unwrap_or_else(|| panic!("line {}: extra op {op}", self.line));
         assert!(self.payloads[self.at].is_none());
@@ -66,6 +66,7 @@ const GOLDEN: &str = include_str!("../golden_status_button.txt");
 /// calls.
 #[test]
 fn golden_status_button() {
+    let sim_world = &mut ee_sim::World::new();
     let mut n = 0;
     let mut copies = 0;
     let mut helps = 0;
@@ -75,18 +76,18 @@ fn golden_status_button() {
         let (ops, payloads) = parts.map(parse_op).unzip();
         let mut h = Replay { ops, payloads, at: 0, line: k + 1 };
         match kind {
-            "R" => right_button_up(&mut h),
+            "R" => right_button_up(&mut h, sim_world),
             "H" => {
-                let out = help_bytes(&mut h);
+                let out = help_bytes(&mut h, sim_world);
                 assert_eq!(out, h.text_payload(HELP_OUT, out.len()), "line {}: help string", k + 1);
                 helps += 1;
             }
             "C" => {
-                let result = copy_data(&mut h);
+                let result = copy_data(&mut h, sim_world);
                 assert_eq!(result, h.ops[h.at - 1][4], "line {}: CopyData's result", k + 1);
                 copies += 1;
             }
-            _ => button_up(&mut h),
+            _ => button_up(&mut h, sim_world),
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
         n += 1;
@@ -116,7 +117,7 @@ fn golden_sends_every_message() {
 struct Log(Vec<(u32, i64, i64, i64)>, Vec<(u32, i64)>);
 
 impl ButtonHost for Log {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         self.0.push((op, a, b, c));
         self.1.iter().find(|x| x.0 == op).map_or(0, |x| x.1)
     }
@@ -124,6 +125,7 @@ impl ButtonHost for Log {
 
 #[test]
 fn jit_waits_for_the_deathmatch_delay() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log(
         Vec::new(),
         vec![
@@ -133,26 +135,27 @@ fn jit_waits_for_the_deathmatch_delay() {
             (EE_SCREENS_SB_OP_WORLD_LONG, 60),
         ],
     );
-    command(&mut h);
+    command(&mut h, sim_world);
     assert!(h.0.contains(&(EE_SCREENS_SB_OP_CHAT_STRING, EE_SCREENS_SB_IDS_JIT_NOT_YET, 0, 0)));
     assert!(!h.0.iter().any(|o| o.0 == EE_SCREENS_SB_OP_SEND));
     // at the delay: sent
     h.0.clear();
     h.1[2].1 = 60_000.0f32.to_bits() as i64;
-    command(&mut h);
+    command(&mut h, sim_world);
     assert!(h.0.contains(&(EE_SCREENS_SB_OP_SEND, EE_SCREENS_SB_SEND_JIT, 0, 0)));
     assert_eq!(h.0.last().unwrap(), &(EE_SCREENS_SB_OP_SOUND, EE_SCREENS_SB_SOUND_BUTTON1, 0, 0));
 }
 
 #[test]
 fn a_refusal_waits_for_the_interval() {
+    let sim_world = &mut ee_sim::World::new();
     // time 100, last error 0, interval 100: not past it, no chat
     let mut h = Log(Vec::new(), vec![(EE_SCREENS_SB_OP_WORLD_LONG, 100), (EE_SCREENS_SB_OP_TIME, 100)]);
-    button_up(&mut h);
+    button_up(&mut h, sim_world);
     assert!(h.0.contains(&(EE_SCREENS_SB_OP_SOUND, EE_SCREENS_SB_SOUND_BUTTON2, 0, 0)));
     assert!(!h.0.iter().any(|o| o.0 == EE_SCREENS_SB_OP_CHAT_REASON));
     let mut h = Log(Vec::new(), vec![(EE_SCREENS_SB_OP_WORLD_LONG, 100), (EE_SCREENS_SB_OP_TIME, 101)]);
-    button_up(&mut h);
+    button_up(&mut h, sim_world);
     assert!(h.0.iter().any(|o| o.0 == EE_SCREENS_SB_OP_CHAT_REASON));
     assert!(h.0.contains(&(EE_SCREENS_SB_OP_SET_LAST_ERROR, 101, 0, 0)));
 }

@@ -96,7 +96,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
     });
     let refs = player::refs_of(driver.store.as_ref(), player).unwrap();
     let owner = driver.store.as_ref();
-    player::with_ref(&refs, |p| p.add_unit(owner, worker, true));
+    player::with_ref(&refs, |p| owner.update(|sim_world| p.add_unit(owner, worker, true, sim_world)));
     worker
 }
 
@@ -121,13 +121,16 @@ fn start_walk(driver: &Driver, guard: Option<SavedUnitId>) {
     if let Some(id) = guard {
         citizen(driver, id, [9, 6], class);
     }
-    let goal = goal_calls::goal_new_location_in(
-        owner,
-        false,
-        EeUnitsLocationGoal { location, forced_move: true, ..Default::default() },
-    );
-    unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal }, false);
-    goal_obj::invoke_in(owner, goal, GoalAction::Start, (worker, 0));
+    let goal = owner.update(|sim_world| {
+        goal_calls::goal_new_location_in(
+            owner,
+            false,
+            EeUnitsLocationGoal { location, forced_move: true, ..Default::default() },
+            sim_world,
+        )
+    });
+    owner.update(|sim_world| unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal }, false, sim_world));
+    owner.update(|sim_world| goal_obj::invoke_in(owner, goal, GoalAction::Start, (worker, 0), sim_world));
 }
 
 fn check_walk(world: &ee_sim::World, tick: u32, destination: [f32; 3]) {

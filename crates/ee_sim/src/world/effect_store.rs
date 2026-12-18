@@ -591,11 +591,11 @@ impl EffectUpdate {
 
     /// No store borrow spans world access. A surviving icon is projected
     /// only after the simulation has advanced the cursor.
-    pub fn step_icon(&mut self, owner: &dyn super::game_hooks::GameWorld) -> EffectTick {
+    pub fn step_icon(&mut self, _owner: &dyn super::game_hooks::GameWorld, sim_world: &mut crate::World) -> EffectTick {
         use std::ops::ControlFlow::{Break, Continue};
         // Only consuming a live counter is a publication boundary. A
         // projection or a dead attachment must leave queued outputs alone.
-        let icon = owner.prepare_update(|world| match self.resolve_icon(world) {
+        let icon = sim_world.prepare_update(|world| match self.resolve_icon(world) {
             IconResolution::Survives(id) => Break(IconFrame::project(world, id)),
             IconResolution::Retires(None) => Break(IconFrame::Retire),
             IconResolution::Retires(Some(pending)) => Continue(move |world: &mut crate::World| {
@@ -609,9 +609,14 @@ impl EffectUpdate {
     /// Complete any linked placement before settlement. A disconnected
     /// consumer may pass None: both the victim and deadline come from the
     /// admitted projectile. No effect-store borrow spans the physics draws.
-    pub fn finish_step(&mut self, owner: &dyn super::game_hooks::GameWorld, finished: Option<u32>) {
+    pub fn finish_step(
+        &mut self,
+        owner: &dyn super::game_hooks::GameWorld,
+        finished: Option<u32>,
+        sim_world: &mut crate::World,
+    ) {
         if let Some(victim) = self.complete(finished) {
-            crate::units::cls_status::notify_damage(owner, victim);
+            crate::units::cls_status::notify_damage(owner, victim, sim_world);
         }
     }
 
@@ -769,13 +774,14 @@ mod tests {
         assert_eq!(update.advance(&mut store), Some(Step(22, tick)));
         store.add(33, true, 0);
         store.queue_destroy(first);
-        update.finish_step(&owner, Some(second));
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|world| update.finish_step(&owner, Some(second), world));
         assert_eq!(update.advance(&mut store), Some(Release(22)));
         assert_eq!(store.find(second), 0);
         assert_eq!(list(&store), [33, 11]);
         assert_eq!(update.advance(&mut store), Some(Release(22)));
         assert_eq!(update.advance(&mut store), Some(Step(11, tick)));
-        update.finish_step(&owner, None);
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| update.finish_step(&owner, None, world));
         assert_eq!(update.advance(&mut store), None);
         let next = EffectTick { game_clock: 187.5, ..tick };
         let mut update = EffectUpdate::new(next);
@@ -783,7 +789,7 @@ mod tests {
         assert_eq!(update.advance(&mut store), Some(Release(11)));
         assert_eq!(update.advance(&mut store), Some(Release(11)));
         assert_eq!(update.advance(&mut store), Some(Step(33, next)));
-        update.finish_step(&owner, None);
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| update.finish_step(&owner, None, world));
         assert_eq!(update.advance(&mut store), None);
     }
 
@@ -825,7 +831,8 @@ mod tests {
                     if let Some(impact) = tick.linked_impact {
                         seen.push((pass, impact.graphic, impact.position_in(&owner.0.lock().unwrap()).unwrap()));
                     }
-                    update.finish_step(&owner, None);
+                    (&owner as &dyn crate::world::game_hooks::GameWorld)
+                        .update(|world| update.finish_step(&owner, None, world));
                 }
             }
         }
@@ -860,16 +867,19 @@ mod tests {
                 }
             } else {
                 assert_eq!(update.advance(&mut store), Some(Step(3, tick)));
-                update.finish_step(&owner, None);
+                (&owner as &dyn crate::world::game_hooks::GameWorld)
+                    .update(|world| update.finish_step(&owner, None, world));
             }
             let Some(Step(2, frame)) = update.advance(&mut store) else { panic!("beam") };
             assert_eq!(frame.projectile.unwrap().hit(true), Some(ProjectileHit::Beam));
             assert_eq!(frame.projectile.unwrap().hit(false), None);
-            update.finish_step(&owner, None);
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|world| update.finish_step(&owner, None, world));
             let Some(Step(1, frame)) = update.advance(&mut store) else { panic!("shot") };
             let shot = frame.projectile.unwrap();
             assert_eq!(shot.hit(true), (pass == 1).then_some(ProjectileHit::Shot));
-            update.finish_step(&owner, None);
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|world| update.finish_step(&owner, None, world));
             if pass == 1 {
                 assert_eq!(update.advance(&mut store), Some(Release(1)));
                 assert_eq!(update.advance(&mut store), Some(Release(1)));
@@ -916,13 +926,23 @@ mod tests {
         for key in [4, 3, 2] {
             if key != 4 {
                 assert_eq!(update.advance(&mut store), Some(AreaIcon(key)));
-                assert_eq!(update.step_icon(&owner).icon, IconFrame::Retire);
+                assert_eq!(
+                    (&owner as &dyn crate::world::game_hooks::GameWorld)
+                        .update(|sim_world| update.step_icon(&owner, sim_world))
+                        .icon,
+                    IconFrame::Retire
+                );
             }
             assert_eq!(update.advance(&mut store), Some(Release(key)));
             assert_eq!(update.advance(&mut store), Some(Release(key)));
         }
         assert_eq!(update.advance(&mut store), Some(AreaIcon(1)));
-        assert_eq!(update.step_icon(&owner).icon, IconFrame::Hidden);
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| update.step_icon(&owner, sim_world))
+                .icon,
+            IconFrame::Hidden
+        );
         assert_eq!(update.advance(&mut store), None);
         assert_eq!(store.count(), 1);
         let world = owner.0.lock().unwrap();

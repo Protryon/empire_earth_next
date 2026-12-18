@@ -430,11 +430,12 @@ pub fn seet(
 /// The object screen's host op composed (`ee_screenscpp_seob`), or `None` for the C++ host's.
 pub fn seob(
     owner: &crate::sim_world::WorldCell,
-    x: &mut Trgx,
+    x: &mut impl FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32; 4], &mut ee_sim::World) -> i32,
     op: u32,
     call: &mut Statement<'_>,
     i: &mut [i32; 4],
     _f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     // the ops on a scenario object (the C++'s: nothing for a missing one but the existence test)
     let object_op = matches!(
@@ -446,59 +447,99 @@ pub fn seob(
             | EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN
             | EE_SCREENS_SEOB_OP_NAME_TO_EDIT
     );
-    let o = if object_op { find(x, EE_SCREENS_SEETX_OBJECT, 0, 0, [i[0], 0, 0, 0]) } else { 0 };
+    let o = if object_op {
+        find(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEETX_OBJECT, 0, 0, [i[0], 0, 0, 0])
+    } else {
+        0
+    };
     if object_op && o == 0 && op != EE_SCREENS_SEOB_OP_OBJ_EXISTS {
         return Some(0);
     }
     Some(match op {
         EE_SCREENS_SEOB_OP_SM => {
-            entry_list(x, ScenarioElementKind::Objects, i[0], i[1]);
+            entry_list(&mut |op, p, i, f| x(op, p, i, f, sim_world), ScenarioElementKind::Objects, i[0], i[1]);
             0
         }
         EE_SCREENS_SEOB_OP_TRIGGER_TEXT => {
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_HIDE_TEXT, 0, 0, 0]);
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_ALPHA_SORT, 0, 0, 0]);
+            st(
+                &mut |op, p, i, f| x(op, p, i, f, sim_world),
+                EE_SCREENS_SEETX_TRIGGER_CALL,
+                [0; 3],
+                [SETS_HIDE_TEXT, 0, 0, 0],
+            );
+            st(
+                &mut |op, p, i, f| x(op, p, i, f, sim_world),
+                EE_SCREENS_SEETX_TRIGGER_CALL,
+                [0; 3],
+                [SETS_SHOW_ALPHA_SORT, 0, 0, 0],
+            );
             0
         }
-        EE_SCREENS_SEOB_OP_OBJ_GET => object_fields(owner, o, |r| match seob_flag(r, i[1]) {
-            Some(b) => *b as i32,
-            None => *seob_field(r, i[1]) as i32,
-        }),
+        EE_SCREENS_SEOB_OP_OBJ_GET => object_fields(
+            owner,
+            o,
+            |r| match seob_flag(r, i[1]) {
+                Some(b) => *b as i32,
+                None => *seob_field(r, i[1]) as i32,
+            },
+            sim_world,
+        ),
         EE_SCREENS_SEOB_OP_OBJ_SET if i[1] == EE_SCREENS_SEOB_F_PARENT => {
-            st(x, EE_SCREENS_SEOBX_SET_PARENT, [o, 0, 0], [i[1], i[2], 0, 0]);
+            st(
+                &mut |op, p, i, f| x(op, p, i, f, sim_world),
+                EE_SCREENS_SEOBX_SET_PARENT,
+                [o, 0, 0],
+                [i[1], i[2], 0, 0],
+            );
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_SET => {
-            object_fields(owner, o, |r| match seob_flag(r, i[1]) {
-                Some(b) => *b = i[2] != 0,
-                // (a none selection is all ones, as the original's unsigned long)
-                None => *seob_field(r, i[1]) = i[2] as i32 as u32,
-            });
+            object_fields(
+                owner,
+                o,
+                |r| match seob_flag(r, i[1]) {
+                    Some(b) => *b = i[2] != 0,
+                    // (a none selection is all ones, as the original's unsigned long)
+                    None => *seob_field(r, i[1]) = i[2] as i32 as u32,
+                },
+                sim_world,
+            );
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN => {
-            let t = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
+            let t = text(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
+            put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_EXISTS => (o != 0) as i32,
         EE_SCREENS_SEOB_OP_NAME_TO_EDIT => {
-            let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
+            let t = text(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
+            put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
         }
         EE_SCREENS_SEOB_OP_TEXT => {
             let t = match i[0] {
                 EE_SCREENS_SEOB_TEXT_OBJECT_NAME => {
-                    let o = find(x, EE_SCREENS_SEETX_OBJECT, 0, 0, [i[1], 0, 0, 0]);
+                    let o = find(
+                        &mut |op, p, i, f| x(op, p, i, f, sim_world),
+                        EE_SCREENS_SEETX_OBJECT,
+                        0,
+                        0,
+                        [i[1], 0, 0, 0],
+                    );
                     if o == 0 {
                         return Some(-1);
                     }
-                    text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3])
+                    text(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3])
                 }
                 EE_SCREENS_SEOB_TEXT_UNIT_CLASS => {
-                    let id = st(x, EE_SCREENS_SEOBX_SELECTED_NAME_ID, [0; 3], [i[1], 0, 0, 0]);
-                    let Some(name) = string(x, id) else { return Some(-1) };
+                    let id = st(
+                        &mut |op, p, i, f| x(op, p, i, f, sim_world),
+                        EE_SCREENS_SEOBX_SELECTED_NAME_ID,
+                        [0; 3],
+                        [i[1], 0, 0, 0],
+                    );
+                    let Some(name) = string(&mut |op, p, i, f| x(op, p, i, f, sim_world), id) else { return Some(-1) };
                     name
                 }
                 _ => Vec::new(),
@@ -506,9 +547,9 @@ pub fn seob(
             call.write(c_str(&t))
         }
         EE_SCREENS_SEOB_OP_OBJ_SET_NAME => {
-            put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(call.input), [0; 3]);
-            let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
+            put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEOBX_SET_NAME, o, c_str(call.input), [0; 3]);
+            let t = text(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
+            put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
         }
         _ => return None,
@@ -519,19 +560,19 @@ pub fn seob(
 /// [`ee_sim::ids::ScenarioElementId`]) in the scenario store. An object no longer in the store reads 0 and takes no
 /// write, as a missing object does (the C++'s: nothing for a missing one).
 fn object_fields<R: Default>(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     o: usize,
     f: impl FnOnce(&mut EeScenarioObjectFields) -> R,
+    sim_world: &mut ee_sim::World,
 ) -> R {
     ee_sim::ids::ScenarioElementId::from_raw(o as u64)
         .and_then(|id| {
-            owner.update(std::panic::Location::caller(), |world| {
-                world
-                    .scenario_mut()
-                    .element_mut(id)
-                    .and_then(|element| element.as_object_mut())
-                    .map(|obj| f(&mut obj.mFields))
-            })
+            let world = &mut *sim_world;
+            world
+                .scenario_mut()
+                .element_mut(id)
+                .and_then(|element| element.as_object_mut())
+                .map(|obj| f(&mut obj.mFields))
         })
         .unwrap_or_default()
 }

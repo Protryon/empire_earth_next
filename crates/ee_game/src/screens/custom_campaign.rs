@@ -52,17 +52,17 @@ const CC_IDS_PLEASE_WAIT: u32 = 31842;
 /// The toolkit's and the game's calls the custom campaign form makes. Texts are the game's UTF-8 bytes.
 pub trait CustomCampaignHost {
     /// Control `control` of form `form`: `SetTriggerEvent(trigger, event)`.
-    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32);
-    fn set_open_event(&mut self, form: u32, event: u32);
-    fn set_close_event(&mut self, form: u32, event: u32);
+    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32, sim_world: &mut ee_sim::World);
+    fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
+    fn set_close_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32;
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A text into the game; the host's answer (a built-in campaign, a campaign that loads: 1).
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32;
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
     /// A resource string (whatever `GetString` left when it fails), and one that may be missing.
-    fn string(&mut self, id: u32) -> Vec<u8>;
-    fn string_checked(&mut self, id: u32) -> Option<Vec<u8>>;
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
+    fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
 }
 
 /// The form's event for a control event id: none (the form hangs its own on its controls when it opens).
@@ -91,71 +91,77 @@ pub fn campaign_name<'a>(file: &'a [u8], extension: &[u8]) -> &'a [u8] {
     file
 }
 
-fn list_text<H: CustomCampaignHost>(host: &mut H, line: u32) -> Vec<u8> {
-    host.text(EE_SCREENS_TEXT_FORM_LIST_DATA, CC_FORM << 24 | CC_LIST << 16 | (line & 0xffff))
+fn list_text<H: CustomCampaignHost>(host: &mut H, line: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+    host.text(EE_SCREENS_TEXT_FORM_LIST_DATA, CC_FORM << 24 | CC_LIST << 16 | (line & 0xffff), sim_world)
 }
 
 /// One of the form's events; false for another code (nothing called).
-pub fn dispatch<H: CustomCampaignHost>(host: &mut H, event: u32) -> bool {
+pub fn dispatch<H: CustomCampaignHost>(host: &mut H, event: u32, sim_world: &mut ee_sim::World) -> bool {
     match event {
         EE_SCREENS_CC_OPEN => {
             // the campaign files that are not built in, the first selected (none: a message that closes the form)
-            host.set_trigger(CC_FORM, CC_LIST, CC_TRIGGER_SELECTION_CHANGED, EE_SCREENS_CC_SELECT);
-            host.set_trigger(CC_FORM, CC_OK_BUTTON, CC_TRIGGER_BUTTON_UP, EE_SCREENS_CC_OK);
-            host.set_trigger(CC_FORM, CC_CANCEL_BUTTON, CC_TRIGGER_BUTTON_UP, EE_SCREENS_CC_CANCEL);
-            host.call(EE_SCREENS_OP_FORM_LIST_CLEAR, CC_FORM, CC_LIST, 0);
-            let files = host.text(EE_SCREENS_TEXT_CAMPAIGN_FILES, 0);
-            let extension = host.text(EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0);
+            host.set_trigger(CC_FORM, CC_LIST, CC_TRIGGER_SELECTION_CHANGED, EE_SCREENS_CC_SELECT, sim_world);
+            host.set_trigger(CC_FORM, CC_OK_BUTTON, CC_TRIGGER_BUTTON_UP, EE_SCREENS_CC_OK, sim_world);
+            host.set_trigger(CC_FORM, CC_CANCEL_BUTTON, CC_TRIGGER_BUTTON_UP, EE_SCREENS_CC_CANCEL, sim_world);
+            host.call(EE_SCREENS_OP_FORM_LIST_CLEAR, CC_FORM, CC_LIST, 0, sim_world);
+            let files = host.text(EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, sim_world);
+            let extension = host.text(EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, sim_world);
             for file in files.split(|&b| b == 0).take(files.iter().filter(|&&b| b == 0).count()) {
                 let name = campaign_name(file, &extension).to_vec();
-                if host.put_text(EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, &name) == 0 {
-                    host.put_text(EE_SCREENS_TEXT_FORM_LIST_APPEND, CC_FORM << 16 | CC_LIST, &name);
+                if host.put_text(EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, &name, sim_world) == 0 {
+                    host.put_text(EE_SCREENS_TEXT_FORM_LIST_APPEND, CC_FORM << 16 | CC_LIST, &name, sim_world);
                 }
             }
-            if host.call(EE_SCREENS_OP_FORM_LIST_COUNT, CC_FORM, CC_LIST, 0) == 0 {
-                let text = host.string(CC_IDS_NO_CUSTOM_CAMPAIGNS);
-                host.put_text(EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, &text);
+            if host.call(EE_SCREENS_OP_FORM_LIST_COUNT, CC_FORM, CC_LIST, 0, sim_world) == 0 {
+                let text = host.string(CC_IDS_NO_CUSTOM_CAMPAIGNS, sim_world);
+                host.put_text(EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, &text, sim_world);
             } else {
-                host.call(EE_SCREENS_OP_FORM_LIST_SELECT, CC_FORM, CC_LIST, 0);
+                host.call(EE_SCREENS_OP_FORM_LIST_SELECT, CC_FORM, CC_LIST, 0, sim_world);
             }
         }
         EE_SCREENS_CC_SELECT => {
             // the selected campaign's description (or its load error) into the campaign form manager
-            let selection = host.call(EE_SCREENS_OP_FORM_LIST_SELECTION, CC_FORM, CC_LIST, 0);
-            let name = list_text(host, selection);
-            let text = if host.put_text(crate::screens::menus::EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, &name) != 0 {
-                let description = host.text(crate::screens::menus::EE_SCREENS_TEXT_CAMPAIGN_LOADED, 0);
-                let first = host.text(crate::screens::menus::EE_SCREENS_TEXT_CAMPAIGN_CIV, 0);
-                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_NAME, 0, &name);
-                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_FIRST, 0, &first);
-                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, 0, &description);
+            let selection = host.call(EE_SCREENS_OP_FORM_LIST_SELECTION, CC_FORM, CC_LIST, 0, sim_world);
+            let name = list_text(host, selection, sim_world);
+            let text = if host.put_text(crate::screens::menus::EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, &name, sim_world) != 0
+            {
+                let description = host.text(crate::screens::menus::EE_SCREENS_TEXT_CAMPAIGN_LOADED, 0, sim_world);
+                let first = host.text(crate::screens::menus::EE_SCREENS_TEXT_CAMPAIGN_CIV, 0, sim_world);
+                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_NAME, 0, &name, sim_world);
+                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_FIRST, 0, &first, sim_world);
+                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, 0, &description, sim_world);
                 description
             } else {
-                let error = host.text(EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0);
+                let error = host.text(EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0, sim_world);
                 for which in [
                     EE_SCREENS_TEXT_CAMPAIGN_NAME,
                     EE_SCREENS_TEXT_CAMPAIGN_FIRST,
                     EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION,
                 ] {
-                    host.put_text(which, 0, b"");
+                    host.put_text(which, 0, b"", sim_world);
                 }
                 error
             };
-            host.put_text(crate::screens::menus::EE_SCREENS_TEXT_LABEL_LINES, CC_FORM << 16 | CC_DESCRIPTION, &text);
+            host.put_text(
+                crate::screens::menus::EE_SCREENS_TEXT_LABEL_LINES,
+                CC_FORM << 16 | CC_DESCRIPTION,
+                &text,
+                sim_world,
+            );
         }
         EE_SCREENS_CC_OK => {
             // the chosen campaign's scenario choice (its open scenarios only), this form closed behind Please wait
-            host.call(EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, 0, 0, 0);
-            host.set_open_event(CC_FORM_SCENARIOS, crate::screens::scenario_screens::EE_SCREENS_CS_OPEN);
-            host.set_close_event(CC_FORM_SCENARIOS, crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE);
-            if let Some(text) = host.string_checked(CC_IDS_PLEASE_WAIT) {
-                host.call(crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0);
-                host.put_text(crate::screens::menus::EE_SCREENS_TEXT_MESSAGE, 0, &text);
+            host.call(EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, 0, 0, 0, sim_world);
+            host.set_open_event(CC_FORM_SCENARIOS, crate::screens::scenario_screens::EE_SCREENS_CS_OPEN, sim_world);
+            host.set_close_event(CC_FORM_SCENARIOS, crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE, sim_world);
+            if let Some(text) = host.string_checked(CC_IDS_PLEASE_WAIT, sim_world) {
+                host.call(crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
+                host.put_text(crate::screens::menus::EE_SCREENS_TEXT_MESSAGE, 0, &text, sim_world);
             }
-            host.call(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, CC_FORM_SCENARIOS, 0, 0);
+            host.call(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, CC_FORM_SCENARIOS, 0, 0, sim_world);
         }
         EE_SCREENS_CC_CANCEL | EE_SCREENS_CC_NONE_FOUND => {
-            host.call(crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0);
+            host.call(crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
         }
         EE_SCREENS_CC_CLOSE => {}
         _ => return false,

@@ -57,9 +57,9 @@ impl MemberTarget {
 
 pub trait CalamityEffects {
     fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32>;
-    fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast);
+    fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast, sim_world: &mut crate::World);
     fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32>;
-    fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget);
+    fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, sim_world: &mut crate::World);
 }
 
 fn select(state: &mut EeScenarioRunState, class: Option<ClassSnapshot>) -> Option<u32> {
@@ -131,9 +131,10 @@ impl CastScan {
         scene: super::world_views::ScenarioContext<'_>,
         state: &EeScenarioRunState,
         kind: CalamityIndex,
+        sim_world: &mut crate::World,
     ) -> Option<bool> {
-        let admission = scene.edit(|edit| edit.cast(state, kind, self))?;
-        Some(admission.finish(scene.owner()))
+        let admission = scene.edit(|edit| edit.cast(state, kind, self), sim_world)?;
+        Some(admission.finish(scene.owner(), sim_world))
     }
 
     /// A successful attempt must release this borrow before its queued start can run.
@@ -283,11 +284,11 @@ mod live {
             select(state, snapshot)
         }
 
-        fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast) {
+        fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast, sim_world: &mut crate::World) {
             let Some(state) = self.ctx.run_state_mut() else { return };
             let mut scan = CastScan::from(request);
             loop {
-                let attempt = scan.issue_next(self.scene, state, kind);
+                let attempt = scan.issue_next(self.scene, state, kind, sim_world);
                 if attempt.is_none() || matches!(scan, CastScan::At { .. }) {
                     break;
                 }
@@ -298,23 +299,30 @@ mod live {
             self.select_calamity(kind)
         }
 
-        fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget) {
+        fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, sim_world: &mut crate::World) {
             let state = self.ctx.run_state_mut().expect("effect run");
             let scene = self.scene;
-            let Some(goal) = scene.records(|records| records.calamities(player).goal(state, caster, target)) else {
+            let Some(goal) = scene.records(|records| records.calamities(player).goal(state, caster, target), sim_world)
+            else {
                 return;
             };
-            state.mUnitGoal =
-                goal_calls::calamity_in(scene.owner(), true, (goal.unit, goal.destination), goal.tile, goal.technology);
-            activate_cast(self, caster);
+            state.mUnitGoal = goal_calls::calamity_in(
+                scene.owner(),
+                true,
+                (goal.unit, goal.destination),
+                goal.tile,
+                goal.technology,
+                sim_world,
+            );
+            activate_cast(self, caster, sim_world);
         }
     }
 }
 
-fn activate_cast(host: &mut impl super::unit_effects::UnitEffects, caster: u32) {
-    host.clear_goals(caster, 0);
-    host.apply_unit_goal(caster);
-    host.unit_action(caster, crate::units::cls_move::k::MV_ACTION_PREPARE_TO_MOVE);
+fn activate_cast(host: &mut impl super::unit_effects::UnitEffects, caster: u32, sim_world: &mut crate::World) {
+    host.clear_goals(caster, 0, sim_world);
+    host.apply_unit_goal(caster, sim_world);
+    host.unit_action(caster, crate::units::cls_move::k::MV_ACTION_PREPARE_TO_MOVE, sim_world);
 }
 
 fn first_compatible(nodes: &[i32], mut contains: impl FnMut(i32) -> bool) -> Option<i32> {
@@ -331,7 +339,7 @@ impl<T: super::host::Host> CalamityEffects for T {
         }
         self.record(Trace::CalType, &[i64::from(kind.0)]).try_into().ok()
     }
-    fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast) {
+    fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast, sim_world: &mut crate::World) {
         use super::host::ScenarioRead;
         let issue = |host: &mut Self, [x, y]: [i32; 2], target: i64, destination: CastTarget| {
             if host.record(Trace::CalCanCast, &[i64::from(x), i64::from(y), target]) == 0 {
@@ -349,9 +357,9 @@ impl<T: super::host::Host> CalamityEffects for T {
             ImmediateCast::At { tile, destination } => issue(self, tile, -1, destination),
             ImmediateCast::Object { object, mode } => {
                 let mut index = 0;
-                while index < self.read(ScenarioRead::ObjectUnitCount(object as i32)) as u32 {
-                    let id = self.read(ScenarioRead::ObjectUnitAt(object as i32, index as i32));
-                    if let Some(unit) = self.effect_unit(id as u32) {
+                while index < self.read(ScenarioRead::ObjectUnitCount(object as i32), sim_world) as u32 {
+                    let id = self.read(ScenarioRead::ObjectUnitAt(object as i32, index as i32), sim_world);
+                    if let Some(unit) = self.effect_unit(id as u32, sim_world) {
                         let tile = unit.tile.into();
                         issue(self, tile, u32::try_from(id).map_or(-1, i64::from), mode.destination(id as u32, tile));
                     }
@@ -372,7 +380,7 @@ impl<T: super::host::Host> CalamityEffects for T {
     fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32> {
         self.record(Trace::CalTargetKind, &[i64::from(kind.0)]).try_into().ok()
     }
-    fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget) {
+    fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, _sim_world: &mut crate::World) {
         let valid = match target {
             TaskTarget::Unit(id) => self.record(Trace::CalValidTarget, &[i64::from(caster), i64::from(id)]),
             TaskTarget::Tile(x, y) => {
@@ -455,17 +463,22 @@ mod tests {
             world.shared.recording.clone()
         });
         let mut state = EeScenarioRunState::default();
-        owner.scene().records(|records| records.calamities(0).collect(&mut state, CalamityIndex(1)));
+        owner.update(|sim_world| {
+            owner.scene().records(|records| records.calamities(0).collect(&mut state, CalamityIndex(1)), sim_world)
+        });
         assert!(state.lists().calamities.is_empty());
         state.mCalamity = 9;
         state.mPoint = ee_base::math::types::Ge3DPoint::new(2.5, 1.5, -0.);
         let bytes = recorded_on("scenario location", recording, |_| {
             let cast = |x, y| {
-                CastScan::At { tile: [x, y], destination: CastTarget::Location(x, y) }.issue_next(
-                    owner.scene(),
-                    &state,
-                    CalamityIndex(1),
-                )
+                owner.update(|sim_world| {
+                    CastScan::At { tile: [x, y], destination: CastTarget::Location(x, y) }.issue_next(
+                        owner.scene(),
+                        &state,
+                        CalamityIndex(1),
+                        sim_world,
+                    )
+                })
             };
             assert_eq!(cast(0, 1), None);
             assert!(owner.update(|world| world.take_outputs()).is_none());
@@ -509,7 +522,10 @@ mod tests {
         // The tile passes the scenario check, but this class cannot target
         // a unit. The issued order still completes before the next scan.
         let mut rejected = CastScan::At { tile: [1, 0], destination: CastTarget::Unit(3) };
-        assert_eq!(rejected.issue_next(owner.scene(), &state, CalamityIndex(1)), Some(false));
+        assert_eq!(
+            owner.update(|sim_world| rejected.issue_next(owner.scene(), &state, CalamityIndex(1), sim_world)),
+            Some(false)
+        );
         assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 1);
     }
 
@@ -591,10 +607,11 @@ mod tests {
 
     #[test]
     fn cast_installs_the_goal_before_starting_movement() {
+        let sim_world = &mut crate::World::new();
         use crate::scenario::host::{Host, ScenarioRead};
         struct Recorder(Vec<(Trace, Vec<i64>)>);
         impl Host for Recorder {
-            fn read(&mut self, _: ScenarioRead) -> i64 {
+            fn read(&mut self, _: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
                 unreachable!()
             }
             fn record(&mut self, op: Trace, args: &[i64]) -> i64 {
@@ -603,7 +620,7 @@ mod tests {
             }
         }
         let mut host = Recorder(Vec::new());
-        activate_cast(&mut host, 11);
+        activate_cast(&mut host, 11, sim_world);
         assert_eq!(
             host.0,
             [(Trace::ClearGoals, vec![11, 0]), (Trace::UnitSetGoal, vec![11]), (Trace::Action, vec![11, 8000])]

@@ -59,7 +59,7 @@ pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
 
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
-fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
+fn place_decal(token: EffectScope<'_>, request: &EffectRequest, sim_world: &mut ee_sim::World) {
     use crate::gfx::effect_obj;
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
     let Some(effect) = request.graphic_id() else { return };
@@ -67,10 +67,10 @@ fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
         return;
     }
     match request.place {
-        EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at),
+        EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at, sim_world),
         EffectPlace::TrackDecal { at, unit_type, heading } if visibility.blood => {
             let animal = crate::gfx::effect_placement::TrackAnimal::of(unit_type);
-            effect_obj::decal_host(token).track(effect, &at, animal, heading);
+            effect_obj::decal_host(token).track(effect, &at, animal, heading, sim_world);
         }
         _ => {}
     }
@@ -82,41 +82,47 @@ pub struct RenderEffects;
 impl RenderEffects {
     /// The living effect's record under the handle on the current manager, changed by `f`; `None` without one.
     fn with_record<R>(
+        world: &ee_sim::world::WorldRead<'_>,
         handle: EffectHandle,
         f: impl FnOnce(&mut crate::gfx::effect_state::EeGfxEffectRecord) -> R,
     ) -> Option<R> {
-        crate::gfx::effect_obj::with_record(fm::current()?.find(handle.0)?, f)
+        crate::gfx::effect_obj::with_record(fm::current(world)?.find(handle.0)?, f)
     }
 
-    pub fn create(token: EffectScope<'_>, request: &EffectRequest, reserved: Option<EffectHandle>) {
+    pub fn create(
+        token: EffectScope<'_>,
+        request: &EffectRequest,
+        reserved: Option<EffectHandle>,
+        sim_world: &mut ee_sim::World,
+    ) {
         let Some(args) = args_of(request) else {
-            place_decal(token, request);
+            place_decal(token, request, sim_world);
             return;
         };
-        if let Some(m) = fm::current() {
-            m.create_in(token, &args, reserved.map(|id| id.0));
+        if let Some(m) = fm::current(token.world) {
+            m.create_in(token, &args, reserved.map(|id| id.0), sim_world);
         }
     }
 
-    pub fn create_icon(token: EffectScope<'_>, icon: ee_sim::world::effects::AreaIcon) {
-        if let Some(manager) = fm::current() {
-            manager.create_icon(token, icon);
+    pub fn create_icon(token: EffectScope<'_>, icon: ee_sim::world::effects::AreaIcon, sim_world: &mut ee_sim::World) {
+        if let Some(manager) = fm::current(token.world) {
+            manager.create_icon(token, icon, sim_world);
         }
     }
 
-    pub fn destroy(handle: EffectHandle) {
-        if let Some(m) = fm::current() {
+    pub fn destroy(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) {
+        if let Some(m) = fm::current(world) {
             m.destroy(handle.0)
         }
     }
 
-    pub fn kind(handle: EffectHandle) -> Option<EffectKind> {
-        Self::with_record(handle, |r| r.kind)
+    pub fn kind(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) -> Option<EffectKind> {
+        Self::with_record(world, handle, |r| r.kind)
     }
 
     // EEEffect::SetLocalTo
-    pub fn set_local_to(handle: EffectHandle, player: i32) -> bool {
-        Self::with_record(handle, |r| {
+    pub fn set_local_to(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle, player: i32) -> bool {
+        Self::with_record(world, handle, |r| {
             r.saved = false;
             r.local_only = true;
             r.player = player;
@@ -124,7 +130,7 @@ impl RenderEffects {
         .is_some()
     }
 
-    pub fn finish_damaged(handle: EffectHandle) -> bool {
-        Self::with_record(handle, |r| r.damaged.finished = true).is_some()
+    pub fn finish_damaged(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) -> bool {
+        Self::with_record(world, handle, |r| r.damaged.finished = true).is_some()
     }
 }

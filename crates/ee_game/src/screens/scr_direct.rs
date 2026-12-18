@@ -43,12 +43,12 @@ pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
 }
 
 /// Play Scenario closes the pause overlay before replacing the world with the picker.
-pub(crate) fn manager_pop() {
-    crate::iced_ui::close_top();
+pub(crate) fn manager_pop(sim_world: &mut ee_sim::World) {
+    crate::iced_ui::close_top(sim_world);
 }
 
-pub(crate) fn manager_swap(form: u32) {
-    crate::iced_ui::navigate(form, true);
+pub(crate) fn manager_swap(form: u32, sim_world: &mut ee_sim::World) {
+    crate::iced_ui::navigate(form, true, sim_world);
 }
 
 /// `gUIManager->SetMusicVolume(volume)`.
@@ -87,9 +87,9 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
 
 /// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same
 /// address) as an `int32_t`.
-pub(crate) fn header_load(header: usize, file: ee_base::fs::FileHandle) -> i32 {
+pub(crate) fn header_load(header: usize, file: ee_base::fs::FileHandle, sim_world: &ee_sim::World) -> i32 {
     let header = header as *mut std::ffi::c_void;
-    crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, file)
+    crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, file, sim_world)
 }
 
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
@@ -120,13 +120,13 @@ fn scratch_text(slot: S) -> Vec<u8> {
 }
 
 /// Campaign messages have no associated form. Settings operates on the current options.
-pub(crate) fn screen_answer(action: ScreenAnswer) {
+pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World) {
     let event = match action {
         ScreenAnswer::NoCustomCampaigns => super::custom_campaign::EE_SCREENS_CC_NONE_FOUND,
         ScreenAnswer::CloseCampaign => super::scenario_screens::EE_SCREENS_CS_CLOSE_CALLBACK,
         ScreenAnswer::RestoreDefaults => super::settings_form::EE_SCREENS_GS_RESTORE_YES,
     };
-    super::menus_ffi::ee_screens_event(event, 0, 0);
+    super::menus_ffi::ee_screens_event(event, 0, 0, sim_world);
 }
 
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {

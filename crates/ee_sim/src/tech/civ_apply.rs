@@ -221,16 +221,16 @@ pub struct StatBatch<'a> {
 }
 
 pub trait CivHost {
-    fn apply_stats(&mut self, player: i32, stats: StatBatch<'_>);
-    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue) -> Option<f32>;
-    fn sight(&mut self, player: i32, unit: i64, enabled: bool);
-    fn change_player(&mut self, player: i32, change: PlayerChange);
-    fn research(&mut self, player: i32, tech: i64);
-    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32);
-    fn load_sound(&mut self, player: i32, id: i64);
-    fn load_effect(&mut self, player: i32, id: i64);
-    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32);
-    fn camouflage(&mut self, player: i32);
+    fn apply_stats(&mut self, player: i32, stats: StatBatch<'_>, sim_world: &mut crate::World);
+    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, sim_world: &crate::World) -> Option<f32>;
+    fn sight(&mut self, player: i32, unit: i64, enabled: bool, sim_world: &mut crate::World);
+    fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World);
+    fn research(&mut self, player: i32, tech: i64, sim_world: &mut crate::World);
+    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, sim_world: &mut crate::World);
+    fn load_sound(&mut self, player: i32, id: i64, sim_world: &mut crate::World);
+    fn load_effect(&mut self, player: i32, id: i64, sim_world: &mut crate::World);
+    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World);
+    fn camouflage(&mut self, player: i32, sim_world: &mut crate::World);
 }
 
 /// `(long)value` as the x86-64 build compiles it: toward zero, the conversion's "indefinite" value (the type's
@@ -290,20 +290,20 @@ fn share_f32_at_least_one(base: f32, value: f32) -> f32 {
 /// `EECivilizationManager::ApplyUpgrade`: the upgrade's level for the player on every unit class of its category's
 /// unit set; false without a level value.
 impl civ::UpgradePlan {
-    pub fn apply<H: CivHost>(&self, h: &mut H, player: i32) -> bool {
+    pub fn apply<H: CivHost>(&self, h: &mut H, player: i32, sim_world: &mut crate::World) -> bool {
         let Some(targets) = &self.targets else {
             return false;
         };
         let value =
             if self.index == 2 { LevelValue::HitPoints(targets.value) } else { LevelValue::Fixed(targets.value) };
         if let LevelEffect::Stats { changes, sight: false } = &targets.effect {
-            h.apply_stats(player, StatBatch { units: &targets.unit_types, value, changes });
+            h.apply_stats(player, StatBatch { units: &targets.unit_types, value, changes }, sim_world);
         } else {
             // A missing upgrade must skip the entire power or sight change.
             for &unit_type in &targets.unit_types {
                 let unit = i64::from(unit_type);
-                if let Some(amount) = h.checked_value(player, unit, value) {
-                    apply_level(h, &targets.effect, unit, amount, player);
+                if let Some(amount) = h.checked_value(player, unit, value, sim_world) {
+                    apply_level(h, &targets.effect, unit, amount, player, sim_world);
                 }
             }
         }
@@ -314,18 +314,29 @@ impl civ::UpgradePlan {
 /// `ApplyUpgradeLevel`: what the level's attribute raises (civbuilder.yaml's applies) on the player's upgrade of a
 /// unit class. An attribute that applies a power applies only its power; one that raises the line of sight takes
 /// the class's units' sight off around it.
-pub(super) fn apply_level<H: CivHost>(h: &mut H, effect: &LevelEffect, unit_type: i64, value: f32, player: i32) {
+pub(super) fn apply_level<H: CivHost>(
+    h: &mut H,
+    effect: &LevelEffect,
+    unit_type: i64,
+    value: f32,
+    player: i32,
+    sim_world: &mut crate::World,
+) {
     let (changes, sight) = match effect {
-        LevelEffect::Power(Some(power)) => return grant_power(h, player, power),
+        LevelEffect::Power(Some(power)) => return grant_power(h, player, power, sim_world),
         LevelEffect::Power(None) => return,
         LevelEffect::Stats { changes, sight } => (changes, *sight),
     };
     if sight {
-        h.sight(player, unit_type, false);
+        h.sight(player, unit_type, false, sim_world);
     }
-    h.apply_stats(player, StatBatch { units: &[unit_type as u32], value: LevelValue::Fixed(value), changes });
+    h.apply_stats(
+        player,
+        StatBatch { units: &[unit_type as u32], value: LevelValue::Fixed(value), changes },
+        sim_world,
+    );
     if sight {
-        h.sight(player, unit_type, true);
+        h.sight(player, unit_type, true, sim_world);
     }
 }
 
@@ -506,36 +517,36 @@ pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> 
 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
-fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant) {
-    h.research(player, i64::from(power.technology));
+fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world: &mut crate::World) {
+    h.research(player, i64::from(power.technology), sim_world);
     let Some(rule) = &power.rule else {
         return;
     };
     for e in &rule.effects {
         match e.action {
             K_POWER_RESEARCH_IF_RESEARCHED => {
-                h.research_if(player, e.if_tech, e.tech);
+                h.research_if(player, e.if_tech, e.tech, sim_world);
             }
             K_POWER_LOAD_SOUND => {
-                h.load_sound(player, e.sound as i64);
+                h.load_sound(player, e.sound as i64, sim_world);
             }
             K_POWER_LOAD_EFFECT => {
-                h.load_effect(player, e.effect as i64);
+                h.load_effect(player, e.effect as i64, sim_world);
             }
             K_POWER_PULSE_SIGHT => {
-                h.pulse_sight(player, e.unit_type as i64, power.amount);
+                h.pulse_sight(player, e.unit_type as i64, power.amount, sim_world);
             }
             K_POWER_SET_MINING_LIMIT => {
-                h.change_player(player, PlayerChange::MiningLimit(power.mining_limit));
+                h.change_player(player, PlayerChange::MiningLimit(power.mining_limit), sim_world);
             }
             K_POWER_ENABLE_CAMOUFLAGE => {
-                h.camouflage(player);
+                h.camouflage(player, sim_world);
             }
             K_POWER_DISALLOW_TECH => {
-                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: false });
+                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: false }, sim_world);
             }
             K_POWER_ALLOW_TECH => {
-                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: true });
+                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: true }, sim_world);
             }
             _ => {}
         }

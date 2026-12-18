@@ -28,12 +28,13 @@ struct Replay<'a> {
 
 impl UpgradeHost for Replay<'_> {
     fn append_help(&mut self, text: &str) {
+        let sim_world = &mut ee_sim::World::new();
         let want = self.ops.as_slice().first().expect("extra help text");
         assert_eq!(text, want.bytes, "{}: the bytes", self.case);
-        self.op(EE_SCREENS_UP_OP_OUT_BYTES, 0, text.len() as i64, 0);
+        self.op(EE_SCREENS_UP_OP_OUT_BYTES, 0, text.len() as i64, 0, sim_world);
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         let want = self.ops.next().unwrap_or_else(|| panic!("{}: an extra op {op} {a} {b} {c}", self.case));
         assert_eq!((op, a, b, c), (want.op, want.a, want.b, want.c), "{}", self.case);
         want.ret
@@ -48,6 +49,7 @@ fn parse_op(line: &str) -> Op {
 
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let mut case = String::new();
     let mut kind = ' ';
     let mut ops: Vec<Op> = Vec::new();
@@ -65,16 +67,16 @@ fn replays_the_golden() {
             let mut h = Replay { ops: ops.iter(), case: format!("{case} {kind}") };
             let got = match kind {
                 'B' => {
-                    button_up(&mut h);
+                    button_up(&mut h, sim_world);
                     0
                 }
-                'C' => can_upgrade(&mut h).0 as i64,
-                'X' => disabled(&mut h) as i64,
-                'H' => help(&mut h) as i64,
-                'M' => mouse_move(&mut h),
-                'R' => mouse_r_up(&mut h),
+                'C' => can_upgrade(&mut h, sim_world).0 as i64,
+                'X' => disabled(&mut h, sim_world) as i64,
+                'H' => help(&mut h, sim_world) as i64,
+                'M' => mouse_move(&mut h, sim_world),
+                'R' => mouse_r_up(&mut h, sim_world),
                 'U' => {
-                    update_cost(&mut h);
+                    update_cost(&mut h, sim_world);
                     0
                 }
                 _ => panic!("{kind}"),
@@ -95,12 +97,13 @@ fn replays_the_golden() {
 /// The greyed-out tint: none and no border; the normal: 0.15 and a 0.45 border one pixel thick.
 #[test]
 fn the_tint_follows_the_greyed_out_state() {
+    let sim_world = &mut ee_sim::World::new();
     struct Tint(Vec<(u32, i64)>, bool);
     impl UpgradeHost for Tint {
         fn append_help(&mut self, _: &str) {
             panic!("unexpected help in a cost update");
         }
-        fn op(&mut self, op: u32, a: i64, _: i64, _: i64) -> i64 {
+        fn op(&mut self, op: u32, a: i64, _: i64, _: i64, _sim_world: &mut ee_sim::World) -> i64 {
             self.0.push((op, a));
             match op {
                 EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_EDITOR => 1,
@@ -112,7 +115,7 @@ fn the_tint_follows_the_greyed_out_state() {
         }
     }
     let mut h = Tint(Vec::new(), true);
-    update_cost(&mut h);
+    update_cost(&mut h, sim_world);
     assert!(h.0.contains(&(EE_SCREENS_UP_OP_BG_OPACITY, 0.15f32.to_bits() as i64)));
     assert!(h.0.contains(&(EE_SCREENS_UP_OP_BORDER_OPACITY, (0.15f32 * 3.0).to_bits() as i64)));
     assert!(h.0.contains(&(EE_SCREENS_UP_OP_BORDER_THICKNESS, 1)));
@@ -120,10 +123,11 @@ fn the_tint_follows_the_greyed_out_state() {
 
 #[test]
 fn hud_improvements_buy_and_sell_without_a_second_pointer_hit_test() {
+    let sim_world = &mut ee_sim::World::new();
     let op = |op, a, b, ret| Op { op, a, b, c: 0, ret, bytes: String::new() };
-    let run = |right, expected: Vec<Op>| {
+    let mut run = |right, expected: Vec<Op>| {
         let mut h = Replay { ops: expected.iter(), case: format!("HUD right button {right}") };
-        hud_click(&mut h, right);
+        hud_click(&mut h, right, sim_world);
         assert!(h.ops.next().is_none());
     };
     let game = || op(EE_SCREENS_UP_OP_FIELD, EE_SCREENS_UP_FIELD_EDITOR, 0, 0);
@@ -149,6 +153,7 @@ fn hud_improvements_buy_and_sell_without_a_second_pointer_hit_test() {
 
 #[test]
 fn hud_refusal_posts_the_reason_only_after_the_interval() {
+    let sim_world = &mut ee_sim::World::new();
     let op = |op, a, b, ret| Op { op, a, b, c: 0, ret, bytes: String::new() };
     for now in [110, 111] {
         let mut ops = Vec::new();
@@ -179,7 +184,7 @@ fn hud_refusal_posts_the_reason_only_after_the_interval() {
         }
         ops.push(op(EE_SCREENS_UP_OP_UPDATE_HELP, 0, 0, 0));
         let mut h = Replay { ops: ops.iter(), case: format!("refusal at {now}") };
-        hud_click(&mut h, false);
+        hud_click(&mut h, false, sim_world);
         assert!(h.ops.next().is_none());
     }
 }

@@ -35,17 +35,22 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn read_record<Q: crate::units::cu_records::RecordQuery>(&mut self, unit: u64, query: Q) -> Q::Value {
+    fn read_record<Q: crate::units::cu_records::RecordQuery>(
+        &mut self,
+        unit: u64,
+        query: Q,
+        sim_world: &crate::World,
+    ) -> Q::Value {
         if let Some(world) = &self.world {
             return query.resolve(world, unit);
         }
-        query.recorded(None, |key, a, b| self.record(key, unit, a, b, 0, &mut [0.; 4]))
+        query.recorded(None, |key, a, b| self.record(key, unit, a, b, 0, &mut [0.; 4], sim_world))
     }
 
     fn effect_origin(&mut self, _: u64) -> Option<[f32; 2]> {
         Some([2.0, -0.5])
     }
-    fn affecting_graphic(&mut self, _unit: u64, kind: i64) -> Option<usize> {
+    fn affecting_graphic(&mut self, _unit: u64, kind: i64, _sim_world: &mut crate::World) -> Option<usize> {
         crate::units::cu_world::matching_graphic(
             (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw),
             kind,
@@ -62,7 +67,16 @@ impl CuHost for Mock {
         Vec::new()
     }
 
-    fn record(&mut self, op: Trace, _unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+    fn record(
+        &mut self,
+        op: Trace,
+        _unit: u64,
+        a: u64,
+        b: i64,
+        c: i64,
+        f: &mut [f32; 4],
+        _sim_world: &crate::World,
+    ) -> i64 {
         self.log.push((op, a, b, c, *f));
         if let Some(values) = self.sequences.get_mut(&(op, a, b)) {
             if !values.is_empty() {
@@ -77,43 +91,46 @@ const U: u64 = 1;
 
 #[test]
 fn the_condition_target_is_kept_while_it_attacks_in_reach() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::LastAttacker), 0, 0, 20)
         .answer(Trace::AttackGoalOf, 20, 0, 21)
         .answer(Trace::AttackTargetIsThis, 21, 0, 1)
         .answer(Trace::InReachOf, 20, 0, 1);
-    assert_eq!(condition_target(&mut h, U), 20);
+    assert_eq!(condition_target(&mut h, U, sim_world), 20);
     assert_eq!(h.count(Trace::LineFromBlocked), 1);
     // out of reach: forgotten
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::LastAttacker), 0, 0, &[20, 20, 0])
         .answer(Trace::AttackGoalOf, 20, 0, 21)
         .answer(Trace::AttackTargetIsThis, 21, 0, 1);
-    assert_eq!(condition_target(&mut h, U), 0);
+    assert_eq!(condition_target(&mut h, U, sim_world), 0);
     assert!(h.asked(Trace::Dereference, 20, 0));
     assert_eq!(h.count(Trace::Link(Link::LastAttacker)), 1);
 }
 
 #[test]
 fn a_ground_attack_covering_the_unit_keeps_its_attacker() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::LastAttacker), 0, 0, 20)
         .answer(Trace::GroundGoalOf, 20, 0, 22)
         .answer(Trace::LocationX, 0, 0, bits(3.0))
         .answer(Trace::LocationY, 0, 0, bits(4.0))
         .answer(Trace::PeerFloat(FloatField::AreaEffect), 20, 0, bits(5.0));
-    assert_eq!(condition_target(&mut h, U), 20);
+    assert_eq!(condition_target(&mut h, U, sim_world), 20);
 }
 
 #[test]
 fn replace_unit_swaps_the_cargo_and_the_part() {
+    let sim_world = &mut crate::World::new();
     let (old, new) = (30u64, 31u64);
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 0, 2)
         .answer(Trace::Read(Query::Cargo(0)), 0, 1, old as i64)
         .answer(Trace::Peer(Query::Container), new, 0, 40)
         .answer(Trace::Read(Query::PreviousPart), 0, 0, old as i64);
-    replace_unit(&mut h, U, old, new);
+    replace_unit(&mut h, U, old, new, sim_world);
     assert!(h.asked(Trace::CargoDereferenceAt, 0, 1));
     assert!(h.asked(Trace::Link(Link::CargoAt(0)), new, 1));
     assert!(h.asked(Trace::Dereference, 40, 0));
@@ -124,15 +141,16 @@ fn replace_unit_swaps_the_cargo_and_the_part() {
 
 #[test]
 fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::GoalQueueCount, 0, 0, 1)
         .answer(Trace::QueueGoalCount, 0, 0, 1)
         .answer(Trace::QueueGoalAt, 0, 0, 42)
         .sequence(Trace::GoalChanged, 42, 0, &[0, 1]);
-    replace_units(&mut h, U, &[]);
+    replace_units(&mut h, U, &[], sim_world);
     assert!(h.log.is_empty());
     let pairs = [(0, 10), (u64::MAX, 20), (30, 40)];
-    replace_units(&mut h, U, &pairs);
+    replace_units(&mut h, U, &pairs, sim_world);
     let replaced: Vec<_> =
         h.log.iter().filter(|e| e.0 == Trace::GoalReplace).map(|e| (e.2 as u64, e.3 as u64)).collect();
     assert_eq!(replaced, pairs[..2]);
@@ -159,12 +177,13 @@ fn replacement_walk_rechecks_the_live_slot_and_sees_appended_queues() {
 
 #[test]
 fn replace_units_renames_the_build_targets_once_using_the_first_match() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1, 0])
         .sequence(Trace::Read(Query::BuildTarget(0)), 0, 0, &[60, 61])
         .answer(Trace::Peer(Query::Valid), 60, 0, 1)
         .answer(Trace::Peer(Query::Valid), 61, 0, 1);
-    replace_units(&mut h, U, &[(60, 70), (60, 71), (70, 72)]);
+    replace_units(&mut h, U, &[(60, 70), (60, 71), (70, 72)], sim_world);
     let added: Vec<u64> = h.log.iter().filter(|e| e.0 == Trace::AddBuildTargetUnit).map(|e| e.1).collect();
     assert_eq!(added, [70, 61]);
 }
@@ -268,44 +287,47 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
 
 #[test]
 fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::ReadFloat(FloatField::Range), 0, 0, bits(3.0)).answer(
         Trace::DistanceSquaredToTile,
         0,
         4,
         bits(9.0),
     );
-    assert!(can_reach_tile(&mut h, U, 4, 4));
+    assert!(can_reach_tile(&mut h, U, 4, 4, sim_world));
     let mut h = Mock::default().answer(Trace::ReadFloat(FloatField::Range), 0, 0, bits(3.0)).answer(
         Trace::DistanceSquaredToTile,
         0,
         4,
         bits(9.5),
     );
-    assert!(!can_reach_tile(&mut h, U, 4, 4));
+    assert!(!can_reach_tile(&mut h, U, 4, 4, sim_world));
     // a ballistic unit needs its pitch
     let mut h = Mock::default()
         .answer(Trace::Read(Query::ProjectileClass), 0, 0, 80)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
         .answer(Trace::BallisticPitch, 0, 0, 1);
-    assert!(can_reach_tile(&mut h, U, 4, 4));
+    assert!(can_reach_tile(&mut h, U, 4, 4, sim_world));
     assert!(h.log.iter().any(|e| e.0 == Trace::LineBlocked && e.1 != 0 && e.2 == 4));
 }
 
 #[test]
 fn an_air_unit_is_on_another_continent_when_it_cannot_get_there() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, MOVEMENT_AIR);
-    assert!(is_on_other_continent(&mut h, U, 1, 2));
+    assert!(is_on_other_continent(&mut h, U, 1, 2, sim_world));
     let mut h = Mock::default().answer(Trace::IsSpaceMap, 0, 0, 1).answer(Trace::ContinentNonSpace, 0, 0, 3).answer(
         Trace::TileContinentNonSpace,
         0,
         1,
         4,
     );
-    assert!(is_on_other_continent(&mut h, U, 1, 2));
+    assert!(is_on_other_continent(&mut h, U, 1, 2, sim_world));
 }
 
 #[test]
 fn a_large_unit_looks_for_a_tile_of_its_kind() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::Class(ClassField::TileSize)), U, 0, 2)
         .answer(Trace::Peer(Query::TileX), U, 0, 10)
@@ -318,14 +340,15 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
         .answer(Trace::ContinentById, 0, 7, 90)
         .answer(Trace::ContinentCategory, 90, 0, 1);
     // the first tile of x 10 (y from 9) on a land continent
-    assert_eq!(find_area_tile(&mut h, U, true, 1), (10, 9));
+    assert_eq!(find_area_tile(&mut h, U, true, 1, sim_world), (10, 9));
     // a one-tile unit keeps its tile
     let mut h = Mock::default().answer(Trace::Peer(Query::TileX), U, 0, 3).answer(Trace::Peer(Query::TileY), U, 0, 4);
-    assert_eq!(find_area_tile(&mut h, U, true, 1), (3, 4));
+    assert_eq!(find_area_tile(&mut h, U, true, 1, sim_world), (3, 4));
 }
 
 #[test]
 fn the_nearest_town_is_the_containing_one_or_the_closest() {
+    let sim_world = &mut crate::World::new();
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::hull::EeHullPoint;
     use crate::units::host::GameHost;
@@ -354,20 +377,24 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let mut h = Mock { world: Some(world), ..Default::default() };
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
         h.world.as_mut().unwrap().units_mut().get_mut(key).unwrap().rts.mTileX = x;
-        assert_eq!(find_nearest_town(&mut h, unit), towns[expected]);
-        assert_eq!(find_nearest_town_with_capture(&mut h, unit, GameHost::for_sweep(()).town_capture), towns[expected]);
+        assert_eq!(find_nearest_town(&mut h, unit, sim_world), towns[expected]);
+        assert_eq!(
+            find_nearest_town_with_capture(&mut h, unit, GameHost::for_sweep(()).town_capture, sim_world),
+            towns[expected]
+        );
     }
 }
 
 #[test]
 fn waypoint_height_requires_a_new_tile_a_route_and_a_flying_unit() {
-    let moved = |tile, points, domains, ty| {
+    let sim_world = &mut crate::World::new();
+    let mut moved = |tile, points, domains, ty| {
         let mut h = Mock::default()
             .sequence(Trace::UnitTile, 0, 0, &[1, tile])
             .answer(Trace::WaypointCount, 0, 0, points)
             .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, domains)
             .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0, ty);
-        move_to_location(&mut h, U, 3.5, 0.0, true);
+        move_to_location(&mut h, U, 3.5, 0.0, true, sim_world);
         assert_eq!(h.count(Trace::NextWaypointPoint), h.count(Trace::SetHeightAtPoint));
         h.count(Trace::SetHeightAtPoint)
     };
@@ -398,12 +425,13 @@ fn fast_moves_capture_contacts_before_the_position_write() {
 
 #[test]
 fn a_move_refreshes_the_contacts_and_the_swim_animation() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::FloorCoordinate, 0, bits(3.5), 3)
         .answer(Trace::Read(Query::Collidable), 0, 0, 1)
         .answer(Trace::HasSwimAnimation, 0, 0, 1)
         .answer(Trace::Read(Query::Animation), 0, 0, ANIMATION_WALK);
-    move_to_location(&mut h, U, 3.5, 0.0, true);
+    move_to_location(&mut h, U, 3.5, 0.0, true, sim_world);
     assert!(h.asked(Trace::MoveToUpdate, 1, 3));
     assert_eq!(h.contacts_taken, [U]);
     assert!(h.asked(Trace::FindContacts, 0, 0));
@@ -412,35 +440,38 @@ fn a_move_refreshes_the_contacts_and_the_swim_animation() {
 
 #[test]
 fn growth_scales_the_model_and_keeps_a_minimum_radius() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::ReadFloat(FloatField::Scale), 0, 0, bits(2.0))
         .answer(Trace::ReadFloat(FloatField::InnerSphere), 0, 0, bits(0.5))
         .answer(Trace::ReadFloat(FloatField::Growth), 0, 0, bits(0.05))
         .answer(Trace::ReadFloat(FloatField::Radius), 0, 0, bits(0.025));
-    set_growth(&mut h, U, 0.05);
+    set_growth(&mut h, U, 0.05, sim_world);
     assert!(h.asked(Trace::SetModelScale, 0, bits(2.0 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.5 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.05)));
     let mut h = Mock::default().answer(Trace::ReadFloat(FloatField::Growth), 0, 0, bits(1.0));
-    set_growth(&mut h, U, 1.0);
+    set_growth(&mut h, U, 1.0, sim_world);
     assert_eq!(h.count(Trace::SetGrowth), 0);
 }
 
 #[test]
 fn the_squadron_goals_are_cloned_past_the_first() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::GoalClone, 9, 0, 10).answer(Trace::QueuedGoal, 0, 2, 1);
-    queue_squadron_goals(&mut h, U, 9, false);
+    queue_squadron_goals(&mut h, U, 9, false, sim_world);
     assert!(h.asked(Trace::SetGoal, 9, 0));
     assert!(h.asked(Trace::QueueGoal, 10, 2));
     assert_eq!(h.count(Trace::GoalClone), 2);
     let mut h = Mock::default().answer(Trace::HasParatroopers, 0, 0, 1);
-    set_squadron_goals(&mut h, U, 9, true);
+    set_squadron_goals(&mut h, U, 9, true, sim_world);
     assert_eq!(h.count(Trace::ClearGoalQueue), 4);
     assert_eq!(h.count(Trace::GoalClone), 4);
 }
 
 #[test]
 fn the_area_effects_use_the_largest_radius() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Built), 0, 0, 1)
         .answer(Trace::Read(Query::PlayerId), 0, 0, 3)
@@ -448,7 +479,7 @@ fn the_area_effects_use_the_largest_radius() {
         .answer(Trace::AreaEffectRadius, 0, 0, bits(4.0))
         .answer(Trace::AreaEffectRadius, 0, 1, bits(6.0));
     assert_eq!(
-        collection(&mut h, U),
+        collection(&mut h, U, sim_world),
         Some(area_collect::Collection {
             source: U,
             radius: 6.,
@@ -460,11 +491,12 @@ fn the_area_effects_use_the_largest_radius() {
 
 #[test]
 fn the_build_queue_pops_past_invalid_units() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1])
         .sequence(Trace::Read(Query::BuildTarget(0)), 0, 0, &[60, 61])
         .answer(Trace::Peer(Query::Valid), 61, 0, 1);
-    assert_eq!(pop_build_target(&mut h, U), 61);
+    assert_eq!(pop_build_target(&mut h, U, sim_world), 61);
     assert_eq!(h.count(Trace::Dereference), 2);
 }
 
@@ -605,8 +637,9 @@ fn surviving_holder_transfer_is_committed_in_one_step() {
 
 #[test]
 fn links_move_their_references() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::Blocking), 0, 0, 5);
-    set_link(&mut h, U, 6, Query::Blocking, Link::BlockingUnit);
+    set_link(&mut h, U, 6, Query::Blocking, Link::BlockingUnit, sim_world);
     assert_eq!(
         h.ops(),
         [
@@ -618,10 +651,10 @@ fn links_move_their_references() {
         ]
     );
     let mut h = Mock::default().answer(Trace::Read(Query::Holder), 0, 0, 6);
-    set_holder(&mut h, U, 6);
+    set_holder(&mut h, U, 6, sim_world);
     assert_eq!(h.log.len(), 1);
     let mut h = Mock::default().answer(Trace::Read(Query::FindHeld(0)), 7, 0, 2);
-    assert!(release_held(&mut h, U, 7));
+    assert!(release_held(&mut h, U, 7, sim_world));
     assert!(h.asked(Trace::SetRemoveHeld, 0, 2));
 }
 
@@ -689,6 +722,7 @@ fn reload_limits_come_from_the_acting_world() {
 
 #[test]
 fn the_reload_range_is_read_once() {
+    let sim_world = &mut crate::World::new();
     let mut world = crate::World::new();
     assert_eq!(world.reload_range, None);
     world.shared.random.set_seed(37);
@@ -700,7 +734,7 @@ fn the_reload_range_is_read_once() {
         let timer = Reload::prepare(
             &mut crate::units::step::UnitStep::new(&mut world, handle, false),
             crate::combat::world::ReloadSource::Goal(100),
-            |_| h.reload_range(U),
+            |_| h.reload_range(U, sim_world),
         )
         .unwrap()
         .sampled(world.shared.random.generate());
@@ -714,15 +748,17 @@ fn the_reload_range_is_read_once() {
 
 #[test]
 fn absent_effect_is_distinct_from_an_invisible_matching_effect() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert_eq!(get_effect(&mut h, U, 2), None);
-    assert_eq!(get_effect(&mut h, U, 1), Some(42));
-    assert_eq!(get_effect(&mut h, U, 3), Some(0));
+    assert_eq!(get_effect(&mut h, U, 2, sim_world), None);
+    assert_eq!(get_effect(&mut h, U, 1, sim_world), Some(42));
+    assert_eq!(get_effect(&mut h, U, 3, sim_world), Some(0));
     assert_eq!(h.templates, [1, 2, 3, 1, 1, 2]);
 }
 
 #[test]
 fn clearing_contacts_survives_recursive_releases_on_both_sides() {
+    let sim_world = &mut crate::World::new();
     use crate::world::unit::Unit;
     struct Contacts {
         units: BTreeMap<u64, Unit>,
@@ -734,15 +770,25 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
             self.units.get_mut(&unit).unwrap().take_contacts()
         }
 
-        fn record(&mut self, op: Trace, unit: u64, other: u64, _: i64, _: i64, _: &mut [f32; 4]) -> i64 {
+        fn record(
+            &mut self,
+            op: Trace,
+            unit: u64,
+            other: u64,
+            _: i64,
+            _: i64,
+            _: &mut [f32; 4],
+            _sim_world: &crate::World,
+        ) -> i64 {
             match op {
                 Trace::SetRemoveContact => return i64::from(self.units.get_mut(&unit).unwrap().remove_contact(other)),
                 Trace::Dereference => {
                     self.released.push((unit, other));
                     if self.released.len() == 1 {
                         // The reciprocal release re-enters this unit and then clears a pending peer.
-                        clear_contacts(self, U);
-                        clear_contacts(self, 3);
+                        let sim_world = &mut crate::World::new();
+                        clear_contacts(self, U, sim_world);
+                        clear_contacts(self, 3, sim_world);
                         self.units.get_mut(&U).unwrap().add_contact_head(4);
                     }
                 }
@@ -757,13 +803,13 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
         h.units.get_mut(&U).unwrap().add_contact_head(peer);
         h.units.get_mut(&peer).unwrap().add_contact_head(U);
     }
-    clear_contacts(&mut h, U);
+    clear_contacts(&mut h, U, sim_world);
     assert_eq!(h.released, [(2, U), (3, U), (U, 2), (U, 3)]);
     assert!(h.units[&2].contacts().is_empty());
     assert!(h.units[&3].contacts().is_empty());
     assert_eq!(h.units[&U].contacts(), &[4]);
     // A one-sided contact only releases its own reference.
-    clear_contacts(&mut h, U);
+    clear_contacts(&mut h, U, sim_world);
     assert_eq!(&h.released[4..], &[(U, 4)]);
 }
 
@@ -803,8 +849,9 @@ fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
 
 #[test]
 fn production_reset_releases_before_removal_and_checks_again() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1, 0]);
-    clear_production(&mut h, U);
+    clear_production(&mut h, U, sim_world);
     assert_eq!(
         h.ops(),
         [
@@ -1056,8 +1103,9 @@ fn effect_rebuild_uses_the_current_upgrade_after_each_installation() {
 
 #[test]
 fn effect_count_updates_follow_each_install_before_resuming_the_scan() {
+    let sim_world = &mut crate::World::new();
     let mut host = Mock::default().answer(Trace::StatsAreaTemplate, 0, 2, 8);
-    make_area_effects(&mut host, U);
+    make_area_effects(&mut host, U, sim_world);
     assert_eq!(
         host.ops(),
         [
@@ -1466,6 +1514,7 @@ fn effect_cleanup_keeps_each_list_visible_until_its_release_returns() {
 
 #[test]
 fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missing() {
+    let sim_world = &mut crate::World::new();
     use crate::world::game_hooks::{GameWorld, TestOwner};
     let mut world = crate::World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
@@ -1477,7 +1526,7 @@ fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missi
     let owner: &dyn GameWorld = &session;
     let mut pass = UnitEffects::rebuild(unit);
     let install = owner.update(|w| pass.advance(w)).unwrap();
-    install.deliver(owner);
+    install.deliver(owner, sim_world);
     assert!(owner.update(|w| pass.advance(w)).is_none());
     assert_eq!(owner.inspect(|w| w.units().get(id).unwrap().complex.mNumAreaEffects), 1);
 }

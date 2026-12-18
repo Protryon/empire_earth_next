@@ -75,22 +75,26 @@ pub(crate) struct FormCallHead<'a> {
     pub(super) session: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
     pub(crate) o: EeScreensFormCallObjects,
     pub(crate) text: CallText,
-    pub(super) scope: &'a crate::sim_world::WorldScope,
+    pub(super) scope: &'a crate::sim_world::WorldScope<'a>,
 }
 
 impl<'a> FormCallHead<'a> {
-    pub(super) fn new(scope: &'a crate::sim_world::WorldScope) -> Self {
+    pub(super) fn new(scope: &'a crate::sim_world::WorldScope<'a>) -> Self {
         Self { owner: None, session: None, o: Default::default(), text: Default::default(), scope }
     }
-    /// Status buttons can query the current player before opening a placement form.
-    pub(super) fn tech_owner(&self) -> &'static crate::sim_world::WorldCell {
-        self.owner.or(self.scope.owner).expect("live HUD technology query")
-    }
-
     /// Copy the requested facts from the catalog retained by this form's owner.
-    pub(super) fn class_at<R>(&self, index: i64, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
+    pub(super) fn class_at<R>(
+        &self,
+        index: i64,
+        read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
+        sim_world: &ee_sim::World,
+    ) -> Option<R> {
+        self.owner?;
         let slot = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
-        self.owner?.inspect(std::panic::Location::caller(), |world| world.class(slot).map(read))
+        {
+            let world = &*sim_world;
+            world.class(slot).map(read)
+        }
     }
 
     /// The first operation on a live form retains its placement session across
@@ -108,7 +112,14 @@ impl<'a> FormCallHead<'a> {
 }
 
 /// Form actions on the call's text, HUD model and language strings.
-pub(crate) fn main_form(call: &mut FormCallHead, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> Option<i64> {
+pub(crate) fn main_form(
+    call: &mut FormCallHead,
+    op: u32,
+    a: i64,
+    b: i64,
+    io: &mut EeScreensMainFormIo,
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
     let form = call.o.mForm;
     Some(match op {
         // ---- the viewport's view rectangle: only the original's replay reads it, before any viewport exists
@@ -205,20 +216,26 @@ pub(crate) fn main_form(call: &mut FormCallHead, op: u32, a: i64, b: i64, io: &m
                     call.owner.or(call.scope.owner).expect("captured selection world"),
                     form,
                     false,
+                    sim_world,
                 );
             } else {
-                crate::screens::ui14a_direct::update_command(form, None);
+                crate::screens::ui14a_direct::update_command(
+                    call.owner.or(call.scope.owner).expect("command session"),
+                    form,
+                    None,
+                    sim_world,
+                );
             }
             0
         }
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE => {
-            crate::screens::camera_ffi::pointer(super::camera::View::Game);
+            crate::screens::camera_ffi::pointer(super::camera::View::Game, sim_world);
             0
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
             #[cfg(not(test))]
-            super::hud_shortcuts::live::Owner::Hud(super::ui14a_direct::Shortcuts(form.cast())).dispatch();
+            super::hud_shortcuts::live::Owner::Hud(super::ui14a_direct::Shortcuts(form.cast())).dispatch(sim_world);
             0
         }
         EE_SCREENS_MF_OP_BASE => {
@@ -281,20 +298,20 @@ impl CallText {
 /// A status update owns its text. The group retains the box between updates.
 #[derive(Default)]
 pub(crate) struct BoxCallHead {
-    pub(super) owner: Option<&'static crate::sim_world::WorldCell>,
     pub(crate) o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects,
     pub(crate) text: CallText,
 }
 
-impl BoxCallHead {
-    pub(super) fn owner(&self) -> &'static crate::sim_world::WorldCell {
-        self.owner.unwrap_or_else(crate::sim_world::cell)
-    }
-}
-
 /// Lock the shared status fields for one GET or SET only. All other operations
 /// may call back into the UI without holding the lock.
-pub(crate) fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn status_box(
+    call: &mut BoxCallHead,
+    op: u32,
+    a: i64,
+    b: i64,
+    c: i64,
+    sim_world: &ee_sim::World,
+) -> Option<i64> {
     use crate::screens::status_box::*;
     if op == EE_SCREENS_BOX_OP_FORMAT {
         let (b, c) = (b as i32, c as i32);
@@ -312,7 +329,7 @@ pub(crate) fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64
     }
     if op == EE_SCREENS_BOX_OP_IN_CINEMATIC {
         // SAFETY: the UI thread holds the world's lock over the box's update
-        return Some(super::hud_views::dispatch(|screen| screen.in_cinematic()) as i64);
+        return Some(ee_sim::world::WorldView::from_world(sim_world).is_some_and(|w| w.in_cinematic()) as i64);
     }
     if !matches!(op, EE_SCREENS_BOX_OP_GET | EE_SCREENS_BOX_OP_SET) {
         return None;
@@ -343,7 +360,7 @@ pub(crate) fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64
 /// The main game form's events' ops of the screens' host (`EEScreensMainGameCall`, main_game.rs
 /// `EE_SCREENS_GAME_MG_*`) on the form's record (`EeScreensMainFormFields`) and its controls: `form` the event's
 /// form (the main game form).
-pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
+pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32, sim_world: &ee_sim::World) -> Option<u32> {
     use crate::screens::main_game::*;
     let field = |f: &mut dyn FnMut(&mut crate::screens::main_form_fields::EeScreensMainFormFields) -> u32| {
         super::main_form_fields::with_fields(form as usize, f)
@@ -361,7 +378,7 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
         EE_SCREENS_GAME_MG_DIALOG_SHOWN => {
             let shown = crate::iced_ui::hud_model::dialog::shown();
             // SAFETY: the UI thread holds the world over its events
-            Some((shown || super::hud_views::dispatch(|screen| screen.in_cinematic())) as u32)
+            Some((shown || ee_sim::world::WorldView::from_world(sim_world).is_some_and(|w| w.in_cinematic())) as u32)
         }
         _ => None,
     }
@@ -373,7 +390,6 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
 pub struct EeScreensCursorRead<'a> {
     // The frame owns the world throughout one cursor update, including pick and release.
     pub(super) owner: Option<&'a crate::sim_world::WorldCell>,
-    pub(super) token: &'a ee_sim::world::WorldRead<'a>,
     pub(crate) player: *mut c_void,
     pub(crate) group: *mut c_void,
     pub(crate) first: *mut c_void,
@@ -382,9 +398,9 @@ pub struct EeScreensCursorRead<'a> {
 
 #[cfg(test)]
 impl<'a> EeScreensCursorRead<'a> {
-    pub(crate) fn empty(token: &'a ee_sim::world::WorldRead<'a>) -> Self {
+    pub(crate) fn empty(_token: &'a ee_sim::world::WorldRead<'a>) -> Self {
         let null = core::ptr::null_mut();
-        Self { owner: None, token, player: null, group: null, first: null, target: null }
+        Self { owner: None, player: null, group: null, first: null, target: null }
     }
 }
 
@@ -392,10 +408,18 @@ impl<'a> EeScreensCursorRead<'a> {
 /// selected unit's, the target's (the picked `mTarget`), the selection's unit `a` and its cargo `b`; positions and
 /// ranges into `f`. The tests that are a unit's or class's method (gathering, healing, converting, attacking a
 /// class, the protection, the aim) stay the C++'s.
-pub(crate) fn cursor(read: &EeScreensCursorRead, op: u32, a: u32, b: u32, f: &mut [f32; 3]) -> Option<i32> {
+pub(crate) fn cursor(
+    read: &EeScreensCursorRead,
+    op: u32,
+    a: u32,
+    b: u32,
+    f: &mut [f32; 3],
+    sim_world: &ee_sim::World,
+) -> Option<i32> {
     use crate::screens::cursor::*;
     use ee_sim::world::{GroupView, PlayerView, UnitView};
-    let EeScreensCursorRead { owner: _, token: t, player, group, first, target } = *read;
+    let t = &ee_sim::world::WorldRead::borrowed(sim_world);
+    let EeScreensCursorRead { owner: _, player, group, first, target } = *read;
     let unit = |h: *mut c_void| ee_sim::world::UnitView::of(t, h as u64);
     let selected = || {
         let g = GroupView::of(t, group as u64)?;

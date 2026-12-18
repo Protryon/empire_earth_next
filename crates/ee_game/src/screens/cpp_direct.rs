@@ -11,13 +11,13 @@ pub fn physics_post_init() {
 }
 
 /// `ee_physics_run_owed_ticks(gPhysics)`.
-pub fn physics_run_owed_ticks() {
+pub fn physics_run_owed_ticks(_sim_world: &mut ee_sim::World) {
     crate::physics::ee_physics_run_owed_ticks(get!(gPhysics));
 }
 
 /// `ee_physics_init(gPhysics)`.
-pub fn physics_init() {
-    crate::physics::ee_physics_init(get!(gPhysics));
+pub fn physics_init(sim_world: &mut ee_sim::World) {
+    crate::physics::ee_physics_init(get!(gPhysics), sim_world);
 }
 
 /// `ee_physics_post(gPhysics, 0x508)` (the dialog shown).
@@ -26,8 +26,12 @@ pub fn sc_mg_show_dialog() -> u32 {
 }
 
 /// `EEUIManager::CreateScenarioEditor` on gUIManager.
-pub fn ug_create_editor() {
-    crate::screens::ui_manager_calls::create_editor(&mut crate::screens::game_cpp::Ffi, get!(gUIManager) as usize);
+pub fn ug_create_editor(sim_world: &mut ee_sim::World) {
+    crate::screens::ui_manager_calls::create_editor(
+        &mut crate::screens::game_cpp::Ffi,
+        get!(gUIManager) as usize,
+        sim_world,
+    );
 }
 
 /// `ee_gamecpp_startup_set_data_paths()`.
@@ -36,13 +40,13 @@ pub fn set_data_paths() {
 }
 
 /// `ee_gamecpp_startup_data_paths()` (the single player screen's).
-pub fn rc_show_single_player() {
-    crate::gamecpp::startup::ee_gamecpp_startup_data_paths();
+pub fn rc_show_single_player(sim_world: &mut ee_sim::World) {
+    crate::gamecpp::startup::ee_gamecpp_startup_data_paths(sim_world);
 }
 
 /// `exit_game()`.
-pub fn rc_go_exit() {
-    crate::gamecpp::utilities::exit_game();
+pub fn rc_go_exit(sim_world: &mut ee_sim::World) {
+    crate::gamecpp::utilities::exit_game(sim_world);
 }
 
 /// `is_not_korean()`.
@@ -61,36 +65,41 @@ pub fn mfb_release_grab_scroll() {
 }
 
 /// `&gWorld` (gamecpp global_objects.rs' storage).
-fn world() -> *mut core::ffi::c_void {
-    crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast()
+fn world(sim_world: &ee_sim::World) -> *mut core::ffi::c_void {
+    sim_world.shared.host_world_ptr().cast()
 }
 
 /// `gWorld.ClearGhostUnits()`.
-pub fn world_clear_ghosts(rec: &super::hud_direct::FormCallHead) {
+pub fn world_clear_ghosts(rec: &super::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
     if let Some(owner) = rec.owner {
-        crate::gamecpp::world::clear_ghosts(owner);
+        crate::gamecpp::world::clear_ghosts(owner, sim_world);
     }
 }
 
 /// `gWorld.mMap->PrepareSave()` (scenario/RTS 5: was EEUserInterface.cpp's shim).
-pub fn ug_prepare_save() {
-    crate::gamecpp::map::prepare_save();
+pub fn ug_prepare_save(sim_world: &mut ee_sim::World) {
+    crate::gamecpp::map::prepare_save(sim_world);
 }
 
 /// `gWorld.RestartUnits()`.
-pub fn ug_restart_units() {
-    super::hud_views::dispatch(|screen| {
-        if let Some(owner) = screen.owner {
-            crate::gamecpp::world::ee_gamecpp_world_sight_all(owner, world(), true);
-        }
-    });
+pub fn ug_restart_units(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::world::ee_gamecpp_world_sight_all(owner, true, sim_world);
 }
 
 /// The world's computer players given the AI their game options name (a scenario's or the editor's seats).
-pub fn ug_apply_engines(owner: &crate::sim_world::WorldCell, seed: u32) {
+pub fn ug_apply_engines(owner: &crate::sim_world::WorldCell, seed: u32, sim_world: &mut ee_sim::World) {
     // TestScenario can restart the edited map without rebuilding its roster.
-    owner.update(std::panic::Location::caller(), |arena| arena.set_ai_seed(seed));
-    crate::gamecpp::world::apply_engines(owner, world() as usize, seed, crate::gamecpp::state::Start::New);
+    ({
+        let arena = &mut *sim_world;
+        arena.set_ai_seed(seed)
+    });
+    crate::gamecpp::world::apply_engines(
+        owner,
+        world(sim_world) as usize,
+        seed,
+        crate::gamecpp::state::Start::New,
+        sim_world,
+    );
 }
 
 /// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).
@@ -99,9 +108,9 @@ pub fn sc_cl_unpause() {
 }
 
 /// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
-pub fn ug_max_players(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
-    let max = crate::gamecpp::records::world_fields().mMaxPlayers;
-    crate::gamecpp::world::ee_gamecpp_world_set_count(owner, world(), false, max as u32);
+pub fn ug_max_players(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
+    let max = crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers;
+    crate::gamecpp::world::ee_gamecpp_world_set_count(owner, world(sim_world), false, max as u32, sim_world);
 }
 
 /// `gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim; nonzero -> true, as the C++ `bool` return).

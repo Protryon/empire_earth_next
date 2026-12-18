@@ -49,6 +49,7 @@ pub(super) fn units_in_rectangle_in(
     recording: &crate::app::capture::Recording,
     [left, top, right, bottom]: [f32; 4],
     units: &mut Vec<u64>,
+    _sim_world: &crate::World,
 ) -> i32 {
     let session = Session::borrowed(recording);
     let floor = ee_base::math::um::floor;
@@ -82,7 +83,13 @@ pub(super) fn recorded_id(record: &uu::UuView) -> i64 {
 }
 
 /// The actor, terrain and occupants belong to the same map read.
-pub(super) fn stand_check(reader: &mut super::uu_cases::View<'_>, [x, y]: Tile, unit: u64, tile: u64) -> bool {
+pub(super) fn stand_check(
+    reader: &mut super::uu_cases::View<'_>,
+    [x, y]: Tile,
+    unit: u64,
+    tile: u64,
+    _sim_world: &crate::World,
+) -> bool {
     let (record, session) = recorded_actor(reader.0, unit);
     let n = Note::for_session(8, Some(session));
     n.i(x.into()).i(y.into()).i(recorded_id(&record));

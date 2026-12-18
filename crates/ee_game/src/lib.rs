@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! The game's Rust static library. `include/rust/ee_rust.h` is generated from the `extern "C"` items here
 //! (`cargo run -p xtask -- cbindgen`).
 
@@ -106,39 +107,43 @@ pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world
 pub fn init_with_owner(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
-    #[cfg(not(test))]
-    sim_world::init_embedded();
-    let (owner, session) = init_game(log);
+    static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
+    let owner = OWNER.get_or_init(sim_world::WorldCell::embedded);
+    let (owner, session) = init_game(owner, log);
+    crate::cp_engine::load_manifest(&session.shared.log);
     session.ai.configure_modules(cp_engine::lua_modules());
     (owner, session)
 }
 
 /// The game entry keeps the same owner for its startup and shutdown work.
 fn init_game(
+    owner: &'static sim_world::WorldCell,
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
     ee_base::panic::install(log);
-    let owner = sim_world::cell();
     #[cfg(not(test))]
     let session = owner.publish();
     #[cfg(not(test))]
     session.ai.configure(ai_host::inputs());
-    #[cfg(not(test))]
-    if let Some(driver) = sim_driver::driver::driver() {
-        session.shared.log.attach_diagnostics(std::io::stderr());
-        driver.prepare_recording(owner, &session.shared);
-    }
-    // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
-    #[cfg(not(test))]
-    // SAFETY: called once at startup before any game thread reads global objects
-    unsafe {
-        gamecpp::global_objects::init_globals(owner, &session.shared.camera);
-    }
-    // The database tree belongs to the active world's technology store.
-    owner.update(std::panic::Location::caller(), |world| {
-        let store = world.tech_mut();
-        let tree = store.global_tree();
-        store.initialize_tree(tree);
+    owner.update(std::panic::Location::caller(), |sim_world| {
+        #[cfg(not(test))]
+        if let Some(driver) = sim_driver::driver::driver() {
+            session.shared.log.attach_diagnostics(std::io::stderr());
+            driver.prepare_recording(owner, &session.shared, sim_world);
+        }
+        // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
+        #[cfg(not(test))]
+        // SAFETY: called once at startup before any game thread reads global objects
+        unsafe {
+            gamecpp::global_objects::init_globals(owner, &session.shared.camera, sim_world);
+        }
+        // The database tree belongs to the active world's technology store.
+        ({
+            let world = &mut *sim_world;
+            let store = world.tech_mut();
+            let tree = store.global_tree();
+            store.initialize_tree(tree);
+        });
     });
     #[cfg(test)]
     let session = Default::default();
@@ -213,23 +218,25 @@ pub mod test_fixture;
 pub fn run_aoc(args: &[String]) -> i32 {
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
     let _graphics = graphics_owner::start();
+    static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
+    let owner = OWNER.get_or_init(sim_world::WorldCell::new);
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
-        return gamecpp::posix_main::run(args);
+        return gamecpp::posix_main::run(owner, args);
     }
     let args = args.to_owned();
-    ee_base::plat_winit::run(move || run_windowed(&args), rts::graphics::redraw_requested)
+    ee_base::plat_winit::run(move || run_windowed(owner, &args), rts::graphics::redraw_requested)
 }
 
-fn run_windowed(args: &[String]) -> i32 {
+fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {
     #[cfg(windows)]
     {
         let cmd = if args.len() > 1 { args[1..].join(" ") } else { String::new() };
-        gamecpp::entry::run(&cmd)
+        gamecpp::entry::run(owner, &cmd)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args)
+        gamecpp::posix_main::run(owner, args)
     }
 }
 
@@ -237,12 +244,14 @@ fn run_windowed(args: &[String]) -> i32 {
 pub fn run_sim(args: &[String]) -> i32 {
     // the headless session's own media (its model cache; it never draws)
     let _graphics = graphics_owner::start();
+    static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
+    let owner = OWNER.get_or_init(sim_world::WorldCell::new);
     #[cfg(windows)]
     {
-        sim_driver::ffi::sim_main(args)
+        sim_driver::ffi::sim_main(owner, args)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args)
+        gamecpp::posix_main::run(owner, args)
     }
 }

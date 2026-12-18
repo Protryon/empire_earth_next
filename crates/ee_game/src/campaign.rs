@@ -59,7 +59,7 @@ use EeCampaignCpp as O;
 type P = usize;
 
 #[cfg(test)]
-fn h_impl(op: O<'_>, _: P, _: &mut Vec<u8>) -> i64 {
+fn h_impl(op: O<'_>, _: P, _: &mut Vec<u8>, _sim_world: &mut ee_sim::World) -> i64 {
     panic!("campaign host unavailable in tests ({op:?})")
 }
 
@@ -70,13 +70,13 @@ fn mbs_icmp(a: &[u8], b: &[u8]) -> i32 {
     ee_base::plat_core::utf8::compare_folded(a, b)
 }
 
-fn h(op: O<'_>, p: P) -> i64 {
-    h_impl(op, p, &mut Vec::new())
+fn h(op: O<'_>, p: P, sim_world: &mut ee_sim::World) -> i64 {
+    h_impl(op, p, &mut Vec::new(), sim_world)
 }
 
-fn text(op: O<'_>, p: P) -> Vec<u8> {
+fn text(op: O<'_>, p: P, sim_world: &mut ee_sim::World) -> Vec<u8> {
     let mut out = Vec::new();
-    h_impl(op, p, &mut out);
+    h_impl(op, p, &mut out, sim_world);
     out
 }
 
@@ -159,8 +159,8 @@ fn get_tag(archive: P, name: &[u8], value: &mut Vec<u8>) -> i32 {
 }
 
 /// "<startup volume><startup directory>Users\<user>\<file>" as a new spec (the caller deletes it).
-fn user_spec(user: &[u8], file: &[u8]) -> FileHandle {
-    let directory = cat(&[&text(O::StartupDirectory, 0), b"Users\\", user, b"\\"]);
+fn user_spec(user: &[u8], file: &[u8], sim_world: &mut ee_sim::World) -> FileHandle {
+    let directory = cat(&[&text(O::StartupDirectory, 0, sim_world), b"Users\\", user, b"\\"]);
     new_spec(&directory, file)
 }
 
@@ -244,9 +244,9 @@ fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> fs::
     line.save(file)
 }
 
-fn user_file(user: &[u8], tail: &[&[u8]]) -> Vec<u8> {
-    let volume = text(O::StartupVolume, 0);
-    let directory = text(O::StartupDirectory, 0);
+fn user_file(user: &[u8], tail: &[&[u8]], sim_world: &mut ee_sim::World) -> Vec<u8> {
+    let volume = text(O::StartupVolume, 0, sim_world);
+    let directory = text(O::StartupDirectory, 0, sim_world);
     let mut parts: Vec<&[u8]> = vec![&volume, &directory, b"Users\\", user, b"\\"];
     parts.extend_from_slice(tail);
     cat(&parts)
@@ -261,11 +261,18 @@ impl EeCampaignProgress {
 
     /// `Load`: the player's progress archive for a campaign (its completed scenarios, their civ points and saved
     /// civilizations, optionally extracted to the player's folder); cleared on an error; no archive is no error.
-    pub fn load(&mut self, user: &[u8], campaign: &[u8], checksum: u32, extract: bool) -> i32 {
+    pub fn load(
+        &mut self,
+        user: &[u8],
+        campaign: &[u8],
+        checksum: u32,
+        extract: bool,
+        sim_world: &mut ee_sim::World,
+    ) -> i32 {
         let checksum_text = format!("{}", checksum as i32);
         let mut path = FsPath::default();
         add_user_directory(&mut path, user);
-        let file = c_string(&cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0)]));
+        let file = c_string(&cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0, sim_world)]));
         let (spec, mut result) = split_found(path_find_file(&path, &file));
         let mut archive: P = 0;
         if result == ERROR_OK {
@@ -304,7 +311,8 @@ impl EeCampaignProgress {
                     if !extract {
                         continue;
                     }
-                    let destination = c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]));
+                    let destination =
+                        c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION], sim_world));
                     result = memory.copy_to_disk(&destination, false).code();
                     if result != ERROR_OK {
                         break;
@@ -333,18 +341,19 @@ impl EeCampaignProgress {
         campaign: &[u8],
         scenario: &[u8],
         checksum: u32,
+        sim_world: &mut ee_sim::World,
     ) -> i32 {
         let mut path = FsPath::default();
-        if built_in_campaign(campaign) != 0 {
+        if built_in_campaign(campaign, sim_world) != 0 {
             return ERROR_OK;
         }
         let mut extracted = false;
         let mut key: Vec<u8> = Vec::new();
-        let mut result = self.load(user, campaign, checksum, false);
+        let mut result = self.load(user, campaign, checksum, false, sim_world);
         if result == ERROR_OK {
             let checksum_text = format!("{}", checksum as i32);
             add_user_directory(&mut path, user);
-            let file = c_string(&cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0)]));
+            let file = c_string(&cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0, sim_world)]));
             let spec;
             (spec, result) = split_found(path_find_file(&path, &file));
             if result == ERROR_OK {
@@ -373,13 +382,13 @@ impl EeCampaignProgress {
                             Err(status) => result = status,
                             Ok(mut memory) => {
                                 let destination =
-                                    c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]));
+                                    c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION], sim_world));
                                 result = memory.copy_to_disk(&destination, false).code();
                                 if result == ERROR_OK {
                                     extracted = true;
-                                    result = h(O::ApplyCivilization(owner, &c_string(&key)), 0) as i32;
+                                    result = h(O::ApplyCivilization(owner, &c_string(&key)), 0, sim_world) as i32;
                                     if result == ERROR_OK && available > 0 {
-                                        h(O::AddPoints(available), 0);
+                                        h(O::AddPoints(available), 0, sim_world);
                                     }
                                 }
                             }
@@ -405,16 +414,23 @@ impl EeCampaignProgress {
 
     /// `SaveCompletedScenario`: the current civilization saved, then the player's progress archive rewritten with
     /// every completed scenario, its civ points and civilization file.
-    pub fn save_completed_scenario(&mut self, user: &[u8], campaign: &[u8], scenario: &[u8], checksum: u32) -> i32 {
+    pub fn save_completed_scenario(
+        &mut self,
+        user: &[u8],
+        campaign: &[u8],
+        scenario: &[u8],
+        checksum: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> i32 {
         let key = make_key(campaign, scenario, checksum);
         let checksum_text = format!("{}", checksum as i32);
         let mut path = FsPath::default();
         add_user_directory(&mut path, user);
-        let available = h(O::AvailablePoints, 0) as i32;
+        let available = h(O::AvailablePoints, 0, sim_world) as i32;
         let already = self.completed.iter().any(|c| c.as_slice() == scenario);
-        h(O::CivBuilderEdit, 0);
+        h(O::CivBuilderEdit, 0, sim_world);
         let key_c = c_string(&key);
-        let mut result = h(O::CivBuilderSave(&key_c), 0) as i32;
+        let mut result = h(O::CivBuilderSave(&key_c), 0, sim_world) as i32;
         if result == ERROR_OK {
             if !already {
                 self.count = self.count.wrapping_add(1);
@@ -422,8 +438,8 @@ impl EeCampaignProgress {
                 self.keys.push(key.clone());
                 self.points.push(available);
             }
-            let file = cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0)]);
-            let spec = user_spec(user, &file);
+            let file = cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0, sim_world)]);
+            let spec = user_spec(user, &file, sim_world);
             let archive = archive_new(spec);
             let set = |name: &[u8], value: &[u8]| {
                 file_archive::with(archive, |file| file.set_tag(list_name(name), list_name(value)));
@@ -618,23 +634,23 @@ fn scenario_stem(line: &[u8]) -> &[u8] {
 
 /// `EECampaign::Load`: the campaign archive's tags (the required civilization, " " for none), its decrypted password
 /// and scenario list (each scenario checked on disk when asked, its extension dropped); false with an error text.
-pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
+pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool, sim_world: &mut ee_sim::World) -> bool {
     let file = c_string(file);
     let mut spec = FileHandle::NULL;
     let mut result = false;
-    if h(O::DataPathFindFile(&file, &mut spec), 0) as i32 == ERROR_OK {
+    if h(O::DataPathFindFile(&file, &mut spec), 0, sim_world) as i32 == ERROR_OK {
         let archive = archive_new(spec);
         if archive_open(archive) == ERROR_OK {
             if load_tags(campaign, archive) {
-                let list_file = c_string(&scenario_list_file());
+                let list_file = c_string(&scenario_list_file(sim_world));
                 if let Ok(mut file) = archive_member(archive, &list_file) {
                     let mut names = Vec::new();
                     result = true;
                     while let Some(line) = read_scenario_line(&mut file) {
                         if check {
                             let path = c_string(&cat(&[b"Scenarios\\", &line]));
-                            if h(O::DataPathExists(&path), 0) == 0 {
-                                format_error(error, IDS_SCENARIO_DIDNT_EXIST_ON_DISK, &[&line]);
+                            if h(O::DataPathExists(&path), 0, sim_world) == 0 {
+                                format_error(error, IDS_SCENARIO_DIDNT_EXIST_ON_DISK, &[&line], sim_world);
                                 names.clear();
                                 result = false;
                                 break;
@@ -644,18 +660,18 @@ pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
                     }
                     replace_scenarios(campaign, names);
                 } else {
-                    h(O::ErrorReadingTag, error);
+                    h(O::ErrorReadingTag, error, sim_world);
                 }
             } else {
-                h(O::ErrorReadingTag, error);
+                h(O::ErrorReadingTag, error, sim_world);
             }
         } else {
-            h(O::ErrorCouldntOpen, error);
+            h(O::ErrorCouldntOpen, error, sim_world);
         }
         archive_delete(archive);
         spec.free();
     } else {
-        h(O::ErrorCouldntOpen, error);
+        h(O::ErrorCouldntOpen, error, sim_world);
     }
     result
 }
@@ -696,9 +712,9 @@ pub(crate) fn required_civ(campaign: P) -> Vec<u8> {
     field_text(campaign, Field::RequiredCiv)
 }
 
-fn wide_append(wide: P, value: &[u8]) {
+fn wide_append(wide: P, value: &[u8], sim_world: &mut ee_sim::World) {
     let value = c_string(value);
-    h(O::WideAppend(&value), wide);
+    h(O::WideAppend(&value), wide, sim_world);
 }
 
 pub(crate) fn scenario_count(campaign: P) -> usize {
@@ -744,22 +760,22 @@ fn add_media(files: &mut Vec<Vec<u8>>, file: &[u8]) {
 }
 
 /// `gDataPath->FindFile(UString(file), spec)`: the found spec (the caller deletes it).
-fn find_data(file: &[u8]) -> Option<FileHandle> {
+fn find_data(file: &[u8], sim_world: &mut ee_sim::World) -> Option<FileHandle> {
     let file = c_string(file);
     let mut spec = FileHandle::NULL;
-    (h(O::DataPathFindFile(&file, &mut spec), 0) as i32 == ERROR_OK).then_some(spec)
+    (h(O::DataPathFindFile(&file, &mut spec), 0, sim_world) as i32 == ERROR_OK).then_some(spec)
 }
 
-fn data_exists(file: &[u8]) -> bool {
+fn data_exists(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let file = c_string(file);
-    h(O::DataPathExists(&file), 0) != 0
+    h(O::DataPathExists(&file), 0, sim_world) != 0
 }
 
 /// `NotArchived`: the file lies outside the game's archives.
-fn not_archived(file: &[u8]) -> bool {
+fn not_archived(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let file = c_string(file);
     let mut archived = false;
-    h(O::ArchiveStatus(&file, &mut archived), 0);
+    h(O::ArchiveStatus(&file, &mut archived), 0, sim_world);
     !archived
 }
 
@@ -776,17 +792,17 @@ fn find(text: &[u8], needle: &[u8]) -> usize {
 }
 
 /// `sprintf(*error, <string id>, args...)` (at most two `%s` arguments).
-fn format_error(error: P, id: i64, args: &[&[u8]]) {
+fn format_error(error: P, id: i64, args: &[&[u8]], sim_world: &mut ee_sim::World) {
     let format = WStr::new();
-    h(O::ResourceString(id), format.0);
+    h(O::ResourceString(id), format.0, sim_world);
     let first = c_string(args.first().copied().unwrap_or(b""));
     let second = c_string(args.get(1).copied().unwrap_or(b""));
-    h(O::Sprintf(format.0, &first, &second), error);
+    h(O::Sprintf(format.0, &first, &second), error, sim_world);
 }
 
-fn resource_text(id: i64) -> Vec<u8> {
+fn resource_text(id: i64, sim_world: &mut ee_sim::World) -> Vec<u8> {
     let wide = WStr::new();
-    h(O::ResourceString(id), wide.0);
+    h(O::ResourceString(id), wide.0, sim_world);
     crate::gamecpp::wstr::bytes(wide.0)
 }
 
@@ -811,8 +827,8 @@ pub fn decrypt_password(password: &[u8]) -> Vec<u8> {
 }
 
 /// `GetScenarioListFile`: "Campaigns\<prefix>ScenarioList.txt".
-fn scenario_list_file() -> Vec<u8> {
-    cat(&[b"Campaigns\\", &text(O::ScenarioPrefix, 0), SCENARIO_LIST_KEY])
+fn scenario_list_file(sim_world: &mut ee_sim::World) -> Vec<u8> {
+    cat(&[b"Campaigns\\", &text(O::ScenarioPrefix, 0, sim_world), SCENARIO_LIST_KEY])
 }
 
 /// A spec of "<startup volume><directory><file>" (the caller deletes it).
@@ -859,6 +875,7 @@ fn list_effect_sound(
     files: &mut Vec<Vec<u8>>,
     error: &mut Vec<u8>,
     prefixed: bool,
+    sim_world: &mut ee_sim::World,
 ) -> bool {
     use ee_sim::scenario::ids::{
         EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
@@ -872,14 +889,14 @@ fn list_effect_sound(
         return true;
     }
     let name = cat(&[b"Sounds\\", sound]);
-    let mut file = sound_file(&name, &mut |file| data_exists(file));
+    let mut file = sound_file(&name, &mut |file| data_exists(file, sim_world));
     if file.is_empty() {
         *error = cat(&[&name, b"\n"]);
         return false;
     }
-    if not_archived(&file) {
+    if not_archived(&file, sim_world) {
         if prefixed {
-            file = prefixed_at(&file, sound, &text(O::ScenarioPrefix, 0));
+            file = prefixed_at(&file, sound, &text(O::ScenarioPrefix, 0, sim_world));
         }
         add_media(files, &file);
     }
@@ -888,14 +905,20 @@ fn list_effect_sound(
 
 /// `ListEffectSounds`: the sounds of every effect of the scenario's saved scenario manager; the missing ones'
 /// names appended to `error`.
-fn list_effect_sounds(file: &[u8], files: &mut Vec<Vec<u8>>, error: &mut Vec<u8>, prefixed: bool) -> bool {
-    let Ok(effects) = crate::gamecpp::persist_save::load_scenario_effects(file) else {
+fn list_effect_sounds(
+    file: &[u8],
+    files: &mut Vec<Vec<u8>>,
+    error: &mut Vec<u8>,
+    prefixed: bool,
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    let Ok(effects) = crate::gamecpp::persist_save::load_scenario_effects(file, sim_world) else {
         return false;
     };
     let mut result = true;
     let mut missing = Vec::new();
     for (ty, action, sound) in &effects {
-        if !list_effect_sound((*ty, *action, sound.as_slice()), files, &mut missing, prefixed) {
+        if !list_effect_sound((*ty, *action, sound.as_slice()), files, &mut missing, prefixed, sim_world) {
             result = false;
             error.extend_from_slice(&missing);
         }
@@ -943,23 +966,31 @@ fn header_media(
 
 /// `ListScenarioMedia`: a scenario's media files (lower case) and effect sounds that are not archived into the list
 /// (no duplicates); false with an error naming the missing ones (or the differing scenario).
-fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error: P, prefixed: bool) -> bool {
+fn list_scenario_media(
+    campaign: P,
+    file: &[u8],
+    files: &mut Vec<Vec<u8>>,
+    error: P,
+    prefixed: bool,
+    sim_world: &mut ee_sim::World,
+) -> bool {
     let mut media_error = Vec::new();
     let mut result = false;
     let mut media_failed = false;
-    if let Some(spec) = find_data(file) {
-        let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
-        let loaded = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec);
+    if let Some(spec) = find_data(file, sim_world) {
+        let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new(sim_world) as usize;
+        let loaded =
+            crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec, sim_world);
         if loaded == ERROR_OK {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = crate::gamecpp::persist_parts::hdr_media(header, |src| {
                 [src[4].bytes().to_vec(), src[6].bytes().to_vec()]
             });
-            let prefix = prefixed.then(|| text(O::ScenarioPrefix, 0));
-            match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes())) {
+            let prefix = prefixed.then(|| text(O::ScenarioPrefix, 0, sim_world));
+            match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
                 Ok(media) => {
                     for item in media {
-                        if !not_archived(&item) {
+                        if !not_archived(&item, sim_world) {
                             continue;
                         }
                         add_media(files, &lower(&item));
@@ -971,7 +1002,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
                     media_failed = true;
                 }
             }
-            if !list_effect_sounds(file, files, &mut media_error, prefixed) {
+            if !list_effect_sounds(file, files, &mut media_error, prefixed, sim_world) {
                 result = false;
                 media_failed = true;
             }
@@ -981,11 +1012,11 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
     }
     if !result {
         if media_failed {
-            format_error(error, IDS_FILES_BELOW_ARE_USED_IN_SCENARIO, &[file]);
-            wide_append(error, &cat(&[b"\n\n", &media_error]));
+            format_error(error, IDS_FILES_BELOW_ARE_USED_IN_SCENARIO, &[file], sim_world);
+            wide_append(error, &cat(&[b"\n\n", &media_error]), sim_world);
         } else {
             let name = field_text(campaign, Field::Name);
-            format_error(error, IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, &[&name, file]);
+            format_error(error, IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, &[&name, file], sim_world);
         }
     }
     result
@@ -993,9 +1024,16 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
 
 /// `ListScenarioFiles`: every scenario file (when `add`; optionally prefixed) with its media and sounds, then the
 /// background image; false at the first scenario whose files are missing.
-pub fn list_scenario_files(campaign: P, files: &mut Vec<Vec<u8>>, error: P, add: bool, prefixed: bool) -> bool {
-    let extension = text(O::ScenarioExtension, 0);
-    let prefix = text(O::ScenarioPrefix, 0);
+pub fn list_scenario_files(
+    campaign: P,
+    files: &mut Vec<Vec<u8>>,
+    error: P,
+    add: bool,
+    prefixed: bool,
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    let extension = text(O::ScenarioExtension, 0, sim_world);
+    let prefix = text(O::ScenarioPrefix, 0, sim_world);
     let mut result = true;
     for scenario in scenarios(campaign) {
         let file = cat(&[b"Scenarios\\", &scenario, &extension]);
@@ -1005,12 +1043,12 @@ pub fn list_scenario_files(campaign: P, files: &mut Vec<Vec<u8>>, error: P, add:
                 &if prefixed { cat(&[b"Scenarios\\", &prefix, &scenario, &extension]) } else { file.clone() },
             );
         }
-        if !list_scenario_media(campaign, &file, files, error, prefixed) {
+        if !list_scenario_media(campaign, &file, files, error, prefixed, sim_world) {
             result = false;
             break;
         }
     }
-    let none = resource_text(IDS_SE_MAP_NONE);
+    let none = resource_text(IDS_SE_MAP_NONE, sim_world);
     let background = field_text(campaign, Field::Background);
     if !background.is_empty() && background != none {
         list_push(files, &cat(&[b"Scenarios\\", if prefixed { &prefix } else { b"" }, &background]));
@@ -1020,14 +1058,19 @@ pub fn list_scenario_files(campaign: P, files: &mut Vec<Vec<u8>>, error: P, add:
 
 /// `CopyScenarioFiles`: each file of `sources` copied beside itself under the prefixed name `copies` gets (the
 /// prefixed list, filled here); whether every one was copied.
-fn copy_scenario_files(campaign: P, sources: &[Vec<u8>], copies: &mut Vec<Vec<u8>>) -> bool {
+fn copy_scenario_files(
+    campaign: P,
+    sources: &[Vec<u8>],
+    copies: &mut Vec<Vec<u8>>,
+    sim_world: &mut ee_sim::World,
+) -> bool {
     let error = WStr::new();
     let mut result = false;
-    if list_scenario_files(campaign, copies, error.0, true, true) {
+    if list_scenario_files(campaign, copies, error.0, true, true, sim_world) {
         let mut copied = 0;
         for (k, copy) in copies.iter().enumerate() {
             let Some(source) = sources.get(k) else { break };
-            let Some(spec) = find_data(source) else { break };
+            let Some(spec) = find_data(source, sim_world) else { break };
             let path = spec.with(|f| f.spec().full_path_bytes());
             let position = find(&lower(&path), &lower(source)).min(path.len());
             let destination = c_string(&cat(&[&path[..position], copy]));
@@ -1045,12 +1088,12 @@ fn copy_scenario_files(campaign: P, sources: &[Vec<u8>], copies: &mut Vec<Vec<u8
 
 /// `CreateScenarioList`: the scenario list (a scenario file name per line) written to `file` in the campaign's
 /// directory; false with an error text.
-fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
+fn create_scenario_list(campaign: P, file: &[u8], error: P, sim_world: &mut ee_sim::World) -> bool {
     let mut spec = new_spec(&field_text(campaign, Field::Directory), file);
     let _ = spec.delete();
     let mut result = spec.create().and_then(|()| spec.open(2));
     if result.is_ok() {
-        let extension = text(O::ScenarioExtension, 0);
+        let extension = text(O::ScenarioExtension, 0, sim_world);
         for scenario in scenarios(campaign) {
             result = write_scenario_line(&mut spec, &cat(&[&scenario, &extension]));
             if result.is_err() {
@@ -1058,10 +1101,10 @@ fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
             }
         }
         if result.is_err() {
-            h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error);
+            h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error, sim_world);
         }
     } else {
-        h(O::ResourceString(IDS_COULDNT_OPEN_CAMPAIGN_FOR_WRITING), error);
+        h(O::ResourceString(IDS_COULDNT_OPEN_CAMPAIGN_FOR_WRITING), error, sim_world);
     }
     let written = result.is_ok() && spec.close().is_ok();
     spec.free();
@@ -1070,14 +1113,14 @@ fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
 
 /// `SaveArchive`: the archive made of the scenario list file and the copies of every scenario file, the copies
 /// deleted afterwards.
-fn save_archive(campaign: P, archive: P, error: P) -> bool {
+fn save_archive(campaign: P, archive: P, error: P, sim_world: &mut ee_sim::World) -> bool {
     let mut files = Vec::new();
     let mut copied = Vec::new();
     let mut result = false;
-    if list_scenario_files(campaign, &mut files, error, true, false) {
-        let list_file = scenario_list_file();
-        if create_scenario_list(campaign, &list_file, error) {
-            if copy_scenario_files(campaign, &files, &mut copied) {
+    if list_scenario_files(campaign, &mut files, error, true, false, sim_world) {
+        let list_file = scenario_list_file(sim_world);
+        if create_scenario_list(campaign, &list_file, error, sim_world) {
+            if copy_scenario_files(campaign, &files, &mut copied, sim_world) {
                 let directory = path_obj::spec_object_new();
                 let path = field_text(campaign, Field::Directory);
                 directory.with(|f| f.spec_mut().directory.assign_bytes(list_name(&path)));
@@ -1087,7 +1130,7 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
                 {
                     result = true;
                 } else {
-                    h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error);
+                    h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error, sim_world);
                 }
                 directory.free();
             }
@@ -1095,7 +1138,7 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
                 copied.push(list_file);
             }
             for name in copied {
-                if let Some(spec) = find_data(&name) {
+                if let Some(spec) = find_data(&name, sim_world) {
                     remove_file(spec);
                 }
             }
@@ -1106,17 +1149,17 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
 
 /// `EECampaign::Save`: the archive "Campaigns\<name><extension>" in the campaign's directory with its tags (the
 /// password encrypted), then its files; needs a name; false with an error text.
-pub fn campaign_save(campaign: P, error: P) -> bool {
+pub fn campaign_save(campaign: P, error: P, sim_world: &mut ee_sim::World) -> bool {
     let info = campaign_info(campaign);
     if info.name.is_empty() {
-        h(O::ResourceString(IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN), error);
+        h(O::ResourceString(IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN), error, sim_world);
         return false;
     }
-    let extension = text(O::CampaignExtension, 0);
+    let extension = text(O::CampaignExtension, 0, sim_world);
     let spec = new_spec(&info.directory, &cat(&[b"Campaigns\\", &info.name, &extension]));
     let archive = archive_new(spec);
     save_tags(archive, &info);
-    let result = save_archive(campaign, archive, error);
+    let result = save_archive(campaign, archive, error, sim_world);
     archive_delete(archive);
     spec.free();
     result
@@ -1125,9 +1168,9 @@ pub fn campaign_save(campaign: P, error: P) -> bool {
 /// `EECampaignFormManager::UpdateChecksum`: the chosen campaign file's checksum ("Campaigns\<name><extension>" on
 /// the data path; 0 when it is missing).
 #[cfg(not(test))]
-pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
-    let name = cat(&[campaign_name, &text(O::CampaignExtension, 0)]);
-    let Some(spec) = find_data(&cat(&[b"Campaigns\\", &name])) else {
+pub(crate) fn campaign_checksum(campaign_name: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+    let name = cat(&[campaign_name, &text(O::CampaignExtension, 0, sim_world)]);
+    let Some(spec) = find_data(&cat(&[b"Campaigns\\", &name]), sim_world) else {
         return 0;
     };
     let pattern = UString::from_bytes(list_name(&name));
@@ -1144,12 +1187,12 @@ const BUILT_IN_CAMPAIGNS: usize = 5;
 
 /// `EECampaignFormManager::GetBuiltInCampaign`: the expected checksum of a built-in campaign (the last that matches,
 /// ignoring case), else 0.
-pub fn built_in_campaign(name: &[u8]) -> u32 {
+pub fn built_in_campaign(name: &[u8], sim_world: &mut ee_sim::World) -> u32 {
     let mut result: u32 = 0;
     for index in 0..BUILT_IN_CAMPAIGNS {
-        let built_in = text(O::BuiltInName(index), 0);
+        let built_in = text(O::BuiltInName(index), 0, sim_world);
         if mbs_icmp(name, &built_in) == 0 {
-            result = h(O::BuiltInChecksum(index), 0) as u32;
+            result = h(O::BuiltInChecksum(index), 0, sim_world) as u32;
         }
     }
     result

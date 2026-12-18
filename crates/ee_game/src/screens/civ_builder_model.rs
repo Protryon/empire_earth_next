@@ -181,11 +181,12 @@ pub fn form_op(
     c: i64,
     text: &[u8],
     out: &mut EeScreensCbOut,
+    sim_world: &mut ee_sim::World,
 ) -> Option<FormOp> {
     if (EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_SET_FLAG).contains(&op) {
-        return m
-            .upgrade_list(p)
-            .map(|list| FormOp::Answer(OwnList::<dyn CbHost> { host: None, list }.op(op, p, a, b, c, text, out)));
+        return m.upgrade_list(p).map(|list| {
+            FormOp::Answer(OwnList::<dyn CbHost> { host: None, list }.op(op, p, a, b, c, text, out, sim_world))
+        });
     }
     // the event's form (the toolkit's form object, here its id) or the form `a`
     let event_form = p as i64;

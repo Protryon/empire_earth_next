@@ -84,6 +84,7 @@ pub struct EeGfxGlowPlace {
 /// The visible terrain's bottom-left tile and size, and the unit's tile.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGlowArea {
+    pub rows: u32,
     pub x: u32,
     pub y: u32,
     pub width: u32,
@@ -301,7 +302,7 @@ pub fn glow<H: Effect2DHost>(
             let (left, top) = ((a.x as i32).wrapping_sub(2), (a.y as i32).wrapping_sub(2));
             let right = (a.width as i32).wrapping_add(a.x as i32).wrapping_add(2);
             let bottom = (a.height as i32).wrapping_add(a.y as i32).wrapping_add(2);
-            if h.glow_rows() != 0 && a.tile_x >= left && a.tile_x <= right && a.tile_y >= top && a.tile_y <= bottom {
+            if a.rows != 0 && a.tile_x >= left && a.tile_x <= right && a.tile_y >= top && a.tile_y <= bottom {
                 {
                     r.glow.hidden = false;
                     place(r, g, h);

@@ -82,8 +82,8 @@ mod live {
 
     impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
         /// A new active group of the player: the units that live and are valid added, formation kind `formation` set
-        fn group(&mut self, units: &[u64], formation: i64) -> u64 {
-            self.group_when(units, formation, |_, _| Some(())).unwrap().0
+        fn group(&mut self, units: &[u64], formation: i64, sim_world: &mut crate::World) -> u64 {
+            self.group_when(units, formation, |_, _| Some(()), sim_world).unwrap().0
         }
 
         /// Allocate only when the target exists. Resume from the next member
@@ -93,8 +93,9 @@ mod live {
             units: &[u64],
             formation: i64,
             prepare: impl FnOnce(&crate::World, u64) -> Option<T>,
+            sim_world: &mut crate::World,
         ) -> Option<(u64, T)> {
-            self.build(units, formation, prepare, |_, _, target| target)
+            self.build(units, formation, prepare, |_, _, target| target, sim_world)
         }
 
         fn build<T, R>(
@@ -103,6 +104,7 @@ mod live {
             formation: i64,
             prepare: impl FnOnce(&crate::World, u64) -> Option<T>,
             finish: impl FnOnce(&mut crate::World, u64, T) -> R,
+            sim_world: &mut crate::World,
         ) -> Option<(u64, R)> {
             let mut finish = Some(finish);
             let mut completed = None;
@@ -110,7 +112,7 @@ mod live {
             let mut created = None;
             let mut members = units.iter().copied();
             loop {
-                let pending = self.arena.update(|world| {
+                let pending = (|world: &mut crate::World| {
                     if let Some(prepare) = prepare.take() {
                         let target = prepare(world, self.player)?;
                         created = Some((go::new_active_group(world, self.player), target));
@@ -134,16 +136,25 @@ mod live {
                     let (_, target) = created.take().expect("sweep group");
                     completed = Some((group, finish.take().expect("one completion")(world, group, target)));
                     None
-                });
+                })(sim_world);
                 let Some((group, unit, departure)) = pending else { return completed };
-                go::finish_admission(self.groups, group, unit, Some(departure));
+                go::finish_admission(self.groups, group, unit, Some(departure), sim_world);
             }
         }
         /// `Run(group, goal, action, queued)`; `action` < 0: the goal set alone (the spreads'); `special` the group's
         /// `mIsSpecialAttack` first
-        fn run(&mut self, g: u64, goal: impl Into<SweepGoal>, action: i64, queued: bool, special: bool) {
+        fn run(
+            &mut self,
+            g: u64,
+            goal: impl Into<SweepGoal>,
+            action: i64,
+            queued: bool,
+            special: bool,
+            sim_world: &mut crate::World,
+        ) {
             let mut plan = ag::Plan::new(g);
-            let call = self.arena.update(|world| {
+            let call = {
+                let world = &mut *sim_world;
                 let goal = match goal.into() {
                     SweepGoal::Ready(goal) => goal,
                     SweepGoal::Seed(seed) => seed.insert_in(world, true).expect("a resolved sweep goal"),
@@ -162,23 +173,25 @@ mod live {
                 } else {
                     None
                 }
-            });
+            };
             if action >= 0 {
-                plan.location = call.map(|call| call.location_for_owner(self.arena));
-                ag::plan_from(&mut ag_host::AgGame { owner: self.arena, markers: true }, plan);
+                plan.location = call.map(|call| call.location_for_owner(self.arena, sim_world));
+                ag::plan_from(&mut ag_host::AgGame { owner: self.arena, markers: true }, plan, sim_world);
             }
         }
-        fn record(&mut self, g: u64, units: &[u64], probes: &[[f32; 3]]) {
+        fn record(&mut self, g: u64, units: &[u64], probes: &[[f32; 3]], sim_world: &mut crate::World) {
             let case = self.case;
             self.case += 1;
             let mut r = capture_record::Record::for_recording(TAG, self.owner.clone());
             r.i32(case as i32);
             let mut pass = CapturePass::new(self.player, g, units, probes);
             loop {
-                match self.arena.update(|world| pass.advance(world, &mut r)) {
-                    CaptureStep::Location(call) => write_location(&mut r, call.location_for_owner(self.arena)),
+                match pass.advance(sim_world, &mut r) {
+                    CaptureStep::Location(call) => {
+                        write_location(&mut r, call.location_for_owner(self.arena, sim_world))
+                    }
                     CaptureStep::FinalDraw(draw) => {
-                        if !write_draw(&mut r, draw, self.arena) {
+                        if !write_draw(&mut r, draw, self.arena, sim_world) {
                             return;
                         }
                         break;
@@ -289,9 +302,10 @@ mod live {
         arena: &dyn crate::world::game_hooks::GameWorld,
         owner: &Arc<Recording>,
         groups: &mut impl crate::units::group_obj::GroupHost,
+        sim_world: &mut crate::World,
     ) {
         let mut players = SweepPlayers { targets: None, player: 1 };
-        while let Some((roster, resource, target)) = arena.inspect(|world| players.next(world)) {
+        while let Some((roster, resource, target)) = players.next(sim_world) {
             let Roster { player, mobile, buildings } = roster;
             let CaseTargets { unit: target, far, near, tile: (tx, ty) } = target;
             let mut all = mobile.clone();
@@ -300,107 +314,119 @@ mod live {
             let mut s = Sweep { arena, owner, groups: &mut *groups, player, case: 0 };
             // moves: far and alone, far and together, near and queued, near and together, every formation kind
             for f in 0..8i64 {
-                let g = s.group(if f < 4 { &all } else { &mobile }, f);
+                let g = s.group(if f < 4 { &all } else { &mobile }, f, sim_world);
                 let goal = moving(if f & 2 != 0 { near } else { far }, f & 1 != 0, 0.25 * f as f32);
-                s.run(g, goal, ACTION_PREPARE_TO_MOVE, f >= 4, false);
-                s.record(g, &all, &[]);
+                s.run(g, goal, ACTION_PREPARE_TO_MOVE, f >= 4, false, sim_world);
+                s.record(g, &all, &[], sim_world);
             }
             // attacks: a unit (special), a unit queued, the ground
             for k in 0..3 {
-                let g = s.group(&all, 1);
+                let g = s.group(&all, 1, sim_world);
                 let goal = if k < 2 {
-                    SweepGoal::Ready(goal_calls::attack_in(arena, true, mobile[0], target, false))
+                    SweepGoal::Ready(goal_calls::attack_in(arena, true, mobile[0], target, false, sim_world))
                 } else {
                     SweepGoal::Seed(GoalSeed::Ground(far))
                 };
                 let action = if k < 2 { ACTION_ATTACK_ENEMY_UNIT } else { ACTION_ATTACK_LOCATION };
-                s.run(g, goal, action, k == 1, k == 0);
-                s.record(g, &all, &[]);
+                s.run(g, goal, action, k == 1, k == 0, sim_world);
+                s.record(g, &all, &[], sim_world);
             }
             // gather, then drop off, plain and queued
             if resource != 0 {
                 for k in 0..4 {
-                    let g = s.group(&mobile, 0);
+                    let g = s.group(&mobile, 0, sim_world);
                     let goal = GoalSeed::Gather { resource, storage };
                     let action = if k < 2 { ACTION_GATHER_RESOURCE } else { ACTION_DROPOFF_RESOURCE };
-                    s.run(g, goal, action, k & 1 != 0, false);
-                    s.record(g, &mobile, &[]);
+                    s.run(g, goal, action, k & 1 != 0, false, sim_world);
+                    s.record(g, &mobile, &[], sim_world);
                 }
             }
             // heal, explore, unload, disband
-            let g = s.group(&all, 2);
-            let goal = SweepGoal::Ready(goal_calls::heal_in(arena, true, *mobile.last().expect("a unit")));
-            s.run(g, goal, ACTION_HEAL_UNIT, false, false);
-            s.record(g, &all, &[]);
-            let g = s.group(&all, 3);
+            let g = s.group(&all, 2, sim_world);
+            let goal = SweepGoal::Ready(goal_calls::heal_in(arena, true, *mobile.last().expect("a unit"), sim_world));
+            s.run(g, goal, ACTION_HEAL_UNIT, false, false, sim_world);
+            s.record(g, &all, &[], sim_world);
+            let g = s.group(&all, 3, sim_world);
             let goal = GoalSeed::Explore;
-            s.run(g, goal, ACTION_FIND_UNEXPLORED_AREA, false, false);
-            s.record(g, &all, &[]);
-            let g = s.group(&all, 4);
-            let goal =
-                SweepGoal::Ready(goal_calls::unload_in(arena, true, mobile[0], [tx as f32 as i32, ty as f32 as i32]));
-            s.run(g, goal, ACTION_UNLOAD_TRANSPORT, false, false);
-            s.record(g, &all, &[]);
-            let g = s.group(&mobile, 0);
+            s.run(g, goal, ACTION_FIND_UNEXPLORED_AREA, false, false, sim_world);
+            s.record(g, &all, &[], sim_world);
+            let g = s.group(&all, 4, sim_world);
+            let goal = SweepGoal::Ready(goal_calls::unload_in(
+                arena,
+                true,
+                mobile[0],
+                [tx as f32 as i32, ty as f32 as i32],
+                sim_world,
+            ));
+            s.run(g, goal, ACTION_UNLOAD_TRANSPORT, false, false, sim_world);
+            s.record(g, &all, &[], sim_world);
+            let g = s.group(&mobile, 0, sim_world);
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, ACTION_DISBAND, false, false);
-            s.record(g, &mobile, &[]);
+            s.run(g, goal, ACTION_DISBAND, false, false, sim_world);
+            s.record(g, &mobile, &[], sim_world);
             // patrol along the player's first town patrol with a last point (the host finds it)
-            if let Some((g, patrol)) = s.group_when(&all, 5, crate::units::player_lists::first_town_patrol) {
+            if let Some((g, patrol)) = s.group_when(&all, 5, crate::units::player_lists::first_town_patrol, sim_world) {
                 let goal = GoalSeed::TownPatrol(patrol.to_raw());
-                s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false);
-                s.record(g, &all, &[]);
+                s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false, sim_world);
+                s.record(g, &all, &[], sim_world);
             }
             // the spreads (a fresh group of all the units each)
-            let g = s.group(&all, 1);
+            let g = s.group(&all, 1, sim_world);
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_unit(arena, g, target, tx as i32, ty as i32);
-            s.record(g, &all, &[]);
+            s.run(g, goal, -1, false, false, sim_world);
+            ag_host::ee_units_ag_spread_around_unit(arena, g, target, tx as i32, ty as i32, sim_world);
+            s.record(g, &all, &[], sim_world);
             if resource != 0 {
-                let g = s.group(&all, 1);
+                let g = s.group(&all, 1, sim_world);
                 let goal = moving(far, false, 0.0);
-                s.run(g, goal, -1, true, false);
-                ag_host::ee_units_ag_spread_around_resource(arena, g, resource);
-                s.record(g, &all, &[]);
+                s.run(g, goal, -1, true, false, sim_world);
+                ag_host::ee_units_ag_spread_around_resource(arena, g, resource, sim_world);
+                s.record(g, &all, &[], sim_world);
             }
             let (g, (sx, sy)) = s
-                .group_when(&all, 2, |world, _| {
-                    Some(UnitView::from_world_handle(world, storage).expect("live storage").tile_xy())
-                })
+                .group_when(
+                    &all,
+                    2,
+                    |world, _| Some(UnitView::from_world_handle(world, storage).expect("live storage").tile_xy()),
+                    sim_world,
+                )
                 .unwrap();
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_tile(arena, g, sx as i32, sy as i32, 0);
-            s.record(g, &all, &[]);
-            let g = s.group(&all, 2);
+            s.run(g, goal, -1, false, false, sim_world);
+            ag_host::ee_units_ag_spread_around_tile(arena, g, sx as i32, sy as i32, 0, sim_world);
+            s.record(g, &all, &[], sim_world);
+            let g = s.group(&all, 2, sim_world);
             let goal = moving(far, false, 0.0);
-            s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_tile(arena, g, tx as i32, ty as i32, 1);
-            s.record(g, &all, &[]);
-            let g = s.group(&all, 0);
-            ag_host::ee_units_ag_keep_attackers(arena, g);
-            s.record(g, &all, &[]);
-            let g = s.group(&all, 0);
-            ag_host::ee_units_ag_keep_mobile(arena, g);
-            s.record(g, &all, &[]);
+            s.run(g, goal, -1, false, false, sim_world);
+            ag_host::ee_units_ag_spread_around_tile(arena, g, tx as i32, ty as i32, 1, sim_world);
+            s.record(g, &all, &[], sim_world);
+            let g = s.group(&all, 0, sim_world);
+            ag_host::ee_units_ag_keep_attackers(arena, g, sim_world);
+            s.record(g, &all, &[], sim_world);
+            let g = s.group(&all, 0, sim_world);
+            ag_host::ee_units_ag_keep_mobile(arena, g, sim_world);
+            s.record(g, &all, &[], sim_world);
             // the reserved destinations: every unit's position told, then points at, near and away from them
             let (g, probes) = s
-                .build(&all, 0, |_, _| Some(()), |world, group, ()| reserve_positions(world, group, &all))
+                .build(&all, 0, |_, _| Some(()), |world, group, ()| reserve_positions(world, group, &all), sim_world)
                 .expect("probe group");
-            s.record(g, &all, &probes);
+            s.record(g, &all, &probes, sim_world);
         }
     }
 
     /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
     /// records while it runs, and alone.
-    pub fn ee_units_ag_sweep(arena: &dyn crate::world::game_hooks::GameWorld, owner: &Arc<Recording>) {
+    pub fn ee_units_ag_sweep(
+        arena: &dyn crate::world::game_hooks::GameWorld,
+        owner: &Arc<Recording>,
+        sim_world: &mut crate::World,
+    ) {
         if !owner.active() {
             return;
         }
         owner.only(&[TAG]);
         owner.exclusive(true);
-        sweep(arena, owner, &mut crate::units::group_host::GameGroups::for_owner(arena));
+        sweep(arena, owner, &mut crate::units::group_host::GameGroups::for_owner(arena), sim_world);
         owner.exclusive(false);
         owner.only(&[]);
     }
@@ -492,11 +518,12 @@ fn write_draw(
     r: &mut capture_record::Record,
     draw: Result<f32, crate::world::game_hooks::PendingDraw>,
     owner: &dyn crate::world::game_hooks::GameWorld,
+    sim_world: &mut crate::World,
 ) -> bool {
     let draw = match draw {
         Ok(draw) => draw,
         Err(wait) => {
-            let Some(draw) = wait.finish(owner) else { return false };
+            let Some(draw) = wait.finish(owner, sim_world) else { return false };
             draw
         }
     };

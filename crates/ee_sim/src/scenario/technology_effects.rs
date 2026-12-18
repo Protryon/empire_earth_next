@@ -13,8 +13,8 @@ pub enum TechnologyChange {
 }
 
 pub trait TechnologyEffects {
-    fn change_technology(&mut self, player: i32, change: TechnologyChange);
-    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>);
+    fn change_technology(&mut self, player: i32, change: TechnologyChange, sim_world: &mut crate::World);
+    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>, sim_world: &mut crate::World);
 }
 
 /// Player choice, including its random draw and capture, precedes this edit.
@@ -304,31 +304,32 @@ fn change_technology(
     source: Option<ScenarioElementId>,
     slot: i32,
     change: TechnologyChange,
-    load_media: impl Fn(u64, i32),
-    replace_queued: impl Fn(u64, u64),
+    load_media: impl Fn(u64, i32, &mut crate::World),
+    replace_queued: impl Fn(u64, u64, &mut crate::World),
+    sim_world: &mut crate::World,
 ) {
     let owner = scene.owner();
     let mut phase = Some(TechnologyPhase::Begin(change));
-    while let Some((handle, action)) = scene.edit(|edit| edit.change_technology(slot, source, phase)) {
+    while let Some((handle, action)) = scene.edit(|edit| edit.change_technology(slot, source, phase), sim_world) {
         phase = match action {
             TechnologyAction::Extend(tree, start, end) => {
-                tree.walk_in(owner).reset_epoch_range(start, end);
+                tree.walk_in(owner).reset_epoch_range(start, end, sim_world);
                 Some(TechnologyPhase::Extended)
             }
             TechnologyAction::LoadMedia(class) => {
-                load_media(handle, class);
+                load_media(handle, class, sim_world);
                 Some(TechnologyPhase::MediaLoaded)
             }
             TechnologyAction::ReplaceQueued(class) => {
-                replace_queued(handle, class);
+                replace_queued(handle, class, sim_world);
                 Some(TechnologyPhase::Replaced)
             }
             TechnologyAction::Obsolete(tree, technology) => {
-                tree.walk_in(owner).make_obsolete(technology);
+                tree.walk_in(owner).make_obsolete(technology, sim_world);
                 None
             }
             TechnologyAction::Research(tree, technology) => {
-                tree.walk_in(owner).research(technology, None);
+                tree.walk_in(owner).research(technology, None, sim_world);
                 None
             }
         };
@@ -341,44 +342,49 @@ mod live {
     use crate::scenario::{entry, host::EeScenarioHost};
 
     impl TechnologyEffects for EeScenarioHost<'_> {
-        fn change_technology(&mut self, player: i32, change: TechnologyChange) {
+        fn change_technology(&mut self, player: i32, change: TechnologyChange, sim_world: &mut crate::World) {
             let owner = self.scene.owner();
             change_technology(
                 self.scene,
                 entry::opt_elem_id(self.ctx.host().effect),
                 player,
                 change,
-                |handle, class| {
+                |handle, class, sim_world| {
                     crate::units::upgrade_media::UpgradeRequest::slot(
                         handle,
                         class as u32 as usize,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     )
-                    .submit(owner)
+                    .submit(owner, sim_world)
                 },
-                |handle, class| {
+                |handle, class, sim_world| {
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
                         handle,
                         class,
                         100000,
+                        sim_world,
                     )
                 },
+                sim_world,
             );
         }
 
-        fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>) {
+        fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>, sim_world: &mut crate::World) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
             let mut players = players.iter();
             let mut pending: Option<(crate::scenario::world_views::AttackPlan, i32)> = None;
-            while let Some(plan) = self.scene.edit(|mut edit| {
-                if let Some((plan, minutes)) = pending.take() {
-                    plan.commit(&mut edit, minutes)
-                }
-                effect.apply(edit, &mut players, source, self.scene.inputs.game_options)
-            }) {
+            while let Some(plan) = self.scene.edit(
+                |mut edit| {
+                    if let Some((plan, minutes)) = pending.take() {
+                        plan.commit(&mut edit, minutes)
+                    }
+                    effect.apply(edit, &mut players, source, self.scene.inputs.game_options)
+                },
+                sim_world,
+            ) {
                 let (first, last) = plan.interval;
-                pending = Some((plan, self.scene.draw(first, last)));
+                pending = Some((plan, self.scene.draw_in(first, last, sim_world)));
             }
         }
     }
@@ -388,7 +394,7 @@ mod live {
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> TechnologyEffects for T {
-    fn change_technology(&mut self, player: i32, change: TechnologyChange) {
+    fn change_technology(&mut self, player: i32, change: TechnologyChange, _sim_world: &mut crate::World) {
         let trace = match change {
             TechnologyChange::Grant => Trace::TechAdd,
             TechnologyChange::Remove => Trace::TechRemove,
@@ -396,10 +402,10 @@ impl<T: super::host::Host> TechnologyEffects for T {
         self.record(trace, &[i64::from(player)]);
         self.record(Trace::AddPending, &[]);
     }
-    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>) {
+    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>, sim_world: &mut crate::World) {
         use super::host::ScenarioRead;
         for &player in players {
-            if self.read(ScenarioRead::PlayerExists(player)) == 0
+            if self.read(ScenarioRead::PlayerExists(player), sim_world) == 0
                 || self.record(Trace::PlayerIsHuman, &[i64::from(player)]) != 0
             {
                 continue;
@@ -429,7 +435,7 @@ impl<T: super::host::Host> TechnologyEffects for T {
                         );
                     }
                     if deferred {
-                        let id = self.read(ScenarioRead::PlayerId(player));
+                        let id = self.read(ScenarioRead::PlayerId(player), sim_world);
                         self.record(Trace::AddPendingPlayer, &[id + 6]);
                     }
                 }
@@ -465,15 +471,15 @@ mod tests {
                 if borrowed {
                     owner.update(|w| crate::tech::nodes::grant_scenario_node(w, node, true));
                 } else {
-                    tree.walk_in(&owner).make_available(node);
+                    owner.update(|sim_world| tree.walk_in(&owner).make_available(node, sim_world));
                     owner.update(|w| {
                         let count = w.tech().epoch_count();
                         let fields = w.tech_mut().fields_mut(node);
                         fields.mEpoch = 0;
                         fields.mObsoleteEpoch = count;
                     });
-                    tree.walk_in(&owner).set_editor_obsoleted(node, false, false);
-                    tree.walk_in(&owner).set_obsolete(node, false);
+                    owner.update(|sim_world| tree.walk_in(&owner).set_editor_obsoleted(node, false, false, sim_world));
+                    owner.update(|sim_world| tree.walk_in(&owner).set_obsolete(node, false, sim_world));
                 }
                 let _ = owner.inspect(|w| crate::tech::tree_objects::needed_unit_media(w, node));
             })
@@ -539,24 +545,28 @@ mod tests {
             view: Some(crate::world::WorldView::fixture(&header)),
             ..owner.scene()
         };
-        change_technology(
-            scene,
-            Some(source),
-            1,
-            TechnologyChange::Grant,
-            |handle, index| {
-                assert_eq!((handle, index), (player, 1));
-                owner.update(|w| {
-                    assert_eq!(pending(w), 0);
-                    let f = w.tech().fields(original);
-                    assert!(f.mIsAvailable && !f.mScenEditorObsoleted && !f.mIsObsolete);
-                    assert_eq!((f.mEpoch, f.mObsoleteEpoch), (0, w.tech().epoch_count()));
-                    assert!(!f.mIsUnitMediaLoaded);
-                    w.player_mut(slot).unwrap().objects.mTechnologies = Some(second);
-                });
-            },
-            |_, _| panic!("grant replaced a queued unit"),
-        );
+        owner.update(|sim_world| {
+            change_technology(
+                scene,
+                Some(source),
+                1,
+                TechnologyChange::Grant,
+                |handle, index, _sim_world| {
+                    assert_eq!((handle, index), (player, 1));
+                    {
+                        let w = &mut *_sim_world;
+                        assert_eq!(pending(w), 0);
+                        let f = w.tech().fields(original);
+                        assert!(f.mIsAvailable && !f.mScenEditorObsoleted && !f.mIsObsolete);
+                        assert_eq!((f.mEpoch, f.mObsoleteEpoch), (0, w.tech().epoch_count()));
+                        assert!(!f.mIsUnitMediaLoaded);
+                        w.player_mut(slot).unwrap().objects.mTechnologies = Some(second);
+                    }
+                },
+                |_, _, _sim_world| panic!("grant replaced a queued unit"),
+                sim_world,
+            )
+        });
         owner.inspect(|w| {
             assert_eq!(pending(w), 1);
             assert!(!w.tech().fields(original).mIsUnitMediaLoaded);
@@ -564,20 +574,24 @@ mod tests {
             assert_eq!(w.tech().tree_fields(first).mEpochsBeforeWonders, 3);
             assert_eq!(w.tech().tree_fields(second).mEpochsBeforeWonders, 0);
         });
-        change_technology(
-            scene,
-            Some(source),
-            1,
-            TechnologyChange::Remove,
-            |_, _| panic!("removal loaded media"),
-            |handle, queued| {
-                assert_eq!((handle, queued), (player, class));
-                owner.update(|w| {
-                    assert_eq!(pending(w), 1);
-                    w.player_mut(slot).unwrap().objects.mTechnologies = None;
-                });
-            },
-        );
+        owner.update(|sim_world| {
+            change_technology(
+                scene,
+                Some(source),
+                1,
+                TechnologyChange::Remove,
+                |_, _, _sim_world| panic!("removal loaded media"),
+                |handle, queued, _sim_world| {
+                    assert_eq!((handle, queued), (player, class));
+                    {
+                        let w = &mut *_sim_world;
+                        assert_eq!(pending(w), 1);
+                        w.player_mut(slot).unwrap().objects.mTechnologies = None;
+                    }
+                },
+                sim_world,
+            )
+        });
         owner.inspect(|w| {
             assert_eq!(pending(w), 2);
             assert!(w.player(slot).unwrap().objects.mTechnologies.is_none());

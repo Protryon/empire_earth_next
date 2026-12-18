@@ -204,12 +204,24 @@ fn detached(c: &UnitView<'_>) -> bool {
 
 /// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with
 /// `reference`, inside `Reference`/`Dereference`): attack `target`, or go to the tile (x, y)
-fn order_attack(owner: &dyn crate::world::game_hooks::GameWorld, c: &UnitView<'_>, target: u64, reference: bool) {
-    next_host::order_attack(owner, c.complex_unit_handle(), target, reference);
+fn order_attack(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    c: &UnitView<'_>,
+    target: u64,
+    reference: bool,
+    sim_world: &mut crate::World,
+) {
+    next_host::order_attack(owner, c.complex_unit_handle(), target, reference, sim_world);
 }
 
-fn order_move(owner: &dyn crate::world::game_hooks::GameWorld, c: &UnitView<'_>, x: i32, y: i32) {
-    next_host::order_move(owner, c.complex_unit_handle(), [x, y]);
+fn order_move(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    c: &UnitView<'_>,
+    x: i32,
+    y: i32,
+    sim_world: &mut crate::World,
+) {
+    next_host::order_move(owner, c.complex_unit_handle(), [x, y], sim_world);
 }
 
 fn format_f2(v: f32) -> String {
@@ -355,7 +367,7 @@ fn militia_in<'t>(
     })
 }
 
-fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>) {
+fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>, sim_world: &mut crate::World) {
     let me = g.me_ptr;
     let Militia {
         tile: [x, y],
@@ -407,19 +419,22 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>) {
                     best = distance;
                 }
             }
-            order_attack(g.world_owner(), u, target.map_or(0, |t| t.complex_unit_handle()), true);
+            order_attack(g.world_owner(), u, target.map_or(0, |t| t.complex_unit_handle()), true, sim_world);
         }
     } else {
         match home {
             None => citizens.clear(), // nowhere to run: they keep working
             Some((hx, hy)) => {
                 for c in &citizens {
-                    order_move(g.world_owner(), c, hx, hy);
+                    order_move(g.world_owner(), c, hx, hy, sim_world);
                 }
             }
         }
         if !citizens.is_empty() {
-            cp.notify(Retreat { me, tile: [x, y], published_time: g.t.view().map(|view| view.game_time() as u32) });
+            cp.notify(
+                Retreat { me, tile: [x, y], published_time: g.t.view().map(|view| view.game_time() as u32) },
+                sim_world,
+            );
         }
     }
     if trace_on(&g.session) {
@@ -450,20 +465,22 @@ pub(crate) fn ee_ai_next_note_danger(
     citizen: u64,
     attacker: u32,
     militia_enabled: bool,
+    sim_world: &mut crate::World,
 ) {
     let Some(g) = G::for_seat(cp.owner, t, me) else { return };
     if attacker == 0 || attacker as u64 >= g.players() {
         return;
     }
-    let (raider, mut near) = match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: militia_enabled }) {
-        None => return,
-        Some(Response::Militia(plan)) => return militia(cp, &g, plan),
-        Some(Response::Defend { raider, near }) => (raider, near),
-    };
+    let (raider, mut near) =
+        match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: militia_enabled }, sim_world) {
+            None => return,
+            Some(Response::Militia(plan)) => return militia(cp, &g, plan, sim_world),
+            Some(Response::Defend { raider, near }) => (raider, near),
+        };
     near.sort_by_key(|e| e.0); // stable
     let sent = near.len().min(DEFENDERS);
     for (_, c) in &near[..sent] {
-        order_attack(g.world_owner(), c, raider.complex_unit_handle(), false);
+        order_attack(g.world_owner(), c, raider.complex_unit_handle(), false, sim_world);
     }
     trace(me, None, "raid.defend", &format!("sent={sent} near={} raider={}", near.len(), raider.id()));
 }
@@ -566,7 +583,13 @@ impl<'t> PlayerMutation for NavalRetreat<'_, 't> {
 
 /// Emit the dock search even when it found no refuge. Once movement
 /// starts, resume each roster scan after the preceding order's callbacks.
-pub(crate) fn ee_ai_next_naval_flee(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, flight: NavalFlight) {
+pub(crate) fn ee_ai_next_naval_flee(
+    cp: &Cp<'_>,
+    t: &WorldRead<'_>,
+    me: CpHandle,
+    flight: NavalFlight,
+    sim_world: &mut crate::World,
+) {
     let Some(g) = G::for_seat(cp.owner, t, me) else { return };
     let NavalFlight { origin: (x, y), docks } = flight;
     let boat = docks.is_some();
@@ -582,9 +605,9 @@ pub(crate) fn ee_ai_next_naval_flee(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle
     let mut cursor = Scan::new(g.t, &g.me);
     if !cursor.exhausted() {
         while let Some(c) =
-            cp.notify(NavalRetreat { cursor: &mut cursor, g: &g, origin: (x, y), boat, moved: count != 0 })
+            cp.notify(NavalRetreat { cursor: &mut cursor, g: &g, origin: (x, y), boat, moved: count != 0 }, sim_world)
         {
-            order_move(g.world_owner(), &c, refuge.0, refuge.1);
+            order_move(g.world_owner(), &c, refuge.0, refuge.1, sim_world);
             count += 1;
         }
     }
@@ -625,10 +648,10 @@ pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Op
 }
 
 impl Flight<'_> {
-    pub(super) fn issue(self, g: &G<'_>) {
+    pub(super) fn issue(self, g: &G<'_>, sim_world: &mut crate::World) {
         let Self { home: (hx, hy), zones, run } = self;
         for c in &run {
-            order_move(g.world_owner(), c, hx, hy);
+            order_move(g.world_owner(), c, hx, hy, sim_world);
         }
         trace(g.me_ptr, None, "flee", &format!("n={} zones={zones}", run.len()));
     }

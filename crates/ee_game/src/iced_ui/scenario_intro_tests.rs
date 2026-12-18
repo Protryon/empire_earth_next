@@ -19,7 +19,7 @@ struct FakeScenarioHost {
 }
 
 impl ScenarioHost for FakeScenarioHost {
-    fn call(&mut self, _form: u32, op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    fn call(&mut self, _form: u32, op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_SI_OPEN_MAP => self.has_map as u32,
             EE_SCREENS_GAME_SI_OPEN_SOUND => self.has_sound as u32,
@@ -28,7 +28,7 @@ impl ScenarioHost for FakeScenarioHost {
         }
     }
 
-    fn text(&mut self, _form: u32, which: u32, _arg: u32) -> Vec<u8> {
+    fn text(&mut self, _form: u32, which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_SI_BRIEFING => self.briefing.as_bytes().to_vec(),
             EE_SCREENS_TEXT_SI_HISTORY => self.history.as_bytes().to_vec(),
@@ -37,11 +37,11 @@ impl ScenarioHost for FakeScenarioHost {
         }
     }
 
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 
@@ -80,6 +80,7 @@ fn simulator(s: &ScenarioIntroDialog) -> Simulator<'_, Message, Theme, Cpu> {
 
 #[test]
 fn snapshot_read_reads_texts_flags_and_strings() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeScenarioHost {
         briefing: "Hold the bridge.".into(),
         history: "1944".into(),
@@ -88,7 +89,7 @@ fn snapshot_read_reads_texts_flags_and_strings() {
         has_sound: false,
         in_game: true,
     };
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.button_labels, vec!["S7074", "S7075", "S7076", "S7077", "S7078", "S7079", "S7063"]);
     assert_eq!(snap.no_description, "S7124");
     assert_eq!(snap.briefing, "Hold the bridge.");

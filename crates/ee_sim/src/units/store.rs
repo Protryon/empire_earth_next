@@ -1441,7 +1441,9 @@ mod tests {
             mIsMelee: true,
             ..Default::default()
         };
-        let goal = crate::units::goal_obj::goal_new(11, false);
+        let goal = crate::world::game_hooks::with_world_mut(|sim_world| {
+            crate::units::goal_obj::goal_new(11, false, sim_world)
+        });
         crate::units::goal_obj::goal_set_id(goal, 0x1234);
         struct NoFiles;
         impl crate::units::script::ScriptSource for NoFiles {
@@ -1493,6 +1495,6 @@ mod tests {
         crate::world::game_hooks::with_world(|w| refresh_in(w, &mut r));
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_NONE, -1, 0, 0));
-        crate::units::goal_obj::dealloc(goal);
+        crate::world::game_hooks::with_world_mut(|sim_world| crate::units::goal_obj::dealloc(goal, sim_world));
     }
 }

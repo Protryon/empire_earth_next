@@ -43,23 +43,22 @@ fn free_unit_regions(m: P) {
 }
 
 /// `gWorld.mMap` (0 before the world has one), from the world views.
-pub(crate) fn world_map() -> P {
-    super::records::PublishedWorld::capture().map
+pub(crate) fn map_in(sim_world: &ee_sim::World) -> P {
+    super::records::PublishedWorld::from_world(sim_world).map
 }
 
-/// The world's map's terrain (`gWorld.mMap->mTerrainMesh`).
-pub(crate) fn world_terrain() -> &'static TerrainField {
-    crate::rts::map::terrain(world_map())
+pub(crate) fn terrain_in(sim_world: &ee_sim::World) -> &TerrainField {
+    crate::rts::map::terrain(map_in(sim_world))
 }
 
 /// `gWorld.mNumPlayers`.
-pub(crate) fn num_players() -> i64 {
-    i64::from(super::records::PublishedWorld::capture().count)
+pub(crate) fn num_players(sim_world: &ee_sim::World) -> i64 {
+    i64::from(super::records::PublishedWorld::from_world(sim_world).count)
 }
 
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer]` (0: none).
-pub(crate) fn local_player() -> P {
-    super::records::PublishedWorld::capture().current()
+pub(crate) fn local_player(sim_world: &ee_sim::World) -> P {
+    super::records::PublishedWorld::from_world(sim_world).current()
 }
 
 #[cfg(test)]
@@ -76,8 +75,12 @@ pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
 /// Look the tile up by coordinates on each editor operation. Neither a raw
 /// address nor a borrow can survive a map replacement between statements.
 #[cfg(not(test))]
-pub(crate) fn editor_tile_at<T>(x: i32, y: i32, apply: impl FnOnce(&mut ee_sim::world::Tile) -> T) -> Option<T> {
-    let map = world_map();
+pub(crate) fn editor_tile_at<T>(
+    map: P,
+    x: i32,
+    y: i32,
+    apply: impl FnOnce(&mut ee_sim::world::Tile) -> T,
+) -> Option<T> {
     if map == 0 {
         return None;
     }
@@ -92,14 +95,15 @@ pub(crate) fn rts_create(
     height: i32,
     players: u32,
     create_tiles: bool,
+    sim_world: &mut ee_sim::World,
 ) {
-    release_tile_holders(owner, m);
+    release_tile_holders(owner, m, sim_world);
     crate::rts::map::create(map_mut(m), width, height, players, create_tiles);
 }
 
 /// `gWorld.GetUnit(id)` (0: none).
-pub(crate) fn world_unit(id: i64) -> P {
-    crate::rts::world::g_world_unit(id as u32) as P
+pub(crate) fn world_unit(id: i64, sim_world: &ee_sim::World) -> P {
+    crate::rts::world::g_world_unit(id as u32, sim_world) as P
 }
 
 pub(crate) fn map_tile_at(m: P, i: i64) -> P {
@@ -178,12 +182,12 @@ pub(crate) fn tile_doppelgangers(t: P) -> Vec<ee_sim::ids::DoppelgangerId> {
 
 /// Detach one tile list before each sequence of callbacks. A final release
 /// can destroy a unit and re-enter the map, so no tile borrow survives it.
-fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P) {
+fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
     for i in 0..map_mut(m).tile_array_len() {
         let Some(tile) = map_mut(m).tile_by_array_index_mut(i) else { break };
         for unit in tile.take_units() {
             if unit != 0 {
-                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
             }
         }
     }
@@ -201,11 +205,6 @@ fn ceil_unsigned(value: f32) -> u32 {
 /// The map's ground point under `at`.
 pub(crate) fn ground_point(m: P, at: &Ge3DPoint) -> Ge3DPoint {
     ee_sim::terrain::ground::ground_point(crate::rts::map::terrain(m), at)
-}
-
-/// The world's map's ground point under `at` (`gWorld.mMap->GetGroundPoint`).
-pub(crate) fn world_ground_point(at: &Ge3DPoint) -> Ge3DPoint {
-    ground_point(super::map::world_map(), at)
 }
 
 /// The map's effect regions freed (`delete mEffectRegions`; the map's id is set again after).
@@ -249,13 +248,13 @@ fn dims(m: P) -> EeAppMapDims {
 }
 
 /// EEMap::~EEMap: the region tables and tiles freed, the terrain textures unloaded.
-pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P) {
-    if world_map() == m {
+pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
+    if map_in(sim_world) == m {
         crate::rts::frame::release_map();
     }
     free_unit_regions(m);
     free_effect_regions(m);
-    release_tile_holders(owner, m);
+    release_tile_holders(owner, m, sim_world);
     map_mut(m).clear_tiles();
     let mut render = owner.terrain_views.take(m);
     let water = render.global_water_set().0;
@@ -284,8 +283,15 @@ pub fn map_tile_count(m: P) -> u32 {
 
 /// EEMap::CreateMap's body (after its capture scope): the base map, fresh region tables, every tile on the base
 /// terrain (ee_app map.rs).
-pub fn map_create_map(owner: &crate::sim_world::WorldCell, m: P, width: i32, height: i32, players: u32) {
-    rts_create(owner, m, width, height, players, true);
+pub fn map_create_map(
+    owner: &crate::sim_world::WorldCell,
+    m: P,
+    width: i32,
+    height: i32,
+    players: u32,
+    sim_world: &mut ee_sim::World,
+) {
+    rts_create(owner, m, width, height, players, true, sim_world);
     make_regions(m);
     ee_gamecpp_map_edit(owner, m, 1, [0; 6]);
 }
@@ -335,9 +341,9 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
 
 /// Prepare the same published map used for visibility, then remove players
 /// from the doppelganger manager in slot order within the original capture.
-pub fn prepare_save() {
+pub fn prepare_save(sim_world: &mut ee_sim::World) {
     use ee_sim::app::sight_capture::Sight;
-    crate::sim_world::WorldScope::with_current(|scope| {
+    crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let world = scope.view().expect("save world");
         ee_sim::app::sight_capture::whole(
             scope.token(),
@@ -346,13 +352,14 @@ pub fn prepare_save() {
             0,
             || {
                 let owner = scope.owner.expect("published save world");
-                ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token());
+                ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token(), sim_world);
                 for i in 1..world.map().expect("save map").player_count() as usize {
-                    let sweep = owner.inspect(std::panic::Location::caller(), |arena| {
+                    let sweep = {
+                        let arena = &*sim_world;
                         let player = world.player(i).map_or(0, |p| p.handle());
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
-                    });
-                    sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner));
+                    };
+                    sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);
                 }
             },
         );
@@ -394,6 +401,7 @@ pub fn map_load_tile(
     file: FileHandle,
     x: i32,
     y: i32,
+    sim_world: &mut ee_sim::World,
 ) -> P {
     let next = fields(m).mNextTile;
     let tile = map_tile_at(m, next as i64);
@@ -411,15 +419,20 @@ pub fn map_load_tile(
             map_set_tile_terrain(owner, m, x, y, fields(m).mU195650 as i32, true);
         }
     }
-    super::tile::tile_load(owner, tile, (major, minor), file, rts(m).mU19561C);
+    super::tile::tile_load(owner, tile, (major, minor), file, rts(m).mU19561C, sim_world);
     tile
 }
 
 /// EEMap::DumpOutOfSynch: every tile's state to the out-of-sync dump file.
-pub fn map_dump(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P, file: FileHandle) {
+pub fn map_dump(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    m: P,
+    file: FileHandle,
+    sim_world: &mut ee_sim::World,
+) {
     fwrite_bytes(
         file,
-        b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
+        b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n", sim_world
     );
     let size = rts(m).mSize;
     for y in 0..size {
@@ -429,9 +442,9 @@ pub fn map_dump(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P, file: Fi
                 continue;
             }
             let title = format!("Tile X({}), Y({})\n", x, y);
-            fwrite_bytes(file, title.as_bytes());
-            super::tile::tile_dump(owner, tile, file, rts(m).mU19561C as u32);
-            fwrite_bytes(file, b"\n");
+            fwrite_bytes(file, title.as_bytes(), sim_world);
+            super::tile::tile_dump(owner, tile, file, rts(m).mU19561C as u32, sim_world);
+            fwrite_bytes(file, b"\n", sim_world);
         }
     }
 }
@@ -485,19 +498,26 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
         let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain_record(water).mWaterDepth as f64 as f32));
         render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
     }
-    render.set_color_table(&colors);
+    map.terrain.set_color_table(&colors);
 }
 
 // ---- the save's compound operations (EEMapSaveOperation)
 
 /// TILE_SAVE: the tile at (x, y), if any, saved.
-pub(super) fn map_save_tile(owner: &crate::sim_world::WorldCell, m: P, file: FileHandle, x: i32, y: i32) -> i32 {
+pub(super) fn map_save_tile(
+    owner: &crate::sim_world::WorldCell,
+    m: P,
+    file: FileHandle,
+    x: i32,
+    y: i32,
+    sim_world: &ee_sim::World,
+) -> i32 {
     let size = rts(m).mSize;
     let tile = map_rts_tile(m, size.wrapping_mul(y).wrapping_add(x) as i64);
     if tile == 0 {
         return 0;
     }
-    super::tile::tile_save(owner, tile, file, rts(m).mU19561C) as i32
+    super::tile::tile_save(owner, tile, file, rts(m).mU19561C, sim_world) as i32
 }
 
 /// Resolve the saved terrain or select the configured default.

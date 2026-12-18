@@ -77,32 +77,33 @@ pub(super) fn start_point(p: &Ge3DPoint) {
 /// The sampled angle and shake timing are determined before presentation.
 /// Projection changes only the legacy camera fields used in saves and capture.
 pub(super) fn quake_camera(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     handle: P,
     volume: f32,
     minimum: f32,
     falloff: f32,
     shake: Option<[f32; 2]>,
+    sim_world: &mut ee_sim::World,
 ) {
     let target = crate::gamecpp::records::calamity_links(handle).mTargetLocation;
     let view = super::rast::game_viewport().camera_inverse.apply_point(target);
     let factor = epicenter_factor(view, volume, minimum, falloff);
     crate::gamecpp::records::edit_calamity(handle, |r| r.fields.mEpicenterFactor = factor);
     let Some([angle, base]) = shake.filter(|_| factor >= 0.11) else { return };
-    let first = owner.update(std::panic::Location::caller(), |world| {
+    let first = (|world: &mut ee_sim::World| {
         let index = ee_sim::world::WorldView::from_world(world)?.current_player_index();
         let id = ee_sim::ids::PlayerId::from_index(usize::try_from(index).ok()?)?;
         Some(!std::mem::replace(&mut world.player_mut(id)?.fields.mEarthquakeShaken, true))
-    });
+    })(sim_world);
     if first != Some(true) {
         return;
     }
     let amplitude = base * factor;
     capture(cap::CAL_W_SHAKE, 0, 0, angle, amplitude);
-    let mut at = super::camera_io::location();
+    let mut at = super::camera_io::location(sim_world);
     at.x += um_cos(angle) * amplitude;
     at.y += um_cos(std::f32::consts::FRAC_PI_2 - angle) * amplitude;
-    super::camera_io::set_location(&at, true, true);
+    super::camera_io::set_location(&at, true, true, sim_world, _owner);
     crate::gamecpp::records::edit_calamity(handle, |r| r.links.mShakeLocation = at);
 }
 

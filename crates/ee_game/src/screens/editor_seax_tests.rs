@@ -42,12 +42,12 @@ impl Rec {
 }
 
 impl SeaxHost for Rec {
-    fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize> {
+    fn pending_unit(&mut self, player: usize, index: usize, _sim_world: &ee_sim::World) -> Option<usize> {
         assert_eq!(player, 10);
         self.pending_reads.push(index);
         self.pending.get(index).copied()
     }
-    fn queue_pending(&mut self, player: usize, index: usize) {
+    fn queue_pending(&mut self, player: usize, index: usize, _sim_world: &mut ee_sim::World) {
         assert_eq!(player, 10);
         let last = self.calls.last().unwrap();
         assert_eq!((last.0, last.1), (EE_SCREENS_SEAX_UNIT_LOAD_MEDIA, self.pending[index]));
@@ -56,7 +56,7 @@ impl SeaxHost for Rec {
             self.pending.push(21);
         }
     }
-    fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
+    fn place_camera(&mut self, unit: usize, t: &GeTransformation, _sim_world: &mut ee_sim::World) {
         assert!(self.camera.replace((self.calls.len(), unit, *t)).is_none());
     }
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
@@ -70,24 +70,29 @@ impl SeaxHost for Rec {
 
     // The spec ops are recorded as statements on the spec's number (the answer to `_SPEC_NEW` numbers it).
     fn new_spec(&mut self) -> FileHandle {
-        FileHandle::from_raw(self.x(EE_SCREENS_SEAX_SPEC_NEW, &mut SeaxArgs::new(0, 0, &[], &[])) as usize)
+        let sim_world = &mut ee_sim::World::new();
+        FileHandle::from_raw(self.x(EE_SCREENS_SEAX_SPEC_NEW, &mut SeaxArgs::new(0, 0, &[], &[]), sim_world) as usize)
     }
 
     fn spec_directory(&mut self, spec: FileHandle) {
-        self.x(EE_SCREENS_SEAX_SPEC_DIRECTORY, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+        let sim_world = &mut ee_sim::World::new();
+        self.x(EE_SCREENS_SEAX_SPEC_DIRECTORY, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]), sim_world);
     }
 
     fn open_spec(&mut self, spec: FileHandle) -> ee_base::fs::Result<()> {
-        let r = self.x(EE_SCREENS_SEAX_SPEC_OPEN, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+        let sim_world = &mut ee_sim::World::new();
+        let r = self.x(EE_SCREENS_SEAX_SPEC_OPEN, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]), sim_world);
         ee_base::fs::Error::check(r as i32)
     }
 
     fn close_spec(&mut self, spec: FileHandle) {
-        self.x(EE_SCREENS_SEAX_SPEC_CLOSE, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+        let sim_world = &mut ee_sim::World::new();
+        self.x(EE_SCREENS_SEAX_SPEC_CLOSE, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]), sim_world);
     }
 
     fn delete_spec(&mut self, spec: FileHandle) {
-        self.x(EE_SCREENS_SEAX_SPEC_DELETE, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+        let sim_world = &mut ee_sim::World::new();
+        self.x(EE_SCREENS_SEAX_SPEC_DELETE, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]), sim_world);
     }
 
     fn read_file(&mut self, spec: FileHandle, buf: &mut [u8]) -> usize {
@@ -102,7 +107,7 @@ impl SeaxHost for Rec {
         self.files.push((spec.raw(), file.to_vec()));
     }
 
-    fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
+    fn x(&mut self, op: u32, a: &mut SeaxArgs, _sim_world: &mut ee_sim::World) -> isize {
         self.calls.push((op, a.p, a.q, [a.i[0], a.i[1], a.i[2], a.i[3], a.i[4]]));
         (self.answer)(op, a)
     }
@@ -114,6 +119,7 @@ fn identity() -> GeTransformation {
 
 #[test]
 fn painting_stops_only_its_camera_between_the_follow_flags() {
+    let sim_world = &mut ee_sim::World::new();
     let camera = std::sync::Arc::new(ee_sim::world::camera_targets::CameraTargets::default());
     let other = ee_sim::world::camera_targets::CameraTargets::default();
     camera.set_following(true);
@@ -123,7 +129,7 @@ fn painting_stops_only_its_camera_between_the_follow_flags() {
         assert_eq!(observed.following(), op == EE_SCREENS_SEAX_FOLLOW_529066);
         0
     });
-    stop_following(&mut h, &camera);
+    stop_following(&mut h, &camera, sim_world);
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_FOLLOW_529066, EE_SCREENS_SEAX_FOLLOW_529068]);
     assert!(!camera.following());
     assert!(other.following());
@@ -131,6 +137,7 @@ fn painting_stops_only_its_camera_between_the_follow_flags() {
 
 #[test]
 fn sea_point_terrain_and_plant() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, a| match op {
         EE_SCREENS_SEAX_MESH_VALID_POINT => isize::from(a.i[0] == 1),
         EE_SCREENS_SEAX_MESH_Z => {
@@ -146,25 +153,26 @@ fn sea_point_terrain_and_plant() {
     let (mut i, mut f) = ([0i32; 6], [0f32; 5]);
     // an invalid point reads no height
     i[0] = 0;
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_POINT, &mut i, &mut f), Some(0));
+    assert_eq!(sea(&mut h, EE_SCREENS_SEA_POINT, &mut i, &mut f, sim_world), Some(0));
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_MESH_VALID_POINT]);
     i[0] = 1;
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_POINT, &mut i, &mut f), Some(1));
+    assert_eq!(sea(&mut h, EE_SCREENS_SEA_POINT, &mut i, &mut f, sim_world), Some(1));
     assert_eq!(f[0], 2.5);
     h.calls.clear();
     i = [7, 0, 0, 0, 0, 0];
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_TERRAIN, &mut i, &mut f), Some(30));
+    assert_eq!(sea(&mut h, EE_SCREENS_SEA_TERRAIN, &mut i, &mut f, sim_world), Some(30));
     assert_eq!(&i[..3], &[7, 1, 4]);
     h.calls.clear();
     // a refused place makes nothing
     i = [5, 6, 7, 0, 0, 0];
-    sea(&mut h, EE_SCREENS_SEA_PLANT, &mut i, &mut f);
+    sea(&mut h, EE_SCREENS_SEA_PLANT, &mut i, &mut f, sim_world);
     assert_eq!(h.calls, [(EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, [5, 6, 7, 0, 0])]);
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_TILE, &mut i, &mut f), None);
+    assert_eq!(sea(&mut h, EE_SCREENS_SEA_TILE, &mut i, &mut f, sim_world), None);
 }
 
 #[test]
 fn sea_elevation_mode_and_raise_through_the_longs() {
+    let sim_world = &mut ee_sim::World::new();
     let mut longs = [0i64; 4];
     let mut h = Rec::new(move |op, a| match op {
         EE_SCREENS_SEAX_LONG_SET => {
@@ -182,15 +190,16 @@ fn sea_elevation_mode_and_raise_through_the_longs() {
     let (mut i, mut f) = ([10, 20, 30, 40, 1, 0], [1.0, 2.0, 3.0, 4.0, 0.0]);
     for (mode, tool) in ElevationTool::ALL.into_iter().enumerate() {
         h.tool = tool;
-        assert_eq!(sea(&mut h, EE_SCREENS_SEA_ELEVATION_MODE, &mut i, &mut f), Some(mode as i32));
+        assert_eq!(sea(&mut h, EE_SCREENS_SEA_ELEVATION_MODE, &mut i, &mut f, sim_world), Some(mode as i32));
     }
     assert!(h.calls.is_empty());
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_RAISE, &mut i, &mut f), Some(0));
+    assert_eq!(sea(&mut h, EE_SCREENS_SEA_RAISE, &mut i, &mut f, sim_world), Some(0));
     assert_eq!(&i[..4], &[9, 21, 28, 42]);
 }
 
 #[test]
 fn tile_units_climb_to_the_first_part_and_reference_each() {
+    let sim_world = &mut ee_sim::World::new();
     // Only unit 11 is on a tile, so climb its parts to 13.
     let mut h = Rec::new(|op, a| match (op, a.p) {
         (EE_SCREENS_SEAX_UNIT_ON_TILE, 11) => 1,
@@ -200,19 +209,20 @@ fn tile_units_climb_to_the_first_part_and_reference_each() {
         _ => 0,
     });
     h.units = vec![11, 21];
-    assert_eq!(tile_units(&mut h, 3, 4), [(13, false), (21, true)]);
+    assert_eq!(tile_units(&mut h, 3, 4, sim_world), [(13, false), (21, true)]);
     let refs: Vec<usize> = h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_UNIT_REFERENCE).map(|c| c.1).collect();
     assert_eq!(refs, [13, 21]);
     // off the map: nothing
     let mut none = Rec::new(|_, _| 0);
-    assert!(tile_units(&mut none, 3, 4).is_empty());
+    assert!(tile_units(&mut none, 3, 4, sim_world).is_empty());
     assert!(none.ops().is_empty());
 }
 
 #[test]
 fn removal_empties_a_resource_first_and_releases_last() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, _| isize::from(op == EE_SCREENS_SEAX_UNIT_RESOURCE));
-    remove_unit(&mut h, 9);
+    remove_unit(&mut h, 9, sim_world);
     assert_eq!(
         h.ops(),
         [
@@ -224,12 +234,13 @@ fn removal_empties_a_resource_first_and_releases_last() {
         ]
     );
     let mut h = Rec::new(|_, _| 0);
-    assert_eq!(seu(&mut h, EE_SCREENS_SEU_REMOVE_SIMPLE, 9, 0, 0.0), Some(0));
+    assert_eq!(seu(&mut h, EE_SCREENS_SEU_REMOVE_SIMPLE, 9, 0, 0.0, sim_world), Some(0));
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_UNIT_RESOURCE, EE_SCREENS_SEAX_UNIT_KILL, EE_SCREENS_SEAX_UNIT_PLAYER_KILL]);
 }
 
 #[test]
 fn sew_pause_waits_with_both_locks_let_go() {
+    let sim_world = &mut ee_sim::World::new();
     let mut polls = 0;
     let mut h = Rec::new(move |op, _| {
         if op == EE_SCREENS_SEAX_GRAPHICS_PAUSED {
@@ -239,7 +250,7 @@ fn sew_pause_waits_with_both_locks_let_go() {
         0
     });
     let (mut i, mut f) = ([0i32; 8], [0f32; 4]);
-    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_PAUSE, 0, &mut i, &mut f), Some(0));
+    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_PAUSE, 0, &mut i, &mut f, sim_world), Some(0));
     assert_eq!(
         h.ops(),
         [
@@ -259,13 +270,14 @@ fn sew_pause_waits_with_both_locks_let_go() {
 
 #[test]
 fn sew_paint_quick_save_tech_fill_and_dimensions() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, _| match op {
         EE_SCREENS_SEAX_PAINT_NEW => 55,
         EE_SCREENS_SEAX_LONG_GET => 160,
         _ => 0,
     });
     let (mut i, mut f) = ([3, 128, 0, 0, 0, 0, 0, 0], [0f32; 4]);
-    sew(&mut h, EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT, 0, &mut i, &mut f);
+    sew(&mut h, EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT, 0, &mut i, &mut f, sim_world);
     assert_eq!(
         h.calls,
         [
@@ -275,16 +287,16 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
         ]
     );
     h.calls.clear();
-    sew(&mut h, EE_SCREENS_SEW_OP_QUICK_SAVE, 77, &mut i, &mut f);
+    sew(&mut h, EE_SCREENS_SEW_OP_QUICK_SAVE, 77, &mut i, &mut f, sim_world);
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_POST_ACTION]);
     assert!(h.calls.iter().all(|c| c.1 == 77));
     h.calls.clear();
     let mut i = [0, 4, 9, 0, 0, 0, 0, 0];
-    sew(&mut h, EE_SCREENS_SEW_OP_TECH_FILL, 0, &mut i, &mut f);
+    sew(&mut h, EE_SCREENS_SEW_OP_TECH_FILL, 0, &mut i, &mut f, sim_world);
     assert_eq!(h.calls, [(EE_SCREENS_SEAX_TECH_FILL, 0, 0, [EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST, 4, 9, 0, 0])]);
     h.calls.clear();
     let mut i = [2, 0, 0, 0, 0, 0, 0, 0];
-    sew(&mut h, EE_SCREENS_SEW_OP_MAP_DIMENSIONS, 0, &mut i, &mut f);
+    sew(&mut h, EE_SCREENS_SEW_OP_MAP_DIMENSIONS, 0, &mut i, &mut f, sim_world);
     assert_eq!(
         h.calls,
         [
@@ -294,11 +306,12 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
         ]
     );
     assert_eq!(&i[..2], &[160, 160]);
-    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_POST, 0, &mut i, &mut f), None);
+    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_POST, 0, &mut i, &mut f, sim_world), None);
 }
 
 #[test]
 fn sew_players_pending_units_and_ghosts() {
+    let sim_world = &mut ee_sim::World::new();
     // Queuing unit 20 appends unit 21, a built building, to player 1 (handle 10).
     let mut h = Rec::new(|op, a| match op {
         EE_SCREENS_SEAX_PLAYER => {
@@ -317,23 +330,24 @@ fn sew_players_pending_units_and_ghosts() {
         _ => 0,
     });
     let (mut i, mut f) = ([0i32; 8], [0f32; 4]);
-    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_PLAYER, 0, &mut i, &mut f), Some(0));
+    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_PLAYER, 0, &mut i, &mut f, sim_world), Some(0));
     i[0] = 1;
-    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_PLAYER, 0, &mut i, &mut f), Some(1));
+    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_PLAYER, 0, &mut i, &mut f, sim_world), Some(1));
     assert_eq!(&i[..4], &[1, 0, 1, 3]);
     h.calls.clear();
     h.pending.push(20);
-    sew(&mut h, EE_SCREENS_SEW_OP_ADD_PENDING, 0, &mut i, &mut f);
+    sew(&mut h, EE_SCREENS_SEW_OP_ADD_PENDING, 0, &mut i, &mut f, sim_world);
     let buttons: Vec<_> = h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS).collect();
     assert_eq!(buttons, [&(EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS, 10, 21, [0; 5])]);
     assert_eq!(h.pending_reads, [0, 1, 2]);
     assert_eq!(h.queued, [0, 1]);
     // the second ghost cannot be placed
-    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, 0, &mut i, &mut f), Some(0));
+    assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, 0, &mut i, &mut f, sim_world), Some(0));
 }
 
 #[test]
 fn random_map_builds_the_players_and_reads_the_location() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, a| {
         match op {
             EE_SCREENS_SEAX_POINT_X => a.f[0] = 1.0,
@@ -343,7 +357,7 @@ fn random_map_builds_the_players_and_reads_the_location() {
         }
         0
     });
-    assert_eq!(random_map(&mut h, &[2, 4], 1, 6, 3, 2), [1.0, 2.0, 3.0]);
+    assert_eq!(random_map(&mut h, &[2, 4], 1, 6, 3, 2, sim_world), [1.0, 2.0, 3.0]);
     assert_eq!(
         h.calls,
         [
@@ -411,6 +425,7 @@ fn elevation_reads_the_pair_and_frees_both_specs() {
 
 #[test]
 fn sep_ghost_flags_and_transformation() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, a| match op {
         EE_SCREENS_SEAX_GHOST_COUNT => 1,
         EE_SCREENS_SEAX_GHOST => 30,
@@ -433,7 +448,7 @@ fn sep_ghost_flags_and_transformation() {
         _ => 0,
     });
     let (mut t, mut i, mut f) = (identity(), [0i32; 8], [0f32; 4]);
-    assert_eq!(sep(&mut h, EE_SCREENS_SEP_GHOST, &mut t, &mut i, &mut f), Some(1));
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_GHOST, &mut t, &mut i, &mut f, sim_world), Some(1));
     assert_eq!(
         &i[..7],
         &[
@@ -449,13 +464,14 @@ fn sep_ghost_flags_and_transformation() {
     assert_eq!((f[0], t.m[0][3]), (9.0, 42.0));
     // no such ghost
     i[0] = 1;
-    assert_eq!(sep(&mut h, EE_SCREENS_SEP_GHOST, &mut t, &mut i, &mut f), Some(0));
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_GHOST, &mut t, &mut i, &mut f, sim_world), Some(0));
     i[0] = -1;
-    assert_eq!(sep(&mut h, EE_SCREENS_SEP_GHOST, &mut t, &mut i, &mut f), Some(0));
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_GHOST, &mut t, &mut i, &mut f, sim_world), Some(0));
 }
 
 #[test]
 fn sep_board_stops_at_the_first_failed_test() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, _| match op {
         EE_SCREENS_SEAX_SEP_UNIT => 10,
         EE_SCREENS_SEAX_UNIT_COMPLEX => 11,
@@ -466,7 +482,7 @@ fn sep_board_stops_at_the_first_failed_test() {
         _ => 1,
     });
     let (mut t, mut i, mut f) = (identity(), [1, 2, 3, 0, 0, 0, 0, 0], [0f32; 4]);
-    assert_eq!(sep(&mut h, EE_SCREENS_SEP_BOARD, &mut t, &mut i, &mut f), Some(0));
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_BOARD, &mut t, &mut i, &mut f, sim_world), Some(0));
     assert_eq!(*h.ops().last().unwrap(), EE_SCREENS_SEAX_UNIT_TRANSPORTS);
     let mut h = Rec::new(|op, _| match op {
         EE_SCREENS_SEAX_SEP_UNIT => 10,
@@ -475,13 +491,14 @@ fn sep_board_stops_at_the_first_failed_test() {
         _ => 1,
     });
     i[1] = -1;
-    assert_eq!(sep(&mut h, EE_SCREENS_SEP_BOARD, &mut t, &mut i, &mut f), Some(1));
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_BOARD, &mut t, &mut i, &mut f, sim_world), Some(1));
     assert_eq!(i[4], 77);
     assert!(h.ops().contains(&EE_SCREENS_SEAX_UNIT_PLAYER));
 }
 
 #[test]
 fn sep_create_into_a_transport_and_a_camera_object() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, _| match op {
         EE_SCREENS_SEAX_CLASS => 1,
         EE_SCREENS_SEAX_PLAYER => 2,
@@ -492,7 +509,7 @@ fn sep_create_into_a_transport_and_a_camera_object() {
         _ => 0,
     });
     let (mut t, mut i, mut f) = (identity(), [0, 10, 0, 9, 0, 0, 0, 0], [0f32; 4]);
-    sep(&mut h, EE_SCREENS_SEP_CREATE, &mut t, &mut i, &mut f);
+    sep(&mut h, EE_SCREENS_SEP_CREATE, &mut t, &mut i, &mut f, sim_world);
     assert_eq!((t.m[0][3], t.m[1][3]), (-10000.0, -10000.0));
     let tail: Vec<_> = h.ops().into_iter().skip_while(|&o| o != EE_SCREENS_SEAX_PLAYER_ADD_PENDING).collect();
     assert_eq!(
@@ -514,7 +531,7 @@ fn sep_create_into_a_transport_and_a_camera_object() {
         _ => 0,
     });
     let (mut t, mut i) = (identity(), [0, 10, 0, -1, 0, 0, 0, 0]);
-    sep(&mut h, EE_SCREENS_SEP_CREATE, &mut t, &mut i, &mut f);
+    sep(&mut h, EE_SCREENS_SEP_CREATE, &mut t, &mut i, &mut f, sim_world);
     assert_eq!(t, identity());
     let ops = h.ops();
     assert!(!ops.contains(&EE_SCREENS_SEAX_SEP_COMPLEX));
@@ -538,6 +555,7 @@ fn sep_create_into_a_transport_and_a_camera_object() {
 
 #[test]
 fn parts_of_a_simple_and_a_complex_unit() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, a| match (op, a.p) {
         (EE_SCREENS_SEAX_SEP_UNIT, _) => 10,
         (EE_SCREENS_SEAX_UNIT_COMPLEX, _) => 20,
@@ -547,18 +565,18 @@ fn parts_of_a_simple_and_a_complex_unit() {
         _ => 0,
     });
     let mut out = [0i32; 8];
-    assert_eq!(parts(&mut h, 5, &mut []), 0);
+    assert_eq!(parts(&mut h, 5, &mut [], sim_world), 0);
     assert!(h.ops().is_empty(), "no part may be referenced without room for its id");
-    assert_eq!(parts(&mut h, 5, &mut out[..2]), 2);
+    assert_eq!(parts(&mut h, 5, &mut out[..2], sim_world), 2);
     assert_eq!(h.ops().iter().filter(|&&op| op == EE_SCREENS_SEAX_COMPLEX_REFERENCE).count(), 2);
     assert_eq!(&out[..2], &[120, 121]);
-    assert_eq!(parts(&mut h, -1, &mut out[..2]), 0);
+    assert_eq!(parts(&mut h, -1, &mut out[..2], sim_world), 0);
     let mut h = Rec::new(|op, _| match op {
         EE_SCREENS_SEAX_SEP_UNIT => 10,
         EE_SCREENS_SEAX_UNIT_ID => 7,
         _ => 0,
     });
-    assert_eq!(parts(&mut h, 5, &mut out), 1);
+    assert_eq!(parts(&mut h, 5, &mut out, sim_world), 1);
     assert_eq!(
         h.ops(),
         [
@@ -572,6 +590,7 @@ fn parts_of_a_simple_and_a_complex_unit() {
 
 #[test]
 fn sep_unit_flags_airport_facing_and_move() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, a| match (op, a.p) {
         (EE_SCREENS_SEAX_SEP_UNIT, _) => 10,
         (EE_SCREENS_SEAX_UNIT_CLASS, _) => 11,
@@ -592,7 +611,7 @@ fn sep_unit_flags_airport_facing_and_move() {
     });
     let (mut t, mut i, mut f) = (identity(), [0i32; 8], [0f32; 4]);
     assert_eq!(
-        sep(&mut h, EE_SCREENS_SEP_UNIT, &mut t, &mut i, &mut f),
+        sep(&mut h, EE_SCREENS_SEP_UNIT, &mut t, &mut i, &mut f, sim_world),
         Some(
             EE_SCREENS_SEP_U_EXISTS
                 | EE_SCREENS_SEP_U_PITCHES
@@ -602,7 +621,7 @@ fn sep_unit_flags_airport_facing_and_move() {
         )
     );
     h.calls.clear();
-    sep(&mut h, EE_SCREENS_SEP_AIRPORT, &mut t, &mut i, &mut f);
+    sep(&mut h, EE_SCREENS_SEP_AIRPORT, &mut t, &mut i, &mut f, sim_world);
     let sets: Vec<_> = h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_SET_FACING).map(|c| (c.1, c.3[0])).collect();
     // the airport turned to its quarter (2); the part (14) to the airport's facing as the host reads it (this host
     // keeps every facing)
@@ -610,12 +629,13 @@ fn sep_unit_flags_airport_facing_and_move() {
     assert_eq!(f[0], 1.0);
     h.calls.clear();
     i = [0, 4, 5, 0, 0, 0, 0, 0];
-    sep(&mut h, EE_SCREENS_SEP_MOVE_TO, &mut t, &mut i, &mut f);
+    sep(&mut h, EE_SCREENS_SEP_MOVE_TO, &mut t, &mut i, &mut f, sim_world);
     assert_eq!(*h.calls.last().unwrap(), (EE_SCREENS_SEAX_COMPLEX_MOVE_TO, 12, 0, [4, 5, 0, 0, 0]));
 }
 
 #[test]
 fn seu_rotation_kill_and_unload() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, a| match op {
         EE_SCREENS_SEAX_T_YPR => {
             assert_eq!(a.f[0], 1.5);
@@ -623,21 +643,21 @@ fn seu_rotation_kill_and_unload() {
         }
         _ => 0,
     });
-    seu(&mut h, EE_SCREENS_SEU_ROTATE, 8, 0, 1.5);
+    seu(&mut h, EE_SCREENS_SEU_ROTATE, 8, 0, 1.5, sim_world);
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_T_FROM_LOCATION, EE_SCREENS_SEAX_T_YPR, EE_SCREENS_SEAX_T_APPLY]);
     h.calls.clear();
-    seu(&mut h, EE_SCREENS_SEU_KILL_PART, 8, 9, 0.0);
+    seu(&mut h, EE_SCREENS_SEU_KILL_PART, 8, 9, 0.0, sim_world);
     assert_eq!(
         h.calls,
         [(EE_SCREENS_SEAX_COMPLEX_KILL, 8, 0, [0; 5]), (EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX, 9, 8, [0; 5])]
     );
     h.calls.clear();
-    seu(&mut h, EE_SCREENS_SEU_UNLOAD, 8, 3, 0.0);
+    seu(&mut h, EE_SCREENS_SEU_UNLOAD, 8, 3, 0.0, sim_world);
     assert_eq!(h.calls, [(EE_SCREENS_SEAX_COMPLEX_UNLOAD, 8, 3, [0; 5])]);
     h.calls.clear();
-    seu(&mut h, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, 8, 0, 0.0);
+    seu(&mut h, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, 8, 0, 0.0, sim_world);
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT]);
-    assert_eq!(seu(&mut h, EE_SCREENS_SEU_SELECT, 8, 0, 0.0), None);
+    assert_eq!(seu(&mut h, EE_SCREENS_SEU_SELECT, 8, 0, 0.0, sim_world), None);
 }
 
 /// A C++ enumerator's value (`NAME = value,`) in the header `path` (from the repository's root).
@@ -679,6 +699,7 @@ fn the_message_ids_and_unit_types_equal_the_cpp_enumerators() {
 
 #[test]
 fn transform_statement_round_trips_each_row() {
+    let sim_world = &mut ee_sim::World::new();
     let mut transform = GeTransformation { m: std::array::from_fn(|r| std::array::from_fn(|c| (r * 4 + c) as f32)) };
     let original = transform;
     let mut host = Rec::new(move |_, a| {
@@ -686,7 +707,7 @@ fn transform_statement_round_trips_each_row() {
         a.t.m[3][2] = 82.0;
         15
     });
-    assert_eq!(ct(&mut host, EE_SCREENS_SEAX_GHOST_TRANSFORMATION, 0, &mut transform, &[]), 15);
+    assert_eq!(ct(&mut host, EE_SCREENS_SEAX_GHOST_TRANSFORMATION, 0, &mut transform, &[], sim_world), 15);
     let mut expected = original;
     expected.m[3][2] = 82.0;
     assert_eq!(transform, expected);
@@ -739,6 +760,7 @@ fn elevation_rejects_truncated_and_overflowing_sizes_and_decodes_across_reads() 
 
 #[test]
 fn tile_height_uses_coordinates_and_keeps_the_output_on_miss() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new(|op, a| {
         assert_eq!((op, a.p), (EE_SCREENS_SEAX_TILE_HEIGHT, 0));
         a.f[0] = 6.25;
@@ -746,9 +768,9 @@ fn tile_height_uses_coordinates_and_keeps_the_output_on_miss() {
     });
     let mut i = [4, -1, 0, 0, 0, 0, 0, 0];
     let mut f = [2.0; 4];
-    assert_eq!(sep(&mut h, EE_SCREENS_SEP_TILE_HEIGHT, &mut identity(), &mut i, &mut f), Some(0));
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_TILE_HEIGHT, &mut identity(), &mut i, &mut f, sim_world), Some(0));
     assert_eq!(f[0], 2.0);
     i[1] = 7;
-    assert_eq!(sep(&mut h, EE_SCREENS_SEP_TILE_HEIGHT, &mut identity(), &mut i, &mut f), Some(1));
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_TILE_HEIGHT, &mut identity(), &mut i, &mut f, sim_world), Some(1));
     assert_eq!(f[0], 6.25);
 }

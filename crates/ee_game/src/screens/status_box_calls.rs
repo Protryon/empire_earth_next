@@ -25,20 +25,28 @@ pub(crate) fn bar_control_index(box_ctl: i64) -> Option<u32> {
 }
 
 /// One status box host op on the call record `call` (0 for an op the host does not know, as the C++'s).
-pub(crate) fn call(c: &mut impl Cpp, call: &mut BoxCallHead, op: u32, a: i64, b: i64, _cc: i64) -> i64 {
+pub(crate) fn call(
+    c: &mut impl Cpp,
+    call: &mut BoxCallHead,
+    op: u32,
+    a: i64,
+    b: i64,
+    _cc: i64,
+    sim_world: &ee_sim::World,
+) -> i64 {
     match op {
         EE_SCREENS_BOX_OP_NAME => {
             // Fill (a 0) compares the stats' name with the pooled empty string, Refresh with ""
             c.sb_suffix_clear();
-            let empty = if a == 0 { c.sb_name_empty_fill(call) } else { c.sb_name_empty(call) };
+            let empty = if a == 0 { c.sb_name_empty_fill(call, sim_world) } else { c.sb_name_empty(call, sim_world) };
             if empty {
-                c.sb_text_class_name(call);
+                c.sb_text_class_name(call, sim_world);
             } else {
-                c.sb_text_stats_name(call);
+                c.sb_text_stats_name(call, sim_world);
             }
-            let gate = if a == 0 { c.sb_is_gate_fill(call) } else { c.sb_is_gate(call) };
+            let gate = if a == 0 { c.sb_is_gate_fill(call, sim_world) } else { c.sb_is_gate(call, sim_world) };
             if gate {
-                if c.sb_gate_locked(call) {
+                if c.sb_gate_locked(call, sim_world) {
                     c.sb_suffix_locked();
                 } else {
                     c.sb_suffix_unlocked();
@@ -46,7 +54,7 @@ pub(crate) fn call(c: &mut impl Cpp, call: &mut BoxCallHead, op: u32, a: i64, b:
                 c.sb_text_append_suffix(call);
             }
         }
-        EE_SCREENS_BOX_OP_CIV => c.sb_text_civ(call),
+        EE_SCREENS_BOX_OP_CIV => c.sb_text_civ(call, sim_world),
         EE_SCREENS_BOX_OP_VERIFY => {
             if a == 367 {
                 c.sb_verify_armor_count()
@@ -56,13 +64,13 @@ pub(crate) fn call(c: &mut impl Cpp, call: &mut BoxCallHead, op: u32, a: i64, b:
         }
         EE_SCREENS_BOX_OP_ARMOR => {
             return match b {
-                1 => c.sb_class_armor(call, a),
-                2 => c.sb_stats_class_armor(call, a),
-                _ => c.sb_stats_armor(call, a).to_bits() as i64,
+                1 => c.sb_class_armor(call, a, sim_world),
+                2 => c.sb_stats_class_armor(call, a, sim_world),
+                _ => c.sb_stats_armor(call, a, sim_world).to_bits() as i64,
             }
         }
-        EE_SCREENS_BOX_OP_UNIT_TYPE => return c.sb_complex_unit_type(call),
-        EE_SCREENS_BOX_OP_COUNT_QUEUED => return c.sb_count_queued(call, a, b),
+        EE_SCREENS_BOX_OP_UNIT_TYPE => return c.sb_complex_unit_type(call, sim_world),
+        EE_SCREENS_BOX_OP_COUNT_QUEUED => return c.sb_count_queued(call, a, b, sim_world),
         _ => {}
     }
     0

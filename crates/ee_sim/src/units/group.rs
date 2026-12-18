@@ -56,20 +56,22 @@ pub fn fill_members(view: &mut impl UnitView, ids: &[u32], slot: i64, out: &mut 
 /// Explore goal (`new EEUGExplore(false)`) with the action Find Unexplored Area and plans it, and one of its units,
 /// drawn by `GetRandom(0, n - 1)`, acknowledges; an empty group is released. The calls are the original's, in its
 /// order, and so is the one draw per group that kept a unit.
-pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef) {
+pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef, sim_world: &mut crate::World) {
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }) else {
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }, sim_world)
+        else {
             continue;
         };
-        host.group_keep_mobile(group);
+        host.group_keep_mobile(group, sim_world);
         host.group_order(
             group,
             GroupGoal::Create(EeGoalSpec::Explore { b1c: false }),
             false,
             EE_ACTION_FIND_UNEXPLORED_AREA,
             GroupStart::Replace,
+            sim_world,
         );
-        host.acknowledge_group(player, group);
+        host.acknowledge_group(player, group, sim_world);
     }
 }
 
@@ -211,15 +213,15 @@ pub fn keeps_ground_attacker(unit: Option<&EeUnitRecord>) -> bool {
 /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))` over the store: `RTSWorld::GetUnit` looks in the list of the
 /// player whose index is the id's top byte (`RTSPlayer::GetUnit`: its buckets), so the unit is found when its record
 /// is in that player's list; then it must be a complex unit.
-pub fn world_complex_unit(host: &mut impl Host, id: u32) -> Option<u32> {
-    let unit = host.unit(id)?;
+pub fn world_complex_unit(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Option<u32> {
+    let unit = host.unit(id, sim_world)?;
     (unit.owner == id >> 24 && unit.object_kind == EE_OBJECT_COMPLEX_UNIT).then_some(id)
 }
 
 /// A unit's class's type (`mUnitClass->mUnitType`): the store's, else (a selected unit already out of its list)
 /// the object's through the host.
-pub fn unit_type(host: &mut impl Host, id: u32) -> i64 {
-    host.command_unit_type(id)
+pub fn unit_type(host: &mut impl Host, id: u32, sim_world: &crate::World) -> i64 {
+    host.command_unit_type(id, sim_world)
 }
 
 /// `EEMAttackGround::Execute`: with a selection, the point (x, y) at the map's height (at least 0); for each formation
@@ -228,26 +230,41 @@ pub fn unit_type(host: &mut impl Host, id: u32) -> i64 {
 /// (`GetRandom(0, n - 1)`, before the goal), the group gets an Attack Ground goal (`new EEUGAttackGround(point, true)`)
 /// with the action Attack Location, plans it, shows the attack marker (`EESendGroupCommand` 0xb9) and the drawn unit
 /// acknowledges; an empty group is released.
-pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, x: f32, y: f32) {
+pub fn attack_ground(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    x: f32,
+    y: f32,
+    sim_world: &mut crate::World,
+) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
-    let Some(mut z) = host.map_height(x, y) else { return };
+    let Some(mut z) = host.map_height(x, y, sim_world) else { return };
     if z < 0.0 {
         z = 0.0;
     }
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }, sim_world)
+        else {
             continue;
         };
-        host.group_keep_ground_attackers(group);
-        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick) else { continue };
+        host.group_keep_ground_attackers(group, sim_world);
+        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick, sim_world) else { continue };
         let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
-        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_ATTACK_LOCATION, GroupStart::Replace);
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0);
-        host.acknowledge_unit(player, unit);
+        host.group_order(
+            group,
+            GroupGoal::Create(spec),
+            false,
+            EE_ACTION_ATTACK_LOCATION,
+            GroupStart::Replace,
+            sim_world,
+        );
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0, sim_world);
+        host.acknowledge_unit(player, unit, sim_world);
     }
 }
 
@@ -258,9 +275,9 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
 /// its mobile units and patrols the target's route (`new EEUGPatrol(target->mPatrolGroup, target, true)`, made before
 /// the group's goal is cleared; the route read once, before the loop), with the action Move To Next Patrol Point; it
 /// plans, shows the target marker (0xba) and one unit, drawn after the plan, acknowledges; an empty group is released.
-pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: i32) {
-    let target = world_complex_unit(host, target_id as u32);
-    let Some((first, point)) = host.patrol_leader(OrderMember::Slot(selection, 0), target_id == -1) else {
+pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: i32, sim_world: &mut crate::World) {
+    let target = world_complex_unit(host, target_id as u32, sim_world);
+    let Some((first, point)) = host.patrol_leader(OrderMember::Slot(selection, 0), target_id == -1, sim_world) else {
         return;
     };
     let Some(target) = (match point {
@@ -269,27 +286,29 @@ pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     }) else {
         return;
     };
-    if unit_type(host, first) == EE_UNIT_TYPE_PATH_POINT {
-        host.patrol_add_unit_tile(first, target, player);
+    if unit_type(host, first, sim_world) == EE_UNIT_TYPE_PATH_POINT {
+        host.patrol_add_unit_tile(first, target, player, sim_world);
         return;
     }
-    let route = host.unit_patrol_group(target);
+    let route = host.unit_patrol_group(target, sim_world);
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }, sim_world)
+        else {
             continue;
         };
-        host.group_keep_mobile(group);
+        host.group_keep_mobile(group, sim_world);
         let spec = EeGoalSpec::PatrolRoute { route, target, b1c: true };
-        let goal = host.goal_new(&spec);
+        let goal = host.goal_new(&spec, sim_world);
         host.group_order(
             group,
             GroupGoal::Prepared(goal),
             false,
             EE_ACTION_MOVE_TO_NEXT_PATROL_POINT,
             GroupStart::Replace,
+            sim_world,
         );
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0);
-        host.acknowledge_group(player, group);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0, sim_world);
+        host.acknowledge_group(player, group, sim_world);
     }
 }
 
@@ -298,8 +317,8 @@ pub const EE_ACTION_GATHER_RESOURCE: i32 = 4004;
 
 /// `gWorld.GetUnit(id)` over the store: the unit when its record is in the list of the player whose index is the
 /// id's top byte (`RTSWorld::GetUnit` -> `RTSPlayer::GetUnit`).
-pub fn world_unit(host: &mut impl Host, id: u32) -> Option<EeUnitRecord> {
-    host.unit(id).filter(|unit| unit.owner == id >> 24)
+pub fn world_unit(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Option<EeUnitRecord> {
+    host.unit(id, sim_world).filter(|unit| unit.owner == id >> 24)
 }
 
 /// `EEMGatherResource::Execute`: with a selection and a target that has resources left (`mResourceAmount > 0`), one
@@ -307,25 +326,32 @@ pub fn world_unit(host: &mut impl Host, id: u32) -> Option<EeUnitRecord> {
 /// takes the queued flag and spreads around the resource; when it kept units it gets a Gather goal
 /// (`new EEUGGather(target, NULL, true)`, queued as the message says) with the action Gather Resource, plans, shows
 /// the target marker on the resource (0xba) and one unit, drawn after the plan, acknowledges.
-pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: u32, queued: bool) {
+pub fn gather(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    target_id: u32,
+    queued: bool,
+    sim_world: &mut crate::World,
+) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
-    let Some(target) = world_unit(host, target_id) else { return };
+    host.group_ids(selection, &mut ids, sim_world);
+    let Some(target) = world_unit(host, target_id, sim_world) else { return };
     if ids.is_empty() || target.resource_amount <= 0 {
         return;
     }
     let group = host
-        .form_group(player, selection, Formation::Resource { target: target_id, queued })
+        .form_group(player, selection, Formation::Resource { target: target_id, queued }, sim_world)
         .expect("whole selection keeps empty groups");
     // Spreading can remove members that cannot reach the resource.
-    host.group_ids(group, &mut ids);
+    host.group_ids(group, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
     let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
-    host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_GATHER_RESOURCE, GroupStart::Replace);
-    host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0);
-    host.acknowledge_group(player, group);
+    host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_GATHER_RESOURCE, GroupStart::Replace, sim_world);
+    host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0, sim_world);
+    host.acknowledge_group(player, group, sim_world);
 }
 
 /// `EEMRepairUnit::Execute`: with a selection and a target, one active group of the whole selection (slot 0, sorted
@@ -333,33 +359,41 @@ pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_
 /// the target as a build target (and marks the build shift-queued); else each orders the repair (`OrderRepair`, the
 /// idle action, the class's `ActionChanged`), and once all have, each is added back to the group (`AddMember(unit,
 /// true)`). Then one unit, drawn, acknowledges.
-pub fn repair(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: u32, queued: bool) {
+pub fn repair(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    target_id: u32,
+    queued: bool,
+    sim_world: &mut crate::World,
+) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
-    let Some(target) = world_unit(host, target_id) else { return };
+    host.group_ids(selection, &mut ids, sim_world);
+    let Some(target) = world_unit(host, target_id, sim_world) else { return };
     if ids.is_empty() {
         return;
     }
-    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
-    host.group_spread_around_tile(group, target.tile_x, target.tile_y);
-    host.group_ids(group, &mut ids);
+    let group =
+        host.form_group(player, selection, Formation::Pending, sim_world).expect("whole selection keeps empty groups");
+    host.group_spread_around_tile(group, target.tile_x, target.tile_y, sim_world);
+    host.group_ids(group, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
     let units = ids.clone();
     if queued {
         for &unit in &units {
-            host.unit_add_build_target(unit, target_id);
+            host.unit_add_build_target(unit, target_id, sim_world);
         }
     } else {
         for &unit in &units {
-            host.unit_order_repair(unit, target_id);
+            host.unit_order_repair(unit, target_id, sim_world);
         }
         for &unit in &units {
-            host.group_add_member(group, unit);
+            host.group_add_member(group, unit, sim_world);
         }
     }
-    host.acknowledge_group(player, group);
+    host.acknowledge_group(player, group, sim_world);
 }
 
 /// `EEActiveGroup::KeepNonCitizens`' test over the store: a commandable, living unit that is not a citizen (land or
@@ -400,23 +434,33 @@ pub(crate) fn patrol_slots(world: &crate::World, selection: &[i32]) -> u32 {
 /// its non-citizens and gets a new patrol (`new EEUGPatrol(true)`, the point added to its route, the route registered
 /// with the player) with the action Move To Next Patrol Point, plans, and one unit, drawn, acknowledges; an empty
 /// group is released. With nothing selected, a lone patrol group with the point is registered with the player.
-pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRef, x: f32, y: f32) {
+pub fn add_patrol_point(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    x: f32,
+    y: f32,
+    sim_world: &mut crate::World,
+) {
     use super::host::PatrolTarget;
-    match host.patrol_target(OrderMember::Slot(selection, 0), player) {
-        None => return host.patrol_new_lone(player, x, y),
-        Some(PatrolTarget::Insert(at)) => return host.patrol_insert_point_at(at, x, y, player),
-        Some(PatrolTarget::Goal(route)) if !route.0.is_null() => return host.patrol_add_point(route, x, y, player),
+    match host.patrol_target(OrderMember::Slot(selection, 0), player, sim_world) {
+        None => return host.patrol_new_lone(player, x, y, sim_world),
+        Some(PatrolTarget::Insert(at)) => return host.patrol_insert_point_at(at, x, y, player, sim_world),
+        Some(PatrolTarget::Goal(route)) if !route.0.is_null() => {
+            return host.patrol_add_point(route, x, y, player, sim_world)
+        }
         Some(PatrolTarget::Goal(_)) => {}
     }
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }, sim_world)
+        else {
             continue;
         };
-        host.group_keep_mobile(group);
-        host.group_keep_non_citizens(group);
-        let goal = host.goal_new(&EeGoalSpec::Patrol { b1c: true });
+        host.group_keep_mobile(group, sim_world);
+        host.group_keep_non_citizens(group, sim_world);
+        let goal = host.goal_new(&EeGoalSpec::Patrol { b1c: true }, sim_world);
         if let Some(goal) = &goal {
-            host.goal_patrol_add_point(goal, x, y, player);
+            host.goal_patrol_add_point(goal, x, y, player, sim_world);
         }
         host.group_order(
             group,
@@ -424,8 +468,9 @@ pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRe
             false,
             EE_ACTION_MOVE_TO_NEXT_PATROL_POINT,
             GroupStart::Replace,
+            sim_world,
         );
-        host.acknowledge_group(player, group);
+        host.acknowledge_group(player, group, sim_world);
     }
 }
 
@@ -446,29 +491,33 @@ pub fn attack_unit(
     target_id: u32,
     queued: bool,
     convert: bool,
+    sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
-    let Some(target) = world_unit(host, target_id) else { return };
+    let Some(target) = world_unit(host, target_id, sim_world) else { return };
     if target.hit_points <= 0 {
         return;
     }
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Attack { slot, queued }) else { continue };
-        host.group_spread_around_unit(group, target_id, target.tile_x, target.tile_y);
-        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick) else { continue };
+        let Some(group) = host.form_group(player, selection, Formation::Attack { slot, queued }, sim_world) else {
+            continue;
+        };
+        host.group_spread_around_unit(group, target_id, target.tile_x, target.tile_y, sim_world);
+        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick, sim_world) else { continue };
         host.group_order(
             group,
             GroupGoal::Attack { selection, target: target_id, convert },
             queued,
             EE_ACTION_ATTACK_ENEMY_UNIT,
             GroupStart::Replace,
+            sim_world,
         );
-        host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_ATTACK, 0);
-        host.acknowledge_unit(player, unit);
+        host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_ATTACK, 0, sim_world);
+        host.acknowledge_unit(player, unit, sim_world);
     }
 }
 
@@ -477,21 +526,28 @@ pub fn attack_unit(
 /// EEUGHealUnit(the target's complex unit, true)`) with the action Heal Unit, plans, and one unit, drawn, acknowledges;
 /// an empty group is released. A target with no complex unit is refused before any group (the original built the
 /// goal over NULL and its Plan dereferenced it: a crash; the UI sends only complex targets).
-pub fn heal_unit(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: u32) {
-    if world_unit(host, target_id).is_none() {
+pub fn heal_unit(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    target_id: u32,
+    sim_world: &mut crate::World,
+) {
+    if world_unit(host, target_id, sim_world).is_none() {
         return;
     }
-    let complex = host.unit_complex_id(target_id);
+    let complex = host.unit_complex_id(target_id, sim_world);
     if complex == EE_UNIT_ID_NONE {
         return;
     }
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }) else {
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }, sim_world)
+        else {
             continue;
         };
         let spec = EeGoalSpec::Heal { target: complex, b1c: true };
-        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_HEAL_UNIT, GroupStart::Replace);
-        host.acknowledge_group(player, group);
+        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_HEAL_UNIT, GroupStart::Replace, sim_world);
+        host.acknowledge_group(player, group, sim_world);
     }
 }
 
@@ -524,13 +580,15 @@ pub fn path_to(
     x: f32,
     y: f32,
     o: PathToOptions,
+    sim_world: &mut crate::World,
 ) -> Option<(f32, f32)> {
-    let (x, y, z) = host.path_to_point(OrderMember::Slot(selection, 0), x, y)?;
+    let (x, y, z) = host.path_to_point(OrderMember::Slot(selection, 0), x, y, sim_world)?;
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }, sim_world)
+        else {
             continue;
         };
-        host.group_keep_mobile(group);
+        host.group_keep_mobile(group, sim_world);
         let spec = EeGoalSpec::Location {
             point: [x, y, z],
             forced: o.forced,
@@ -538,10 +596,17 @@ pub fn path_to(
             facing: o.facing,
             group_movement: o.group_movement,
         };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, GroupGoal::Prepared(goal), o.queued, EE_ACTION_PREPARE_TO_MOVE, GroupStart::ResetPaths);
-        host.acknowledge_group(player, group);
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
+        let goal = host.goal_new(&spec, sim_world);
+        host.group_order(
+            group,
+            GroupGoal::Prepared(goal),
+            o.queued,
+            EE_ACTION_PREPARE_TO_MOVE,
+            GroupStart::ResetPaths,
+            sim_world,
+        );
+        host.acknowledge_group(player, group, sim_world);
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0, sim_world);
     }
     Some((x, y))
 }
@@ -554,24 +619,32 @@ pub const EE_ACTION_DROPOFF_RESOURCE: i32 = 4011;
 /// to the player's pending groups and spreads around the drop-off's tile; when it kept units it gets a Gather goal
 /// with no resource and the drop-off (`new EEUGGather(NULL, dropoff, true)`) with the action Dropoff Resource, plans,
 /// and one unit, drawn after the plan, acknowledges.
-pub fn dropoff_resource(host: &mut impl Host, player: HostRef, selection: HostRef, dropoff_id: u32) {
+pub fn dropoff_resource(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    dropoff_id: u32,
+    sim_world: &mut crate::World,
+) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
-    let dropoff =
-        host.unit(dropoff_id).filter(|u| u.owner == dropoff_id >> 24 && u.object_kind == EE_OBJECT_COMPLEX_UNIT);
+    host.group_ids(selection, &mut ids, sim_world);
+    let dropoff = host
+        .unit(dropoff_id, sim_world)
+        .filter(|u| u.owner == dropoff_id >> 24 && u.object_kind == EE_OBJECT_COMPLEX_UNIT);
     let Some(dropoff) = dropoff else { return };
     if ids.is_empty() {
         return;
     }
-    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
-    host.group_spread_around_tile(group, dropoff.tile_x, dropoff.tile_y);
-    host.group_ids(group, &mut ids);
+    let group =
+        host.form_group(player, selection, Formation::Pending, sim_world).expect("whole selection keeps empty groups");
+    host.group_spread_around_tile(group, dropoff.tile_x, dropoff.tile_y, sim_world);
+    host.group_ids(group, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
     let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: dropoff_id, b1c: true };
-    host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_DROPOFF_RESOURCE, GroupStart::Replace);
-    host.acknowledge_group(player, group);
+    host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_DROPOFF_RESOURCE, GroupStart::Replace, sim_world);
+    host.acknowledge_group(player, group, sim_world);
 }
 
 /// `EEActiveGroup::KeepCitizens`' test over the store: a commandable, living land or naval citizen. A unit in no list
@@ -596,22 +669,24 @@ pub fn build_wall(
     technology: i32,
     start: (f32, f32),
     end: (f32, f32),
+    sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
-    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
-    host.group_keep_citizens(group);
-    host.group_ids(group, &mut ids);
+    let group =
+        host.form_group(player, selection, Formation::Pending, sim_world).expect("whole selection keeps empty groups");
+    host.group_keep_citizens(group, sim_world);
+    host.group_ids(group, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
-    let pieces = host.wall_plan(player, technology, start, end);
-    host.acknowledge_group(player, group);
+    let pieces = host.wall_plan(player, technology, start, end, sim_world);
+    host.acknowledge_group(player, group, sim_world);
     if !pieces.is_empty() {
-        host.wall_build(group, &pieces);
+        host.wall_build(group, &pieces, sim_world);
     }
 }
 
@@ -627,46 +702,62 @@ pub const EE_ACTION_UNLOAD_TRANSPORT: i32 = 12001;
 /// unit) still carrying cargo raises the "cannot unload there" event, and the group moves to the tile (`new
 /// EEUGLocation(x, y, 0, false, true, false, 0, false, 0)`, Prepare To Move), plans, shows the move marker (0xb8) and
 /// that unit acknowledges. An empty group is released.
-pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRef, x: i64, y: i64) {
+pub fn unload_transport(
+    host: &mut impl Host,
+    player: HostRef,
+    selection: HostRef,
+    x: i64,
+    y: i64,
+    sim_world: &mut crate::World,
+) {
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     if ids.is_empty() {
         return;
     }
     for slot in 1..6 {
-        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }) else {
+        let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: true }, sim_world)
+        else {
             continue;
         };
-        host.group_spread_for_unload(group, x, y);
-        let goal = host.unload_goal(group, [x as f32, y as f32], &mut ids);
+        host.group_spread_for_unload(group, x, y, sim_world);
+        let goal = host.unload_goal(group, [x as f32, y as f32], &mut ids, sim_world);
         if ids.is_empty() {
             continue;
         }
-        let selected = host.choose_transport(&ids, goal.as_ref());
+        let selected = host.choose_transport(&ids, goal.as_ref(), sim_world);
         // Failed searches acknowledge the last unit tested, including
         // when the unload goal constructor returned no goal.
         let unit = selected.unwrap_or_else(|| *ids.last().unwrap());
         if let Some(goal) = goal {
-            if selected.is_some() && host.goal_can_unload(&goal) {
+            if selected.is_some() && host.goal_can_unload(&goal, sim_world) {
                 host.group_order(
                     group,
                     GroupGoal::Prepared(Some(goal)),
                     false,
                     EE_ACTION_UNLOAD_TRANSPORT,
                     GroupStart::Replace,
+                    sim_world,
                 );
-                host.acknowledge_unit(player, unit);
+                host.acknowledge_unit(player, unit, sim_world);
                 continue;
             }
-            host.goal_release(goal);
+            host.goal_release(goal, sim_world);
         }
-        if host.unit_can_unload(unit) {
-            host.unload_warning(player, x, y);
+        if host.unit_can_unload(unit, sim_world) {
+            host.unload_warning(player, x, y, sim_world);
         }
         let spec = EeGoalSpec::Move { point: [x as f32, y as f32], b1c: false };
-        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_PREPARE_TO_MOVE, GroupStart::Replace);
-        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
-        host.acknowledge_unit(player, unit);
+        host.group_order(
+            group,
+            GroupGoal::Create(spec),
+            false,
+            EE_ACTION_PREPARE_TO_MOVE,
+            GroupStart::Replace,
+            sim_world,
+        );
+        host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0, sim_world);
+        host.acknowledge_unit(player, unit, sim_world);
     }
 }
 
@@ -766,10 +857,11 @@ mod tests {
 
     #[test]
     fn a_missing_object_class_is_distinct_from_all_unsigned_type_ids() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
-        assert_eq!(unit_type(&mut host, 7), -1);
+        assert_eq!(unit_type(&mut host, 7, sim_world), -1);
         host.object_types.insert(7, u32::MAX);
-        assert_eq!(unit_type(&mut host, 7), i64::from(u32::MAX));
+        assert_eq!(unit_type(&mut host, 7, sim_world), i64::from(u32::MAX));
         assert_eq!(host.calls, [Call::ObjectType(7), Call::ObjectType(7)]);
     }
 
@@ -820,6 +912,7 @@ mod tests {
     /// The host calls of `EEMExplore::Execute` for a selection whose land units fill slot 2 (the C++ body's order)
     #[test]
     fn explore_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
         let player = HostRef(0x500 as *mut std::ffi::c_void);
         let selection = HostRef(0x600 as *mut std::ffi::c_void);
@@ -827,7 +920,7 @@ mod tests {
         host.fills.insert(2, vec![0x0100_0001, 0x0100_0002, 0x0100_0003]);
         host.mobile = vec![0x0100_0001, 0x0100_0003];
         host.draws = vec![1];
-        explore(&mut host, player, selection);
+        explore(&mut host, player, selection, sim_world);
         let g = |n: usize| HostRef((0x1000 + n) as *mut std::ffi::c_void);
         let mut expected = Vec::new();
         for slot in 1..6 {
@@ -856,11 +949,12 @@ mod tests {
 
     #[test]
     fn explore_draws_nothing_when_no_unit_stays_mobile() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
         host.fills.insert(1, vec![7]);
         host.fills.insert(3, vec![8, 9]);
         host.mobile = vec![9];
-        explore(&mut host, HostRef(std::ptr::null_mut()), HostRef(std::ptr::null_mut()));
+        explore(&mut host, HostRef(std::ptr::null_mut()), HostRef(std::ptr::null_mut()), sim_world);
         let draws: Vec<_> = host.calls.iter().filter(|c| matches!(c, Call::Random(..))).collect();
         assert_eq!(draws, vec![&Call::Random(0, 0)]);
         let plans = host.calls.iter().filter(|c| matches!(c, Call::Plan(_))).count();
@@ -890,6 +984,7 @@ mod tests {
     /// acknowledging, a group whose ground attackers are all gone kept pending without a goal
     #[test]
     fn attack_ground_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost { specs: true, height: -2.5, ..Default::default() };
         let (player, selection) = (r(0x500), r(0x600));
         host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002, 0x0100_0003]);
@@ -897,7 +992,7 @@ mod tests {
         host.fills.insert(3, vec![0x0100_0004]);
         host.ground = vec![0x0100_0001, 0x0100_0003];
         host.draws = vec![1];
-        attack_ground(&mut host, player, selection, 10.5, 20.25);
+        attack_ground(&mut host, player, selection, 10.5, 20.25, sim_world);
         let g = |n: usize| r(0x1000 + n);
         let mut expected = vec![Call::MapHeight(10.5f32.to_bits(), 20.25f32.to_bits())];
         for slot in 1..6 {
@@ -935,9 +1030,10 @@ mod tests {
 
     #[test]
     fn attack_ground_without_a_selection_does_nothing() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
         host.fills.insert(1, vec![7]);
-        attack_ground(&mut host, r(1), r(2), 1.0, 1.0);
+        attack_ground(&mut host, r(1), r(2), 1.0, 1.0, sim_world);
         assert!(host.calls.is_empty());
         // a positive height stays; NaN is not below 0
         for (height, z) in [(3.0f32, 3.0f32), (f32::NAN, f32::NAN)] {
@@ -945,7 +1041,7 @@ mod tests {
             host.groups.insert(2, vec![7]);
             host.fills.insert(1, vec![7]);
             host.ground = vec![7];
-            attack_ground(&mut host, r(1), r(2), 1.0, 1.0);
+            attack_ground(&mut host, r(1), r(2), 1.0, 1.0, sim_world);
             let spec = host.calls.iter().find_map(|c| match c {
                 Call::Spec(_, _, _, bits, ..) => Some(bits[2]),
                 _ => None,
@@ -965,6 +1061,7 @@ mod tests {
     /// clear, the marker, the draw after the plan
     #[test]
     fn patrol_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost { specs: true, ..Default::default() };
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0200_0009;
@@ -975,7 +1072,7 @@ mod tests {
         host.fills.insert(4, vec![0x0100_0001, 0x0100_0002]);
         host.mobile = vec![0x0100_0001, 0x0100_0002];
         host.draws = vec![1];
-        patrol(&mut host, player, selection, target as i32);
+        patrol(&mut host, player, selection, target as i32, sim_world);
         let g = |n: usize| r(0x1000 + n);
         let mut expected = vec![Call::Route(target)];
         for slot in 1..6 {
@@ -1006,6 +1103,7 @@ mod tests {
 
     #[test]
     fn patrol_targets() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let first = 0x0100_0001;
         let base = || {
@@ -1027,7 +1125,7 @@ mod tests {
             if let Some(rec) = rec {
                 host.units.insert(id, rec);
             }
-            patrol(&mut host, player, selection, id as i32);
+            patrol(&mut host, player, selection, id as i32, sim_world);
             assert!(host.calls.is_empty(), "{id:x}");
         }
         // -1: the nearest town's point; a town without a route keeps the target (none); a route without points
@@ -1039,7 +1137,7 @@ mod tests {
         ] {
             let mut host = base();
             host.town_point = point;
-            patrol(&mut host, player, selection, -1);
+            patrol(&mut host, player, selection, -1, sim_world);
             let head: Vec<_> = host.calls.iter().take(calls.len()).collect();
             assert_eq!(head, calls.iter().collect::<Vec<_>>());
             if point.is_none_or(|p| p == EE_UNIT_ID_NONE) {
@@ -1048,19 +1146,19 @@ mod tests {
         }
         // -1 without a selection: no town asked
         let mut host = MockHost { town_point: Some(0x0100_0005), ..Default::default() };
-        patrol(&mut host, player, selection, -1);
+        patrol(&mut host, player, selection, -1, sim_world);
         assert!(host.calls.is_empty());
         // a selected path point takes the target's tile; a path point out of the store is read on the object
         let mut host = base();
         host.units.insert(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
         host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
-        patrol(&mut host, player, selection, 0x0100_0002);
+        patrol(&mut host, player, selection, 0x0100_0002, sim_world);
         assert_eq!(host.calls, vec![Call::AddUnitTile(first, 0x0100_0002, player)]);
         let mut host = base();
         host.units.remove(&first);
         host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
         host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
-        patrol(&mut host, player, selection, 0x0100_0002);
+        patrol(&mut host, player, selection, 0x0100_0002, sim_world);
         assert_eq!(host.calls, vec![Call::ObjectType(first), Call::AddUnitTile(first, 0x0100_0002, player)]);
     }
 
@@ -1072,6 +1170,7 @@ mod tests {
     /// goal queued as the message says, the marker on the resource, the draw after the plan
     #[test]
     fn gather_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0000_0042;
         for queued in [false, true] {
@@ -1080,7 +1179,7 @@ mod tests {
             host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002]);
             host.fills.insert(0, vec![0x0100_0001, 0x0100_0002]);
             host.draws = vec![1];
-            gather(&mut host, player, selection, target, queued);
+            gather(&mut host, player, selection, target, queued, sim_world);
             let group = r(0x1001);
             assert_eq!(
                 host.calls,
@@ -1107,6 +1206,7 @@ mod tests {
 
     #[test]
     fn gather_needs_a_selection_and_a_resource_left() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         for (amount, selected, owner) in [(0, true, 0), (-1, true, 0), (5, false, 0), (5, true, 3)] {
             let mut host = MockHost::default();
@@ -1115,7 +1215,7 @@ mod tests {
                 host.groups.insert(0x600, vec![0x0100_0001]);
             }
             host.fills.insert(0, vec![0x0100_0001]);
-            gather(&mut host, player, selection, 0x42, false);
+            gather(&mut host, player, selection, 0x42, false, sim_world);
             assert!(host.calls.is_empty(), "{amount} {selected} {owner}");
         }
         // the spread left no unit: pending, no goal
@@ -1123,7 +1223,7 @@ mod tests {
         host.units.insert(0x42, resource(0x42, 5));
         host.groups.insert(0x600, vec![0x0100_0001]);
         host.fills.insert(0, vec![0x0100_0001]);
-        gather(&mut host, player, selection, 0x42, false);
+        gather(&mut host, player, selection, 0x42, false, sim_world);
         assert!(matches!(host.calls.last(), Some(Call::SpreadResource(..))));
     }
 
@@ -1131,6 +1231,7 @@ mod tests {
     /// unit orders the repair, then every one is added back; the draw last
     #[test]
     fn repair_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0100_0007;
         let units = [0x0100_0001, 0x0100_0002];
@@ -1139,7 +1240,7 @@ mod tests {
             host.units.insert(target, resource(target, 0));
             host.groups.insert(0x600, units.to_vec());
             host.fills.insert(0, units.to_vec());
-            repair(&mut host, player, selection, target, queued);
+            repair(&mut host, player, selection, target, queued, sim_world);
             let group = r(0x1001);
             let mut expected = vec![
                 Call::NewGroup(player, group),
@@ -1159,16 +1260,17 @@ mod tests {
         // no target, no selection: nothing
         let mut host = MockHost::default();
         host.groups.insert(0x600, units.to_vec());
-        repair(&mut host, player, selection, 0x0100_0099, false);
+        repair(&mut host, player, selection, 0x0100_0099, false, sim_world);
         assert!(host.calls.is_empty());
         let mut host = MockHost::default();
         host.units.insert(target, resource(target, 0));
-        repair(&mut host, player, selection, target, false);
+        repair(&mut host, player, selection, target, false, sim_world);
         assert!(host.calls.is_empty());
     }
     /// `EEMAddPatrolPoint::Execute`'s calls: the keeps, the new patrol's point before the clear, the draw last
     #[test]
     fn add_patrol_point_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost { specs: true, ..Default::default() };
         let (player, selection) = (r(0x500), r(0x600));
         let first = 0x0100_0001;
@@ -1179,7 +1281,7 @@ mod tests {
         host.mobile = vec![first, 0x0100_0002, 0x0100_0003];
         host.non_citizens = vec![0x0100_0002, 0x0100_0003];
         host.draws = vec![1];
-        add_patrol_point(&mut host, player, selection, 12.5, 30.0);
+        add_patrol_point(&mut host, player, selection, 12.5, 30.0, sim_world);
         let (x, y) = (12.5f32.to_bits(), 30.0f32.to_bits());
         let g = |n: usize| r(0x1000 + n);
         let mut expected = vec![Call::GoalRoute(first)];
@@ -1214,12 +1316,13 @@ mod tests {
 
     #[test]
     fn add_patrol_point_routes() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let first = 0x0100_0001;
         let (x, y) = (4.0f32.to_bits(), 5.0f32.to_bits());
         // nothing selected: a lone patrol
         let mut host = MockHost::default();
-        add_patrol_point(&mut host, player, selection, 4.0, 5.0);
+        add_patrol_point(&mut host, player, selection, 4.0, 5.0, sim_world);
         assert_eq!(host.calls, vec![Call::LonePatrol(player, x, y)]);
         // a path point first: the point into its route (out of the store: its type read on the object)
         for in_store in [true, false] {
@@ -1230,7 +1333,7 @@ mod tests {
             } else {
                 host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
             }
-            add_patrol_point(&mut host, player, selection, 4.0, 5.0);
+            add_patrol_point(&mut host, player, selection, 4.0, 5.0, sim_world);
             let tail = host.calls.last().unwrap();
             assert_eq!(tail, &Call::InsertPoint(first, x, y, player));
         }
@@ -1239,7 +1342,7 @@ mod tests {
         host.groups.insert(0x600, vec![first]);
         host.units.insert(first, complex(first, 3));
         host.goal_routes.insert(first, 0x7700);
-        add_patrol_point(&mut host, player, selection, 4.0, 5.0);
+        add_patrol_point(&mut host, player, selection, 4.0, 5.0, sim_world);
         assert_eq!(host.calls, vec![Call::GoalRoute(first), Call::AddPoint(r(0x7700), x, y, player)]);
     }
 
@@ -1257,6 +1360,7 @@ mod tests {
     /// the goal's attacker the selection's first unit as it is then, the marker on the target, the drawn unit
     #[test]
     fn attack_unit_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0200_0009;
         for (queued, convert) in [(false, false), (true, true)] {
@@ -1267,7 +1371,7 @@ mod tests {
             host.fills.insert(4, vec![0x0100_0005]);
             host.mobile = vec![0x0100_0001, 0x0100_0003];
             host.draws = vec![1];
-            attack_unit(&mut host, player, selection, target, queued, convert);
+            attack_unit(&mut host, player, selection, target, queued, convert, sim_world);
             let g = |n: usize| r(0x1000 + n);
             let mut expected = Vec::new();
             for slot in 1..6 {
@@ -1300,6 +1404,7 @@ mod tests {
 
     #[test]
     fn attack_unit_needs_a_selection_and_a_living_target() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0200_0009;
         for (hit_points, selected, owner) in [(0, true, 2), (-3, true, 2), (5, false, 2), (5, true, 3)] {
@@ -1309,7 +1414,7 @@ mod tests {
                 host.groups.insert(0x600, vec![0x0100_0001]);
             }
             host.fills.insert(1, vec![0x0100_0001]);
-            attack_unit(&mut host, player, selection, target, false, false);
+            attack_unit(&mut host, player, selection, target, false, false, sim_world);
             assert!(host.calls.is_empty(), "{hit_points} {selected} {owner}");
         }
     }
@@ -1318,6 +1423,7 @@ mod tests {
     /// draw after the plan; a target without a complex unit is refused
     #[test]
     fn heal_unit_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0100_0007;
         let mut host = MockHost { specs: true, ..Default::default() };
@@ -1325,7 +1431,7 @@ mod tests {
         host.complex_of.insert(target, 0x0100_0008);
         host.fills.insert(5, vec![0x0100_0001, 0x0100_0002]);
         host.draws = vec![1];
-        heal_unit(&mut host, player, selection, target);
+        heal_unit(&mut host, player, selection, target, sim_world);
         let g = |n: usize| r(0x1000 + n);
         let mut expected = vec![Call::ComplexOf(target)];
         for slot in 1..6 {
@@ -1356,19 +1462,20 @@ mod tests {
             if let Some(owner) = owner {
                 host.units.insert(target, EeUnitRecord { owner, ..complex(target, 5) });
             }
-            heal_unit(&mut host, player, selection, target);
+            heal_unit(&mut host, player, selection, target, sim_world);
             assert!(host.calls.is_empty());
         }
         let mut host = MockHost::default();
         host.units.insert(target, complex(target, 5));
         host.complex_of.insert(target, EE_UNIT_ID_NONE);
-        heal_unit(&mut host, player, selection, target);
+        heal_unit(&mut host, player, selection, target, sim_world);
         assert_eq!(host.calls, vec![Call::ComplexOf(target)]);
     }
     /// `EEMPathTo::Execute`'s calls: the point adjusted once, the goal before the paths' reset and the clear, the
     /// draw after the plan, the marker after the acknowledgement (also for a group the keep emptied)
     #[test]
     fn path_to_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let first = 0x0100_0001;
         let o = PathToOptions { facing: 0.75, forced: true, rotating: false, queued: true, group_movement: true };
@@ -1378,7 +1485,7 @@ mod tests {
         host.fills.insert(3, vec![0x0100_0009]);
         host.mobile = vec![first, 0x0100_0002];
         host.draws = vec![1];
-        assert_eq!(path_to(&mut host, player, selection, 20.2, 21.9, o), Some((20.5, 21.5)));
+        assert_eq!(path_to(&mut host, player, selection, 20.2, 21.9, o, sim_world), Some((20.5, 21.5)));
         let bits = [20.5f32.to_bits(), 21.5f32.to_bits(), 3.25f32.to_bits()];
         let g = |n: usize| r(0x1000 + n);
         let mut expected = vec![Call::PathPoint(first, 20.2f32.to_bits(), 21.9f32.to_bits())];
@@ -1411,7 +1518,7 @@ mod tests {
         assert_eq!(host.live, 0);
         // no selection: nothing, the point unchanged
         let mut host = MockHost::default();
-        assert_eq!(path_to(&mut host, player, selection, 1.0, 2.0, o), None);
+        assert_eq!(path_to(&mut host, player, selection, 1.0, 2.0, o, sim_world), None);
         assert!(host.calls.is_empty());
     }
 
@@ -1420,6 +1527,7 @@ mod tests {
     /// id's player, or for no selection; a group the spread emptied stays pending with no goal
     #[test]
     fn dropoff_resource_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let dropoff = 0x0100_0007;
         let mut host = MockHost { specs: true, ..Default::default() };
@@ -1427,7 +1535,7 @@ mod tests {
         host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002]);
         host.fills.insert(0, vec![0x0100_0001, 0x0100_0002]);
         host.draws = vec![1];
-        dropoff_resource(&mut host, player, selection, dropoff);
+        dropoff_resource(&mut host, player, selection, dropoff, sim_world);
         let group = r(0x1001);
         assert_eq!(
             host.calls,
@@ -1456,18 +1564,18 @@ mod tests {
             let mut host = MockHost::default();
             host.units.insert(dropoff, record);
             host.groups.insert(0x600, vec![0x0100_0001]);
-            dropoff_resource(&mut host, player, selection, id);
+            dropoff_resource(&mut host, player, selection, id, sim_world);
             assert!(host.calls.is_empty());
         }
         let mut host = MockHost::default();
         host.units.insert(dropoff, complex(dropoff, 0x50));
-        dropoff_resource(&mut host, player, selection, dropoff);
+        dropoff_resource(&mut host, player, selection, dropoff, sim_world);
         assert!(host.calls.is_empty());
         // the group is empty after the spread (here: Fill took nobody): pending, no goal, no draw
         let mut host = MockHost::default();
         host.units.insert(dropoff, complex(dropoff, 0x50));
         host.groups.insert(0x600, vec![0x0100_0001]);
-        dropoff_resource(&mut host, player, selection, dropoff);
+        dropoff_resource(&mut host, player, selection, dropoff, sim_world);
         let group = r(0x1001);
         assert_eq!(
             host.calls,
@@ -1495,6 +1603,7 @@ mod tests {
     /// released; no plan when no citizen is left, no build when the plan made no piece
     #[test]
     fn build_wall_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let bits = [1.5f32.to_bits(), 2.5f32.to_bits(), 9.5f32.to_bits(), 2.5f32.to_bits()];
         for pieces in [vec![31, 8, 31], vec![]] {
@@ -1504,7 +1613,7 @@ mod tests {
             host.fills.insert(0, vec![0x0100_0001, 0x0100_0002, 0x0100_0003]);
             host.citizens = vec![0x0100_0001, 0x0100_0003];
             host.draws = vec![1];
-            build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5));
+            build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5), sim_world);
             let group = r(0x1001);
             let mut expected = vec![
                 Call::NewGroup(player, group),
@@ -1524,7 +1633,7 @@ mod tests {
         let mut host = MockHost::default();
         host.groups.insert(0x600, vec![0x0100_0001]);
         host.fills.insert(0, vec![0x0100_0001]);
-        build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5));
+        build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5), sim_world);
         let group = r(0x1001);
         assert_eq!(
             host.calls,
@@ -1537,7 +1646,7 @@ mod tests {
         );
         // no selection: nothing
         let mut host = MockHost::default();
-        build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5));
+        build_wall(&mut host, player, selection, 0x2a, (1.5, 2.5), (9.5, 2.5), sim_world);
         assert!(host.calls.is_empty());
     }
 
@@ -1546,6 +1655,7 @@ mod tests {
     /// the move with its marker; a group the spread emptied stays pending with no goal
     #[test]
     fn unload_transport_makes_the_original_calls_in_order() {
+        let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let (a, b, c) = (0x0100_0001, 0x0100_0002, 0x0100_0003);
         let xy = [10.0f32.to_bits(), 12.0f32.to_bits(), 0];
@@ -1553,7 +1663,7 @@ mod tests {
             let mut host = MockHost { specs: true, unload_there: there, cargo: cargo.clone(), ..Default::default() };
             host.groups.insert(0x600, vec![a, b, c]);
             host.fills.insert(2, vec![a, b, c]);
-            unload_transport(&mut host, player, selection, 10, 12);
+            unload_transport(&mut host, player, selection, 10, 12, sim_world);
             let g = |n: usize| r(0x1000 + n);
             let mut expected = Vec::new();
             for slot in 1..6 {
@@ -1609,7 +1719,7 @@ mod tests {
         }
         // no selection: nothing
         let mut host = MockHost::default();
-        unload_transport(&mut host, player, selection, 10, 12);
+        unload_transport(&mut host, player, selection, 10, 12, sim_world);
         assert!(host.calls.is_empty());
     }
 }

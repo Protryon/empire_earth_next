@@ -90,7 +90,17 @@ pub struct OwnList<'a, H: CbHost + ?Sized> {
 }
 
 impl<H: CbHost + ?Sized> CbHost for OwnList<'_, H> {
-    fn op(&mut self, op: u32, p: usize, a: i64, b: i64, c: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {
+    fn op(
+        &mut self,
+        op: u32,
+        p: usize,
+        a: i64,
+        b: i64,
+        c: i64,
+        text: &[u8],
+        out: &mut EeScreensCbOut,
+        sim_world: &mut ee_sim::World,
+    ) -> i64 {
         let list = &mut *self.list;
         match op {
             EE_SCREENS_CBW_L_COUNT => list.lines.len() as i64,
@@ -151,7 +161,7 @@ impl<H: CbHost + ?Sized> CbHost for OwnList<'_, H> {
             }
             // redrawing is the screen's (it draws the lines every frame)
             EE_SCREENS_CBW_L_DIRTY => 0,
-            _ => self.host.as_deref_mut().map_or(0, |h| h.op(op, p, a, b, c, text, out)),
+            _ => self.host.as_deref_mut().map_or(0, |h| h.op(op, p, a, b, c, text, out, sim_world)),
         }
     }
 }
@@ -162,6 +172,7 @@ mod tests {
 
     #[test]
     fn a_list_selects_deletes_and_answers_its_ops() {
+        let sim_world = &mut ee_sim::World::new();
         let mut l = CivListBox::new(true);
         assert_eq!(l.current(), None);
         l.select(3, true);
@@ -176,7 +187,7 @@ mod tests {
         assert_eq!(l.current(), Some(0));
         let mut out = EeScreensCbOut::default();
         let mut op = |l: &mut CivListBox, op: u32, a: i64, b: i64| {
-            OwnList::<dyn CbHost> { host: None, list: l }.op(op, OWN_LIST, a, b, 0, b"", &mut out)
+            OwnList::<dyn CbHost> { host: None, list: l }.op(op, OWN_LIST, a, b, 0, b"", &mut out, sim_world)
         };
         assert_eq!(op(&mut l, EE_SCREENS_CBW_L_CURRENT, 0, 0), 0);
         assert_eq!(op(&mut l, EE_SCREENS_CBW_L_FLAG, EE_SCREENS_CBW_FLAG_SORT, 0), 1);

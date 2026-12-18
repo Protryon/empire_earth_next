@@ -61,6 +61,7 @@ impl Signals {
 }
 
 struct MusicHost {
+    owner: &'static crate::sim_world::WorldCell,
     signals: Arc<Signals>,
     conductor: Option<ConductorId>,
     random: LcgRandom,
@@ -75,8 +76,14 @@ struct MusicHost {
 }
 
 impl MusicHost {
-    fn new(signals: Arc<Signals>, conductor: Option<ConductorId>, seed: u32) -> Self {
+    fn new(
+        owner: &'static crate::sim_world::WorldCell,
+        signals: Arc<Signals>,
+        conductor: Option<ConductorId>,
+        seed: u32,
+    ) -> Self {
         Self {
+            owner,
             signals,
             conductor,
             random: LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
@@ -170,12 +177,14 @@ impl Host for MusicHost {
             }
         }
         let _unlock = Unlock;
-        let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-        let tree = if player != 0 { crate::tech_tree::objects::player_tree(player) } else { 0 };
-        if tree == 0 {
-            return None;
-        }
-        Some(crate::tech_tree::objects::current_epoch(tree) as i32)
+        self.owner.inspect(std::panic::Location::caller(), |sim_world| {
+            let player = crate::gamecpp::map::local_player(sim_world);
+            let tree = if player != 0 { crate::tech_tree::objects::player_tree(player, sim_world) } else { 0 };
+            if tree == 0 {
+                return None;
+            }
+            Some(crate::tech_tree::objects::current_epoch(tree, sim_world) as i32)
+        })
     }
     fn music_volume(&self) -> f32 {
         super::records::with_settings(|s| s.mMusicVolume)
@@ -260,9 +269,13 @@ struct Manager {
 }
 
 impl Manager {
-    fn spawn(conductor: Option<ConductorId>, priority: ee_base::ts::ThreadPriority) -> Self {
+    fn spawn(
+        owner: &'static crate::sim_world::WorldCell,
+        conductor: Option<ConductorId>,
+        priority: ee_base::ts::ThreadPriority,
+    ) -> Self {
         let signals = Arc::new(Signals::new());
-        let host = MusicHost::new(Arc::clone(&signals), conductor, ee_base::time::current_time());
+        let host = MusicHost::new(owner, Arc::clone(&signals), conductor, ee_base::time::current_time());
         let thread = SCHEDULER.spawn(0, move || run(host)).ok();
         verify(
             thread.is_some(),
@@ -318,8 +331,8 @@ fn run(mut host: MusicHost) {
 
 static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
 
-pub(crate) fn create() {
-    let manager = Manager::spawn(global_conductor(), ee_base::ts::ThreadPriority::Normal);
+pub(crate) fn create(owner: &'static crate::sim_world::WorldCell) {
+    let manager = Manager::spawn(owner, global_conductor(), ee_base::ts::ThreadPriority::Normal);
     let previous = MANAGER.lock().unwrap().replace(manager);
     drop(previous);
 }
@@ -370,7 +383,7 @@ mod tests {
 
     #[test]
     fn worker_preserves_the_generator_and_initial_delay() {
-        let mut host = MusicHost::new(Arc::new(Signals::new()), None, 1);
+        let mut host = MusicHost::new(crate::sim_world::cell(), Arc::new(Signals::new()), None, 1);
         assert_eq!(host.music(), None);
         assert_eq!(host.time_to_next_song(), 600_000);
         assert_eq!(host.random(), ee_base::random::URandom::new(1).generate());
@@ -379,7 +392,7 @@ mod tests {
     #[test]
     fn coalesced_intensity_changes_apply_in_order_before_elapsed_time() {
         let signals = Arc::new(Signals::new());
-        let mut host = MusicHost::new(Arc::clone(&signals), None, 1);
+        let mut host = MusicHost::new(crate::sim_world::cell(), Arc::clone(&signals), None, 1);
         host.set_intensity(3);
         host.set_intensity_delay(1000);
         signals.request_intensity(4);
@@ -394,7 +407,7 @@ mod tests {
 
     #[test]
     fn music_thread_exits_before_the_last_signal_owner_releases_events() {
-        let worker = Manager::spawn(None, ee_base::ts::ThreadPriority::Normal);
+        let worker = Manager::spawn(crate::sim_world::cell(), None, ee_base::ts::ThreadPriority::Normal);
         let sender = Arc::clone(&worker.signals);
         let thread = Arc::clone(worker.thread.as_ref().unwrap());
         drop(worker);

@@ -29,22 +29,22 @@ fn with_opt<R>(o: usize, default: R, f: impl FnOnce(&EeAppOptionsFields) -> R) -
 }
 
 /// `gWorld.mLobbyOptions`' record over `f`.
-fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    crate::gamecpp::records::edit_lobby_options(f)
+fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R, sim_world: &ee_sim::World) -> R {
+    crate::gamecpp::records::edit_lobby_options(&sim_world.shared, f)
 }
 
-pub(crate) fn options_set_load_type(load_type: i32) {
-    with_lobby(|o| o.mLoadType = load_type as u32)
+pub(crate) fn options_set_load_type(load_type: i32, sim_world: &ee_sim::World) {
+    with_lobby(|o| o.mLoadType = load_type as u32, sim_world)
 }
-pub(crate) fn options_set_multiplayer(multiplayer: bool) {
-    with_lobby(|o| o.mIsMultiplayer = multiplayer)
+pub(crate) fn options_set_multiplayer(multiplayer: bool, sim_world: &ee_sim::World) {
+    with_lobby(|o| o.mIsMultiplayer = multiplayer, sim_world)
 }
-pub(crate) fn options_set_difficulty(level: i32) {
-    with_lobby(|o| o.mDifficulty = level as u32)
+pub(crate) fn options_set_difficulty(level: i32, sim_world: &ee_sim::World) {
+    with_lobby(|o| o.mDifficulty = level as u32, sim_world)
 }
 /// `gWorld.GetLobbyOptions().mIsMultiplayer = false`.
-pub(crate) fn world_lobby_single() {
-    with_lobby(|o| o.mIsMultiplayer = false)
+pub(crate) fn world_lobby_single(sim_world: &ee_sim::World) {
+    with_lobby(|o| o.mIsMultiplayer = false, sim_world)
 }
 /// `gGameState.mGameOptions.mIsMultiplayer = multiplayer`.
 pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
@@ -109,8 +109,8 @@ pub(crate) fn lo_victory(o: usize) -> bool {
 
 /// `(uint32_t)EEGetResourceLevel(gWorld.mGameOptions.mResources)->mAmounts[index]` (0 for no level or an index
 /// past the five).
-pub(crate) fn pgs_level(index: u32) -> u32 {
-    let level = sbt_game_resources() as i32 as isize as usize;
+pub(crate) fn pgs_level(index: u32, sim_world: &ee_sim::World) -> u32 {
+    let level = sbt_game_resources(sim_world) as i32 as isize as usize;
     crate::gamecpp::app_direct::resource_level_amount(level, index as usize) as u32
 }
 
@@ -201,52 +201,51 @@ pub(crate) fn lp_set_b36(p: usize, v: bool) {
 // ---- the settings, the camera, the mouse
 
 /// `gWorld.mCameraControl.mMode` (0 before the camera exists).
-fn camera_mode() -> i32 {
-    crate::gamecpp::camera_io::mode()
+fn camera_mode(sim_world: &ee_sim::World) -> i32 {
+    sim_world.shared.camera.snapshot().map_or(0, |s| s.mode)
 }
 
 pub(crate) fn gv_settings_zoom() -> bool {
     global_objects::with_settings(|s| s.mZoomEnabled)
 }
 /// `mZoomStyle = gWorld.mCameraControl.mMode`.
-pub(crate) fn sc_mg_zoom_style() {
-    let mode = camera_mode();
+pub(crate) fn sc_mg_zoom_style(sim_world: &ee_sim::World) {
+    let mode = camera_mode(sim_world);
     global_objects::with_settings_mut(|s| s.mZoomStyle = mode);
 }
 pub(crate) fn sc_pgs_set_page(page: i32) {
     global_objects::with_settings_mut(|s| s.mLastOpenPostGameStatsPage = page);
 }
 /// `(int32_t)gWorld.mCameraControl.mMode`.
-pub(crate) fn gv_camera_mode() -> i32 {
-    camera_mode() as i32
+pub(crate) fn gv_camera_mode(sim_world: &ee_sim::World) -> i32 {
+    camera_mode(sim_world)
 }
 pub(crate) fn sc_cam_freeze(frozen: bool) {
     crate::rts::mouse::with(|m| m.set_frozen(frozen));
 }
 // the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
-pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
-    crate::gamecpp::camera_io::set_mode(mode as i32)
+pub(crate) fn sc_mg_set_camera_mode(mode: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::camera_io::set_mode(mode as i32, sim_world, owner)
 }
 // ---- the units
 
-pub(crate) fn unit_has_class(unit: usize) -> bool {
-    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
-    records::try_with_unit_class_in(owner, unit, |_| ()).is_some()
+pub(crate) fn unit_has_class(unit: usize, sim_world: &ee_sim::World) -> bool {
+    records::try_with_unit_class_in(unit, |_| (), sim_world).is_some()
 }
 /// `(uint32_t)mUnitClass->mCommands[index]` (0 past the nine).
-pub(crate) fn unit_class_command(unit: usize, index: u32) -> u32 {
-    crate::screens::uit_direct::mg_class_command(unit, index) as u32
+pub(crate) fn unit_class_command(unit: usize, index: u32, sim_world: &ee_sim::World) -> u32 {
+    crate::screens::uit_direct::mg_class_command(unit, index, sim_world) as u32
 }
-pub(crate) fn sc_complex_can_be_hidden(complex: usize) -> bool {
-    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
-    records::try_with_unit_in(owner, complex, |c| c.complex.mCanBeHidden).unwrap_or(false)
+pub(crate) fn sc_complex_can_be_hidden(complex: usize, sim_world: &ee_sim::World) -> bool {
+    records::try_with_unit_in(complex, |c| c.complex.mCanBeHidden, sim_world).unwrap_or(false)
 }
 /// `hidden_flags |= kHiddenFlagMoved` (the complex unit's see-through flag).
-pub(crate) fn sc_complex_mark_moved(complex: usize) {
-    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
-    records::try_with_unit_in(owner, complex, |c| {
-        c.hidden_flags.fetch_or(ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED, std::sync::atomic::Ordering::Relaxed)
-    });
+pub(crate) fn sc_complex_mark_moved(complex: usize, sim_world: &ee_sim::World) {
+    records::try_with_unit_in(
+        complex,
+        |c| c.hidden_flags.fetch_or(ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED, std::sync::atomic::Ordering::Relaxed),
+        sim_world,
+    );
 }
 
 // ---- the scenario intro manager's flags (`SCI(m)`), the main game form's
@@ -279,11 +278,11 @@ pub(crate) fn sci_sound_null(m: usize) {
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
 
 /// Resolve the current player and selected unit against the same published session.
-pub(crate) fn current_lead_unit_id() -> u64 {
-    crate::sim_world::WorldScope::with_current(|scope| {
-        let Some(owner) = scope.owner.filter(|_| scope.view().is_some()) else { return u64::MAX };
-        owner.inspect(std::panic::Location::caller(), ee_sim::units::uu_reads::current_lead_unit_id) as u64
-    })
+pub(crate) fn current_lead_unit_id(sim_world: &ee_sim::World) -> u64 {
+    if ee_sim::world::WorldView::from_world(sim_world).is_none() {
+        return u64::MAX;
+    }
+    ee_sim::units::uu_reads::current_lead_unit_id(sim_world) as u64
 }
 
 // ---- the scenario intro manager's files, answered on its record (LLE/UI round 12: were EEScreens.cpp's shims)

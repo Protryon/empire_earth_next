@@ -22,6 +22,98 @@ pub struct Net {
     pub client: Option<ClientId>,
 }
 
+// Sending to the local recorder synchronously calls back into the session.
+// Keep the route and the owned message together until the edit releases its
+// borrow. The callback can then issue its own command, including further sends.
+struct PendingMessage(usize);
+impl Drop for PendingMessage {
+    fn drop(&mut self) {
+        crate::lle::nemsg::release(self.0);
+    }
+}
+
+enum Input {
+    #[cfg(test)]
+    Probe(Box<dyn FnOnce()>),
+    Local(Net, PendingMessage, u8, bool),
+    Response(ServerId, PendingMessage, u8, bool),
+}
+
+fn enqueue(input: Input) -> Result<(), Input> {
+    PENDING_INPUTS.with(|pending| {
+        let mut queue = pending.borrow_mut();
+        let Some(inputs) = queue.as_mut() else { return Err(input) };
+        inputs.push(input);
+        Ok(())
+    })
+}
+
+pub(super) fn connection_response(server: ServerId, message: usize, slot: u8, unregister: bool) {
+    if let Err(input) = enqueue(Input::Response(server, PendingMessage(message), slot, unregister)) {
+        input.deliver().ok();
+    }
+}
+
+impl Input {
+    fn deliver(self) -> Result<(), NetError> {
+        match self {
+            #[cfg(test)]
+            Self::Probe(probe) => {
+                probe();
+                Ok(())
+            }
+            Self::Local(net, message, player, guaranteed) => {
+                let result = match (net.server, net.client) {
+                    (Some(s), _) => s.process_local_user_input(message.0, player),
+                    (None, Some(c)) => c.process_user_input(message.0, player, guaranteed),
+                    (None, None) => Err(NetError::Gone),
+                };
+                if !matches!(result, Err(NetError::Gone)) {
+                    std::mem::forget(message); // ownership transferred to the recorder
+                }
+                result
+            }
+            Self::Response(server, message, slot, unregister) => {
+                server.send_message_to(slot, message.0, true);
+                drop(message);
+                if unregister {
+                    server.unregister_slot(slot).ok();
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+thread_local! {
+    static PENDING_INPUTS: std::cell::RefCell<Option<Vec<Input>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn before_local_delivery<R>(edit: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            PENDING_INPUTS.with(|pending| {
+                pending.take();
+            });
+        }
+    }
+    if PENDING_INPUTS.with(|pending| pending.borrow().is_some()) {
+        return edit();
+    }
+    PENDING_INPUTS.with(|pending| pending.replace(Some(Vec::new())));
+    let reset = Reset;
+    let result = edit();
+    let inputs = PENDING_INPUTS.with(|pending| pending.take().unwrap());
+    drop(reset);
+    for input in inputs {
+        if let Err(error) = input.deliver() {
+            eprintln!("Deferred local input failed {error:?}");
+        }
+    }
+    result
+}
+
 /// Copy the engine handles without retaining a session guard across callbacks.
 pub fn net(communications: *const c_void) -> Net {
     super::session_objs::handles(communications as usize)
@@ -105,18 +197,20 @@ impl Net {
     /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed);
     /// [`NetError::Gone`] with no session to send through (the input dropped).
     pub fn local_input(self, message: usize, player: u8) -> Result<(), NetError> {
-        match (self.server, self.client) {
-            (Some(s), _) => s.process_local_user_input(message, player),
-            (None, Some(c)) => c.process_user_input(message, player, false),
-            (None, None) => Err(NetError::Gone),
-        }
+        self.send_input(message, player, false)
     }
     /// `ProcessGuaranteedLocalUserInput(message, player)`: the server's (its local input) or the client's.
     pub fn guaranteed_local_input(self, message: usize, player: u8) -> Result<(), NetError> {
-        match (self.server, self.client) {
-            (Some(s), _) => s.process_local_user_input(message, player),
-            (None, Some(c)) => c.process_user_input(message, player, true),
-            (None, None) => Err(NetError::Gone),
+        self.send_input(message, player, true)
+    }
+
+    fn send_input(self, message: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
+        if self.server.is_none() && self.client.is_none() {
+            return Err(NetError::Gone);
+        }
+        match enqueue(Input::Local(self, PendingMessage(message), player, guaranteed)) {
+            Ok(()) => Ok(()),
+            Err(input) => input.deliver(),
         }
     }
 }
@@ -127,5 +221,44 @@ pub fn input_status(r: Result<(), NetError>) -> i32 {
     match r {
         Err(NetError::Gone) => 0,
         r => ee_net::net::status_code(r),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn callbacks_run_in_order_after_the_edit_and_can_send_again() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        before_local_delivery(|| {
+            let mut edit = events.borrow_mut();
+            for i in [1, 2] {
+                let events = events.clone();
+                assert!(enqueue(Input::Probe(Box::new(move || {
+                    events.borrow_mut().push(i);
+                    before_local_delivery(|| {
+                        let events = events.clone();
+                        assert!(enqueue(Input::Probe(Box::new(move || events.borrow_mut().push(i * 10)))).is_ok());
+                    });
+                })))
+                .is_ok());
+            }
+            edit.push(0);
+        });
+        assert_eq!(*events.borrow(), [0, 1, 10, 2, 20]);
+    }
+
+    #[test]
+    fn unwind_discards_inputs_and_restores_immediate_delivery() {
+        let failed = std::panic::catch_unwind(|| {
+            before_local_delivery(|| {
+                assert!(enqueue(Input::Probe(Box::new(|| panic!("discarded input")))).is_ok());
+                panic!("aborted edit");
+            })
+        });
+        assert!(failed.is_err());
+        assert!(enqueue(Input::Probe(Box::new(|| {}))).is_err());
     }
 }

@@ -52,15 +52,15 @@ impl Replay {
 }
 
 impl StatusHost for Replay {
-    fn wonder_countdowns(&mut self) -> Vec<(i64, u32)> {
+    fn wonder_countdowns(&mut self, sim_world: &mut ee_sim::World) -> Vec<(i64, u32)> {
         // The recording queried each team separately, including those without a winner.
         const NUM_TEAMS: u32 = 38;
         const COUNTDOWN: u32 = 39;
-        let count = self.a(NUM_TEAMS, 0) as u32;
+        let count = self.a(NUM_TEAMS, 0, sim_world) as u32;
         (0..count)
             .filter_map(|t| {
                 let mut io = EeScreensMainFormIo::default();
-                let winner = self.op(COUNTDOWN, t.into(), 0, &mut io);
+                let winner = self.op(COUNTDOWN, t.into(), 0, &mut io, sim_world);
                 (winner != 0).then_some((winner, io.n[0] as u32))
             })
             .collect()
@@ -68,7 +68,7 @@ impl StatusHost for Replay {
 }
 
 impl FormHost for Replay {
-    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo, _sim_world: &mut ee_sim::World) -> i64 {
         let line = self.line;
         let mine = *io;
         let want = self.next(op, a, b);
@@ -88,7 +88,7 @@ impl FormHost for Replay {
         let len = self.next(EE_SCREENS_MF_OP_TEXT_GET, 0, 0).head[3];
         self.next(EE_SCREENS_MF_OP_TEXT_GET, len, 0).payload.clone().unwrap()
     }
-    fn preview_wall(&mut self, tiles: &[[i32; 2]]) {
+    fn preview_wall(&mut self, tiles: &[[i32; 2]], _sim_world: &mut ee_sim::World) {
         let line = self.line;
         let bytes: Vec<u8> = tiles.iter().flat_map(|t| t.iter().flat_map(|v| v.to_le_bytes())).collect();
         let want = self.next(EE_SCREENS_MF_OP_PREVIEW_WALL, tiles.len() as i64, 0);
@@ -103,6 +103,7 @@ const GOLDEN: &str = include_str!("../golden_main_form.txt");
 /// (cut from 3fcc1992).
 #[test]
 fn golden_main_form() {
+    let sim_world = &mut ee_sim::World::new();
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN.lines().enumerate() {
         let (kind, rest) = line.split_at(1);
@@ -110,12 +111,12 @@ fn golden_main_form() {
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match kind {
             "C" => {
-                let result = copy_data(&mut h);
+                let result = copy_data(&mut h, sim_world);
                 assert_eq!(result, h.ops[h.at - 1].head[3], "line {}: CopyData's result", k + 1);
             }
-            "S" => refresh_status(&mut h),
-            "D" => display_chat_line(&mut h),
-            _ => show_information(&mut h),
+            "S" => refresh_status(&mut h, sim_world),
+            "D" => display_chat_line(&mut h, sim_world),
+            _ => show_information(&mut h, sim_world),
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
         *kinds.entry(kind.to_string()).or_insert(0) += 1;
@@ -137,13 +138,13 @@ struct Log {
 }
 
 impl StatusHost for Log {
-    fn wonder_countdowns(&mut self) -> Vec<(i64, u32)> {
+    fn wonder_countdowns(&mut self, _sim_world: &mut ee_sim::World) -> Vec<(i64, u32)> {
         self.countdowns.clone()
     }
 }
 
 impl FormHost for Log {
-    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo, _sim_world: &mut ee_sim::World) -> i64 {
         self.ops.push((op, a, b));
         if op == EE_SCREENS_MF_OP_FPS || op == EE_SCREENS_MF_OP_MOUSE_TILE || op == EE_SCREENS_MF_OP_WALL_START {
             *io = self.io;
@@ -156,7 +157,7 @@ impl FormHost for Log {
     fn text(&mut self) -> Vec<u8> {
         self.text.clone()
     }
-    fn preview_wall(&mut self, tiles: &[[i32; 2]]) {
+    fn preview_wall(&mut self, tiles: &[[i32; 2]], _sim_world: &mut ee_sim::World) {
         self.walls.push(tiles.to_vec());
     }
 }
@@ -173,12 +174,13 @@ fn ceil_rounds_up_from_nearest() {
 /// The frame rate's text is the held text (the string's), ": " and the ceiling.
 #[test]
 fn frame_rate_text() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log {
         answers: vec![(EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_CLOCK_MODE, 2)],
         io: EeScreensMainFormIo { f: [59.2, 0.0, 0.0, 0.0], n: [0, 0] },
         ..Default::default()
     };
-    refresh_status(&mut h);
+    refresh_status(&mut h, sim_world);
     assert!(h.ops.contains(&(EE_SCREENS_MF_OP_TEXT_STRING, EE_SCREENS_MF_IDS_FPS, 0)));
     // (this Log's string op leaves the population's "0/0" held)
     assert_eq!(h.text, b"0/0: 60");
@@ -187,11 +189,12 @@ fn frame_rate_text() {
 /// A text shown whole on the first free line: one Display, no rest.
 #[test]
 fn chat_shown_whole_once() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log {
         answers: vec![(EE_SCREENS_MF_OP_CHAT_LENGTH, -1, 10), (EE_SCREENS_MF_OP_CHAT_DISPLAY, -1, 10)],
         ..Default::default()
     };
-    display_chat_line(&mut h);
+    display_chat_line(&mut h, sim_world);
     let displays: Vec<_> = h.ops.iter().filter(|o| o.0 == EE_SCREENS_MF_OP_CHAT_DISPLAY).collect();
     assert_eq!(displays, [&(EE_SCREENS_MF_OP_CHAT_DISPLAY, EE_SCREENS_MF_CTL_CHAT_LINE1, 0)]);
     assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_MF_OP_CHAT_REST));
@@ -200,6 +203,7 @@ fn chat_shown_whole_once() {
 /// The wall mode's drag previews every tile from the start to the mouse's.
 #[test]
 fn wall_drag_previews_the_line() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log {
         answers: vec![
             (EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_UI_STATE, EE_SCREENS_MF_STATE_WALL),
@@ -208,7 +212,7 @@ fn wall_drag_previews_the_line() {
         io: EeScreensMainFormIo { f: [2.5, 2.5, 0.0, 0.0], n: [5, 2] },
         ..Default::default()
     };
-    copy_data(&mut h);
+    copy_data(&mut h, sim_world);
     assert_eq!(h.walls, [vec![[2, 2], [3, 2], [4, 2], [5, 2]]]);
 }
 
@@ -220,6 +224,7 @@ const GOLDEN_MODES: &str = include_str!("../golden_main_form_modes.txt");
 /// from 7f5a8b0a).
 #[test]
 fn golden_main_form_modes() {
+    let sim_world = &mut ee_sim::World::new();
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN_MODES.lines().enumerate() {
         let mut fields = line.split('|');
@@ -228,16 +233,16 @@ fn golden_main_form_modes() {
         let ops = fields.map(parse).collect();
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match kind {
-            "K" => construct(&mut h),
-            "E" => set_entity_group(&mut h, a),
-            "U" => set_ui_state(&mut h, a),
-            "H" => set_hot_key_mode(&mut h, a),
-            "B" => build_unit(&mut h, a, b),
-            "G" => start_gate(&mut h, a),
-            "W" => start_wall(&mut h, a),
-            "A" => start_calamity(&mut h, a),
-            "F" => start_targeting(&mut h, EE_SCREENS_MF_STATE_FLARE),
-            _ => start_targeting(&mut h, EE_SCREENS_MF_STATE_PATROL),
+            "K" => construct(&mut h, sim_world),
+            "E" => set_entity_group(&mut h, a, sim_world),
+            "U" => set_ui_state(&mut h, a, sim_world),
+            "H" => set_hot_key_mode(&mut h, a, sim_world),
+            "B" => build_unit(&mut h, a, b, sim_world),
+            "G" => start_gate(&mut h, a, sim_world),
+            "W" => start_wall(&mut h, a, sim_world),
+            "A" => start_calamity(&mut h, a, sim_world),
+            "F" => start_targeting(&mut h, EE_SCREENS_MF_STATE_FLARE, sim_world),
+            _ => start_targeting(&mut h, EE_SCREENS_MF_STATE_PATROL, sim_world),
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
         *kinds.entry(kind.to_string()).or_insert(0) += 1;
@@ -269,6 +274,7 @@ const GOLDEN_MEMBERS: &str = include_str!("../golden_main_form_members.txt");
 /// 2cac466f).
 #[test]
 fn golden_main_form_members() {
+    let sim_world = &mut ee_sim::World::new();
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN_MEMBERS.lines().enumerate() {
         let mut fields = line.split('|');
@@ -301,7 +307,7 @@ fn golden_main_form_members() {
             "r" => EE_SCREENS_MF_DO_SAVED_GROUPS,
             _ => EE_SCREENS_MF_DO_ICON_BAR,
         };
-        let result = member(&mut h, which, a);
+        let result = member(&mut h, which, a, sim_world);
         if kind == "p" {
             assert_eq!(result, h.ops[h.at - 1].head[3], "line {}: DrawPolygons' result", k + 1);
         }
@@ -317,13 +323,14 @@ fn golden_main_form_members() {
 /// the unit panels.
 #[test]
 fn backgrounds_shown_and_hidden() {
+    let sim_world = &mut ee_sim::World::new();
     let mut log = Log::default();
-    hide_all_backgrounds(&mut log);
+    hide_all_backgrounds(&mut log, sim_world);
     let hidden: Vec<i64> = log.ops.iter().filter(|o| o.0 == EE_SCREENS_MF_OP_BACKGROUND).map(|o| o.1).collect();
     assert_eq!(hidden.len(), 27);
     assert_eq!(&hidden[22..], &[0x64, 0x65, 0x90, 0x8f, 0x91]);
     let mut log = Log::default();
-    show_all_backgrounds(&mut log);
+    show_all_backgrounds(&mut log, sim_world);
     let shown: Vec<i64> = log.ops.iter().filter(|o| o.0 == EE_SCREENS_MF_OP_BACKGROUND).map(|o| o.1).collect();
     assert!(!shown.contains(&0x6b) && !shown.contains(&0x70) && shown.contains(&0x72));
     assert_eq!(shown.len(), 22 - 4 + 4);
@@ -331,9 +338,10 @@ fn backgrounds_shown_and_hidden() {
 
 #[test]
 fn wonder_rows_keep_match_order_for_ties_and_only_show_the_first_five() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h =
         Log { countdowns: vec![(10, 99), (77, 42), (13, 42), (15, 7), (16, 81), (17, 0)], ..Default::default() };
-    wonder_countdowns(&mut h);
+    wonder_countdowns(&mut h, sim_world);
     let labels: Vec<_> = h
         .ops
         .iter()
@@ -342,7 +350,7 @@ fn wonder_rows_keep_match_order_for_ties_and_only_show_the_first_five() {
     assert_eq!(labels, [(17, 0), (15, 7), (77, 42), (13, 42), (16, 81)]);
     h.ops.clear();
     h.countdowns = vec![(77, 99)];
-    wonder_countdowns(&mut h);
+    wonder_countdowns(&mut h, sim_world);
     assert!(h.ops.contains(&(EE_SCREENS_MF_OP_TEXT_WONDER, 77, 99)));
     for index in 1..5 {
         assert!(h.ops.contains(&(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_WONDER + index, EE_SCREENS_MF_HIDDEN)));

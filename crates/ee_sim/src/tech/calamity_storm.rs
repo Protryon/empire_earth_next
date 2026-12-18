@@ -11,22 +11,27 @@ use ee_base::math::types::Ge3DPoint;
 #[cfg(not(test))]
 use crate::units::{cu_body, uck_dispatch};
 
-pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint) {
+pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint, sim_world: &mut crate::World) {
     MediaRequest::effect(EffectRequest {
         graphic_effect: step.class.effects[0],
         place: EffectPlace::UnitToPoint { unit: step.links.mCasterUnit as u64, at, goal_index: 0 },
     })
-    .submit(step.owner);
+    .submit(step.owner, sim_world);
 }
 
 /// A storm and a volcano both spawn at the corner of a square centred
 /// on the target. The caller supplies the height, independent of target Z.
 #[cfg(not(test))]
-fn spawn(step: &DisasterStep<'_>, height: f32) -> Option<(u64, u64)> {
+fn spawn(step: &DisasterStep<'_>, height: f32, sim_world: &mut crate::World) -> Option<(u64, u64)> {
     let mut at = step.links.mTargetLocation;
     at.z = height;
-    let created =
-        uck_dispatch::game::create_centered(step.owner, step.class.unit_class, at, step.fields.mPlayerNumber as i32)?;
+    let created = uck_dispatch::game::create_centered(
+        step.owner,
+        step.class.unit_class,
+        at,
+        step.fields.mPlayerNumber as i32,
+        sim_world,
+    )?;
     (created.unit != 0).then_some((created.class, created.unit))
 }
 
@@ -67,7 +72,7 @@ fn replace_target(
 }
 
 #[cfg(not(test))]
-pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32 {
+pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_world: &mut crate::World) -> i32 {
     use super::{calamity_record::OrderObservation, calamity_update::kind, calamity_volcano as volcano};
     enum Pause {
         Resume,
@@ -88,7 +93,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32
             Target::Created(unit) => unit,
             _ => previous,
         };
-        let pause = step.owner.update(|world| {
+        let pause = (|world: &mut crate::World| {
             if let Some(unit) = reset.take() {
                 crate::units::waypoints::drop_path(world, unit);
                 return Pause::Idle(unit);
@@ -123,26 +128,26 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32
             } else {
                 0
             })
-        });
+        })(sim_world);
         match pause {
             Pause::Resume => continue,
             Pause::Skip => return 0,
             Pause::Spawn => {
-                state = match spawn(step, step.fields.mHeight - 0.9) {
+                state = match spawn(step, step.fields.mHeight - 0.9, sim_world) {
                     Some((class, unit)) => {
-                        cu_body::game::complete_spawned(step.owner, unit);
+                        cu_body::game::complete_spawned(step.owner, unit, sim_world);
                         clearance = Some(volcano::Clearance::new(class));
                         Target::Created(unit)
                     }
                     None => Target::Failed,
                 };
             }
-            Pause::Move(action) => reset = action.deliver(step.owner),
-            Pause::Idle(unit) => volcano::Move::idle(step.owner, unit),
-            Pause::Release(last) => last.finish(step.owner),
+            Pause::Move(action) => reset = action.deliver(step.owner, sim_world),
+            Pause::Idle(unit) => volcano::Move::idle(step.owner, unit, sim_world),
+            Pause::Release(last) => last.finish(step.owner, sim_world),
             Pause::Bound(result) => {
                 if step.capture && step.class.kind == kind::VOLCANO {
-                    OrderObservation::CreateVolcano(result).emit(step.owner);
+                    OrderObservation::CreateVolcano(result).emit(step.owner, sim_world);
                 }
                 return result;
             }
@@ -155,12 +160,12 @@ fn attached(unit: u64) -> EffectPlace<'static> {
 }
 
 #[cfg(not(test))]
-pub(super) fn create(step: &mut DisasterStep<'_>) -> bool {
-    let Some((_, unit)) = spawn(step, step.fields.mHeight) else { return false };
+pub(super) fn create(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -> bool {
+    let Some((_, unit)) = spawn(step, step.fields.mHeight, sim_world) else { return false };
     MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[1], place: attached(unit) })
-        .submit(step.owner);
-    cu_body::game::complete_spawned(step.owner, unit);
-    bind_target(step, Target::Created(unit));
+        .submit(step.owner, sim_world);
+    cu_body::game::complete_spawned(step.owner, unit, sim_world);
+    bind_target(step, Target::Created(unit), sim_world);
     true
 }
 

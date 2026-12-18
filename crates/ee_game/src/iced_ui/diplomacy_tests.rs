@@ -24,7 +24,7 @@ struct FakeDiplomacyHost {
 }
 
 impl DiplomacyHost for FakeDiplomacyHost {
-    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_DS_CURRENT => self.current,
             EE_SCREENS_GAME_DS_PLAYERS => self.players.len() as u32,
@@ -34,11 +34,11 @@ impl DiplomacyHost for FakeDiplomacyHost {
         }
     }
 
-    fn player(&mut self, index: u32) -> Option<EeScreensDiplomacyPlayer> {
+    fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         self.players.get(index as usize).copied().flatten()
     }
 
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_DS_NAME => self.names.get(arg as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec()),
             EE_SCREENS_TEXT_DS_CIVILIZATION => {
@@ -59,13 +59,13 @@ impl DiplomacyHost for FakeDiplomacyHost {
         self.tribute_buttons.insert(a, amount as u32);
     }
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 
     fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
 
-    fn difficulty_locked(&mut self) -> bool {
+    fn difficulty_locked(&mut self, _sim_world: &ee_sim::World) -> bool {
         self.difficulty_locked
     }
 }
@@ -131,6 +131,7 @@ fn simulator(d: &DiplomacyDialog) -> Simulator<'_, Message, Theme, Cpu> {
 
 #[test]
 fn snapshot_read_skips_local_and_defeated_players() {
+    let sim_world = &mut ee_sim::World::new();
     let mut local = EeScreensDiplomacyPlayer {
         player_id: 1,
         human: true,
@@ -156,7 +157,7 @@ fn snapshot_read_skips_local_and_defeated_players() {
         ..Default::default()
     };
 
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.title, "S11003");
     assert_eq!(snap.local_name, "Caesar");
     assert_eq!(snap.local_civ, "Rome");
@@ -173,11 +174,12 @@ fn snapshot_read_skips_local_and_defeated_players() {
 
 #[test]
 fn lock_difficulty_offers_no_computer_change() {
+    let sim_world = &mut ee_sim::World::new();
     // a single player (no multiplayer session) may change the computers, unless the game's Lock Difficulty holds
     let mut host = FakeDiplomacyHost::default();
-    assert!(Snapshot::read(&mut host).computer_changes);
+    assert!(Snapshot::read(&mut host, sim_world).computer_changes);
     host.difficulty_locked = true;
-    assert!(!Snapshot::read(&mut host).computer_changes);
+    assert!(!Snapshot::read(&mut host, sim_world).computer_changes);
 }
 
 #[test]
@@ -391,7 +393,7 @@ struct ModelDiplomacyHost {
 }
 
 impl DiplomacyHost for ModelDiplomacyHost {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::Trigger;
         use crate::screens::diplomacy::*;
         use crate::screens::settings_form::*;
@@ -409,11 +411,11 @@ impl DiplomacyHost for ModelDiplomacyHost {
         0
     }
 
-    fn player(&mut self, index: u32) -> Option<EeScreensDiplomacyPlayer> {
+    fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         self.players.get(index as usize).copied().flatten()
     }
 
-    fn text(&mut self, _which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, _which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("P{arg}").into_bytes()
     }
 
@@ -429,7 +431,7 @@ impl DiplomacyHost for ModelDiplomacyHost {
     fn set_tribute(&mut self, control: u32, amount: i32) {
         self.model.set_tribute(control, amount);
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 
@@ -438,6 +440,7 @@ impl DiplomacyHost for ModelDiplomacyHost {
 
 #[test]
 fn the_pending_tributes_are_the_models_numbers() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::diplomacy::*;
     let mut local = EeScreensDiplomacyPlayer { player_id: 1, human: true, slot: 0, ..Default::default() };
     local.resources = [1000, 1000, 1000, 1000, 1000];
@@ -449,24 +452,24 @@ fn the_pending_tributes_are_the_models_numbers() {
         fired: Vec::new(),
         resources_posted: Vec::new(),
     };
-    assert_eq!(dispatch(&mut host, EE_SCREENS_DS_OPEN), Some(0));
+    assert_eq!(dispatch(&mut host, EE_SCREENS_DS_OPEN, sim_world), Some(0));
     // the row's tribute buttons at 0, its events hung; the player's food on label 14
     assert_eq!(host.model.tribute(25), 0);
     assert_eq!(host.model.label(14), b"1000");
     assert_eq!(host.model.trigger(25, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_DS_TRIBUTE_RAISE));
     // a raise of the row's food: the button the event's entity, its tribute 100 on the model, the food shown less
     host.model.set_entity(25);
-    dispatch(&mut host, EE_SCREENS_DS_TRIBUTE_RAISE);
+    dispatch(&mut host, EE_SCREENS_DS_TRIBUTE_RAISE, sim_world);
     assert_eq!(host.model.tribute(25), 100);
     assert!(crate::campaign::atoi(&host.model.label(14)) < 1000);
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.rows[0].tributes, [100, 0, 0, 0, 0]);
     // Clear: the tributes given back, every button at 0
-    dispatch(&mut host, EE_SCREENS_DS_CLEAR);
+    dispatch(&mut host, EE_SCREENS_DS_CLEAR, sim_world);
     assert_eq!(host.model.tribute(25), 0);
-    assert_eq!(Snapshot::read(&mut host).rows[0].tributes, [0; 5]);
+    assert_eq!(Snapshot::read(&mut host, sim_world).rows[0].tributes, [0; 5]);
     // the allied box set by a click fires the event its open hung on the check
-    host.call(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, 24, 1, 0, 0);
+    host.call(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, 24, 1, 0, 0, sim_world);
     assert!(host.model.checked(24));
     assert_eq!(host.fired, vec![EE_SCREENS_DS_ALLIED]);
 }

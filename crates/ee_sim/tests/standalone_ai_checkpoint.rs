@@ -97,12 +97,12 @@ fn start(store: &WorldStore) {
         .unwrap();
     for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
         let cp = CpHandle::from(store.inspect(|world| world.player_handle(id(slot))));
-        next_game::next_state_set_ai(store, cp, &entry.id);
+        store.update(|sim_world| next_game::next_state_set_ai(store, cp, &entry.id, sim_world));
         let mut memory = b"EELM\x01".to_vec();
         memory.extend(u64::from(slot).to_le_bytes());
         lua_value::encode(&Value::Map(vec![]), &mut memory);
         let strategy = next_save::NextSave { started: true, script: entry.script, memory, ..Default::default() };
-        assert!(next_game::next_load(store, cp, &next_save::encode(&strategy)));
+        assert!(store.update(|sim_world| next_game::next_load(store, cp, &next_save::encode(&strategy), sim_world)));
         let units = units_save::UnitsSave { memory_ms: i32::from(slot) * 1000, ..Default::default() };
         assert!(store.update(|world| units_bind::units_load(world, cp, &units_save::encode(&units))));
     }
@@ -142,7 +142,8 @@ fn retire(store: &WorldStore) {
     for slot in [2, 3] {
         let mut retire = Some(PlayerRetirement::reset_scripts(store.inspect(|world| world.player_handle(id(slot)))));
         while let Some(step) = retire {
-            retire = store.update(|world| step.advance(world)).continue_value().unwrap().resume(store);
+            retire =
+                store.update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store, sim_world));
         }
     }
 }
@@ -159,11 +160,11 @@ fn fresh_roster_opens_the_due_engine_without_advancing_a_later_seat() {
         schedule::start_installed_players(world).unwrap();
         [2, 3].map(|slot| CpHandle::from(world.player_handle(id(slot))))
     });
-    next_game::next_state_set_ai(store.as_ref(), first, b"first");
-    next_game::next_state_set_ai(store.as_ref(), second, b"missing");
+    store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), first, b"first", sim_world));
+    store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), second, b"missing", sim_world));
     let saved = |player| {
         let mut bytes = vec![];
-        assert!(next_game::next_save(store.as_ref(), player, &mut bytes));
+        assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), player, &mut bytes, sim_world)));
         next_save::decode(&bytes, 0).unwrap()
     };
     assert!(tick(&store, ReplyReplay::default()).is_empty());
@@ -195,7 +196,9 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     live.update(schedule::start_installed_players).unwrap();
     for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
         let player = live.inspect(|world| world.player_handle(id(slot)));
-        next_game::next_state_set_ai(live.as_ref(), CpHandle::from(player), &entry.id);
+        live.update(|sim_world| {
+            next_game::next_state_set_ai(live.as_ref(), CpHandle::from(player), &entry.id, sim_world)
+        });
     }
     // A real unit layer on another inactive seat must still round-trip
     // and undergo full validation in the same archive.

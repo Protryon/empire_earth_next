@@ -63,18 +63,19 @@ fn pair(
     a: UnitView,
     b: UnitView,
     other: Option<u64>,
+    sim_world: &ee_sim::World,
 ) {
     use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     let (Some(s), Some(t)) = (a.stats(), b.stats()) else { return };
     let Some(id) = a.unit_id() else { return };
-    let Some((ac, bc)) = read_unit_in(owner, UnitKey::Id(id), |w, _| Some((a.class_in(w)?, b.class_in(w)?))) else {
+    let Some((ac, bc)) = read_unit_in(UnitKey::Id(id), |w, _| Some((a.class_in(w)?, b.class_in(w)?)), sim_world) else {
         return;
     };
-    ee_units_lf_can_heal(owner, a.handle(), b.handle());
-    ee_units_lf_can_heal(owner, b.handle(), a.handle());
-    ee_units_lf_can_heal(owner, a.handle(), a.handle());
+    ee_units_lf_can_heal(owner, a.handle(), b.handle(), sim_world);
+    ee_units_lf_can_heal(owner, b.handle(), a.handle(), sim_world);
+    ee_units_lf_can_heal(owner, a.handle(), a.handle(), sim_world);
     if let Some(o) = other {
-        ee_units_lf_can_heal(owner, a.handle(), o);
+        ee_units_lf_can_heal(owner, a.handle(), o, sim_world);
     }
     let sf = &s.upgrade().fields;
     let tf = &t.upgrade().fields;
@@ -181,10 +182,14 @@ fn pair(
     }
     // The shot is linked through the upgrade, which need not name the same
     // class as the unit itself. Both locations are the complex transforms.
-    let shot = read_unit_in(owner, UnitKey::Id(id), |world, _| {
-        let (_, projectile) = world.upgrade(s.handle())?.linked_classes(world.unit_classes());
-        Some((projectile?.fields.mAcceleration, a.location_in(world), b.location_in(world)))
-    });
+    let shot = read_unit_in(
+        UnitKey::Id(id),
+        |world, _| {
+            let (_, projectile) = world.upgrade(s.handle())?.linked_classes(world.unit_classes());
+            Some((projectile?.fields.mAcceleration, a.location_in(world), b.location_in(world)))
+        },
+        sim_world,
+    );
     if let Some((acceleration, from, to)) = shot {
         let speed: f32 = sf.mLaunchSpeed;
         for high in 0..2 {
@@ -208,8 +213,8 @@ fn pair(
 pub fn ee_sim_driver_combat_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     input: &EeSimDriverCombatSweep<'_>,
-    token: &ee_sim::world::WorldRead,
     world: WorldView<'_>,
+    sim_world: &ee_sim::World,
 ) {
     if !input.recording.active() {
         return;
@@ -219,14 +224,19 @@ pub fn ee_sim_driver_combat_sweep(
         let Some(player) = world.player(p) else { continue };
         // Preserve list order and release the arena before invoking combat callbacks.
         let mut ids = Vec::new();
-        crate::gamecpp::records::visit_player_units_in(owner, &player, |_, unit| {
-            if unit.hit_points() > 0 && unit.stats().is_some() {
-                ids.extend(unit.complex_unit().and_then(|u| u.unit_id()));
-            }
-        });
-        let all: Vec<_> = ids.into_iter().rev().take(64).rev().filter_map(|id| UnitView::of(token, id)).collect();
+        crate::gamecpp::records::visit_player_units_in(
+            &player,
+            |_, unit| {
+                if unit.hit_points() > 0 && unit.stats().is_some() {
+                    ids.extend(unit.complex_unit().and_then(|u| u.unit_id()));
+                }
+            },
+            sim_world,
+        );
+        let all: Vec<_> =
+            ids.into_iter().rev().take(64).rev().filter_map(|id| UnitView::from_world_id(sim_world, id)).collect();
         for adjacent in all.windows(2) {
-            pair(owner, input, adjacent[0], adjacent[1], other);
+            pair(owner, input, adjacent[0], adjacent[1], other, sim_world);
         }
         if let Some(last) = all.last() {
             other = Some(last.handle());

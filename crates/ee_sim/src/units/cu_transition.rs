@@ -18,27 +18,32 @@ pub(super) trait UnitTransition {
     type Output;
     type Call;
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>>;
-    fn deliver(&mut self, owner: &dyn GameWorld, call: Self::Call) -> Option<Self::Output>;
+    fn deliver(
+        &mut self,
+        owner: &dyn GameWorld,
+        call: Self::Call,
+        sim_world: &mut crate::World,
+    ) -> Option<Self::Output>;
 
-    fn run(mut self, owner: &dyn GameWorld) -> Self::Output
+    fn run(mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Self::Output
     where
         Self: Sized,
     {
         use ControlFlow::{Break, Continue};
         loop {
-            let (last, finished) = match owner.update(|world| self.advance(world)) {
+            let (last, finished) = match self.advance(sim_world) {
                 Break(result) => return result,
                 Continue(Pause::Release(last)) => (last, None),
                 Continue(Pause::ReleaseLast(last, out)) => (last, Some(out)),
                 Continue(Pause::Call(call)) => {
-                    if let Some(out) = self.deliver(owner, call) {
+                    if let Some(out) = self.deliver(owner, call, sim_world) {
                         return out;
                     }
                     continue;
                 }
             };
             #[cfg(not(test))]
-            last.finish(owner);
+            last.finish(owner, sim_world);
             #[cfg(test)]
             let _ = last;
             if let Some(out) = finished {

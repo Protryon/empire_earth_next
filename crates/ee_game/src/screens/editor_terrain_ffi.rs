@@ -11,15 +11,17 @@ use crate::screens::editor_terrain::{
 struct Host;
 
 impl SeplHost for Host {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
         use super::editor_tabsx::{seel, seelx};
         match op {
             super::editor_terrain::EE_SCREENS_SETN_OP_POST => {
-                super::editor_selt_direct::post_editor(i[0] as u32, i[1] as isize as usize, 0);
+                super::editor_selt_direct::post_editor(i[0] as u32, i[1] as isize as usize, 0, sim_world);
                 0
             }
-            900.. => seel(&mut seelx, op, p, i, f),
-            _ => super::editor_world::host(op, i, f, |i, f| super::editor_direct::sepl(None, op, p, i, f)),
+            900.. => seel(&mut seelx, op, p, i, f, sim_world),
+            _ => super::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+                super::editor_direct::sepl(None, op, p, i, f, sim_world)
+            }),
         }
     }
 }
@@ -27,12 +29,12 @@ impl SeplHost for Host {
 use std::sync::Arc;
 
 /// Load the terrain palette.
-pub fn ee_screens_setn_new(form: *mut c_void, index: &mut u32) -> Arc<TerrainTab> {
+pub fn ee_screens_setn_new(form: *mut c_void, index: &mut u32, sim_world: &ee_sim::World) -> Arc<TerrainTab> {
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
     let mut t = TerrainTab::from_tables(super::editor_setnx::load(), form as usize, model);
     t.mount(index);
     t.load_previews(|table| {
-        let name = crate::gamecpp::db_media::terrain_preview_name(super::editor_setnx::table(table))?;
+        let name = crate::gamecpp::db_media::terrain_preview_name(super::editor_setnx::table(table), sim_world)?;
         crate::iced_ui::theme::texture(&name).ok()
     });
     t.load_palette(terrain_entry, colour_ramp);
@@ -58,20 +60,20 @@ fn colour_ramp(index: usize) -> Vec<[f32; 3]> {
 }
 
 /// The lifecycle and mouse callbacks of the game canvas.
-pub fn ee_screens_setn_call(tab: &TerrainTab, what: u32, x: f32, y: f32) {
+pub fn ee_screens_setn_call(tab: &TerrainTab, what: u32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     match what {
         EE_SCREENS_SETN_UPDATE => {
-            tab.update(&mut Host);
-            tab.canvas.tick();
+            tab.update(&mut Host, sim_world);
+            tab.canvas.tick(sim_world);
         }
         EE_SCREENS_SETN_MOUSE_MOVE => {
-            tab.mouse_move(&mut Host, [x, y]);
-            tab.canvas.input([x, y], Some(tab));
+            tab.mouse_move(&mut Host, [x, y], sim_world);
+            tab.canvas.input([x, y], Some(tab), sim_world);
         }
-        EE_SCREENS_SETN_ENTER => tab.enter(&mut Host),
+        EE_SCREENS_SETN_ENTER => tab.enter(&mut Host, sim_world),
         EE_SCREENS_SETN_LEAVE => {
             tab.canvas.cancel();
-            tab.leave(&mut Host);
+            tab.leave(&mut Host, sim_world);
         }
         _ => {}
     }
@@ -88,12 +90,12 @@ pub(crate) fn active_tab() -> Option<Arc<TerrainTab>> {
 }
 
 /// Select a row without synthesizing a toolkit list event.
-pub(crate) fn pick_terrain(row: u32, colour: bool) {
+pub(crate) fn pick_terrain(row: u32, colour: bool, sim_world: &mut ee_sim::World) {
     if let Some(tab) = active_tab() {
         if colour {
             tab.pick_colour(row);
         } else {
-            tab.pick_type(&mut Host, row);
+            tab.pick_type(&mut Host, row, sim_world);
         }
     }
 }

@@ -28,16 +28,16 @@ impl<'a> Mock<'a> {
     }
 }
 impl PatrolGroupHost for Mock<'_> {
-    fn set_patrol_group(&mut self, unit: u64, group: u64) {
+    fn set_patrol_group(&mut self, unit: u64, group: u64, sim_world: &mut crate::World) {
         if let Some(route) = self.release_during_detach.take() {
             assert_eq!(group, 0);
-            assert_eq!(self.owner.inspect(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
-            assert!(!dereference(self.owner, route, self));
-            assert_eq!(self.owner.inspect(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
+            assert_eq!(sim_world.patrol_groups().get_raw(route).unwrap().points.clone(), [unit]);
+            assert!(!dereference(self.owner, route, self, sim_world));
+            assert_eq!(sim_world.patrol_groups().get_raw(route).unwrap().points.clone(), [unit]);
         }
         self.log.push(format!("group {unit:x} {group:x}"));
     }
-    fn kill_unit(&mut self, unit: u64, kill: bool) {
+    fn kill_unit(&mut self, unit: u64, kill: bool, _sim_world: &mut crate::World) {
         self.log.push(format!("kill {unit:x} {kill}"));
     }
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
@@ -141,10 +141,10 @@ fn the_group_object_counts_references_and_kills_its_points_last() {
     owner.update(|w| set_group_points(w, group, &[1, 2]));
     assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().points.clone()).len(), 2);
     owner.update(|w| w.patrol_groups_mut().get_raw_mut(group).unwrap().retain());
-    assert!(!dereference(owner, group, &mut host));
+    assert!(!owner.update(|sim_world| dereference(owner, group, &mut host, sim_world)));
     assert!(host.log.is_empty());
     // the last reference: the destructor's body detaches and kills both points, then the object goes
-    assert!(dereference(owner, group, &mut host));
+    assert!(owner.update(|sim_world| dereference(owner, group, &mut host, sim_world)));
     assert_eq!(host.log, ["group 1 0", "kill 1 false", "group 2 0", "kill 2 false"]);
 }
 
@@ -157,8 +157,8 @@ fn a_reference_given_back_during_the_body_wraps() {
     let point = 13;
     owner.update(|w| set_group_points(w, group, &[point]));
     host.release_during_detach = Some(group);
-    assert!(!dereference(owner, group, &mut host));
-    assert!(dereference(owner, group, &mut host));
+    assert!(!owner.update(|sim_world| dereference(owner, group, &mut host, sim_world)));
+    assert!(owner.update(|sim_world| dereference(owner, group, &mut host, sim_world)));
     assert!(host.release_during_detach.is_none());
     assert!(owner.inspect(|w| w.patrol_groups().get_raw(group).is_none()));
 }
@@ -219,9 +219,9 @@ fn only_the_selected_patrol_is_retained() {
         .apply_in(world)
     });
     assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
-    assert!(dereference(owner, first, &mut host));
-    assert!(!dereference(owner, other, &mut host));
-    assert!(dereference(owner, other, &mut host));
+    assert!(owner.update(|sim_world| dereference(owner, first, &mut host, sim_world)));
+    assert!(!owner.update(|sim_world| dereference(owner, other, &mut host, sim_world)));
+    assert!(owner.update(|sim_world| dereference(owner, other, &mut host, sim_world)));
 }
 
 #[test]
@@ -234,12 +234,12 @@ fn outgoing_patrol_ids_survive_until_the_last_unit_is_released() {
     let last = owner.update(|w| new_group_in(w.patrol_groups_mut()));
     assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(first).unwrap().id()), 0);
     assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(last).unwrap().id()), 1);
-    assert!(dereference(owner, first, &mut host));
-    assert!(dereference(owner, last, &mut host));
+    assert!(owner.update(|sim_world| dereference(owner, first, &mut host, sim_world)));
+    assert!(owner.update(|sim_world| dereference(owner, last, &mut host, sim_world)));
     owner.update(|world| super::super::ffi::set_clearing_in(world, false));
     let incoming = owner.update(|w| new_group_in(w.patrol_groups_mut()));
     assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(incoming).unwrap().id()), 0);
-    assert!(dereference(owner, incoming, &mut host));
+    assert!(owner.update(|sim_world| dereference(owner, incoming, &mut host, sim_world)));
 }
 
 #[test]
@@ -508,7 +508,7 @@ fn archive_transfers_one_reference_and_cleans_up_only_partial_points_on_error() 
     let partial = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host);
     let (failed, status) = owner.update(|world| partial.publish(world, player)).unwrap_err();
     assert_eq!(status, ee_base::fs::Error::AlreadyOpen);
-    assert!(dereference(owner, failed, &mut host));
+    assert!(owner.update(|sim_world| dereference(owner, failed, &mut host, sim_world)));
     assert_eq!(host.log, ["group 17 0", "kill 17 false"]);
     owner.inspect(|world| {
         let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
@@ -558,7 +558,7 @@ fn invalidation_keeps_other_points_visible_during_reentrant_release() {
     });
     let mut host = Mock::new(owner);
     host.release_during_detach = Some(group);
-    assert!(Release::Point(unit).run(owner, &mut host));
+    assert!(owner.update(|sim_world| Release::Point(unit).run(owner, &mut host, sim_world)));
     assert_eq!(host.log, ["group d 0", "kill d false"]);
     owner.inspect(|w| {
         assert!(w.patrol_groups().get_raw(group).is_none());

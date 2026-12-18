@@ -21,16 +21,16 @@ struct Replay<'a> {
 }
 
 impl ActionHost for Replay<'_> {
-    fn lobby(&mut self, _: LobbyTransition) {
+    fn lobby(&mut self, _: LobbyTransition, _sim_world: &ee_sim::World) {
         panic!("unexpected lobby transition in the toolkit replay");
     }
-    fn minimap(&mut self, _: MinimapAction, _: &SharedWorld) {
+    fn minimap(&mut self, _: MinimapAction, _: &SharedWorld, _sim_world: &mut ee_sim::World) {
         panic!("unexpected HUD event in the toolkit replay");
     }
-    fn run(&mut self, action: Action, _: &SharedWorld) {
-        self.call(EE_SCREENS_ACTION_RUN, action);
+    fn run(&mut self, action: Action, _: &SharedWorld, sim_world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_ACTION_RUN, action, sim_world);
     }
-    fn call(&mut self, op: u32, action: Action) -> u32 {
+    fn call(&mut self, op: u32, action: Action, _sim_world: &mut ee_sim::World) -> u32 {
         let want = self.calls.next().unwrap_or_else(|| panic!("{}: an extra call {op} {action}", self.case));
         assert_eq!([op, action as u32], want[..2], "{}", self.case);
         want[2]
@@ -39,6 +39,7 @@ impl ActionHost for Replay<'_> {
 
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     // (each case: its operation, the host calls, and for Undo and Redo a `result` line)
     let mut cases: Vec<Case> = Vec::new();
     for line in GOLDEN.lines() {
@@ -58,7 +59,7 @@ fn replays_the_golden() {
         let words: Vec<&str> = header.split(' ').collect();
         let mut h = Replay { calls: calls.iter(), case: header };
         match words[2] {
-            "post" => actions.post(&mut h, words[3].parse().unwrap()),
+            "post" => actions.post(&mut h, words[3].parse().unwrap(), sim_world),
             "none" => {}
             "process" => {
                 // an action posted again while last on the undo list: released, not pushed
@@ -70,11 +71,15 @@ fn replays_the_golden() {
                     .iter()
                     .filter(|a| matches!(a,Pending::Action(value) if Some(value.id())==last))
                     .count();
-                actions.process(&mut h, crate::sim_world::cell(), &Default::default());
+                actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
             }
-            "undo" => assert_eq!(Some(actions.undo(&mut h).to_string().as_str()), *result, "{header}"),
+            "undo" => assert_eq!(Some(actions.undo(&mut h, sim_world).to_string().as_str()), *result, "{header}"),
             "redo" => {
-                assert_eq!(Some(actions.redo(&mut h, &Default::default()).to_string().as_str()), *result, "{header}")
+                assert_eq!(
+                    Some(actions.redo(&mut h, &Default::default(), sim_world).to_string().as_str()),
+                    *result,
+                    "{header}"
+                )
             }
             "clear" => {
                 let queue = match words[3] {
@@ -82,7 +87,7 @@ fn replays_the_golden() {
                     "1" => Queue::Undo,
                     _ => Queue::Redo,
                 };
-                actions.clear(&mut h, queue);
+                actions.clear(&mut h, queue, sim_world);
             }
             other => panic!("{other}"),
         }
@@ -98,18 +103,18 @@ fn replays_the_golden() {
 struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>, Vec<(usize, LobbyTransition)>, Vec<f32>);
 
 impl ActionHost for Record {
-    fn lobby(&mut self, action: LobbyTransition) {
+    fn lobby(&mut self, action: LobbyTransition, _sim_world: &ee_sim::World) {
         self.2.push((self.0.len(), action));
     }
-    fn minimap(&mut self, action: MinimapAction, session: &SharedWorld) {
+    fn minimap(&mut self, action: MinimapAction, session: &SharedWorld, _sim_world: &mut ee_sim::World) {
         self.3.push(session.camera.zoom());
         self.1.push((self.0.len(), action));
     }
-    fn run(&mut self, action: Action, session: &SharedWorld) {
+    fn run(&mut self, action: Action, session: &SharedWorld, sim_world: &mut ee_sim::World) {
         self.3.push(session.camera.zoom());
-        self.call(EE_SCREENS_ACTION_RUN, action);
+        self.call(EE_SCREENS_ACTION_RUN, action, sim_world);
     }
-    fn call(&mut self, op: u32, action: Action) -> u32 {
+    fn call(&mut self, op: u32, action: Action, _sim_world: &mut ee_sim::World) -> u32 {
         self.0.push((op, action));
         (op == EE_SCREENS_ACTION_UNDOABLE) as u32
     }
@@ -117,6 +122,7 @@ impl ActionHost for Record {
 
 #[test]
 fn minimap_and_game_actions_read_the_dispatch_session_including_redo() {
+    let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut host = Record::default();
     let first = SharedWorld::default();
@@ -124,46 +130,49 @@ fn minimap_and_game_actions_read_the_dispatch_session_including_redo() {
     first.camera.set_zoom(0.25);
     second.camera.set_zoom(0.75);
     actions.post_minimap(MinimapAction::Camera(Ge2DPoint { x: 1., y: 2. }));
-    actions.post(&mut host, 5);
-    actions.process(&mut host, crate::sim_world::cell(), &first);
-    assert_eq!(actions.undo(&mut host), 0);
-    assert_eq!(actions.redo(&mut host, &second), 0);
+    actions.post(&mut host, 5, sim_world);
+    actions.process(&mut host, crate::sim_world::cell(), &first, sim_world);
+    assert_eq!(actions.undo(&mut host, sim_world), 0);
+    assert_eq!(actions.redo(&mut host, &second, sim_world), 0);
     assert_eq!(host.3, [0.25, 0.25, 0.75]);
 }
 
 #[test]
 fn undo_and_redo_move_an_action_between_the_lists() {
+    let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut h = Record::default();
-    assert_eq!(actions.undo(&mut h), EE_SCREENS_ACTION_NONE);
-    actions.post(&mut h, 5);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default());
-    assert_eq!(actions.undo(&mut h), 0);
+    assert_eq!(actions.undo(&mut h, sim_world), EE_SCREENS_ACTION_NONE);
+    actions.post(&mut h, 5, sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+    assert_eq!(actions.undo(&mut h, sim_world), 0);
     assert_eq!((actions.len(Queue::Undo), actions.len(Queue::Redo)), (0, 1));
-    assert_eq!(actions.redo(&mut h, &Default::default()), 0);
+    assert_eq!(actions.redo(&mut h, &Default::default(), sim_world), 0);
     assert_eq!((actions.len(Queue::Undo), actions.len(Queue::Redo)), (1, 0));
     assert_eq!(h.0.last(), Some(&(EE_SCREENS_ACTION_RUN, 5)));
 }
 
 #[test]
 fn nothing_queued_takes_no_lock() {
+    let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut h = Record::default();
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default());
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
     assert!(h.0.is_empty());
 }
 
 #[test]
 fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
+    let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut h = Record::default();
     let order = MinimapAction::Order { point: Ge2DPoint { x: 5.0, y: 7.0 }, modifiers: 3 };
     let drag = MinimapAction::Camera(Ge2DPoint { x: 11.0, y: 19.0 });
     actions.post_minimap(order);
-    actions.post(&mut h, 9);
+    actions.post(&mut h, 9, sim_world);
     actions.post_minimap(drag);
     assert_eq!(actions.len(Queue::Actions), 3);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default());
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
     assert_eq!(
         h.0,
         [
@@ -177,14 +186,15 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
     assert_eq!(h.1, [(2, order), (4, drag)]);
     assert_eq!(actions.len(Queue::Undo), 1);
     actions.post_minimap(order);
-    actions.clear(&mut h, Queue::Actions);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default());
+    actions.clear(&mut h, Queue::Actions, sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
     assert_eq!(h.1.len(), 2);
     assert_eq!(h.0.len(), 5);
 }
 
 #[test]
 fn transferred_save_action_is_released_once_even_if_never_run() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
     let actions = Actions::new();
     let mut host = Record::default();
@@ -192,16 +202,16 @@ fn transferred_save_action_is_released_once_even_if_never_run() {
     let canceled = save();
     let canceled_id = canceled.handle();
     actions.post_owned(canceled);
-    actions.clear(&mut host, Queue::Actions);
+    actions.clear(&mut host, Queue::Actions, sim_world);
     assert!(host.0.is_empty());
     assert!(with_fields(canceled_id, |_| ()).is_none());
     let accepted = save();
     let accepted_id = accepted.handle();
     actions.post_owned(accepted);
-    actions.process(&mut host, crate::sim_world::cell(), &Default::default());
-    assert_eq!(actions.undo(&mut host), 0);
+    actions.process(&mut host, crate::sim_world::cell(), &Default::default(), sim_world);
+    assert_eq!(actions.undo(&mut host, sim_world), 0);
     assert!(with_fields(accepted_id, |_| ()).is_some());
-    actions.clear(&mut host, Queue::Redo);
+    actions.clear(&mut host, Queue::Redo, sim_world);
     assert!(with_fields(accepted_id, |_| ()).is_none());
     assert!(host.0.contains(&(EE_SCREENS_ACTION_RUN, accepted_id)));
     assert!(!host.0.iter().any(|(op, _)| matches!(*op, EE_SCREENS_ACTION_REFERENCE | EE_SCREENS_ACTION_DEREFERENCE)));
@@ -209,23 +219,25 @@ fn transferred_save_action_is_released_once_even_if_never_run() {
 
 #[test]
 fn lobby_transitions_run_in_order_and_are_cancellable_without_reference_counts() {
+    let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut h = Record::default();
     actions.post_lobby(LobbyTransition::Open);
     actions.post_lobby(LobbyTransition::StartHostedGame);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default());
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
     assert_eq!(h.0, [(EE_SCREENS_ACTION_LOCK, 0), (EE_SCREENS_ACTION_UNLOCK, 0)]);
     assert_eq!(h.2, [(1, LobbyTransition::Open), (1, LobbyTransition::StartHostedGame)]);
     assert_eq!(actions.len(Queue::Undo), 0);
     actions.post_lobby(LobbyTransition::ReturnFromGame);
-    actions.clear(&mut h, Queue::Actions);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default());
+    actions.clear(&mut h, Queue::Actions, sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
     assert_eq!(h.2.len(), 2);
     assert_eq!(h.0.len(), 2);
 }
 
 #[test]
 fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::sim_driver::sed_run::Act;
     use std::sync::{mpsc, Arc};
     let actions = Actions::new();
@@ -233,32 +245,33 @@ fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
     let (reply, result) = mpsc::channel();
     actions.post_sim(Act::Step { words: vec!["form".into()], reply, waiting: Arc::downgrade(&waiting) });
     let mut h = Record::default();
-    actions.clear(&mut h, Queue::Actions);
+    actions.clear(&mut h, Queue::Actions, sim_world);
     assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Disconnected));
     assert!(h.0.is_empty());
 }
 
 #[test]
 fn posted_pause_survives_the_poster_until_run_or_cancellation() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::gamecpp::game_actions_cpp_host::{ga_new, release, retain, with_fields};
     use crate::screens::game_actions::EE_SCREENS_GA_PAUSE;
     struct PauseHost {
         ran: bool,
     }
     impl ActionHost for PauseHost {
-        fn lobby(&mut self, _: LobbyTransition) {
+        fn lobby(&mut self, _: LobbyTransition, _sim_world: &ee_sim::World) {
             unreachable!()
         }
-        fn minimap(&mut self, _: MinimapAction, _: &SharedWorld) {
+        fn minimap(&mut self, _: MinimapAction, _: &SharedWorld, _sim_world: &mut ee_sim::World) {
             unreachable!()
         }
-        fn run(&mut self, action: Action, _: &SharedWorld) {
-            self.call(EE_SCREENS_ACTION_RUN, action);
+        fn run(&mut self, action: Action, _: &SharedWorld, sim_world: &mut ee_sim::World) {
+            self.call(EE_SCREENS_ACTION_RUN, action, sim_world);
         }
-        fn call(&mut self, op: u32, action: Action) -> u32 {
+        fn call(&mut self, op: u32, action: Action, sim_world: &mut ee_sim::World) -> u32 {
             match op {
                 EE_SCREENS_ACTION_REFERENCE => retain(action),
-                EE_SCREENS_ACTION_DEREFERENCE => release(action),
+                EE_SCREENS_ACTION_DEREFERENCE => release(action, sim_world),
                 EE_SCREENS_ACTION_RUN => {
                     assert_eq!(with_fields(action, |f| f.mKind), Some(EE_SCREENS_GA_PAUSE));
                     assert!(!self.ran);
@@ -274,13 +287,13 @@ fn posted_pause_survives_the_poster_until_run_or_cancellation() {
         let actions = Actions::new();
         let mut host = PauseHost { ran: false };
         let pause = ga_new(EE_SCREENS_GA_PAUSE);
-        actions.post(&mut host, pause);
-        release(pause);
+        actions.post(&mut host, pause, sim_world);
+        release(pause, sim_world);
         assert!(with_fields(pause, |_| ()).is_some());
         if run {
-            actions.process(&mut host, crate::sim_world::cell(), &Default::default());
+            actions.process(&mut host, crate::sim_world::cell(), &Default::default(), sim_world);
         } else {
-            actions.clear(&mut host, Queue::Actions);
+            actions.clear(&mut host, Queue::Actions, sim_world);
         }
         assert_eq!(host.ran, run);
         assert!(with_fields(pause, |_| ()).is_none());

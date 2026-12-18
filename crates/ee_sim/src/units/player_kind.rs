@@ -83,40 +83,73 @@ pub(super) fn debit_stock(world: &mut crate::World, player: u64, index: i32, amo
 
 /// Charge an order that enters without an existing player edit.
 #[cfg(not(test))]
-pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
-    super::player::PlayerEdit::run(owner, player, |edit| cp::pay_in(edit.world, player, tech, unit_type, fraction));
+pub fn pay(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    tech: u64,
+    unit_type: i32,
+    fraction: f32,
+    sim_world: &mut crate::World,
+) {
+    super::player::PlayerEdit::run(
+        owner,
+        player,
+        |edit| cp::pay_in(edit.world, player, tech, unit_type, fraction),
+        sim_world,
+    );
 }
 
 /// Base bookkeeping also used by computer players before their AI notifications.
 #[cfg(not(test))]
-pub(crate) fn own_unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+pub(crate) fn own_unit_placed(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     if let Some(refs) = super::player::refs_of(owner, player) {
-        super::player::with_ref(&refs, |p| p.unit_placed(owner, unit));
+        super::player::with_ref(&refs, |p| p.unit_placed(owner, unit, sim_world));
     }
 }
 #[cfg(not(test))]
-pub(crate) fn own_unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, swapped: bool) {
+pub(crate) fn own_unit_taken(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    unit: u64,
+    swapped: bool,
+    sim_world: &mut crate::World,
+) {
     if let Some(refs) = super::player::refs_of(owner, player) {
-        super::player::with_ref(&refs, |p| p.unit_taken(owner, unit, swapped));
+        super::player::with_ref(&refs, |p| p.unit_taken(owner, unit, swapped, sim_world));
     }
 }
 #[cfg(not(test))]
-pub(crate) fn own_unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+pub(crate) fn own_unit_completed(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     if let Some(refs) = super::player::refs_of(owner, player) {
-        super::player::with_ref(&refs, |p| p.unit_completed(owner, unit));
+        super::player::with_ref(&refs, |p| p.unit_completed(owner, unit, sim_world));
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn own_clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
-    crate::units::player_body::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), p);
+pub(crate) fn own_clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, sim_world: &mut crate::World) {
+    crate::units::player_body::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), p, sim_world);
 }
 
 /// `EEPlayer::UnitsSwapped`: replace handles in physics order.
-pub fn own_units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, swaps: &[(u64, u64)]) {
+pub fn own_units_swapped(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    p: u64,
+    swaps: &[(u64, u64)],
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     {
-        crate::units::player_body::game::ee_units_player_units_swapped(owner, p, swaps);
+        crate::units::player_body::game::ee_units_player_units_swapped(owner, p, swaps, sim_world);
     }
     #[cfg(test)]
     let _ = (owner, p, swaps);
@@ -189,10 +222,14 @@ pub fn can_produce(
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::UWideString>,
+    sim_world: &mut crate::World,
 ) -> bool {
-    super::player::PlayerEdit::run(owner, p, |edit| {
-        can_produce_in(edit.world, p, tech_cls_cnt, check_cost, wonder_mode, reason)
-    })
+    super::player::PlayerEdit::run(
+        owner,
+        p,
+        |edit| can_produce_in(edit.world, p, tech_cls_cnt, check_cost, wonder_mode, reason),
+        sim_world,
+    )
 }
 
 /// Use the live kind tag even if a computer link is still staged.
@@ -214,34 +251,50 @@ pub(super) fn can_produce_in(
 
 /// `UnitPlaced(unit)`.
 #[cfg(not(test))]
-pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
-    if let Some(cp) = cp::Cp::controller(owner, p) {
-        cp::unit_placed_in(cp, unit);
+pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64, sim_world: &mut crate::World) {
+    if let Some(cp) = cp::Cp::controller(owner, p, sim_world) {
+        cp::unit_placed_in(cp, unit, sim_world);
     } else {
-        own_unit_placed(owner, p, unit);
+        own_unit_placed(owner, p, unit, sim_world);
     }
 }
 
 /// `UnitTaken(unit, swapped)`.
 #[cfg(not(test))]
-pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, swapped: bool) {
-    notify_taken(owner, Recipient::Unit(unit), unit, swapped);
+pub fn unit_taken(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    swapped: bool,
+    sim_world: &mut crate::World,
+) {
+    notify_taken(owner, Recipient::Unit(unit), unit, swapped, sim_world);
 }
 
 /// Scenario depletion attributes the removal to the player observed at
 /// depletion, even if a callback has since transferred the resource.
 #[cfg(not(test))]
-pub(crate) fn resource_taken(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    notify_taken(owner, Recipient::Player(player), unit, false);
+pub(crate) fn resource_taken(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
+    notify_taken(owner, Recipient::Player(player), unit, false, sim_world);
 }
 
 #[cfg(not(test))]
-fn notify_taken(owner: &dyn crate::world::game_hooks::GameWorld, target: Recipient, unit: u64, swapped: bool) {
-    let Some(recipient) = cp::recipient(owner, target, |_, _| ()) else { return };
+fn notify_taken(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    target: Recipient,
+    unit: u64,
+    swapped: bool,
+    sim_world: &mut crate::World,
+) {
+    let Some(recipient) = cp::recipient(owner, target, |_, _| (), sim_world) else { return };
     if let Some((cp, ())) = recipient.computer {
-        cp::unit_taken_in(cp, unit, swapped);
+        cp::unit_taken_in(cp, unit, swapped, sim_world);
     } else {
-        own_unit_taken(owner, recipient.player, unit, swapped);
+        own_unit_taken(owner, recipient.player, unit, swapped, sim_world);
     }
 }
 
@@ -264,17 +317,22 @@ impl super::player::PlayerMutation for Stranded {
 
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]
-pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+pub fn refresh_town_groups_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut crate::World,
+) {
     use super::player_areas::Areas;
-    super::player_native::OwnedPlayerAreas { owner, player }.refresh_towns(super::player_rest::TownRefresh::Normal);
+    super::player_native::OwnedPlayerAreas { owner, player }
+        .refresh_towns(super::player_rest::TownRefresh::Normal, sim_world);
 }
 
 #[cfg(not(test))]
-pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
-    if let Some(cp) = cp::Cp::controller(owner, p) {
-        cp::clear_in(cp);
+pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, sim_world: &mut crate::World) {
+    if let Some(cp) = cp::Cp::controller(owner, p, sim_world) {
+        cp::clear_in(cp, sim_world);
     } else {
-        own_clear(owner, p);
+        own_clear(owner, p, sim_world);
     }
 }
 

@@ -49,7 +49,7 @@ struct Fake {
 }
 
 impl CampaignModelHost for Fake {
-    fn call(&mut self, op: u32, a: u32, text: &[u8]) -> u32 {
+    fn call(&mut self, op: u32, a: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_CEM_SET_SCENARIOS => self.scenarios = split_lines(text),
             EE_SCREENS_CEM_SET_FIELD => self.fields[a.min(6) as usize] = text.to_vec(),
@@ -74,39 +74,41 @@ fn names(v: &[&str]) -> Vec<Vec<u8>> {
 
 #[test]
 fn scenario_moves() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Fake { scenarios: names(&["a", "b", "c", "d"]), ..Fake::default() };
     let mut m = CampaignModel { available: names(&["x", "z"]), ..CampaignModel::default() };
-    assert!(m.move_scenario(&mut h, b"a", 2));
+    assert!(m.move_scenario(&mut h, b"a", 2, sim_world));
     assert_eq!(h.scenarios, names(&["b", "a", "c", "d"]));
-    assert!(m.move_scenario(&mut h, b"d", -3));
+    assert!(m.move_scenario(&mut h, b"d", -3, sim_world));
     assert_eq!(h.scenarios, names(&["d", "b", "a", "c"]));
-    assert!(!m.move_scenario(&mut h, b"d", -1));
-    assert!(!m.move_scenario(&mut h, b"c", 1));
-    assert!(m.move_scenario(&mut h, b"b", 0));
-    assert!(!m.move_scenario(&mut h, b"q", 1));
-    assert!(m.remove_scenario(&mut h, b"b"));
+    assert!(!m.move_scenario(&mut h, b"d", -1, sim_world));
+    assert!(!m.move_scenario(&mut h, b"c", 1, sim_world));
+    assert!(m.move_scenario(&mut h, b"b", 0, sim_world));
+    assert!(!m.move_scenario(&mut h, b"q", 1, sim_world));
+    assert!(m.remove_scenario(&mut h, b"b", sim_world));
     assert_eq!(m.available, names(&["b", "x", "z"]));
-    assert!(m.add_scenario(&mut h, b"z"));
+    assert!(m.add_scenario(&mut h, b"z", sim_world));
     assert_eq!(h.scenarios, names(&["d", "a", "c", "z"]));
-    assert!(!m.add_scenario(&mut h, b"z"));
+    assert!(!m.add_scenario(&mut h, b"z", sim_world));
     assert!(m.password_entered);
     m.campaigns = names(&["Mine", "Other"]);
-    assert!(m.delete(&mut h, b"Mine.ssa"));
+    assert!(m.delete(&mut h, b"Mine.ssa", sim_world));
     assert_eq!(m.campaigns, names(&["Other"]));
     assert!(!m.password_entered);
 }
 
 #[test]
 fn locks() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::default();
     let mut m = CampaignModel::default();
     assert!(m.unlocked(&mut h));
     h.fields[6] = b"pw".to_vec();
     assert!(!m.unlocked(&mut h));
-    m.put(&mut h, EE_SCREENS_TEXT_CE_SET_FIELD, EE_SCREENS_CE_FIELD_PASSWORD, b"pw");
+    m.put(&mut h, EE_SCREENS_TEXT_CE_SET_FIELD, EE_SCREENS_CE_FIELD_PASSWORD, b"pw", sim_world);
     assert!(m.unlocked(&mut h) && m.password_entered);
-    assert_eq!(m.text(&mut h, EE_SCREENS_TEXT_CE_FIELD, 9).unwrap(), b"pw");
-    assert_eq!(m.new_campaign(&mut h), 0);
+    assert_eq!(m.text(&mut h, EE_SCREENS_TEXT_CE_FIELD, 9, sim_world).unwrap(), b"pw");
+    assert_eq!(m.new_campaign(&mut h, sim_world), 0);
     assert!(m.is_new && !m.password_entered && m.password.is_empty());
     assert_eq!(h.fields[EE_SCREENS_CE_FIELD_NAME as usize], b"S");
 }
@@ -117,6 +119,7 @@ fn locks() {
 /// calls in the same order and the same answers.
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let golden = include_str!("golden.txt");
     let hex = |s: &str| -> Vec<u8> {
         let s = &s[1..];
@@ -127,7 +130,7 @@ fn replays_the_golden() {
         hex: &'a dyn Fn(&str) -> Vec<u8>,
     }
     impl CampaignModelHost for Replay<'_> {
-        fn call(&mut self, op: u32, a: u32, text: &[u8]) -> u32 {
+        fn call(&mut self, op: u32, a: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
             let l = self.lines.next().expect("a host call past the golden");
             assert_eq!(l[0], "H", "{l:?} for call {op} {a}");
             assert_eq!((l[1].parse::<u32>().unwrap(), l[2].parse::<u32>().unwrap()), (op, a), "{l:?}");
@@ -150,11 +153,11 @@ fn replays_the_golden() {
         let (kind, which, arg) = (l[1].parse::<u32>().unwrap(), l[2].parse().unwrap(), l[3].parse().unwrap());
         let text = hex(l[4]);
         let answer = match kind {
-            0 => model.op(&mut replay, which).map(|r| r.to_string()),
+            0 => model.op(&mut replay, which, sim_world).map(|r| r.to_string()),
             1 => model
-                .text(&mut replay, which, arg)
+                .text(&mut replay, which, arg, sim_world)
                 .map(|t| format!("x{}", t.iter().map(|b| format!("{b:02x}")).collect::<String>())),
-            _ => model.put(&mut replay, which, arg, &text).map(|r| r.to_string()),
+            _ => model.put(&mut replay, which, arg, &text, sim_world).map(|r| r.to_string()),
         }
         .expect("a model op");
         let r = replay.lines.next().expect("the answer");

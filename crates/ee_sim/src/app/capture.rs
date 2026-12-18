@@ -116,8 +116,15 @@ pub enum AreaTick {
     EffectsOnly,
 }
 
+#[cfg(test)]
+pub(crate) trait WorldWriter: Send {
+    fn write(&mut self, bytes: &[u8], world: &mut crate::World) -> io::Result<usize>;
+}
+
 #[derive(Default)]
 pub struct Recording {
+    #[cfg(test)]
+    observer: OnceLock<Mutex<Box<dyn WorldWriter>>>,
     pub(crate) unit_step: crate::units::physics_save::CaptureStep,
     unit_notes: Mutex<crate::units::notes::Notes>,
     pub(crate) utilities: crate::units::uu_note::Utilities,
@@ -128,6 +135,22 @@ pub struct Recording {
 }
 
 impl Recording {
+    #[cfg(test)]
+    pub(crate) fn attach_in(&self, observer: impl WorldWriter + 'static, tags: &[u32]) -> io::Result<()> {
+        self.attach(io::sink(), tags)?;
+        assert!(self.observer.set(Mutex::new(Box::new(observer))).is_ok());
+        Ok(())
+    }
+    pub(crate) fn commit_in(&self, tag: u32, payload: &[u8], _world: &mut crate::World) {
+        self.commit(tag, payload);
+        #[cfg(test)]
+        if let Some(observer) = self.observer.get() {
+            if self.keeps(tag) {
+                observer.lock().unwrap().write(&record_bytes(tag, payload), _world).unwrap();
+            }
+        }
+    }
+
     /// Lock only while folding words or checking a store read. A host callback
     /// may start another action or note on the same recording.
     pub(crate) fn unit_notes(&self) -> std::sync::MutexGuard<'_, crate::units::notes::Notes> {

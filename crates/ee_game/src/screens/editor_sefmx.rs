@@ -201,30 +201,30 @@ const SEFMX_EDITOR_YAW: f32 = core::f32::consts::FRAC_PI_4;
 const SEFMX_EDITOR_PITCH: f32 = -0.610_865_24;
 
 /// One statement: `x(op, p, i, f)`; the answer, i and f as the C++ leaves them.
-pub type Sefmx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
+pub type Sefmx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4], &mut ee_sim::World) -> i32 + 'a;
 
 /// A statement over copies of its numbers.
-fn st(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> i32 {
+fn st(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
     let (mut a, mut f) = (a, f);
-    x(op, p, &mut a, &mut f)
+    x(op, p, &mut a, &mut f, sim_world)
 }
 
 /// A statement on p0 with the form p1 and no numbers.
-fn on(x: &mut Sefmx, op: u32, c: usize, form: usize) -> i32 {
-    st(x, op, [c, form, 0], [0; 4], [0.0; 4])
+fn on(x: &mut Sefmx, op: u32, c: usize, form: usize, sim_world: &mut ee_sim::World) -> i32 {
+    st(x, op, [c, form, 0], [0; 4], [0.0; 4], sim_world)
 }
 
 /// A statement's float answer (f0).
-fn fl(x: &mut Sefmx, op: u32, form: usize) -> f32 {
+fn fl(x: &mut Sefmx, op: u32, form: usize, sim_world: &mut ee_sim::World) -> f32 {
     let mut f = [0.0; 4];
-    x(op, [0, form, 0], &mut [0; 4], &mut f);
+    x(op, [0, form, 0], &mut [0; 4], &mut f, sim_world);
     f[0]
 }
 
 /// A making statement: the object's handle, from i0 (low 32 bits) and i1 (high).
-fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> usize {
+fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4], sim_world: &mut ee_sim::World) -> usize {
     let (mut a, mut f) = (a, f);
-    x(op, p, &mut a, &mut f);
+    x(op, p, &mut a, &mut f, sim_world);
     handle_result(a)
 }
 
@@ -233,43 +233,43 @@ fn handle_result(a: [i32; 4]) -> usize {
 }
 
 /// The view rectangle (left, top, right, bottom).
-fn view(x: &mut Sefmx) -> [f32; 4] {
+fn view(x: &mut Sefmx, sim_world: &mut ee_sim::World) -> [f32; 4] {
     [
-        fl(x, EE_SCREENS_SEFMX_VIEW_LEFT, 0),
-        fl(x, EE_SCREENS_SEFMX_VIEW_TOP, 0),
-        fl(x, EE_SCREENS_SEFMX_VIEW_RIGHT, 0),
-        fl(x, EE_SCREENS_SEFMX_VIEW_BOTTOM, 0),
+        fl(x, EE_SCREENS_SEFMX_VIEW_LEFT, 0, sim_world),
+        fl(x, EE_SCREENS_SEFMX_VIEW_TOP, 0, sim_world),
+        fl(x, EE_SCREENS_SEFMX_VIEW_RIGHT, 0, sim_world),
+        fl(x, EE_SCREENS_SEFMX_VIEW_BOTTOM, 0, sim_world),
     ]
 }
 
 /// The trigger-only save's file `ScenarioTriggers.scn` in the startup directory (the host's one file of the
 /// `_FILE_*` statements): made, named and opened for writing (`write`, created first) or reading -> its open's result.
-pub(crate) fn triggers_file(x: &mut Sefmx, write: bool) -> i32 {
-    on(x, EE_SCREENS_SEFMX_FILE_NEW, 0, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_VOLUME, 0, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_DIRECTORY, 0, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_TRIGGERS, 0, 0);
+pub(crate) fn triggers_file(x: &mut Sefmx, write: bool, sim_world: &mut ee_sim::World) -> i32 {
+    on(x, EE_SCREENS_SEFMX_FILE_NEW, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_FILE_VOLUME, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_FILE_DIRECTORY, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_FILE_TRIGGERS, 0, 0, sim_world);
     let open = if write {
-        on(x, EE_SCREENS_SEFMX_FILE_CREATE, 0, 0);
+        on(x, EE_SCREENS_SEFMX_FILE_CREATE, 0, 0, sim_world);
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE
     } else {
         EE_SCREENS_SEFMX_FILE_OPEN_READ
     };
-    on(x, open, 0, 0)
+    on(x, open, 0, 0, sim_world)
 }
 
 /// The file's close and its end (the C++ local's destructor).
-pub(crate) fn file_done(x: &mut Sefmx) {
-    on(x, EE_SCREENS_SEFMX_FILE_CLOSE, 0, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_DELETE, 0, 0);
+pub(crate) fn file_done(x: &mut Sefmx, sim_world: &mut ee_sim::World) {
+    on(x, EE_SCREENS_SEFMX_FILE_CLOSE, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_FILE_DELETE, 0, 0, sim_world);
 }
 
 /// `EESMLoadTriggers`: the trigger-only save loaded back into the scenario manager (`ScenarioTriggers.scn`).
-pub(crate) fn load_triggers(x: &mut Sefmx) {
-    if triggers_file(x, false) == SEFMX_ERROR_OK {
-        on(x, EE_SCREENS_SEFMX_SM_LOAD, 0, 0);
+pub(crate) fn load_triggers(x: &mut Sefmx, sim_world: &mut ee_sim::World) {
+    if triggers_file(x, false, sim_world) == SEFMX_ERROR_OK {
+        on(x, EE_SCREENS_SEFMX_SM_LOAD, 0, 0, sim_world);
     }
-    file_done(x);
+    file_done(x, sim_world);
 }
 
 /// Open the editor viewport and return the view to restore on exit.
@@ -278,44 +278,45 @@ pub(crate) fn open_world(
     camera: &ee_sim::world::camera_targets::CameraTargets,
     players: usize,
     scroll: usize,
+    sim_world: &mut ee_sim::World,
 ) -> [f32; 4] {
-    on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0);
-    calls::with_players(players, |tab, h| tab.refresh(h));
-    on(x, EE_SCREENS_SEFMX_MUSIC_PAUSE, 0, 0);
-    on(x, EE_SCREENS_SEFMX_AMBIENT_STOP, 0, 0);
-    on(x, EE_SCREENS_SEFMX_AMBIENT_PAUSE, 0, 0);
-    on(x, EE_SCREENS_SEFMX_SCROLL_EDGES, scroll, 0);
+    on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0, sim_world);
+    calls::with_players(players, |tab, h| tab.refresh(h, sim_world));
+    on(x, EE_SCREENS_SEFMX_MUSIC_PAUSE, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_AMBIENT_STOP, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_AMBIENT_PAUSE, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_SCROLL_EDGES, scroll, 0, sim_world);
     camera.set_free(true);
-    st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], [0.0; 4]);
-    let saved = view(x);
-    st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
-    on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
+    st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], [0.0; 4], sim_world);
+    let saved = view(x, sim_world);
+    st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0], sim_world);
+    on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0, sim_world);
     camera.set_following(false);
-    on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
-    if on(x, EE_SCREENS_SEFMX_MINIMAP, 0, 0) != 0 {
-        on(x, EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW, 0, 0);
+    on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0, sim_world);
+    if on(x, EE_SCREENS_SEFMX_MINIMAP, 0, 0, sim_world) != 0 {
+        on(x, EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW, 0, 0, sim_world);
     }
-    on(x, EE_SCREENS_SEFMX_MINIMAP_UPDATE, 0, 0);
+    on(x, EE_SCREENS_SEFMX_MINIMAP_UPDATE, 0, 0, sim_world);
     saved
 }
 
 /// `EEUIFScenarioEditor::Close`: the game camera mode, the full background unloaded, the game's render list, the
 /// window's mouse bounds.
-pub fn close(x: &mut Sefmx, camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn close(x: &mut Sefmx, camera: &ee_sim::world::camera_targets::CameraTargets, sim_world: &mut ee_sim::World) {
     camera.set_free(false);
-    on(x, EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED, 0, 0);
-    on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
-    on(x, EE_SCREENS_SEFMX_CLEAR_RENDER, 0, 0);
-    on(x, EE_SCREENS_SEFMX_PUSH_BASE_RENDER, 0, 0);
-    on(x, EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW, 0, 0);
-    st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [0; 4], [0.0; 4]);
+    on(x, EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_CLEAR_RENDER, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_PUSH_BASE_RENDER, 0, 0, sim_world);
+    on(x, EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW, 0, 0, sim_world);
+    st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [0; 4], [0.0; 4], sim_world);
 }
 
-pub(crate) fn new_scroll(x: &mut Sefmx) -> usize {
-    mk(x, EE_SCREENS_SEFMX_NEW_SCROLL, [0; 3], [0; 4], [0.0; 4])
+pub(crate) fn new_scroll(x: &mut Sefmx, sim_world: &mut ee_sim::World) -> usize {
+    mk(x, EE_SCREENS_SEFMX_NEW_SCROLL, [0; 3], [0; 4], [0.0; 4], sim_world)
 }
 
-pub(crate) fn handle(x: &mut Sefmx, request: EditorHandle<'_>) -> usize {
+pub(crate) fn handle(x: &mut Sefmx, request: EditorHandle<'_>, sim_world: &mut ee_sim::World) -> usize {
     let none = [0.0; 4];
     match request {
         EditorHandle::Tab { shell, group, index } => {
@@ -324,76 +325,91 @@ pub(crate) fn handle(x: &mut Sefmx, request: EditorHandle<'_>) -> usize {
             } else {
                 EE_SCREENS_SEFMX_FONT_LARGE
             };
-            on(x, font, 0, 0);
+            on(x, font, 0, 0, sim_world);
             let parts = if group as i32 == SEFMX_TAB_UNITS {
-                mk(x, EE_SCREENS_SEFMX_NEW_UNIT_PARTS, [0, shell, 0], [0; 4], none)
+                mk(x, EE_SCREENS_SEFMX_NEW_UNIT_PARTS, [0, shell, 0], [0; 4], none, sim_world)
             } else {
                 0
             };
             let mut args = [group as i32, 0, *index as i32, 0];
-            x(EE_SCREENS_SEFMX_NEW_TAB_GROUP, [parts, shell, 0], &mut args, &mut [0.0; 4]);
+            x(EE_SCREENS_SEFMX_NEW_TAB_GROUP, [parts, shell, 0], &mut args, &mut [0.0; 4], sim_world);
             *index = args[2] as u32;
             handle_result(args)
         }
-        EditorHandle::QuickAction => mk(x, EE_SCREENS_SEFMX_NEW_QUICK_ACTION, [0; 3], [0; 4], none),
-        EditorHandle::ScreenEvent(code) => mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [code as i32, 0, 0, 0], none),
-        EditorHandle::SaveTriggers => {
-            mk(x, EE_SCREENS_SEFMX_SEE_EVENT, [0; 3], [EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY as i32, 0, 0, 0], none)
+        EditorHandle::QuickAction => mk(x, EE_SCREENS_SEFMX_NEW_QUICK_ACTION, [0; 3], [0; 4], none, sim_world),
+        EditorHandle::ScreenEvent(code) => {
+            mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [code as i32, 0, 0, 0], none, sim_world)
         }
+        EditorHandle::SaveTriggers => mk(
+            x,
+            EE_SCREENS_SEFMX_SEE_EVENT,
+            [0; 3],
+            [EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY as i32, 0, 0, 0],
+            none,
+            sim_world,
+        ),
         EditorHandle::Unit(id) => {
-            st(x, EE_SCREENS_SEFMX_RESOLVE, [0; 3], [id as i32, 0, 0, 0], none);
-            mk(x, EE_SCREENS_SEFMX_RESOLVED, [0; 3], [0; 4], none)
+            st(x, EE_SCREENS_SEFMX_RESOLVE, [0; 3], [id as i32, 0, 0, 0], none, sim_world);
+            mk(x, EE_SCREENS_SEFMX_RESOLVED, [0; 3], [0; 4], none, sim_world)
         }
         EditorHandle::Record { list: l, index } => {
             let l = list(l);
-            if l == EE_SCREENS_SEFM_LIST_AREAS as u32 || !exists(x, l, index as i32) {
+            if l == EE_SCREENS_SEFM_LIST_AREAS as u32 || !exists(x, l, index as i32, sim_world) {
                 0
             } else {
-                mk(x, EE_SCREENS_SEFMX_SM_RECORD + l, [0; 3], [0, index as i32, 0, 0], none)
+                mk(x, EE_SCREENS_SEFMX_SM_RECORD + l, [0; 3], [0, index as i32, 0, 0], none, sim_world)
             }
         }
     }
 }
 
 pub(crate) fn scenario_text(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     x: &mut Sefmx,
     list_id: i32,
     index: usize,
     description: bool,
+    sim_world: &mut ee_sim::World,
 ) -> Option<Vec<u8>> {
     let l = list(list_id);
     let index = i32::try_from(index).ok()?;
-    if !exists(x, l, index) {
+    if !exists(x, l, index, sim_world) {
         return None;
     }
     let which = if l == 0 && description { EE_SCREENS_SEFMX_SM_TRIGGER_TEXT } else { EE_SCREENS_SEFMX_SM_NAME + l };
-    let raw = mk(x, which, [0; 3], [0, index, 0, 0], [0.0; 4]) as u64;
+    let raw = mk(x, which, [0; 3], [0, index, 0, 0], [0.0; 4], sim_world) as u64;
     let id = ee_sim::ids::ScenarioElementId::from_raw(raw)?;
-    owner.inspect(std::panic::Location::caller(), |world| {
+    (|world: &ee_sim::World| {
         let element = world.scenario().element(id);
         if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
             Some(element?.as_trigger()?.mText.bytes_vec())
         } else {
             Some(element.map(|e| e.name().bytes_vec()).unwrap_or_default())
         }
-    })
+    })(sim_world)
 }
 
 #[cfg(test)]
-fn hot_key(x: &mut Sefmx, form: usize, key: i32, events: [usize; 3]) {
+fn hot_key(x: &mut Sefmx, form: usize, key: i32, events: [usize; 3], sim_world: &mut ee_sim::World) {
     let none = [0.0; 4];
-    let k = mk(x, EE_SCREENS_SEFMX_NEW_HOT_KEY, [0; 3], [0; 4], none);
-    st(x, EE_SCREENS_SEFMX_HOT_KEY_KEY, [k, form, 0], [key, 0, 0, 0], none);
-    on(x, EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED, k, events[0]);
-    st(x, EE_SCREENS_SEFMX_HOT_KEY_PRESSED, [k, 0, events[1]], [0; 4], none);
-    st(x, EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED, [k, 0, events[2]], [0; 4], none);
-    on(x, EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY, k, form);
-    on(x, EE_SCREENS_SEFMX_HOT_KEY_DELETE, k, form);
+    let k = mk(x, EE_SCREENS_SEFMX_NEW_HOT_KEY, [0; 3], [0; 4], none, sim_world);
+    st(x, EE_SCREENS_SEFMX_HOT_KEY_KEY, [k, form, 0], [key, 0, 0, 0], none, sim_world);
+    on(x, EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED, k, events[0], sim_world);
+    st(x, EE_SCREENS_SEFMX_HOT_KEY_PRESSED, [k, 0, events[1]], [0; 4], none, sim_world);
+    st(x, EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED, [k, 0, events[2]], [0; 4], none, sim_world);
+    on(x, EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY, k, form, sim_world);
+    on(x, EE_SCREENS_SEFMX_HOT_KEY_DELETE, k, form, sim_world);
 }
 
 /// Dispatch editor operations that do not construct a handle.
-pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub fn compose(
+    x: &mut Sefmx,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let (out, form, p2) = (p[0], p[1], p[2]);
     let ii = *i;
     let ff = *f;
@@ -402,10 +418,10 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
         #[cfg(test)]
         EE_SCREENS_SEFM_OP_MOUSE_EVENT => {
             if ii[0] == 0 {
-                on(x, EE_SCREENS_SEFMX_FORM_WHEEL_EVENT, out, form);
+                on(x, EE_SCREENS_SEFMX_FORM_WHEEL_EVENT, out, form, sim_world);
             } else {
-                on(x, EE_SCREENS_SEFMX_FORM_MIDDLE_PRESSED, out, form);
-                on(x, EE_SCREENS_SEFMX_FORM_MIDDLE_UNPRESSED, out, form);
+                on(x, EE_SCREENS_SEFMX_FORM_MIDDLE_PRESSED, out, form, sim_world);
+                on(x, EE_SCREENS_SEFMX_FORM_MIDDLE_UNPRESSED, out, form, sim_world);
             }
             0
         }
@@ -419,46 +435,47 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
                 [events.as_ptr() as usize, form, 0],
                 [ii[0], ii[1], ii[2], ii[3] >> 4],
                 none,
+                sim_world,
             )
         }
         #[cfg(test)]
-        EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL => on(x, EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL, 0, 0),
+        EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL => on(x, EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL, 0, 0, sim_world),
         EE_SCREENS_SEFM_OP_DEREFERENCE => {
             const KINDS: [u32; 3] =
                 [EE_SCREENS_SEFMX_EVENT_RELEASE, EE_SCREENS_SEFMX_DEREF_ACTION, EE_SCREENS_SEFMX_DEREF_SCROLL];
             if let Some(&k) = KINDS.get(ii[0] as usize) {
-                on(x, k, out, form);
+                on(x, k, out, form, sim_world);
             }
             0
         }
         EE_SCREENS_SEFM_OP_DELETE => {
             if ii[0] == 1 {
-                on(x, EE_SCREENS_SEFMX_DELETE_TAB_GROUP, out, form);
+                on(x, EE_SCREENS_SEFMX_DELETE_TAB_GROUP, out, form, sim_world);
             }
             0
         }
         EE_SCREENS_SEFM_OP_GROUP_CALL => {
-            calls::segr_call(out, ii[0], ff[0], ff[1]);
+            calls::segr_call(out, ii[0], ff[0], ff[1], sim_world);
             0
         }
         EE_SCREENS_SEFM_OP_RENDER_LIST => {
             if ii[0] != 0 {
-                on(x, EE_SCREENS_SEFMX_CLEAR_RENDER, 0, 0);
-                on(x, EE_SCREENS_SEFMX_PUSH_BASE_RENDER, 0, 0);
+                on(x, EE_SCREENS_SEFMX_CLEAR_RENDER, 0, 0, sim_world);
+                on(x, EE_SCREENS_SEFMX_PUSH_BASE_RENDER, 0, 0, sim_world);
             } else {
-                on(x, EE_SCREENS_SEFMX_POST_GRAPHICS_ALL, 0, 0);
+                on(x, EE_SCREENS_SEFMX_POST_GRAPHICS_ALL, 0, 0, sim_world);
             }
             0
         }
         EE_SCREENS_SEFM_OP_REDRAW_ALL => {
-            on(x, EE_SCREENS_SEFMX_REDRAW_ALL, 0, 0);
+            on(x, EE_SCREENS_SEFMX_REDRAW_ALL, 0, 0, sim_world);
             0
         }
-        EE_SCREENS_SEFM_OP_UNIT_ID => on(x, EE_SCREENS_SEFMX_UNIT_ID, out, form),
+        EE_SCREENS_SEFM_OP_UNIT_ID => on(x, EE_SCREENS_SEFMX_UNIT_ID, out, form, sim_world),
         EE_SCREENS_SEFM_OP_UNIT_CARGO => {
-            (on(x, EE_SCREENS_SEFMX_UNIT_PLACED, out, form) != 0
-                && (on(x, EE_SCREENS_SEFMX_UNIT_CARGO_ROOM, out, form) != 0
-                    || on(x, EE_SCREENS_SEFMX_UNIT_CARGO_COUNT, out, form) != 0)) as i32
+            (on(x, EE_SCREENS_SEFMX_UNIT_PLACED, out, form, sim_world) != 0
+                && (on(x, EE_SCREENS_SEFMX_UNIT_CARGO_ROOM, out, form, sim_world) != 0
+                    || on(x, EE_SCREENS_SEFMX_UNIT_CARGO_COUNT, out, form, sim_world) != 0)) as i32
         }
         EE_SCREENS_SEFM_OP_SHOW_CARGO | EE_SCREENS_SEFM_OP_SHOW_STATUS => {
             let what = if op == EE_SCREENS_SEFM_OP_SHOW_CARGO {
@@ -466,82 +483,89 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             } else {
                 calls::EE_SCREENS_SEUN_SHOW_UNIT
             };
-            calls::seun_call(calls::segr_tab(out), what, (ii[0] != 0) as i32, form);
+            calls::seun_call(calls::segr_tab(out), what, (ii[0] != 0) as i32, form, sim_world);
             0
         }
-        EE_SCREENS_SEFM_OP_GAME_VIEW => st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], ff),
+        EE_SCREENS_SEFM_OP_GAME_VIEW => st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], ff, sim_world),
         EE_SCREENS_SEFM_OP_LOAD_THREAD => {
             let thread = form;
             match ii[0] {
                 EE_SCREENS_SEFM_POST_401 => {
-                    on(x, EE_SCREENS_SEFMX_POST_401, thread, 0);
+                    on(x, EE_SCREENS_SEFMX_POST_401, thread, 0, sim_world);
                 }
                 EE_SCREENS_SEFM_POST_404 => {
-                    on(x, EE_SCREENS_SEFMX_POST_404, thread, 0);
+                    on(x, EE_SCREENS_SEFMX_POST_404, thread, 0, sim_world);
                 }
                 EE_SCREENS_SEFM_POST_405 => {
-                    on(x, EE_SCREENS_SEFMX_POST_405, thread, 0);
+                    on(x, EE_SCREENS_SEFMX_POST_405, thread, 0, sim_world);
                 }
                 EE_SCREENS_SEFM_POST_40B | EE_SCREENS_SEFM_POST_40C => {
                     // a UI event to post (0x40b) or a loaded object to show (0x40c), kept referenced
                     let message = if ii[0] == EE_SCREENS_SEFM_POST_40B { 0x40b } else { 0x40c };
                     let retain =
                         if message == 0x40b { EE_SCREENS_SEFMX_EVENT_REFERENCE } else { EE_SCREENS_SEFMX_REFERENCE };
-                    st(x, retain, [0, 0, p2], [0; 4], none);
-                    st(x, EE_SCREENS_SEFMX_THREAD_POST, [thread, 0, p2], [message, 0, 0, 0], none);
+                    st(x, retain, [0, 0, p2], [0; 4], none, sim_world);
+                    st(x, EE_SCREENS_SEFMX_THREAD_POST, [thread, 0, p2], [message, 0, 0, 0], none, sim_world);
                 }
                 _ => {}
             }
             0
         }
-        EE_SCREENS_SEFM_OP_TEST_PREPARE => on(x, EE_SCREENS_SEFMX_IN_EDITOR, 0, 0),
+        EE_SCREENS_SEFM_OP_TEST_PREPARE => on(x, EE_SCREENS_SEFMX_IN_EDITOR, 0, 0, sim_world),
         EE_SCREENS_SEFM_OP_OPEN_CAMERA => {
-            on(x, EE_SCREENS_SEFMX_TURN_RESET, 0, 0);
-            st(x, EE_SCREENS_SEFMX_CAMERA_MODE, [0; 3], [2, 0, 0, 0], none);
-            on(x, EE_SCREENS_SEFMX_REFRESH_UNITS, 0, 0);
-            on(x, EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF, 0, 0);
-            st(x, EE_SCREENS_SEFMX_TURN_YPR, [0; 3], [0; 4], [SEFMX_EDITOR_YAW, SEFMX_EDITOR_PITCH, 0.0, 0.0]);
-            on(x, EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN, 0, 0);
-            on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
+            on(x, EE_SCREENS_SEFMX_TURN_RESET, 0, 0, sim_world);
+            st(x, EE_SCREENS_SEFMX_CAMERA_MODE, [0; 3], [2, 0, 0, 0], none, sim_world);
+            on(x, EE_SCREENS_SEFMX_REFRESH_UNITS, 0, 0, sim_world);
+            on(x, EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF, 0, 0, sim_world);
+            st(
+                x,
+                EE_SCREENS_SEFMX_TURN_YPR,
+                [0; 3],
+                [0; 4],
+                [SEFMX_EDITOR_YAW, SEFMX_EDITOR_PITCH, 0.0, 0.0],
+                sim_world,
+            );
+            on(x, EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN, 0, 0, sim_world);
+            on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0, sim_world);
             0
         }
         EE_SCREENS_SEFM_OP_OPEN_FORM => {
-            on(x, EE_SCREENS_SEFMX_CAMERA_MOVE_OFF, 0, 0);
-            on(x, EE_SCREENS_SEFMX_MINIMAP_REDRAW, 0, 0);
-            on(x, EE_SCREENS_SEFMX_FORM_OPEN, 0, form);
+            on(x, EE_SCREENS_SEFMX_CAMERA_MOVE_OFF, 0, 0, sim_world);
+            on(x, EE_SCREENS_SEFMX_MINIMAP_REDRAW, 0, 0, sim_world);
+            on(x, EE_SCREENS_SEFMX_FORM_OPEN, 0, form, sim_world);
             0
         }
         EE_SCREENS_SEFM_OP_POST_EXIT => {
-            let a = mk(x, EE_SCREENS_SEFMX_NEW_EXIT_ACTION, [0; 3], [0; 4], none);
-            on(x, EE_SCREENS_SEFMX_POST_ACTION, a, 0);
-            on(x, EE_SCREENS_SEFMX_DEREF_ACTION, a, 0);
+            let a = mk(x, EE_SCREENS_SEFMX_NEW_EXIT_ACTION, [0; 3], [0; 4], none, sim_world);
+            on(x, EE_SCREENS_SEFMX_POST_ACTION, a, 0, sim_world);
+            on(x, EE_SCREENS_SEFMX_DEREF_ACTION, a, 0, sim_world);
             0
         }
-        EE_SCREENS_SEFM_OP_EDGE_SCROLL => on(x, EE_SCREENS_SEFMX_SCROLL_UPDATE, out, form),
+        EE_SCREENS_SEFM_OP_EDGE_SCROLL => on(x, EE_SCREENS_SEFMX_SCROLL_UPDATE, out, form, sim_world),
         EE_SCREENS_SEFM_OP_KEY => {
-            st(x, EE_SCREENS_SEFMX_KEY_FETCH, [0; 3], [ii[0], 0, 0, 0], none);
-            let pressed = on(x, EE_SCREENS_SEFMX_KEY_JUST_PRESSED, 0, 0) != 0;
-            let down = on(x, EE_SCREENS_SEFMX_KEY_DOWN, 0, 0) != 0;
+            st(x, EE_SCREENS_SEFMX_KEY_FETCH, [0; 3], [ii[0], 0, 0, 0], none, sim_world);
+            let pressed = on(x, EE_SCREENS_SEFMX_KEY_JUST_PRESSED, 0, 0, sim_world) != 0;
+            let down = on(x, EE_SCREENS_SEFMX_KEY_DOWN, 0, 0, sim_world) != 0;
             (pressed as i32) | ((down as i32) << 1)
         }
-        EE_SCREENS_SEFM_OP_GRID => st(x, EE_SCREENS_SEFMX_GRID, [0; 3], [ii[0], 0, 0, 0], none),
+        EE_SCREENS_SEFM_OP_GRID => st(x, EE_SCREENS_SEFMX_GRID, [0; 3], [ii[0], 0, 0, 0], none, sim_world),
         EE_SCREENS_SEFM_OP_MOUSE => {
-            f[0] = fl(x, EE_SCREENS_SEFMX_MOUSE_X, form);
-            f[1] = fl(x, EE_SCREENS_SEFMX_MOUSE_Y, form);
+            f[0] = fl(x, EE_SCREENS_SEFMX_MOUSE_X, form, sim_world);
+            f[1] = fl(x, EE_SCREENS_SEFMX_MOUSE_Y, form, sim_world);
             0
         }
-        EE_SCREENS_SEFM_OP_SM_COUNT => on(x, EE_SCREENS_SEFMX_SM_COUNT + list(ii[0]), 0, 0),
+        EE_SCREENS_SEFM_OP_SM_COUNT => on(x, EE_SCREENS_SEFMX_SM_COUNT + list(ii[0]), 0, 0, sim_world),
         EE_SCREENS_SEFM_OP_SM_VEC_LEN => {
             let k = [0, ii[1], 0, 0];
             if ii[0] == EE_SCREENS_SEFM_VEC_OBJECTS {
                 let l = EE_SCREENS_SEFM_LIST_EFFECTS as u32;
-                return if !exists(x, l, ii[1]) {
+                return if !exists(x, l, ii[1], sim_world) {
                     0
                 } else {
-                    st(x, EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS, [0; 3], k, none)
+                    st(x, EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS, [0; 3], k, none, sim_world)
                 };
             }
-            if !exists(x, EE_SCREENS_SEFM_LIST_TRIGGERS as u32, ii[1]) {
+            if !exists(x, EE_SCREENS_SEFM_LIST_TRIGGERS as u32, ii[1], sim_world) {
                 return 0;
             }
             let s = if ii[0] == EE_SCREENS_SEFM_VEC_CONDITIONS {
@@ -549,12 +573,12 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             } else {
                 EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS
             };
-            st(x, s, [0; 3], k, none)
+            st(x, s, [0; 3], k, none, sim_world)
         }
         EE_SCREENS_SEFM_OP_SM_VEC_AT => {
             let kn = [0, ii[1], ii[2], 0];
             if ii[0] == EE_SCREENS_SEFM_VEC_OBJECTS {
-                i[0] = st(x, EE_SCREENS_SEFMX_SM_EFFECT_OBJECT, [0; 3], kn, none);
+                i[0] = st(x, EE_SCREENS_SEFMX_SM_EFFECT_OBJECT, [0; 3], kn, none, sim_world);
             } else {
                 let ks = if ii[0] == EE_SCREENS_SEFM_VEC_CONDITIONS {
                     [
@@ -570,17 +594,17 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
                     ]
                 };
                 for (k, &s) in ks.iter().enumerate() {
-                    i[k] = st(x, s, [0; 3], kn, none);
+                    i[k] = st(x, s, [0; 3], kn, none, sim_world);
                 }
             }
             0
         }
         EE_SCREENS_SEFM_OP_REPORT_SAVE => {
-            let r = triggers_file(x, true);
+            let r = triggers_file(x, true, sim_world);
             if r == SEFMX_ERROR_OK {
-                on(x, EE_SCREENS_SEFMX_SM_SAVE, 0, 0);
+                on(x, EE_SCREENS_SEFMX_SM_SAVE, 0, 0, sim_world);
             }
-            file_done(x);
+            file_done(x, sim_world);
             r
         }
         _ => 0,
@@ -597,11 +621,11 @@ fn list(l: i32) -> u32 {
 }
 
 /// Whether record `k` of list `l` is there (a trigger: below the trigger count; the others: their `Get` not NULL).
-fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
+fn exists(x: &mut Sefmx, l: u32, k: i32, sim_world: &mut ee_sim::World) -> bool {
     if l == EE_SCREENS_SEFM_LIST_TRIGGERS as u32 {
-        return (k as u32) < on(x, EE_SCREENS_SEFMX_SM_COUNT, 0, 0) as u32;
+        return (k as u32) < on(x, EE_SCREENS_SEFMX_SM_COUNT, 0, 0, sim_world) as u32;
     }
-    st(x, EE_SCREENS_SEFMX_SM_EXISTS + l, [0; 3], [0, k, 0, 0], [0.0; 4]) != 0
+    st(x, EE_SCREENS_SEFMX_SM_EXISTS + l, [0; 3], [0, k, 0, 0], [0.0; 4], sim_world) != 0
 }
 
 // ---- the C ABI
@@ -611,7 +635,7 @@ fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
 /// (cleared), the graphics thread's render objects (cleared, the UI's pushed, all posted; the terrain's grid mode
 /// stepped, backwards for i0 != 0), the fade in, the ambient sounds stopped or paused; None for the C++'s.
 #[cfg(not(test))]
-fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+fn record(op: u32, p: [usize; 3], i: &[i32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
     use crate::screens::editor_world::current_manager;
     match op {
         // a counted object's reference (UReferenceCounter's: Rust's)
@@ -619,8 +643,9 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
         EE_SCREENS_SEFMX_EVENT_REFERENCE => crate::screens::game_event::retain(p[2]),
         EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
         EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
-            if let Some(mid) = current_manager() {
-                owner.update(std::panic::Location::caller(), |world| {
+            if let Some(mid) = current_manager(sim_world) {
+                ({
+                    let world = &mut *sim_world;
                     if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
                         mgr.fields.mIsMovingCamera = false;
                     }
@@ -638,17 +663,20 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
         EE_SCREENS_SEFMX_SM_SAVE | EE_SCREENS_SEFMX_SM_LOAD => {
             use ee_sim::scenario::entry::manager_save_for;
             let version = crate::tech_tree::objects::save_version();
-            let manager = current_manager().expect("live scenario manager");
+            let manager = current_manager(sim_world).expect("live scenario manager");
             let file = crate::screens::editor_sefmx_direct::triggers_file();
             if op == EE_SCREENS_SEFMX_SM_SAVE {
-                owner.update(std::panic::Location::caller(), |world| manager_save_for(world, manager, file, version));
+                ({
+                    let world = &mut *sim_world;
+                    manager_save_for(world, manager, file, version)
+                });
             } else {
                 crate::gamecpp::persistent::load_scenario_manager(
-                    owner,
                     manager,
                     file,
                     version,
                     ee_sim::save_versions::LoadSource::SavedGame,
+                    sim_world,
                 );
             }
         }
@@ -663,7 +691,7 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
 /// names and texts (handles into i0, i1, as `EESEOut`), an effect's objects and a trigger's entries, read on the
 /// records; None for the C++'s.
 #[cfg(not(test))]
-fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> Option<i32> {
+fn scenario(op: u32, i: &mut [i32; 4], sim_world: &ee_sim::World) -> Option<i32> {
     use ee_sim::scenario::lists::ScenarioElementKind;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;
@@ -690,7 +718,7 @@ fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> O
     ) {
         return None;
     }
-    owner.inspect(std::panic::Location::caller(), |world| {
+    (|world: &ee_sim::World| {
         let lists = ee_sim::scenario::store::ScenarioLists::current(world);
         let index = i[1] as u32 as usize;
         let at = |l: u32| lists.list(ScenarioElementKind::from_slot(l)).get(index).copied();
@@ -744,23 +772,21 @@ fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> O
                 }
             }
         })
-    })
+    })(sim_world)
 }
 
 /// The C++ statement host (`ee_screenscpp_sefmx`).
-pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
     #[cfg(not(test))]
-    let owner = crate::sim_world::cell();
-    #[cfg(not(test))]
-    if let Some(r) = record(owner, op, p, i) {
+    if let Some(r) = record(op, p, i, sim_world) {
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = scenario(owner, op, i) {
+    if let Some(r) = scenario(op, i, sim_world) {
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_sefmx_direct::answer(op, p, i, f) {
+    if let Some(r) = crate::screens::editor_sefmx_direct::answer(op, p, i, f, sim_world) {
         return r;
     }
     let _ = (op, p, i, f);

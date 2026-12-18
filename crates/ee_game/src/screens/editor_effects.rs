@@ -189,23 +189,37 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         self.model.lock().trigger_draft.effect_amount.visible = false;
     }
 
-    fn call(&mut self, op: u32, entry: usize, i: [i32; 4], f: [f32; 4]) -> (i32, [i32; 4], [f32; 4]) {
+    fn call(
+        &mut self,
+        op: u32,
+        entry: usize,
+        i: [i32; 4],
+        f: [f32; 4],
+        sim_world: &mut ee_sim::World,
+    ) -> (i32, [i32; 4], [f32; 4]) {
         let (mut i, mut f) = (i, f);
-        let r = self.h.op(op, [0, entry, 0], &mut i, &mut f);
+        let r = self.h.op(op, [0, entry, 0], &mut i, &mut f, sim_world);
         (r, i, f)
     }
 
-    pub(crate) fn op(&mut self, op: u32, a: u32, k: u32, x: i32, y: i32) -> i32 {
-        self.call(op, self.effect, [a as i32, k as i32, x, y], [0.0; 4]).0
+    pub(crate) fn op(&mut self, op: u32, a: u32, k: u32, x: i32, y: i32, sim_world: &mut ee_sim::World) -> i32 {
+        self.call(op, self.effect, [a as i32, k as i32, x, y], [0.0; 4], sim_world).0
     }
 
     /// A text the host writes into a buffer (capacity in `i[cap]`), grown and asked again when short.
-    fn read(&mut self, op: u32, p1: usize, mut i: [i32; 4], cap: usize) -> Option<Vec<u8>> {
+    fn read(
+        &mut self,
+        op: u32,
+        p1: usize,
+        mut i: [i32; 4],
+        cap: usize,
+        sim_world: &mut ee_sim::World,
+    ) -> Option<Vec<u8>> {
         let mut buf = vec![0u8; 256];
         loop {
             i[cap] = buf.len() as i32;
             let mut request = Statement { args: [0, p1, 0], output: &mut buf, ..Default::default() };
-            let n = self.h.trigger(op, &mut request, &mut i, &mut [0.0; 4]);
+            let n = self.h.trigger(op, &mut request, &mut i, &mut [0.0; 4], sim_world);
             if n < 0 {
                 return None;
             }
@@ -271,8 +285,8 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn align(&self, k: u32, align: TextAlignment) {
         self.model.lock().trigger_draft.effect_captions[k as usize].alignment = Some(align);
     }
-    pub(crate) fn text_id(&mut self, k: u32, id: u32) {
-        let title = self.string(id);
+    pub(crate) fn text_id(&mut self, k: u32, id: u32, sim_world: &mut ee_sim::World) {
+        let title = self.string(id, sim_world);
         self.text(k, &title);
     }
     pub(crate) fn text(&self, k: u32, text: &[u8]) {
@@ -300,7 +314,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             radio.action = action;
         }
     }
-    pub(crate) fn choose_radio(&mut self, k: usize) {
+    pub(crate) fn choose_radio(&mut self, k: usize, sim_world: &mut ee_sim::World) {
         let Some(radio) = self.model.lock().trigger_draft.effect_radios.get(k).copied() else { return };
         if !radio.visible || radio.checked {
             return;
@@ -318,16 +332,16 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
                 }
             }
             RadioAction::Place => {
-                self.fill_place(3, 2, first);
+                self.fill_place(3, 2, first, sim_world);
                 self.select_choice(2, 0);
             }
             RadioAction::Scenario => {
-                self.fill_scenario(3, 1, first);
+                self.fill_scenario(3, 1, first, sim_world);
                 self.select_target(1, 0);
             }
             RadioAction::Camera => {
                 let pair = (k / 2) as u32;
-                self.fill_area_object(3 + pair, 1 + pair, first);
+                self.fill_area_object(3 + pair, 1 + pair, first, sim_world);
             }
         }
     }
@@ -358,26 +372,26 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn slider(&self, k: u32) -> i32 {
         self.model.lock().trigger_draft.effect_sliders[k as usize].track.value
     }
-    pub(crate) fn set_slider(&mut self, k: u32, value: i32) {
+    pub(crate) fn set_slider(&mut self, k: u32, value: i32, sim_world: &mut ee_sim::World) {
         let previous = self.slider(k);
         self.model.lock().trigger_draft.effect_sliders[k as usize].track.set(value);
         if self.slider(k) != previous {
-            self.fire_range(k);
+            self.fire_range(k, sim_world);
         }
     }
-    pub(crate) fn range(&mut self, k: u32, lo: i32, hi: i32) {
+    pub(crate) fn range(&mut self, k: u32, lo: i32, hi: i32, sim_world: &mut ee_sim::World) {
         let previous = self.slider(k);
         self.model.lock().trigger_draft.effect_sliders[k as usize].range(lo, hi);
         if previous != self.slider(k) {
-            self.fire_range(k);
+            self.fire_range(k, sim_world);
         }
     }
     pub(crate) fn set_role(&self, k: u32, role: SliderRole) {
         self.model.lock().trigger_draft.effect_sliders[k as usize].role = role;
     }
-    pub(crate) fn fire_range(&mut self, k: u32) {
+    pub(crate) fn fire_range(&mut self, k: u32, sim_world: &mut ee_sim::World) {
         let slider = self.model.lock().trigger_draft.effect_sliders[k as usize];
-        if let Some((label, text)) = slider.caption(|id| self.string(id)) {
+        if let Some((label, text)) = slider.caption(|id| self.string(id, sim_world)) {
             self.text(label, &text);
         }
     }
@@ -390,8 +404,15 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             bounds: Some([x, y, x + width, y + 18]),
         };
     }
-    pub(crate) fn show_choice_ids(&mut self, k: u32, origin: [f32; 2], width: i32, ids: std::ops::RangeInclusive<u32>) {
-        let lines = ids.map(|id| self.string(id)).collect();
+    pub(crate) fn show_choice_ids(
+        &mut self,
+        k: u32,
+        origin: [f32; 2],
+        width: i32,
+        ids: std::ops::RangeInclusive<u32>,
+        sim_world: &mut ee_sim::World,
+    ) {
+        let lines = ids.map(|id| self.string(id, sim_world)).collect();
         self.show_choice(k, origin, width, lines);
     }
     pub(crate) fn hide_choice(&self, k: u32) {
@@ -432,9 +453,16 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn target_rect(&self, k: u32) -> [f32; 4] {
         self.target(k).bounds.unwrap_or_default().map(|v| v as f32)
     }
-    pub(crate) fn show_target(&mut self, k: u32, origin: [f32; 2], width: i32, source: Option<(i32, NameList)>) {
+    pub(crate) fn show_target(
+        &mut self,
+        k: u32,
+        origin: [f32; 2],
+        width: i32,
+        source: Option<(i32, NameList)>,
+        sim_world: &mut ee_sim::World,
+    ) {
         let [x, y] = origin.map(|v| v as i32);
-        let lines = source.map_or_else(Vec::new, |(_, kind)| self.names(kind));
+        let lines = source.map_or_else(Vec::new, |(_, kind)| self.names(kind, sim_world));
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
         if let Some((mode, _)) = source {
             targets.pages[k as usize] = mode as u32;
@@ -451,18 +479,18 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn select_target(&self, k: u32, line: u32) {
         self.model.lock().trigger_draft.effect_targets.choices[k as usize].select(line);
     }
-    pub(crate) fn fill_area_object(&mut self, label: u32, scen: u32, areas: bool) {
-        self.fill_scenario(label, scen, areas);
+    pub(crate) fn fill_area_object(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
+        self.fill_scenario(label, scen, areas, sim_world);
         self.select_target(scen, 0);
     }
-    pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool) {
+    pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
         let (title, mode, kind) = if areas {
             (IDS_AREA, MODE_AREA, NameList::Areas)
         } else {
             (IDS_TRIGGER_SCREEN_TAB_OBJECT, MODE_OBJECT, NameList::Objects)
         };
-        self.text_id(label, title);
-        let names = self.names(kind);
+        self.text_id(label, title, sim_world);
+        let names = self.names(kind, sim_world);
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
         targets.pages[scen as usize] = mode as u32;
         let field = &mut targets.choices[scen as usize];
@@ -470,71 +498,79 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         field.selected = None;
     }
     /// `FillPlaceComboBox(areas, mLabels[label], mComboBoxes[combo])`.
-    pub(crate) fn fill_place(&mut self, label: u32, combo: u32, areas: bool) {
+    pub(crate) fn fill_place(&mut self, label: u32, combo: u32, areas: bool, sim_world: &mut ee_sim::World) {
         let (title, kind) =
             if areas { (IDS_AREA, NameList::Areas) } else { (IDS_TRIGGER_SCREEN_TAB_OBJECT, NameList::Objects) };
-        self.text_id(label, title);
-        let names = self.names(kind);
+        self.text_id(label, title, sim_world);
+        let names = self.names(kind, sim_world);
         let field = &mut self.model.lock().trigger_draft.effect_choices[combo as usize];
         field.lines = names.into();
         field.selected = None;
     }
     // -- texts and the world
 
-    pub(crate) fn string(&mut self, id: u32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_STRING, 0, [0, 0, id as i32, 0], 1).unwrap_or_default()
+    pub(crate) fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.read(EE_SCREENS_SEET_OP_STRING, 0, [0, 0, id as i32, 0], 1, sim_world).unwrap_or_default()
     }
     /// `sprintf` of the string `id` as a format of the number `n`.
-    pub(crate) fn format_number(&mut self, id: u32, n: i32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_FORMAT_NUMBER, 0, [0, 0, id as i32, n], 1).unwrap_or_default()
+    pub(crate) fn format_number(&mut self, id: u32, n: i32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.read(EE_SCREENS_SEET_OP_FORMAT_NUMBER, 0, [0, 0, id as i32, n], 1, sim_world).unwrap_or_default()
     }
-    pub(crate) fn set_name_box(&mut self, text: &[u8]) {
+    pub(crate) fn set_name_box(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
         let mut request = Statement { input: text, ..Default::default() };
-        self.h.trigger(EE_SCREENS_SEET_OP_SET_NAME_BOX, &mut request, &mut [0, 0, text.len() as i32, 0], &mut [0.0; 4]);
+        self.h.trigger(
+            EE_SCREENS_SEET_OP_SET_NAME_BOX,
+            &mut request,
+            &mut [0, 0, text.len() as i32, 0],
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
-    pub(crate) fn name_box(&mut self) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_NAME_BOX, 0, [0; 4], 1).unwrap_or_default()
+    pub(crate) fn name_box(&mut self, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.read(EE_SCREENS_SEET_OP_NAME_BOX, 0, [0; 4], 1, sim_world).unwrap_or_default()
     }
-    pub(crate) fn effect_text(&mut self, which: i32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_EFFECT_TEXT, self.effect, [0, 0, which, 0], 1).unwrap_or_default()
+    pub(crate) fn effect_text(&mut self, which: i32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.read(EE_SCREENS_SEET_OP_EFFECT_TEXT, self.effect, [0, 0, which, 0], 1, sim_world).unwrap_or_default()
     }
-    pub(crate) fn set_effect_text(&mut self, which: i32, text: &[u8]) {
+    pub(crate) fn set_effect_text(&mut self, which: i32, text: &[u8], sim_world: &mut ee_sim::World) {
         let mut request = Statement { args: [0, self.effect, 0], input: text, ..Default::default() };
         self.h.trigger(
             EE_SCREENS_SEET_OP_SET_EFFECT_TEXT,
             &mut request,
             &mut [0, 0, which, text.len() as i32],
             &mut [0.0; 4],
+            sim_world,
         );
     }
-    pub(crate) fn objects(&mut self) -> Vec<u32> {
-        let n = self.op(EE_SCREENS_SEET_OP_OBJECT_COUNT, 0, 0, 0, 0).max(0) as u32;
-        (0..n).map(|k| self.op(EE_SCREENS_SEET_OP_OBJECT, 0, 0, k as i32, 0) as u32).collect()
+    pub(crate) fn objects(&mut self, sim_world: &mut ee_sim::World) -> Vec<u32> {
+        let n = self.op(EE_SCREENS_SEET_OP_OBJECT_COUNT, 0, 0, 0, 0, sim_world).max(0) as u32;
+        (0..n).map(|k| self.op(EE_SCREENS_SEET_OP_OBJECT, 0, 0, k as i32, 0, sim_world) as u32).collect()
     }
-    pub(crate) fn set_objects(&mut self, objects: &[u32]) {
+    pub(crate) fn set_objects(&mut self, objects: &[u32], sim_world: &mut ee_sim::World) {
         let mut request = Statement { args: [0, self.effect, 0], ids: objects, ..Default::default() };
         self.h.trigger(
             EE_SCREENS_SEET_OP_SET_OBJECTS,
             &mut request,
             &mut [0, 0, objects.len() as i32, 0],
             &mut [0.0; 4],
+            sim_world,
         );
     }
-    pub(crate) fn names(&mut self, kind: NameList) -> Vec<Vec<u8>> {
-        self.h.target_names(kind)
+    pub(crate) fn names(&mut self, kind: NameList, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        self.h.target_names(kind, sim_world)
     }
-    pub(crate) fn object_name(&mut self, k: u32) -> Option<Vec<u8>> {
-        self.read(EE_SCREENS_SEET_OP_OBJECT_NAME, 0, [0, 0, k as i32, 0], 1)
+    pub(crate) fn object_name(&mut self, k: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        self.read(EE_SCREENS_SEET_OP_OBJECT_NAME, 0, [0, 0, k as i32, 0], 1, sim_world)
     }
-    pub(crate) fn trigger_name(&mut self, k: u32) -> Option<Vec<u8>> {
-        self.read(EE_SCREENS_SEET_OP_TRIGGER_NAME, 0, [0, 0, k as i32, 0], 1)
+    pub(crate) fn trigger_name(&mut self, k: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        self.read(EE_SCREENS_SEET_OP_TRIGGER_NAME, 0, [0, 0, k as i32, 0], 1, sim_world)
     }
     /// The calamity classes 0..=count that exist: (id, name string).
-    pub(crate) fn calamities(&mut self) -> Vec<(u32, u32)> {
-        let n = self.op(EE_SCREENS_SEET_OP_CALAMITY_COUNT, 0, 0, 0, 0).max(0) as u32;
+    pub(crate) fn calamities(&mut self, sim_world: &mut ee_sim::World) -> Vec<(u32, u32)> {
+        let n = self.op(EE_SCREENS_SEET_OP_CALAMITY_COUNT, 0, 0, 0, 0, sim_world).max(0) as u32;
         let mut out = Vec::new();
         for k in 0..=n {
-            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_CALAMITY, 0, [0, 0, k as i32, 0], [0.0; 4]);
+            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_CALAMITY, 0, [0, 0, k as i32, 0], [0.0; 4], sim_world);
             if r != 0 {
                 out.push((i[2] as u32, i[3] as u32));
             }
@@ -545,13 +581,13 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn graphic_effects(&mut self) -> Vec<(u32, u32)> {
         self.h.scenario_graphics()
     }
-    pub(crate) fn behavior(&mut self, k: u32, what: i32) -> i32 {
-        self.op(EE_SCREENS_SEET_OP_BEHAVIOR, 0, 0, k as i32, what)
+    pub(crate) fn behavior(&mut self, k: u32, what: i32, sim_world: &mut ee_sim::World) -> i32 {
+        self.op(EE_SCREENS_SEET_OP_BEHAVIOR, 0, 0, k as i32, what, sim_world)
     }
     /// The page retains its original IDs and refreshes just the labels on subsequent shows.
-    pub(crate) fn technology_lines(&mut self, ids: &ChoiceIds) -> Vec<Vec<u8>> {
+    pub(crate) fn technology_lines(&mut self, ids: &ChoiceIds, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         let kept = ids.snapshot();
-        let rows = self.h.technologies(&kept);
+        let rows = self.h.technologies(&kept, sim_world);
         if kept.is_empty() {
             ids.replace(rows.iter().map(|row| row.0).collect());
         }
@@ -561,34 +597,49 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     // -- the screens (`editor_subscreens.rs`)
 
     /// The scenario's entry `k`: its packed store id.
-    pub(crate) fn entry(&mut self, k: i32) -> Option<usize> {
+    pub(crate) fn entry(&mut self, k: i32, sim_world: &mut ee_sim::World) -> Option<usize> {
         let mut request = Statement::default();
-        self.h.trigger(EE_SCREENS_SEET_OP_ENTRY, &mut request, &mut [0, 0, k, 0], &mut [0.0; 4]);
+        self.h.trigger(EE_SCREENS_SEET_OP_ENTRY, &mut request, &mut [0, 0, k, 0], &mut [0.0; 4], sim_world);
         (request.object != 0).then_some(request.object)
     }
     /// The list operation `op` (`EE_SCREENS_SEOB_SM_*`) on the entry `k`.
-    pub(crate) fn list(&mut self, op: i32, k: i32) {
-        self.op(EE_SCREENS_SEET_OP_LIST, 0, 0, op, k);
+    pub(crate) fn list(&mut self, op: i32, k: i32, sim_world: &mut ee_sim::World) {
+        self.op(EE_SCREENS_SEET_OP_LIST, 0, 0, op, k, sim_world);
     }
-    pub(crate) fn tscreen(&mut self, what: i32) {
-        self.op(EE_SCREENS_SEET_OP_TSCREEN, 0, 0, what, 0);
+    pub(crate) fn tscreen(&mut self, what: i32, sim_world: &mut ee_sim::World) {
+        self.op(EE_SCREENS_SEET_OP_TSCREEN, 0, 0, what, 0, sim_world);
     }
-    pub(crate) fn text_box(&mut self) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_TEXT_BOX, 0, [0; 4], 1).unwrap_or_default()
+    pub(crate) fn text_box(&mut self, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.read(EE_SCREENS_SEET_OP_TEXT_BOX, 0, [0; 4], 1, sim_world).unwrap_or_default()
     }
-    pub(crate) fn set_text_box(&mut self, text: &[u8]) {
+    pub(crate) fn set_text_box(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
         let mut request = Statement { input: text, ..Default::default() };
-        self.h.trigger(EE_SCREENS_SEET_OP_SET_TEXT_BOX, &mut request, &mut [0, 0, text.len() as i32, 0], &mut [0.0; 4]);
+        self.h.trigger(
+            EE_SCREENS_SEET_OP_SET_TEXT_BOX,
+            &mut request,
+            &mut [0, 0, text.len() as i32, 0],
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
-    pub(crate) fn player_count(&mut self) -> i32 {
-        self.op(EE_SCREENS_SEET_OP_PLAYER_COUNT, 0, 0, 0, 0)
+    pub(crate) fn player_count(&mut self, sim_world: &mut ee_sim::World) -> i32 {
+        self.op(EE_SCREENS_SEET_OP_PLAYER_COUNT, 0, 0, 0, 0, sim_world)
     }
 }
 
 /// A yellow label of the effect screen: `mLabels[k]` at (x, y), w by h, the string `id`, shown.
-pub(crate) fn label<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32, w: f32, h: f32) {
+pub(crate) fn label<H: SeplHost + ?Sized, F>(
+    c: &mut Fx<H, F>,
+    k: u32,
+    id: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    sim_world: &mut ee_sim::World,
+) {
     c.set_rect(Caption, k, x, y, w, h);
-    c.text_id(k, id);
+    c.text_id(k, id, sim_world);
     c.show(Caption, k);
 }
 
@@ -612,33 +663,33 @@ pub(crate) fn first_word(text: &[u8]) -> &[u8] {
 }
 
 /// Whether the effect still has a default `<...>` name.
-pub(crate) fn default_named<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>) -> bool {
-    c.effect_text(EE_SCREENS_SEET_S_NAME).first() == Some(&b'<')
+pub(crate) fn default_named<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, sim_world: &mut ee_sim::World) -> bool {
+    c.effect_text(EE_SCREENS_SEET_S_NAME, sim_world).first() == Some(&b'<')
 }
 
 /// The new name into the effect and the trigger tab's name box.
-pub(crate) fn rename<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, name: &[u8]) {
-    c.set_effect_text(EE_SCREENS_SEET_S_NAME, name);
-    c.set_name_box(name);
+pub(crate) fn rename<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, name: &[u8], sim_world: &mut ee_sim::World) {
+    c.set_effect_text(EE_SCREENS_SEET_S_NAME, name, sim_world);
+    c.set_name_box(name, sim_world);
 }
 
 /// `"<" + first word of the string id + ">"` (the media, game and AI types' names).
-pub(crate) fn rename_by_action<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, id: u32) {
-    if default_named(c) {
-        let s = c.string(id);
+pub(crate) fn rename_by_action<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, id: u32, sim_world: &mut ee_sim::World) {
+    if default_named(c, sim_world) {
+        let s = c.string(id, sim_world);
         let mut name = b"<".to_vec();
         name.extend_from_slice(first_word(&s));
         name.push(b'>');
-        rename(c, &name);
+        rename(c, &name, sim_world);
     }
 }
 
 /// A player's name as the triggers write it: the string of players 0..=6, else the player format of `p - 6`.
-pub(crate) fn player_name<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, p: u32) -> Vec<u8> {
+pub(crate) fn player_name<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, p: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
     if p <= 6 {
-        c.string(p + IDS_TRIGGER_PLAYER_FIRST)
+        c.string(p + IDS_TRIGGER_PLAYER_FIRST, sim_world)
     } else {
-        c.format_number(IDS_TRIGGER_PLAYER, p.wrapping_sub(6) as i32)
+        c.format_number(IDS_TRIGGER_PLAYER, p.wrapping_sub(6) as i32, sim_world)
     }
 }
 
@@ -667,28 +718,28 @@ impl EffectTypes {
     }
 
     /// The type `ty`'s slot (`EE_SCREENS_SEET_CHANGE_ACTION` ...).
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, ty: u32, slot: u32) {
+    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, ty: u32, slot: u32, sim_world: &mut ee_sim::World) {
         match ty {
             0 => {} // The editor model hides the built-in entry controls.
-            1 => self.object.call(c, slot),
-            2 => self.player.call(c, slot),
-            3 => trigger(c, slot),
-            4 => self.media.call(c, slot),
-            5 => self.game.call(c, slot),
-            6 => self.ai.call(c, slot),
+            1 => self.object.call(c, slot, sim_world),
+            2 => self.player.call(c, slot, sim_world),
+            3 => trigger(c, slot, sim_world),
+            4 => self.media.call(c, slot, sim_world),
+            5 => self.game.call(c, slot, sim_world),
+            6 => self.ai.call(c, slot, sim_world),
             _ => {}
         }
     }
 }
 
 /// `EESETSETTrigger`: a trigger switched to a state.
-fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
+fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_CHANGE_ACTION => {
-            trigger(c, EE_SCREENS_SEET_STORE);
-            trigger(c, EE_SCREENS_SEET_UPDATE_NAME);
-            let name = c.name_box();
-            c.set_effect_text(EE_SCREENS_SEET_S_NAME, &name);
+            trigger(c, EE_SCREENS_SEET_STORE, sim_world);
+            trigger(c, EE_SCREENS_SEET_UPDATE_NAME, sim_world);
+            let name = c.name_box(sim_world);
+            c.set_effect_text(EE_SCREENS_SEET_S_NAME, &name, sim_world);
         }
         EE_SCREENS_SEET_STORE => {
             if let Some(s) = c.target(0).selected {
@@ -711,22 +762,22 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.select_choice(5, s as u32);
         }
         EE_SCREENS_SEET_SHOW => {
-            label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0);
-            label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0);
-            c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NameList::Triggers)));
+            label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0, sim_world);
+            label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0, sim_world);
+            c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NameList::Triggers)), sim_world);
             let x = c.right(Caption, 0) + 10.0;
-            label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0);
-            c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED);
+            label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0, sim_world);
+            c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED, sim_world);
         }
-        EE_SCREENS_SEET_UPDATE_NAME if default_named(c) => {
+        EE_SCREENS_SEET_UPDATE_NAME if default_named(c, sim_world) => {
             let t = c.fields.mTrigger;
-            let name = match c.trigger_name(t as u32) {
+            let name = match c.trigger_name(t as u32, sim_world) {
                 Some(n) => n,
-                None => c.string(IDS_NONE),
+                None => c.string(IDS_NONE, sim_world),
             };
             // the original reads an unset selection when there is none: no state word then
             let state = match c.choice(5).selected {
-                Some(s) => c.string(s.wrapping_add(IDS_TRIGGER_SWITCH_STATE_FIRST)),
+                Some(s) => c.string(s.wrapping_add(IDS_TRIGGER_SWITCH_STATE_FIRST), sim_world),
                 None => Vec::new(),
             };
             let mut text = b"<".to_vec();
@@ -734,7 +785,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             text.push(b' ');
             text.extend_from_slice(&state);
             text.push(b'>');
-            rename(c, &text);
+            rename(c, &text, sim_world);
         }
         _ => {}
     }
@@ -742,10 +793,17 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 
 /// The family's title (`mLabels[0]` at (4, 616), `title_w` wide), its "Action" label and the action combo box
 /// (10, 666) filled with the strings `first..=last`.
-pub(crate) fn show_actions<H: SeplHost + ?Sized>(c: &mut Fx<H>, title: u32, title_w: f32, first: u32, last: u32) {
-    label(c, 0, title, 4.0, 616.0, title_w, 20.0);
-    label(c, 1, IDS_ACTION, 10.0, 641.0, 200.0, 20.0);
-    c.show_choice_ids(0, [10.0, 666.0], 200, first..=last);
+pub(crate) fn show_actions<H: SeplHost + ?Sized>(
+    c: &mut Fx<H>,
+    title: u32,
+    title_w: f32,
+    first: u32,
+    last: u32,
+    sim_world: &mut ee_sim::World,
+) {
+    label(c, 0, title, 4.0, 616.0, title_w, 20.0, sim_world);
+    label(c, 1, IDS_ACTION, 10.0, 641.0, 200.0, 20.0, sim_world);
+    c.show_choice_ids(0, [10.0, 666.0], 200, first..=last, sim_world);
 }
 
 /// Loading a saved action changes the choice without dispatching another user action.

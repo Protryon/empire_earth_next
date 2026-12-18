@@ -89,6 +89,7 @@ fn installed_classes(
     trigger: OfflineTrigger,
     geography: &mut crate::scenario::area::Geography<'_, '_>,
     e: &EeScenarioEffectFields,
+    sim_world: &crate::World,
 ) -> bool {
     use crate::scenario::{class_effects::installed_upgrade, object::ClassPick, world_views::ScenarioRecords};
     let records = ScenarioRecords::installed(world, trigger);
@@ -99,7 +100,7 @@ fn installed_classes(
     if selected || (rename && !object.mUnits.items.is_empty()) {
         let candidates;
         let (ids, nonempty) = if rebuild {
-            let Some(rebuilt) = records.rebuild_candidates(e.mObject, geography) else { return false };
+            let Some(rebuilt) = records.rebuild_candidates(e.mObject, geography, sim_world) else { return false };
             candidates = rebuilt;
             (candidates.members.as_slice(), candidates.guaranteed_nonempty)
         } else {
@@ -133,7 +134,7 @@ fn installed_classes(
     }
     // The final predicates may reject every candidate. Validate the class
     // name fallback as well, without making its optional random draw.
-    let classes = match records.class_pick(&records.current_lists(), e.mObject) {
+    let classes = match records.class_pick(&records.current_lists(), e.mObject, sim_world) {
         ClassPick::Fixed(id) if id >= 0 => vec![id],
         ClassPick::Fixed(_) => return false,
         ClassPick::Draw(ids) => ids,
@@ -166,6 +167,7 @@ fn check_object(
     trigger: OfflineTrigger,
     e: &EeScenarioEffectFields,
     inputs: crate::scenario::round::OfflineInputs<'_>,
+    sim_world: &crate::World,
 ) -> Result<(), EffectError> {
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
@@ -231,7 +233,7 @@ fn check_object(
         {
             return Ok(());
         }
-        return crate::scenario::create::installed_creation(world, trigger, object, inputs.continents)
+        return crate::scenario::create::installed_creation(world, trigger, object, inputs.continents, sim_world)
             .then_some(())
             .ok_or(unsupported);
     }
@@ -252,7 +254,7 @@ fn check_object(
     // cycles first and cover every candidate before the live shuffle.
     if e.mObjectAction == 9 {
         let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
-        let candidates = records.rebuild_candidates(e.mObject, &mut geography).ok_or(unsupported)?;
+        let candidates = records.rebuild_candidates(e.mObject, &mut geography, sim_world).ok_or(unsupported)?;
         return crate::scenario::create::installed_conversion(world, &candidates.members, e.mNewOwner)
             .then_some(())
             .ok_or(unsupported);
@@ -268,7 +270,8 @@ fn check_object(
             // Check all possible targets before selecting or shuffling either object.
             if matches!(e.mTaskAction, 0 | 1 | 3) {
                 let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
-                let targets = records.rebuild_candidates(e.mTaskObject, &mut geography).ok_or(unsupported)?;
+                let targets =
+                    records.rebuild_candidates(e.mTaskObject, &mut geography, sim_world).ok_or(unsupported)?;
                 for id in targets.members {
                     let saved = records.saved(id);
                     let Some(target) = saved.effect() else { continue };
@@ -322,7 +325,7 @@ fn check_object(
             return Err(unsupported);
         }
         let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
-        let candidates = records.rebuild_candidates(e.mObject, &mut geography).ok_or(unsupported)?;
+        let candidates = records.rebuild_candidates(e.mObject, &mut geography, sim_world).ok_or(unsupported)?;
         for id in candidates.members {
             let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
             let Some(unit) = saved.effect() else { continue };
@@ -411,7 +414,7 @@ fn check_object(
         }
     }
     if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
-        && !installed_classes(world, object, trigger, &mut geography, e)
+        && !installed_classes(world, object, trigger, &mut geography, e, sim_world)
     {
         return Err(unsupported);
     }
@@ -535,8 +538,9 @@ pub fn apply_offline(
     id: ScenarioElementId,
     cinematic: bool,
     time_of_day: &mut f32,
+    sim_world: &mut crate::World,
 ) -> Result<(), EffectError> {
-    apply_offline_with_inputs(owner, victory, id, cinematic, time_of_day, Default::default())
+    apply_offline_with_inputs(owner, victory, id, cinematic, time_of_day, Default::default(), sim_world)
 }
 
 /// Apply a due effect with the same scenario data as its trigger.
@@ -547,16 +551,18 @@ pub fn apply_offline_with_inputs(
     cinematic: bool,
     time_of_day: &mut f32,
     inputs: crate::scenario::round::OfflineInputs<'_>,
+    sim_world: &mut crate::World,
 ) -> Result<(), EffectError> {
     let session = owner.tick_session().ok_or(EffectError::MissingSession)?;
     let mut effect = TimedEffect::new(id, cinematic);
     loop {
-        let next = owner.update(|world| {
+        let next = {
+            let world = &mut *sim_world;
             world.bind_offline_round(Some(*victory));
             effect.advance(world, victory, time_of_day, inputs, None)
-        })?;
+        }?;
         let Some(call) = next else { return Ok(()) };
-        let Some(more) = call.run(owner, session, inputs) else { return Ok(()) };
+        let Some(more) = call.run(owner, session, inputs, sim_world) else { return Ok(()) };
         effect = more;
     }
 }
@@ -719,7 +725,7 @@ impl TimedEffect {
                 || (kind == 5 && matches!(e.mGameAction, 2 | 3 | 6)) =>
             {
                 if e.mType == 1 {
-                    check_object(world, trigger, &e, inputs)?;
+                    check_object(world, trigger, &e, inputs, world)?;
                 } else if e.mType == 4 {
                     if matches!(e.mMediaAction, 2 | 3) {
                         let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
@@ -975,34 +981,46 @@ impl EffectCall {
         _owner: &dyn GameWorld,
         shared: &crate::world::game_hooks::SharedWorld,
         _inputs: crate::scenario::round::OfflineInputs<'_>,
+        sim_world: &mut crate::World,
     ) -> Option<TimedEffect> {
         match self.0 {
             Call::Select(mut effect, choice) => {
                 let players = effect.players.as_mut().expect("player selector");
-                let (_, targets) = choice.resolve(true, |low, high| shared.random.generate_int(low, high));
+                let (_, targets) = choice.resolve(true, |low, high| {
+                    ee_base::random::RandomStream::integer_from_draw(shared.random.generate_in(sim_world), low, high)
+                });
                 players.targets = targets.into_iter();
                 Some(effect)
             }
             Call::Resource(mut effect, slot, request) => {
                 let players = effect.players.as_mut().expect("resource draw");
-                players.drawn =
-                    Some((slot, SetAttribute { attribute: shared.random.generate_int(2, 6) as u32, ..request }));
+                players.drawn = Some((
+                    slot,
+                    SetAttribute {
+                        attribute: ee_base::random::RandomStream::integer_from_draw(
+                            shared.random.generate_in(sim_world),
+                            2,
+                            6,
+                        ) as u32,
+                        ..request
+                    },
+                ));
                 Some(effect)
             }
             #[cfg(not(test))]
             Call::CancelStormRoutes(change) => {
-                crate::scenario::player_effects::finish_weather(_owner, change);
+                crate::scenario::player_effects::finish_weather(_owner, change, sim_world);
                 None
             }
             #[cfg(not(test))]
             Call::Unselect { effect, player } => {
                 let mut groups = crate::units::group_host::GameGroups::for_owner(_owner);
-                crate::units::player_body::unselect_all_units(&mut groups, player);
+                crate::units::player_body::unselect_all_units(&mut groups, player, sim_world);
                 Some(effect)
             }
             #[cfg(not(test))]
             Call::ReleaseSelection { effect, last } => {
-                last.finish(_owner);
+                last.finish(_owner, sim_world);
                 Some(effect)
             }
             #[cfg(not(test))]
@@ -1023,7 +1041,7 @@ impl EffectCall {
                     recording: Some(&shared.recording),
                     ..Default::default()
                 };
-                execute_effect(scene, *effect, cinematic);
+                execute_effect(scene, *effect, cinematic, sim_world);
                 None
             }
         }

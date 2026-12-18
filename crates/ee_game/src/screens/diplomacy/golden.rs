@@ -86,7 +86,7 @@ fn s(text: &[u8]) -> String {
 }
 
 impl DiplomacyHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_DS_PLAYERS => return self.players.len() as u32,
             EE_SCREENS_GAME_DS_CURRENT => return self.current,
@@ -121,10 +121,10 @@ impl DiplomacyHost for World {
         }
         0
     }
-    fn player(&mut self, index: u32) -> Option<EeScreensDiplomacyPlayer> {
+    fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         self.players.get(index as usize).cloned().flatten().map(|p| p.record)
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         let p = self.players[arg as usize].as_ref().unwrap();
         match which {
             EE_SCREENS_TEXT_DS_NAME => p.name.clone(),
@@ -160,7 +160,7 @@ impl DiplomacyHost for World {
         self.out.push(format!("  btext {arg} '{amount}' font {}", arg % 3));
         self.texts.insert(arg, amount.to_string().into_bytes());
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
     fn pay_tribute(&mut self, to: u32, a: [u32; 5]) {
@@ -259,6 +259,7 @@ fn pairs(line: &str) -> Vec<(u32, String)> {
 
 #[test]
 fn golden_diplomacy() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -306,7 +307,7 @@ fn golden_diplomacy() {
         w.out.clear();
         w.fg.clear();
         w.entity = entity;
-        let result = dispatch(&mut w, event).unwrap();
+        let result = dispatch(&mut w, event, sim_world).unwrap();
         w.out.push(format!("  result {result}"));
         let mut after = String::from("  after");
         for (control, c) in &w.fg {

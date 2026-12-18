@@ -184,58 +184,66 @@ impl Records for Mock {
     }
 }
 impl UuOps for Mock {
-    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
+    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R, _sim_world: &crate::World) -> R {
         self.reads += 1;
         f(self)
     }
-    fn add_build_target(&mut self, unit: u64, _piece: u64) {
+    fn add_build_target(&mut self, unit: u64, _piece: u64, _sim_world: &mut crate::World) {
         self.record(AddBuildTarget, unit, 0);
     }
-    fn clear_goals(&mut self, unit: u64) {
+    fn clear_goals(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.record(ClearGoals, unit, 0);
     }
-    fn start_idle(&mut self, unit: u64) {
+    fn start_idle(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.record(StartIdle, unit, 0);
     }
-    fn action_changed(&mut self, unit: u64) {
+    fn action_changed(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.record(ActionChanged, unit, 0);
     }
-    fn kill(&mut self, unit: u64) {
+    fn kill(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.record(Kill, unit, 0);
     }
-    fn player_kill(&mut self, unit: u64) {
+    fn player_kill(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.record(PlayerKill, unit, 0);
     }
-    fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove) {
+    fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove, _sim_world: &mut crate::World) {
         self.record(StepAside, movement.complex, movement.at[0]);
     }
-    fn create_unit(&mut self, class: u64, _player: u64, x: i32, _y: i32, _foundation: bool) -> u64 {
+    fn create_unit(
+        &mut self,
+        class: u64,
+        _player: u64,
+        x: i32,
+        _y: i32,
+        _foundation: bool,
+        _sim_world: &mut crate::World,
+    ) -> u64 {
         self.record(CreateUnit, class, x)
     }
-    fn set_hit_points(&mut self, unit: u64, amount: i32) {
+    fn set_hit_points(&mut self, unit: u64, amount: i32, _sim_world: &mut crate::World) {
         self.record(SetHitPoints, unit, amount);
     }
-    fn add_unseen(&mut self, unit: u64) {
+    fn add_unseen(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.record(AddUnseen, unit, 0);
     }
-    fn pay(&mut self, class: u64, _player: u64) {
+    fn pay(&mut self, class: u64, _player: u64, _sim_world: &mut crate::World) {
         self.record(Pay, class, 0);
     }
-    fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>) {
-        if completed_by.is_some_and(|player| self.read(|r| needs_energy_wall(r, unit, player))) {
+    fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World) {
+        if completed_by.is_some_and(|player| self.read(|r| needs_energy_wall(r, unit, player), sim_world)) {
             self.record(SpaceEnergyWall, unit, 0);
         }
-        if completed_by.is_none() && self.read(|r| r.is_wall_not_tower(unit)) {
+        if completed_by.is_none() && self.read(|r| r.is_wall_not_tower(unit), sim_world) {
             self.record(AddConstructionSite, unit, 0);
         }
-        if !self.read(|r| r.paid(unit)) {
+        if !self.read(|r| r.paid(unit), sim_world) {
             self.record(SetPaid, unit, 0);
         }
     }
     fn note_event(&mut self, _stream: Option<crate::units::notes::NoteStream<128>>, [a, b, c]: [i32; 3]) {
         self.notes.push((a, b, c));
     }
-    fn shape_new_wall(&mut self, piece: u64, [x, _]: [i32; 2], corner: i32) -> u64 {
+    fn shape_new_wall(&mut self, piece: u64, [x, _]: [i32; 2], corner: i32, _sim_world: &mut crate::World) -> u64 {
         let complex = self.complex(piece);
         let raised = self.record(RaisedCorners, 0, x) as i32;
         self.shaped.push((complex, corner, raised));
@@ -251,22 +259,23 @@ impl Mock {
 
 #[test]
 fn notes_come_before_their_statements() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.world.insert((UnitId, 5), 50);
     m.world.insert((UnitId, 6), 60);
     let (stream, words) = build_target_note(&mut m, 5, 6);
     m.note_event(stream, words);
-    m.add_build_target(5, 6);
+    m.add_build_target(5, 6, sim_world);
     assert_eq!(m.reads, 0);
     assert_eq!(m.notes, vec![(50, 60, 1)]);
     assert_eq!(m.which(), vec![UnitId, UnitId, AddBuildTarget]);
     let mut m = Mock::default();
-    restart_idle(&mut m, 5);
+    restart_idle(&mut m, 5, sim_world);
     assert_eq!(m.which(), vec![UnitId, ClearGoals, StartIdle, ActionChanged]);
     let mut m = Mock::default();
     let movement =
         crate::units::uu_world::SiteMove { complex: 5, player: 1, class: 2, at: [3, 4], force: true, id: 50 };
-    step_aside(&mut m, movement, None);
+    step_aside(&mut m, movement, None, sim_world);
     assert_eq!(m.reads, 0);
     assert_eq!(m.notes, vec![(50, 3, 4)]);
     assert_eq!(*m.which().last().unwrap(), StepAside);
@@ -274,6 +283,7 @@ fn notes_come_before_their_statements() {
 
 #[test]
 fn clear_ambient_only_a_deletable_ambient() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     assert_eq!(ambient_resource(&mut m, 5), None);
     assert_eq!(m.which(), vec![IsAmbient]);
@@ -282,7 +292,7 @@ fn clear_ambient_only_a_deletable_ambient() {
     m.world_any.insert(Deletable, 1);
     m.world_any.insert(ResourceAmount, 3);
     assert_eq!(ambient_resource(&mut m, 5), Some(true));
-    kill_ambient(&mut m, 5);
+    kill_ambient(&mut m, 5, sim_world);
     assert_eq!(m.which(), vec![IsAmbient, ClassType, Deletable, ResourceAmount, Kill, PlayerKill]);
     let mut m = Mock::default();
     m.world_any.insert(IsAmbient, 1);
@@ -314,13 +324,14 @@ fn editor_transport_checks_in_order() {
 
 #[test]
 fn wall_piece_foundation_and_built() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.world_any.insert(CreateUnit, 70);
     m.world_any.insert(Complex, 71);
     m.world_any.insert(RaisedCorners, 2);
     m.world_any.insert(TileVisibility, 1);
     use crate::units::uu_world::WallPlacement;
-    make_wall_piece(&mut m, 1, 2, 3, 4, 5, &mut WallPlacement::Foundation);
+    make_wall_piece(&mut m, 1, 2, 3, 4, 5, &mut WallPlacement::Foundation, sim_world);
     assert_eq!(m.shaped, vec![(71, 5, 2)]);
     let w = m.which();
     assert_eq!(w.iter().filter(|&&c| c == TileVisibility).count(), 2);
@@ -333,7 +344,16 @@ fn wall_piece_foundation_and_built() {
     m.world_any.insert(SpaceWallAvailable, 1);
     m.world_any.insert(Complex, 71);
     let mut completed = Vec::new();
-    make_wall_piece(&mut m, 1, 2, 3, 4, 5, &mut WallPlacement::Complete(&mut |unit| completed.push(unit)));
+    make_wall_piece(
+        &mut m,
+        1,
+        2,
+        3,
+        4,
+        5,
+        &mut WallPlacement::Complete(&mut |unit, _| completed.push(unit)),
+        sim_world,
+    );
     assert_eq!(completed, [71]);
     assert!(m.log.contains(&('w', SetHitPoints, 0, 300)));
     let w = m.which();
@@ -342,11 +362,12 @@ fn wall_piece_foundation_and_built() {
 
 #[test]
 fn wall_rise_of_a_gate_and_of_a_site() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.world_any.insert(Category, 0x19);
     m.world_any.insert(ComplexBuilt, 1);
     m.floats.insert(ComplexStatsScale, 2.0);
-    assert_eq!(wall_rise(&mut m, 5), 2.4);
+    assert_eq!(wall_rise(&mut m, 5, sim_world), 2.4);
     assert_eq!(m.reads, 1);
     assert!(!m.log.iter().any(|l| l.1 == BoxTop));
     let mut m = Mock::default();
@@ -354,32 +375,34 @@ fn wall_rise_of_a_gate_and_of_a_site() {
     m.floats.insert(ComplexHitPoints, 1.0);
     m.floats.insert(ComplexMaxHitPoints, 4.0);
     // the box top (0, 0, -7) through the location (+10): z 3
-    assert_eq!(wall_rise(&mut m, 5), 1.5);
+    assert_eq!(wall_rise(&mut m, 5, sim_world), 1.5);
     assert_eq!(m.reads, 1);
     assert_eq!(m.log.iter().filter(|l| l.0 == 's').map(|l| l.1).collect::<Vec<_>>(), vec![BoxTop, Apply]);
 }
 
 #[test]
 fn drop_point_of_the_dead_and_the_living() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.spots.insert(HitPoints, 3);
-    assert_eq!(m.read(|r| drop_point(r, 5)), [7.0, 8.0, 9.0]);
+    assert_eq!(m.read(|r| drop_point(r, 5), sim_world), [7.0, 8.0, 9.0]);
     assert_eq!(m.reads, 1);
     assert_eq!(m.which(), [HitPoints, Position]);
     let mut m = Mock::default();
     m.spots.insert(HasComplex, 1);
-    assert_eq!(m.read(|r| drop_point(r, 5)), [7.0, 8.0, 9.0]);
+    assert_eq!(m.read(|r| drop_point(r, 5), sim_world), [7.0, 8.0, 9.0]);
     assert_eq!(m.reads, 1);
     assert_eq!(m.which(), [HitPoints, HasComplex, TopPoint, Position]);
     let mut m = Mock::default();
     m.spots.insert(HasComplex, 1);
     m.spots.insert(TopPoint, 1);
-    assert_eq!(m.read(|r| drop_point(r, 5)), [12.0, 14.0, 13.0]);
+    assert_eq!(m.read(|r| drop_point(r, 5), sim_world), [12.0, 14.0, 13.0]);
 }
 
 #[test]
 fn gate_ends_share_one_read() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    assert_eq!(m.read(|r| r.gate_positions(5)), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
+    assert_eq!(m.read(|r| r.gate_positions(5), sim_world), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
     assert_eq!(m.reads, 1);
 }

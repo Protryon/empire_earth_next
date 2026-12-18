@@ -76,14 +76,14 @@ impl UnitHackHost for Fake {
         }
         code
     }
-    fn has_tile(&mut self, point: [f32; 2]) -> bool {
+    fn has_tile(&mut self, point: [f32; 2], _sim_world: &ee_sim::World) -> bool {
         self.log.push(format!("tile {} {}", point[0], point[1]));
         self.tile
     }
     fn key(&mut self, key: HackKey) -> i32 {
         self.keys[key as usize]
     }
-    fn player_skipped(&mut self, player: i32) -> bool {
+    fn player_skipped(&mut self, player: i32, _sim_world: &ee_sim::World) -> bool {
         self.skipped.contains(&player)
     }
     fn local_player(&mut self) -> i32 {
@@ -104,7 +104,7 @@ impl UnitHackHost for Fake {
     fn left_just_released(&mut self) -> bool {
         self.buttons[1]
     }
-    fn point_under(&mut self, point: [f32; 2]) -> Option<[f32; 2]> {
+    fn point_under(&mut self, point: [f32; 2], _sim_world: &ee_sim::World) -> Option<[f32; 2]> {
         self.log.push(format!("point {} {}", point[0], point[1]));
         self.point
     }
@@ -175,42 +175,44 @@ fn the_combo_box_and_the_reload() {
 
 #[test]
 fn no_placement_in_mode_0() {
+    let sim_world = &ee_sim::World::new();
     let mut h = world();
     let hack = h.hack();
     h.keys = [1, 1];
-    hack.place_unit(&mut h, [3.5, 4.0]);
+    hack.place_unit(&mut h, [3.5, 4.0], sim_world);
     assert_eq!(h.log, ["tile 3.5 4"]);
     assert_eq!(hack.selection(&mut h), 0);
 }
 
 #[test]
 fn placement_in_mode_1() {
+    let sim_world = &ee_sim::World::new();
     let mut h = world();
     let mut hack = h.hack();
     hack.mode = 1;
     h.lists[1] = (0, 1);
     // neither key: nothing
-    hack.place_unit(&mut h, [2.0, 2.0]);
+    hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // Shift: the local player
     h.keys = [1, 0];
-    hack.place_unit(&mut h, [2.0, 2.0]);
+    hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // Ctrl with the player list's third entry (index 2): the third player past the empty slots and the local player
     h.keys = [0, 1];
     h.lists[2] = (0, 2);
     h.skipped = vec![1, 3];
-    hack.place_unit(&mut h, [2.0, 2.0]);
+    hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // the list's error code 0xd on the second call counts too
     h.list_calls = 0;
     h.lists[2] = (5, 0);
     h.second_player_code = Some(0xd);
-    hack.place_unit(&mut h, [2.0, 2.0]);
+    hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // another code: the local player
     h.list_calls = 0;
     h.second_player_code = Some(7);
-    hack.place_unit(&mut h, [2.0, 2.0]);
+    hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // no tile: nothing
     h.tile = false;
-    hack.place_unit(&mut h, [9.0, 9.0]);
+    hack.place_unit(&mut h, [9.0, 9.0], sim_world);
     assert_eq!(
         h.log,
         [
@@ -230,6 +232,7 @@ fn placement_in_mode_1() {
 
 #[test]
 fn the_mouse() {
+    let sim_world = &ee_sim::World::new();
     let mut h = world();
     let mut hack = h.hack();
     hack.mode = 1;
@@ -237,16 +240,16 @@ fn the_mouse() {
     h.point = Some([7.0, 8.0]);
     // a press finds the point and does nothing more
     h.buttons = [true, true];
-    hack.update(&mut h, [100.0, 50.0]);
+    hack.update(&mut h, [100.0, 50.0], sim_world);
     // a release places at the point
     h.buttons = [false, true];
-    hack.update(&mut h, [100.0, 50.0]);
+    hack.update(&mut h, [100.0, 50.0], sim_world);
     // outside the view: nothing
     h.in_view = false;
-    hack.update(&mut h, [100.0, 50.0]);
+    hack.update(&mut h, [100.0, 50.0], sim_world);
     // no point found: nothing
     h.in_view = true;
     h.point = None;
-    hack.update(&mut h, [1.0, 2.0]);
+    hack.update(&mut h, [1.0, 2.0], sim_world);
     assert_eq!(h.log, ["point 100 50", "point 100 50", "tile 7 8", "place 12 7 8 1", "point 1 2"]);
 }

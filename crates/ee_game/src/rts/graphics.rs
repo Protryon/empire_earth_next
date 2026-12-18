@@ -374,7 +374,8 @@ mod rust {
         game::ee_gamecpp_gfx_restore_surfaces(graphics)
     }
     pub fn game_frame_starting(system: &mut FrameSystem, graphics: GraphicsId) {
-        game::ee_gamecpp_gfx_frame_starting(system, graphics)
+        let owner = g(graphics).session.as_ref().expect("graphics session").0;
+        game::ee_gamecpp_gfx_frame_starting(owner, system, graphics)
     }
     pub fn scene_starting(system: &mut FrameSystem, graphics: GraphicsId) {
         objects_pass_direct(system, graphics, RenderPass::SceneStarting)
@@ -920,9 +921,9 @@ pub fn construct_direct(
 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 #[cfg(not(test))]
-pub fn destruct_direct(graphics: GraphicsId) {
+pub fn destruct_direct(graphics: GraphicsId, sim_world: &mut ee_sim::World) {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
-    crate::gamecpp::render_object::release_scene();
+    crate::gamecpp::render_object::release_scene(sim_world);
     destruct(&mut Ffi, graphics, |thread| {
         if let Some(thread) = thread {
             let _ = ee_base::ts::SCHEDULER.unregister(&thread);

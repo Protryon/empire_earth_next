@@ -87,9 +87,13 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost) -> Self {
-        let mut string = |id| String::from_utf8_lossy(&host.string(id)).into_owned();
-        Self { close: string(30228), names: std::array::from_fn(|slot| string(29800 + slot as u32)) }
+    pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Self {
+        let mut string =
+            |id, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        Self {
+            close: string(30228, sim_world),
+            names: std::array::from_fn(|slot| string(29800 + slot as u32, sim_world)),
+        }
     }
 }
 

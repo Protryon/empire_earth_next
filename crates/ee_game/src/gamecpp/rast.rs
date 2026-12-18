@@ -294,7 +294,7 @@ pub(crate) fn update_game_viewport<R>(change: impl FnOnce(&mut GeViewport) -> R)
 
 /// Copy the frame's settings without holding its lock across draw calls.
 pub(crate) fn frame_viewport() -> GeViewport {
-    crate::sim_world::shared().camera.frame.snapshot()
+    crate::graphics_owner::active().media().camera.frame.snapshot()
 }
 
 /// A `GERectangle` (bottom, left, right, top) as the rasterizer's clears take it: left, top, right, bottom.
@@ -351,18 +351,6 @@ impl TerrainViews {
     pub(crate) fn contains(&self, map: usize) -> bool {
         self.0.read().contains_key(&map)
     }
-}
-
-pub(crate) fn world_render_terrain(
-    owner: &crate::sim_world::WorldCell,
-) -> parking_lot::MappedRwLockReadGuard<'_, TerrainRender> {
-    owner.terrain_views.read(super::map::world_map())
-}
-
-pub(crate) fn world_render_terrain_mut(
-    owner: &crate::sim_world::WorldCell,
-) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
-    owner.terrain_views.write(super::map::world_map())
 }
 
 #[cfg(test)]

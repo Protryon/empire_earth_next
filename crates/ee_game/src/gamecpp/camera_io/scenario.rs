@@ -1,5 +1,5 @@
 //! Scenario camera transitions. The live camera can run follow logic between manager reads.
-use ee_sim::{ids::ScenarioManagerId, scenario::store::SavedCamera, world::game_hooks::GameWorld};
+use ee_sim::{ids::ScenarioManagerId, scenario::store::SavedCamera};
 
 /// Cinematic key operations borrow the actual source or destination field for one call.
 pub(super) enum Command<'a> {
@@ -38,36 +38,36 @@ fn restore_key(key: &ee_sim::scenario::store::ScenarioCameraKey, mut call: impl 
     call(SetOffsetTurn(&key.offset_turn));
 }
 
-pub(super) struct Cinematic<'a> {
-    pub owner: &'a dyn GameWorld,
+pub(super) struct Cinematic {
     pub manager: ScenarioManagerId,
 }
-impl Cinematic<'_> {
-    fn snapshot(&self) -> SavedCamera {
-        self.owner.inspect(|world| world.scenario().manager(self.manager).expect("live manager").saved_camera())
+impl Cinematic {
+    fn snapshot(&self, sim_world: &ee_sim::World) -> SavedCamera {
+        sim_world.scenario().manager(self.manager).expect("live manager").saved_camera()
     }
-    pub(super) fn save(&self, mut call: impl FnMut(Command<'_>)) {
+    pub(super) fn save(&self, mut call: impl FnMut(Command<'_>, &mut ee_sim::World), sim_world: &mut ee_sim::World) {
         // Keep the path metadata that the camera getters do not write.
-        let mut saved = self.snapshot();
-        save_key(&mut saved.key, &mut call);
-        call(Command::GetMode(&mut saved.mode));
-        call(Command::GetZoom(&mut saved.zoom));
-        self.owner.update(|world| {
+        let mut saved = self.snapshot(sim_world);
+        save_key(&mut saved.key, |cmd| call(cmd, sim_world));
+        call(Command::GetMode(&mut saved.mode), sim_world);
+        call(Command::GetZoom(&mut saved.zoom), sim_world);
+        {
+            let world = &mut *sim_world;
             if let Some(manager) = world.scenario_mut().manager_mut(self.manager) {
                 manager.save_camera(saved);
             }
-        });
-        reset(call);
+        };
+        reset(|cmd| call(cmd, sim_world));
     }
-    pub(super) fn restore(&self, mut call: impl FnMut(Command<'_>)) {
-        reset(&mut call);
-        call(Command::TurnReset);
+    pub(super) fn restore(&self, mut call: impl FnMut(Command<'_>, &mut ee_sim::World), sim_world: &mut ee_sim::World) {
+        reset(|cmd| call(cmd, sim_world));
+        call(Command::TurnReset, sim_world);
         // Mode and zoom can each change the manager. Freeze the key only once both have run.
-        call(Command::SetMode(self.snapshot().mode));
-        call(Command::SetZoom(self.snapshot().zoom));
-        restore_key(&self.snapshot().key, &mut call);
-        call(Command::SetChanged);
-        call(Command::Update);
+        call(Command::SetMode(self.snapshot(sim_world).mode), sim_world);
+        call(Command::SetZoom(self.snapshot(sim_world).zoom), sim_world);
+        restore_key(&self.snapshot(sim_world).key, |cmd| call(cmd, sim_world));
+        call(Command::SetChanged, sim_world);
+        call(Command::Update, sim_world);
     }
 }
 
@@ -126,84 +126,94 @@ fn cinematic_commands_read_and_write_the_matching_key_fields() {
 fn restore_samples_after_each_follow_callback_and_keeps_the_key_together() {
     use Command::*;
     let cell = crate::sim_world::WorldCell::isolated();
-    let owner: &dyn GameWorld = &cell;
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
     let manager = owner.update(|world| {
         let store = world.scenario_mut();
         let id = store.new_manager();
         store.manager_mut(id).unwrap().camera_key.changed = true;
         id
     });
-    let camera = Cinematic { owner, manager };
+    let camera = Cinematic { manager };
     let mut order = Vec::new();
-    camera.save(|cmd| {
-        order.push(match cmd {
-            GetOffset(pt) => {
-                pt.x = 1.;
-                "offset"
-            }
-            GetLocation(pt) => {
-                pt.x = 2.;
-                "location"
-            }
-            GetViewTurn(t) => {
-                t.m[0][1] = 3.;
-                "view"
-            }
-            GetOffsetTurn(_) => "turn",
-            GetMode(out) => {
-                *out = 3;
-                "mode"
-            }
-            GetZoom(out) => {
-                *out = 1.;
-                "zoom"
-            }
-            ResetPath => "reset",
-            ClearB => "b",
-            ClearA => "a",
-            _ => panic!(),
-        })
+    owner.update(|sim_world| {
+        camera.save(
+            |cmd, _| {
+                order.push(match cmd {
+                    GetOffset(pt) => {
+                        pt.x = 1.;
+                        "offset"
+                    }
+                    GetLocation(pt) => {
+                        pt.x = 2.;
+                        "location"
+                    }
+                    GetViewTurn(t) => {
+                        t.m[0][1] = 3.;
+                        "view"
+                    }
+                    GetOffsetTurn(_) => "turn",
+                    GetMode(out) => {
+                        *out = 3;
+                        "mode"
+                    }
+                    GetZoom(out) => {
+                        *out = 1.;
+                        "zoom"
+                    }
+                    ResetPath => "reset",
+                    ClearB => "b",
+                    ClearA => "a",
+                    _ => panic!(),
+                })
+            },
+            sim_world,
+        )
     });
     assert_eq!(order, ["offset", "location", "view", "turn", "mode", "zoom", "reset", "b", "a"]);
-    assert!(camera.snapshot().key.changed);
+    assert!(owner.inspect(|sim_world| camera.snapshot(sim_world)).key.changed);
     order.clear();
-    camera.restore(|cmd| {
-        order.push(match cmd {
-            ResetPath => "reset",
-            ClearB => "b",
-            ClearA => "a",
-            TurnReset => "turn-reset",
-            SetMode(3) => {
-                owner.update(|world| world.scenario_mut().manager_mut(manager).unwrap().fields.mSavedZoom = 7.);
-                "mode"
-            }
-            SetZoom(level) => {
-                assert_eq!(level, 7.);
-                owner.update(|world| world.scenario_mut().manager_mut(manager).unwrap().camera_key.offset.x = 4.);
-                "zoom"
-            }
-            SetOffset(pt) => {
-                assert_eq!(pt.x, 4.);
-                owner.update(|world| world.scenario_mut().manager_mut(manager).unwrap().camera_key.focus.x = 8.);
-                "offset"
-            }
-            SetLocation(pt) => {
-                assert_eq!(pt.x, 2.);
-                "location"
-            }
-            SetViewTurn(t) => {
-                assert_eq!(t.m[0][1], 3.);
-                "view"
-            }
-            SetOffsetTurn(_) => "turn",
-            SetChanged => "changed",
-            Update => "update",
-            _ => panic!(),
-        })
+    owner.update(|sim_world| {
+        camera.restore(
+            |cmd, world| {
+                order.push(match cmd {
+                    ResetPath => "reset",
+                    ClearB => "b",
+                    ClearA => "a",
+                    TurnReset => "turn-reset",
+                    SetMode(3) => {
+                        world.scenario_mut().manager_mut(manager).unwrap().fields.mSavedZoom = 7.;
+                        "mode"
+                    }
+                    SetZoom(level) => {
+                        assert_eq!(level, 7.);
+                        world.scenario_mut().manager_mut(manager).unwrap().camera_key.offset.x = 4.;
+                        "zoom"
+                    }
+                    SetOffset(pt) => {
+                        assert_eq!(pt.x, 4.);
+                        world.scenario_mut().manager_mut(manager).unwrap().camera_key.focus.x = 8.;
+                        "offset"
+                    }
+                    SetLocation(pt) => {
+                        assert_eq!(pt.x, 2.);
+                        "location"
+                    }
+                    SetViewTurn(t) => {
+                        assert_eq!(t.m[0][1], 3.);
+                        "view"
+                    }
+                    SetOffsetTurn(_) => "turn",
+                    SetChanged => "changed",
+                    Update => "update",
+                    _ => panic!(),
+                })
+            },
+            sim_world,
+        )
     });
     assert_eq!(
         order,
         ["reset", "b", "a", "turn-reset", "mode", "zoom", "offset", "location", "view", "turn", "changed", "update"]
     );
-    assert_eq!(camera.snapshot().key.focus.x, 8.);
+    assert_eq!(owner.inspect(|sim_world| camera.snapshot(sim_world)).key.focus.x, 8.);
 }

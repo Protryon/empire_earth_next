@@ -111,10 +111,11 @@ impl NativePlayerState {
         tech: &NativeTechnologies,
         owner: PlayerId,
         roster: &NativeRoster,
+        sim_world: &mut crate::World,
     ) -> Result<Self, &'static str> {
         let own = roster.players.get(owner.index()).ok_or("missing player order")?;
         let mut tail = *bytes;
-        let staged = StagedPlayer::read(&mut tail, version, objects, owner, own)?;
+        let staged = StagedPlayer::read(&mut tail, version, objects, owner, own, sim_world)?;
         let research = staged.has_tech_tree.then(|| NativeResearch::read(&mut tail, tech)).transpose()?;
         let mut file = NativeFields(tail);
         let mut saved = EeUnitsPlayerSaved {

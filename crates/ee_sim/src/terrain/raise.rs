@@ -33,7 +33,7 @@ pub trait Terrain {
     /// `GetTile(x, y) != NULL`
     fn has_tile(&self, x: u32, y: u32) -> bool;
     /// The tile's `mHeight` set, then each of its units put back on the ground (`PlaceUnitOnGround`)
-    fn settle_tile(&mut self, x: u32, y: u32, height: f32);
+    fn settle_tile(&mut self, x: u32, y: u32, height: f32, sim_world: &mut crate::World);
     /// `UpdateWater(x, y)` (a vertex crossed the sea level)
     fn update_water(&mut self, x: i32, y: i32);
 }
@@ -56,7 +56,7 @@ fn max_l(a: i32, b: i32) -> i32 {
 
 /// `UpdateTiles(x, y)` (0x1225fa): each valid tile of the four around the vertex gets its lowest corner as its height
 /// (water below 0), and its units are put back on the ground.
-pub fn update_tiles<T: Terrain>(t: &mut T, x: i32, y: i32) {
+pub fn update_tiles<T: Terrain>(t: &mut T, x: i32, y: i32, sim_world: &mut crate::World) {
     for ty in y - 1..=y {
         for tx in x - 1..=x {
             let (ux, uy) = (tx as u32, ty as u32);
@@ -67,7 +67,7 @@ pub fn update_tiles<T: Terrain>(t: &mut T, x: i32, y: i32) {
             height = min(height, t.z(ux, uy.wrapping_add(1)));
             height = min(height, t.z(ux.wrapping_add(1), uy.wrapping_add(1)));
             t.set_water(ux, uy, height < 0.0);
-            t.settle_tile(ux, uy, height);
+            t.settle_tile(ux, uy, height, sim_world);
         }
     }
 }
@@ -75,7 +75,13 @@ pub fn update_tiles<T: Terrain>(t: &mut T, x: i32, y: i32) {
 /// `SmoothVertex(x, y, from_x, from_y, slope)`: the vertex at `at` brought within the slope (times the distance) of its
 /// neighbour, copied at slope 0; -1 raised, 1 lowered or copied, 0 unchanged. A change updates the tiles and, when
 /// the vertex crosses or stays below the sea level, the water.
-pub fn smooth_vertex<T: Terrain>(t: &mut T, at: (u32, u32), from: (u32, u32), slope: f32) -> i32 {
+pub fn smooth_vertex<T: Terrain>(
+    t: &mut T,
+    at: (u32, u32),
+    from: (u32, u32),
+    slope: f32,
+    sim_world: &mut crate::World,
+) -> i32 {
     let ((x, y), (from_x, from_y)) = (at, from);
     let mut result = 0;
     if !(t.valid_point(x, y) && t.valid_point(from_x, from_y)) {
@@ -110,7 +116,7 @@ pub fn smooth_vertex<T: Terrain>(t: &mut T, at: (u32, u32), from: (u32, u32), sl
         }
     }
     if result != 0 {
-        update_tiles(t, x as i32, y as i32);
+        update_tiles(t, x as i32, y as i32, sim_world);
         if (old_z < 0.0 && t.z(x, y) >= 0.0) || t.z(x, y) < 0.0 {
             t.update_water(x as i32, y as i32);
         }
@@ -152,6 +158,7 @@ pub fn spread_down<T: Terrain>(
     end: i32,
     height: f32,
     slope: f32,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let (x, y) = span;
     let mut steps = Steps::new(height, slope);
@@ -166,20 +173,20 @@ pub fn spread_down<T: Terrain>(
         for column in left..=right {
             let (cx, cy) = (column as u32, row as u32);
             if column == left {
-                if smooth_vertex(t, (cx, cy), ((column + 1) as u32, (row + 1) as u32), h) != 0 {
+                if smooth_vertex(t, (cx, cy), ((column + 1) as u32, (row + 1) as u32), h, sim_world) != 0 {
                     if ring > f.mL195600 {
                         f.mL195600 = ring;
                     }
                     changed = true;
                 }
             } else if column == right {
-                if smooth_vertex(t, (cx, cy), ((column - 1) as u32, (row + 1) as u32), h) != 0 {
+                if smooth_vertex(t, (cx, cy), ((column - 1) as u32, (row + 1) as u32), h, sim_world) != 0 {
                     if ring > f.mL195604 {
                         f.mL195604 = ring;
                     }
                     changed = true;
                 }
-            } else if smooth_vertex(t, (cx, cy), (cx, (row + 1) as u32), h) != 0 {
+            } else if smooth_vertex(t, (cx, cy), (cx, (row + 1) as u32), h, sim_world) != 0 {
                 changed = true;
             }
         }
@@ -200,6 +207,7 @@ pub fn spread_up<T: Terrain>(
     end: i32,
     height: f32,
     slope: f32,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let (x, y) = span;
     let mut steps = Steps::new(height, slope);
@@ -214,16 +222,16 @@ pub fn spread_up<T: Terrain>(
         for column in left..=right {
             let (cx, cy) = (column as u32, row as u32);
             if column == left {
-                if smooth_vertex(t, (cx, cy), ((column + 1) as u32, (row - 1) as u32), h) != 0 {
+                if smooth_vertex(t, (cx, cy), ((column + 1) as u32, (row - 1) as u32), h, sim_world) != 0 {
                     f.mL195600 = ring;
                     changed = true;
                 }
             } else if column == right {
-                if smooth_vertex(t, (cx, cy), ((column - 1) as u32, (row - 1) as u32), h) != 0 {
+                if smooth_vertex(t, (cx, cy), ((column - 1) as u32, (row - 1) as u32), h, sim_world) != 0 {
                     f.mL195604 = ring;
                     changed = true;
                 }
-            } else if smooth_vertex(t, (cx, cy), (cx, (row - 1) as u32), h) != 0 {
+            } else if smooth_vertex(t, (cx, cy), (cx, (row - 1) as u32), h, sim_world) != 0 {
                 changed = true;
             }
         }
@@ -244,6 +252,7 @@ pub fn spread_left<T: Terrain>(
     end: i32,
     height: f32,
     slope: f32,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let (x, y) = span;
     let mut steps = Steps::new(height, slope);
@@ -267,7 +276,7 @@ pub fn spread_left<T: Terrain>(
             } else {
                 cy
             };
-            if smooth_vertex(t, (cx, cy), ((column + 1) as u32, from), h) != 0 {
+            if smooth_vertex(t, (cx, cy), ((column + 1) as u32, from), h, sim_world) != 0 {
                 changed = true;
             }
             row -= 1;
@@ -285,6 +294,7 @@ pub fn spread_right<T: Terrain>(
     end: i32,
     height: f32,
     slope: f32,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let (x, y) = span;
     let mut steps = Steps::new(height, slope);
@@ -309,7 +319,7 @@ pub fn spread_right<T: Terrain>(
             } else {
                 cy
             };
-            if smooth_vertex(t, (cx, cy), ((column - 1) as u32, from), h) != 0 {
+            if smooth_vertex(t, (cx, cy), ((column - 1) as u32, from), h, sim_world) != 0 {
                 changed = true;
             }
             row -= 1;
@@ -334,6 +344,7 @@ pub fn raise<T: Terrain>(
     edge_height: f32,
     edge_slope: f32,
     raise: bool,
+    sim_world: &mut crate::World,
 ) {
     let [left, right, top, bottom] = *bounds;
     let mut done = !raise;
@@ -349,7 +360,7 @@ pub fn raise<T: Terrain>(
             if !done {
                 let old_z = t.z(ux, uy);
                 t.set_z(ux, uy, height);
-                update_tiles(t, x, y);
+                update_tiles(t, x, y, sim_world);
                 if (old_z < 0.0 && t.z(ux, uy) >= 0.0) || t.z(ux, uy) < 0.0 {
                     t.update_water(x, y);
                 }
@@ -357,22 +368,22 @@ pub fn raise<T: Terrain>(
             }
             if x == left && y == top + 1 {
             } else if x == left {
-                smooth_vertex(t, (ux, uy), (ux, (y + 1) as u32), slope);
-                smooth_vertex(t, (ux, uy), ((x + 1) as u32, (y + 1) as u32), slope);
+                smooth_vertex(t, (ux, uy), (ux, (y + 1) as u32), slope, sim_world);
+                smooth_vertex(t, (ux, uy), ((x + 1) as u32, (y + 1) as u32), slope, sim_world);
             } else if y == top + 1 {
-                smooth_vertex(t, (ux, uy), ((x - 1) as u32, uy), slope);
+                smooth_vertex(t, (ux, uy), ((x - 1) as u32, uy), slope, sim_world);
             } else {
-                smooth_vertex(t, (ux, uy), ((x - 1) as u32, (y + 1) as u32), slope);
-                smooth_vertex(t, (ux, uy), ((x - 1) as u32, uy), slope);
-                smooth_vertex(t, (ux, uy), (ux, (y + 1) as u32), slope);
+                smooth_vertex(t, (ux, uy), ((x - 1) as u32, (y + 1) as u32), slope, sim_world);
+                smooth_vertex(t, (ux, uy), ((x - 1) as u32, uy), slope, sim_world);
+                smooth_vertex(t, (ux, uy), (ux, (y + 1) as u32), slope, sim_world);
             }
         }
         y -= 1;
     }
-    let new_top = spread_up(t, f, (left, right), top, edge_height, edge_slope);
-    let new_bottom = spread_down(t, f, (left, right), bottom, edge_height, edge_slope);
-    let new_left = spread_left(t, f, (left, top), bottom, edge_height, edge_slope);
-    let new_right = spread_right(t, f, (right, top), bottom, edge_height, edge_slope);
+    let new_top = spread_up(t, f, (left, right), top, edge_height, edge_slope, sim_world);
+    let new_bottom = spread_down(t, f, (left, right), bottom, edge_height, edge_slope, sim_world);
+    let new_left = spread_left(t, f, (left, top), bottom, edge_height, edge_slope, sim_world);
+    let new_right = spread_right(t, f, (right, top), bottom, edge_height, edge_slope, sim_world);
     for ny in new_bottom - 1..=new_top + 1 {
         for nx in new_left - 1..=new_right + 1 {
             if t.valid_point(nx as u32, ny as u32) {
@@ -556,7 +567,7 @@ pub trait MapTiles {
     /// `GetTile(x, y) != NULL`
     fn has_tile(&self, x: u32, y: u32) -> bool;
     /// the tile's `mHeight` set, then `PlaceUnitOnGround` of each unit on it
-    fn settle_tile(&mut self, x: u32, y: u32, height: f32);
+    fn settle_tile(&mut self, x: u32, y: u32, height: f32, sim_world: &mut crate::World);
     /// `UpdateWater(x, y)`
     fn update_water(&mut self, x: i32, y: i32);
 }
@@ -592,8 +603,8 @@ impl<M: MapTiles> Terrain for Edit<'_, M> {
     fn has_tile(&self, x: u32, y: u32) -> bool {
         self.tiles.has_tile(x, y)
     }
-    fn settle_tile(&mut self, x: u32, y: u32, height: f32) {
-        self.tiles.settle_tile(x, y, height)
+    fn settle_tile(&mut self, x: u32, y: u32, height: f32, sim_world: &mut crate::World) {
+        self.tiles.settle_tile(x, y, height, sim_world)
     }
     fn update_water(&mut self, x: i32, y: i32) {
         self.tiles.update_water(x, y)
@@ -612,8 +623,9 @@ pub fn raise_terrain(
     edge_height: f32,
     edge_slope: f32,
     raise_first: bool,
+    sim_world: &mut crate::World,
 ) {
-    raise(&mut Edit { tiles, terrain }, fields, bounds, height, slope, edge_height, edge_slope, raise_first);
+    raise(&mut Edit { tiles, terrain }, fields, bounds, height, slope, edge_height, edge_slope, raise_first, sim_world);
 }
 
 /// `EEMap::IsAreaOnMap`: the radius's diagonal (`sqrt(r * r * 2.0)` as a float, floored after + 0.5) reaches a tile
@@ -650,7 +662,7 @@ impl<F: Fn(u32, u32) -> bool> Terrain for ReadMesh<'_, F> {
     fn has_tile(&self, x: u32, y: u32) -> bool {
         (self.has_tile)(x, y)
     }
-    fn settle_tile(&mut self, _: u32, _: u32, _: f32) {}
+    fn settle_tile(&mut self, _: u32, _: u32, _: f32, _sim_world: &mut crate::World) {}
     fn update_water(&mut self, _: i32, _: i32) {}
 }
 

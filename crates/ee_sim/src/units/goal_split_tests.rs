@@ -58,11 +58,16 @@ fn a_deposit_needs_a_load_the_container_takes() {
         world.units_mut().get_mut(id).unwrap().unit.mResourceAmount = amount;
         world.units_mut().get_mut(dest).unwrap().unit.mResourceType = kind;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        assert_eq!(deposit_allowed(&session, source, container), allowed);
+        assert_eq!(
+            (&session as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| deposit_allowed(&session, source, container, sim_world)),
+            allowed
+        );
         world = session.0.into_inner().unwrap();
     }
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    assert!(!deposit_allowed(&session, source, 0));
+    assert!(!(&session as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| deposit_allowed(&session, source, 0, sim_world)));
 }
 
 #[test]

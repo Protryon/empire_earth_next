@@ -228,14 +228,15 @@ impl TreeLifecycle {
     }
 
     #[cfg(not(test))]
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(release) = owner.update(|world| self.advance(world)) {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        while let Some(release) = self.advance(sim_world) {
             match release {
                 Release::Class { player, class } => crate::units::host_fwd::player_class_media(
                     owner,
                     player,
                     class,
                     crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                    sim_world,
                 ),
                 Release::Button(swap) => swap.apply(),
             }
@@ -244,13 +245,17 @@ impl TreeLifecycle {
 }
 
 #[cfg(not(test))]
-pub fn copy_database_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
-    TreeLifecycle::new(tree, Step::Copy).run(owner);
+pub fn copy_database_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    tree: TechTreeId,
+    sim_world: &mut crate::World,
+) {
+    TreeLifecycle::new(tree, Step::Copy).run(owner, sim_world);
 }
 
 #[cfg(not(test))]
-pub fn delete_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
-    TreeLifecycle::new(tree, Step::Delete).run(owner);
+pub fn delete_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, sim_world: &mut crate::World) {
+    TreeLifecycle::new(tree, Step::Delete).run(owner, sim_world);
 }
 
 #[cfg(test)]

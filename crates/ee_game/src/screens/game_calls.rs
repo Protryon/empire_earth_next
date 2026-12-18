@@ -48,13 +48,19 @@ pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
 /// The host can reenter while the recursive lock is held. Each acquisition owns its own release.
 pub(super) struct LobbyOptionsGuard<'a, H: ?Sized> {
     pub(super) host: &'a mut H,
-    release: Option<fn(&mut H)>,
+    pub(super) world: &'a mut ee_sim::World,
+    release: Option<fn(&mut H, &mut ee_sim::World)>,
 }
 
 impl<'a, H: ?Sized> LobbyOptionsGuard<'a, H> {
-    pub(super) fn acquire(host: &'a mut H, acquire: fn(&mut H), release: fn(&mut H)) -> Self {
-        acquire(host);
-        Self { host, release: Some(release) }
+    pub(super) fn acquire(
+        host: &'a mut H,
+        acquire: fn(&mut H, &mut ee_sim::World),
+        release: fn(&mut H, &mut ee_sim::World),
+        world: &'a mut ee_sim::World,
+    ) -> Self {
+        acquire(host, world);
+        Self { host, world, release: Some(release) }
     }
 
     /// Only the random-map protocol splits acquisition and release between separate host calls.
@@ -66,19 +72,20 @@ impl<'a, H: ?Sized> LobbyOptionsGuard<'a, H> {
 impl<H: ?Sized> Drop for LobbyOptionsGuard<'_, H> {
     fn drop(&mut self) {
         if let Some(release) = self.release {
-            release(self.host);
+            release(self.host, self.world);
         }
     }
 }
 
 pub(super) fn with_lobby_options<H: ?Sized, R>(
     host: &mut H,
-    acquire: fn(&mut H),
-    release: fn(&mut H),
-    run: impl FnOnce(&mut H) -> R,
+    acquire: fn(&mut H, &mut ee_sim::World),
+    release: fn(&mut H, &mut ee_sim::World),
+    run: impl FnOnce(&mut H, &mut ee_sim::World) -> R,
+    world: &mut ee_sim::World,
 ) -> R {
-    let guard = LobbyOptionsGuard::acquire(host, acquire, release);
-    run(guard.host)
+    let guard = LobbyOptionsGuard::acquire(host, acquire, release, world);
+    run(guard.host, guard.world)
 }
 
 /// `gResource->GetString(id, s)` (the language strings; "" for a missing id).
@@ -140,11 +147,21 @@ pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
 }
 
 /// The case of `op` (its C++ arguments a..d), `None` for an op that is not here.
-pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32, cc: u32, d: u32) -> Option<u32> {
+pub(crate) fn call<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: usize,
+    op: u32,
+    a: u32,
+    b: u32,
+    cc: u32,
+    d: u32,
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) -> Option<u32> {
     Some(match op {
         // the lobby's (lobby_calls.rs)
         EE_SCREENS_GAME_LE_APPLY_SAVED => {
-            crate::screens::lobby_calls::apply_saved(c);
+            crate::screens::lobby_calls::apply_saved(c, sim_world);
             0
         }
         EE_SCREENS_GAME_VIEW => {
@@ -197,8 +214,13 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_LOBBY_BEGIN => {
-            let guard = LobbyOptionsGuard::acquire(c, Cpp::lobby_options_write_lock, Cpp::lobby_options_write_unlock);
-            guard.host.options_from_last_game();
+            let guard = LobbyOptionsGuard::acquire(
+                c,
+                |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
+                |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
+                sim_world,
+            );
+            guard.host.options_from_last_game(guard.world);
             guard.hand_off(); // random_map now owns the release via lobby_fill or LOBBY_END
             0
         }
@@ -239,23 +261,29 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_SI_START_GAME => {
             // a single player game of the scenario (a: the campaign's), a new local server, start loading
-            with_lobby_options(c, Cpp::options_write_lock, Cpp::options_write_unlock, |c| {
-                c.options_set_defaults();
-                if a != 0 {
-                    c.options_set_load_type(4);
-                    c.options_campaign_difficulty();
-                    c.options_campaign_name();
-                    c.options_campaign_checksum();
-                    c.options_campaign_scenario();
-                    c.options_campaign_first_map();
-                } else {
-                    c.options_set_load_type(1);
-                    c.load_scenario_name_from_intro();
-                }
-                c.options_map_type_from_intro();
-                c.options_set_multiplayer(false);
-            });
-            new_local_server(c);
+            with_lobby_options(
+                c,
+                |c, sim_world| Cpp::options_write_lock(c, sim_world),
+                |c, sim_world| Cpp::options_write_unlock(c, sim_world),
+                |c, sim_world| {
+                    c.options_set_defaults(sim_world);
+                    if a != 0 {
+                        c.options_set_load_type(4, sim_world);
+                        c.options_campaign_difficulty(sim_world);
+                        c.options_campaign_name(sim_world);
+                        c.options_campaign_checksum(sim_world);
+                        c.options_campaign_scenario(sim_world);
+                        c.options_campaign_first_map(sim_world);
+                    } else {
+                        c.options_set_load_type(1, sim_world);
+                        c.load_scenario_name_from_intro();
+                    }
+                    c.options_map_type_from_intro(sim_world);
+                    c.options_set_multiplayer(false, sim_world);
+                },
+                sim_world,
+            );
+            new_local_server(c, world_cell);
             c.server_stop_ping();
             c.server_set_load_state(true);
             c.set_local_player_out(false);
@@ -266,17 +294,23 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.campaign_set_difficulty(a as i32);
             c.set_difficulty_level(a as i32);
             c.set_difficulty_level2(a as i32);
-            with_lobby_options(c, Cpp::options_write_lock, Cpp::options_write_unlock, |c| {
-                c.options_set_difficulty(a as i32);
-            });
+            with_lobby_options(
+                c,
+                |c, sim_world| Cpp::options_write_lock(c, sim_world),
+                |c, sim_world| Cpp::options_write_unlock(c, sim_world),
+                |c, sim_world| {
+                    c.options_set_difficulty(a as i32, sim_world);
+                },
+                sim_world,
+            );
             0
         }
         EE_SCREENS_GAME_LE_LOCK => {
             match a {
-                EE_SCREENS_LE_READ_LOCK => c.options_read_lock(),
-                EE_SCREENS_LE_READ_UNLOCK => c.options_read_unlock(),
-                EE_SCREENS_LE_WRITE_LOCK => c.options_write_lock(),
-                _ => c.options_write_unlock(),
+                EE_SCREENS_LE_READ_LOCK => c.options_read_lock(sim_world),
+                EE_SCREENS_LE_READ_UNLOCK => c.options_read_unlock(sim_world),
+                EE_SCREENS_LE_WRITE_LOCK => c.options_write_lock(sim_world),
+                _ => c.options_write_unlock(sim_world),
             }
             0
         }
@@ -287,8 +321,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_LE_REMOVE_HOST => {
             let action = c.remove_player_new(0xfe);
-            c.post_action(action);
-            c.action_dereference(action);
+            c.post_action(action, sim_world);
+            c.action_dereference(action, sim_world);
             0
         }
         EE_SCREENS_GAME_LE_LOBBY_REJOIN => {
@@ -323,13 +357,13 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_LE_FULL_PLAYER => {
             if a < 16 {
-                c.send_full_player(a);
+                c.send_full_player(a, sim_world);
             }
             0
         }
         EE_SCREENS_GAME_LE_FIND_GENERATOR => {
             let mut line: u32 = 0;
-            let options = crate::screens::lobby_calls::options_of(c, a);
+            let options = crate::screens::lobby_calls::options_of(c, a, sim_world);
             let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
             (line as u32 & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
         }
@@ -354,8 +388,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         EE_SCREENS_GAME_GO_USER_PAUSE => {
             // Both the options menu and the HUD transfer a separate reference to the queue.
             let action = c.user_pause_new();
-            c.post_action(action);
-            c.action_dereference(action);
+            c.post_action(action, sim_world);
+            c.action_dereference(action, sim_world);
             0
         }
         EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD => {
@@ -365,8 +399,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             let mut music = Vec::new();
             c.form_music(SCENARIO_LOAD, Out::of(&mut music));
             c.form_set_music(SCENARIO_LOAD, Text::of(b""));
-            c.manager_pop();
-            c.manager_swap(SCENARIO_LOAD);
+            c.manager_pop(sim_world);
+            c.manager_swap(SCENARIO_LOAD, sim_world);
             c.form_set_music(SCENARIO_LOAD, Text::of(&music));
             let server = c.server_dynamic();
             c.server_pause(server);
@@ -376,15 +410,15 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.save_main_game_form();
             0
         }
-        _ => return crate::screens::game_calls_more::call(c, form, op, a, b, cc, d),
+        _ => return crate::screens::game_calls_more::call(c, form, op, a, b, cc, d, sim_world, world_cell),
     })
 }
 
 /// `gCommunications` replaced by a new local server (the old one deleted), its threads started, no load
 /// responses (the scenario start's and the random map's).
-pub(crate) fn new_local_server<C: Cpp + ?Sized>(c: &mut C) {
+pub(crate) fn new_local_server<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate::sim_world::WorldCell) {
     c.delete_communications();
-    c.new_local_server();
+    c.new_local_server(world_cell);
     c.server_start_threads();
     c.server_set_load_responses(false);
 }

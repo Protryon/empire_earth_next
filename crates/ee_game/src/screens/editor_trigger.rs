@@ -216,19 +216,26 @@ pub struct Trigger {
     pub first_effect: AtomicI32,
 }
 
-fn trigger_get<H: SeplHost + ?Sized>(h: &mut H, t: u32, what: i32) -> i32 {
-    call(h, EE_SCREENS_SETR_OP_GET, [0; 3], [t as i32, what, 0, 0])
+fn trigger_get<H: SeplHost + ?Sized>(h: &mut H, t: u32, what: i32, sim_world: &mut ee_sim::World) -> i32 {
+    call(h, EE_SCREENS_SETR_OP_GET, [0; 3], [t as i32, what, 0, 0], sim_world)
 }
 
-fn trigger_set<H: SeplHost + ?Sized>(h: &mut H, t: u32, what: i32, to: i32) {
-    call(h, EE_SCREENS_SETR_OP_SET, [0; 3], [t as i32, what, to, 0]);
+fn trigger_set<H: SeplHost + ?Sized>(h: &mut H, t: u32, what: i32, to: i32, sim_world: &mut ee_sim::World) {
+    call(h, EE_SCREENS_SETR_OP_SET, [0; 3], [t as i32, what, to, 0], sim_world);
 }
 
 /// An entry's field (`EE_SCREENS_SETR_W_*`) of the trigger `t`'s condition (`effect` false) or effect `k`; `None`
 /// when there is no such entry.
-fn entry<H: SeplHost + ?Sized>(h: &mut H, t: u32, effect: bool, k: i32, what: i32) -> Option<i32> {
-    let exists = call(h, EE_SCREENS_SETR_OP_ENTRY, [0; 3], [t as i32, effect as i32, k, -1]) != 0;
-    exists.then(|| call(h, EE_SCREENS_SETR_OP_ENTRY, [0; 3], [t as i32, effect as i32, k, what]))
+fn entry<H: SeplHost + ?Sized>(
+    h: &mut H,
+    t: u32,
+    effect: bool,
+    k: i32,
+    what: i32,
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
+    let exists = call(h, EE_SCREENS_SETR_OP_ENTRY, [0; 3], [t as i32, effect as i32, k, -1], sim_world) != 0;
+    exists.then(|| call(h, EE_SCREENS_SETR_OP_ENTRY, [0; 3], [t as i32, effect as i32, k, what], sim_world))
 }
 
 impl Trigger {
@@ -239,33 +246,39 @@ impl Trigger {
 
     /// The triggers' list operations (`Sort`, `MoveDown`, `MoveUp`, `Delete`, `Duplicate`, `New`) on the trigger
     /// `selection`; deleting, duplicating and adding show the rows from the start.
-    pub fn list_op<H: SeplHost + ?Sized>(&self, h: &mut H, op: i32, selection: u32) {
+    pub fn list_op<H: SeplHost + ?Sized>(&self, h: &mut H, op: i32, selection: u32, sim_world: &mut ee_sim::World) {
         if op == EE_SCREENS_SEOB_SM_DELETE || op == EE_SCREENS_SEOB_SM_DUPLICATE || op == EE_SCREENS_SEOB_SM_NEW {
             self.first_condition.store(0, Ordering::Relaxed);
             self.first_effect.store(0, Ordering::Relaxed);
         }
-        call(h, EE_SCREENS_SETR_OP_SM, [0; 3], [op, selection as i32, 0, 0]);
+        call(h, EE_SCREENS_SETR_OP_SM, [0; 3], [op, selection as i32, 0, 0], sim_world);
     }
 
-    pub fn activate<H: SeplHost + ?Sized>(&self, h: &mut H, conditions: Vec<String>, effects: Vec<String>) {
+    pub fn activate<H: SeplHost + ?Sized>(
+        &self,
+        h: &mut H,
+        conditions: Vec<String>,
+        effects: Vec<String>,
+        sim_world: &mut ee_sim::World,
+    ) {
         let rows =
             TriggerRows { condition_names: conditions.into(), effect_names: effects.into(), ..Default::default() };
         self.model.lock().trigger_rows = rows;
-        call(h, EE_SCREENS_SETR_OP_HIDE_TEXT, [0; 3], [0; 4]);
+        call(h, EE_SCREENS_SETR_OP_HIDE_TEXT, [0; 3], [0; 4], sim_world);
     }
 
     /// Write the draft, flags and visible rows to the scenario. A disabled timer stores zero.
-    pub fn store<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
+    pub fn store<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
         let t = selection;
-        if call(h, EE_SCREENS_SETR_OP_EXISTS, [0; 3], [t as i32, 0, 0, 0]) == 0 {
+        if call(h, EE_SCREENS_SETR_OP_EXISTS, [0; 3], [t as i32, 0, 0, 0], sim_world) == 0 {
             return;
         }
-        call(h, EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN, [0; 3], [t as i32, 0, 0, 0]);
+        call(h, EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN, [0; 3], [t as i32, 0, 0, 0], sim_world);
         let options = self.model.lock().trigger_options.clone();
-        trigger_set(h, t, EE_SCREENS_SETR_V_ON, options.on as i32);
-        trigger_set(h, t, EE_SCREENS_SETR_V_DURATION, if options.timer { options.seconds() } else { 0 });
-        trigger_set(h, t, EE_SCREENS_SETR_V_LOOPING, options.looping as i32);
-        trigger_set(h, t, EE_SCREENS_SETR_V_CINEMATIC, options.cinematic as i32);
+        trigger_set(h, t, EE_SCREENS_SETR_V_ON, options.on as i32, sim_world);
+        trigger_set(h, t, EE_SCREENS_SETR_V_DURATION, if options.timer { options.seconds() } else { 0 }, sim_world);
+        trigger_set(h, t, EE_SCREENS_SETR_V_LOOPING, options.looping as i32, sim_world);
+        trigger_set(h, t, EE_SCREENS_SETR_V_CINEMATIC, options.cinematic as i32, sim_world);
         let rows = self.model.lock().trigger_rows.clone();
         for (effect, visible, first) in [
             (false, rows.conditions, self.first_condition.load(Ordering::Relaxed)),
@@ -273,7 +286,7 @@ impl Trigger {
         ] {
             for (slot, row) in visible.iter().enumerate() {
                 let k = first + slot as i32;
-                if entry(h, t, effect, k, EE_SCREENS_SETR_W_VALUE).is_none() {
+                if entry(h, t, effect, k, EE_SCREENS_SETR_W_VALUE, sim_world).is_none() {
                     continue;
                 }
                 let (op, value) = if effect {
@@ -281,22 +294,28 @@ impl Trigger {
                 } else {
                     (EE_SCREENS_SETR_OP_SET_CONDITION, row.negated as i32)
                 };
-                call(h, op, [0; 3], [t as i32, k, value, row.target as i32]);
+                call(h, op, [0; 3], [t as i32, k, value, row.target as i32], sim_world);
             }
         }
     }
 
     /// `ChangeOperator`: the trigger stored, the changed row's operator set (the combo box's line + 1; a second
     /// row's change shows the rows one on), the trigger loaded.
-    pub fn change_operator<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, id: u32) {
-        self.store(h, selection);
+    pub fn change_operator<H: SeplHost + ?Sized>(
+        &self,
+        h: &mut H,
+        selection: u32,
+        id: u32,
+        sim_world: &mut ee_sim::World,
+    ) {
+        self.store(h, selection, sim_world);
         let (effect, row, first) = match id {
             EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR => (false, 0, &self.first_condition),
             EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR => (false, 1, &self.first_condition),
             EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR => (true, 0, &self.first_effect),
             EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR => (true, 1, &self.first_effect),
             _ => {
-                self.load(h, selection);
+                self.load(h, selection, sim_world);
                 return;
             }
         };
@@ -310,23 +329,23 @@ impl Trigger {
             }
         };
         let k = first.load(Ordering::Relaxed) + row as i32;
-        call(h, EE_SCREENS_SETR_OP_SET_OPERATOR, [0; 3], [selection as i32, effect as i32, k, operator]);
+        call(h, EE_SCREENS_SETR_OP_SET_OPERATOR, [0; 3], [selection as i32, effect as i32, k, operator], sim_world);
         if row == 1 {
             first.store(first.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
         }
-        self.load(h, selection);
+        self.load(h, selection, sim_world);
     }
 
     /// The rows' steps (`EESEETriggerChangeIndex`: 0 conditions back, 1 on, 2 effects back, 3 on): stored, stepped,
     /// loaded.
-    pub fn step<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, step: u32) {
-        self.store(h, selection);
+    pub fn step<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, step: u32, sim_world: &mut ee_sim::World) {
+        self.store(h, selection, sim_world);
         let first = if step < 2 { &self.first_condition } else { &self.first_effect };
         first.store(
             if step.is_multiple_of(2) { first.load(Ordering::Relaxed) - 1 } else { first.load(Ordering::Relaxed) + 1 },
             Ordering::Relaxed,
         );
-        self.load(h, selection);
+        self.load(h, selection, sim_world);
     }
 
     pub fn show_options(&self, visible: bool) {
@@ -334,18 +353,18 @@ impl Trigger {
     }
 
     /// Reload both visible row pairs, resetting the window when it extends past the final clause.
-    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
+    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
         let t = selection;
-        if call(h, EE_SCREENS_SETR_OP_EXISTS, [0; 3], [t as i32, 0, 0, 0]) == 0 {
+        if call(h, EE_SCREENS_SETR_OP_EXISTS, [0; 3], [t as i32, 0, 0, 0], sim_world) == 0 {
             return;
         }
-        call(h, EE_SCREENS_SETR_OP_SHOW_TEXT, [0; 3], [0; 4]);
-        call(h, EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN, [0; 3], [t as i32, 0, 0, 0]);
+        call(h, EE_SCREENS_SETR_OP_SHOW_TEXT, [0; 3], [0; 4], sim_world);
+        call(h, EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN, [0; 3], [t as i32, 0, 0, 0], sim_world);
         // Read all host values before locking. Host calls may re-enter the editor.
-        let on = trigger_get(h, t, EE_SCREENS_SETR_V_ON) != 0;
-        let duration = trigger_get(h, t, EE_SCREENS_SETR_V_DURATION);
-        let looping = trigger_get(h, t, EE_SCREENS_SETR_V_LOOPING) != 0;
-        let cinematic = trigger_get(h, t, EE_SCREENS_SETR_V_CINEMATIC) != 0;
+        let on = trigger_get(h, t, EE_SCREENS_SETR_V_ON, sim_world) != 0;
+        let duration = trigger_get(h, t, EE_SCREENS_SETR_V_DURATION, sim_world);
+        let looping = trigger_get(h, t, EE_SCREENS_SETR_V_LOOPING, sim_world) != 0;
+        let cinematic = trigger_get(h, t, EE_SCREENS_SETR_V_CINEMATIC, sim_world) != 0;
         {
             let mut model = self.model.lock();
             model.trigger_options = TriggerOptions {
@@ -357,8 +376,8 @@ impl Trigger {
                 visible: model.trigger_options.visible,
             };
         }
-        let conditions = trigger_get(h, t, EE_SCREENS_SETR_V_CONDITIONS) as u32;
-        let effects = trigger_get(h, t, EE_SCREENS_SETR_V_EFFECTS) as u32;
+        let conditions = trigger_get(h, t, EE_SCREENS_SETR_V_CONDITIONS, sim_world) as u32;
+        let effects = trigger_get(h, t, EE_SCREENS_SETR_V_EFFECTS, sim_world) as u32;
         if self.first_condition.load(Ordering::Relaxed) as u32 >= conditions.wrapping_sub(1) {
             self.first_condition.store(0, Ordering::Relaxed);
         }
@@ -376,14 +395,14 @@ impl Trigger {
                     *row = TriggerRow::default();
                     continue;
                 }
-                let Some(value) = entry(h, t, effect, k, EE_SCREENS_SETR_W_FIRST) else { continue };
+                let Some(value) = entry(h, t, effect, k, EE_SCREENS_SETR_W_FIRST, sim_world) else { continue };
                 if effect {
                     row.delay = value.to_string().into();
                 } else {
                     row.negated = value != 0;
                 }
-                row.target = entry(h, t, effect, k, EE_SCREENS_SETR_W_VALUE).unwrap_or(0) as u32;
-                row.operator = entry(h, t, effect, k, EE_SCREENS_SETR_W_OPERATOR).unwrap_or(0);
+                row.target = entry(h, t, effect, k, EE_SCREENS_SETR_W_VALUE, sim_world).unwrap_or(0) as u32;
+                row.operator = entry(h, t, effect, k, EE_SCREENS_SETR_W_OPERATOR, sim_world).unwrap_or(0);
             }
         }
         let mut model = self.model.lock();
@@ -396,15 +415,21 @@ impl Trigger {
 
     /// `RemoveEntry`: the trigger stored, the removed button's condition or effect deleted, the rows one back
     /// when the pair ran past the end, the trigger loaded.
-    pub fn remove_entry<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, id: u32) {
-        self.store(h, selection);
+    pub fn remove_entry<H: SeplHost + ?Sized>(
+        &self,
+        h: &mut H,
+        selection: u32,
+        id: u32,
+        sim_world: &mut ee_sim::World,
+    ) {
+        self.store(h, selection, sim_world);
         let (effect, row) = match id {
             EE_SCREENS_SETR_REMOVE_FIRST_CONDITION => (false, 0),
             EE_SCREENS_SETR_REMOVE_SECOND_CONDITION => (false, 1),
             EE_SCREENS_SETR_REMOVE_FIRST_EFFECT => (true, 0),
             EE_SCREENS_SETR_REMOVE_SECOND_EFFECT => (true, 1),
             _ => {
-                self.load(h, selection);
+                self.load(h, selection, sim_world);
                 return;
             }
         };
@@ -414,14 +439,19 @@ impl Trigger {
             EE_SCREENS_SETR_OP_DELETE,
             [0; 3],
             [selection as i32, effect as i32, first.load(Ordering::Relaxed) + row, 0],
+            sim_world,
         );
-        let count =
-            trigger_get(h, selection, if effect { EE_SCREENS_SETR_V_EFFECTS } else { EE_SCREENS_SETR_V_CONDITIONS });
+        let count = trigger_get(
+            h,
+            selection,
+            if effect { EE_SCREENS_SETR_V_EFFECTS } else { EE_SCREENS_SETR_V_CONDITIONS },
+            sim_world,
+        );
         let index = first.load(Ordering::Relaxed) as u32;
         if index.wrapping_add(1) == count as u32 && index > 0 {
             first.store(index as i32 - 1, Ordering::Relaxed);
         }
-        self.load(h, selection);
+        self.load(h, selection, sim_world);
     }
 }
 
@@ -504,7 +534,14 @@ mod tests {
     }
 
     impl SeplHost for Rec {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+        fn op(
+            &mut self,
+            op: u32,
+            p: [usize; 3],
+            i: &mut [i32; 4],
+            _f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             match op {
                 EE_SCREENS_SETR_OP_EXISTS => (i[0] == 0) as i32,
                 EE_SCREENS_SETR_OP_GET => match i[1] {
@@ -556,9 +593,10 @@ mod tests {
 
     #[test]
     fn the_page_reserves_the_original_indices_and_validates_choices() {
+        let sim_world = &mut ee_sim::World::new();
         let (mut h, t, index) = made();
         assert_eq!(index, 151);
-        t.activate(&mut h, vec!["Always True".into(), "A".into()], vec!["Do Nothing".into()]);
+        t.activate(&mut h, vec!["Always True".into(), "A".into()], vec!["Do Nothing".into()], sim_world);
         let mut model = t.model.lock();
         let rows = &mut model.trigger_rows;
         rows.edit(ClauseEdit::Select(0x9ce, 1));
@@ -579,10 +617,11 @@ mod tests {
 
     #[test]
     fn load_shows_the_rows_and_store_writes_them_back() {
+        let sim_world = &mut ee_sim::World::new();
         let (mut h, t, _) = made();
         h.entries = [vec![[1, 4, 1], [0, 2, 0]], vec![[30, 7, 0]]];
         h.values.insert(EE_SCREENS_SETR_V_DURATION, 12);
-        t.load(&mut h, 0);
+        t.load(&mut h, 0, sim_world);
         let rows = t.model.lock().trigger_rows.clone();
         assert!(rows.conditions[0].negated);
         assert_eq!(rows.conditions[0].target, 4);
@@ -599,7 +638,7 @@ mod tests {
         t.model.lock().trigger_rows.edit(ClauseEdit::Delay(0, "45".into()));
         t.model.lock().trigger_options.timer = false;
         t.model.lock().trigger_options.cinematic = true;
-        t.store(&mut h, 0);
+        t.store(&mut h, 0, sim_world);
         assert_eq!(h.entries[0][1], [1, 9, 0]);
         assert_eq!(h.entries[1][0], [45, 7, 0]);
         assert_eq!(h.values[&EE_SCREENS_SETR_V_DURATION], 0);
@@ -608,21 +647,22 @@ mod tests {
 
     #[test]
     fn a_second_rows_operator_steps_on_and_a_removal_steps_back() {
+        let sim_world = &mut ee_sim::World::new();
         let (mut h, t, _) = made();
         h.entries = [vec![[0, 1, 1], [0, 2, 0]], vec![[0, 3, 0]]];
-        t.load(&mut h, 0);
+        t.load(&mut h, 0, sim_world);
         t.model.lock().trigger_rows.edit(ClauseEdit::Select(0x9d1, 1));
-        t.change_operator(&mut h, 0, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR);
+        t.change_operator(&mut h, 0, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, sim_world);
         assert_eq!(h.entries[0].len(), 3);
         assert_eq!(h.entries[0][1][2], 2);
         assert_eq!(t.first_condition.load(Ordering::Relaxed), 1);
         assert_eq!(t.model.lock().trigger_statement.unwrap().conditions, ClauseWindow { first: 1, count: 3 });
-        t.remove_entry(&mut h, 0, EE_SCREENS_SETR_REMOVE_SECOND_CONDITION);
+        t.remove_entry(&mut h, 0, EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, sim_world);
         assert_eq!(h.entries[0].len(), 2);
         assert_eq!(t.first_condition.load(Ordering::Relaxed), 0);
-        t.step(&mut h, 0, 3);
+        t.step(&mut h, 0, 3, sim_world);
         assert_eq!(t.first_effect.load(Ordering::Relaxed), 0); // a single effect: back at the start on the load
-        t.list_op(&mut h, EE_SCREENS_SEOB_SM_NEW, 0);
+        t.list_op(&mut h, EE_SCREENS_SEOB_SM_NEW, 0, sim_world);
         assert_eq!(h.log.last().unwrap().2[0], EE_SCREENS_SEOB_SM_NEW);
     }
 }

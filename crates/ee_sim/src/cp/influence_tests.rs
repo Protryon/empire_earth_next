@@ -75,7 +75,8 @@ fn the_enemies_are_the_other_players_at_war_from_slot_one_unless_asked() {
 
 #[test]
 fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
-    let mut f = crate::world::view_tests::fixture();
+    let sim_world = &mut crate::World::new();
+    let mut f = crate::world::view_tests::fixture(sim_world);
     let handle = f.soldier_addr as u64;
     let old_id = f.soldier_id;
     let unit_influence = |unit: u64| {
@@ -108,7 +109,8 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
 
 #[test]
 fn influence_changes_capture_the_source_or_destination_before_the_table_write() {
-    let f = crate::world::view_tests::fixture();
+    let sim_world = &mut crate::World::new();
+    let f = crate::world::view_tests::fixture(sim_world);
     let set = |value| {
         crate::world::game_hooks::with_world_mut(|world| {
             let unit = world.units_mut().get_mut(f.soldier_id).unwrap();

@@ -14,8 +14,8 @@ fn object_records(bytes: &[u8]) -> Option<&[[u8; EE_DATA_OBJECT_RECORD]]> {
     rows.get(..u32::from_le_bytes(*count) as usize)
 }
 
-pub(super) fn load_objects() -> Result<ClassRows, u32> {
-    let bytes = super::db_text::compile_table(br"db\dbobjects.dat").map_err(|_| 5710_u32)?;
+pub(super) fn load_objects(sim_world: &mut ee_sim::World) -> Result<ClassRows, u32> {
+    let bytes = super::db_text::compile_table(br"db\dbobjects.dat", sim_world).map_err(|_| 5710_u32)?;
     let records = object_records(&bytes).ok_or(5713_u32)?;
     Ok(ClassRows::decode(records))
 }
@@ -47,17 +47,18 @@ mod upgrade_level_tests {
 
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_sim::units::upgrade_media::{game::destroy_upgrade, MediaSlot};
         let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
         upgrade.links.set_media_slot(MediaSlot::SelectionFirst, 123);
-        let handle = crate::sim_world::with_world_mut(|w| w.register_upgrade(upgrade));
-        let read = || crate::sim_world::with_world_mut(|w| w.upgrade_sound(handle, true, 0));
-        assert_eq!(read(), 123);
-        destroy_upgrade(crate::sim_world::cell(), handle);
-        assert!(!crate::sim_world::with_world(|w| w.is_live_upgrade(handle)));
-        assert_eq!(read(), 0);
-        destroy_upgrade(crate::sim_world::cell(), handle);
-        assert_eq!(crate::sim_world::with_world_mut(|w| w.upgrade_sound(0, true, 0)), 0);
+        let handle = sim_world.register_upgrade(upgrade);
+        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle, true, 0);
+        assert_eq!(read(sim_world), 123);
+        destroy_upgrade(crate::sim_world::cell(), handle, sim_world);
+        assert!(!sim_world.is_live_upgrade(handle));
+        assert_eq!(read(sim_world), 0);
+        destroy_upgrade(crate::sim_world::cell(), handle, sim_world);
+        assert_eq!(sim_world.upgrade_sound(0, true, 0), 0);
     }
 
     #[test]

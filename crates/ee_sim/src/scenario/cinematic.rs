@@ -138,16 +138,16 @@ enum EndRequest {
 }
 
 pub trait Cinematic {
-    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R) -> R;
+    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R, sim_world: &mut crate::World) -> R;
     fn in_cinematic(&mut self) -> bool;
     fn set_in_cinematic(&mut self, enabled: bool);
     fn num_players(&mut self) -> u32;
-    fn restore_camera(&mut self);
-    fn restore_game_speed(&mut self);
+    fn restore_camera(&mut self, sim_world: &mut crate::World);
+    fn restore_game_speed(&mut self, sim_world: &mut crate::World);
     fn save_game_speed(&mut self);
-    fn save_camera(&mut self);
-    fn unselect(&mut self, index: u32);
-    fn copy_selection(&mut self, index: u32);
+    fn save_camera(&mut self, sim_world: &mut crate::World);
+    fn unselect(&mut self, index: u32, sim_world: &mut crate::World);
+    fn copy_selection(&mut self, index: u32, sim_world: &mut crate::World);
 }
 /// Original duration shared by the trigger shift and the two visual transitions.
 /// The gameplay exit itself is consumed at the end of the requesting update.
@@ -180,29 +180,33 @@ pub(super) fn delay_timers(store: &mut super::store::ScenarioStore, mid: crate::
 /// `EEScenarioManager::EndCinematic`: the other timed effects and trigger timers delayed by the cinematic's length
 /// and 3 s, its unrun effects and dialog messages dropped, the wonder timers delayed and the camera StartCinematic
 /// saved restored.
-pub fn end_cinematic<H: Cinematic>(h: &mut H) {
-    end(h, EndRequest::Immediate);
+pub fn end_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
+    end(h, EndRequest::Immediate, sim_world);
 }
 
-pub(super) fn end_after_dialogue<H: Cinematic>(h: &mut H, effect: Option<ScenarioElementId>) {
-    end(h, EndRequest::AfterDialogue(effect));
+pub(super) fn end_after_dialogue<H: Cinematic>(
+    h: &mut H,
+    effect: Option<ScenarioElementId>,
+    sim_world: &mut crate::World,
+) {
+    end(h, EndRequest::AfterDialogue(effect), sim_world);
 }
 
-fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
-    let Some((elapsed, ending)) = h.transition(|state| state.prepare_end(request)) else { return };
+fn end<H: Cinematic>(h: &mut H, request: EndRequest, sim_world: &mut crate::World) {
+    let Some((elapsed, ending)) = h.transition(|state| state.prepare_end(request), sim_world) else { return };
     if !h.in_cinematic() || ending {
         return;
     }
     let elapsed = ftol(elapsed);
-    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(100)));
-    finish_end(h, elapsed);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(100)), sim_world);
+    finish_end(h, elapsed, sim_world);
 }
 
-pub(super) fn finish_end<H: Cinematic>(h: &mut H, elapsed: i32) {
-    h.transition(|state| state.delay_and_hide(elapsed));
-    h.transition(|state| state.finish_messages(elapsed));
-    h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
-    h.restore_camera();
+pub(super) fn finish_end<H: Cinematic>(h: &mut H, elapsed: i32, sim_world: &mut crate::World) {
+    h.transition(|state| state.delay_and_hide(elapsed), sim_world);
+    h.transition(|state| state.finish_messages(elapsed), sim_world);
+    h.transition(|state| state.manager().fields.mIsEndingCinematic = true, sim_world);
+    h.restore_camera(sim_world);
 }
 /// A scripted departure can end a standalone cinematic. Delay the same
 /// timers and wonders as the live transition, then let the round exit.
@@ -258,10 +262,10 @@ pub(super) fn exit_offline(world: &mut crate::World, id: ScenarioManagerId, spee
 
 /// `EEScenarioManager::ExitCinematic`: after processing the request, the game speed, the main game form and the
 /// mouse back, faded in, the one-shot sounds stopped.
-pub fn exit_cinematic<H: Cinematic>(h: &mut H) {
+pub fn exit_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
     h.set_in_cinematic(false);
-    h.restore_game_speed();
-    h.transition(|state| present_exit(state.world));
+    h.restore_game_speed(sim_world);
+    h.transition(|state| present_exit(state.world), sim_world);
 }
 
 pub(super) fn present_exit(world: &mut crate::World) {
@@ -272,33 +276,42 @@ pub(super) fn present_exit(world: &mut crate::World) {
 
 /// `EEScenarioManager::StartCinematic`: the game speed and camera saved, the main game form closed, the cursor
 /// locked, every player's units unselected, the non-cinematic dialog messages dropped, the screen letterboxed.
-pub fn start_cinematic<H: Cinematic>(h: &mut H) {
+pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
     if h.in_cinematic() {
         return;
     }
-    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(300)));
-    h.transition(|state| {
-        let f = &mut state.manager().fields;
-        f.mCinematicStartTime = f.mTime;
-    });
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(300)), sim_world);
+    h.transition(
+        |state| {
+            let f = &mut state.manager().fields;
+            f.mCinematicStartTime = f.mTime;
+        },
+        sim_world,
+    );
     h.set_in_cinematic(true);
     h.save_game_speed();
-    h.transition(|state| {
-        state.world.cinematic_cue(CinematicCue::CloseMainForm);
-        state.world.cinematic_cue(CinematicCue::StopOneShots);
-    });
-    h.save_camera();
-    h.transition(|state| state.world.cinematic_cue(CinematicCue::EnterControls));
+    h.transition(
+        |state| {
+            state.world.cinematic_cue(CinematicCue::CloseMainForm);
+            state.world.cinematic_cue(CinematicCue::StopOneShots);
+        },
+        sim_world,
+    );
+    h.save_camera(sim_world);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::EnterControls), sim_world);
     let players = h.num_players();
     for i in 1..players {
-        h.unselect(i);
-        h.copy_selection(i);
+        h.unselect(i, sim_world);
+        h.copy_selection(i, sim_world);
     }
-    h.transition(|state| state.world.cinematic_cue(CinematicCue::HideMessages));
-    h.transition(|state| {
-        drop_messages(&mut state.manager().messages, false);
-        state.letterbox(true);
-    });
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::HideMessages), sim_world);
+    h.transition(
+        |state| {
+            drop_messages(&mut state.manager().messages, false);
+            state.letterbox(true);
+        },
+        sim_world,
+    );
 }
 
 /// Resolve only published slots, validating handles in the same player arena throughout the scan.

@@ -21,20 +21,20 @@ pub enum TargetPoint {
 /// Research, model and terrain operations used by complex units.
 pub trait CuMoreHost: CuHost {
     #[cfg(test)]
-    fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32;
-    fn location_transform(&mut self, unit: u64) -> GeTransformation;
+    fn effect_top(&mut self, unit: u64, current_frame: bool, sim_world: &mut crate::World) -> f32;
+    fn location_transform(&mut self, unit: u64, sim_world: &crate::World) -> GeTransformation;
     #[cfg(test)]
-    fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3];
+    fn ground_point(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) -> [f32; 3];
     #[cfg(test)]
-    fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32;
-    fn target_point(&mut self, target: u64) -> TargetPoint;
-    fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3];
-    fn face(&mut self, unit: u64, mut transform: GeTransformation, yaw: f32) {
+    fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis, sim_world: &mut crate::World) -> f32;
+    fn target_point(&mut self, target: u64, sim_world: &crate::World) -> TargetPoint;
+    fn project_target(&mut self, target: u64, point: [f32; 3], sim_world: &crate::World) -> [f32; 3];
+    fn face(&mut self, unit: u64, mut transform: GeTransformation, yaw: f32, sim_world: &mut crate::World) {
         transform.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        self.set_unit_transformation(unit, unit, &transform.m);
+        self.set_unit_transformation(unit, unit, &transform.m, sim_world);
     }
     #[cfg(test)]
-    fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool);
+    fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool, sim_world: &mut crate::World);
 }
 
 pub(super) fn research_prefix(
@@ -62,20 +62,27 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(
     technology: i32,
     front: bool,
     owner: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    sim_world: &mut crate::World,
 ) -> Option<Record> {
     let Some(owner) = owner else {
-        h.queue_uncaptured(unit, technology, front);
+        h.queue_uncaptured(unit, technology, front, sim_world);
         return None;
     };
-    let mut r = research_prefix(owner, technology, front, |query| h.read_record(unit, query));
-    h.queue_uncaptured(unit, technology, front);
-    r.u32(h.read_record(unit, Query::QueueSize) as u32);
+    let mut r = research_prefix(owner, technology, front, |query| h.read_record(unit, query, sim_world));
+    h.queue_uncaptured(unit, technology, front, sim_world);
+    r.u32(h.read_record(unit, Query::QueueSize, sim_world) as u32);
     Some(r)
 }
 
 /// `AddCenterOffset(x, y)`: a tile position to the centre of the unit's footprint.
-pub fn add_center_offset<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -> (f32, f32) {
-    let size = h.read_record(unit, Query::Class(ClassField::TileSize)) as i32;
+pub fn add_center_offset<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    x: f32,
+    y: f32,
+    sim_world: &mut crate::World,
+) -> (f32, f32) {
+    let size = h.read_record(unit, Query::Class(ClassField::TileSize), sim_world) as i32;
     let offset = size.max(1) as f32 * 0.5;
     (x + offset, y + offset)
 }
@@ -129,20 +136,30 @@ impl EffectHeight {
 
 /// `GetEffectHeight(current_frame)`: the model's top for effects, scaled by build progress while unbuilt.
 #[cfg(not(test))]
-pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame: bool) -> f32 {
+pub fn effect_height<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    current_frame: bool,
+    sim_world: &crate::World,
+) -> f32 {
     super::unit_queries::UnitQueries { unit, class: 0 }
-        .inspect_link_for(h.world_owner(), |world, record| EffectHeight::read(world, unit, record))
+        .inspect_link_for(h.world_owner(), |world, record| EffectHeight::read(world, unit, record), sim_world)
         .resolve(current_frame)
 }
 
 #[cfg(test)]
-pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame: bool) -> f32 {
-    let z = h.effect_top(unit, current_frame);
-    let scale = h.read_record(unit, FloatField::Scale);
+pub fn effect_height<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    current_frame: bool,
+    sim_world: &mut crate::World,
+) -> f32 {
+    let z = h.effect_top(unit, current_frame, sim_world);
+    let scale = h.read_record(unit, FloatField::Scale, sim_world);
     let mut height = scale * z;
-    if h.read_record(unit, Query::Built) == 0 {
-        let hit_points = h.read_record(unit, Query::HitPoints) as i32;
-        let max = h.read_record(unit, Query::MaxHitPoints) as i32;
+    if h.read_record(unit, Query::Built, sim_world) == 0 {
+        let hit_points = h.read_record(unit, Query::HitPoints, sim_world) as i32;
+        let max = h.read_record(unit, Query::MaxHitPoints, sim_world) as i32;
         height *= hit_points as f32 / max as f32;
     }
     height
@@ -156,21 +173,24 @@ pub(crate) fn place_on_ground(world: &mut crate::World, unit: impl Into<super::s
 }
 
 #[cfg(test)]
-pub fn place_on_ground<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) {
-    let geometry =
-        Geometry { transform: h.location_transform(unit), point: h.ground_point(unit, point), ..Geometry::default() };
+pub fn place_on_ground<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
+    let geometry = Geometry {
+        transform: h.location_transform(unit, sim_world),
+        point: h.ground_point(unit, point, sim_world),
+        ..Geometry::default()
+    };
     let pose = geometry.settle(|t, axis| {
         let field = match axis {
             SlopeAxis::Pitch => ClassField::Pitches,
             SlopeAxis::Roll => ClassField::Rolls,
         };
-        if h.read_record(unit, Query::Class(field)) != 0 {
-            h.terrain_tilt(t, axis)
+        if h.read_record(unit, Query::Class(field), sim_world) != 0 {
+            h.terrain_tilt(t, axis, sim_world)
         } else {
             0.
         }
     });
-    h.pm_set_location(unit, &pose.m);
+    h.pm_set_location(unit, &pose.m, sim_world);
 }
 
 #[cfg(not(test))]
@@ -215,46 +235,58 @@ impl super::step::UnitStep<'_> {
 }
 
 /// `FaceToward(point)`: level, facing the point.
-pub fn face_toward<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) {
-    let transform = h.location_transform(unit);
+pub fn face_toward<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
+    let transform = h.location_transform(unit, sim_world);
     let l = [transform.m[0][3], transform.m[1][3]];
     let dy = point[1] - l[1];
     let yaw = um_arctan2(-(point[0] - l[0]), dy);
-    h.face(unit, transform, yaw);
+    h.face(unit, transform, yaw, sim_world);
 }
 
 /// `FaceTowardSquare(x, y, size)`: level, facing the centre of the square of tiles.
-pub fn face_toward_square<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: i32, y: i32, size: i32) {
-    let transform = h.location_transform(unit);
+pub fn face_toward_square<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    x: i32,
+    y: i32,
+    size: i32,
+    sim_world: &mut crate::World,
+) {
+    let transform = h.location_transform(unit, sim_world);
     let half = size as f32 * 0.5;
     let tx = floor(x as f32 + half) as i32;
     let ty = floor(y as f32 + half) as i32;
     let l = [transform.m[0][3], transform.m[1][3]];
     let yaw = um_arctan2(-((tx as f32 + 0.5) - l[0]), (ty as f32 + 0.5) - l[1]);
-    h.face(unit, transform, yaw);
+    h.face(unit, transform, yaw, sim_world);
 }
 
 /// `FaceTarget(target)`: a large target's footprint centre, else its scaled top point (or its position).
-pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    let size = h.read_peer(unit, target, Query::Class(ClassField::TileSize)) as i32;
+pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
+    let size = h.read_peer(unit, target, Query::Class(ClassField::TileSize), sim_world) as i32;
     if size > 1 {
-        let x = h.read_peer(unit, target, Query::TileX) as i32;
-        let y = h.read_peer(unit, target, Query::TileY) as i32;
-        face_toward_square(h, unit, x, y, size);
+        let x = h.read_peer(unit, target, Query::TileX, sim_world) as i32;
+        let y = h.read_peer(unit, target, Query::TileY, sim_world) as i32;
+        face_toward_square(h, unit, x, y, size, sim_world);
         return;
     }
-    face_point_target(h, unit, target);
+    face_point_target(h, unit, target, sim_world);
 }
 
-pub(super) fn face_point_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    let point = match h.target_point(target) {
+pub(super) fn face_point_target<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    sim_world: &mut crate::World,
+) {
+    let point = match h.target_point(target, sim_world) {
         TargetPoint::ModelTop(top) => {
-            let scale = h.read_peer(unit, target, FloatField::ComplexScale);
-            h.project_target(target, [top[0] * scale, top[1] * scale, top[2]])
+            let scale = h.read_peer(unit, target, FloatField::ComplexScale, sim_world);
+            h.project_target(target, [top[0] * scale, top[1] * scale, top[2]], sim_world)
         }
         TargetPoint::Position(position) => position,
     };
-    face_toward(h, unit, point);
+    face_toward(h, unit, point, sim_world);
 }
 
 /// A placement owns its intermediate geometry across terrain callbacks.
@@ -300,28 +332,32 @@ pub mod game {
 
     use crate::units::host_fwd::unit_transform;
     impl CuMoreHost for Game<'_> {
-        fn location_transform(&mut self, unit: u64) -> GeTransformation {
-            GeTransformation { m: unit_transform(self.world_owner(), unit) }
+        fn location_transform(&mut self, unit: u64, sim_world: &crate::World) -> GeTransformation {
+            GeTransformation { m: unit_transform(self.world_owner(), unit, sim_world) }
         }
-        fn target_point(&mut self, target: u64) -> TargetPoint {
+        fn target_point(&mut self, target: u64, sim_world: &crate::World) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;
             let mut ops = crate::units::uu_cases::OwnedOps(self.world_owner());
-            ops.read(|r| {
-                if r.has_complex(target) {
-                    if let Some(top) = r.top_point(target) {
-                        return TargetPoint::ModelTop(top);
+            ops.read(
+                |r| {
+                    if r.has_complex(target) {
+                        if let Some(top) = r.top_point(target) {
+                            return TargetPoint::ModelTop(top);
+                        }
                     }
-                }
-                TargetPoint::Position(r.position(target))
-            })
+                    TargetPoint::Position(r.position(target))
+                },
+                sim_world,
+            )
         }
-        fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
+        fn project_target(&mut self, target: u64, point: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
             let loc = crate::units::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(
                 self.world_owner(),
                 |world, source| {
                     let complex = source.and_then(|u| world.units().get(u.unit.mComplexUnit?));
                     GeTransformation { m: complex.map_or([[0.; 4]; 4], |u| u.physical_model.location.m) }
                 },
+                sim_world,
             );
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(point[0], point[1], point[2]));
             [pt.x, pt.y, pt.z]
@@ -339,8 +375,9 @@ pub mod game {
         unit: u64,
         x: f32,
         y: f32,
+        sim_world: &mut crate::World,
     ) -> (f32, f32) {
-        add_center_offset(&mut Game::for_owner(owner), unit, x, y)
+        add_center_offset(&mut Game::for_owner(owner), unit, x, y, sim_world)
     }
 }
 

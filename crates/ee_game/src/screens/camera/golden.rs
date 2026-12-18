@@ -48,20 +48,20 @@ fn f(bits: u32) -> f32 {
 }
 
 impl CameraHost for World {
-    fn revolve(&mut self, x: f32, y: f32) {
+    fn revolve(&mut self, x: f32, y: f32, _sim_world: &ee_sim::World) {
         self.out.push(format!("  revolve {:08x} {:08x} 00000000", x.to_bits(), y.to_bits()));
     }
-    fn rotate(&mut self, x: f32, y: f32) {
+    fn rotate(&mut self, x: f32, y: f32, _sim_world: &ee_sim::World) {
         self.out.push(format!("  rotate {:08x} {:08x} 00000000", x.to_bits(), y.to_bits()));
     }
-    fn scroll(&mut self, x: f32, y: f32) {
+    fn scroll(&mut self, x: f32, y: f32, _sim_world: &mut ee_sim::World) {
         self.out.push(format!("  scroll {:08x} {:08x}", x.to_bits(), y.to_bits()));
     }
-    fn reset_zoom(&mut self) {
+    fn reset_zoom(&mut self, _sim_world: &mut ee_sim::World) {
         self.out.push("  resetzoom".into());
         self.zoom = 1.0f32.to_bits();
     }
-    fn set_zoom(&mut self, zoom: f32) {
+    fn set_zoom(&mut self, zoom: f32, _sim_world: &mut ee_sim::World) {
         self.zoom = zoom.to_bits();
         self.out.push(format!("  setzoom {:08x}", self.zoom));
     }
@@ -69,7 +69,7 @@ impl CameraHost for World {
         self.out.push("  camchanged".into());
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_CAM_FREEZE => self.frozen = a != 0,
             EE_SCREENS_GAME_CAM_MOUSE_PRESENT => return self.present[a as usize] as u32,
@@ -127,13 +127,13 @@ impl CameraHost for World {
 }
 
 impl MainGameHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
-        CameraHost::call(self, op, a, b)
+    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
+        CameraHost::call(self, op, a, b, sim_world)
     }
-    fn put_text(&mut self, which: u32, _: u32, _: &[u8]) {
+    fn put_text(&mut self, which: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) {
         panic!("unexpected text {which:#x}");
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         panic!("unexpected string {id}");
     }
 }
@@ -204,6 +204,7 @@ fn event_of(kind: &str) -> u32 {
 
 #[test]
 fn golden_camera() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut lines = text.lines();
     let start: Vec<&str> = lines.next().unwrap().split(' ').collect();
@@ -261,9 +262,9 @@ fn golden_camera() {
         kinds.insert(kind.to_string());
         if let Some(event) = event {
             let result = if (EE_SCREENS_MG_FORMATION..EE_SCREENS_MG_FORMATION + 8).contains(&event) {
-                main_game::dispatch(&mut w, event).unwrap()
+                main_game::dispatch(&mut w, event, sim_world).unwrap()
             } else {
-                dispatch(&mut w, &grabs, event).unwrap()
+                dispatch(&mut w, &grabs, event, sim_world).unwrap()
             };
             w.out.push(format!("  result {result}"));
         }

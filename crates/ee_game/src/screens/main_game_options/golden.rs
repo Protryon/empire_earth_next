@@ -74,7 +74,7 @@ impl World {
 }
 
 impl OptionsHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_TRIGGER_HERE => {
                 self.line(format!("  trigger {a} {b} {}", event_name(c)));
@@ -147,7 +147,7 @@ impl OptionsHost for World {
         }
         0
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         let t = String::from_utf8_lossy(text).into_owned();
         match which {
             EE_SCREENS_TEXT_GO_BUTTON => self.line(format!("  buttontext {arg} '{t}' font 1")),
@@ -159,7 +159,7 @@ impl OptionsHost for World {
             _ => panic!("put {which:#x}"),
         }
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -184,6 +184,7 @@ fn words(line: &str) -> Vec<String> {
 
 #[test]
 fn golden_main_game_options() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -222,7 +223,7 @@ fn golden_main_game_options() {
             }
             "yes" => {
                 let yes = std::mem::take(&mut w.yes);
-                assert!(dispatch(&mut w, &STATE, yes).is_some());
+                assert!(dispatch(&mut w, &STATE, yes, sim_world).is_some());
                 None
             }
             "fire" => {
@@ -236,7 +237,7 @@ fn golden_main_game_options() {
             if action[0] != "fire" {
                 assert_eq!(event_name(e), name, "case {n}");
             }
-            let result = dispatch(&mut w, &STATE, e).unwrap();
+            let result = dispatch(&mut w, &STATE, e, sim_world).unwrap();
             w.line(format!("  result {result}"));
         }
         let after = format!(

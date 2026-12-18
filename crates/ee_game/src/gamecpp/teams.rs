@@ -50,11 +50,14 @@ pub fn state_clear() {
 }
 
 /// StartGame's teams of the state, appended to the world's in order -> their count.
-pub fn state_to_world(owner: &crate::sim_world::WorldCell) -> usize {
+pub fn state_to_world(_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> usize {
     let teams = state(|t| t.clone());
     let count = teams.len();
     if count != 0 {
-        owner.update(std::panic::Location::caller(), |world| teams::append_in(world, teams));
+        ({
+            let world = &mut *sim_world;
+            teams::append_in(world, teams)
+        });
     }
     count
 }
@@ -65,8 +68,15 @@ pub fn helper_new(h: P) {
 }
 
 /// `mTeams = inWorld.mTeams` (the save's helper).
-pub fn helper_from_world(owner: &crate::sim_world::WorldCell, h: P) -> ee_sim::units::player_areas::AreaIds {
-    let snapshot = owner.inspect(std::panic::Location::caller(), |world| teams::snapshot_with_wonders(world, 0));
+pub fn helper_from_world(
+    _owner: &crate::sim_world::WorldCell,
+    h: P,
+    sim_world: &ee_sim::World,
+) -> ee_sim::units::player_areas::AreaIds {
+    let snapshot = {
+        let world = &*sim_world;
+        teams::snapshot_with_wonders(world, 0)
+    };
     helper(h, |t| t.clone_from(&snapshot.teams));
     snapshot.area_ids
 }
@@ -145,18 +155,25 @@ mod tests {
             teams::append_in(world, vec![vec![1, 2]]);
         });
         let (save, load) = (0x1000, 0x2000);
-        helper_from_world(owner, save);
+        (owner as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| helper_from_world(owner, save, sim_world));
         helper_new(load);
         helper(load, |t| *t = vec![vec![3], vec![4, 5]]);
         assert_eq!(helper(save, |t| t.clone()), vec![vec![1, 2]]);
         helper_to_state(load);
-        assert_eq!(state_to_world(owner), 2);
+        assert_eq!(
+            (owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| state_to_world(owner, sim_world)),
+            2
+        );
         assert_eq!(
             owner.inspect(std::panic::Location::caller(), |world| teams::all_in(world).clone()),
             vec![vec![1, 2], vec![3], vec![4, 5]]
         );
         state_clear();
-        assert_eq!(state_to_world(owner), 0);
+        assert_eq!(
+            (owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| state_to_world(owner, sim_world)),
+            0
+        );
         // a reused address starts empty; old helpers are dropped past the kept count
         helper_new(save);
         assert!(helper(save, |t| t.is_empty()));

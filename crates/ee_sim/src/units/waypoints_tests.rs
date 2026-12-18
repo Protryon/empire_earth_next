@@ -460,19 +460,20 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     world.restore_gameplay_seed(35);
     let random = world.shared.random.clone();
     let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-    let observer = owner.clone();
-    random.set_trace(Some(Arc::new(move |_, _| {
-        let world = observer.0.try_lock().expect("draw after release");
+
+    random.set_trace_in(move |_, _, world: &mut crate::World| {
         let unit = world.units().get(key).unwrap();
         assert!(!unit.complex.mIsPathDone);
         assert!(unit.waypoints.as_ref().unwrap().is_empty());
-    })));
+    });
     let delivery = PathDelivery::Found(&path);
     let mut expected = ee_base::random::URandom::new(35);
     for _ in 0..7 {
         expected.generate();
     }
-    assert!(publish_route(owner.as_ref(), unit, delivery).is_none());
+    assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| publish_route(owner.as_ref(), unit, delivery, sim_world))
+        .is_none());
     random.set_trace(None);
     let world = owner.0.lock().unwrap();
     let dolphin = world.units().get(key).unwrap();
@@ -483,8 +484,8 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     // The replacement's matching key must not receive the pending path,
     // consume another draw, or have its outputs drained.
     drop(world);
-    let observer = owner.clone();
-    random.set_trace(Some(Arc::new(move |stream, _| {
+
+    random.set_trace_in(move |stream, _, world: &mut crate::World| {
         stream.set_trace(None);
         let mut replacement = crate::World::new();
         let mut dolphin = Box::new(crate::world::Unit::new(true));
@@ -493,9 +494,11 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
         assert_eq!(replacement.units_mut().insert(dolphin, false).0, key);
         replacement.restore_gameplay_seed(93);
         replacement.request_replant(7);
-        *observer.0.try_lock().unwrap() = replacement;
-    })));
-    assert!(publish_route(owner.as_ref(), unit, delivery).is_none());
+        *world = replacement;
+    });
+    assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| publish_route(owner.as_ref(), unit, delivery, sim_world))
+        .is_none());
     let world = owner.0.lock().unwrap();
     let dolphin = world.units().get(key).unwrap();
     assert!(!dolphin.complex.mIsPathDone);

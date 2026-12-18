@@ -18,7 +18,7 @@ struct Replay<'a> {
 }
 
 impl GroupHost for Replay<'_> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         let want = self.ops.next().unwrap_or_else(|| panic!("{}: an extra op {op} {a} {b} {c}", self.case));
         assert_eq!([op as i64, a, b, c], want[..4], "{}", self.case);
         want[4]
@@ -27,6 +27,7 @@ impl GroupHost for Replay<'_> {
 
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let mut case = String::new();
     let mut call: Option<(char, i64, i64)> = None;
     let mut ops: Vec<[i64; 5]> = Vec::new();
@@ -42,14 +43,14 @@ fn replays_the_golden() {
             let want: i64 = r.parse().unwrap();
             let mut h = Replay { ops: ops.iter(), case: format!("{case} {kind}") };
             match kind {
-                'R' => refresh(&mut h),
-                'W' => assert_eq!(wants_refresh(&mut h) as i64, want, "{case} {kind}"),
-                'G' => assert_eq!(selected_unit(&mut h), want, "{case} {kind}"),
-                'O' => open(&mut h),
-                'S' => set_unit(&mut h, unit),
-                'C' => show_command_button(&mut h, unit, b as u32, (b >> 32) as u32),
-                'P' => show_special_buttons(&mut h, unit),
-                'U' => update(&mut h, unit),
+                'R' => refresh(&mut h, sim_world),
+                'W' => assert_eq!(wants_refresh(&mut h, sim_world) as i64, want, "{case} {kind}"),
+                'G' => assert_eq!(selected_unit(&mut h, sim_world), want, "{case} {kind}"),
+                'O' => open(&mut h, sim_world),
+                'S' => set_unit(&mut h, unit, sim_world),
+                'C' => show_command_button(&mut h, unit, b as u32, (b >> 32) as u32, sim_world),
+                'P' => show_special_buttons(&mut h, unit, sim_world),
+                'U' => update(&mut h, unit, sim_world),
                 // The K records have an empty operation log and no return value.
                 'K' => assert_eq!(want, 0),
                 _ => panic!("unexpected main group record {kind}"),
@@ -72,9 +73,10 @@ fn replays_the_golden() {
 /// A run of equal queued technologies counts once on its research button, by its length.
 #[test]
 fn a_queued_run_counts_on_its_button() {
+    let sim_world = &mut ee_sim::World::new();
     struct Log(Vec<(u32, i64, i64)>);
     impl GroupHost for Log {
-        fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+        fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
             self.0.push((op, a, b));
             match op {
                 EE_SCREENS_MGR_OP_UNIT_HP => 10,
@@ -89,7 +91,7 @@ fn a_queued_run_counts_on_its_button() {
         }
     }
     let mut h = Log(Vec::new());
-    update(&mut h, 1);
+    update(&mut h, 1, sim_world);
     let adds: Vec<_> = h.0.iter().filter(|o| o.0 == EE_SCREENS_MGR_OP_ADD_COUNT).collect();
     assert_eq!(adds, [&(EE_SCREENS_MGR_OP_ADD_COUNT, 0x70, 3), &(EE_SCREENS_MGR_OP_ADD_COUNT, 0x71, 1)]);
 }

@@ -374,6 +374,7 @@ pub fn ee_gamecpp_capture_calamity_save(
     db: &ee_sim::tech::calamity_record::Calamities,
     k: P,
     index: u32,
+    sim_world: &mut ee_sim::World,
 ) {
     if !db.recording.active() {
         return;
@@ -386,17 +387,17 @@ pub fn ee_gamecpp_capture_calamity_save(
     let memory = super::persistent::MemFile::new_with(1000, true, 1);
     let file = memory.handle();
     // SAFETY: the live calamity and memory file
-    r.i32(super::calamity_io_call(db, k, file, false));
+    r.i32(super::calamity_io_call(db, k, file, false, sim_world));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let copy = super::calamity_objects::blank_calamity();
     // SAFETY: as above
-    r.i32(super::calamity_io_call(db, copy, file, true));
+    r.i32(super::calamity_io_call(db, copy, file, true, sim_world));
     loaded_state(&mut r, copy);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
     crate::gamecpp::records::edit_calamity(copy, |r| r.fields.mOriginatingUnitID = 0); // (no caster unit and an id: the destructor leaves the class's media alone)
-    super::calamity_objects::calamity_delete(owner, copy);
+    super::calamity_objects::calamity_delete(owner, copy, sim_world);
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
 }
 
@@ -404,13 +405,13 @@ pub fn ee_gamecpp_capture_calamity_save(
 pub fn ee_gamecpp_capture_contagion_save(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
+    sim_world: &mut ee_sim::World,
 ) {
     if !db.recording.active() {
         return;
     }
     let minor = super::global_objects::kSaveGameMinorVersion;
-    let (m, casts) =
-        owner.inspect(|world| (world.contagions.archive(world.units()), world.active_casts.active_handles()));
+    let (m, casts) = (sim_world.contagions.archive(sim_world.units()), sim_world.active_casts.active_handles());
     let mut io = super::calamity_io::GameContagion;
     let mut r = Record::default();
     r.u32(1);
@@ -425,7 +426,7 @@ pub fn ee_gamecpp_capture_contagion_save(
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true) as i32);
+    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true, sim_world) as i32);
     r.i32(copy.next_id as i32);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
@@ -453,7 +454,7 @@ pub fn ee_gamecpp_capture_contagion_save(
         r.f32(old.fields.mTimeSinceLastUpdate);
         r.u32(old.unit_ids.len() as u32);
     }
-    copy.delete_helpers(&mut contagion(owner));
+    copy.delete_helpers(&mut contagion(owner), sim_world);
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
 }
 
@@ -461,6 +462,7 @@ pub fn ee_gamecpp_capture_contagion_save(
 pub fn ee_gamecpp_capture_calamity_saves(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
+    sim_world: &mut ee_sim::World,
 ) {
     if !db.recording.active() {
         return;
@@ -468,11 +470,11 @@ pub fn ee_gamecpp_capture_calamity_saves(
     if !db.loaded() {
         return;
     }
-    let list = owner.inspect(|world| world.active_casts.active_handles());
+    let list = sim_world.active_casts.active_handles();
     for (i, c) in list.into_iter().enumerate() {
-        ee_gamecpp_capture_calamity_save(owner, db, c, i as u32);
+        ee_gamecpp_capture_calamity_save(owner, db, c, i as u32, sim_world);
     }
-    ee_gamecpp_capture_contagion_save(owner, db);
+    ee_gamecpp_capture_contagion_save(owner, db, sim_world);
 }
 
 /// CALK every five seconds of a calamity's life (its time alive crossing a multiple of 5000).
@@ -482,14 +484,15 @@ pub fn ee_gamecpp_capture_calamity_aged(
     k: P,
     index: u32,
     before: f32,
+    sim_world: &mut ee_sim::World,
 ) {
     // SAFETY: the live calamity's record
     let alive = crate::gamecpp::records::calamity_fields(k).mTimeAlive;
     if !db.recording.active() || (before / 5000.0) as i32 == (alive / 5000.0) as i32 {
         return;
     }
-    ee_gamecpp_capture_calamity_save(owner, db, k, index);
-    ee_gamecpp_capture_contagion_save(owner, db);
+    ee_gamecpp_capture_calamity_save(owner, db, k, index, sim_world);
+    ee_gamecpp_capture_contagion_save(owner, db, sim_world);
 }
 
 // ---- the calamity records of the runs (was EETechCapture.cpp's calamity part): CALW, CCAS, CALT, CONT
@@ -534,17 +537,17 @@ fn events(list: &std::sync::Mutex<Events>) -> std::sync::MutexGuard<'_, Events> 
     list.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn unit_id(u: P) -> u32 {
+fn unit_id(u: P, sim_world: &ee_sim::World) -> u32 {
     if u != 0 {
         // SAFETY: a live unit's record
-        crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as u32
+        crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID, sim_world) as u32
     } else {
         0xffff_ffff
     }
 }
 
 /// The calamity's numeric state (no pointers: whether the units are set, and their ids).
-fn calamity_state(r: &mut Record, k: P) {
+fn calamity_state(r: &mut Record, k: P, sim_world: &ee_sim::World) {
     let (f, at, shake, tile, handle) = (
         *super::records::at_head_mut::<ee_sim::records::EeCalamityFields>(
             crate::gamecpp::records::cal_fields(k) as P,
@@ -582,8 +585,8 @@ fn calamity_state(r: &mut Record, k: P) {
     }
     r.i32(tile[0] as i32 as i32);
     r.i32(tile[1] as i32 as i32);
-    r.u32(unit_id(target));
-    r.u32(unit_id(caster));
+    r.u32(unit_id(target, sim_world));
+    r.u32(unit_id(caster, sim_world));
     r.u32(f.mPlayerNumber as u32);
 }
 
@@ -596,10 +599,10 @@ pub fn ee_gamecpp_capture_calamity_event(op: i32, a: i32, b: i32, c: f32, d: f32
     e.push(op, a, b, c, d);
 }
 
-fn begin_update(kl: P, k: P, elapsed: f32) -> Record {
+fn begin_update(kl: P, k: P, elapsed: f32, sim_world: &ee_sim::World) -> Record {
     let mut r = Record::default();
     r.i32(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32);
-    calamity_state(&mut r, k);
+    calamity_state(&mut r, k, sim_world);
     r.f32(elapsed);
     {
         let mut e = events(&UPDATE_EVENTS);
@@ -609,28 +612,34 @@ fn begin_update(kl: P, k: P, elapsed: f32) -> Record {
     r
 }
 
-fn finish_update(env: &ee_sim::world::environment::Environment, k: P, mut r: Record, result: i32) {
+fn finish_update(
+    env: &ee_sim::world::environment::Environment,
+    k: P,
+    mut r: Record,
+    result: i32,
+    sim_world: &ee_sim::World,
+) {
     events(&UPDATE_EVENTS).collecting -= 1;
-    calamity_state(&mut r, k);
+    calamity_state(&mut r, k, sim_world);
     r.i32(result);
     events(&UPDATE_EVENTS).drain_into(&mut r);
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALW"));
 }
 
 /// What a start or stop changes on a unit (none: its id 0xffffffff).
-fn unit_state(r: &mut Record, u: P) {
-    r.u32(unit_id(u));
+fn unit_state(r: &mut Record, u: P, sim_world: &ee_sim::World) {
+    r.u32(unit_id(u, sim_world));
     if u == 0 {
         return;
     }
     // SAFETY: a live unit's record
-    r.i32(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) as i32);
-    let cx = crate::gamecpp::records::complex_of(u);
+    r.i32(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i32);
+    let cx = crate::gamecpp::records::complex_of(u, sim_world);
     r.u32((cx != 0) as u32);
     if cx == 0 {
         return;
     }
-    let f = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.clone());
+    let f = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.clone(), sim_world);
     r.u32(f.mIsDisabled as u32 | (f.mIsTinted as u32) << 1 | (f.mIsDeletable as u32) << 2);
     r.u32(f.mDisabledReason as u32);
     r.f32(f.mSight);
@@ -642,8 +651,8 @@ fn unit_state(r: &mut Record, u: P) {
     r.u32(f.mNumAreaEffects as u32);
 }
 
-fn start_state(owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record, k: P) {
-    calamity_state(r, k);
+fn start_state(_owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record, k: P, sim_world: &ee_sim::World) {
+    calamity_state(r, k, sim_world);
     let rect = crate::gamecpp::records::calamity_links(k).mRectangle;
     for v in [rect.left, rect.top, rect.right, rect.bottom] {
         r.f32(v);
@@ -652,12 +661,12 @@ fn start_state(owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record,
         (crate::gamecpp::records::calamity_links(k).mSound != 0) as u32
             | ((crate::gamecpp::records::calamity_links(k).mSecondarySound != 0) as u32) << 1,
     );
-    unit_state(r, crate::gamecpp::records::calamity_links(k).mTargetUnit);
-    unit_state(r, crate::gamecpp::records::calamity_links(k).mCasterUnit);
-    let (count, next_id) = owner.inspect(|w| (w.contagions.helpers().len(), w.contagions.next_id));
+    unit_state(r, crate::gamecpp::records::calamity_links(k).mTargetUnit, sim_world);
+    unit_state(r, crate::gamecpp::records::calamity_links(k).mCasterUnit, sim_world);
+    let (count, next_id) = (sim_world.contagions.helpers().len(), sim_world.contagions.next_id);
     r.u32(count as u32);
     r.i32(next_id);
-    let effects = super::fx_world::current();
+    let effects = super::fx_world::current(sim_world);
     r.u32(effects.map_or(0, |m| m.count(false)));
     r.u32(effects.map_or(0, |m| m.count(true)));
 }
@@ -686,6 +695,7 @@ fn begin_start(
     kl: P,
     k: P,
     stop: bool,
+    sim_world: &ee_sim::World,
 ) -> Option<Record> {
     if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {
         return None;
@@ -693,7 +703,7 @@ fn begin_start(
     let mut r = Record::default();
     r.i32(stop as i32);
     r.i32(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32);
-    start_state(owner, &mut r, k);
+    start_state(owner, &mut r, k, sim_world);
     {
         let mut e = events(&START_EVENTS);
         e.clear();
@@ -708,10 +718,11 @@ fn finish_start(
     k: P,
     record: Option<Record>,
     result: bool,
+    sim_world: &ee_sim::World,
 ) {
     let Some(mut r) = record else { return };
     events(&START_EVENTS).collecting -= 1;
-    start_state(owner, &mut r, k);
+    start_state(owner, &mut r, k, sim_world);
     r.i32(result as i32);
     events(&START_EVENTS).drain_into(&mut r);
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
@@ -751,6 +762,7 @@ impl OrderCapture {
 pub(crate) fn observe_order(
     owner: &crate::sim_world::WorldCell,
     observation: ee_sim::tech::calamity_record::OrderObservation,
+    sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::tech::calamity_orders::Observation;
     use ee_sim::tech::calamity_record::OrderObservation::*;
@@ -767,15 +779,15 @@ pub(crate) fn observe_order(
     match observation {
         Begin { handle } => {
             let class = crate::gamecpp::records::calamity_links(handle).mClass;
-            capture.begin(OrderPhase::Start(handle), begin_start(owner, env, class, handle, false));
+            capture.begin(OrderPhase::Start(handle), begin_start(owner, env, class, handle, false, sim_world));
         }
         Started { handle, started } => {
-            finish_start(owner, env, handle, capture.finish(OrderPhase::Start(handle)), started);
+            finish_start(owner, env, handle, capture.finish(OrderPhase::Start(handle)), started, sim_world);
         }
-        Saved { handle, slot } => ee_gamecpp_capture_calamity_save(owner, db, handle, slot),
+        Saved { handle, slot } => ee_gamecpp_capture_calamity_save(owner, db, handle, slot, sim_world),
         Updating { handle, elapsed } => {
             let class = crate::gamecpp::records::calamity_links(handle).mClass;
-            capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed)));
+            capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed, sim_world)));
         }
         StartPoint(at) => super::calamity::start_point(&at),
         TeleportHold => super::calamity::capture_teleport_hold(),
@@ -801,13 +813,15 @@ pub(crate) fn observe_order(
                 } else {
                     -1
                 });
-                helper_state(owner, &mut r, &helper);
+                helper_state(owner, &mut r, &helper, sim_world);
                 r.f32(elapsed);
                 r
             });
         }
         ContagionEnd(helper) => {
-            if let Some(r) = capture.finish_contagion(helper.fields.mHelperID, |r| helper_state(owner, r, &helper)) {
+            if let Some(r) =
+                capture.finish_contagion(helper.fields.mHelperID, |r| helper_state(owner, r, &helper, sim_world))
+            {
                 r.commit_to(&db.recording, u32::from_le_bytes(*b"CONT"));
             }
         }
@@ -839,39 +853,51 @@ pub(crate) fn observe_order(
         SpecialLocation => super::calamity::capture_order(Observation::SpecialLocation),
         Updated { handle, result } => {
             let record = capture.finish(OrderPhase::Update(handle)).expect("missing CALW prefix");
-            finish_update(env, handle, record, result);
+            finish_update(env, handle, record, result, sim_world);
         }
-        Aged { handle, slot, before } => ee_gamecpp_capture_calamity_aged(owner, db, handle, slot, before),
+        Aged { handle, slot, before } => ee_gamecpp_capture_calamity_aged(owner, db, handle, slot, before, sim_world),
         Stopping { handle } => {
             // CALT includes caster sight both before and after the bonus is removed.
             let class = crate::gamecpp::records::calamity_links(handle).mClass;
-            capture.begin(OrderPhase::Stop(handle), begin_start(owner, env, class, handle, true));
+            capture.begin(OrderPhase::Stop(handle), begin_start(owner, env, class, handle, true, sim_world));
         }
         Stopped { handle } => {
-            finish_start(owner, env, handle, capture.finish(OrderPhase::Stop(handle)), false);
+            finish_start(owner, env, handle, capture.finish(OrderPhase::Stop(handle)), false, sim_world);
         }
     }
 }
 
 /// Special orders have identical before/after state at Start. No gameplay
 /// runs during this observation, even when invoked inside another CALT.
-pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::tech::calamity_record::CastObservation) {
+pub(crate) fn observe_cast(
+    owner: &crate::sim_world::WorldCell,
+    cast: ee_sim::tech::calamity_record::CastObservation,
+    sim_world: &mut ee_sim::World,
+) {
     let shared = owner.shared();
     let env = &shared.environment;
     let db = &env.calamities;
-    if let Some((k, slot)) = owner.inspect(std::panic::Location::caller(), |world| cast.active(world)) {
+    if let Some((k, slot)) = {
+        let world = &*sim_world;
+        cast.active(world)
+    } {
         let class = crate::gamecpp::records::calamity_links(k).mClass;
-        let record = begin_start(owner, env, class, k, false);
-        finish_start(owner, env, k, record, true);
+        let record = begin_start(owner, env, class, k, false, sim_world);
+        finish_start(owner, env, k, record, true, sim_world);
         cast.record_start(db, &crate::gamecpp::records::calamity_fields(k));
-        ee_gamecpp_capture_calamity_save(owner, db, k, slot);
+        ee_gamecpp_capture_calamity_save(owner, db, k, slot, sim_world);
     }
     cast.finish(db);
 }
 
 /// The helper is detached during the update. Read its ordered unit handles
 /// through the emitting session, including dying units held by reference.
-fn helper_state(owner: &crate::sim_world::WorldCell, r: &mut Record, helper: &ContagionSnapshot) {
+fn helper_state(
+    _owner: &crate::sim_world::WorldCell,
+    r: &mut Record,
+    helper: &ContagionSnapshot,
+    sim_world: &ee_sim::World,
+) {
     let f = helper.fields;
     r.i32(f.mHelperID);
     r.f32(f.mTimeSinceLastSpread);
@@ -881,7 +907,8 @@ fn helper_state(owner: &crate::sim_world::WorldCell, r: &mut Record, helper: &Co
     r.f32(fields.map_or(0., |f| f.mTimeElapsedSinceLastUpdate));
     r.f32(fields.map_or(0., |f| f.mDiscreteUpdateTime));
     r.u32(helper.units.len() as u32);
-    owner.inspect(std::panic::Location::caller(), |world| {
+    ({
+        let world = &*sim_world;
         let units = world.units();
         for &handle in &helper.units {
             let unit = units.get_by_handle(handle).expect("a contagion helper holds its units");
@@ -927,18 +954,19 @@ pub fn ee_gamecpp_capture_cast_calamities(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     env: &ee_sim::world::environment::Environment,
     call: i32,
+    sim_world: &mut ee_sim::World,
 ) {
     if call == 0 {
         ee_gamecpp_capture_calamity_classes(env); // CALI (ee/EECalamityCapture.h)
     }
     let db = &env.calamities;
-    ee_gamecpp_capture_calamity_saves(owner, db); // CALK
+    ee_gamecpp_capture_calamity_saves(owner, db, sim_world); // CALK
     if !db.loaded() {
         return;
     }
     let mut orders = ee_sim::tech::calamity_cast_world::CastSweep::new(call);
-    while let Some(admission) = owner.update(|world| orders.advance(world, db)) {
-        let _ = admission.finish(owner);
+    while let Some(admission) = orders.advance(sim_world, db) {
+        let _ = admission.finish(owner, sim_world);
     }
 }
 
@@ -992,11 +1020,13 @@ mod tests {
         let before = ContagionSnapshot::from(&helper);
         helper.units.pop();
         let mut record = Record::default();
-        helper_state(&owner, &mut record, &before);
+        (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| helper_state(&owner, &mut record, &before, sim_world));
         owner.update(std::panic::Location::caller(), |world| {
             world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 17;
         });
-        helper_state(&owner, &mut record, &ContagionSnapshot::from(&helper));
+        (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| helper_state(&owner, &mut record, &ContagionSnapshot::from(&helper), sim_world));
         let words = [4_i32, 0, 0, 0, 0, 2, 71, 25, 6, 77, -1, -1, 4, 0, 0, 0, 0, 1, 71, 17, 6];
         assert_eq!(record.payload(), words.into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>());
     }

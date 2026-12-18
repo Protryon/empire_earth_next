@@ -17,7 +17,12 @@ pub fn log_line(event: &Event, ui: bool, width: u64, height: u64) -> String {
 
 /// The pump: one window event handled (true), or none waiting (false).
 #[cfg(not(test))]
-pub fn pump() -> bool {
+fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
+    // Window creation can dispatch synchronously inside a world edit. Do not
+    // consume the event until the outer command has released its borrow.
+    if !world_cell.can_pump_events() {
+        return false;
+    }
     struct Relock<'a>(Option<&'a ee_base::ts::ReentrantMutex>, u32);
     impl Drop for Relock<'_> {
         fn drop(&mut self) {
@@ -35,21 +40,26 @@ pub fn pump() -> bool {
     let thread = ee_base::ts::SCHEDULER.current();
     let section = thread.as_ref().map(|t| t.message_lock());
     let depth = section.map_or(0, ee_base::ts::ReentrantMutex::leave_all);
+    let _relock = Relock(section, depth);
+    world_cell.command(|sim_world| pump_one(sim_world, world_cell))
+}
+
+#[cfg(not(test))]
+fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) -> bool {
     {
-        let _relock = Relock(section, depth);
         if crate::lobby::shell::driving() {
             crate::fixture::lobby::pump();
             // The lobby handles its inputs and returns unclaimed game-window events.
             let Some(event) = poll_event() else {
-                crate::iced_ui::drive_lobby(None);
+                crate::iced_ui::drive_lobby(None, sim_world, world_cell);
                 return false;
             };
-            if crate::iced_ui::drive_lobby(Some(&event)) {
-                crate::screens::ui_thread_ffi::ee_screens_ui_event(&event);
+            if crate::iced_ui::drive_lobby(Some(&event), sim_world, world_cell) {
+                crate::screens::ui_thread_ffi::ee_screens_ui_event(&event, sim_world);
             }
             return true;
         }
-        crate::iced_ui::pump_begin();
+        crate::iced_ui::pump_begin(sim_world);
     }
     let Some(event) = poll_event() else { return false };
     static LOG: OnceLock<bool> = OnceLock::new();
@@ -68,19 +78,19 @@ pub fn pump() -> bool {
     if let Some(device_event) = ee_base::input::DeviceEvent::from_window_event(&event) {
         ee_base::input::system::handle_event(device_event);
     }
-    crate::screens::ui_thread_ffi::ee_screens_ui_event(&event);
+    crate::screens::ui_thread_ffi::ee_screens_ui_event(&event, sim_world);
     true
 }
 
 /// Install the game thread's input pump after startup.
 #[cfg(not(test))]
-pub fn install() {
-    ee_base::ts::set_event_pump(Some(pump));
+pub fn install(world_cell: &'static crate::sim_world::WorldCell) {
+    ee_base::ts::set_event_pump(Some(std::sync::Arc::new(move || pump(world_cell))));
 }
 
 /// The tests' set-up: no window.
 #[cfg(test)]
-pub fn install() {}
+pub fn install(_: &'static crate::sim_world::WorldCell) {}
 
 #[cfg(test)]
 mod tests {

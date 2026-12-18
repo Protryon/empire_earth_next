@@ -26,6 +26,6 @@ pub fn install(store: &WorldStore, changed: bool) {
 
 pub fn advance(store: &WorldStore) {
     use ee_sim::astar::pm::PathUpdate;
-    let mut paths = PathUpdate::begin(store).unwrap();
-    assert!(paths.run().is_none(), "isolated routes need no sector repair");
+    let mut paths = store.update(|sim_world| PathUpdate::begin(store, sim_world).unwrap());
+    assert!(store.update(|sim_world| paths.run(sim_world).is_none()), "isolated routes need no sector repair");
 }

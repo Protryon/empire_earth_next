@@ -130,9 +130,9 @@ pub trait CheatHost {
     /// `gUserInterface->AddChatLogEntry(line, 0)`
     fn chat(&mut self, line: &[u8]);
     /// "goto": the camera to the map's closest tile of (x, y), when there is a map and a tile
-    fn goto(&mut self, x: f32, y: f32);
+    fn goto(&mut self, x: f32, y: f32, sim_world: &mut crate::World);
     /// "find": the camera to the unit's tile, when there is such a unit
-    fn find(&mut self, id: u32);
+    fn find(&mut self, id: u32, sim_world: &mut crate::World);
 }
 
 /// The cheat table (`mCodes`, `mIsSinglePlayerOnly`).
@@ -241,11 +241,18 @@ impl EeAppCheats {
 
     /// `ParseCheatCode`: "goto x y" and "find [player] id" move the camera (code 0); otherwise a trailing number is
     /// the parameter (`parameter` untouched when none) and the rest, lowered, is looked up.
-    pub fn parse(&self, h: &mut impl CheatHost, text: &[u8], code: &mut i32, parameter: &mut i32) {
+    pub fn parse(
+        &self,
+        h: &mut impl CheatHost,
+        text: &[u8],
+        code: &mut i32,
+        parameter: &mut i32,
+        sim_world: &mut crate::World,
+    ) {
         let tokens: Vec<&[u8]> = text.split(|&c| c == b' ').filter(|t| !t.is_empty()).collect();
         if text.starts_with(b"goto") {
             if tokens.len() == 3 {
-                h.goto(atof(tokens[1]), atof(tokens[2]));
+                h.goto(atof(tokens[1]), atof(tokens[2]), sim_world);
             }
             *code = 0;
         } else if text.starts_with(b"find") {
@@ -257,7 +264,7 @@ impl EeAppCheats {
                     id = (atoi(tokens[1]).wrapping_shl(24)).wrapping_add(atoi(tokens[2])) as u32;
                 }
                 if id as u32 != u32::MAX {
-                    h.find(id);
+                    h.find(id, sim_world);
                 }
             }
             *code = 0;
@@ -364,10 +371,14 @@ impl CheatPlan {
     }
 
     #[cfg(not(test))]
-    pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<CheatOutput> {
+    pub fn advance(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<CheatOutput> {
         if std::mem::take(&mut self.list) {
             return Some(CheatOutput::List);
         }
-        self.actions.find_map(|action| action.apply(owner, self.player))
+        self.actions.find_map(|action| action.apply(owner, self.player, sim_world))
     }
 }

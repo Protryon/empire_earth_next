@@ -98,16 +98,16 @@ impl StackHost for World {
     fn form_id(&self, form: Form) -> u32 {
         self.id(form)
     }
-    fn open(&mut self, form: Form) {
+    fn open(&mut self, form: Form, _sim_world: &mut ee_sim::World) {
         self.say("open", form);
     }
-    fn close(&mut self, form: Form) {
+    fn close(&mut self, form: Form, _sim_world: &mut ee_sim::World) {
         self.say("close", form);
     }
-    fn activate(&mut self, form: Form) {
+    fn activate(&mut self, form: Form, _sim_world: &mut ee_sim::World) {
         self.say("activate", form);
     }
-    fn deactivate(&mut self, form: Form) {
+    fn deactivate(&mut self, form: Form, _sim_world: &mut ee_sim::World) {
         self.say("deactivate", form);
     }
     fn relayout(&mut self, form: Form, r: UiRect) {
@@ -117,6 +117,7 @@ impl StackHost for World {
 
 #[test]
 fn replays_the_cpp_form_stack() {
+    let sim_world = &mut ee_sim::World::new();
     let lines: Vec<&str> = GOLDEN.lines().collect();
     let mut blocks: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in &lines {
@@ -153,21 +154,21 @@ fn replays_the_cpp_form_stack() {
             }
             "push" => {
                 let f = by_id(&w, t[1].parse().unwrap());
-                push(&mut w, f);
+                push(&mut w, f, sim_world);
                 ops[0] += 1;
             }
             "pop" => {
-                pop(&mut w);
+                pop(&mut w, sim_world);
                 ops[1] += 1;
             }
             "popto" => {
                 let f = by_id(&w, t[1].parse().unwrap());
-                pop_to(&mut w, f);
+                pop_to(&mut w, f, sim_world);
                 ops[2] += 1;
             }
             "swap" => {
                 let f = by_id(&w, t[1].parse().unwrap());
-                swap_form(&mut w, f);
+                swap_form(&mut w, f, sim_world);
                 ops[3] += 1;
             }
             "dirty" => {
@@ -219,20 +220,21 @@ fn world(rects: &[UiRect]) -> World {
 
 #[test]
 fn a_covering_form_hides_the_forms_below_until_it_goes() {
+    let sim_world = &mut ee_sim::World::new();
     let big = UiRect::new(0.0, 0.0, 100.0, 100.0);
     let small = UiRect::new(10.0, 10.0, 20.0, 20.0);
     let mut w = world(&[small, big, small]);
-    push(&mut w, handle(0));
-    push(&mut w, handle(1));
+    push(&mut w, handle(0), sim_world);
+    push(&mut w, handle(1), sim_world);
     assert_eq!(w.stack, vec![handle(0), handle(1)]);
     assert_eq!(w.visible, vec![handle(1)], "the big form covers the small one");
     assert!(w.log.contains(&"  close 1".to_string()));
-    push(&mut w, handle(2));
+    push(&mut w, handle(2), sim_world);
     assert_eq!(w.visible, vec![handle(1), handle(2)]);
     w.log.clear();
-    pop(&mut w);
+    pop(&mut w, sim_world);
     assert_eq!(w.visible, vec![handle(1)]);
-    pop(&mut w);
+    pop(&mut w, sim_world);
     assert_eq!(w.visible, vec![handle(0)], "the covered form reopens");
     assert!(w.log.contains(&"  open 1".to_string()));
     assert!(w.log.contains(&"  activate 1".to_string()));
@@ -240,18 +242,19 @@ fn a_covering_form_hides_the_forms_below_until_it_goes() {
 
 #[test]
 fn pop_to_and_swap() {
+    let sim_world = &mut ee_sim::World::new();
     let r = UiRect::new(0.0, 0.0, 10.0, 10.0);
     let mut w = world(&[r, UiRect::new(20.0, 20.0, 30.0, 30.0), UiRect::new(40.0, 40.0, 50.0, 50.0), r]);
     for i in 0..3 {
-        push(&mut w, handle(i));
+        push(&mut w, handle(i), sim_world);
     }
-    pop_to(&mut w, handle(9)); // not stacked: nothing
+    pop_to(&mut w, handle(9), sim_world); // not stacked: nothing
     assert_eq!(w.stack.len(), 3);
-    pop_to(&mut w, handle(0));
+    pop_to(&mut w, handle(0), sim_world);
     assert_eq!(w.stack, vec![handle(0)]);
-    swap_form(&mut w, handle(3));
+    swap_form(&mut w, handle(3), sim_world);
     assert_eq!(w.stack, vec![handle(3)]);
     assert_eq!(w.visible, vec![handle(3)]);
-    swap_form(&mut w, handle(3)); // already stacked: nothing
+    swap_form(&mut w, handle(3), sim_world); // already stacked: nothing
     assert_eq!(w.stack, vec![handle(3)]);
 }

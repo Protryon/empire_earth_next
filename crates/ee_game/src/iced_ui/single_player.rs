@@ -113,13 +113,14 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(TITLE);
-        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
-        let helps = BUTTONS.iter().map(|b| string(b.help)).collect();
-        let player_name_label = string(PLAYER_NAME_LABEL);
-        let player_name = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_PLAYER, 0)).into_owned();
+    pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(TITLE, sim_world);
+        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
+        let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
+        let player_name_label = string(PLAYER_NAME_LABEL, sim_world);
+        let player_name = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_PLAYER, 0, sim_world)).into_owned();
         Texts { title, labels, helps, player_name_label, player_name }
     }
 }

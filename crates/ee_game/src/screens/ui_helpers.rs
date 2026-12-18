@@ -58,14 +58,14 @@ pub(crate) fn translate<C: Cpp + ?Sized>(c: &mut C, text: &[u8]) {
 
 /// `EEDisplayScenarioIntro`: opens the scenario intro (pausing the game) when a single-player scenario starts with
 /// intro media; a campaign's media get the campaign folder's prefix.
-pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C) {
+pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     // (the intro is a screen of the screen stack, by its form id: there is always one to open)
     if !c.gv_is_server() || !c.uh_comms_started() || c.uh_comms_multiplayer() {
         return;
     }
-    if c.uh_has_scenario() {
-        c.uh_intro_media_copy();
-        if c.uh_is_campaign() {
+    if c.uh_has_scenario(sim_world) {
+        c.uh_intro_media_copy(sim_world);
+        if c.uh_is_campaign(sim_world) {
             c.uh_intro_media_prefix();
         }
     }
@@ -78,9 +78,9 @@ pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C) {
     c.server_pause(server);
     let intro = EEFormID::kFormScenarioIntro as u32;
     if c.uh_current_form_is(EEFormID::kFormGameOptions as u32) {
-        c.uh_open_form(intro);
+        c.uh_open_form(intro, sim_world);
     } else {
-        c.uh_switch_to_form(intro);
+        c.uh_switch_to_form(intro, sim_world);
     }
     c.post_pause_information(true);
 }
@@ -101,8 +101,8 @@ impl WorldInput {
 
 /// A shortcut is offered only while a world form is active.
 /// A saved game load suppresses F9. A screenshot consumes just the keyboard pass.
-pub(crate) fn screenshot_shortcut(c: &mut impl Cpp) -> bool {
-    if c.loading_saved_game() || !c.key_just_pressed(ee_base::lle_enums::KeyCode::F9 as u32) {
+pub(crate) fn screenshot_shortcut(c: &mut impl Cpp, sim_world: &ee_sim::World) -> bool {
+    if c.loading_saved_game(sim_world) || !c.key_just_pressed(ee_base::lle_enums::KeyCode::F9 as u32) {
         return false;
     }
     post_f9(c);
@@ -148,11 +148,11 @@ mod tests {
     fn screenshot_shortcut_skips_loading_and_requires_a_fresh_press() {
         let mut f = Fake::default();
         f.answer("loading_saved_game", &[1, 0, 0]).answer("key_just_pressed", &[0, 1]);
-        assert!(!screenshot_shortcut(&mut f));
+        assert!(!screenshot_shortcut(&mut f, &ee_sim::World::new()));
         assert_eq!(f.calls(), "loading_saved_game()");
-        assert!(!screenshot_shortcut(&mut f));
+        assert!(!screenshot_shortcut(&mut f, &ee_sim::World::new()));
         assert!(!f.calls().contains("uh_post_screen_shot"));
-        assert!(screenshot_shortcut(&mut f));
+        assert!(screenshot_shortcut(&mut f, &ee_sim::World::new()));
         assert_eq!(f.calls().matches("key_just_pressed(67)").count(), 2);
         assert_eq!(f.calls().matches("uh_post_screen_shot(-1, true)").count(), 1);
     }
@@ -182,16 +182,17 @@ mod tests {
 
     #[test]
     fn the_intro() {
+        let sim_world = &mut ee_sim::World::new();
         // not the server: nothing
         let mut f = Fake::default();
-        display_scenario_intro(&mut f);
+        display_scenario_intro(&mut f, sim_world);
         assert_eq!(f.calls(), "gv_is_server()");
         // a campaign's scenario from the options menu: opened over it (by the intro's form id, 19)
         let mut f = Fake::default();
         f.answer("gv_is_server", &[1]).answer("uh_comms_started", &[1]);
         f.answer("uh_has_scenario", &[1]).answer("uh_is_campaign", &[1]).answer("uh_intro_has_media", &[1]);
         f.answer("server_dynamic", &[77]).answer("uh_current_form_is", &[1]);
-        display_scenario_intro(&mut f);
+        display_scenario_intro(&mut f, sim_world);
         assert_eq!(
             f.calls(),
             "gv_is_server()\nuh_comms_started()\nuh_comms_multiplayer()\nuh_has_scenario()\n\
@@ -203,18 +204,18 @@ mod tests {
         let mut f = Fake::default();
         f.answer("gv_is_server", &[1]).answer("uh_comms_started", &[1]);
         f.answer("uh_intro_has_media", &[1]).answer("uh_current_form_is", &[0]);
-        display_scenario_intro(&mut f);
+        display_scenario_intro(&mut f, sim_world);
         assert!(f.calls().ends_with("uh_current_form_is(28)\nuh_switch_to_form(19)\npost_pause_information(true)"));
         assert!(!f.calls().contains("media_copy"));
         // no media: nothing more; a multiplayer session: nothing
         let mut f = Fake::default();
         f.answer("gv_is_server", &[1]).answer("uh_comms_started", &[1]);
-        display_scenario_intro(&mut f);
+        display_scenario_intro(&mut f, sim_world);
         assert!(f.calls().ends_with("uh_has_scenario()\nuh_intro_has_media()"));
         let mut f = Fake::default();
         f.answer("gv_is_server", &[1]).answer("uh_comms_started", &[1]);
         f.answer("uh_comms_multiplayer", &[1]);
-        display_scenario_intro(&mut f);
+        display_scenario_intro(&mut f, sim_world);
         assert!(f.calls().ends_with("uh_comms_multiplayer()"));
     }
 

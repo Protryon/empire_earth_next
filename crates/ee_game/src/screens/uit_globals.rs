@@ -30,38 +30,41 @@ pub(crate) fn uim_has_manager() -> bool {
 pub(crate) fn sh_has_user_interface() -> bool {
     have!(gUserInterface)
 }
-pub(crate) fn ug_sight_on() {
+pub(crate) fn ug_sight_on(sim_world: &mut ee_sim::World) {
     let _guard = crate::gamecpp::WorldReadGuard::acquire();
     if let Some(ui) = super::ui_objects::ui() {
-        ee_sim::units::uu_cases::set_sight_updates_in(ui.owner, true);
+        ee_sim::units::uu_cases::set_sight_updates_in(ui.owner, true, sim_world);
     }
 }
 
 // ---- other modules' exports
 
-pub(crate) fn ghost_count(rec: &super::hud_direct::FormCallHead) -> u32 {
-    rec.owner.map_or(0, |owner| owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) as u32)
+pub(crate) fn ghost_count(rec: &super::hud_direct::FormCallHead, sim_world: &ee_sim::World) -> u32 {
+    rec.owner.map_or(0, |_owner| ee_sim::app::ghosts::count_in(sim_world) as u32)
 }
-pub(crate) fn pt_node_build_time(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+pub(crate) fn pt_node_build_time(node: usize, sim_world: &ee_sim::World) -> i64 {
     let node = crate::tech_tree::objects::live(node);
-    owner.inspect(std::panic::Location::caller(), |world| ee_sim::tech::tree_objects::build_time(world, node)) as i64
+    ({
+        let world = &*sim_world;
+        ee_sim::tech::tree_objects::build_time(world, node)
+    }) as i64
 }
-pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
+pub(crate) fn sbt_node_hot_key(node: usize, sim_world: &ee_sim::World) -> usize {
     use crate::tech_tree::objects::{live, nd};
-    super::hotkeyobj::database_key(nd(live(node)).mHotKey).0
+    super::hotkeyobj::database_key(nd(live(node), sim_world).mHotKey).0
 }
 /// `order_at_cursor(&GE2DPoint(x, y), NULL)`.
-pub(crate) fn md_order_at_none(x: f32, y: f32) {
+pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let Some(ui) = super::ui_objects::ui() else { return };
     let point = ee_base::math::types::Ge2DPoint { x, y };
-    crate::gamecpp::utilities::order_at_cursor(ui.owner, &ui.session, &point, 0);
+    crate::gamecpp::utilities::order_at_cursor(ui.owner, &ui.session, &point, 0, sim_world);
 }
 /// Split the HUD timer into whole minutes and remaining seconds.
 pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {
     (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(get!(gPhysics), time);
 }
-pub(crate) fn civ_builder_button_blinking(blinking: bool) {
-    crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(blinking);
+pub(crate) fn civ_builder_button_blinking(blinking: bool, sim_world: &mut ee_sim::World) {
+    crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(blinking, sim_world);
 }
 
 /// `gMusicManager->Start()`.
@@ -82,15 +85,16 @@ pub(crate) fn uim_error_has_callback(data: usize) -> bool {
     super::ui_objects::ui().is_some_and(|ui| ui.has_answer(data))
 }
 
-pub(crate) fn uim_error_callback(data: usize) {
+pub(crate) fn uim_error_callback(data: usize, sim_world: &mut ee_sim::World) {
     // Remove the answer first. A callback can pop a nested dialog or destroy the UI.
     match super::ui_objects::ui().and_then(|ui| ui.take_answer(data)) {
+        Some(Answer::RestartClient(owner)) => super::single_player_ffi::ee_screens_join_restart_client(&[], owner),
         Some(Answer::Handler(handler, text)) => handler(&text),
-        Some(Answer::Question(question)) => super::question_answers_ffi::dispatch(question),
-        Some(Answer::Boot { player, accepted }) => super::lobby_form_ffi::answer_boot(player, accepted),
-        Some(Answer::Localization(job)) => super::editor_selt_ffi::post_localization(job),
-        Some(Answer::Screen(action)) => super::scr_direct::screen_answer(action),
-        Some(Answer::Save(save)) => super::question_answers_ffi::submit_save(save),
+        Some(Answer::Question(question)) => super::question_answers_ffi::dispatch(question, sim_world),
+        Some(Answer::Boot { player, accepted }) => super::lobby_form_ffi::answer_boot(player, accepted, sim_world),
+        Some(Answer::Localization(job)) => super::editor_selt_ffi::post_localization(job, sim_world),
+        Some(Answer::Screen(action)) => super::scr_direct::screen_answer(action, sim_world),
+        Some(Answer::Save(save)) => super::question_answers_ffi::submit_save(save, sim_world),
         Some(Answer::Delete(target)) => crate::screens::save_load_ffi::delete_answered(target),
         None => {}
     }

@@ -358,11 +358,11 @@ impl SettingsHost for Driver {
         };
         self.line(format!("trigger {control} {trigger} {name}"));
     }
-    fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>) {
+    fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>, sim_world: &mut ee_sim::World) {
         self.line(format!("trigger {slider} 1000 slider {label} 3f800000 0"));
         let mut strings = Vec::new();
         if let Some(id) = off {
-            let s = self.string(id);
+            let s = self.string(id, sim_world);
             strings.push(format!("00000000:'{}'", text(&s)));
         }
         self.sliders_set.push((slider, strings));
@@ -373,20 +373,20 @@ impl SettingsHost for Driver {
     fn set_music_file(&mut self, t: &[u8]) {
         self.music = text(t);
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.line(format!("string {id}"));
         format!("S{id}").into_bytes()
     }
-    fn question(&mut self, t: &[u8]) {
+    fn question(&mut self, t: &[u8], _sim_world: &mut ee_sim::World) {
         self.line(format!("question '{}' 1 5 1 0", text(t)));
     }
-    fn pop(&mut self) {
+    fn pop(&mut self, _sim_world: &mut ee_sim::World) {
         self.line("pop".into());
     }
-    fn call(&mut self, op: u32) {
-        self.call_with(op, 0, 0);
+    fn call(&mut self, op: u32, sim_world: &mut ee_sim::World) {
+        self.call_with(op, 0, 0, sim_world);
     }
-    fn call_with(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call_with(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_CLOSE_FORM => self.line("closeform 0".into()),
             EE_SCREENS_OP_DISPLAY_CHANGED => self.line("displaychanged 0".into()),
@@ -483,7 +483,7 @@ impl SettingsHost for Driver {
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
         self.settings.r = *settings;
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         let of = |d: &Driver| if arg != 0 { d.defaults.clone() } else { d.settings.clone() };
         let s: String = match which {
             EE_SCREENS_TEXT_RASTERIZER_SETTING => of(self).rasterizer,
@@ -505,7 +505,7 @@ impl SettingsHost for Driver {
         };
         s.into_bytes()
     }
-    fn put_text(&mut self, which: u32, _: u32, t: &[u8]) {
+    fn put_text(&mut self, which: u32, _: u32, t: &[u8], _sim_world: &mut ee_sim::World) {
         match which {
             EE_SCREENS_TEXT_RASTERIZER_SETTING => self.settings.rasterizer = text(t),
             EE_SCREENS_TEXT_AUDIO_DEVICE => self.settings.device = text(&t[..t.len().min(127)]),
@@ -557,6 +557,7 @@ fn fields(line: &str) -> HashMap<&str, &str> {
 
 #[test]
 fn replays_the_cpp_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let lines: Vec<&str> = GOLDEN.lines().collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("case ")).collect();
     assert_eq!(starts.len(), 2000);
@@ -621,7 +622,7 @@ fn replays_the_cpp_golden() {
         d.displays = parse_displays(lines[a + 8]);
         d.out = lines[a..a + 9].iter().map(|x| x.to_string()).collect();
         d.sliders_set.clear();
-        let result = dispatch(&mut d, &state, KINDS[kind]).unwrap();
+        let result = dispatch(&mut d, &state, KINDS[kind], sim_world).unwrap();
         let music = d.music.clone();
         let sens = d.sensitivity;
         let (cond, cs, mixer) = (d.conductor, d.conductor_state, d.mixer);

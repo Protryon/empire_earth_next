@@ -42,27 +42,39 @@ pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
 
 /// `EEUserInterface::ResizeGameScreen`: the game screen resized (unless the size is unchanged and not forced), the
 /// forms laid out again and the mini map redrawn.
-pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(c: &mut C, width: u32, height: u32, force: bool, flag: bool) {
+pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(
+    c: &mut C,
+    width: u32,
+    height: u32,
+    force: bool,
+    flag: bool,
+    sim_world: &mut ee_sim::World,
+) {
     if width == c.game_window_width() && height == c.game_window_height() && !force {
         return;
     }
-    c.change_game_screen(width, height, flag);
+    c.change_game_screen(width, height, flag, sim_world);
     c.manager_relayout_all();
-    if !c.mini_map() {
+    if !c.mini_map(sim_world) {
         return;
     }
     c.world_write_lock();
-    c.mini_map_redraw_all();
+    c.mini_map_redraw_all(sim_world);
     c.world_write_unlock();
 }
 
 /// `EEUserInterface::ChangeRasterizer`: the screens released, the old rasterizer deactivated, the new one set and
 /// the game screen at the menus' size.
-pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, rasterizer: i32, screen: i32) {
-    c.game_window_client_origin();
+pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(
+    c: &mut C,
+    rasterizer: i32,
+    screen: i32,
+    sim_world: &mut ee_sim::World,
+) {
+    c.game_window_client_origin(sim_world);
     let mut i = 0;
     while i < c.rasterizer_screen_count() {
-        c.rasterizer_release_screen(i);
+        c.rasterizer_release_screen(i, sim_world);
         i += 1;
     }
     c.delete_effect_batch_buffers();
@@ -71,12 +83,16 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, rasterizer: i32, scr
     c.rasterizer_select(rasterizer);
     c.gfx_post_set_rasterizer(screen);
     let (w, h) = (c.menu_width(), c.menu_height());
-    resize_game_screen(c, w, h, true, false);
+    resize_game_screen(c, w, h, true, false, sim_world);
 }
 
 /// `EEUserInterface::UpdateInterface`: the keyboard and mouse input, the UI under the world's read lock, then the
 /// queued actions.
-pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C, process: impl FnOnce(&mut C)) {
+pub(crate) fn update_interface<C: Cpp + ?Sized>(
+    c: &mut C,
+    process: impl FnOnce(&mut C, &mut ee_sim::World),
+    sim_world: &mut ee_sim::World,
+) {
     c.keyboard_refresh();
     c.mouse_input_lock_enter();
     c.mouse_refresh();
@@ -84,10 +100,10 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C, process: impl FnOnce(
     c.mouse_input_lock_leave();
     c.world_read_lock();
     if !c.lobby_shown() {
-        c.manager_update_ui();
+        c.manager_update_ui(sim_world);
     }
     c.world_read_unlock();
-    process(c);
+    process(c, sim_world);
 }
 
 /// A message's text from the language strings (the original's `GetString` then `DisplayMessage`).
@@ -97,13 +113,21 @@ fn message<C: Cpp + ?Sized>(c: &mut C, id: u32) {
 }
 
 /// A new client for the communications (its threads started).
-fn new_client<C: Cpp + ?Sized>(c: &mut C) {
-    c.new_client();
+fn new_client<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate::sim_world::WorldCell) {
+    c.new_client(world_cell);
     c.client_start_threads();
 }
 
 /// `ee_screenscpp_ui_game`'s case `op` on the UI object `ui`, `None` for one that is not here.
-pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn ui_game<C: Cpp + ?Sized>(
+    c: &mut C,
+    ui: usize,
+    op: u32,
+    a: i64,
+    b: i64,
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) -> Option<i64> {
     Some(match op {
         EE_SCREENS_UG_OP_GRAPHICS => {
             if a != 0 {
@@ -123,9 +147,9 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         }
         EE_SCREENS_UG_OP_OPTIONS_LOCK => {
             if a != 0 {
-                c.options_write_lock();
+                c.options_write_lock(sim_world);
             } else {
-                c.options_write_unlock();
+                c.options_write_unlock(sim_world);
             }
             0
         }
@@ -133,20 +157,20 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             let p = a as u32;
             match b {
                 EE_SCREENS_UG_PLAYER_HERDS => {
-                    c.player_register_herds(p);
-                    c.player_assign_herds(p);
+                    c.player_register_herds(p, sim_world, world_cell);
+                    c.player_assign_herds(p, sim_world, world_cell);
                 }
                 EE_SCREENS_UG_PLAYER_TOWNS => {
-                    c.player_register_towns(p);
-                    c.player_assign_towns(p);
+                    c.player_register_towns(p, sim_world, world_cell);
+                    c.player_assign_towns(p, sim_world, world_cell);
                 }
                 _ => return None,
             }
             0
         }
         EE_SCREENS_UG_OP_MINI_MAP => {
-            c.mini_map_redraw();
-            c.mini_map_refresh();
+            c.mini_map_redraw(sim_world);
+            c.mini_map_refresh(sim_world);
             0
         }
         EE_SCREENS_UG_OP_GAME_VIEW => {
@@ -162,12 +186,12 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             let mut extension = Vec::new();
             c.scenario_extension(Out::of(&mut extension));
             let name = [&b"ScenDefault"[..], &extension].concat();
-            c.select_default_scenario(Text::of(&name));
+            c.select_default_scenario(Text::of(&name), sim_world);
             0
         }
         EE_SCREENS_UG_OP_NEW_SERVER => {
             c.delete_communications();
-            c.new_local_server();
+            c.new_local_server(world_cell);
             c.server_start_threads();
             0
         }
@@ -231,22 +255,22 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             if a == 0 {
                 c.physics_post_init();
             } else {
-                c.physics_run_owed_ticks();
-                c.physics_init();
+                c.physics_run_owed_ticks(sim_world);
+                c.physics_init(sim_world);
             }
             0
         }
         EE_SCREENS_UG_OP_NEW_CLIENT => {
             if c.communications() != 0 {
                 c.delete_communications();
-                new_client(c);
+                new_client(c, world_cell);
             }
             0
         }
         EE_SCREENS_UG_OP_BOOT_CLIENT => {
             let action = c.boot_client_new(a as i32);
-            c.post_action(action);
-            c.action_dereference(action);
+            c.post_action(action, sim_world);
+            c.action_dereference(action, sim_world);
             0
         }
         EE_SCREENS_UG_OP_EDITOR_PAUSES => {
@@ -272,11 +296,11 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             0
         }
         EE_SCREENS_UG_OP_CIV_CHOOSE => {
-            c.civ_builder_button_blinking(false);
-            c.cbh_set_civ_chosen(true);
-            c.cbh_set_civ_locked(true);
+            c.civ_builder_button_blinking(false, sim_world);
+            c.cbh_set_civ_chosen(true, sim_world);
+            c.cbh_set_civ_locked(true, sim_world);
             // the form is model-backed (civ_choice.rs): its screen pushed, its open event run
-            c.civ_choice_push();
+            c.civ_choice_push(sim_world);
             0
         }
         _ => return None,
@@ -284,7 +308,13 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
 }
 
 /// `ee_screenscpp_ui_message`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i64> {
+pub(crate) fn ui_message<C: Cpp + ?Sized>(
+    c: &mut C,
+    op: u32,
+    a: i64,
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) -> Option<i64> {
     Some(match op {
         // (the copy lock, 0, is hud_views.rs')
         EE_SCREENS_UI_OP_LOCK => {
@@ -307,9 +337,9 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<
             // The editor owns the shared quick-save file. Loading reads from
             // disk and must not change the flags of an already queued save.
             let load = c.new_editor_quick_load();
-            c.post_action(load);
-            c.action_dereference(load);
-            c.action_dereference(a as usize);
+            c.post_action(load, sim_world);
+            c.action_dereference(load, sim_world);
+            c.action_dereference(a as usize, sim_world);
             0
         }
         EE_SCREENS_UI_OP_DIALOG_LOG => {
@@ -319,13 +349,13 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<
         EE_SCREENS_UI_OP_HOST_GONE => {
             c.set_quit_flag();
             let action = c.boot_client_host_gone_new();
-            c.post_action(action);
-            c.action_dereference(action);
+            c.post_action(action, sim_world);
+            c.action_dereference(action, sim_world);
             c.client_disconnect();
             if c.communications() != 0 {
                 c.delete_communications();
             }
-            new_client(c);
+            new_client(c, world_cell);
             0
         }
         _ => return None,

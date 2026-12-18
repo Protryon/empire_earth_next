@@ -237,14 +237,15 @@ impl<'a> TickDriver<'a> {
 
     /// Each preceding notice may retire the arena. A stale timer cannot
     /// fire on the replacement or consume an interval from its clock.
-    fn timer<R: Default>(&self, check: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.owner.update(|world| {
+    fn timer<R: Default>(&self, check: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R {
+        {
+            let world = &mut *sim_world;
             if std::ptr::eq(world.shared.clock.as_ref(), self.clock) {
                 check(world)
             } else {
                 R::default()
             }
-        })
+        }
     }
 
     /// Immediately after activation, decide whether to query the UI and
@@ -253,16 +254,21 @@ impl<'a> TickDriver<'a> {
         self.civilization_enabled
     }
 
-    pub fn civilization(self, inputs: CivilizationInputs) -> (ResourceCheck<'a>, CivTimer) {
-        let timer = self.timer(|world| world.update_physics(|saved| inputs.consume(saved)));
+    pub fn civilization(
+        self,
+        inputs: CivilizationInputs,
+        sim_world: &mut crate::World,
+    ) -> (ResourceCheck<'a>, CivTimer) {
+        let timer = self.timer(|world| world.update_physics(|saved| inputs.consume(saved)), sim_world);
         (ResourceCheck(self), timer)
     }
 }
 
 impl<'a> ResourceCheck<'a> {
-    pub fn after_civilization(self) -> WeatherStep<'a> {
+    pub fn after_civilization(self, sim_world: &mut crate::World) -> WeatherStep<'a> {
         let delay = resource_delay(&self.0.data);
-        let resources_due = self.0.timer(|world| world.update_physics(|saved| saved.resource_timer_due(delay)));
+        let resources_due =
+            self.0.timer(|world| world.update_physics(|saved| saved.resource_timer_due(delay)), sim_world);
         WeatherStep { tick: self.0, resources_due }
     }
 }
@@ -275,14 +281,71 @@ impl<'a> WeatherStep<'a> {
             && local.is_some_and(|p| super::player_civ::has_power(&self.tick.data, p, power))
     }
 
-    pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
+    pub fn weather(
+        self,
+        time_of_day: f32,
+        yaw: f32,
+        manager: Option<WeatherManager>,
+        sim_world: &mut crate::World,
+    ) -> (StormStep<'a>, Weather) {
+        let sample = self.sample_weather(time_of_day, manager, sim_world);
+        self.finish_weather(yaw, manager, sample, sim_world)
+    }
+
+    fn sample_weather(
+        &self,
+        time_of_day: f32,
+        manager: Option<WeatherManager>,
+        sim_world: &mut crate::World,
+    ) -> Option<WeatherDraw> {
         // Resolve the installed manager and consume daylight together.
-        let sample = self.tick.timer(|world| {
-            let deadline = weather_deadline(world, manager);
-            let sample = world.update_physics(|saved| saved.prepare_weather(time_of_day, deadline));
-            Some(WeatherDraw::prepare(world, sample))
-        });
-        self.finish_weather(yaw, manager, sample)
+        self.tick.timer(
+            |world| {
+                let deadline = weather_deadline(world, manager);
+                let sample = world.update_physics(|saved| saved.prepare_weather(time_of_day, deadline));
+                Some(WeatherDraw::prepare(world, sample))
+            },
+            sim_world,
+        )
+    }
+
+    /// Daylight is visible to output handlers before wind is sampled.
+    pub fn weather_connected(
+        self,
+        time_of_day: f32,
+        yaw: f32,
+        manager: Option<WeatherManager>,
+        store: &crate::world::game_hooks::WorldStore,
+        sink: &dyn crate::world::game_hooks::OutputSink,
+    ) -> (StormStep<'a>, Weather) {
+        let (sample, batch) =
+            store.commit_at(std::panic::Location::caller(), |world| self.sample_weather(time_of_day, manager, world));
+        if let Some(batch) = batch {
+            sink.deliver(batch);
+        }
+        let sample = self.complete_sample(store, sample);
+        store.update(|world| self.finish_weather(yaw, manager, sample, world))
+    }
+
+    fn complete_sample(
+        &self,
+        store: &crate::world::game_hooks::WorldStore,
+        sample: Option<WeatherDraw>,
+    ) -> Option<WeatherDraw> {
+        sample.and_then(|mut sample| {
+            if sample.wind.is_none() {
+                let session = self.tick.owner.tick_session()?;
+                let (draw, notice) = store.inspect(|world| {
+                    std::ptr::eq(world.shared.as_ref(), session).then(|| session.random.begin_draw())
+                })?;
+                notice.deliver();
+                if !store.inspect(|world| std::ptr::eq(world.shared.as_ref(), session)) {
+                    return None;
+                }
+                sample.wind = Some(draw);
+            }
+            Some(sample)
+        })
     }
 
     fn finish_weather(
@@ -290,6 +353,7 @@ impl<'a> WeatherStep<'a> {
         yaw: f32,
         manager: Option<WeatherManager>,
         sample: Option<WeatherDraw>,
+        sim_world: &mut crate::World,
     ) -> (StormStep<'a>, Weather) {
         let input = sample.and_then(|WeatherDraw { sample, wind }| {
             let draw = match wind {
@@ -299,7 +363,7 @@ impl<'a> WeatherStep<'a> {
                     if !std::ptr::eq(session.clock.as_ref(), self.tick.clock) {
                         return None;
                     }
-                    self.tick.owner.draw_after_delivery(session)?
+                    self.tick.owner.draw_after_delivery(session, sim_world)?
                 }
             };
             Some((sample, draw))
@@ -322,7 +386,7 @@ impl<'a> WeatherStep<'a> {
 impl<'a> StormStep<'a> {
     /// Consume the admitted time once. Storm callbacks can change the
     /// game speed used for subsequent deadlines, but not the sampled time.
-    pub fn advance_storms(self) -> (PathStep<'a>, Option<StormUpdate>) {
+    pub fn advance_storms(self, sim_world: &mut crate::World) -> (PathStep<'a>, Option<StormUpdate>) {
         let Self { tick, due } = self;
         let update = due.map(|DueStorms { manager, mut schedule, time }| {
             let changes = crate::world::environment::Storms::advance_storms(
@@ -332,6 +396,7 @@ impl<'a> StormStep<'a> {
                 tick.recording,
                 tick.random,
                 &mut schedule,
+                sim_world,
             );
             StormUpdate { manager, schedule, changes }
         });
@@ -340,50 +405,96 @@ impl<'a> StormStep<'a> {
 }
 
 impl<'a> PathStep<'a> {
-    pub fn after_weather(self) -> AreaCheck<'a> {
-        self.after_weather_in(false)
+    pub fn after_weather(self, sim_world: &mut crate::World) -> AreaCheck<'a> {
+        self.after_weather_in(false, sim_world)
     }
 
-    fn after_weather_in(self, cinematic: bool) -> AreaCheck<'a> {
-        use crate::tech::area_manager::{AreaSweep, Callback};
-        let tick = self.0;
-        let owner = tick.owner;
-        if let Some(mut paths) = PathUpdate::begin(owner) {
-            while let Some(mut edit) = paths.run() {
+    fn paths(owner: &dyn GameWorld, sim_world: &mut crate::World) {
+        if let Some(mut paths) = PathUpdate::begin(owner, sim_world) {
+            while let Some(mut edit) = paths.run(sim_world) {
                 // Every capture can use the published queues. Resume
                 // the same repair only after its writer returns.
-                while let Some(output) = owner.update(|world| edit.advance(world)) {
+                while let Some(output) = edit.advance(sim_world) {
                     let Some(repair) = output.commit() else { break };
                     edit = PathMutation::Repair(repair);
                 }
             }
         }
+    }
+
+    pub fn after_weather_connected(
+        self,
+        store: &crate::world::game_hooks::WorldStore,
+        sink: &dyn crate::world::game_hooks::OutputSink,
+    ) -> AreaCheck<'a> {
+        use crate::tech::area_manager::AreaSweep;
+        let tick = self.0;
+        let ((), batch) = store.commit_at(std::panic::Location::caller(), |world| Self::paths(tick.owner, world));
+        if let Some(batch) = batch {
+            sink.deliver(batch);
+        }
+        let (area_due, batch) =
+            store.commit_at(std::panic::Location::caller(), |world| tick.timer(crate::World::area_check_due, world));
+        if let Some(batch) = batch {
+            sink.deliver(batch);
+        }
+        if area_due {
+            let mut sweep = AreaSweep::default();
+            loop {
+                let (more, batch) = store.commit_at(std::panic::Location::caller(), |world| {
+                    let Some(callback) =
+                        tick.timer(|world| sweep.advance(world, PhysicsTick::AREA_PERIOD_MS, false), world)
+                    else {
+                        return false;
+                    };
+                    sweep.deliver(tick.owner, callback, world);
+                    true
+                });
+                if let Some(batch) = batch {
+                    sink.deliver(batch);
+                }
+                if !more {
+                    break;
+                }
+            }
+        }
+        AreaCheck { area_due, tick }
+    }
+
+    fn after_weather_in(self, cinematic: bool, sim_world: &mut crate::World) -> AreaCheck<'a> {
+        use crate::tech::area_manager::{AreaSweep, Callback};
+        let tick = self.0;
+        let owner = tick.owner;
+        Self::paths(owner, sim_world);
         // The path guard must be released before an area effect can change a unit.
         let mut area_due = false;
         let mut sweep = AreaSweep::default();
-        while let Some(callback) = tick.timer(|world| {
-            if !area_due {
-                area_due = world.area_check_due();
+        while let Some(callback) = tick.timer(
+            |world| {
                 if !area_due {
-                    return None;
+                    area_due = world.area_check_due();
+                    if !area_due {
+                        return None;
+                    }
+                    // Deliver pending path outputs before reading the roster. Yield
+                    // only once: standalone owners retain outputs for their caller.
+                    if world.has_outputs() {
+                        return Some(Callback::Publish);
+                    }
                 }
-                // Deliver pending path outputs before reading the roster. Yield
-                // only once: standalone owners retain outputs for their caller.
-                if world.has_outputs() {
-                    return Some(Callback::Publish);
-                }
-            }
-            sweep.advance(world, PhysicsTick::AREA_PERIOD_MS, cinematic)
-        }) {
-            sweep.deliver(owner, callback);
+                sweep.advance(world, PhysicsTick::AREA_PERIOD_MS, cinematic)
+            },
+            sim_world,
+        ) {
+            sweep.deliver(owner, callback, sim_world);
         }
         AreaCheck { area_due, tick }
     }
 }
 
 impl<'a> AreaCheck<'a> {
-    pub fn after_area(self) -> PlayerUpdate<'a> {
-        let shift_due = self.tick.timer(crate::World::shift_check_due);
+    pub fn after_area(self, sim_world: &mut crate::World) -> PlayerUpdate<'a> {
+        let shift_due = self.tick.timer(crate::World::shift_check_due, sim_world);
         PlayerUpdate { shift_due, tick: self.tick }
     }
 }
@@ -391,11 +502,15 @@ impl<'a> AreaCheck<'a> {
 impl<'a> PlayerUpdate<'a> {
     /// Sample the sweep clock inside the caller's output scope. Return the
     /// capture result separately so delivery finishes before error handling.
-    pub fn update_units(self, roster: Option<WorldView<'_>>) -> (AfterUnits<'a>, Result<(), Divergence>) {
+    pub fn update_units(
+        self,
+        roster: Option<WorldView<'_>>,
+        sim_world: &mut crate::World,
+    ) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;
         let mut updates = super::player_tick::UnitUpdates::new(roster, self.tick.recording);
-        while let Some(phase) = updates.run(owner) {
-            owner.update(|world| phase.prepare(world));
+        while let Some(phase) = updates.run(owner, sim_world) {
+            phase.prepare(sim_world);
         }
         // Only the capture footer needs the post-callback tick count.
         let result = if self.tick.recording.active() {
@@ -425,8 +540,8 @@ impl<'a> AfterUnits<'a> {
 impl<'a> CalamityPhase<'a> {
     /// Finish the live list, including orders appended by earlier casts,
     /// before sampling the clock for logging and AI.
-    pub fn after_calamities(mut self) -> TickLog<'a> {
-        self.casts.advance(self.tick.owner);
+    pub fn after_calamities(mut self, sim_world: &mut crate::World) -> TickLog<'a> {
+        self.casts.advance(self.tick.owner, sim_world);
         TickLog { time: self.tick.clock.saved().mGameTime as u32, tick: self.tick }
     }
 }
@@ -445,11 +560,40 @@ impl TickLog<'_> {
 impl TickCompletion<'_> {
     /// Flush outstanding work and return whether this session has a
     /// one-shot game-start notification for the UI.
-    pub fn finish(self, end_ms: u32) -> bool {
-        self.finish_round(end_ms, None)
+    pub fn finish(self, end_ms: u32, sim_world: &mut crate::World) -> bool {
+        self.finish_round(end_ms, None, sim_world)
     }
 
-    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) -> bool {
-        active::finish_tick(self.owner, manager, self.clock, end_ms)
+    /// Complete placement and deliver its notifications before consuming the start flag.
+    pub fn finish_connected(
+        self,
+        end_ms: u32,
+        store: &crate::world::game_hooks::WorldStore,
+        sink: &dyn crate::world::game_hooks::OutputSink,
+    ) -> bool {
+        let current = |world: &crate::World| std::ptr::eq(self.clock, world.shared.clock.as_ref());
+        // A pending callback can replace the session before placement begins.
+        let ((), pending) = store.commit_at(std::panic::Location::caller(), |_| ());
+        if let Some(batch) = pending {
+            sink.deliver(batch);
+        }
+        let ((), batch) = store.commit_at(std::panic::Location::caller(), |world| {
+            if current(world) {
+                active::flush_world(self.owner, world);
+            }
+        });
+        if let Some(batch) = batch {
+            sink.deliver(batch);
+        }
+        store.update(|world| current(world) && world.finish_physics_tick(end_ms))
+    }
+
+    fn finish_round(
+        self,
+        end_ms: u32,
+        manager: Option<crate::ids::ScenarioManagerId>,
+        sim_world: &mut crate::World,
+    ) -> bool {
+        active::finish_tick(self.owner, manager, self.clock, end_ms, sim_world)
     }
 }

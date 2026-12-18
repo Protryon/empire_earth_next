@@ -36,8 +36,8 @@ impl FinalRelease {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        super::cu_fwd_view::finish_release(owner, self.unit, self.release);
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        super::cu_fwd_view::finish_release(owner, self.unit, self.release, sim_world);
     }
 }
 
@@ -288,8 +288,13 @@ fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
 pub trait RecordQuery: Copy {
     type Value;
     fn resolve(self, world: &World, unit: u64) -> Self::Value;
-    fn live_in(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Self::Value {
-        owner.inspect(|world| self.resolve(world, unit))
+    fn live_in(
+        self,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &crate::World,
+    ) -> Self::Value {
+        self.resolve(sim_world, unit)
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;

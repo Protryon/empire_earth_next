@@ -51,7 +51,7 @@ impl Mock {
 
 impl LfHost for Mock {
     type Model = u64;
-    fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+    fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R, _sim_world: &crate::World) -> R {
         self.reads.set(self.reads.get() + 1);
         read(&self.world)
     }
@@ -117,10 +117,11 @@ fn tile_line_records_its_input_and_tiles() {
 
 #[test]
 fn a_near_or_skipping_shot_asks_nothing_of_the_walls() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: true, ..Default::default() };
     let a = m.unit(10);
     let b = m.unit(20);
-    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above);
+    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above, sim_world);
     assert!(!blocked);
     assert_eq!(blocker, None);
     assert!(m.walls.is_empty());
@@ -131,6 +132,7 @@ fn a_near_or_skipping_shot_asks_nothing_of_the_walls() {
 
 #[test]
 fn high_fire_skips_range_records_but_not_shot_records() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: true, ..Default::default() };
     let a = m.unit(10);
     let b = m.unit(20);
@@ -140,14 +142,15 @@ fn high_fire_skips_range_records_but_not_shot_records() {
     m.edit(a).rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.mUnitClass = Some(id);
-    assert!(!line_to_unit_blocked(&mut m, a, b, LineCheck::Range, Mock::tile_top_above).0);
+    assert!(!line_to_unit_blocked(&mut m, a, b, LineCheck::Range, Mock::tile_top_above, sim_world).0);
     assert!(m.records.is_empty());
-    assert!(!line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above).0);
+    assert!(!line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above, sim_world).0);
     assert_eq!(m.records[0].tag, TAG_CBLB);
 }
 
 #[test]
 fn a_blocking_wall_is_the_blocker() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: true, above: true, ..Default::default() };
     let a = m.unit(10);
     let b = m.unit(20);
@@ -158,7 +161,7 @@ fn a_blocking_wall_is_the_blocker() {
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.mUnitClass = Some(id);
     m.edit(b).rts.mTileX = 6;
-    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above);
+    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, LineCheck::Shot, Mock::tile_top_above, sim_world);
     assert!(blocked);
     assert_eq!(blocker, Some(m.wall));
     assert!(!m.walls.is_empty());
@@ -172,28 +175,30 @@ fn a_blocking_wall_is_the_blocker() {
 
 #[test]
 fn the_weapon_point_walks_the_model_chain() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     let a = m.unit(1);
     let tag = m.tag(50);
     m.steps = 2;
     m.edit(a).physical_model.frame = 4;
     let capture = m.active_capture(&m.world);
-    assert!(start_height(&mut m, &capture, a, false).is_finite());
+    assert!(start_height(&mut m, &capture, a, false, sim_world).is_finite());
     assert_eq!(m.reads.get(), 1);
     assert_eq!(m.chains, [(tag, 4)]);
     assert_eq!(m.boxes, 0);
-    start_height(&mut m, &capture, a, false);
+    start_height(&mut m, &capture, a, false, sim_world);
     assert_eq!(m.boxes, 1);
 }
 
 #[test]
 fn missing_and_empty_tag_lists_capture_distinct_states() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::recording();
     let a = m.unit(1);
     let capture = m.active_capture(&m.world);
-    start_height(&mut m, &capture, a, false);
+    start_height(&mut m, &capture, a, false, sim_world);
     m.part.tag_count = Some(0);
-    start_height(&mut m, &capture, a, false);
+    start_height(&mut m, &capture, a, false, sim_world);
     assert_eq!(m.boxes, 2);
     assert_eq!(words(&m.records[0])[1], 0);
     assert_eq!(words(&m.records[1])[1], 1);
@@ -201,6 +206,7 @@ fn missing_and_empty_tag_lists_capture_distinct_states() {
 
 #[test]
 fn a_turret_reads_its_angle_when_found() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::recording();
     let a = m.unit(1);
     m.edit(a).complex.mTurretAngles.push(0.5);
@@ -208,28 +214,29 @@ fn a_turret_reads_its_angle_when_found() {
     m.part.turrets = 1;
     m.part.turret_models.push(Some(tag.0));
     let capture = m.active_capture(&m.world);
-    start_height(&mut m, &capture, a, false);
+    start_height(&mut m, &capture, a, false, sim_world);
     assert_eq!(&words(&m.records[0])[19..21], &[1, 0.5_f32.to_bits() as i32]);
     assert_eq!(m.chains, [(tag, 0)]);
     m.edit(a).complex.mTurretAngles.clear();
     m.tag(9);
     m.part.turrets = 1;
-    start_height(&mut m, &capture, a, false);
+    start_height(&mut m, &capture, a, false, sim_world);
     assert_eq!(&words(&m.records[1])[19..21], &[0, 0]);
 }
 
 #[test]
 fn target_top_needs_a_complex_unit() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     let a = m.unit(1);
     m.edit(a).unit.mComplexUnit = None;
-    assert_eq!(target_top(&mut m, a).present, 0);
+    assert_eq!(target_top(&mut m, a, sim_world).present, 0);
     let b = m.unit(2);
     m.edit(b).unit.mHitPoints = 7;
     m.edit(b).physical_model.location.m[2][3] = 4.;
     m.edit(a).unit.mComplexUnit = m.edit(b).unit.mComplexUnit;
     assert_eq!(m.models.get(), 0);
-    let t = target_top(&mut m, a);
+    let t = target_top(&mut m, a, sim_world);
     assert_eq!((m.reads.get(), m.models.get()), (2, 1));
     assert_eq!((t.present, t.box_top, t.hit_points, t.z), (1, 1.5, 7, 4.));
 }

@@ -48,8 +48,10 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let archive = TerrainArchive::decode(&terrain).unwrap();
     target.update(|world| archive.install(world)).unwrap();
     assert_eq!(target.inspect(TerrainArchive::save).unwrap(), terrain);
-    let schedule =
-        StormSchedule::restore_checkpoint(&target, MANAGER, StormSchedule::default().max_storms, &storms).unwrap();
+    let schedule = target.update(|sim_world| {
+        StormSchedule::restore_checkpoint(&target, MANAGER, StormSchedule::default().max_storms, &storms, sim_world)
+            .unwrap()
+    });
     let mut restored = Climate { manager: WeatherManager::Installed { manager: MANAGER, schedule } };
     assert_eq!(restored.save(&target).unwrap(), storms);
     for _ in 0..10 {
@@ -108,13 +110,16 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
     assert_eq!(TerrainArchive::save(&world).unwrap(), bytes);
     let target = WorldStore::new(world);
     for kind in [STORM_RAIN, STORM_SNOW] {
-        let route = StormRoute::choose_standalone(
-            &target,
-            kind.into(),
-            &target.shared().random,
-            PlayerId::new(1).unwrap(),
-            &terrain,
-        );
+        let route = target.update(|sim_world| {
+            StormRoute::choose_standalone(
+                &target,
+                kind.into(),
+                &target.shared().random,
+                PlayerId::new(1).unwrap(),
+                &terrain,
+                sim_world,
+            )
+        });
         assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
     }
 }
@@ -490,7 +495,7 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     let store = WorldStore::new(target);
     use ee_sim::units::dm_body::{game::Game, ImageSweep};
     let sweep = store.inspect(|w| ImageSweep::prepare(w, w.player_handle(slot)));
-    sweep.apply(&mut Game::for_owner(&store));
+    store.update(|sim_world| sweep.apply(&mut Game::for_owner(&store), sim_world));
     store.inspect(|w| {
         assert!(w.doppelganger(first).is_none() && w.doppelganger(second).is_none());
         for index in [2, 9, 143] {

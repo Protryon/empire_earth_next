@@ -116,7 +116,12 @@ impl super::build::Foundation {
 }
 
 impl FoundationEffect {
-    pub(super) fn run(self, owner: &dyn GameWorld, outer: u64) -> Option<super::build::Foundation> {
+    pub(super) fn run(
+        self,
+        owner: &dyn GameWorld,
+        outer: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<super::build::Foundation> {
         use super::build::Foundation;
         match self {
             Self::Wonder(target) => Some(Foundation::AfterWonder(target)),
@@ -125,31 +130,39 @@ impl FoundationEffect {
                 Some(Foundation::AfterSelection(unit))
             }
             Self::Load { unit, child } => {
-                load_media(owner, unit, child);
+                load_media(owner, unit, child, sim_world);
                 if child {
-                    super::cu_small::show_finished_part(&mut super::cu_body::game::Game::for_owner(owner), unit);
+                    super::cu_small::show_finished_part(
+                        &mut super::cu_body::game::Game::for_owner(owner),
+                        unit,
+                        sim_world,
+                    );
                 }
                 Some(Foundation::Next(unit))
             }
             Self::Finished => {
-                super::cu_small::part_finished(&mut super::cu_body::game::Game::for_owner(owner), outer);
+                super::cu_small::part_finished(&mut super::cu_body::game::Game::for_owner(owner), outer, sim_world);
                 None
             }
         }
     }
 }
 
-fn load_media(owner: &dyn GameWorld, unit: u64, child: bool) {
-    super::unit_calls::game::load_media(owner, unit, false);
+fn load_media(owner: &dyn GameWorld, unit: u64, child: bool, sim_world: &mut crate::World) {
+    super::unit_calls::game::load_media(owner, unit, false, sim_world);
     // Model callbacks may have replaced the class. The preload only posts
     // a message, so a child can prepare its sight from this same record.
     let source = super::unit_queries::UnitQueries { unit, class: 0 };
-    let (unload, sight) = source.inspect_target_for(owner, |t| {
-        let sight = if child { super::sight_host::PreparedSight::complex(t.world, unit, None) } else { None };
-        (super::tech_cases::UnitPreload::class(t.world, unit, false), sight)
-    });
+    let (unload, sight) = source.inspect_target_for(
+        owner,
+        |t| {
+            let sight = if child { super::sight_host::PreparedSight::complex(t.world, unit, None) } else { None };
+            (super::tech_cases::UnitPreload::class(t.world, unit, false), sight)
+        },
+        sim_world,
+    );
     unload.post();
     if let Some((prepared, point)) = sight {
-        prepared.run(owner, point, true);
+        prepared.run(owner, point, true, sim_world);
     }
 }

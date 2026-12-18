@@ -59,126 +59,31 @@ pub const EE_APP_CAMERA_UPDATE_DONE: i32 = 0;
 pub const EE_APP_CAMERA_UPDATE_VIEW: i32 = 1;
 pub const EE_APP_CAMERA_UPDATE_ORTHO: i32 = 2;
 
-/// `EECameraControl`'s plain members, in the class's order (the key list and the two unit handles stay C++).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeAppCameraFields {
-    /// the start orientations (slerped to `mQ04C`/`mQ05C`)
-    pub mQ014: GeQuaternion,
-    pub mQ024: GeQuaternion,
-    /// the start points (lerped to `mEndOffset`/`mEndFocus`)
-    pub mStartOffset: Ge3DPoint,
-    pub mStartFocus: Ge3DPoint,
-    /// the target key's orientations
-    pub mQ04C: GeQuaternion,
-    pub mQ05C: GeQuaternion,
-    pub mEndOffset: Ge3DPoint,
-    pub mEndFocus: Ge3DPoint,
-    pub mView: GeTransformation,
-    /// x = -10000: none
-    pub mTargetPoint: Ge3DPoint,
-    pub mFraction: f32,
-    pub mRate: f32,
-    /// 0 (near) .. 1 (far), past 1 with the port's farther zoom
-    pub mZoom: f32,
-    /// the key's hold time
-    pub mWait: f32,
-    pub mWaited: f32,
-    pub mTurnYaw: f32,
-    pub mTurnPitch: f32,
-    /// 3: the free camera mode
-    pub mMode: i32,
-    pub mPathIndex: i32,
-    pub mChanged: bool,
-    pub mIsFollowingUnitB: bool,
-    /// a path plays
-    pub mLocked: bool,
-    pub mB0FF: bool,
-}
-
-/// `EECameraKey`'s layout (ee/EECameraKey.h, 0xa4 bytes): the view and offset turns, the offset, the focus, the hold
-/// time, the speed (1 / duration) and the jump flag.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeAppCameraKey {
-    pub mT00: GeTransformation,
-    pub mT40: GeTransformation,
-    pub mOffset: Ge3DPoint,
-    pub mFocus: Ge3DPoint,
-    pub mWait: f32,
-    pub mRate: f32,
-    pub mChanged: bool,
-}
-
-impl Default for EeAppCameraKey {
-    /// `EECameraKey()`: two identities, two zero points (the hold time untouched there: 0 here)
-    fn default() -> Self {
-        EeAppCameraKey {
-            mT00: GeTransformation::IDENTITY,
-            mT40: GeTransformation::IDENTITY,
-            mOffset: Ge3DPoint::default(),
-            mFocus: Ge3DPoint::default(),
-            mWait: 0.0,
-            mRate: 0.0,
-            mChanged: false,
-        }
-    }
-}
-
-impl Default for EeAppCameraFields {
-    /// `EECameraControl()`: no target, mode 0, zoom 0.5, no path (the members its constructor leaves are 0 here)
-    fn default() -> Self {
-        let q = GeQuaternion { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-        EeAppCameraFields {
-            mQ014: q,
-            mQ024: q,
-            mStartOffset: Ge3DPoint::default(),
-            mStartFocus: Ge3DPoint::default(),
-            mQ04C: q,
-            mQ05C: q,
-            mEndOffset: Ge3DPoint::default(),
-            mEndFocus: Ge3DPoint::default(),
-            mView: GeTransformation::IDENTITY,
-            mTargetPoint: Ge3DPoint::new(NO_X, 0.0, 0.0),
-            mFraction: 0.0,
-            mRate: 0.0,
-            mZoom: 0.5,
-            mWait: 0.0,
-            mWaited: 0.0,
-            mTurnYaw: 0.0,
-            mTurnPitch: 0.0,
-            mMode: 0,
-            mPathIndex: -1,
-            mChanged: false,
-            mIsFollowingUnitB: false,
-            mLocked: false,
-            mB0FF: false,
-        }
-    }
-}
+pub use ee_sim::world::camera_targets::{EeAppCameraFields, EeAppCameraKey};
 
 /// The camera's C++ side: the followed units' handles, the key list and the world. Every call is a read or a write of
 /// something that is not the camera's record.
 pub trait CameraHost {
     /// the unit of a slot (`mUnitA`/`mUnitB`) when it resolves, else [`EE_APP_CAMERA_NO_UNIT`]
-    fn unit(&mut self, slot: u32) -> u32;
+    fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32;
     /// stores a slot's handle (no reference counting)
     fn set_unit(&mut self, slot: u32, id: u32);
-    fn reference(&mut self, id: u32);
-    fn dereference(&mut self, id: u32);
+    fn reference(&mut self, id: u32, sim_world: &mut ee_sim::World);
+    fn dereference(&mut self, id: u32, sim_world: &mut ee_sim::World);
     /// `EE_APP_CAMERA_EXISTS | ALIVE | ON_MAP` of a unit id (0 for one that does not resolve)
-    fn unit_state(&mut self, id: u32) -> u32;
+    fn unit_state(&mut self, id: u32, sim_world: &ee_sim::World) -> u32;
     /// a complex unit's container, else the unit itself
-    fn container(&mut self, id: u32) -> u32;
+    fn container(&mut self, id: u32, sim_world: &ee_sim::World) -> u32;
     /// `GetUnitPoint`: the model centre at camera-focus height, else the tile centre
-    fn unit_point(&mut self, id: u32) -> Ge3DPoint;
+    fn unit_point(&mut self, id: u32, sim_world: &ee_sim::World) -> Ge3DPoint;
     /// a complex unit that does not face the camera: its physical model's location (`GetUnitTurn`'s), else None
-    fn unit_location(&mut self, id: u32) -> Option<GeTransformation>;
+    fn unit_location(&mut self, id: u32, sim_world: &ee_sim::World) -> Option<GeTransformation>;
     /// the followed unit's speed times the game speed when it is a complex unit outside a cinematic (`GoTo`'s
     /// following), else None
-    fn follow_rate(&mut self, id: u32) -> Option<f32>;
+    fn follow_rate(&mut self, id: u32, sim_world: &ee_sim::World) -> Option<f32>;
     /// a unit of another player than the local one that the local player cannot see (false for one that does not
     /// resolve)
-    fn hidden(&mut self, id: u32) -> bool;
+    fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool;
     fn key_count(&mut self) -> usize;
     fn key(&mut self, index: usize) -> EeAppCameraKey;
     fn clear_keys(&mut self);
@@ -272,21 +177,21 @@ pub fn reset_path<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H) 
 }
 
 /// `ClearUnitA`: stops following the focused unit, releasing it.
-pub fn clear_unit_a<H: CameraHost + ?Sized>(h: &mut H) {
-    let id = h.unit(EE_APP_CAMERA_UNIT_A);
+pub fn clear_unit_a<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let id = h.unit(EE_APP_CAMERA_UNIT_A, sim_world);
     if id != EE_APP_CAMERA_NO_UNIT {
         h.set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
-        h.dereference(id);
+        h.dereference(id, sim_world);
     }
 }
 
 /// `ClearUnitB`: stops facing the target unit or point, releasing the unit.
-pub fn clear_unit_b<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H) {
-    let id = h.unit(EE_APP_CAMERA_UNIT_B);
+pub fn clear_unit_b<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, sim_world: &mut ee_sim::World) {
+    let id = h.unit(EE_APP_CAMERA_UNIT_B, sim_world);
     reset_target(c);
     if id != EE_APP_CAMERA_NO_UNIT {
         h.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
-        h.dereference(id);
+        h.dereference(id, sim_world);
     }
 }
 
@@ -329,10 +234,15 @@ pub fn keep_pose(c: &mut EeAppCameraFields) {
 }
 
 /// `GoTo`: the move from the current pose to a key, at a speed from the distances or the followed unit's velocity.
-pub fn go_to<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, key: &EeAppCameraKey) {
-    let a = h.unit(EE_APP_CAMERA_UNIT_A);
+pub fn go_to<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    key: &EeAppCameraKey,
+    sim_world: &ee_sim::World,
+) {
+    let a = h.unit(EE_APP_CAMERA_UNIT_A, sim_world);
     // the followed unit's speed is read only when following (as the original did)
-    let follow = if a != EE_APP_CAMERA_NO_UNIT { h.follow_rate(a) } else { None };
+    let follow = if a != EE_APP_CAMERA_NO_UNIT { h.follow_rate(a, sim_world) } else { None };
     let key = *key;
     keep_pose(c);
     c.mQ04C = GeQuaternion::from_transformation(&key.mT00);
@@ -376,11 +286,11 @@ fn end_key(c: &EeAppCameraFields) -> EeAppCameraKey {
 }
 
 /// `NextKey`: the path's next key (locking the camera), or the path's end.
-pub fn next_key<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H) {
+pub fn next_key<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, sim_world: &ee_sim::World) {
     c.mPathIndex = c.mPathIndex.wrapping_add(1);
     if c.mPathIndex >= 0 && (c.mPathIndex as usize) < h.key_count() {
         let key = h.key(c.mPathIndex as usize);
-        go_to(c, h, &key);
+        go_to(c, h, &key, sim_world);
         c.mLocked = true;
         return;
     }
@@ -388,18 +298,23 @@ pub fn next_key<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H) {
 }
 
 /// `StartPath`: plays the path from its first key, dropping the followed units (not while a path plays).
-pub fn start_path<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H) {
+pub fn start_path<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, sim_world: &mut ee_sim::World) {
     if c.mLocked {
         return;
     }
-    clear_unit_a(h);
-    clear_unit_b(c, h);
+    clear_unit_a(h, sim_world);
+    clear_unit_b(c, h, sim_world);
     c.mPathIndex = -1;
-    next_key(c, h);
+    next_key(c, h, sim_world);
 }
 
 /// `BuildView(step)`: the view at a point of the move, kept above the ground.
-pub fn build_view<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, step: f32) -> GeTransformation {
+pub fn build_view<H: CameraHost + ?Sized>(
+    c: &EeAppCameraFields,
+    h: &mut H,
+    step: f32,
+    sim_world: &ee_sim::World,
+) -> GeTransformation {
     let pose = EeGfxCameraPose {
         view_start: c.mQ014,
         view_end: c.mQ04C,
@@ -410,8 +325,8 @@ pub fn build_view<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, step
         start_focus: c.mStartFocus,
         end_focus: c.mEndFocus,
     };
-    let plain = h.unit(EE_APP_CAMERA_UNIT_A) == EE_APP_CAMERA_NO_UNIT
-        && h.unit(EE_APP_CAMERA_UNIT_B) == EE_APP_CAMERA_NO_UNIT
+    let plain = h.unit(EE_APP_CAMERA_UNIT_A, sim_world) == EE_APP_CAMERA_NO_UNIT
+        && h.unit(EE_APP_CAMERA_UNIT_B, sim_world) == EE_APP_CAMERA_NO_UNIT
         && h.flags() & EE_APP_CAMERA_FREE == 0
         && !c.mLocked;
     let front = h.front_clipping();
@@ -426,9 +341,14 @@ pub fn ground_point<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, li
 }
 
 /// `GetUnitTurn(unit)`: the unit's heading plus the follow turn and the zoom's pitch, else the current offset turn.
-pub fn unit_turn<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, id: u32) -> GeTransformation {
+pub fn unit_turn<H: CameraHost + ?Sized>(
+    c: &EeAppCameraFields,
+    h: &mut H,
+    id: u32,
+    sim_world: &ee_sim::World,
+) -> GeTransformation {
     let pitch = pitch(h, c.mZoom, c.mMode);
-    match h.unit_location(id) {
+    match h.unit_location(id, sim_world) {
         Some(mut location) => {
             location.m[0][3] = 0.0;
             location.m[1][3] = 0.0;
@@ -441,7 +361,13 @@ pub fn unit_turn<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, id: u
 }
 
 /// `Revolve(angles)`: turns the view turn by a yaw and a pitch as a new move.
-pub fn revolve<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, yaw: f32, pitch: f32) {
+pub fn revolve<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    yaw: f32,
+    pitch: f32,
+    sim_world: &ee_sim::World,
+) {
     if c.mLocked {
         return;
     }
@@ -449,11 +375,17 @@ pub fn revolve<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, yaw
     let result = rotation.compose(&ypr(0.0, pitch, 0.0));
     let mut key = end_key(c);
     key.mT00 = ypr(yaw, 0.0, 0.0).compose(&result);
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
 }
 
 /// `Rotate(angles)`: turns the offset turn by a yaw and a pitch as a new move.
-pub fn rotate<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, yaw: f32, pitch: f32) {
+pub fn rotate<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    yaw: f32,
+    pitch: f32,
+    sim_world: &ee_sim::World,
+) {
     if c.mLocked {
         return;
     }
@@ -461,19 +393,19 @@ pub fn rotate<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, yaw:
     let result = rotation.compose(&ypr(0.0, pitch, 0.0));
     let mut key = end_key(c);
     key.mT40 = ypr(yaw, 0.0, 0.0).compose(&result);
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
 }
 
 /// Whether a unit passed to `MoveTo` is usable: there, alive and on the map.
-fn usable<H: CameraHost + ?Sized>(h: &mut H, id: u32) -> bool {
+fn usable<H: CameraHost + ?Sized>(h: &mut H, id: u32, sim_world: &ee_sim::World) -> bool {
     let all = EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE | EE_APP_CAMERA_ON_MAP;
-    id != EE_APP_CAMERA_NO_UNIT && h.unit_state(id) & all == all
+    id != EE_APP_CAMERA_NO_UNIT && h.unit_state(id, sim_world) & all == all
 }
 
 /// Whether a container (or the unit itself) is on the map (`mTileX != -10000 && GetTileY() != -10000`).
-fn on_map<H: CameraHost + ?Sized>(h: &mut H, id: u32) -> bool {
+fn on_map<H: CameraHost + ?Sized>(h: &mut H, id: u32, sim_world: &ee_sim::World) -> bool {
     let all = EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ON_MAP;
-    id != EE_APP_CAMERA_NO_UNIT && h.unit_state(id) & all == all
+    id != EE_APP_CAMERA_NO_UNIT && h.unit_state(id, sim_world) & all == all
 }
 
 /// `MoveTo`'s arguments.
@@ -493,16 +425,21 @@ pub struct EeAppCameraMove {
 
 /// `MoveTo`: a move that focuses on a unit or point and faces another unit or point, optionally following them, with
 /// a zoom, a duration and a follow turn.
-pub fn move_to<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, m: &EeAppCameraMove) {
+pub fn move_to<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    m: &EeAppCameraMove,
+    sim_world: &mut ee_sim::World,
+) {
     let m = *m;
     let mut target = m.location_b;
     let mut unit_a = m.unit_a;
     let mut unit_b = m.unit_b;
     let mut turn = false;
-    if !usable(h, m.unit_a) {
+    if !usable(h, m.unit_a, sim_world) {
         unit_a = EE_APP_CAMERA_NO_UNIT;
     }
-    if !usable(h, m.unit_b) {
+    if !usable(h, m.unit_b, sim_world) {
         unit_b = EE_APP_CAMERA_NO_UNIT;
     }
     if c.mLocked {
@@ -526,57 +463,57 @@ pub fn move_to<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, m: 
         key.mOffset.y = (far - height) * zoom + height;
     }
     if unit_a != EE_APP_CAMERA_NO_UNIT {
-        if h.unit(EE_APP_CAMERA_UNIT_A) != EE_APP_CAMERA_NO_UNIT {
-            clear_unit_a(h);
+        if h.unit(EE_APP_CAMERA_UNIT_A, sim_world) != EE_APP_CAMERA_NO_UNIT {
+            clear_unit_a(h, sim_world);
         }
         if m.zoom >= -1.0 {
             c.mZoom = m.zoom;
         }
-        unit_a = h.container(unit_a);
-        if on_map(h, unit_a) {
-            if m.flag_a && h.unit(EE_APP_CAMERA_UNIT_A) != unit_a {
-                let alive = if h.unit(EE_APP_CAMERA_UNIT_A) != EE_APP_CAMERA_NO_UNIT {
-                    clear_unit_a(h);
-                    on_map(h, unit_a)
+        unit_a = h.container(unit_a, sim_world);
+        if on_map(h, unit_a, sim_world) {
+            if m.flag_a && h.unit(EE_APP_CAMERA_UNIT_A, sim_world) != unit_a {
+                let alive = if h.unit(EE_APP_CAMERA_UNIT_A, sim_world) != EE_APP_CAMERA_NO_UNIT {
+                    clear_unit_a(h, sim_world);
+                    on_map(h, unit_a, sim_world)
                 } else {
                     true
                 };
                 if alive {
                     h.set_unit(EE_APP_CAMERA_UNIT_A, unit_a);
-                    h.reference(unit_a);
+                    h.reference(unit_a, sim_world);
                 }
             }
-            key.mFocus = h.unit_point(unit_a);
+            key.mFocus = h.unit_point(unit_a, sim_world);
             if c.mMode == 3 || free {
                 key.mFocus.z += key.mOffset.y * FOLLOW_RISE;
             }
         }
     } else if m.location_a.x != NO_X {
-        if h.unit(EE_APP_CAMERA_UNIT_A) != EE_APP_CAMERA_NO_UNIT {
-            clear_unit_a(h);
+        if h.unit(EE_APP_CAMERA_UNIT_A, sim_world) != EE_APP_CAMERA_NO_UNIT {
+            clear_unit_a(h, sim_world);
         }
         key.mFocus = m.location_a;
     }
     if unit_b != EE_APP_CAMERA_NO_UNIT {
-        if h.unit(EE_APP_CAMERA_UNIT_B) != EE_APP_CAMERA_NO_UNIT {
-            clear_unit_b(c, h);
+        if h.unit(EE_APP_CAMERA_UNIT_B, sim_world) != EE_APP_CAMERA_NO_UNIT {
+            clear_unit_b(c, h, sim_world);
         }
         if m.zoom >= -1.0 {
             c.mZoom = m.zoom;
         }
-        unit_b = h.container(unit_b);
-        if on_map(h, unit_b) {
+        unit_b = h.container(unit_b, sim_world);
+        if on_map(h, unit_b, sim_world) {
             if m.flag_b {
-                if h.unit(EE_APP_CAMERA_UNIT_B) != unit_b {
-                    let alive = if h.unit(EE_APP_CAMERA_UNIT_B) != EE_APP_CAMERA_NO_UNIT {
-                        clear_unit_b(c, h);
-                        on_map(h, unit_b)
+                if h.unit(EE_APP_CAMERA_UNIT_B, sim_world) != unit_b {
+                    let alive = if h.unit(EE_APP_CAMERA_UNIT_B, sim_world) != EE_APP_CAMERA_NO_UNIT {
+                        clear_unit_b(c, h, sim_world);
+                        on_map(h, unit_b, sim_world)
                     } else {
                         true
                     };
                     if alive {
                         h.set_unit(EE_APP_CAMERA_UNIT_B, unit_b);
-                        h.reference(unit_b);
+                        h.reference(unit_b, sim_world);
                         c.mIsFollowingUnitB = true;
                     }
                 } else {
@@ -585,11 +522,11 @@ pub fn move_to<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, m: 
             } else {
                 c.mIsFollowingUnitB = false;
             }
-            target = h.unit_point(unit_b);
+            target = h.unit_point(unit_b, sim_world);
         }
     } else if m.location_b.x != NO_X {
-        if h.unit(EE_APP_CAMERA_UNIT_B) != EE_APP_CAMERA_NO_UNIT {
-            clear_unit_b(c, h);
+        if h.unit(EE_APP_CAMERA_UNIT_B, sim_world) != EE_APP_CAMERA_NO_UNIT {
+            clear_unit_b(c, h, sim_world);
         }
         target = m.location_b;
         if m.flag_b {
@@ -599,7 +536,7 @@ pub fn move_to<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, m: 
     'done: {
         if target.x != NO_X {
             if unit_a != EE_APP_CAMERA_NO_UNIT && unit_a == unit_b {
-                key.mT40 = unit_turn(c, h, unit_b);
+                key.mT40 = unit_turn(c, h, unit_b, sim_world);
             } else {
                 if m.location_a.x != NO_X && m.location_b.x != NO_X {
                     if c.mMode == 2 || m.zoom < -1.0 {
@@ -628,7 +565,7 @@ pub fn move_to<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, m: 
     key.mWait = 0.0;
     key.mRate = if m.duration != 0.0 { 1.0 / m.duration } else { 0.0 };
     key.mChanged = m.duration == 0.0;
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
     if turn {
         let mut direction = GeVector::new(target.x - key.mFocus.x, target.y - key.mFocus.y, target.z - key.mFocus.z);
         direction.normalize();
@@ -638,14 +575,20 @@ pub fn move_to<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, m: 
             um_arccos(-direction.z) - HALF_PI,
             0.0,
         );
-        go_to(c, h, &key);
+        go_to(c, h, &key, sim_world);
     }
 }
 
 /// The follow move `Update`, `SetZoom` and `SetMode` restart: the followed units and target as they are.
-fn refollow<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, duration: f32, zoom: f32) {
-    let a = h.unit(EE_APP_CAMERA_UNIT_A);
-    let b = h.unit(EE_APP_CAMERA_UNIT_B);
+fn refollow<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    duration: f32,
+    zoom: f32,
+    sim_world: &mut ee_sim::World,
+) {
+    let a = h.unit(EE_APP_CAMERA_UNIT_A, sim_world);
+    let b = h.unit(EE_APP_CAMERA_UNIT_B, sim_world);
     let m = EeAppCameraMove {
         unit_a: a,
         location_a: no_location(),
@@ -658,22 +601,32 @@ fn refollow<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, durati
         turn_yaw: c.mTurnYaw,
         turn_pitch: c.mTurnPitch,
     };
-    move_to(c, h, &m);
+    move_to(c, h, &m, sim_world);
 }
 
 /// `SetZoom`: the zoom, re-aimed at the current focus and target over 0.3 s (not while a path plays).
-pub fn set_zoom<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, zoom: f32) {
+pub fn set_zoom<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    zoom: f32,
+    sim_world: &mut ee_sim::World,
+) {
     if c.mLocked {
         return;
     }
     c.mZoom = zoom;
-    refollow(c, h, 0.3, zoom);
+    refollow(c, h, 0.3, zoom, sim_world);
 }
 
 /// `SetMode`: the mode, then the zoom again.
-pub fn set_mode<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, mode: i32) {
+pub fn set_mode<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    mode: i32,
+    sim_world: &mut ee_sim::World,
+) {
     c.mMode = mode;
-    set_zoom(c, h, c.mZoom);
+    set_zoom(c, h, c.mZoom, sim_world);
 }
 
 /// `SetChanged`: the camera jumps to its target on the next update, unless a path plays.
@@ -685,7 +638,13 @@ pub fn set_changed(c: &mut EeAppCameraFields) {
 
 /// `Scroll(dx, dy)`: the focus moved over the ground by a screen delta scaled by the zoom, kept inside the map;
 /// leaves the free camera mode outside cinematics.
-pub fn scroll<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, dx: f32, dy: f32) {
+pub fn scroll<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    dx: f32,
+    dy: f32,
+    sim_world: &mut ee_sim::World,
+) {
     let (x, y, half) = h.viewport();
     let scale = c.mZoom + 0.5; // the zoom before a mode switch below resets it
     let flags = h.flags();
@@ -694,13 +653,13 @@ pub fn scroll<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, dx: 
     if c.mLocked {
         return;
     }
-    clear_unit_a(h);
-    clear_unit_b(c, h);
+    clear_unit_a(h, sim_world);
+    clear_unit_b(c, h, sim_world);
     c.mTurnYaw = 0.0;
     c.mTurnPitch = 0.0;
     if flags & EE_APP_CAMERA_CINEMATIC == 0 && c.mMode == 3 {
-        set_mode(c, h, 0);
-        set_zoom(c, h, 1.0);
+        set_mode(c, h, 0, sim_world);
+        set_zoom(c, h, 1.0, sim_world);
     }
     let direction = math::scroll_direction(&c.mView, dx, dy, scale);
     let mut target = location(c, c.mFraction);
@@ -727,21 +686,27 @@ pub fn scroll<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, dx: 
         c.mChanged = true;
     }
     key.mChanged = c.mChanged;
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
     c.mStartFocus.x = c.mEndFocus.x;
     c.mStartFocus.y = c.mEndFocus.y;
 }
 
 /// `SetOffset(point, immediate)`: the camera offset as a new move, dropping the followed units.
-pub fn set_offset<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, point: Ge3DPoint, immediate: bool) {
+pub fn set_offset<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    point: Ge3DPoint,
+    immediate: bool,
+    sim_world: &mut ee_sim::World,
+) {
     if c.mLocked {
         return;
     }
-    clear_unit_a(h);
-    clear_unit_b(c, h);
+    clear_unit_a(h, sim_world);
+    clear_unit_b(c, h, sim_world);
     let mut key = end_key(c);
     key.mOffset = point;
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
     if immediate {
         c.mStartOffset = c.mEndOffset;
     }
@@ -753,15 +718,16 @@ pub fn set_view_turn<H: CameraHost + ?Sized>(
     h: &mut H,
     t: &GeTransformation,
     immediate: bool,
+    sim_world: &mut ee_sim::World,
 ) {
     if c.mLocked {
         return;
     }
-    clear_unit_a(h);
-    clear_unit_b(c, h);
+    clear_unit_a(h, sim_world);
+    clear_unit_b(c, h, sim_world);
     let mut key = end_key(c);
     key.mT00 = *t;
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
     if immediate {
         c.mQ014 = c.mQ04C;
     }
@@ -773,15 +739,16 @@ pub fn set_offset_turn<H: CameraHost + ?Sized>(
     h: &mut H,
     t: &GeTransformation,
     immediate: bool,
+    sim_world: &mut ee_sim::World,
 ) {
     if c.mLocked {
         return;
     }
-    clear_unit_a(h);
-    clear_unit_b(c, h);
+    clear_unit_a(h, sim_world);
+    clear_unit_b(c, h, sim_world);
     let mut key = end_key(c);
     key.mT40 = *t;
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
     if immediate {
         c.mQ024 = c.mQ05C;
     }
@@ -794,14 +761,15 @@ pub fn set_location<H: CameraHost + ?Sized>(
     location: Ge3DPoint,
     immediate: bool,
     follow_terrain: bool,
+    sim_world: &mut ee_sim::World,
 ) {
     let mut location = location;
     let minimum = math::minimum_height(mode_of(c.mMode));
     if c.mLocked {
         return;
     }
-    clear_unit_a(h);
-    clear_unit_b(c, h);
+    clear_unit_a(h, sim_world);
+    clear_unit_b(c, h, sim_world);
     let flags = h.flags();
     if flags & EE_APP_CAMERA_ORTHOGRAPHIC == 0 && follow_terrain {
         if h.valid_tile(location.x, location.y) {
@@ -815,7 +783,7 @@ pub fn set_location<H: CameraHost + ?Sized>(
     }
     let mut key = end_key(c);
     key.mFocus = location;
-    go_to(c, h, &key);
+    go_to(c, h, &key, sim_world);
     if immediate {
         c.mStartFocus = c.mEndFocus;
     }
@@ -831,12 +799,13 @@ pub fn follow<H: CameraHost + ?Sized>(
     duration: f32,
     yaw: f32,
     pitch: f32,
+    sim_world: &mut ee_sim::World,
 ) {
-    if id != EE_APP_CAMERA_NO_UNIT && h.hidden(id) {
+    if id != EE_APP_CAMERA_NO_UNIT && h.hidden(id, sim_world) {
         return;
     }
-    clear_unit_a(h);
-    clear_unit_b(c, h);
+    clear_unit_a(h, sim_world);
+    clear_unit_b(c, h, sim_world);
     c.mTurnYaw = yaw;
     c.mTurnPitch = pitch;
     let m = EeAppCameraMove {
@@ -851,34 +820,40 @@ pub fn follow<H: CameraHost + ?Sized>(
         turn_yaw: yaw,
         turn_pitch: pitch,
     };
-    move_to(c, h, &m);
+    move_to(c, h, &m, sim_world);
 }
 
 /// Whether `Update` drops a followed unit: dead, off the map, or (outside the free camera) another player's unit the
 /// local player cannot see.
-fn lost<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, id: u32) -> bool {
-    let state = h.unit_state(id);
-    state & EE_APP_CAMERA_ALIVE == 0 || state & EE_APP_CAMERA_ON_MAP == 0 || (c.mMode != 3 && h.hidden(id))
+fn lost<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, id: u32, sim_world: &ee_sim::World) -> bool {
+    let state = h.unit_state(id, sim_world);
+    state & EE_APP_CAMERA_ALIVE == 0 || state & EE_APP_CAMERA_ON_MAP == 0 || (c.mMode != 3 && h.hidden(id, sim_world))
 }
 
 /// `Update(elapsed)`: drops followed units that died or went out of sight, refollows, steps the move or the path and
 /// builds the view. Returns what the C++ applies: nothing, the view, or the view with the orthographic rectangle's
 /// half size (`ortho_size`).
-pub fn update<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, elapsed: f32, ortho_size: &mut f32) -> i32 {
-    let a = h.unit(EE_APP_CAMERA_UNIT_A);
-    if a != EE_APP_CAMERA_NO_UNIT && lost(c, h, a) {
-        clear_unit_a(h);
+pub fn update<H: CameraHost + ?Sized>(
+    c: &mut EeAppCameraFields,
+    h: &mut H,
+    elapsed: f32,
+    ortho_size: &mut f32,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let a = h.unit(EE_APP_CAMERA_UNIT_A, sim_world);
+    if a != EE_APP_CAMERA_NO_UNIT && lost(c, h, a, sim_world) {
+        clear_unit_a(h, sim_world);
     }
-    let b = h.unit(EE_APP_CAMERA_UNIT_B);
-    if b != EE_APP_CAMERA_NO_UNIT && lost(c, h, b) {
-        clear_unit_b(c, h);
+    let b = h.unit(EE_APP_CAMERA_UNIT_B, sim_world);
+    if b != EE_APP_CAMERA_NO_UNIT && lost(c, h, b, sim_world) {
+        clear_unit_b(c, h, sim_world);
     }
-    if h.unit(EE_APP_CAMERA_UNIT_A) != EE_APP_CAMERA_NO_UNIT
-        || h.unit(EE_APP_CAMERA_UNIT_B) != EE_APP_CAMERA_NO_UNIT
+    if h.unit(EE_APP_CAMERA_UNIT_A, sim_world) != EE_APP_CAMERA_NO_UNIT
+        || h.unit(EE_APP_CAMERA_UNIT_B, sim_world) != EE_APP_CAMERA_NO_UNIT
         || c.mTargetPoint.x != NO_X
     {
         let duration = if c.mChanged { 0.0 } else { 1.0 };
-        refollow(c, h, duration, UPDATE_ZOOM);
+        refollow(c, h, duration, UPDATE_ZOOM, sim_world);
     }
     let flags = h.flags();
     if flags & EE_APP_CAMERA_HAS_MAP == 0 {
@@ -897,14 +872,14 @@ pub fn update<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H, elap
     c.mWaited = step.waited;
     c.mChanged = step.changed;
     if action == math::CAMERA_STEP_NEXT_KEY {
-        next_key(c, h);
+        next_key(c, h, sim_world);
         return EE_APP_CAMERA_UPDATE_DONE;
     }
     if action == math::CAMERA_STEP_DONE {
         return EE_APP_CAMERA_UPDATE_DONE;
     }
     if flags & EE_APP_CAMERA_ORTHOGRAPHIC == 0 {
-        c.mView = build_view(c, h, c.mFraction);
+        c.mView = build_view(c, h, c.mFraction, sim_world);
         return EE_APP_CAMERA_UPDATE_VIEW;
     }
     let point = location(c, c.mFraction);

@@ -128,23 +128,23 @@ const TO_HELD: i64 = 1;
 /// The button's calls.
 pub trait UpgradeHost {
     /// `EE_SCREENS_UP_OP_*` with up to three arguments; its answer.
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64;
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64;
 
     fn append_help(&mut self, text: &str);
 }
 
-fn op<H: UpgradeHost + ?Sized>(h: &mut H, op: u32, a: i64) -> i64 {
-    h.op(op, a, 0, 0)
+fn op<H: UpgradeHost + ?Sized>(h: &mut H, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
+    h.op(op, a, 0, 0, sim_world)
 }
 
-fn field<H: UpgradeHost + ?Sized>(h: &mut H, which: i64) -> i64 {
-    h.op(EE_SCREENS_UP_OP_FIELD, which, 0, 0)
+fn field<H: UpgradeHost + ?Sized>(h: &mut H, which: i64, sim_world: &mut ee_sim::World) -> i64 {
+    h.op(EE_SCREENS_UP_OP_FIELD, which, 0, 0, sim_world)
 }
 
 /// The improvement's step factor for the unit's class (none for repair).
-fn step<H: UpgradeHost + ?Sized>(h: &mut H, unit: i64, attribute: i64) -> f32 {
+fn step<H: UpgradeHost + ?Sized>(h: &mut H, unit: i64, attribute: i64, sim_world: &mut ee_sim::World) -> f32 {
     if attribute != REPAIR {
-        f32::from_bits(op(h, EE_SCREENS_UP_OP_STEP, unit) as u32)
+        f32::from_bits(op(h, EE_SCREENS_UP_OP_STEP, unit, sim_world) as u32)
     } else {
         0.0
     }
@@ -153,38 +153,44 @@ fn step<H: UpgradeHost + ?Sized>(h: &mut H, unit: i64, attribute: i64) -> f32 {
 /// `GetCanUpgrade`: whether the improvement can be bought for the selected group's first unit (improvements
 /// allowed; the player's reason why not into the out text), or raised for the scenario editor's first selected
 /// unit; with the unit it stored (`None`: not stored).
-pub fn can_upgrade<H: UpgradeHost + ?Sized>(h: &mut H) -> (bool, Option<i64>) {
-    if field(h, EE_SCREENS_UP_FIELD_EDITOR) == 0 {
-        if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0) != 0 {
-            let unit = op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0);
-            if unit != 0 && op(h, EE_SCREENS_UP_OP_ALLOWED, 0) != 0 && op(h, EE_SCREENS_UP_OP_CAN_BUY, unit) != 0 {
+pub fn can_upgrade<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> (bool, Option<i64>) {
+    if field(h, EE_SCREENS_UP_FIELD_EDITOR, sim_world) == 0 {
+        if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0, sim_world) != 0 {
+            let unit = op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0, sim_world);
+            if unit != 0
+                && op(h, EE_SCREENS_UP_OP_ALLOWED, 0, sim_world) != 0
+                && op(h, EE_SCREENS_UP_OP_CAN_BUY, unit, sim_world) != 0
+            {
                 return (true, Some(unit));
             }
         }
         (false, None)
     } else {
-        let unit = op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0);
-        (unit != 0 && op(h, EE_SCREENS_UP_OP_CAN_RAISE, unit) != 0, Some(unit))
+        let unit = op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0, sim_world);
+        (unit != 0 && op(h, EE_SCREENS_UP_OP_CAN_RAISE, unit, sim_world) != 0, Some(unit))
     }
 }
 
 /// `GetDisabled`: greyed out unless the selected group's first unit's improvement is allowed, not at its maximum
 /// and has a step for its class (in the scenario editor: unless the first selected unit can raise it).
-pub fn disabled<H: UpgradeHost + ?Sized>(h: &mut H) -> bool {
-    if field(h, EE_SCREENS_UP_FIELD_EDITOR) == 0 {
-        if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0) != 0 {
-            let unit = op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0);
-            if unit != 0 && op(h, EE_SCREENS_UP_OP_ALLOWED, 0) != 0 && op(h, EE_SCREENS_UP_OP_MAXED, unit) == 0 {
-                let attribute = field(h, EE_SCREENS_UP_FIELD_ATTRIBUTE);
-                if step(h, unit, attribute) > 0.0 {
+pub fn disabled<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    if field(h, EE_SCREENS_UP_FIELD_EDITOR, sim_world) == 0 {
+        if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0, sim_world) != 0 {
+            let unit = op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0, sim_world);
+            if unit != 0
+                && op(h, EE_SCREENS_UP_OP_ALLOWED, 0, sim_world) != 0
+                && op(h, EE_SCREENS_UP_OP_MAXED, unit, sim_world) == 0
+            {
+                let attribute = field(h, EE_SCREENS_UP_FIELD_ATTRIBUTE, sim_world);
+                if step(h, unit, attribute, sim_world) > 0.0 {
                     return false;
                 }
             }
         }
         true
     } else {
-        let unit = op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0);
-        !(unit != 0 && op(h, EE_SCREENS_UP_OP_CAN_RAISE, unit) != 0)
+        let unit = op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0, sim_world);
+        !(unit != 0 && op(h, EE_SCREENS_UP_OP_CAN_RAISE, unit, sim_world) != 0)
     }
 }
 
@@ -192,59 +198,59 @@ pub fn disabled<H: UpgradeHost + ?Sized>(h: &mut H) -> bool {
 /// or " At Maximum"; the control's own tooltip for the help-only button; "not allowed" (replacing the text) when
 /// improvements are off; false with no selection. In the scenario editor: the name and " " gain, or " At Maximum";
 /// false with no unit.
-pub fn help<H: UpgradeHost + ?Sized>(h: &mut H) -> bool {
-    let attribute = field(h, EE_SCREENS_UP_FIELD_ATTRIBUTE);
-    if field(h, EE_SCREENS_UP_FIELD_EDITOR) == 0 {
-        if op(h, EE_SCREENS_UP_OP_GROUP_COUNT, 0) == 0 {
+pub fn help<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    let attribute = field(h, EE_SCREENS_UP_FIELD_ATTRIBUTE, sim_world);
+    if field(h, EE_SCREENS_UP_FIELD_EDITOR, sim_world) == 0 {
+        if op(h, EE_SCREENS_UP_OP_GROUP_COUNT, 0, sim_world) == 0 {
             return false;
         }
-        if op(h, EE_SCREENS_UP_OP_ALLOWED, 0) == 0 {
-            op(h, EE_SCREENS_UP_OP_TEXT_STRING, IDS_UNIT_IMPROVEMENTS_NOT_ALLOWED);
-            op(h, EE_SCREENS_UP_OP_OUT_SET, 0);
+        if op(h, EE_SCREENS_UP_OP_ALLOWED, 0, sim_world) == 0 {
+            op(h, EE_SCREENS_UP_OP_TEXT_STRING, IDS_UNIT_IMPROVEMENTS_NOT_ALLOWED, sim_world);
+            op(h, EE_SCREENS_UP_OP_OUT_SET, 0, sim_world);
             return true;
         }
         if attribute == HELP_ONLY {
-            op(h, EE_SCREENS_UP_OP_BASE_HELP, TO_OUT);
+            op(h, EE_SCREENS_UP_OP_BASE_HELP, TO_OUT, sim_world);
             return true;
         }
-        let unit = op(h, EE_SCREENS_UP_OP_GROUP_UNIT, 0);
-        op(h, EE_SCREENS_UP_OP_TEXT_NAME, unit);
-        op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0);
-        if step(h, unit, attribute) > 0.0 && op(h, EE_SCREENS_UP_OP_MAXED, unit) == 0 {
-            let level = op(h, EE_SCREENS_UP_OP_LEVEL, unit) as i32;
-            h.op(EE_SCREENS_UP_OP_TEXT_GAIN, unit, level as i64, 0);
-            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0);
+        let unit = op(h, EE_SCREENS_UP_OP_GROUP_UNIT, 0, sim_world);
+        op(h, EE_SCREENS_UP_OP_TEXT_NAME, unit, sim_world);
+        op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0, sim_world);
+        if step(h, unit, attribute, sim_world) > 0.0 && op(h, EE_SCREENS_UP_OP_MAXED, unit, sim_world) == 0 {
+            let level = op(h, EE_SCREENS_UP_OP_LEVEL, unit, sim_world) as i32;
+            h.op(EE_SCREENS_UP_OP_TEXT_GAIN, unit, level as i64, 0, sim_world);
+            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0, sim_world);
             h.append_help(": ");
-            let node = op(h, EE_SCREENS_UP_OP_NODE, unit);
+            let node = op(h, EE_SCREENS_UP_OP_NODE, unit, sim_world);
             if node != 0 {
-                let scale = f32::from_bits(op(h, EE_SCREENS_UP_OP_COST_FACTOR, unit) as u32) * level as f32;
-                h.op(EE_SCREENS_UP_OP_TEXT_COST, node, unit, scale.to_bits() as i64);
-                op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0);
+                let scale = f32::from_bits(op(h, EE_SCREENS_UP_OP_COST_FACTOR, unit, sim_world) as u32) * level as f32;
+                h.op(EE_SCREENS_UP_OP_TEXT_COST, node, unit, scale.to_bits() as i64, sim_world);
+                op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0, sim_world);
             } else {
                 h.append_help(NO_TECHNOLOGY_NODE);
             }
         } else {
             h.append_help(" ");
-            op(h, EE_SCREENS_UP_OP_TEXT_STRING, IDS_AT_MAXIMUM);
-            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0);
+            op(h, EE_SCREENS_UP_OP_TEXT_STRING, IDS_AT_MAXIMUM, sim_world);
+            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0, sim_world);
         }
         true
     } else {
-        let unit = op(h, EE_SCREENS_UP_OP_EDITOR_COMPLEX, 0);
+        let unit = op(h, EE_SCREENS_UP_OP_EDITOR_COMPLEX, 0, sim_world);
         if unit == 0 {
             return false;
         }
-        if op(h, EE_SCREENS_UP_OP_CAN_RAISE, unit) != 0 {
-            let level = op(h, EE_SCREENS_UP_OP_LEVEL, unit) as i32;
-            op(h, EE_SCREENS_UP_OP_TEXT_NAME, unit);
-            op(h, EE_SCREENS_UP_OP_OUT_SET, 0);
-            h.op(EE_SCREENS_UP_OP_TEXT_GAIN, unit, level as i64, 0);
+        if op(h, EE_SCREENS_UP_OP_CAN_RAISE, unit, sim_world) != 0 {
+            let level = op(h, EE_SCREENS_UP_OP_LEVEL, unit, sim_world) as i32;
+            op(h, EE_SCREENS_UP_OP_TEXT_NAME, unit, sim_world);
+            op(h, EE_SCREENS_UP_OP_OUT_SET, 0, sim_world);
+            h.op(EE_SCREENS_UP_OP_TEXT_GAIN, unit, level as i64, 0, sim_world);
             h.append_help(" ");
-            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0);
+            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0, sim_world);
         } else {
             h.append_help(" ");
-            op(h, EE_SCREENS_UP_OP_TEXT_STRING, IDS_AT_MAXIMUM);
-            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0);
+            op(h, EE_SCREENS_UP_OP_TEXT_STRING, IDS_AT_MAXIMUM, sim_world);
+            op(h, EE_SCREENS_UP_OP_OUT_APPEND, 0, sim_world);
         }
         true
     }
@@ -253,118 +259,118 @@ pub fn help<H: UpgradeHost + ?Sized>(h: &mut H) -> bool {
 /// `ButtonUp` (the out text is the reason): buys the improvement for the unit when it can (the press sound);
 /// otherwise, unless greyed out, the refusal sound and the reason in the chat log at most once per interval; the
 /// help text updated; the toolkit's release when pressed.
-pub fn button_up<H: UpgradeHost + ?Sized>(h: &mut H) {
-    buy(h);
-    if op(h, EE_SCREENS_UP_OP_PRESSED, 0) != 0 {
-        op(h, EE_SCREENS_UP_OP_BASE_BUTTON_UP, 0);
+pub fn button_up<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    buy(h, sim_world);
+    if op(h, EE_SCREENS_UP_OP_PRESSED, 0, sim_world) != 0 {
+        op(h, EE_SCREENS_UP_OP_BASE_BUTTON_UP, 0, sim_world);
     }
 }
 
-fn buy<H: UpgradeHost + ?Sized>(h: &mut H) {
-    let (can, unit) = can_upgrade(h);
+fn buy<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let (can, unit) = can_upgrade(h, sim_world);
     if can {
         let unit = unit.unwrap_or(0);
         if unit != 0 {
-            op(h, EE_SCREENS_UP_OP_SOUND, SOUND_PRESS);
-            h.op(EE_SCREENS_UP_OP_UPGRADE, unit, 1, 0);
+            op(h, EE_SCREENS_UP_OP_SOUND, SOUND_PRESS, sim_world);
+            h.op(EE_SCREENS_UP_OP_UPGRADE, unit, 1, 0, sim_world);
         }
-    } else if !disabled(h) {
-        op(h, EE_SCREENS_UP_OP_SOUND, SOUND_REFUSAL);
-        if op(h, EE_SCREENS_UP_OP_OUT_LENGTH, 0) as i32 > 0 {
-            let interval = op(h, EE_SCREENS_UP_OP_REFUSAL_INTERVAL, 0) as u32;
-            let last = field(h, EE_SCREENS_UP_FIELD_LAST_MESSAGE) as u32;
-            if (op(h, EE_SCREENS_UP_OP_TIME, 0) as u32).wrapping_sub(last) > interval {
-                op(h, EE_SCREENS_UP_OP_CHAT, 0);
-                let now = op(h, EE_SCREENS_UP_OP_TIME, 0);
-                h.op(EE_SCREENS_UP_OP_SET_FIELD, EE_SCREENS_UP_FIELD_LAST_MESSAGE, now, 0);
+    } else if !disabled(h, sim_world) {
+        op(h, EE_SCREENS_UP_OP_SOUND, SOUND_REFUSAL, sim_world);
+        if op(h, EE_SCREENS_UP_OP_OUT_LENGTH, 0, sim_world) as i32 > 0 {
+            let interval = op(h, EE_SCREENS_UP_OP_REFUSAL_INTERVAL, 0, sim_world) as u32;
+            let last = field(h, EE_SCREENS_UP_FIELD_LAST_MESSAGE, sim_world) as u32;
+            if (op(h, EE_SCREENS_UP_OP_TIME, 0, sim_world) as u32).wrapping_sub(last) > interval {
+                op(h, EE_SCREENS_UP_OP_CHAT, 0, sim_world);
+                let now = op(h, EE_SCREENS_UP_OP_TIME, 0, sim_world);
+                h.op(EE_SCREENS_UP_OP_SET_FIELD, EE_SCREENS_UP_FIELD_LAST_MESSAGE, now, 0, sim_world);
             }
         }
     }
-    op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0);
+    op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0, sim_world);
 }
 
 /// `MouseMove`: with a selection, when the improvement's level changed the help label shows the new tooltip (the
 /// control's own for the help-only button); then the toolkit's.
-pub fn mouse_move<H: UpgradeHost + ?Sized>(h: &mut H) -> i64 {
-    if op(h, EE_SCREENS_UP_OP_GROUP_COUNT, 0) != 0 {
-        if field(h, EE_SCREENS_UP_FIELD_ATTRIBUTE) != HELP_ONLY {
-            let unit = op(h, EE_SCREENS_UP_OP_GROUP_UNIT, 0);
-            let level = op(h, EE_SCREENS_UP_OP_LEVEL, unit);
-            if level as i32 == field(h, EE_SCREENS_UP_FIELD_LEVEL) as i32 {
-                return op(h, EE_SCREENS_UP_OP_BASE_MOVE, 0);
+pub fn mouse_move<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i64 {
+    if op(h, EE_SCREENS_UP_OP_GROUP_COUNT, 0, sim_world) != 0 {
+        if field(h, EE_SCREENS_UP_FIELD_ATTRIBUTE, sim_world) != HELP_ONLY {
+            let unit = op(h, EE_SCREENS_UP_OP_GROUP_UNIT, 0, sim_world);
+            let level = op(h, EE_SCREENS_UP_OP_LEVEL, unit, sim_world);
+            if level as i32 == field(h, EE_SCREENS_UP_FIELD_LEVEL, sim_world) as i32 {
+                return op(h, EE_SCREENS_UP_OP_BASE_MOVE, 0, sim_world);
             }
-            h.op(EE_SCREENS_UP_OP_SET_FIELD, EE_SCREENS_UP_FIELD_LEVEL, level, 0);
-            op(h, EE_SCREENS_UP_OP_HELP_TEXT, 0);
+            h.op(EE_SCREENS_UP_OP_SET_FIELD, EE_SCREENS_UP_FIELD_LEVEL, level, 0, sim_world);
+            op(h, EE_SCREENS_UP_OP_HELP_TEXT, 0, sim_world);
         } else {
-            op(h, EE_SCREENS_UP_OP_BASE_HELP, TO_HELD);
+            op(h, EE_SCREENS_UP_OP_BASE_HELP, TO_HELD, sim_world);
         }
-        op(h, EE_SCREENS_UP_OP_HELP_LABEL, 0);
+        op(h, EE_SCREENS_UP_OP_HELP_LABEL, 0, sim_world);
     }
-    op(h, EE_SCREENS_UP_OP_BASE_MOVE, 0)
+    op(h, EE_SCREENS_UP_OP_BASE_MOVE, 0, sim_world)
 }
 
-fn sell<H: UpgradeHost + ?Sized>(h: &mut H) {
-    let unit = if field(h, EE_SCREENS_UP_FIELD_EDITOR) == 0 {
-        if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0) != 0 {
-            op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0)
+fn sell<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let unit = if field(h, EE_SCREENS_UP_FIELD_EDITOR, sim_world) == 0 {
+        if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0, sim_world) != 0 {
+            op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0, sim_world)
         } else {
             0
         }
     } else {
-        op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0)
+        op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0, sim_world)
     };
     if unit != 0 {
-        h.op(EE_SCREENS_UP_OP_UPGRADE, unit, 0, 0);
+        h.op(EE_SCREENS_UP_OP_UPGRADE, unit, 0, 0, sim_world);
     }
 }
 
 /// Iced hit-tested the improvement and owns the pointer. Only the toolkit path
 /// needs to recheck containment and release the toolkit's mouse capture.
-pub(crate) fn hud_click(h: &mut impl UpgradeHost, right_button: bool) {
+pub(crate) fn hud_click(h: &mut impl UpgradeHost, right_button: bool, sim_world: &mut ee_sim::World) {
     if right_button {
-        sell(h);
-        op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0);
+        sell(h, sim_world);
+        op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0, sim_world);
     } else {
-        buy(h);
+        buy(h, sim_world);
     }
 }
 
 /// `MouseRButtonUp`: over the button, sells back the improvement of the selected group's first unit (or the scenario
 /// editor's); the help text updated; the toolkit's release when it can be bought; the mouse released.
-pub fn mouse_r_up<H: UpgradeHost + ?Sized>(h: &mut H) -> i64 {
-    if op(h, EE_SCREENS_UP_OP_CONTAINS, 0) != 0 {
-        sell(h);
+pub fn mouse_r_up<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i64 {
+    if op(h, EE_SCREENS_UP_OP_CONTAINS, 0, sim_world) != 0 {
+        sell(h, sim_world);
     }
-    op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0);
-    if can_upgrade(h).0 {
-        op(h, EE_SCREENS_UP_OP_BASE_BUTTON_UP, 0);
+    op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0, sim_world);
+    if can_upgrade(h, sim_world).0 {
+        op(h, EE_SCREENS_UP_OP_BASE_BUTTON_UP, 0, sim_world);
     }
-    op(h, EE_SCREENS_UP_OP_RELEASE_MOUSE, 0);
+    op(h, EE_SCREENS_UP_OP_RELEASE_MOUSE, 0, sim_world);
     0
 }
 
 /// `UpdateCost` (the out text is the new cost): the cost label's text when it changed; when the greyed-out state
 /// changed, the button's tint and border (none when greyed out), dirty.
 #[cfg(test)]
-pub fn update_cost<H: UpgradeHost + ?Sized>(h: &mut H) {
-    if op(h, EE_SCREENS_UP_OP_COST_DIFFERS, 0) != 0 {
-        op(h, EE_SCREENS_UP_OP_COST_SET, 0);
-        op(h, EE_SCREENS_UP_OP_DIRTY, 0);
+pub fn update_cost<H: UpgradeHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    if op(h, EE_SCREENS_UP_OP_COST_DIFFERS, 0, sim_world) != 0 {
+        op(h, EE_SCREENS_UP_OP_COST_SET, 0, sim_world);
+        op(h, EE_SCREENS_UP_OP_DIRTY, 0, sim_world);
     }
-    if (field(h, EE_SCREENS_UP_FIELD_DISABLED) != 0) == disabled(h) {
+    if (field(h, EE_SCREENS_UP_FIELD_DISABLED, sim_world) != 0) == disabled(h, sim_world) {
         return;
     }
-    let now = disabled(h);
-    h.op(EE_SCREENS_UP_OP_SET_FIELD, EE_SCREENS_UP_FIELD_DISABLED, now as i64, 0);
+    let now = disabled(h, sim_world);
+    h.op(EE_SCREENS_UP_OP_SET_FIELD, EE_SCREENS_UP_FIELD_DISABLED, now as i64, 0, sim_world);
     if !now {
-        op(h, EE_SCREENS_UP_OP_BG_OPACITY, BG_OPACITY.to_bits() as i64);
-        op(h, EE_SCREENS_UP_OP_BORDER_OPACITY, (BG_OPACITY * 3.0).to_bits() as i64);
-        op(h, EE_SCREENS_UP_OP_BORDER_THICKNESS, 1);
+        op(h, EE_SCREENS_UP_OP_BG_OPACITY, BG_OPACITY.to_bits() as i64, sim_world);
+        op(h, EE_SCREENS_UP_OP_BORDER_OPACITY, (BG_OPACITY * 3.0).to_bits() as i64, sim_world);
+        op(h, EE_SCREENS_UP_OP_BORDER_THICKNESS, 1, sim_world);
     } else {
-        op(h, EE_SCREENS_UP_OP_BG_OPACITY, 0.0f32.to_bits() as i64);
-        op(h, EE_SCREENS_UP_OP_BORDER_THICKNESS, 0);
+        op(h, EE_SCREENS_UP_OP_BG_OPACITY, 0.0f32.to_bits() as i64, sim_world);
+        op(h, EE_SCREENS_UP_OP_BORDER_THICKNESS, 0, sim_world);
     }
-    op(h, EE_SCREENS_UP_OP_DIRTY, 0);
+    op(h, EE_SCREENS_UP_OP_DIRTY, 0, sim_world);
 }
 
 #[cfg(test)]

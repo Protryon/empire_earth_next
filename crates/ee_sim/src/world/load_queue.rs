@@ -82,36 +82,36 @@ pub(crate) enum OutsideWorld {
 }
 
 impl OutsideWorld {
-    fn run(self, owner: &dyn GameWorld) -> Option<WorldFixup> {
+    fn run(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<WorldFixup> {
         match self {
             Self::Areas(restore, links) => {
-                links.release(owner);
+                links.release(owner, sim_world);
                 return Some(WorldFixup::Areas(restore));
             }
             Self::LostAreas(count) => ee_base::error::debug_out_str(&format!(
                 "EEAEManager: {} saved area effects are not the loaded ones\n",
                 count as u32
             )),
-            Self::World(pause) => return pause.finish(owner).map(WorldFixup::Steps),
-            Self::Searches(searches) => searches.resolve(owner),
+            Self::World(pause) => return pause.finish(owner, sim_world).map(WorldFixup::Steps),
+            Self::Searches(searches) => searches.resolve(owner, sim_world),
             #[cfg(not(test))]
             Self::Warning(text) => ee_base::error::debug_out(text.as_bytes()),
             #[cfg(not(test))]
             Self::Groups(restore, pause) => {
-                pause.run(owner);
+                pause.run(owner, sim_world);
                 return Some(WorldFixup::Groups(restore));
             }
             #[cfg(not(test))]
             Self::Ghosts(units) => {
                 for unit in units {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit as u64);
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit as u64, sim_world);
                 }
                 return Some(WorldFixup::ClearGhosts);
             }
             #[cfg(not(test))]
             Self::Contacts(saved) => {
                 for &(unit, id, _) in &saved {
-                    crate::units::cu_world::clear_loaded_contacts(owner, unit, id);
+                    crate::units::cu_world::clear_loaded_contacts(owner, unit, id, sim_world);
                 }
                 return Some(WorldFixup::Contacts(saved));
             }
@@ -331,28 +331,42 @@ impl LoadQueue {
         owner: &'a super::WorldStore,
         victory: Option<crate::units::game_over::OfflineVictory>,
         admission: Admission<'a>,
+        sim_world: &'a mut crate::World,
     ) -> impl Iterator<Item = RestoreRecord> + 'a {
-        Self::records(owner, Some(WorldFixup::ServerStart(victory)), Some(admission))
+        let mut resume = Self::records(owner, Some(WorldFixup::ServerStart(victory)), Some(admission));
+        std::iter::from_fn(move || resume(Some(sim_world)))
     }
 
     /// Replay the multiplayer seed in the first repair edit, even on an
     /// idle turn. A load started by a repair belongs to the following turn.
     /// Handle each yielded host record before advancing. Detach the next phase
     /// only after the last callback from the current phase has finished.
+    #[cfg(not(test))]
+    pub fn restore_pass(owner: &dyn GameWorld) -> impl FnMut(&mut crate::World) -> Option<RestoreRecord> + '_ {
+        let mut resume = Self::records(owner, None, None);
+        move |world| resume(Some(world))
+    }
+
+    #[cfg(not(test))]
+    pub fn records_for<'a>(
+        owner: &'a dyn GameWorld,
+        world: &'a mut crate::World,
+    ) -> impl Iterator<Item = RestoreRecord> + 'a {
+        let mut resume = Self::restore_pass(owner);
+        std::iter::from_fn(move || resume(world))
+    }
+
+    #[cfg(test)]
     pub fn records_for(owner: &dyn GameWorld) -> impl Iterator<Item = RestoreRecord> + '_ {
-        Self::records(
-            owner,
-            None,
-            #[cfg(not(test))]
-            None,
-        )
+        let mut resume = Self::records(owner, None);
+        std::iter::from_fn(move || resume(None))
     }
 
     fn records<'a>(
         owner: &'a dyn GameWorld,
         mut resume: Option<WorldFixup>,
         #[cfg(not(test))] mut admission: Option<Admission<'a>>,
-    ) -> impl Iterator<Item = RestoreRecord> + 'a {
+    ) -> impl FnMut(Option<&mut crate::World>) -> Option<RestoreRecord> + 'a {
         enum Pause {
             Host(RestoreRecord),
             Outside(OutsideWorld),
@@ -363,8 +377,8 @@ impl LoadQueue {
         let mut phases = [LoadPhase::Restore, LoadPhase::Resolve].into_iter();
         let mut tasks = Vec::new().into_iter();
         let mut started = false;
-        std::iter::from_fn(move || loop {
-            let pause = owner.update(|world| {
+        move |mut sim_world| loop {
+            let advance = |world: &mut crate::World| {
                 // Include the standalone startup in the first edit, after
                 // detaching the restore list. A reentrant addition then waits.
                 if !started {
@@ -404,15 +418,33 @@ impl LoadQueue {
                         return Some(Pause::Deliver);
                     }
                 }
-            })?;
+            };
+            let pause = match sim_world.as_deref_mut() {
+                Some(world) => {
+                    let mut advance = advance;
+                    advance(world)
+                }
+                #[cfg(test)]
+                None => owner.update(advance),
+                #[cfg(not(test))]
+                None => unreachable!(),
+            }?;
             match pause {
                 Pause::Host(record) => return Some(record),
-                Pause::Outside(outside) => resume = outside.run(owner),
+                Pause::Outside(outside) => {
+                    resume = match sim_world.as_deref_mut() {
+                        Some(world) => outside.run(owner, world),
+                        #[cfg(test)]
+                        None => owner.update(|world| outside.run(owner, world)),
+                        #[cfg(not(test))]
+                        None => unreachable!(),
+                    }
+                }
                 Pause::Deliver => {}
                 #[cfg(test)]
                 Pause::Run(run) => run(),
             }
-        })
+        }
     }
 
     #[cfg(test)]

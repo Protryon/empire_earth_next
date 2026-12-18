@@ -9,13 +9,19 @@ use crate::screens::game_cpp::Ffi;
 use crate::screens::ui_calls;
 
 /// `EEUserInterface::ChangeRasterizer`.
-pub fn ee_screens_ui_change_rasterizer(rasterizer: i32, screen: i32) {
-    ui_calls::change_rasterizer(&mut Ffi, rasterizer as i32, screen as i32);
+pub fn ee_screens_ui_change_rasterizer(rasterizer: i32, screen: i32, sim_world: &mut ee_sim::World) {
+    ui_calls::change_rasterizer(&mut Ffi, rasterizer as i32, screen as i32, sim_world);
 }
 
 /// `EEUserInterface::ResizeGameScreen`.
-pub fn ee_screens_ui_resize_game_screen(width: u32, height: u32, force: bool, flag: bool) {
-    ui_calls::resize_game_screen(&mut Ffi, width, height, force, flag);
+pub fn ee_screens_ui_resize_game_screen(
+    width: u32,
+    height: u32,
+    force: bool,
+    flag: bool,
+    sim_world: &mut ee_sim::World,
+) {
+    ui_calls::resize_game_screen(&mut Ffi, width, height, force, flag, sim_world);
 }
 
 /// `EEUserInterface::PauseGraphics`.
@@ -27,6 +33,11 @@ pub fn ee_screens_ui_pause_graphics() {
 pub fn ee_screens_ui_update_interface(
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
-    ui_calls::update_interface(&mut Ffi, |_| super::actions_ffi::ee_screens_actions_process(owner, session));
+    ui_calls::update_interface(
+        &mut Ffi,
+        |_, sim_world| super::actions_ffi::ee_screens_actions_process(owner, session, sim_world),
+        sim_world,
+    );
 }

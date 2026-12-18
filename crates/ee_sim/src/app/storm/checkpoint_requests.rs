@@ -128,9 +128,9 @@ impl External {
         Ok(Self { key, record, active })
     }
 
-    pub fn issue(self, store: &WorldStore) -> Result<u64> {
+    pub fn issue(self, store: &WorldStore, sim_world: &mut crate::World) -> Result<u64> {
         let Some(plan) = self.active else {
-            return pm::restore_completed(store, self.record).ok_or(Error::Failed);
+            return pm::restore_completed(store, self.record, sim_world).ok_or(Error::Failed);
         };
         let r = self.record.r;
         let handle = pm::call(
@@ -145,11 +145,12 @@ impl External {
                 modifier: None,
                 unlimited: false,
             },
+            sim_world,
         )
         .request();
-        if handle == 0 || !pm::replay_graph(store, handle, Some(plan.passes)) {
+        if handle == 0 || !pm::replay_graph(store, handle, Some(plan.passes), sim_world) {
             if handle != 0 {
-                request::cancel_and_release(store, handle);
+                request::cancel_and_release(store, handle, sim_world);
             }
             return Err(Error::Failed);
         }

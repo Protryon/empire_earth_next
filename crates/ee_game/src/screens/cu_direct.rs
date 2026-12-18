@@ -63,11 +63,11 @@ pub(crate) fn cu_point_set(x: f32, y: f32, z: f32) {
     state(|s| s.target = Ge3DPoint { x, y, z })
 }
 /// `EEPointUnitOrTile(GE2DPoint(x, y), tile, target, true)`.
-pub(crate) fn cu_point_at(x: f32, y: f32) -> bool {
+pub(crate) fn cu_point_at(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
     let screen = Ge2DPoint { x, y };
     let mut tile: *mut c_void = core::ptr::null_mut();
     let mut target = state(|s| s.target);
-    let hit = crate::gamecpp::utilities::point_unit_or_tile(&screen, &mut tile, &mut target, true);
+    let hit = crate::gamecpp::utilities::point_unit_or_tile(&screen, &mut tile, &mut target, true, sim_world);
     state(|s| s.target = target);
     hit
 }
@@ -78,10 +78,11 @@ pub(crate) fn cu_bounds_reset() {
     state(|s| s.bounds = GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 })
 }
 /// The selected units' bounds for the current player.
-pub(crate) fn cu_group_bounds() {
+pub(crate) fn cu_group_bounds(sim_world: &ee_sim::World) {
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
-    crate::gamecpp::records::user_interface().owner.inspect(std::panic::Location::caller(), |world| {
+    ({
+        let world = &*sim_world;
         let player =
             ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
         ee_sim::units::group_obj::selected_bounds(world, player, &mut out);
@@ -104,17 +105,21 @@ pub(crate) fn cu_center_y() -> f32 {
 // ---- the click and the arrow model
 
 pub(crate) fn execute_fields(
+    owner: &'static crate::sim_world::WorldCell,
     fields: &mut super::game_actions::EeScreensGaFields,
     point: Option<Ge2DPoint>,
     modifiers: u32,
     angle: Option<f32>,
     dragged: bool,
+    sim_world: &mut ee_sim::World,
 ) {
     let hit = point.is_some();
     let Ge2DPoint { x, y } = point.unwrap_or_default();
     let facing = angle.is_some();
     let angle = angle.unwrap_or_default();
-    crate::screens::game_actions_ffi::ee_screens_ga_click_execute(fields, x, y, hit, modifiers, facing, angle, dragged)
+    crate::screens::game_actions_ffi::ee_screens_ga_click_execute(
+        owner, fields, x, y, hit, modifiers, facing, angle, dragged, sim_world,
+    )
 }
 
 /// The form owns one reference to the arrow resources. A render snapshot
@@ -169,9 +174,9 @@ impl Drop for Arrow {
     }
 }
 
-pub(crate) fn point_at(at: Ge2DPoint) -> Option<Ge3DPoint> {
+pub(crate) fn point_at(at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
     let mut f = [at.x, at.y, 0., 0., 0.];
-    let hit = command_units_ops::point_at(&mut Ffi, &mut f);
+    let hit = command_units_ops::point_at(&mut Ffi, &mut f, sim_world);
     hit.then_some(Ge3DPoint { x: f[2], y: f[3], z: f[4] })
 }
 

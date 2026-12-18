@@ -192,11 +192,16 @@ pub fn label(m: usize) -> *const c_char {
 
 /// `Execute()`: an engine record has no body; a game record runs its type's
 /// ([`crate::gamecpp::mrecord::execute`], unframed).
-pub fn execute(owner: &crate::sim_world::WorldCell, m: usize, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn execute(
+    owner: &'static crate::sim_world::WorldCell,
+    m: usize,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
+) {
     if kind(m) == EE_NETMSG_KIND_ENGINE {
         return;
     }
-    crate::gamecpp::mrecord::execute(owner, m, crate::gamecpp::mrecord::Framing::Raw, shared)
+    crate::gamecpp::mrecord::execute(owner, m, crate::gamecpp::mrecord::Framing::Raw, shared, sim_world)
 }
 
 /// Select the factory from the type byte within the received packet.
@@ -230,7 +235,10 @@ pub(crate) fn xfer_export_size() -> u32 {
 }
 
 /// The caller owns returned bytes and keeps the handle alive through the callback.
-pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recording>) -> MessageIo {
+pub(crate) fn message_io(
+    owner: &'static crate::sim_world::WorldCell,
+    recording: std::sync::Arc<ee_sim::app::capture::Recording>,
+) -> MessageIo {
     MessageIo {
         export: export_msg_bytes,
         import: Box::new(move |data| convert_memory(data, Some(&recording))),
@@ -240,7 +248,9 @@ pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recordi
         import_transfer,
         transfer_data,
         set_transfer_data: copy_xfer_block,
-        create_transfer_file: crate::gamecpp::server::create_transfer_file,
+        create_transfer_file: Box::new(move |name, size| {
+            owner.command(|world| crate::gamecpp::server::create_transfer_file(name, size, world))
+        }),
         file_name: |file| {
             let name = file.file_name();
             let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
@@ -351,7 +361,7 @@ mod tests {
     use ee_net::net::qhost::QHost;
 
     fn queue() -> QueueAdapter {
-        QueueAdapter { services: Box::new(GameQueue), io: message_io(Default::default()) }
+        QueueAdapter { services: Box::new(GameQueue), io: message_io(crate::sim_world::cell(), Default::default()) }
     }
 
     #[test]
@@ -360,7 +370,7 @@ mod tests {
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let recording = Arc::downgrade(&session.recording);
         let retired = Arc::downgrade(&session);
-        let io = message_io(session.recording.clone());
+        let io = message_io(crate::sim_world::cell(), session.recording.clone());
         drop(session);
         assert!(retired.upgrade().is_none());
         assert!(recording.upgrade().is_some());

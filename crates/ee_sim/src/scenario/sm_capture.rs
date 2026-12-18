@@ -84,7 +84,7 @@ pub(super) trait CaptureWorld {
     fn commit(&mut self, record: Record);
 
     /// A standalone trace has no active camera path.
-    fn commit_effect(&mut self, mut record: Record) {
+    fn commit_effect(&mut self, mut record: Record, _sim_world: &mut crate::World) {
         record.u32(0);
         record.u32(0);
         self.commit(record);
@@ -92,7 +92,7 @@ pub(super) trait CaptureWorld {
 
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
-    fn player_count(&mut self) -> usize;
+    fn player_count(&mut self, sim_world: &crate::World) -> usize;
 }
 
 /// SMOB's units before (`EESMCaptureObjectState`): their count and FNV-1a, the seed.
@@ -164,9 +164,10 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         &mut self,
         version: EeScenarioCapVersion,
         write: impl FnOnce(&mut Archive<'_, W::Files>) -> T,
+        sim_world: &mut crate::World,
     ) -> T {
         let (scene, files) = self.w.source();
-        scene.edit(|mut edit| write(&mut edit.archive(files, version, &mut self.r)))
+        scene.edit(|mut edit| write(&mut edit.archive(files, version, &mut self.r)), sim_world)
     }
 }
 
@@ -253,10 +254,16 @@ impl<'a, F: CaptureFiles> Archive<'a, F> {
 /// Build a complete record from one generation of the scenario. The sink
 /// runs only after releasing the lists. Saves and checksums can re-enter
 /// the simulation, so their records have separate phases below.
-fn emit(w: &mut impl CaptureWorld, name: &[u8; 4], manager: u64, write: impl FnOnce(&mut Record, &ScenarioLists<'_>)) {
+fn emit(
+    w: &mut impl CaptureWorld,
+    name: &[u8; 4],
+    manager: u64,
+    write: impl FnOnce(&mut Record, &ScenarioLists<'_>),
+    sim_world: &crate::World,
+) {
     let mut record = R::new(w, name);
     let (scene, _) = record.w.source();
-    scene.records(|records| write(&mut record.r, &records.capture_lists(manager)));
+    scene.records(|records| write(&mut record.r, &records.capture_lists(manager)), sim_world);
     record.commit();
 }
 
@@ -275,35 +282,42 @@ fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
 }
 
 /// SMCE: a condition's Evaluate.
-pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32) {
+pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32, sim_world: &crate::World) {
     let m = w.scene().manager;
     let now = w.seed();
-    emit(w, b"SMCE", m, |r, lists| {
-        let condition = ScenarioElementId::from_raw(condition).and_then(|id| lists.by_id(id)?.as_condition());
-        let c = condition.map(|c| c.mFields).unwrap_or_default();
-        for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
-            r.u32(v as u32);
-        }
-        r.i32(c.mTechnology as i32);
-        for v in [c.mAmount, c.mObjectIndex, c.mPlayer, c.mOtherPlayer, c.mMinTime, c.mMaxTime, c.mHour, c.mTrigger] {
-            r.u32(v as u32);
-        }
-        r.u32(
-            b(c.mIsTriggerOn)
-                | (b(c.mHasTriggerFired) << 1)
-                | (b(c.mUsesDifficulty) << 2)
-                | (b(c.mUsesElapsedTime) << 3)
-                | (b(c.mUsesHour) << 4)
-                | (b(c.mUsesPlayerAttribute) << 5),
-        );
-        r.u64(condition.map_or(FNV_BASIS, |c| fnv(FNV_BASIS, c.mChatText.bytes())));
-        let manager = lists.manager();
-        r.u64(if m == 0 { 0 } else { manager.map_or(FNV_BASIS, |m| fnv(FNV_BASIS, m.data.mLastChatText.bytes())) });
-        r.f32(manager.map_or(0., |m| m.fields.mTime));
-        r.u32(seed);
-        r.u32(now);
-        r.u32(b(result));
-    });
+    emit(
+        w,
+        b"SMCE",
+        m,
+        |r, lists| {
+            let condition = ScenarioElementId::from_raw(condition).and_then(|id| lists.by_id(id)?.as_condition());
+            let c = condition.map(|c| c.mFields).unwrap_or_default();
+            for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
+                r.u32(v as u32);
+            }
+            r.i32(c.mTechnology as i32);
+            for v in [c.mAmount, c.mObjectIndex, c.mPlayer, c.mOtherPlayer, c.mMinTime, c.mMaxTime, c.mHour, c.mTrigger]
+            {
+                r.u32(v as u32);
+            }
+            r.u32(
+                b(c.mIsTriggerOn)
+                    | (b(c.mHasTriggerFired) << 1)
+                    | (b(c.mUsesDifficulty) << 2)
+                    | (b(c.mUsesElapsedTime) << 3)
+                    | (b(c.mUsesHour) << 4)
+                    | (b(c.mUsesPlayerAttribute) << 5),
+            );
+            r.u64(condition.map_or(FNV_BASIS, |c| fnv(FNV_BASIS, c.mChatText.bytes())));
+            let manager = lists.manager();
+            r.u64(if m == 0 { 0 } else { manager.map_or(FNV_BASIS, |m| fnv(FNV_BASIS, m.data.mLastChatText.bytes())) });
+            r.f32(manager.map_or(0., |m| m.fields.mTime));
+            r.u32(seed);
+            r.u32(now);
+            r.u32(b(result));
+        },
+        sim_world,
+    );
 }
 
 /// The trigger's state before its Evaluate.
@@ -376,50 +390,57 @@ pub(super) fn object_end<W: CaptureWorld>(
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
+    sim_world: &crate::World,
 ) {
     let manager = w.scene().manager;
     let now = w.seed();
-    emit(w, b"SMOB", manager, |r, lists| {
-        r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
-        let object = lists.object_by_id(object);
-        let o = object.map(|o| o.mFields).unwrap_or_default();
-        for v in [
-            o.mL64,
-            o.mOwner,
-            o.mFamily,
-            o.mClass,
-            o.mMinCount,
-            o.mMaxCount,
-            o.mArea,
-            o.mNearMode,
-            o.mNearObject,
-            o.mParent,
-            o.mAttribute,
-            o.mAttributeMin,
-            o.mAttributeMax,
-            o.mVisibleByPlayer,
-            o.mState,
-            o.mSelectedByPlayer,
-            o.mInAreaCheck,
-            o.mNearCheck,
-            o.mHasAttributeCheck,
-            o.mVisibleByCheck,
-            o.mHasStateCheck,
-            o.mSelectedByCheck,
-        ] {
-            r.u32(v as u32);
-        }
-        r.u32(b(o.mIsAttributePercent) | (b(include_dead) << 1));
-        r.u32(before.mCount);
-        r.u64(before.mHash);
-        r.u32(before.mSeed);
-        r.u32(b(result));
-        let (count, hash) = object.map_or((0, FNV_BASIS), |o| object_units(&o.mUnits.items));
-        r.u32(count);
-        r.u64(hash);
-        r.u32(b(o.mIsSelectOnMap) | (b(o.mIsDynamic) << 1));
-        r.u32(now);
-    });
+    emit(
+        w,
+        b"SMOB",
+        manager,
+        |r, lists| {
+            r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+            let object = lists.object_by_id(object);
+            let o = object.map(|o| o.mFields).unwrap_or_default();
+            for v in [
+                o.mL64,
+                o.mOwner,
+                o.mFamily,
+                o.mClass,
+                o.mMinCount,
+                o.mMaxCount,
+                o.mArea,
+                o.mNearMode,
+                o.mNearObject,
+                o.mParent,
+                o.mAttribute,
+                o.mAttributeMin,
+                o.mAttributeMax,
+                o.mVisibleByPlayer,
+                o.mState,
+                o.mSelectedByPlayer,
+                o.mInAreaCheck,
+                o.mNearCheck,
+                o.mHasAttributeCheck,
+                o.mVisibleByCheck,
+                o.mHasStateCheck,
+                o.mSelectedByCheck,
+            ] {
+                r.u32(v as u32);
+            }
+            r.u32(b(o.mIsAttributePercent) | (b(include_dead) << 1));
+            r.u32(before.mCount);
+            r.u64(before.mHash);
+            r.u32(before.mSeed);
+            r.u32(b(result));
+            let (count, hash) = object.map_or((0, FNV_BASIS), |o| object_units(&o.mUnits.items));
+            r.u32(count);
+            r.u64(hash);
+            r.u32(b(o.mIsSelectOnMap) | (b(o.mIsDynamic) << 1));
+            r.u32(now);
+        },
+        sim_world,
+    );
 }
 
 /// SMCP distinguishes no player list from an explicitly empty list.
@@ -431,6 +452,7 @@ pub(super) fn players<W: CaptureWorld>(
     result: i32,
     players: Option<&[i32]>,
     seed: u32,
+    sim_world: &crate::World,
 ) {
     if scope == CaptureScope::Object {
         return;
@@ -447,7 +469,7 @@ pub(super) fn players<W: CaptureWorld>(
     } else {
         r.u32(0xffff_ffff);
     }
-    let n = r.w.player_count();
+    let n = r.w.player_count(sim_world);
     r.u32(n as u32);
     r.u32(seed);
     let now = r.seed();
@@ -504,37 +526,44 @@ pub(super) fn effect<W: CaptureWorld>(
     cinematic: bool,
     seed: u32,
     version: EeScenarioCapVersion,
+    sim_world: &mut crate::World,
 ) {
     let scene = w.scene();
     let now = w.seed();
-    emit(w, b"SMEX", scene.manager, |r, lists| {
-        let e = ScenarioElementId::from_raw(effect)
-            .and_then(|id| lists.by_id(id)?.as_effect())
-            .map(|e| e.mFields)
-            .unwrap_or_default();
-        for v in [
-            e.mID,
-            e.mType,
-            e.mAIAction,
-            e.mMediaAction,
-            e.mPlayerAction,
-            e.mObjectAction,
-            e.mGameAction,
-            e.mObject,
-            e.mPlayer,
-        ] {
-            r.u32(v as u32);
-        }
-        r.u32(b(cinematic));
-        r.u32(seed);
-        r.u32(now);
-        r.i32(lists.manager().map_or(0, |m| m.fields.mGameResult as i32));
-        r.u32(b(scene.cinematic));
-        if scene.manager != 0 {
-            timed(r, lists.manager());
-        }
-    });
-    effect_world(w, effect, version);
+    emit(
+        w,
+        b"SMEX",
+        scene.manager,
+        |r, lists| {
+            let e = ScenarioElementId::from_raw(effect)
+                .and_then(|id| lists.by_id(id)?.as_effect())
+                .map(|e| e.mFields)
+                .unwrap_or_default();
+            for v in [
+                e.mID,
+                e.mType,
+                e.mAIAction,
+                e.mMediaAction,
+                e.mPlayerAction,
+                e.mObjectAction,
+                e.mGameAction,
+                e.mObject,
+                e.mPlayer,
+            ] {
+                r.u32(v as u32);
+            }
+            r.u32(b(cinematic));
+            r.u32(seed);
+            r.u32(now);
+            r.i32(lists.manager().map_or(0, |m| m.fields.mGameResult as i32));
+            r.u32(b(scene.cinematic));
+            if scene.manager != 0 {
+                timed(r, lists.manager());
+            }
+        },
+        sim_world,
+    );
+    effect_world(w, effect, version, sim_world);
 }
 
 /// A unit of an effect's objects as SMEW reads it: its checksum and the state the effects write.
@@ -623,7 +652,12 @@ fn effect_units(
 }
 
 /// SMEW: an effect's world after its run.
-pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenarioCapVersion) {
+pub(super) fn effect_world<W: CaptureWorld>(
+    w: &mut W,
+    effect: u64,
+    version: EeScenarioCapVersion,
+    sim_world: &mut crate::World,
+) {
     let m = w.scene().manager;
     if m == 0 {
         return;
@@ -633,22 +667,25 @@ pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeS
     let (scene, files) = r.w.source();
     let mut saved = None;
     let clock = loop {
-        let result = scene.edit(|mut edit| {
-            let fields = match saved.take() {
-                Some(fields) => fields,
-                None => {
-                    let archive = &mut edit.archive(files, version, &mut r.r);
-                    let fields = archive.effect(effect);
-                    // A queued output may change the world before the checksum.
-                    if archive.world.has_outputs() {
-                        saved = Some(fields);
-                        return None;
+        let result = scene.edit(
+            |mut edit| {
+                let fields = match saved.take() {
+                    Some(fields) => fields,
+                    None => {
+                        let archive = &mut edit.archive(files, version, &mut r.r);
+                        let fields = archive.effect(effect);
+                        // A queued output may change the world before the checksum.
+                        if archive.world.has_outputs() {
+                            saved = Some(fields);
+                            return None;
+                        }
+                        fields
                     }
-                    fields
-                }
-            };
-            Some(edit.snapshot().capture_effect(m, &mut r.r, &fields, scene))
-        });
+                };
+                Some(edit.snapshot().capture_effect(m, &mut r.r, &fields, scene))
+            },
+            sim_world,
+        );
         if let Some(clock) = result {
             break clock;
         }
@@ -656,7 +693,7 @@ pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeS
     r.f32(clock.time);
     r.f32(clock.speed);
     r.u32(b(clock.running) | (b(clock.cinematic) << 1) | (b(clock.weather) << 2));
-    r.w.commit_effect(r.r);
+    r.w.commit_effect(r.r, sim_world);
 }
 
 /// SMEW always serializes these sections in one generation of the world.
@@ -831,6 +868,7 @@ pub(super) fn player_attribute<W: CaptureWorld>(
     amount: i32,
     seed: u32,
     version: EeScenarioCapVersion,
+    sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMPA");
     r.i32(player as i32);
@@ -845,20 +883,24 @@ pub(super) fn player_attribute<W: CaptureWorld>(
         .filter(|&i| i < crate::world::view::EE_WORLD_PLAYER_SLOTS)
         .and_then(|i| r.w.source().0.roster_slot(i));
     if let Some(slot) = slot {
-        r.serialize(version, |archive| {
-            let p = slot.resolve(archive.world);
-            archive.record.u32(u32::from(p.is_some()));
-            if let Some(p) = p {
-                archive.player(p);
-            }
-        });
+        r.serialize(
+            version,
+            |archive| {
+                let p = slot.resolve(archive.world);
+                archive.record.u32(u32::from(p.is_some()));
+                if let Some(p) = p {
+                    archive.player(p);
+                }
+            },
+            sim_world,
+        );
     } else {
         r.u32(0);
     }
     // Group serialization can reenter. Sample the current pending list afterwards.
     let m = r.manager();
     if let Some(manager) = ScenarioManagerId::from_raw(m) {
-        r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending));
+        r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending), sim_world);
     }
     r.commit();
 }
@@ -883,18 +925,25 @@ pub(super) fn placement<W: CaptureWorld>(
     result: bool,
     [x, y]: [f32; 2],
     seed: u32,
+    sim_world: &crate::World,
 ) {
     let manager = w.scene().manager;
     let now = w.seed();
-    emit(w, b"SMFP", manager, |r, lists| {
-        r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
-        r.u32(unit_type as u32);
-        r.u32(b(random) | (b(result) << 1));
-        r.f32(x);
-        r.f32(y);
-        r.u32(seed);
-        r.u32(now);
-    });
+    emit(
+        w,
+        b"SMFP",
+        manager,
+        |r, lists| {
+            r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+            r.u32(unit_type as u32);
+            r.u32(b(random) | (b(result) << 1));
+            r.f32(x);
+            r.f32(y);
+            r.u32(seed);
+            r.u32(now);
+        },
+        sim_world,
+    );
 }
 
 /// SMCU stores either the surviving unit or the affected player's class.
@@ -909,6 +958,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
     args: &[i32; 7],
     seed: u32,
     version: EeScenarioCapVersion,
+    sim_world: &mut crate::World,
 ) {
     let mut r = R::new(w, b"SMCU");
     r.i32(match target {
@@ -934,21 +984,25 @@ pub(super) fn unit_change<W: CaptureWorld>(
     };
     let manager = ScenarioManagerId::from_raw(r.manager());
     if manager.is_some() || unit.is_some() {
-        r.serialize(version, |archive| {
-            if let Some(key) = unit {
-                // A kill or a callback may have removed or replaced the
-                // bucket entry. Resolve it with the fields being serialized.
-                let target = key.resolve(archive.world);
-                archive.record.u32(u32::from(target.is_some()));
-                if let Some((_, part)) = target {
-                    let identity = UnitIdentity { handle: part.as_handle(), id: part.rts.mUnitID as i32 };
-                    change_fields(archive.record, archive.world, identity);
+        r.serialize(
+            version,
+            |archive| {
+                if let Some(key) = unit {
+                    // A kill or a callback may have removed or replaced the
+                    // bucket entry. Resolve it with the fields being serialized.
+                    let target = key.resolve(archive.world);
+                    archive.record.u32(u32::from(target.is_some()));
+                    if let Some((_, part)) = target {
+                        let identity = UnitIdentity { handle: part.as_handle(), id: part.rts.mUnitID as i32 };
+                        change_fields(archive.record, archive.world, identity);
+                    }
                 }
-            }
-            if let Some(manager) = manager {
-                archive.saved_list(manager, ScenarioElementKind::Pending);
-            }
-        });
+                if let Some(manager) = manager {
+                    archive.saved_list(manager, ScenarioElementKind::Pending);
+                }
+            },
+            sim_world,
+        );
     }
     r.commit();
 }

@@ -434,7 +434,7 @@ impl Driver {
         if fresh {
             let refs = player::refs_of(&store, player).unwrap();
             for unit in ambient {
-                player::with_ref(&refs, |p| p.add_unit(&store, unit, true));
+                player::with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, unit, true, sim_world)));
             }
         }
         Ok(Self {
@@ -475,7 +475,12 @@ impl Driver {
         // Otherwise the repair overwrites the tick-nine activation.
         assert!(restored.is_none() || round.is_some());
         assert!(
-            ee_sim::world::game_hooks::LoadQueue::records_for(self.store.as_ref()).next().is_none(),
+            self.store.update(|sim_world| ee_sim::world::game_hooks::LoadQueue::records_for(
+                self.store.as_ref(),
+                sim_world
+            )
+            .next()
+            .is_none()),
             "unexpected host restore record"
         );
         // Every fixture command is a broadcast input, including ignored modes.
@@ -516,14 +521,14 @@ impl Driver {
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
                 if n.is_multiple_of(2) {
-                    let accepted = account.try_pay(node, 3);
+                    let accepted = self.store.update(|sim_world| account.try_pay(node, 3, sim_world));
                     if accepted {
                         pending += 1;
                     }
                     Some(accepted)
                 } else {
                     for _ in 0..pending {
-                        account.refund_technology(owner, node, 3, 1.);
+                        self.store.update(|sim_world| account.refund_technology(owner, node, 3, 1., sim_world));
                     }
                     pending = 0;
                     None
@@ -538,7 +543,7 @@ impl Driver {
         // Restart the first unit at the back of the active list. This
         // differs from creation order across the mid-fire checkpoint.
         if n == 6 || n == 9 {
-            owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
+            self.store.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
         }
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
@@ -595,21 +600,22 @@ impl Driver {
             } else {
                 let start = n * 1000;
                 let driver = TickDriver::begin(owner, start).unwrap();
-                let inputs = owner.inspect(|world| {
+                let inputs = self.store.inspect(|world| {
                     CivilizationInputs { server: true, ..Default::default() }
                         .with_local(world.player_by_handle(self.player))
                 });
-                let (resources, civ) = driver.civilization(inputs);
-                let weather_step = resources.after_civilization();
+                let (resources, civ) = self.store.update(|sim_world| driver.civilization(inputs, sim_world));
+                let weather_step = self.store.update(|sim_world| resources.after_civilization(sim_world));
                 let resources_due = weather_step.resources_due;
-                let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
-                let (paths, update) = storms.advance_storms();
+                let (storms, weather) =
+                    self.store.update(|sim_world| weather_step.weather(self.time_of_day, self.yaw, manager, sim_world));
+                let (paths, update) = self.store.update(|sim_world| storms.advance_storms(sim_world));
                 assert!(update.is_none());
-                let area = paths.after_weather();
+                let area = self.store.update(|sim_world| paths.after_weather(sim_world));
                 let area_due = area.area_due;
-                let players = area.after_area();
+                let players = self.store.update(|sim_world| area.after_area(sim_world));
                 let shift_due = players.shift_due;
-                let (units, capture) = players.update_units(None);
+                let (units, capture) = self.store.update(|sim_world| players.update_units(None, sim_world));
                 capture.unwrap();
                 let calamities = units.after_effects();
                 // A scripted ignition targets the first passenger. The second
@@ -628,9 +634,9 @@ impl Driver {
                 };
                 if n.is_multiple_of(8) {
                     let [source, near] = passengers;
-                    fire.infect(owner, source, Cast::default());
+                    self.store.update(|sim_world| fire.infect(owner, source, Cast::default(), sim_world));
                     let params = fire.fields.params(false);
-                    let spread = owner.inspect(|world| {
+                    let spread = self.store.inspect(|world| {
                         let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
                         contagion::infects(
                             fire.can_infect_in(world, near),
@@ -642,24 +648,29 @@ impl Driver {
                         )
                     });
                     if spread.takes {
-                        fire.infect(owner, near, Cast::default());
+                        self.store.update(|sim_world| fire.infect(owner, near, Cast::default(), sim_world));
                     }
                 } else if n % 8 == 1 && n > 1 {
-                    let burning = owner.inspect(|world| {
+                    let burning = self.store.inspect(|world| {
                         passengers
                             .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
                     });
                     for (unit, active) in passengers.into_iter().zip(burning).rev() {
                         if active {
-                            fire.cure(owner, unit);
+                            self.store.update(|sim_world| fire.cure(owner, unit, sim_world));
                         }
                     }
                 }
-                let log = calamities.after_calamities();
-                let (completion, ai) = log.after_log(false, &(self.processed as i32));
+                let log = self.store.update(|sim_world| calamities.after_calamities(sim_world));
+                let (completion, ai) =
+                    self.store.inspect(|sim_world| log.after_log(false, &(self.processed as i32), sim_world));
                 assert!(ai.is_none(), "fixture has no computer seats");
                 let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
-                completion.finish(start + 9);
+                if connected {
+                    completion.finish_connected(start + 9, &self.store, self);
+                } else {
+                    self.store.update(|sim_world| completion.finish(start + 9, sim_world));
+                }
                 (civ, weather, time_of_day, resources_due, area_due, shift_due)
             };
         self.time_of_day = time_of_day;

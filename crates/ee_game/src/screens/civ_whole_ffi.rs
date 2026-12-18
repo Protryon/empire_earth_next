@@ -6,18 +6,28 @@ use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
 pub(crate) use crate::screens::civ_host::Host;
 
 impl CbHost for Host {
-    fn op(&mut self, op: u32, p: usize, a: i64, b: i64, c: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {
+    fn op(
+        &mut self,
+        op: u32,
+        p: usize,
+        a: i64,
+        b: i64,
+        c: i64,
+        text: &[u8],
+        out: &mut EeScreensCbOut,
+        sim_world: &mut ee_sim::World,
+    ) -> i64 {
         // the builder's forms are model-backed (civ_builder_model.rs): their ops are the model's
         let current = crate::iced_ui::nav_top_form().map(i64::from);
-        let model = crate::iced_ui::with_civ_builder(|m| form_op(m, current, op, p, a, b, c, text, out));
+        let model = crate::iced_ui::with_civ_builder(|m| form_op(m, current, op, p, a, b, c, text, out, sim_world));
         match model {
             Some(FormOp::Answer(r)) => r,
             Some(FormOp::Push(form)) => {
-                crate::screens::civ_builder_ffi::push(form);
+                crate::screens::civ_builder_ffi::push(form, sim_world);
                 0
             }
             Some(FormOp::PushChoice) => {
-                crate::screens::civ_choice_ffi::push();
+                crate::screens::civ_choice_ffi::push(sim_world);
                 0
             }
             Some(FormOp::Fill(form)) => {
@@ -25,7 +35,18 @@ impl CbHost for Host {
                 0
             }
             Some(FormOp::Delete(form)) => delete_selected_file(form),
-            None => crate::screens::civ_host::op(&mut crate::screens::game_cpp::Ffi, self, op, p, a, b, c, text, out),
+            None => crate::screens::civ_host::op(
+                &mut crate::screens::game_cpp::Ffi,
+                self,
+                op,
+                p,
+                a,
+                b,
+                c,
+                text,
+                out,
+                sim_world,
+            ),
         }
     }
 }
@@ -80,69 +101,77 @@ pub(crate) fn apply_civilization_file(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     name: &[u8],
     player: usize,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let files = owner.inspect(ee_sim::tech::capture_rec::CivilizationFiles::from_world);
+    let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(sim_world);
     let mut io = crate::screens::game_cpp::Ffi;
     let result = match super::civ_load::resolve(&mut io, &files, name) {
         Ok(choice) => {
-            let purchase = choice.begin(owner, player as u64, Some(crate::civilization::allow_custom()));
+            let purchase =
+                choice.begin(owner, player as u64, Some(crate::civilization::allow_custom(sim_world)), sim_world);
             if let Some(capture) = purchase.capture() {
                 super::civ_capture::manager(&mut io, capture);
             }
-            purchase.finish();
+            purchase.finish(sim_world);
             0
         }
         Err(result) => result,
     };
     if files.recording().active() {
-        files.commit(b"CVAF", &super::civ_capture::apply_file(name, player, result));
+        files.commit(b"CVAF", &super::civ_capture::apply_file(sim_world, name, player, result));
     }
     result
 }
 
 /// Copy the player's file name before loading can change its civilization.
-pub(crate) fn apply_player_civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: usize) {
+pub(crate) fn apply_player_civilization(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: usize,
+    sim_world: &mut ee_sim::World,
+) {
     if player == 0 {
         return;
     }
     let names = ee_sim::units::player_objects::names_of(player as u64);
     let name = crate::gamecpp::records::ref_of(names).mCivilizationFile.bytes_vec();
-    apply_civilization_file(owner, &name, player);
+    apply_civilization_file(owner, &name, player, sim_world);
 }
 
 // ---- the builder's entry points
 
 /// `EEProcessTimerExpired`.
-pub fn ee_screens_cb_timer_expired() -> i32 {
+pub fn ee_screens_cb_timer_expired(sim_world: &mut ee_sim::World) -> i32 {
     let Some(manager) = super::ui_objects::manager() else { return 0 };
-    civ_whole::process_timer_expired(&mut Host::default(), &manager.session.camera)
+    civ_whole::process_timer_expired(&mut Host::for_owner(manager.owner), &manager.session.camera, sim_world)
 }
 
 /// `EESetCivBuilderButtonBlinking`.
-pub fn ee_screens_cb_set_blinking(blinking: bool) -> i32 {
-    civ_whole::set_blinking(&mut Host::default(), blinking)
+pub fn ee_screens_cb_set_blinking(blinking: bool, sim_world: &mut ee_sim::World) -> i32 {
+    civ_whole::set_blinking(&mut Host::default(), blinking, sim_world)
 }
 
 /// `CivBuilderSaveCivilization(name, overwrite)` (UTF-8 bytes).
-pub fn ee_screens_cb_save_civilization(name: &[u8], overwrite: bool) -> i32 {
-    civ_whole::save_civilization(&mut Host::default(), name, overwrite)
+pub fn ee_screens_cb_save_civilization(name: &[u8], overwrite: bool, sim_world: &mut ee_sim::World) -> i32 {
+    civ_whole::save_civilization(&mut Host::default(), name, overwrite, sim_world)
 }
 
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
-pub fn ee_screens_cb_edit_current() {
-    civ_whole::edit_current_civilization(&mut Host::default())
+pub fn ee_screens_cb_edit_current(sim_world: &mut ee_sim::World) {
+    civ_whole::edit_current_civilization(&mut Host::default(), sim_world)
 }
 
 /// A question's Yes (`EE_SCREENS_CBW_ANSWER_*`) with its form.
-pub fn ee_screens_cb_answer(which: i64, form: usize) {
-    civ_whole::answer(&mut Host::default(), which, form)
+pub fn ee_screens_cb_answer(which: i64, form: usize, sim_world: &mut ee_sim::World) {
+    if let Some(mut host) = Host::for_event(sim_world) {
+        civ_whole::answer(&mut host, which, form, sim_world);
+    }
 }
 
 /// TEST ONLY (the builder's gate, `EESimCivBuilder.cpp`): the edited civilization: 0 its kind (0 none, 1 an edit,
 /// 2 a creator, 3 an unlimited creator), 1 its points left, 2 its maximum, 3 `mPointsLeft`, 4 its player, 5 whether
 /// it has choices, 6 whether it can change, 7 its picked upgrades' count, 8 picked upgrade `index`, 9 its upgrade ids'
 /// count, 10 id `index`.
-pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
+pub fn ee_screens_cb_civilization_query(what: u32, index: u32, sim_world: &mut ee_sim::World) -> i64 {
     let Some(e) = civ_whole::editable() else { return 0 };
     let h = &mut Host::default();
     match what {
@@ -152,15 +181,15 @@ pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
             Some(true) => 3,
         },
         1 => e.points_left() as i64,
-        2 => e.max_points(h),
+        2 => e.max_points(h, sim_world),
         3 => e.choices().points as i64,
         4 => e.player as i64,
-        5 => e.has_choices(h) as i64,
-        6 => e.can_change(h) as i64,
+        5 => e.has_choices(h, sim_world) as i64,
+        6 => e.can_change(h, sim_world) as i64,
         7 => e.choices().upgrades.len() as i64,
         8 => e.choices().upgrades.get(index as usize).copied().unwrap_or(0) as i64,
-        9 => e.copy_upgrade_ids(h).len() as i64,
-        10 => e.copy_upgrade_ids(h).get(index as usize).copied().unwrap_or(0) as i64,
+        9 => e.copy_upgrade_ids(h, sim_world).len() as i64,
+        10 => e.copy_upgrade_ids(h, sim_world).get(index as usize).copied().unwrap_or(0) as i64,
         _ => 0,
     }
 }

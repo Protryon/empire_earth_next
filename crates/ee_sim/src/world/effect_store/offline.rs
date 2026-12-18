@@ -432,11 +432,11 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
     }
 }
 
-pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
+pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, sim_world: &mut crate::World) {
     let mut update = EffectUpdate::new(tick);
     let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
     let mut attachment = None;
-    while let Some(action) = owner.update(|world| {
+    while let Some(action) = (|world: &mut crate::World| {
         if let Some(roll) = roll.take() {
             if !roll.apply_in(world) {
                 return None;
@@ -448,14 +448,15 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
             }
         }
         prepare(world, &mut update)
-    }) {
+    })(sim_world)
+    {
         match action {
             Pending::Draw(recoil) => {
-                let Some(drawn) = recoil.finish(owner) else { return };
+                let Some(drawn) = recoil.finish(owner, sim_world) else { return };
                 roll = Some(drawn);
             }
             Pending::Destroy { last, tail } => {
-                last.finish(owner);
+                last.finish(owner, sim_world);
                 if let Some((graphic, next)) = tail {
                     drop(graphic);
                     attachment = Some(next);

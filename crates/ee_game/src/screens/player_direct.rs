@@ -5,14 +5,17 @@
 
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the
 /// main game form's call record, EEUIFMainGame.cpp).
-pub(crate) fn picked_owner_hostile(rec: &crate::screens::hud_direct::FormCallHead) -> bool {
-    let Some(owner) = rec.owner.or(rec.scope.owner) else { return false };
+pub(crate) fn picked_owner_hostile(rec: &crate::screens::hud_direct::FormCallHead, sim_world: &ee_sim::World) -> bool {
     let Some(id) = rec.o.mPicked else { return false };
-    super::hud_views::unit_owner_in(owner, crate::gamecpp::records::UnitKey::Id(id), |world, _, owner| {
-        let me = ee_sim::world::WorldView::from_world(world)
-            .and_then(|view| view.current_player())
-            .map_or(0, |player| player.id() as usize);
-        Some(owner.enemy(me) != 0)
-    })
+    super::hud_views::unit_owner(
+        crate::gamecpp::records::UnitKey::Id(id),
+        |world, _, owner| {
+            let me = ee_sim::world::WorldView::from_world(world)
+                .and_then(|view| view.current_player())
+                .map_or(0, |player| player.id() as usize);
+            Some(owner.enemy(me) != 0)
+        },
+        sim_world,
+    )
     .unwrap_or(false)
 }

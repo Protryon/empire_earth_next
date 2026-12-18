@@ -8,29 +8,31 @@ const UPDATE_CAMERA: u32 = 55;
 // The file ops are recorded as ops on the file's number.
 impl GameLoader for Replay {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
-        self.op(37, i64::from(skip_media), i64::from(clear_world), 0);
+        let sim_world = &mut ee_sim::World::new();
+        self.op(37, i64::from(skip_media), i64::from(clear_world), 0, sim_world);
     }
-    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64 {
-        self.op(op, file.raw() as i64, b, 0)
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.op(op, file.raw() as i64, b, 0, sim_world)
     }
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
-        self.op(37, i64::from(skip_media), i64::from(clear_world), 0);
+        let sim_world = &mut ee_sim::World::new();
+        self.op(37, i64::from(skip_media), i64::from(clear_world), 0, sim_world);
     }
-    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64 {
-        self.op(op, file.raw() as i64, b, 0)
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.op(op, file.raw() as i64, b, 0, sim_world)
     }
 }
 
 // Operations 89 and 90 are the original edit and create calls in the UI replay.
 impl CivilizationBuilder for Replay {
-    fn edit_civilization(&mut self) {
-        self.op(89, 0, 0, 0);
+    fn edit_civilization(&mut self, sim_world: &mut ee_sim::World) {
+        self.op(89, 0, 0, 0, sim_world);
     }
-    fn create_civilization(&mut self, civ: usize, reload: bool) {
-        self.op(90, civ as i64, i64::from(reload), 0);
+    fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World) {
+        self.op(90, civ as i64, i64::from(reload), 0, sim_world);
     }
 }
 
@@ -46,24 +48,30 @@ struct Log<F: FnMut(u32, i64, i64, i64) -> i64> {
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         self.ops.push((op, a, b));
         (self.answer)(op, a, b, c)
     }
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
-    fn update_camera(&mut self, seconds: f32) {
-        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0);
+    fn queue_op(&mut self, op: QueueOp, a: i64) -> i64 {
+        let op = op as u32;
+        self.ops.push((op, a, 0));
+        (self.answer)(op, a, 0, 0)
+    }
+    fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World) {
+        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0, sim_world);
     }
     fn free_camera(&mut self) -> bool {
-        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0) != 0
+        let sim_world = &mut ee_sim::World::new();
+        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0, sim_world) != 0
     }
-    fn update_interface(&mut self) {
-        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
+    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
+        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
     }
-    fn dispatch(&mut self, m: Posted) {
-        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64);
+    fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
+        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
     }
     fn receive(&mut self) -> Option<Posted> {
         self.ops.push((EE_SCREENS_UG_OP_RECEIVE, 0, 0));
@@ -93,7 +101,7 @@ fn run_handles_the_queue_then_quits() {
             _ => 0,
         },
     };
-    assert_eq!(run(&mut h), 0);
+    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
     let handled: Vec<_> = h.ops.iter().filter(|o| o.0 == EE_SCREENS_UG_OP_HANDLE).collect();
     assert_eq!(handled, [&(EE_SCREENS_UG_OP_HANDLE, 0x401, 7), &(EE_SCREENS_UG_OP_HANDLE, 0x402, 9)]);
     let camera = h.ops.iter().find(|o| o.0 == UPDATE_CAMERA).unwrap();
@@ -103,8 +111,9 @@ fn run_handles_the_queue_then_quits() {
 /// An invalid header: only the message, then the file deleted.
 #[test]
 fn invalid_save_is_reported_and_deleted() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
-    load_saved_game(&mut h, FileHandle::from_raw(42));
+    load_saved_game(&mut h, FileHandle::from_raw(42), sim_world);
     let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
     assert_eq!(ops, [EE_SCREENS_UG_OP_LOAD_HEADER, EE_SCREENS_UG_OP_INVALID_SAVE, EE_SCREENS_UG_OP_DELETE_FILE]);
 }
@@ -121,7 +130,7 @@ struct Replay {
 }
 
 impl UiHost for Replay {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         let (line, at) = (self.line, self.at);
         let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {op}"));
         assert_eq!([op as i64, a, b], want[..3], "line {line}: op {at}");
@@ -132,17 +141,22 @@ impl UiHost for Replay {
 }
 
 impl UiQueue for Replay {
-    fn update_camera(&mut self, seconds: f32) {
-        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0);
+    fn queue_op(&mut self, op: QueueOp, a: i64) -> i64 {
+        let op = op as u32;
+        self.op(op, a, 0, 0, &mut ee_sim::World::new())
+    }
+    fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World) {
+        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0, sim_world);
     }
     fn free_camera(&mut self) -> bool {
-        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0) != 0
+        let sim_world = &mut ee_sim::World::new();
+        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0, sim_world) != 0
     }
-    fn update_interface(&mut self) {
-        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
+    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
+        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
     }
-    fn dispatch(&mut self, m: Posted) {
-        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64);
+    fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
+        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
     }
     fn receive(&mut self) -> Option<Posted> {
         let want = &self.ops[self.at];
@@ -156,6 +170,7 @@ impl UiQueue for Replay {
 /// R `Run`), the new host's ops and answers; the driver checked them against the original's calls (cut from 7f5a8b0a).
 #[test]
 fn golden_ui_game() {
+    let sim_world = &mut ee_sim::World::new();
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN.lines().enumerate() {
         let (kind, rest) = line.split_at(1);
@@ -169,13 +184,13 @@ fn golden_ui_game() {
             .collect();
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match kind {
-            "T" => test_scenario(&mut h),
-            "S" => save_and_test_scenario(&mut h),
+            "T" => test_scenario(&mut h, sim_world),
+            "S" => save_and_test_scenario(&mut h, sim_world),
             "L" => {
                 let file = FileHandle::from_raw(h.ops[0][1] as usize);
-                load_saved_game(&mut h, file)
+                load_saved_game(&mut h, file, sim_world)
             }
-            _ => assert_eq!(run(&mut h), 0),
+            _ => assert_eq!(run(&mut h, crate::sim_world::cell()), 0),
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
         *kinds.entry(kind.to_string()).or_insert(0) += 1;
@@ -211,6 +226,7 @@ const GOLDEN_MEMBERS: &str = include_str!("../golden_ui_members.txt");
 /// the new host's ops and answers; the driver checked them against the original's calls (cut from 2cac466f).
 #[test]
 fn golden_ui_members() {
+    let sim_world = &mut ee_sim::World::new();
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN_MEMBERS.lines().enumerate() {
         let mut fields = line.split('|');
@@ -239,13 +255,13 @@ fn golden_ui_members() {
         }
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match head[0] {
-            "M" => leave_map(&mut h, args[0], args[1] != 0),
-            "C" => cancel_game(&mut h),
-            "X" => close_scenario_editor(&mut h),
-            "E" => enter_scenario_editor(&mut h, args[0] != 0),
-            "L" => start_loading_from_editor(&mut h),
-            "B" => show_civilization_builder(&mut h, args[0], args[1] != 0, args[2] != 0),
-            "R" => restart_game(&mut h),
+            "M" => leave_map(&mut h, args[0], args[1] != 0, sim_world),
+            "C" => cancel_game(&mut h, sim_world),
+            "X" => close_scenario_editor(&mut h, sim_world),
+            "E" => enter_scenario_editor(&mut h, args[0] != 0, sim_world),
+            "L" => start_loading_from_editor(&mut h, sim_world),
+            "B" => show_civilization_builder(&mut h, args[0], args[1] != 0, args[2] != 0, sim_world),
+            "R" => restart_game(&mut h, sim_world),
             kind => panic!("unknown UI replay member {kind}"),
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
@@ -258,13 +274,14 @@ fn golden_ui_members() {
 
 #[test]
 fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
+    let sim_world = &mut ee_sim::World::new();
     for one in [false, true] {
         let mut h = Log {
             ops: Vec::new(),
             queue: Default::default(),
             answer: move |op, _, _, _| i64::from(op == EE_SCREENS_UG_OP_ONE_RECORD && one),
         };
-        cancel_game(&mut h);
+        cancel_game(&mut h, sim_world);
         assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_FORM || o.0 == EE_SCREENS_UG_OP_SWAP));
         assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_SWAP_ID, 25, 0)), !one);
         assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_POP, 0, 0)), one);
@@ -274,6 +291,7 @@ fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
 /// A lost server's client is booted with the host's message (none with a lobby open, which is quit).
 #[test]
 fn a_lost_server_boots_the_client() {
+    let sim_world = &mut ee_sim::World::new();
     for lobby in [0, 1] {
         let mut h = Log {
             ops: Vec::new(),
@@ -284,7 +302,7 @@ fn a_lost_server_boots_the_client() {
                 _ => 0,
             },
         };
-        cancel_game(&mut h);
+        cancel_game(&mut h, sim_world);
         let boot = h.ops.iter().find(|o| o.0 == EE_SCREENS_UG_OP_BOOT_CLIENT).unwrap();
         assert_eq!(boot.1, if lobby == 1 { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE });
         assert_eq!(h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_QUIT_FLAG), lobby == 1);
@@ -306,20 +324,21 @@ fn lag_status_by_form() {
 
 #[test]
 fn only_active_game_lag_posts_the_localized_waiting_message() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::main_game::{MainGameHost, EE_SCREENS_TEXT_MG_CHAT_LOG};
     use crate::screens::ui_game::{lag_status, publish_lag_status};
 
     #[derive(Default)]
     struct Chat(Vec<Vec<u8>>);
     impl MainGameHost for Chat {
-        fn call(&mut self, op: u32, _: u32, _: u32) -> u32 {
+        fn call(&mut self, op: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
             panic!("unexpected control operation {op:#x}")
         }
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             assert_eq!(id, 30606);
             b"localized waiting text".to_vec()
         }
-        fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
+        fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
             assert_eq!((which, arg), (EE_SCREENS_TEXT_MG_CHAT_LOG, 0));
             self.0.push(text.to_vec());
         }
@@ -328,15 +347,16 @@ fn only_active_game_lag_posts_the_localized_waiting_message() {
     for (game, setup, player, lagging) in
         [(false, false, 2, true), (false, true, 0, true), (false, true, 2, true), (true, false, 2, false)]
     {
-        publish_lag_status(&mut chat, lag_status(game, setup, player, lagging));
+        publish_lag_status(&mut chat, lag_status(game, setup, player, lagging), sim_world);
     }
     assert!(chat.0.is_empty());
-    publish_lag_status(&mut chat, lag_status(true, false, 2, true));
+    publish_lag_status(&mut chat, lag_status(true, false, 2, true), sim_world);
     assert_eq!(chat.0, [b"localized waiting text".to_vec()]);
 }
 
 #[test]
 fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world() {
+    let sim_world = &mut ee_sim::World::new();
     let mut timer = [1, 1, 0].into_iter();
     let mut h = Log {
         ops: Vec::new(),
@@ -349,7 +369,7 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
             }
         },
     };
-    enter_editor_request(&mut h, true);
+    enter_editor_request(&mut h, true, sim_world);
     let events: Vec<_> = h
         .ops
         .iter()
@@ -378,6 +398,6 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
         ]
     );
     h.ops.clear();
-    enter_editor_request(&mut h, false);
+    enter_editor_request(&mut h, false, sim_world);
     assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_LOAD_SCENDEFAULT));
 }

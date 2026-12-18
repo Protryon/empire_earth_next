@@ -114,6 +114,11 @@ impl Record {
     pub fn bytes(&mut self, b: &[u8]) {
         self.data.extend_from_slice(b);
     }
+    pub(crate) fn commit_in(&self, world: &mut crate::World) {
+        if let Some(owner) = &self.owner {
+            owner.commit_in(self.tag, &self.data, world);
+        }
+    }
     pub fn commit(&self) {
         if let Some(owner) = &self.owner {
             owner.commit(self.tag, &self.data);

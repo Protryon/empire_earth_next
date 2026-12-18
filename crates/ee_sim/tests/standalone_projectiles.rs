@@ -149,7 +149,7 @@ fn icons_follow_the_swapped_unit_and_consume_counts_only_in_effect_order() {
         world.units_mut().get_mut(old).unwrap().complex.mNumAreaEffects = 1;
         world.units_mut().get_mut(new).unwrap().complex.mNumAreaEffects = 1;
         let store = Arc::new(WorldStore::new(world));
-        flush_world(store.as_ref());
+        store.update(|sim_world| flush_world(store.as_ref(), sim_world));
         let mut server = Server::default();
         let state = || {
             store.inspect(|w| {
@@ -432,7 +432,7 @@ fn startup_replays_completed_swaps_in_launch_order() {
         let swap = UnitSwap { old: victim, new: source };
         assert!(world.queue_unit_swap(swap));
         let store = Arc::new(WorldStore::new(world));
-        flush_world(store.as_ref());
+        store.update(|sim_world| flush_world(store.as_ref(), sim_world));
         // This beam is newer than the swap. It keeps its original target.
         store.update(|w| w.create_effect(launch(2)));
         let mut server = Server::default();
@@ -815,7 +815,7 @@ fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() 
     assert_eq!(resumed.checkpoint_projectiles().unwrap(), checkpoint);
     assert!(resumed.queue_unit_swap(UnitSwap { old, new }));
     let store = Arc::new(WorldStore::new(resumed));
-    flush_world(store.as_ref());
+    store.update(|sim_world| flush_world(store.as_ref(), sim_world));
     let holders = || store.inspect(|w| [old, new].map(|key| w.units().holders(key).unwrap()));
     // The farm and the pinned glow stayed with the original.
     assert_eq!(holders(), [3, 4]);

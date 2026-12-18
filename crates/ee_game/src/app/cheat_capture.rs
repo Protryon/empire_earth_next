@@ -23,18 +23,18 @@ pub struct CheatCall {
 
 /// The host calls of the cheat sweep.
 pub trait CheatSweepHost {
-    fn append_players(&self, roster: WorldView<'_>, out: &mut Payload);
+    fn append_players(&self, roster: WorldView<'_>, out: &mut Payload, sim_world: &ee_sim::World);
     /// Use the same session for parsed lines, nested chat and post-command player snapshots.
     fn recording_active(&self) -> bool;
     fn record(&mut self, tag: u32, bytes: &[u8]);
     /// `gCheatCodes->ParseCheatCode(line)` -> `(code, parameter)`
-    fn parse(&mut self, line: &str) -> (i32, i32);
+    fn parse(&mut self, line: &str, sim_world: &mut ee_sim::World) -> (i32, i32);
     /// `gCheatCodes->ApplyCheatCode(code, player, parameter)`
-    fn apply(&mut self, cheat: CheatCall);
+    fn apply(&mut self, cheat: CheatCall, sim_world: &mut ee_sim::World);
     /// `gWorld.mCheatsEnabled = on`; returns the value before.
-    fn set_enabled(&mut self, on: bool) -> bool;
+    fn set_enabled(&mut self, on: bool, sim_world: &ee_sim::World) -> bool;
     /// The camera's location at its fraction (x, y, z).
-    fn camera(&mut self) -> [f32; 3];
+    fn camera(&mut self, _world: &ee_sim::World) -> [f32; 3];
 }
 
 /// One chat line of the sweep: whether it is applied, and another player to apply it for (-1 none).
@@ -148,27 +148,27 @@ pub(crate) fn append_players(world: &ee_sim::World, roster: WorldView<'_>, out: 
 }
 
 /// CHEF: after line `text`, every player's state and the camera.
-fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str) {
+fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str, sim_world: &ee_sim::World) {
     let mut r = Payload::default();
     r.0.extend_from_slice(text.as_bytes());
     r.u32(0);
     if let Some(w) = world {
-        h.append_players(w, &mut r);
+        h.append_players(w, &mut r, sim_world);
     }
-    let camera = h.camera();
+    let camera = h.camera(sim_world);
     r.f32(camera[0]).f32(camera[1]).f32(camera[2]);
     h.record(tag(b"CHEF"), &r.0);
 }
 
 /// The sweep (the caller checks there are cheat codes).
-pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>) {
+pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, sim_world: &mut ee_sim::World) {
     if !h.recording_active() {
         return;
     }
-    let enabled = h.set_enabled(true);
+    let enabled = h.set_enabled(true, sim_world);
     let local = world.and_then(|w| w.current_player()).map_or(0, |p| p.id() as i32);
     for l in &CHEAT_LINES {
-        let (code, parameter) = h.parse(l.text);
+        let (code, parameter) = h.parse(l.text, sim_world);
         let mut r = Payload::default();
         r.0.extend_from_slice(l.text.as_bytes());
         r.u32(0).i32(code).i32(parameter);
@@ -176,17 +176,17 @@ pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<
         if !l.apply || code == 0 {
             continue;
         }
-        h.apply(CheatCall { code, player: local, parameter });
+        h.apply(CheatCall { code, player: local, parameter }, sim_world);
         if l.other >= 0 {
-            h.apply(CheatCall { code, player: l.other, parameter });
+            h.apply(CheatCall { code, player: l.other, parameter }, sim_world);
         }
-        effect(h, world, l.text);
+        effect(h, world, l.text, sim_world);
     }
     // a code applied with cheats off does nothing
-    h.set_enabled(false);
-    h.apply(CheatCall { code: 5, player: local, parameter: 0 });
-    effect(h, world, "(cheats off) atm");
-    h.set_enabled(enabled);
+    h.set_enabled(false, sim_world);
+    h.apply(CheatCall { code: 5, player: local, parameter: 0 }, sim_world);
+    effect(h, world, "(cheats off) atm", sim_world);
+    h.set_enabled(enabled, sim_world);
 }
 
 #[cfg(test)]
@@ -201,7 +201,7 @@ mod tests {
         records: Vec<(u32, usize, Vec<u8>)>,
     }
     impl CheatSweepHost for Trace {
-        fn append_players(&self, _: WorldView<'_>, _: &mut Payload) {
+        fn append_players(&self, _: WorldView<'_>, _: &mut Payload, _sim_world: &ee_sim::World) {
             unreachable!("no players in the command trace")
         }
         fn recording_active(&self) -> bool {
@@ -210,16 +210,16 @@ mod tests {
         fn record(&mut self, tag: u32, bytes: &[u8]) {
             self.records.push((tag, self.calls.len(), bytes.to_vec()));
         }
-        fn parse(&mut self, text: &str) -> (i32, i32) {
+        fn parse(&mut self, text: &str, _sim_world: &mut ee_sim::World) -> (i32, i32) {
             (if text == "atm" { 5 } else { 0 }, 0)
         }
-        fn apply(&mut self, call: CheatCall) {
+        fn apply(&mut self, call: CheatCall, _sim_world: &mut ee_sim::World) {
             self.calls.push((self.enabled, call.code, call.player));
         }
-        fn set_enabled(&mut self, enabled: bool) -> bool {
+        fn set_enabled(&mut self, enabled: bool, _sim_world: &ee_sim::World) -> bool {
             std::mem::replace(&mut self.enabled, enabled)
         }
-        fn camera(&mut self) -> [f32; 3] {
+        fn camera(&mut self, _world: &ee_sim::World) -> [f32; 3] {
             [0.0; 3]
         }
     }
@@ -249,18 +249,20 @@ mod tests {
 
     #[test]
     fn the_lines() {
+        let sim_world = &mut ee_sim::World::new();
         assert_eq!(CHEAT_LINES.iter().filter(|l| !l.apply).count(), 2);
         assert_eq!(CHEAT_LINES.iter().filter(|l| l.other >= 0).count(), 9);
         assert!(CHEAT_LINES.iter().all(|l| !l.text.contains('\0')));
         let mut inactive = Trace::default();
-        capture_cheat_sweep(&mut inactive, None);
+        capture_cheat_sweep(&mut inactive, None, sim_world);
         assert!(inactive.records.is_empty() && inactive.calls.is_empty());
     }
 
     #[test]
     fn parsed_line_precedes_both_players_and_effect_follows_them() {
+        let sim_world = &mut ee_sim::World::new();
         let mut trace = Trace { active: true, enabled: true, ..Trace::default() };
-        capture_cheat_sweep(&mut trace, None);
+        capture_cheat_sweep(&mut trace, None, sim_world);
         assert_eq!(trace.calls, [(true, 5, 0), (true, 5, 2), (false, 5, 0)]);
         assert!(trace.enabled);
         assert_eq!(trace.records.len(), CHEAT_LINES.len() + 2);

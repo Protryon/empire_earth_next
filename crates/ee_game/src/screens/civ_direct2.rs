@@ -207,12 +207,12 @@ pub(crate) fn cbh_message(t: EeScreensShimText) {
     Ffi.display_message(t, true);
 }
 
-pub(crate) fn cbh_post_action(action: usize) {
-    Ffi.post_action(action);
+pub(crate) fn cbh_post_action(action: usize, sim_world: &mut ee_sim::World) {
+    Ffi.post_action(action, sim_world);
 }
 
-pub(crate) fn cbh_action_release(action: usize) {
-    Ffi.action_dereference(action);
+pub(crate) fn cbh_action_release(action: usize, sim_world: &mut ee_sim::World) {
+    Ffi.action_dereference(action, sim_world);
 }
 
 pub(crate) fn civf_release(message: usize) {
@@ -227,24 +227,22 @@ fn text_bytes(t: EeScreensShimText) -> Vec<u8> {
 }
 
 /// The civilization record's name (`EECivilization::mName`, a UWideString handle).
-fn civ_name(civ: usize) -> Vec<u8> {
-    super::civ_direct::civ(civ, |c| c.mName.bytes_vec())
+fn civ_name(civ: usize, sim_world: &ee_sim::World) -> Vec<u8> {
+    super::civ_direct::civ(civ, |c| c.mName.bytes_vec(), sim_world)
 }
 
 /// `EEShimOut(out, civ->mName)`.
-pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut) {
-    shim_out(o, &civ_name(civ));
+pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut, sim_world: &ee_sim::World) {
+    shim_out(o, &civ_name(civ, sim_world));
 }
 
 /// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
-pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool {
-    let published = crate::gamecpp::records::PublishedWorld::capture();
+pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText, sim_world: &ee_sim::World) -> bool {
+    let published = crate::gamecpp::records::PublishedWorld::from_world(sim_world);
     let handle = published.at(player as i64) as u64;
-    let Some(mut name) = published.owner.and_then(|owner| {
-        owner.inspect(std::panic::Location::caller(), |w| {
-            ee_sim::units::player::with_player_in(w, handle, |p| p.names.mCivilizationFile.bytes_vec())
-        })
-    }) else {
+    let Some(mut name) =
+        ee_sim::units::player::with_player_in(sim_world, handle, |p| p.names.mCivilizationFile.bytes_vec())
+    else {
         return false;
     };
     name.extend_from_slice(b".civ");
@@ -316,20 +314,26 @@ pub(crate) fn pdcs_upgrades_clear() {
 }
 
 /// `EELoadCivilization(file, EEGetCivilizationDirectory(false), the form's name, the form's upgrades)`.
-pub(crate) fn pdcs_load(file: EeScreensShimText) -> u32 {
+pub(crate) fn pdcs_load(file: EeScreensShimText, sim_world: &ee_sim::World) -> u32 {
     let mut list = std::mem::take(&mut *pdcs_upgrades());
     let name = crate::screens::str_direct::pdcs_name_at();
-    let result =
-        load_civilization(&mut Ffi, super::civ_host::Host::default().files(), raw_bytes(&file), false, name, &mut list);
+    let result = load_civilization(
+        &mut Ffi,
+        super::civ_host::Host::default().files(sim_world),
+        raw_bytes(&file),
+        false,
+        name,
+        &mut list,
+    );
     *pdcs_upgrades() = list;
     result as u32
 }
 
 /// `new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, the form's upgrades, the form's name})`.
-pub(crate) fn civ_request_new() -> usize {
+pub(crate) fn civ_request_new(sim_world: &ee_sim::World) -> usize {
     let list = pdcs_upgrades().clone();
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
-    let player = crate::screens::civ_direct::cbh_player_id();
+    let player = crate::screens::civ_direct::cbh_player_id(sim_world);
     let name = crate::gamecpp::wstr::bytes(crate::screens::str_direct::pdcs_name_at());
     civ_upgrades_message(kind, player, 0, &list, &name)
 }
@@ -343,9 +347,9 @@ pub(crate) fn pdcs_loaded_upgrades() -> Vec<u32> {
 // map name (player/tech round 13: were EECivilizationBuilder.cpp's one-statement shims)
 
 /// `campaign_map_name(&gWorld.mGameOptions, &EEScratch<UWideString>(kScratchCBString))`.
-pub(crate) fn cbh_campaign_name() -> bool {
+pub(crate) fn cbh_campaign_name(sim_world: &ee_sim::World) -> bool {
     let name = crate::screens::str_direct::cbh_string_at();
-    crate::gamecpp::options::campaign_map_name(crate::screens::civ_direct::game_options(), name)
+    crate::gamecpp::options::campaign_map_name(crate::screens::civ_direct::game_options(sim_world), name)
 }
 
 // ---- the remaining shims of EECivilizationBuilder.cpp (deleted in sim round 2)

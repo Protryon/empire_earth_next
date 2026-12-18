@@ -208,7 +208,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         m.timed.add(index as i32, time, cinematic);
     }
     let owner = WorldStore::new(world);
-    assert_eq!(round.run(&owner), Ok(0));
+    assert_eq!(owner.update(|sim_world| round.run(&owner, sim_world)), Ok(0));
     assert!(round.victory.cinematic);
     assert_eq!(round.speed, 0.5);
     assert_eq!(round.time_of_day, 0.);
@@ -232,7 +232,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
     assert_eq!(copy.checkpoint(&mut resumed).unwrap(), image);
     let restored = WorldStore::new(resumed);
     let step = |owner: &WorldStore, round: &mut OfflineRound| {
-        assert_eq!(round.run(owner), Ok(0));
+        assert_eq!(owner.update(|sim_world| round.run(owner, sim_world)), Ok(0));
         assert_eq!(round.speed, 0.2);
         owner.update(|world| {
             let m = world.scenario().manager(round.victory.manager).unwrap();
@@ -248,7 +248,17 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
     // An immediate request changes the session clock without a mutable
     // round. Reload and the next scheduler scan must both see that change.
     let change = restored.inspect(|world| world.scenario().manager(manager).unwrap().lists.list(Effects)[3]);
-    ee_sim::scenario::effect::apply_offline(&restored, &mut copy.victory, change, true, &mut copy.time_of_day).unwrap();
+    restored.update(|sim_world| {
+        ee_sim::scenario::effect::apply_offline(
+            &restored,
+            &mut copy.victory,
+            change,
+            true,
+            &mut copy.time_of_day,
+            sim_world,
+        )
+        .unwrap()
+    });
     let immediate = restored.update(|world| copy.checkpoint(world).unwrap());
     let mut snapshot = roster(0.2);
     assert_eq!(OfflineRound::restore(&mut snapshot, &immediate).unwrap().speed, 0.2);
@@ -267,18 +277,18 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
             world.units_mut().insert(target, false)
         });
         let strike = || {
-            ee_sim::units::eu_hit::game::run_take_hit(owner, (handle, 0), 7, 0, 0);
+            owner.update(|sim_world| ee_sim::units::eu_hit::game::run_take_hit(owner, (handle, 0), 7, 0, 0, sim_world));
             owner.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints)
         };
         assert_eq!(strike(), 100);
-        assert_eq!(round.run(owner), Ok(0));
+        assert_eq!(owner.update(|sim_world| round.run(owner, sim_world)), Ok(0));
         assert!(!round.victory.cinematic);
         assert_eq!(strike(), 93);
         assert_eq!(round.speed, 1.);
         assert_eq!(owner.shared().clock.saved().mTickSeconds, 0.5);
         assert_eq!(owner.inspect(|world| world.scenario().manager(round.victory.manager).unwrap().fields.mTime), 1500.);
         for _ in 0..5 {
-            assert_eq!(round.run(owner), Ok(0));
+            assert_eq!(owner.update(|sim_world| round.run(owner, sim_world)), Ok(0));
         }
         assert_eq!(round.time_of_day, 0.125);
     }
@@ -386,7 +396,7 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         dialogs[0]
     };
     for _ in 0..4 {
-        assert_eq!(round.run(&live), Ok(0));
+        assert_eq!(live.update(|sim_world| round.run(&live, sim_world)), Ok(0));
     }
     assert!(round.victory.cinematic);
     let first = line(&live, b"Hold.");
@@ -403,7 +413,7 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         });
         let second = line(session, b"Advance.");
         assert_ne!(first, second);
-        assert_eq!(round.run(session), Ok(0));
+        assert_eq!(session.update(|sim_world| round.run(session, sim_world)), Ok(0));
         assert!(round.victory.cinematic);
         session.update(|world| assert!(round.complete_dialog(world, second, false)));
         let before = snapshot(session, round);
@@ -412,7 +422,7 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         } else {
             interrupted = Some(before);
         }
-        assert_eq!(round.run(session), Ok(0));
+        assert_eq!(session.update(|sim_world| round.run(session, sim_world)), Ok(0));
         assert!(!round.victory.cinematic);
         assert_eq!(round.speed, 1.);
         session.inspect(|world| {
@@ -424,10 +434,10 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
             assert!(m.timed.entries.is_empty());
         });
         for _ in 0..7 {
-            assert_eq!(round.run(session), Ok(0));
+            assert_eq!(session.update(|sim_world| round.run(session, sim_world)), Ok(0));
             assert_eq!(round.time_of_day, 0.);
         }
-        assert_eq!(round.run(session), Ok(0));
+        assert_eq!(session.update(|sim_world| round.run(session, sim_world)), Ok(0));
         assert_eq!(round.time_of_day, 0.25);
     }
     assert_eq!(snapshot(&live, &round), snapshot(&copy, &loaded));
@@ -457,10 +467,10 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         assert!(m.timed.entries.iter().all(|entry| entry.mHasRun));
     });
     for _ in 0..7 {
-        assert_eq!(resumed.run(&resume), Ok(0));
+        assert_eq!(resume.update(|sim_world| resumed.run(&resume, sim_world)), Ok(0));
         assert_eq!(resumed.time_of_day, 0.);
     }
-    assert_eq!(resumed.run(&resume), Ok(0));
+    assert_eq!(resume.update(|sim_world| resumed.run(&resume, sim_world)), Ok(0));
     assert_eq!(resumed.time_of_day, 0.25);
 }
 

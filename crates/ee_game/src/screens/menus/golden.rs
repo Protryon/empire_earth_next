@@ -70,10 +70,10 @@ impl Driver {
     /// The main menu's open as the toolkit form did it: the copyright label shown, the build label's version and the
     /// media dump's two hot keys, now the main menu's screen model's (`iced_ui::main_menu`: no form 12), as the
     /// driver's lines; the rest of the open is [`dispatch`]'s.
-    fn main_menu_model(&mut self) {
+    fn main_menu_model(&mut self, sim_world: &mut ee_sim::World) {
         use crate::iced_ui::main_menu::{BUILD_LABEL, COPYRIGHT_LABEL, HOT_KEYS};
         self.line(format!("mode {COPYRIGHT_LABEL} 1"));
-        let version = self.text(EE_SCREENS_TEXT_VERSION, 0);
+        let version = self.text(EE_SCREENS_TEXT_VERSION, 0, sim_world);
         self.out.push(cat(&[format!("  label {BUILD_LABEL} '").as_bytes(), &version, b"' 1"]));
         let form = self.form;
         for k in &HOT_KEYS {
@@ -83,16 +83,16 @@ impl Driver {
 }
 
 impl MenuHost for Driver {
-    fn push(&mut self, form: u32) {
+    fn push(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
         self.line(format!("push {form}"));
     }
-    fn pop(&mut self) {
+    fn pop(&mut self, _sim_world: &mut ee_sim::World) {
         self.line("pop".into());
     }
-    fn switch_to(&mut self, form: u32) {
+    fn switch_to(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
         self.line(format!("switch {form}"));
     }
-    fn set_open_event(&mut self, form: u32, event: u32) {
+    fn set_open_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
         self.line(format!("openevent {form} {}", event_name(event)));
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
@@ -103,13 +103,13 @@ impl MenuHost for Driver {
         self.typed = text.to_vec();
         self.out.push(cat(&[format!("  edit {control} '").as_bytes(), text, b"'"]));
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
-    fn message(&mut self, text: &[u8], last: bool) {
+    fn message(&mut self, text: &[u8], last: bool, _sim_world: &mut ee_sim::World) {
         self.out.push(cat(&[b"  display '", text, format!("' 1 999 0 {}", last as u8).as_bytes()]));
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_VERSION => b"v1.0 build".to_vec(),
             EE_SCREENS_TEXT_PLAYER => self.player.clone(),
@@ -119,29 +119,29 @@ impl MenuHost for Driver {
             _ => panic!("text {which}"),
         }
     }
-    fn set_close_event(&mut self, form: u32, event: u32) {
+    fn set_close_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
         self.line(format!("closeevent {form} {}", event_name(event)));
     }
-    fn open_form(&mut self, form: u32) {
+    fn open_form(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
         self.line(format!("openform {form}"));
     }
-    fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
-        (!(self.missing && id == IDS_PLEASE_WAIT)).then(|| self.string(id))
+    fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        (!(self.missing && id == IDS_PLEASE_WAIT)).then(|| self.string(id, sim_world))
     }
-    fn set_campaign(&mut self, which: u32, text: &[u8]) {
+    fn set_campaign(&mut self, which: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         self.manager[(which - EE_SCREENS_TEXT_CAMPAIGN_NAME) as usize] = text.to_vec();
     }
-    fn campaign_info(&mut self, name: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    fn campaign_info(&mut self, name: &[u8], _sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
         // the driver's files: one loads when its name's length and the salt are odd together
         let file = cat(&[b"Campaigns\\", name, b".eec"]);
         let ok = (file.len() + self.salt) & 1 != 0;
         self.out.push(cat(&[b"  load '", &file, format!("' 0 -> {}", ok as u8).as_bytes()]));
         ok.then(|| (cat(&[b"desc of ", &file]), format!("civ{}", file.len()).into_bytes()))
     }
-    fn set_player_name(&mut self, name: &[u8]) {
+    fn set_player_name(&mut self, name: &[u8], _sim_world: &mut ee_sim::World) {
         self.player = name.to_vec();
     }
-    fn call_with(&mut self, op: u32, arg: u32) {
+    fn call_with(&mut self, op: u32, arg: u32, _sim_world: &mut ee_sim::World) {
         match op {
             EE_SCREENS_GAME_SHOW_SINGLE_PLAYER => self.line("showsingle".into()),
             EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN => self.all_open = arg != 0,
@@ -176,12 +176,12 @@ impl MenuHost for Driver {
             _ => panic!("call {op}"),
         }
     }
-    fn lobby_fill(&mut self, slots: &[EeScreensSinglePlayerSlot; 16], _: &[u8], _: &[u8]) {
+    fn lobby_fill(&mut self, slots: &[EeScreensSinglePlayerSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
         assert_eq!(slots, &single_player::random_map_slots());
         self.lobby_mp = false;
         self.line("writeunlock".into());
     }
-    fn start_local_server(&mut self, human: &[u8]) {
+    fn start_local_server(&mut self, human: &[u8], _sim_world: &mut ee_sim::World) {
         let adapter = String::from_utf8(self.adapter.clone()).unwrap();
         self.line(format!("server EEName {adapter}"));
         self.out.push(cat(&[b"  localinput 255 ", human, b" v1.0 build 7 0"]));
@@ -256,6 +256,7 @@ fn code(name: &[u8]) -> u32 {
 
 #[test]
 fn replays_the_menus_golden() {
+    let sim_world = &mut ee_sim::World::new();
     // (the driver's stdout is in text mode: CR LF)
     let lines: Vec<&[u8]> =
         GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
@@ -282,9 +283,9 @@ fn replays_the_menus_golden() {
             ..Default::default()
         };
         if event == EE_SCREENS_MAIN_OPEN {
-            d.main_menu_model();
+            d.main_menu_model(sim_world);
         }
-        assert!(dispatch(&mut d, &Mutex::default(), event));
+        assert!(dispatch(&mut d, &Mutex::default(), event, sim_world));
         civ_max = d.civ_max;
         let state = format!(
             "' mp {} state {} editor {} saved {} won {} box '",
@@ -311,6 +312,7 @@ fn replays_the_menus_golden() {
 
 #[test]
 fn replays_the_play_campaign_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let lines: Vec<&[u8]> =
         CAMPAIGN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
@@ -344,7 +346,7 @@ fn replays_the_play_campaign_golden() {
         if event == PC_MOUSE_OVER {
             d.campaign_mouse_over(&state);
         } else {
-            assert!(dispatch(&mut d, &state, event));
+            assert!(dispatch(&mut d, &state, event, sim_world));
         }
         if event == EE_SCREENS_PC_OPEN {
             d.campaign_triggers();

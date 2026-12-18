@@ -466,17 +466,16 @@ impl Driver {
     // ------------------------------------------------------------------------------------------------ the samples
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
-    fn take_sample(&self, scope: &crate::sim_world::WorldScope) -> Sample {
+    fn take_sample(&self, sim_world: &ee_sim::World) -> Sample {
         let p = self.game.physics();
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
-        let Some(w) = scope.view() else { return s };
-        let owner = scope.owner.expect("published world has an owner");
+        let Some(w) = ee_sim::world::WorldView::from_world(sim_world) else { return s };
         let count = w.num_players() as usize;
         let current = w.current_player_index();
-        for (i, epoch) in crate::game_log::player_epochs(owner, &w, count).into_iter().enumerate().skip(1) {
+        for (i, epoch) in crate::game_log::player_epochs(&w, count, sim_world).into_iter().enumerate().skip(1) {
             let Some(player) = w.player(i) else { continue };
-            s.players.push(sample_player(&*self.game, &player, i, i as i64 == current, epoch));
+            s.players.push(sample_player(&*self.game, &player, i, i as i64 == current, epoch, sim_world));
         }
         s
     }
@@ -506,6 +505,7 @@ impl Driver {
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         outcome: &str,
+        sim_world: &mut ee_sim::World,
     ) {
         let sweep = {
             let mut ticks = lock(&self.ticks);
@@ -522,12 +522,12 @@ impl Driver {
         } else {
             0
         };
-        self.game.end_sweep(arena, arg, token, shared);
+        self.game.end_sweep(arena, arg, token, shared, sim_world);
         self.finish(outcome);
     }
 
     /// --checksum-trace: one line per communications tick that ran physics ticks.
-    fn checksum_line(&self) {
+    fn checksum_line(&self, sim_world: &mut ee_sim::World) {
         let p = self.game.physics();
         let mut ticks = lock(&self.ticks);
         if lock(&self.out).checksum.is_none() || (ticks.checksum_lines > 0 && p.pt == ticks.checksum_last_pt) {
@@ -535,7 +535,7 @@ impl Driver {
         }
         ticks.checksum_last_pt = p.pt;
         ticks.checksum_lines += 1;
-        let line = format!("CT {} {}", ticks.checksum_lines, self.game.checksum_fields());
+        let line = format!("CT {} {}", ticks.checksum_lines, self.game.checksum_fields(sim_world));
         if let Some(f) = lock(&self.out).checksum.as_mut() {
             let _ = f.write_all(line.as_bytes());
         }
@@ -565,14 +565,14 @@ impl Driver {
     }
 
     /// --dump-tick: the state dumps after the first physics tick at or after their game ms; --assert-finite's check.
-    pub fn tick_dump(&self) {
+    pub fn tick_dump(&self, sim_world: &mut ee_sim::World) {
         let ms = self.game.physics().game_ms;
         if self.assert_finite() {
             static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
             if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
                 self.note(&format!("FINITE checking every physics tick from game ms {ms}"));
             }
-            if let Some(what) = self.game.first_non_finite() {
+            if let Some(what) = self.game.first_non_finite(sim_world) {
                 let p = self.game.physics();
                 let text = format!("EE-SIM FINITE: a non-finite sim value after PT {} (game ms {ms}): {what}", p.pt);
                 eprintln!("{text}");
@@ -591,18 +591,19 @@ impl Driver {
                     _ => return,
                 }
             };
-            self.game.dump_state(&path);
+            self.game.dump_state(&path, sim_world);
         }
     }
 
     /// After every communications tick, on the physics thread, under the world's write lock.
     pub fn after_tick(
         &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     ) {
-        self.game.close_scenario_dialog();
-        self.checksum_line();
+        self.game.close_scenario_dialog(owner, sim_world);
+        self.checksum_line(sim_world);
         let physics = self.game.physics();
         let time = physics.game_ms;
         let options = self.opt().clone();
@@ -616,7 +617,7 @@ impl Driver {
                 run.next_save += 1;
                 run.next_save - 1
             };
-            self.game.request_save(&format!("{}{}", Self::save_name(k), self.game.extension(0)));
+            self.game.request_save(&format!("{}{}", Self::save_name(k), self.game.extension(0)), sim_world);
             self.note(&format!("SAVE {k} requested at game ms {time} PT {}", physics.pt));
         }
         loop {
@@ -630,15 +631,13 @@ impl Driver {
                     _ => break,
                 }
             };
-            self.game.dump_state(&path);
+            self.game.dump_state(&path, sim_world);
         }
-        // The physics write lock is already held. A nested read adds only a
-        // thread-local depth and cannot release the outer guard.
-        let scope = crate::sim_world::WorldScope::read();
+        let scope = crate::sim_world::WorldScope::outputs(sim_world);
         let world = scope.view();
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
-        let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(owner, w, count)).unwrap_or_default();
+        let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
         let player = |i: usize| world.as_ref().and_then(|w| w.player(i));
         {
             let mut notes = Vec::new();
@@ -689,7 +688,7 @@ impl Driver {
             // the formation, combat and other sweeps of the simulation capture, every five game minutes
             if capture && time >= ticks.next_sweep_ms {
                 ticks.next_sweep_ms += 300000;
-                self.game.capture_five_minutes(owner, scope.token(), shared);
+                self.game.capture_five_minutes(owner, scope.token(), shared, sim_world);
                 if !ticks.message_sweep_done {
                     ticks.message_sweep_done = true;
                     self.game.capture_messages(&shared.recording);
@@ -708,30 +707,30 @@ impl Driver {
                 ticks.next_cast_ms += 300000;
                 let n = ticks.casts;
                 ticks.casts += 1;
-                self.game.cast_calamities(owner, world, n);
+                self.game.cast_calamities(owner, world, n, sim_world);
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
-                self.game.unit_sweep(&mut ticks.unit_sweep, owner, world);
+                self.game.unit_sweep(&mut ticks.unit_sweep, owner, world, sim_world);
             }
             // the mini map's cells and the tile sight every game minute; --app-sweep's cheat lines at five game
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.capture_minute(scope.token(), shared);
+                self.game.capture_minute(&ee_sim::world::WorldRead::borrowed(sim_world), shared);
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
-                self.game.capture_cheats(owner, world, &shared.recording);
+                self.game.capture_cheats(owner, world, &shared.recording, sim_world);
             }
             if options.app_sweep && ticks.app_sweeps == 1 && time >= 600000 {
                 ticks.app_sweeps = 2;
-                self.game.capture_storms(owner, shared);
+                self.game.capture_storms(owner, shared, sim_world);
             }
         }
         let due = time >= lock(&self.run).next_sample_ms;
         if due {
-            let s = self.take_sample(&scope);
+            let s = self.take_sample(sim_world);
             let line = report::sample_line(&s);
             let pt = s.pt;
             {
@@ -747,7 +746,7 @@ impl Driver {
         if options.flare_ms >= 0 && time >= options.flare_ms {
             self.opt().flare_ms = -1;
             let s = if (options.flare_player as usize) < count {
-                self.game.flare(owner, options.flare_player)
+                self.game.flare(owner, options.flare_player, sim_world)
             } else {
                 EeSimDriverSpot::default()
             };
@@ -764,7 +763,7 @@ impl Driver {
         if options.volcano_ms >= 0 && time >= options.volcano_ms {
             self.opt().volcano_ms = -1;
             let s = if (options.volcano_player as usize) < count {
-                self.game.volcano(options.volcano_player)
+                self.game.volcano(owner, options.volcano_player, sim_world)
             } else {
                 EeSimDriverSpot::default()
             };
@@ -782,7 +781,7 @@ impl Driver {
         }
         let cast = lock(&self.run).volcano_cast_ms >= 0;
         if cast {
-            let boulders = self.game.volcano_boulders();
+            let boulders = self.game.volcano_boulders(sim_world);
             let mut run = lock(&self.run);
             for id in boulders {
                 if !run.volcano_seen.contains(&id) {
@@ -809,7 +808,7 @@ impl Driver {
         }
         // the end of the run (tools/harness/ai_game.py's rules)
         if self.game.physics().game_over {
-            self.finish_game(owner, scope.token(), shared, "game-end");
+            self.finish_game(owner, scope.token(), shared, "game-end", sim_world);
             return;
         }
         if options.no_human_defeat {
@@ -835,7 +834,7 @@ impl Driver {
                 } else if time - run.standing_since >= 1000 {
                     // two harness samples apart
                     drop(run);
-                    self.finish_game(owner, scope.token(), shared, "last-computer-standing");
+                    self.finish_game(owner, scope.token(), shared, "last-computer-standing", sim_world);
                     return;
                 }
             } else {
@@ -852,12 +851,12 @@ impl Driver {
                 }
             }
             if all {
-                self.finish_game(owner, scope.token(), shared, "game-end");
+                self.finish_game(owner, scope.token(), shared, "game-end", sim_world);
                 return;
             }
         }
         if time >= (options.game_seconds * 1000.0) as i32 {
-            self.finish_game(owner, scope.token(), shared, "time-cap");
+            self.finish_game(owner, scope.token(), shared, "time-cap", sim_world);
         }
     }
 
@@ -879,15 +878,15 @@ impl Driver {
         self.wait_for(&format!("form {form}"), seconds, || self.game.top_form() == form);
     }
 
-    fn click(&self, form: u32, control: u32) {
-        match self.game.click(form, control) {
+    fn click(&self, form: u32, control: u32, session_cell: &crate::sim_world::WorldCell) {
+        match session_cell.command(|sim_world| self.game.click(form, control, sim_world)) {
             0 => {}
             1 => self.fail(&format!("click: form {form} control {control} is not on top")),
             _ => self.fail(&format!("click: control {control} has no trigger event")),
         }
     }
 
-    fn select(&self, control: i32, value: &str, label: &str) {
+    fn select(&self, control: i32, value: &str, label: &str, session_cell: &crate::sim_world::WorldCell) {
         let Some((mut lines, mut selection)) = self.game.combo_lines(control) else {
             self.fail(&format!("{label}: control {control} is not a combo on the lobby"))
         };
@@ -906,7 +905,7 @@ impl Driver {
             Err(e) => self.fail(&e),
         };
         if selection != index as i32 {
-            if !self.game.combo_select(control, index as u32) {
+            if !session_cell.command(|sim_world| self.game.combo_select(control, index as u32, sim_world)) {
                 self.fail(&format!("{label}: the lobby went away"));
             }
             self.wait_for(&format!("{label} to stick"), 20.0, || {
@@ -924,7 +923,7 @@ impl Driver {
         self.note(&format!("LOBBY {label}: control {control} = {index} '{}'", lines[index]));
     }
 
-    fn set_up_lobby(&self) {
+    fn set_up_lobby(&self, session_cell: &crate::sim_world::WorldCell) {
         let options = self.opt().clone();
         let n = options.computers;
         let filled = |c: i32| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
@@ -950,12 +949,12 @@ impl Driver {
             Ok(l) => l,
             Err(e) => self.fail(&e),
         };
-        self.select(PLAYER_TYPE, "#0", "slot 0 human");
+        self.select(PLAYER_TYPE, "#0", "slot 0 human", session_cell);
         for s in 1..VISIBLE_SLOTS {
-            self.select(PLAYER_TYPE + s, if s <= n { "Computer" } else { "Open" }, &format!("slot {s}"));
+            self.select(PLAYER_TYPE + s, if s <= n { "Computer" } else { "Open" }, &format!("slot {s}"), session_cell);
         }
         for (control, value) in &list {
-            self.select(*control, value, &format!("control {control}"));
+            self.select(*control, value, &format!("control {control}"), session_cell);
         }
         sleep_ms(1000);
         let chosen = lock(&self.chosen).clone();
@@ -999,18 +998,19 @@ impl Driver {
 
     /// --load-save: the file staged as data\Saved Games\EE-SIM load, then the single-player form's Load Game, the
     /// file selected in the load screen's list, Load.
-    fn load_from_menu(&self) {
+    fn load_from_menu(&self, session_cell: &crate::sim_world::WorldCell) {
         let load = self.opt().load_save.clone();
         let staged = self.save_path(LOAD_NAME);
         let _ = std::fs::remove_file(&staged);
         if !Self::copy_file(&load, &staged) {
             self.fail(&format!("--load-save: cannot copy {load} to {staged}"));
         }
-        let button = self.game.control_with_event(FORM_SINGLE, self.events.sp_load_game);
+        let button = session_cell
+            .command(|sim_world| self.game.control_with_event(FORM_SINGLE, self.events.sp_load_game, sim_world));
         if button < 0 {
             self.fail("--load-save: no Load Game button on the single-player form");
         }
-        self.click(FORM_SINGLE, button as u32);
+        self.click(FORM_SINGLE, button as u32, session_cell);
         self.wait_form(FORM_LOAD, 120.0);
         self.select_listed(
             EE_SIM_DRIVER_LIST_LOAD,
@@ -1019,24 +1019,25 @@ impl Driver {
             "the load selection to stick",
             "--load-save: the load screen went away",
         );
-        let button = self.game.control_with_event(FORM_LOAD, self.events.spl_load);
+        let button =
+            session_cell.command(|sim_world| self.game.control_with_event(FORM_LOAD, self.events.spl_load, sim_world));
         if button < 0 {
             self.fail("--load-save: no Load button on the load screen");
         }
         self.note(&format!("UI load {load}"));
-        self.click(FORM_LOAD, button as u32);
+        self.click(FORM_LOAD, button as u32, session_cell);
     }
 
     /// --scenario: the file staged as data\Scenarios\EE-SIM scenario, the lobby's game type Scenario, the file
     /// selected on the Play Scenario screen, Load, Start.
-    fn scenario_from_lobby(&self) {
+    fn scenario_from_lobby(&self, session_cell: &crate::sim_world::WorldCell) {
         let scenario = self.opt().scenario.clone();
         let staged = Self::game_path_to_native(&format!("data\\Scenarios\\{SCENARIO_NAME}{}", self.game.extension(1)));
         let _ = std::fs::remove_file(&staged);
         if !Self::copy_file(&scenario, &staged) {
             self.fail(&format!("--scenario: cannot copy {scenario} to {staged}"));
         }
-        self.click(FORM_SINGLE, 1);
+        self.click(FORM_SINGLE, 1, session_cell);
         self.wait_form(FORM_LOBBY, 120.0);
         self.note("UI lobby (scenario)");
         self.wait_for("the lobby's game type box", 60.0, || {
@@ -1044,7 +1045,7 @@ impl Driver {
                 && self.game.combo_lines(207).is_some_and(|(l, _)| !l.is_empty())
         });
         sleep_ms(1500);
-        if !self.game.combo_select(175, 2) {
+        if !session_cell.command(|sim_world| self.game.combo_select(175, 2, sim_world)) {
             self.fail("--scenario: no game type box on the lobby");
         }
         self.wait_form(FORM_LOAD_SCENARIO, 120.0);
@@ -1056,40 +1057,40 @@ impl Driver {
             "--scenario: the play scenario screen went away",
         );
         self.note(&format!("UI load scenario {scenario}"));
-        self.click(FORM_LOAD_SCENARIO, self.events.load_scenario_button);
+        self.click(FORM_LOAD_SCENARIO, self.events.load_scenario_button, session_cell);
         self.wait_form(FORM_LOBBY, 120.0);
         sleep_ms(3000); // the scenario's options and players through the local server
-        self.click(FORM_LOBBY, 10);
+        self.click(FORM_LOBBY, 10, session_cell);
         self.note("UI start (scenario)");
     }
 
-    fn click_screen_event(&self, form: u32, code: u32, what: &str) {
+    fn click_screen_event(&self, form: u32, code: u32, what: &str, session_cell: &crate::sim_world::WorldCell) {
         let mut button = -1;
         self.wait_for(what, 60.0, || {
-            button = self.game.control_with_event(form, code);
+            button = session_cell.command(|sim_world| self.game.control_with_event(form, code, sim_world));
             button >= 0
         });
-        self.click(form, button as u32);
+        self.click(form, button as u32, session_cell);
     }
 
     /// --campaign NAME [--scenario-index K]: a shipped campaign's scenario through the campaign screens.
-    fn campaign_from_menu(&self) {
+    fn campaign_from_menu(&self, session_cell: &crate::sim_world::WorldCell) {
         let (name, index) = {
             let o = self.opt();
             (o.campaign.clone(), o.scenario_index)
         };
         let e = self.events;
         if name == "learning" {
-            self.click_screen_event(FORM_SINGLE, e.pc_learning, "the Learn to Play button");
+            self.click_screen_event(FORM_SINGLE, e.pc_learning, "the Learn to Play button", session_cell);
         } else {
-            self.click_screen_event(FORM_SINGLE, e.sp_campaign, "the Campaign button");
+            self.click_screen_event(FORM_SINGLE, e.sp_campaign, "the Campaign button", session_cell);
             self.wait_form(FORM_PLAY_CAMPAIGN, 120.0);
             let code = match name.as_str() {
                 "roman" => e.pc_campaign[0],
                 "pacific" => e.pc_campaign[1],
                 _ => e.pc_campaign[2],
             };
-            self.click_screen_event(FORM_PLAY_CAMPAIGN, code, "the campaign's button");
+            self.click_screen_event(FORM_PLAY_CAMPAIGN, code, "the campaign's button", session_cell);
         }
         self.wait_form(FORM_CAMPAIGN_SELECT, 120.0);
         let mut count = 0;
@@ -1120,27 +1121,29 @@ impl Driver {
             None => (u32::MAX, "?".into()),
         };
         self.note(&format!("UI campaign {name} scenario {selection} of {count}: {text}"));
-        self.click_screen_event(FORM_CAMPAIGN_SELECT, e.cs_start, "the scenario select form's Start");
+        self.click_screen_event(FORM_CAMPAIGN_SELECT, e.cs_start, "the scenario select form's Start", session_cell);
         self.wait_form(FORM_SCENARIO_INTRO, 120.0);
         sleep_ms(1000);
-        self.click_screen_event(FORM_SCENARIO_INTRO, e.si_start, "the scenario intro's Start");
+        self.click_screen_event(FORM_SCENARIO_INTRO, e.si_start, "the scenario intro's Start", session_cell);
         self.note("UI start (campaign scenario)");
     }
 
     /// --editor-script: Editors, Scenario Editor, the editor form over its default map, the script, the exit.
-    fn run_editor(&self) -> ! {
+    fn run_editor(&self, session_cell: &crate::sim_world::WorldCell) -> ! {
         let e = self.events;
-        let button = self.game.control_with_event(FORM_MAIN, e.editors_open);
+        let button =
+            session_cell.command(|sim_world| self.game.control_with_event(FORM_MAIN, e.editors_open, sim_world));
         if button < 0 {
             self.fail("--editor-script: no Editors button on the main menu");
         }
-        self.click(FORM_MAIN, button as u32);
+        self.click(FORM_MAIN, button as u32, session_cell);
         self.wait_form(FORM_EDITORS, 120.0);
-        let button = self.game.control_with_event(FORM_EDITORS, e.editors_scenario_editor);
+        let button = session_cell
+            .command(|sim_world| self.game.control_with_event(FORM_EDITORS, e.editors_scenario_editor, sim_world));
         if button < 0 {
             self.fail("--editor-script: no Scenario Editor button on the editors' menu");
         }
-        self.click(FORM_EDITORS, button as u32);
+        self.click(FORM_EDITORS, button as u32, session_cell);
         self.note("UI scenario editor");
         // the physics runs until the editor form is up (it enters once a communications tick has run), then stops
         let mut last = 0;
@@ -1154,7 +1157,7 @@ impl Driver {
             if top == FORM_GAME && p.present && p.timer_running {
                 self.game.set_run(true);
             }
-            self.game.editor_up()
+            self.game.editor_up(&session_cell.shared())
         });
         self.game.set_run(false);
         sleep_ms(2000); // the editor's own posted work before the script's first step
@@ -1170,13 +1173,17 @@ impl Driver {
                 Err(_) => self.fail(&format!("--editor-out: cannot write {out}")),
             }
         };
-        let result = super::editor::run(&script, &mut |w| self.game.editor_step(w), &mut |bytes| match file.as_mut() {
-            Some(f) => {
-                let _ = f.write_all(bytes);
-                let _ = f.flush();
-            }
-            None => self.game.write(1, bytes, true),
-        });
+        let result = super::editor::run(
+            &script,
+            &mut |w| session_cell.command(|sim_world| self.game.editor_step(w, sim_world)),
+            &mut |bytes| match file.as_mut() {
+                Some(f) => {
+                    let _ = f.write_all(bytes);
+                    let _ = f.flush();
+                }
+                None => self.game.write(1, bytes, true),
+            },
+        );
         drop(file);
         if let Err((_, e)) = result {
             self.fail(&format!("--editor-script: {e}"));
@@ -1198,17 +1205,19 @@ impl Driver {
     }
 
     /// --games: the next game's options, files and stderr in place.
-    fn begin_game(&self, index: usize, game: &Options, after_game: bool) {
+    fn begin_game(&self, index: usize, game: &Options, after_game: bool, session_cell: &crate::sim_world::WorldCell) {
         *lock(&self.game_index) = index;
         *self.opt() = game.clone();
         self.reset_run();
-        {
-            let scope = crate::sim_world::WorldScope::write();
-            if let Some(owner) = scope.owner {
-                super::sim_host::configure_defeat_guard(owner, game.no_human_defeat, Some(&self.defeat_report));
-            }
-        }
-        self.game.set_switches(&self.switches());
+        session_cell.command(|sim_world| {
+            super::sim_host::configure_defeat_guard(
+                session_cell,
+                game.no_human_defeat,
+                Some(&self.defeat_report),
+                sim_world,
+            )
+        });
+        session_cell.command(|sim_world| self.game.set_switches(&self.switches(), sim_world));
         if after_game {
             // (the first game's wall time and phases count from the process's start)
             let mut t = lock(&self.times);
@@ -1294,8 +1303,8 @@ impl Driver {
     }
 
     /// The world's player count and map (under a scoped shared World read guard).
-    fn world_ready(&self, loaded: bool, expected: usize) -> bool {
-        let scope = crate::sim_world::WorldScope::read();
+    fn world_ready(&self, session_cell: &'static crate::sim_world::WorldCell, loaded: bool, expected: usize) -> bool {
+        let scope = crate::sim_world::WorldScope::read_session(session_cell);
         let Some(w) = scope.view() else { return false };
         let n = w.num_players() as usize;
         (if loaded { n > 1 } else { n == expected }) && w.map().is_some()
@@ -1303,7 +1312,7 @@ impl Driver {
 
     /// The main menu to the end of the game, then the report -> the exit code (0, 3 at the wall timeout, 5 a save
     /// not copied).
-    fn play_game(&self) -> i32 {
+    fn play_game(&self, session_cell: &'static crate::sim_world::WorldCell) -> i32 {
         let mut code = 0;
         let left = std::mem::replace(&mut *lock(&self.left_game), false);
         self.phase(if left { "leave" } else { "startup" });
@@ -1315,26 +1324,26 @@ impl Driver {
             // (a game left returns to the single player menu)
             self.note("UI main menu");
             if !options.editor_script.is_empty() {
-                self.run_editor();
+                self.run_editor(session_cell);
             }
-            self.click(FORM_MAIN, 0);
+            self.click(FORM_MAIN, 0, session_cell);
         }
         self.wait_form(FORM_SINGLE, 120.0);
         let scenario = !options.scenario.is_empty() || !options.campaign.is_empty();
         let loaded = !options.load_save.is_empty() || scenario;
         if !options.campaign.is_empty() {
-            self.campaign_from_menu();
+            self.campaign_from_menu(session_cell);
         } else if scenario {
-            self.scenario_from_lobby();
+            self.scenario_from_lobby(session_cell);
         } else if loaded {
-            self.load_from_menu();
+            self.load_from_menu(session_cell);
         } else {
-            self.click(FORM_SINGLE, 1);
+            self.click(FORM_SINGLE, 1, session_cell);
             self.wait_form(FORM_LOBBY, 120.0);
             self.note("UI lobby");
             self.phase("menus");
-            self.set_up_lobby();
-            self.click(FORM_LOBBY, 10);
+            self.set_up_lobby(session_cell);
+            self.click(FORM_LOBBY, 10, session_cell);
             self.note("UI start");
             self.phase("lobby");
         }
@@ -1345,10 +1354,13 @@ impl Driver {
                 self.fail(&format!("load failed: {failure}"));
             }
             let p = self.game.physics();
-            self.game.top_form() == FORM_GAME && p.present && p.timer_running && self.world_ready(loaded, expected)
+            self.game.top_form() == FORM_GAME
+                && p.present
+                && p.timer_running
+                && self.world_ready(session_cell, loaded, expected)
         });
         sleep_ms(500);
-        let scope = crate::sim_world::WorldScope::write();
+        let scope = crate::sim_world::WorldScope::write_session(session_cell);
         let (count, current) = {
             let w = scope.view();
             let count = w.as_ref().map_or(0, |w| w.num_players() as usize);
@@ -1378,7 +1390,7 @@ impl Driver {
             let has_checksum = lock(&self.out).checksum.is_some();
             if has_checksum {
                 // the loaded state (not a "CT" line: the comparisons skip it)
-                let line = format!("LOADED {}", self.game.checksum_fields());
+                let line = format!("LOADED {}", session_cell.command(|sim_world| self.game.checksum_fields(sim_world)));
                 if let Some(f) = lock(&self.out).checksum.as_mut() {
                     let _ = f.write_all(line.as_bytes());
                 }
@@ -1387,7 +1399,7 @@ impl Driver {
                 if let Some(owner) = scope.owner {
                     let path = self.process.dump_load.clone();
                     owner.update(std::panic::Location::caller(), |world| {
-                        world.fixups.restore(ee_sim::world::game_hooks::RestoreRecord::Dump(path));
+                        world.fixups.restore(ee_sim::world::game_hooks::RestoreRecord::Dump(path))
                     });
                 }
             }
@@ -1395,7 +1407,7 @@ impl Driver {
             // the idle human as the harness's civilization pre-empt leaves it, out of the fighting unless
             // --keep-human
             if let Some((owner, view)) = scope.owner.zip(scope.view()) {
-                self.game.prepare_human(owner, view, options.human_out);
+                session_cell.command(|sim_world| self.game.prepare_human(owner, view, options.human_out, sim_world));
             }
             lock(&self.run).results = vec![0; count];
         }
@@ -1420,7 +1432,7 @@ impl Driver {
         sleep_ms(50);
         if self.game.physics().present {
             // the final state (the physics thread has stopped between two communications ticks)
-            let s = self.take_sample(&crate::sim_world::WorldScope::read());
+            let s = session_cell.command(|sim_world| self.take_sample(sim_world));
             let mut run = lock(&self.run);
             if run.samples.last().is_none_or(|l| l.game_ms != s.game_ms) {
                 run.samples.push(s);
@@ -1461,7 +1473,7 @@ impl Driver {
 
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
     /// menu, settled.
-    fn leave_game(&self) {
+    fn leave_game(&self, session_cell: &crate::sim_world::WorldCell) {
         *lock(&self.left_game) = true;
         self.game.cancel_game();
         let mut last = 0;
@@ -1474,10 +1486,11 @@ impl Driver {
                 last = top;
             }
             if top == summary && !exited {
-                let exit = self.game.control_with_event(summary, self.events.pgs_exit);
+                let exit = session_cell
+                    .command(|sim_world| self.game.control_with_event(summary, self.events.pgs_exit, sim_world));
                 if exit >= 0 {
                     exited = true;
-                    self.click(summary, exit as u32);
+                    self.click(summary, exit as u32, session_cell);
                 }
             }
             (top == FORM_SINGLE || top == FORM_MAIN) && exited
@@ -1520,18 +1533,18 @@ impl Driver {
     }
 
     /// The driver's thread: the rules' overrides checked, the main menu awaited, then one game or the batch.
-    pub fn drive(&self) -> ! {
+    pub fn drive(&self, session_cell: &'static crate::sim_world::WorldCell) -> ! {
         let problems = self.game.rules_problems();
         if !problems.is_empty() {
             if self.batch {
                 let o = self.opt().clone();
-                self.begin_game(0, &o, false);
+                self.begin_game(0, &o, false, session_cell);
             }
             self.fail(&format!("--set did not apply: {}", problems.join("; ")));
         }
         self.wait_form(FORM_MAIN, 300.0);
         if !self.batch {
-            let code = self.play_game();
+            let code = self.play_game(session_cell);
             self.quit(code);
         }
         let mut played = false; // a game ran and was not left yet
@@ -1540,13 +1553,13 @@ impl Driver {
             match next {
                 Err(e) => self.marker(&format!("EE-SIM GAME {k} END 64 bad-options {e}")),
                 Ok(game) => {
-                    self.begin_game(k, &game, played);
+                    self.begin_game(k, &game, played, session_cell);
                     if played {
-                        self.leave_game(); // (a failure here is this game's: its report has the error)
+                        self.leave_game(session_cell); // (a failure here is this game's: its report has the error)
                     }
                     played = true;
                     self.start_game_output();
-                    let code = self.play_game();
+                    let code = self.play_game(session_cell);
                     let code = self.end_game_output(code);
                     if code != 0 {
                         self.quit(code); // a wall timeout leaves a game running: the rest in a new process
@@ -1566,9 +1579,10 @@ impl Driver {
         &self,
         owner: &crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+        sim_world: &mut ee_sim::World,
     ) {
         let enabled = self.opt().no_human_defeat;
-        super::sim_host::configure_defeat_guard(owner, enabled, Some(&self.defeat_report));
+        super::sim_host::configure_defeat_guard(owner, enabled, Some(&self.defeat_report), sim_world);
         lock(&self.out).recording = std::sync::Arc::downgrade(&shared.recording);
         if let Some((ms, path)) = &self.process.rng_trace {
             shared.trace_draws(path.into(), *ms);
@@ -1583,9 +1597,9 @@ impl Driver {
     }
 
     /// The process's start: the platform switches, the environment and the start line (after [`install`]).
-    pub fn start_process(&self, data: &str, config: &str, ai_trace: bool, games: &str) {
+    pub fn start_process(&self, data: &str, config: &str, ai_trace: bool, games: &str, sim_world: &mut ee_sim::World) {
         let o = self.opt().clone();
-        self.game.set_switches(&self.switches());
+        self.game.set_switches(&self.switches(), sim_world);
         if !data.is_empty() {
             self.game.set_env("EE_DATA_ROOT", data);
         }
@@ -1703,6 +1717,7 @@ fn sample_player(
     i: usize,
     human: bool,
     epoch: i32,
+    sim_world: &ee_sim::World,
 ) -> PlayerSample {
     use ee_sim::units::player_lists::PlayerList;
     let saved = &player.player().saved;
@@ -1720,25 +1735,29 @@ fn sample_player(
         ..PlayerSample::default()
     };
     let mut live = Vec::new();
-    crate::gamecpp::records::visit_player_units(player, |_, unit| {
-        if unit.complex_unit_handle() == 0 || unit.hit_points() <= 0 {
-            return;
-        }
-        let Some(class) = unit.class() else { return };
-        let fields = &class.unit_class().fields;
-        let u = SampleUnit {
-            category: class.category(),
-            family: class.family(),
-            wall: fields.mIsWall,
-            tower: fields.mIsTower,
-            hit_points: unit.hit_points() as i32,
-            attack: unit.stats().map(|s| s.upgrade().fields.mAttack),
-        };
-        live.push((u, class.technology() as i32, class.unit_type() as u32));
-    });
+    crate::gamecpp::records::visit_player_units(
+        player,
+        |_, unit| {
+            if unit.complex_unit_handle() == 0 || unit.hit_points() <= 0 {
+                return;
+            }
+            let Some(class) = unit.class() else { return };
+            let fields = &class.unit_class().fields;
+            let u = SampleUnit {
+                category: class.category(),
+                family: class.family(),
+                wall: fields.mIsWall,
+                tower: fields.mIsTower,
+                hit_points: unit.hit_points() as i32,
+                attack: unit.stats().map(|s| s.upgrade().fields.mAttack),
+            };
+            live.push((u, class.technology() as i32, class.unit_type() as u32));
+        },
+        sim_world,
+    );
     // Pricing calls into the technology tree, after releasing the arena.
     for (u, technology, kind) in live {
-        let value = if tree.is_some() { game.unit_value(player.handle(), technology, kind) } else { 0 };
+        let value = if tree.is_some() { game.unit_value(player.handle(), technology, kind, sim_world) } else { 0 };
         count_unit(&mut p, &u, value);
     }
     p

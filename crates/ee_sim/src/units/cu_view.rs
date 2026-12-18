@@ -28,145 +28,188 @@ impl RecordQuery for LocalOwnership {
 }
 
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
-    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
-        crate::units::ucp_people::game::conversion(self.owner, priest, target)
+    fn conversion(&mut self, priest: u64, target: u64, sim_world: &mut crate::World) -> (bool, Option<bool>) {
+        crate::units::ucp_people::game::conversion(self.owner, priest, target, sim_world)
     }
 
-    fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
+    fn target_decision(
+        &mut self,
+        unit: u64,
+        target: u64,
+        sim_world: &mut crate::World,
+    ) -> crate::units::uai_cond::TargetDecision {
         use super::goal_obj::GoalMutation;
-        crate::units::uai_cond::NearbyTarget { unit, target }.commit_for(self.owner)
+        crate::units::uai_cond::NearbyTarget { unit, target }.commit_for(self.owner, sim_world)
     }
-    fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::goal_calls::attack_in(self.owner, false, unit, target, false)
+    fn new_attack(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> u64 {
+        crate::units::goal_calls::attack_in(self.owner, false, unit, target, false, sim_world)
     }
-    fn set_goal(&mut self, unit: u64, goal: u64, keep: bool) {
-        crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
+    fn set_goal(&mut self, unit: u64, goal: u64, keep: bool, sim_world: &mut crate::World) {
+        crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep, sim_world);
     }
-    fn finish_search(&mut self, unit: u64, attacked: Option<u64>) {
+    fn finish_search(&mut self, unit: u64, attacked: Option<u64>, sim_world: &mut crate::World) {
         use super::goal_obj::GoalMutation;
-        super::uai_cond::SearchComplete { unit, attacked }.commit_for(self.owner);
+        super::uai_cond::SearchComplete { unit, attacked }.commit_for(self.owner, sim_world);
     }
-    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
-        crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point)
+    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3], sim_world: &mut crate::World) -> u64 {
+        crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point, sim_world)
     }
-    fn pop_build_target(&mut self, unit: u64) -> u64 {
-        crate::units::cu_world::pop_build_target(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit)
+    fn pop_build_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
+        crate::units::cu_world::pop_build_target(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            sim_world,
+        )
     }
-    fn new_build_repair(&mut self, unit: u64, site: u64) -> u64 {
-        crate::units::goal_calls::build_by_worker(self.owner, unit, site)
+    fn new_build_repair(&mut self, unit: u64, site: u64, sim_world: &mut crate::World) -> u64 {
+        crate::units::goal_calls::build_by_worker(self.owner, unit, site, sim_world)
     }
-    fn start_action(&mut self, unit: u64, action: i32) {
+    fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             unit,
             i64::from(action),
+            sim_world,
         );
     }
-    fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
-        super::cls_host::ConditionAction::Select(class).run(self, unit)
+    fn select_to_release(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool {
+        super::cls_host::ConditionAction::Select(class).run(self, unit, sim_world)
     }
-    fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit)
+    fn erupt_volcano(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool {
+        crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit, sim_world)
     }
-    fn has_sunk(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit)
+    fn has_sunk(&mut self, unit: u64, class: u64, sim_world: &crate::World) -> bool {
+        crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit, sim_world)
     }
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game<'_> {
-    fn model_sound1_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+    fn model_sound1_frame(
+        &mut self,
+        graphic: &super::cu_body::AnimationModel,
+        part: i64,
+        _sim_world: &mut crate::World,
+    ) -> u32 {
         graphic.fields().map(|g| g.mSound1Frames[part as usize]).unwrap_or(0)
     }
-    fn model_sound2_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+    fn model_sound2_frame(
+        &mut self,
+        graphic: &super::cu_body::AnimationModel,
+        part: i64,
+        _sim_world: &mut crate::World,
+    ) -> u32 {
         graphic.fields().map(|g| g.mSound2Frames[part as usize]).unwrap_or(0)
     }
-    fn graphic_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+    fn graphic_start_frame(
+        &mut self,
+        graphic: &super::cu_body::AnimationModel,
+        part: i64,
+        _sim_world: &mut crate::World,
+    ) -> u32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize]).unwrap_or(0)
     }
-    fn graphic_frame_count(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+    fn graphic_frame_count(
+        &mut self,
+        graphic: &super::cu_body::AnimationModel,
+        part: i64,
+        _sim_world: &mut crate::World,
+    ) -> u32 {
         graphic.fields().map(|g| g.mFrameCounts[part as usize]).unwrap_or(0)
     }
-    fn graphic_last_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+    fn graphic_last_frame(
+        &mut self,
+        graphic: &super::cu_body::AnimationModel,
+        part: i64,
+        _sim_world: &mut crate::World,
+    ) -> u32 {
         graphic.fields().map(|g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
-    fn unit_start_action(&mut self, other: u64, action: i64) {
-        crate::units::cu_body::start_action(self, other, action as i32 as i64);
+    fn unit_start_action(&mut self, other: u64, action: i64, sim_world: &mut crate::World) {
+        crate::units::cu_body::start_action(self, other, action as i32 as i64, sim_world);
     }
-    fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
-        crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
+    fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2], sim_world: &mut crate::World) {
+        crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update, sim_world);
     }
 
-    fn try_spawn_on_death(&mut self, unit: u64) {
+    fn try_spawn_on_death(&mut self, unit: u64, sim_world: &mut crate::World) {
         let owner = self.world_owner();
-        if let Some(spawn) = rec::with_unit_and_class_in(owner, unit, super::uc_create::death_spawn).flatten() {
-            super::uc_body::create_death_unit(&mut super::uc_body::game::Game::for_owner(owner), spawn, unit);
+        if let Some(spawn) =
+            rec::with_unit_and_class_in(owner, unit, super::uc_create::death_spawn, sim_world).flatten()
+        {
+            super::uc_body::create_death_unit(
+                &mut super::uc_body::game::Game::for_owner(owner),
+                spawn,
+                unit,
+                sim_world,
+            );
         }
     }
-    fn start_action(&mut self, unit: u64, action: i64) {
-        crate::units::cu_body::start_action(self, unit, action as i32 as i64);
+    fn start_action(&mut self, unit: u64, action: i64, sim_world: &mut crate::World) {
+        crate::units::cu_body::start_action(self, unit, action as i32 as i64, sim_world);
     }
-    fn play_effect(&mut self, unit: u64, technology: i64) {
-        crate::units::cu_misc::play_effect(self, unit, technology as i32 as i64);
+    fn play_effect(&mut self, unit: u64, technology: i64, sim_world: &mut crate::World) {
+        crate::units::cu_misc::play_effect(self, unit, technology as i32 as i64, sim_world);
     }
-    fn clear_goals(&mut self, unit: u64) {
-        crate::units::cu_life::clear_goals(self, unit, 0);
+    fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
+        crate::units::cu_life::clear_goals(self, unit, 0, sim_world);
     }
-    fn update_jit(&mut self, unit: u64) {
-        crate::units::cu_cargo::update_jit(self, unit);
+    fn update_jit(&mut self, unit: u64, sim_world: &mut crate::World) {
+        crate::units::cu_cargo::update_jit(self, unit, sim_world);
     }
-    fn cancel_queued_production(&mut self, unit: u64) {
-        crate::units::cu_cargo::cancel_queued_production(self, unit);
+    fn cancel_queued_production(&mut self, unit: u64, sim_world: &mut crate::World) {
+        crate::units::cu_cargo::cancel_queued_production(self, unit, sim_world);
     }
-    fn relink_inactive_part(&mut self, unit: u64, part: u64) {
-        crate::units::cu_misc::relink_part(self.world_owner(), unit, part, true);
+    fn relink_inactive_part(&mut self, unit: u64, part: u64, sim_world: &mut crate::World) {
+        crate::units::cu_misc::relink_part(self.world_owner(), unit, part, true, sim_world);
     }
-    fn add_build_target_unit(&mut self, unit: u64, target: u64) {
-        crate::units::cu_cargo::add_build_target(self, unit, target);
+    fn add_build_target_unit(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) {
+        crate::units::cu_cargo::add_build_target(self, unit, target, sim_world);
     }
-    fn release_cargo(&mut self, unit: u64, cargo: u64) {
-        crate::units::cu_cargo::release_cargo(self, unit, cargo);
+    fn release_cargo(&mut self, unit: u64, cargo: u64, sim_world: &mut crate::World) {
+        crate::units::cu_cargo::release_cargo(self, unit, cargo, sim_world);
     }
-    fn set_animation_state(&mut self, unit: u64, animation: i64) {
-        crate::units::cu_body::set_animation(self, unit, animation as i32 as i64, -1, false);
+    fn set_animation_state(&mut self, unit: u64, animation: i64, sim_world: &mut crate::World) {
+        crate::units::cu_body::set_animation(self, unit, animation as i32 as i64, -1, false, sim_world);
     }
-    fn clear_gathered_resource(&mut self, unit: u64) {
-        crate::units::cu_misc::set_gathered_resource(self, unit, 0);
+    fn clear_gathered_resource(&mut self, unit: u64, sim_world: &mut crate::World) {
+        crate::units::cu_misc::set_gathered_resource(self, unit, 0, sim_world);
     }
-    fn clear_goal_queue(&mut self, unit: u64, index: usize) {
-        crate::units::cu_misc::clear_goal_queue(self, unit, index as u32 as i64);
+    fn clear_goal_queue(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) {
+        crate::units::cu_misc::clear_goal_queue(self, unit, index as u32 as i64, sim_world);
     }
-    fn set_owner(&mut self, unit: u64, owner: u64) {
-        crate::units::u12a_small::set_owner(self, unit, owner);
+    fn set_owner(&mut self, unit: u64, owner: u64, sim_world: &mut crate::World) {
+        crate::units::u12a_small::set_owner(self, unit, owner, sim_world);
     }
-    fn release_sound(&mut self, unit: u64) {
-        super::audio::VoiceChange::Clear.apply(self.world_owner(), unit);
+    fn release_sound(&mut self, unit: u64, sim_world: &mut crate::World) {
+        super::audio::VoiceChange::Clear.apply(self.world_owner(), unit, sim_world);
     }
-    fn copy_sound(&mut self, unit: u64, other: u64) {
-        super::audio::VoiceChange::Copy(other).apply(self.world_owner(), unit);
+    fn copy_sound(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) {
+        super::audio::VoiceChange::Copy(other).apply(self.world_owner(), unit, sim_world);
     }
-    fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
-        atc::remove_airport(self.world_owner(), unit, traffic_type);
+    fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64, sim_world: &mut crate::World) {
+        atc::remove_airport(self.world_owner(), unit, traffic_type, sim_world);
     }
-    fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
-        atc::clear_airport_queue(self.world_owner(), unit, (queue as i32).into());
+    fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64, sim_world: &mut crate::World) {
+        atc::clear_airport_queue(self.world_owner(), unit, (queue as i32).into(), sim_world);
     }
-    fn approach_attach(&mut self, unit: u64) {
+    fn approach_attach(&mut self, unit: u64, sim_world: &crate::World) {
         crate::units::uu_fill::approach_attach_point(
             &mut crate::units::uu_line::game::Game::for_owner(self.world_owner()),
             unit,
+            sim_world,
         );
     }
-    fn model_frame(&mut self, unit: u64) -> u32 {
-        crate::units::host_fwd::unit_frame(self.world_owner(), unit)
+    fn model_frame(&mut self, unit: u64, sim_world: &crate::World) -> u32 {
+        crate::units::host_fwd::unit_frame(self.world_owner(), unit, sim_world)
     }
 
-    fn is_air_base(&mut self, unit: u64) -> bool {
-        rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
+    fn is_air_base(&mut self, unit: u64, sim_world: &crate::World) -> bool {
+        rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base(), sim_world).unwrap_or(false)
     }
-    fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
-        goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)
+    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> u64 {
+        goals::queued_goal_in(unit, index as u32 as usize, sim_world)
     }
-    fn refresh_goals(&mut self, unit: u64) {
-        goals::refresh_both_for(self.world_owner(), unit);
+    fn refresh_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
+        goals::refresh_both_for(self.world_owner(), unit, sim_world);
     }
 }

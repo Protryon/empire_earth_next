@@ -36,25 +36,37 @@ pub(super) fn can_stand_on(world: &crate::World, tile: Tile, unit: u64) -> bool 
     let mut reader = super::uu_cases::View(world);
     let map = reader.map_handle();
     let handle = reader.tile_handle(map, tile);
-    super::uu_note::stand_check(&mut reader, tile, unit, handle)
+    super::uu_note::stand_check(&mut reader, tile, unit, handle, world)
 }
 
 /// `EEIsLineBlocked` with its outputs dropped.
-pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile([x1, y1]), [x2, y2]))
+pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32, sim_world: &crate::World) -> bool {
+    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile([x1, y1]), [x2, y2], sim_world))
 }
 
 /// `EEDepositLoad`.
-pub fn deposit_load(owner: &dyn GameWorld, unit: u64, container: u64) {
-    game!(ffi::deposit_load_in(owner, unit, container))
+pub fn deposit_load(owner: &dyn GameWorld, unit: u64, container: u64, sim_world: &mut crate::World) {
+    game!(ffi::deposit_load_in(owner, unit, container, sim_world))
 }
 
-pub fn find_resource_spot(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    game!(ffi::find_resource_spot_in(owner, unit, target, io))
+pub fn find_resource_spot(
+    owner: &dyn GameWorld,
+    unit: u64,
+    target: u64,
+    io: &mut [f32; 3],
+    sim_world: &crate::World,
+) -> bool {
+    game!(ffi::find_resource_spot_in(owner, unit, target, io, sim_world))
 }
 
-pub fn find_next_free_tile(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    game!(ffi::find_next_free_tile_in(owner, unit, target, io))
+pub fn find_next_free_tile(
+    owner: &dyn GameWorld,
+    unit: u64,
+    target: u64,
+    io: &mut [f32; 3],
+    sim_world: &crate::World,
+) -> bool {
+    game!(ffi::find_next_free_tile_in(owner, unit, target, io, sim_world))
 }
 
 /// `EEIsWithinReachOf` from a waypoint or `EEIsWithinReach` from the worker.
@@ -63,10 +75,17 @@ pub(super) fn within_reach_in(world: &crate::World, unit: u64, target: u64, at: 
 }
 
 /// `EEGetPathLengthTo(unit, tile, limit, walls)` (the tile's update dropped).
-pub fn path_length_to(owner: &dyn GameWorld, unit: u64, tile: Tile, limit: u32, walls: bool) -> f32 {
+pub fn path_length_to(
+    owner: &dyn GameWorld,
+    unit: u64,
+    tile: Tile,
+    limit: u32,
+    walls: bool,
+    sim_world: &mut crate::World,
+) -> f32 {
     game!({
         let mut t = tile;
-        ffi::path_length_to_in(owner, unit, &mut t, limit, walls)
+        ffi::path_length_to_in(owner, unit, &mut t, limit, walls, sim_world)
     })
 }
 
@@ -95,7 +114,7 @@ pub(crate) fn footprint_unrecorded(world: &crate::World, unit: u64) -> Vec<Tile>
 }
 
 impl super::world::SiteRecords for super::uu_cases::View<'_> {
-    fn site_unit(&mut self, unit: u64) -> super::rust_goal::EeUnitsBuildUnit {
+    fn site_unit(&mut self, unit: u64, _sim_world: &crate::World) -> super::rust_goal::EeUnitsBuildUnit {
         if unit == 0 {
             return Default::default();
         }
@@ -109,37 +128,42 @@ impl super::world::SiteRecords for super::uu_cases::View<'_> {
         game!({
             let tiles = footprint_in(self.0, unit);
             let mut units = Vec::new();
-            ffi::units_on_tiles(self, &tiles, &mut units);
+            ffi::units_on_tiles(self, &tiles, &mut units, self.0);
             units
         })
     }
     fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 2), false).finish().1
+            ffi::standing_units(self, (player, tile), (unit_type, 2), false, self.0).finish().1
         })
     }
     fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 1), false).finish().1
+            ffi::standing_units(self, (player, tile), (unit_type, 1), false, self.0).finish().1
         })
     }
-    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32 {
-        game!(ffi::tile_unit_standing_in(self, (unit, player), unit_type))
+    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32, sim_world: &crate::World) -> i32 {
+        game!(ffi::tile_unit_standing_in(self, (unit, player), unit_type, sim_world))
     }
 }
 
 /// EEGetTilesAroundUnit followed by EEPickTileNear for boarding.
-pub(crate) fn pick_adjacent(owner: &dyn GameWorld, actors: (u64, u64), io: &mut [f32; 3]) -> bool {
-    game!(ffi::pick_tile_near_in(owner, actors, ffi::Approach::Adjacent, io))
+pub(crate) fn pick_adjacent(
+    owner: &dyn GameWorld,
+    actors: (u64, u64),
+    io: &mut [f32; 3],
+    sim_world: &crate::World,
+) -> bool {
+    game!(ffi::pick_tile_near_in(owner, actors, ffi::Approach::Adjacent, io, sim_world))
 }
 
 /// `EEGetPlayerUnitsOfType` (into an empty list).
-pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32) -> Vec<u64> {
+pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<u64> {
     game!({
         let mut units = Vec::new();
-        ffi::player_units_of_type_in(owner, unit_type, index, &mut units);
+        ffi::player_units_of_type_in(owner, unit_type, index, &mut units, sim_world);
         units
     })
 }
@@ -191,8 +215,9 @@ pub fn ring_corners(
     width: i32,
     height: i32,
     square: bool,
+    sim_world: &crate::World,
 ) -> Vec<Tile> {
-    game!(ffi::ring_corners(owner, corners, x, y, width, height, square))
+    game!(ffi::ring_corners(owner, corners, x, y, width, height, square, sim_world))
 }
 
 /// `EEGetSquareRingTiles`.
@@ -228,6 +253,6 @@ pub fn place_on_tile(world: &crate::World, unit: u64, class: u64, [x, y]: Tile) 
 }
 
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.
-pub fn clear_site(owner: &dyn GameWorld, unit: u64) {
-    game!(ffi::step_aside_in(owner, super::uu_world::ClearanceSite::Current { unit }))
+pub fn clear_site(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    game!(ffi::step_aside_in(owner, super::uu_world::ClearanceSite::Current { unit }, sim_world))
 }

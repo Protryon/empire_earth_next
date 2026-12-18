@@ -15,33 +15,39 @@ fn read_list<R>(
     owner: Option<&WorldCell>,
     EffectList(unit, kind): EffectList,
     read: impl FnOnce(&EeAreaEffectList) -> R,
+    sim_world: &ee_sim::World,
 ) -> R {
-    let owner = owner.expect("area effect unit read requires world owner");
-    crate::gamecpp::records::with_unit_in(owner, unit, |u| read(kind.get(&u.complex)))
+    let _owner = owner.expect("area effect unit read requires world owner");
+    crate::gamecpp::records::with_unit_in(unit, |u| read(kind.get(&u.complex)), sim_world)
 }
 
-fn ael_count(owner: Option<&WorldCell>, list: EffectList) -> usize {
-    read_list(owner, list, EeAreaEffectList::len)
+fn ael_count(owner: Option<&WorldCell>, list: EffectList, sim_world: &ee_sim::World) -> usize {
+    read_list(owner, list, EeAreaEffectList::len, sim_world)
 }
 
-fn ael_at(owner: Option<&WorldCell>, list: EffectList, index: usize) -> usize {
-    read_list(owner, list, |list| list.items[index].raw())
+fn ael_at(owner: Option<&WorldCell>, list: EffectList, index: usize, sim_world: &ee_sim::World) -> usize {
+    read_list(owner, list, |list| list.items[index].raw(), sim_world)
 }
 
-pub(crate) fn aes_own_count(owner: Option<&WorldCell>, unit: usize) -> usize {
-    ael_count(owner, EffectList(unit, UnitEffectList::Generated))
+pub(crate) fn aes_own_count(owner: Option<&WorldCell>, unit: usize, sim_world: &ee_sim::World) -> usize {
+    ael_count(owner, EffectList(unit, UnitEffectList::Generated), sim_world)
 }
 
-pub(crate) fn aes_own_at(owner: Option<&WorldCell>, unit: usize, index: usize) -> usize {
-    ael_at(owner, EffectList(unit, UnitEffectList::Generated), index)
+pub(crate) fn aes_own_at(owner: Option<&WorldCell>, unit: usize, index: usize, sim_world: &ee_sim::World) -> usize {
+    ael_at(owner, EffectList(unit, UnitEffectList::Generated), index, sim_world)
 }
 
-pub(crate) fn aes_affecting_count(owner: Option<&WorldCell>, unit: usize) -> usize {
-    ael_count(owner, EffectList(unit, UnitEffectList::Affecting))
+pub(crate) fn aes_affecting_count(owner: Option<&WorldCell>, unit: usize, sim_world: &ee_sim::World) -> usize {
+    ael_count(owner, EffectList(unit, UnitEffectList::Affecting), sim_world)
 }
 
-pub(crate) fn aes_affecting_at(owner: Option<&WorldCell>, unit: usize, index: usize) -> usize {
-    ael_at(owner, EffectList(unit, UnitEffectList::Affecting), index)
+pub(crate) fn aes_affecting_at(
+    owner: Option<&WorldCell>,
+    unit: usize,
+    index: usize,
+    sim_world: &ee_sim::World,
+) -> usize {
+    ael_at(owner, EffectList(unit, UnitEffectList::Affecting), index, sim_world)
 }
 
 // ---- the capture's (TEST ONLY)

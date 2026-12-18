@@ -24,8 +24,8 @@ fn event_group(op: u32, a: u32, b: u32) -> Option<u32> {
 }
 
 /// Returns `None` for operations handled outside the form toolkit.
-pub(crate) fn op(form: *mut c_void, op: u32, a: u32, b: u32) -> Option<u32> {
-    if let Some(r) = crate::screens::hud_direct::main_game(form, op, a) {
+pub(crate) fn op(form: *mut c_void, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+    if let Some(r) = crate::screens::hud_direct::main_game(form, op, a, sim_world) {
         return Some(r);
     }
     if let Some(r) = event_group(op, a, b) {
@@ -33,11 +33,11 @@ pub(crate) fn op(form: *mut c_void, op: u32, a: u32, b: u32) -> Option<u32> {
     }
     let r = match op {
         EE_SCREENS_OP_PUSH | EE_SCREENS_OP_SWAP_FORM => {
-            crate::iced_ui::navigate(a, op == EE_SCREENS_OP_SWAP_FORM);
+            crate::iced_ui::navigate(a, op == EE_SCREENS_OP_SWAP_FORM, sim_world);
             0
         }
         EE_SCREENS_OP_POP => {
-            crate::iced_ui::close_top();
+            crate::iced_ui::close_top(sim_world);
             0
         }
         EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(a) as u32,

@@ -596,8 +596,12 @@ const _: fn() = || {
 /// Region fixtures need a standalone edit. Production fills publish
 /// directly in the scan's existing world borrow.
 #[cfg(test)]
-pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaPayload) -> u64 {
-    session.update(|world| publish_in(world, payload))
+pub(super) fn publish(
+    session: super::cm_passes::RegionOwner<'_>,
+    payload: AreaPayload,
+    sim_world: &mut crate::World,
+) -> u64 {
+    session.update(|world| publish_in(world, payload), sim_world)
 }
 
 /// Publish the completed fill together with its parent link.
@@ -615,8 +619,12 @@ pub(super) fn publish_in(world: &mut crate::World, payload: AreaPayload) -> u64 
 
 /// Publish a fixture with the same defaults as a region load.
 #[cfg(test)]
-pub fn new_object(owner: &dyn crate::world::game_hooks::GameWorld, t: EeAStarCmTable) -> u64 {
-    publish(crate::astar::cm_passes::RegionOwner(owner), AreaPayload::new(t))
+pub fn new_object(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    t: EeAStarCmTable,
+    sim_world: &mut crate::World,
+) -> u64 {
+    publish(crate::astar::cm_passes::RegionOwner(owner), AreaPayload::new(t), sim_world)
 }
 
 /// Releases a fixture object. Production teardown frees complete CM tables.
@@ -1087,10 +1095,11 @@ impl HerdSnapshot {
     pub(crate) fn run<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs) -> R,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs, &mut crate::World) -> R,
+        sim_world: &mut crate::World,
     ) -> R {
-        let (result, write) = self.edit(body);
-        write.finish(super::cm_passes::RegionOwner(owner));
+        let (result, write) = self.edit(|a, b, c, d| body(a, b, c, d, sim_world));
+        write.finish(super::cm_passes::RegionOwner(owner), sim_world);
         result
     }
 }
@@ -1125,9 +1134,9 @@ impl<F: PlayerArea> AreaWrite<F> {
         self.original.as_ref().is_some_and(|(_, before)| self.deleting || *before != self.fields)
     }
 
-    fn finish(self, session: super::cm_passes::RegionOwner<'_>) {
+    fn finish(self, session: super::cm_passes::RegionOwner<'_>, sim_world: &mut crate::World) {
         if self.changed() {
-            drop(session.update(|world| self.publish(world)));
+            drop(session.update(|world| self.publish(world), sim_world));
         }
     }
 
@@ -1149,9 +1158,15 @@ impl<F: PlayerArea> AreaEdit<F> {
     pub(crate) fn run_in<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        body: impl FnOnce(u64, &mut F, AreaRuntime) -> R,
+        body: impl FnOnce(u64, &mut F, AreaRuntime, &mut crate::World) -> R,
+        sim_world: &mut crate::World,
     ) -> R {
-        self.run_with_in(owner, |_| (), |h, fields, runtime, ()| body(h, fields, runtime))
+        self.run_with_in(
+            owner,
+            |_| (),
+            |h, fields, runtime, (), sim_world| body(h, fields, runtime, sim_world),
+            sim_world,
+        )
     }
 
     /// Project companion fields in the same generation as the destination, using
@@ -1161,13 +1176,15 @@ impl<F: PlayerArea> AreaEdit<F> {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         inputs: impl FnOnce(&crate::World) -> T,
-        body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
+        body: impl FnOnce(u64, &mut F, AreaRuntime, T, &mut crate::World) -> R,
+        sim_world: &mut crate::World,
     ) -> R {
         Self::run_phase(
             owner,
             |_| self,
             |world, handle, _, runtime| std::ops::ControlFlow::Continue((handle, runtime, inputs(world))),
-            |fields, (handle, runtime, companion)| body(handle, fields, runtime, companion),
+            |fields, (handle, runtime, companion), sim_world| body(handle, fields, runtime, companion, sim_world),
+            sim_world,
         )
     }
 
@@ -1177,35 +1194,39 @@ impl<F: PlayerArea> AreaEdit<F> {
         owner: &dyn crate::world::game_hooks::GameWorld,
         select: impl FnOnce(&crate::World) -> Self,
         prepare: impl FnOnce(&mut crate::World, u64, &mut F, AreaRuntime) -> std::ops::ControlFlow<R, T>,
-        resume: impl FnOnce(&mut F, T) -> R,
+        resume: impl FnOnce(&mut F, T, &mut crate::World) -> R,
+        sim_world: &mut crate::World,
     ) -> R {
         use std::ops::ControlFlow::{Break, Continue};
         let session = super::cm_passes::RegionOwner(owner);
-        let pending = session.update(|world| {
-            let edit = select(world);
-            let deleting = matches!(edit, Self::Delete(_));
-            let timed = matches!(edit, Self::TimedUpdate(_));
-            let handle = match edit {
-                Self::Create(init) => F::allocate(world, init),
-                Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
-            };
-            let original = F::lookup(world, handle).map(|(id, fields)| (id, fields.clone()));
-            let fields = original.as_ref().map(|(_, before)| before.clone()).unwrap_or_default();
-            let mut write = AreaWrite { handle, original, fields, deleting };
-            let runtime = AreaRuntime::read(world, timed);
-            match prepare(world, handle, &mut write.fields, runtime) {
-                Break(result) => Break((result, write.publish(world))),
-                Continue(work) => Continue((write, work)),
-            }
-        });
+        let pending = session.update(
+            |world| {
+                let edit = select(world);
+                let deleting = matches!(edit, Self::Delete(_));
+                let timed = matches!(edit, Self::TimedUpdate(_));
+                let handle = match edit {
+                    Self::Create(init) => F::allocate(world, init),
+                    Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
+                };
+                let original = F::lookup(world, handle).map(|(id, fields)| (id, fields.clone()));
+                let fields = original.as_ref().map(|(_, before)| before.clone()).unwrap_or_default();
+                let mut write = AreaWrite { handle, original, fields, deleting };
+                let runtime = AreaRuntime::read(world, timed);
+                match prepare(world, handle, &mut write.fields, runtime) {
+                    Break(result) => Break((result, write.publish(world))),
+                    Continue(work) => Continue((write, work)),
+                }
+            },
+            sim_world,
+        );
         match pending {
             Break((result, removed)) => {
                 drop(removed);
                 result
             }
             Continue((mut write, work)) => {
-                let result = resume(&mut write.fields, work);
-                write.finish(session);
+                let result = resume(&mut write.fields, work, sim_world);
+                write.finish(session, sim_world);
                 result
             }
         }
@@ -1213,20 +1234,24 @@ impl<F: PlayerArea> AreaEdit<F> {
 }
 
 #[cfg(test)]
-pub fn new_herd(owner: &dyn crate::world::game_hooks::GameWorld, area_type: i32) -> u64 {
-    AreaEdit::<EeHerdFields>::Create(area_type).run_in(owner, |h, _, _| h)
+pub fn new_herd(owner: &dyn crate::world::game_hooks::GameWorld, area_type: i32, sim_world: &mut crate::World) -> u64 {
+    AreaEdit::<EeHerdFields>::Create(area_type).run_in(owner, |h, _, _, _sim_world| h, sim_world)
 }
 #[cfg(test)]
-pub fn delete_herd_storage(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) {
-    AreaEdit::<EeHerdFields>::Delete(h).run_in(owner, |_, _, _| ());
+pub fn delete_herd_storage(owner: &dyn crate::world::game_hooks::GameWorld, h: u64, sim_world: &mut crate::World) {
+    AreaEdit::<EeHerdFields>::Delete(h).run_in(owner, |_, _, _, _sim_world| (), sim_world);
 }
 #[cfg(test)]
-pub fn new_town_storage(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u64 {
-    AreaEdit::<EeTownFields>::Create(player).run_in(owner, |h, _, _| h)
+pub fn new_town_storage(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    AreaEdit::<EeTownFields>::Create(player).run_in(owner, |h, _, _, _sim_world| h, sim_world)
 }
 #[cfg(test)]
-pub fn delete_town_storage(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) {
-    AreaEdit::<EeTownFields>::Delete(h).run_in(owner, |_, _, _| ());
+pub fn delete_town_storage(owner: &dyn crate::world::game_hooks::GameWorld, h: u64, sim_world: &mut crate::World) {
+    AreaEdit::<EeTownFields>::Delete(h).run_in(owner, |_, _, _, _sim_world| (), sim_world);
 }
 
 /// Runs `f` mutably on the `EeTownFields` of a live town handle in `world`.
@@ -1264,34 +1289,53 @@ mod tests {
     #[test]
     fn no_local_changes_keep_nested_updates_but_deletion_still_retires_the_object() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let town = new_town_storage(owner, 0);
-        AreaEdit::<EeTownFields>::Update(town).run_in(owner, |_, _, _| {
-            AreaEdit::<EeTownFields>::Update(town).run_in(owner, |_, inner, _| inner.mValue = 42);
+        let town = owner.update(|sim_world| new_town_storage(owner, 0, sim_world));
+        owner.update(|sim_world| {
+            AreaEdit::<EeTownFields>::Update(town).run_in(
+                owner,
+                |_, _, _, sim_world| {
+                    AreaEdit::<EeTownFields>::Update(town).run_in(
+                        owner,
+                        |_, inner, _, _sim_world| inner.mValue = 42,
+                        sim_world,
+                    );
+                },
+                sim_world,
+            )
         });
         assert_eq!(with_town_fields(owner, town, |t| t.mValue), Some(42));
-        delete_town_storage(owner, town);
+        owner.update(|sim_world| delete_town_storage(owner, town, sim_world));
         assert_eq!(with_town_fields(owner, town, |t| t.mValue), None);
     }
 
     #[test]
     fn companion_town_can_be_retired_during_the_edit() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let source = AreaEdit::<EeTownFields>::Create(0).run_in(owner, |h, fields, _| {
-            fields.mValue = 23;
-            h
+        let source = owner.update(|sim_world| {
+            AreaEdit::<EeTownFields>::Create(0).run_in(
+                owner,
+                |h, fields, _, _sim_world| {
+                    fields.mValue = 23;
+                    h
+                },
+                sim_world,
+            )
         });
-        let dest = new_town_storage(owner, 0);
-        AreaEdit::<EeTownFields>::Update(dest).run_with_in(
-            owner,
-            |world| world.towns().get(source).map(|obj| obj.town),
-            |_, fields, _, before| {
-                delete_town_storage(owner, source);
-                fields.mValue = before.unwrap().mValue;
-            },
-        );
+        let dest = owner.update(|sim_world| new_town_storage(owner, 0, sim_world));
+        owner.update(|sim_world| {
+            AreaEdit::<EeTownFields>::Update(dest).run_with_in(
+                owner,
+                |world| world.towns().get(source).map(|obj| obj.town),
+                |_, fields, _, before, sim_world| {
+                    delete_town_storage(owner, source, sim_world);
+                    fields.mValue = before.unwrap().mValue;
+                },
+                sim_world,
+            )
+        });
         assert_eq!(with_town_fields(owner, dest, |t| t.mValue), Some(23));
         assert!(with_town_fields(owner, source, |_| ()).is_none());
-        delete_town_storage(owner, dest);
+        owner.update(|sim_world| delete_town_storage(owner, dest, sim_world));
     }
 
     const ALL: [EeAStarCmTable; 8] = [
@@ -1309,7 +1353,7 @@ mod tests {
     fn objects_are_made_as_the_constructors_made_them_and_freed() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
         for t in ALL {
-            let h = new_object(owner, t);
+            let h = owner.update(|sim_world| new_object(owner, t, sim_world));
             assert_ne!(h, 0);
             let id = owner.inspect(|world| {
                 let table = world.areas();
@@ -1356,15 +1400,22 @@ mod tests {
         let pending = |time| owner.inspect(|w| HerdSnapshot::inspect(w, h, time).unwrap().due);
         assert!(pending(Some(14)).is_none());
         assert!(pending(None).is_none());
-        pending(Some(15)).unwrap().run(owner, |handle, fields, runtime, inputs| {
-            assert_eq!(handle, h);
-            assert_eq!(runtime.time, None);
-            fields.mBirthTimer = 4000;
-            owner.update(|world| {
-                assert!(std::sync::Arc::ptr_eq(&inputs.assets, &world.shared));
-                assert!(std::sync::Arc::ptr_eq(&inputs.data, world.data()));
-                world.areas_mut().herd_fields_mut(h).unwrap().mNumYoung = 1;
-            });
+        let due = pending(Some(15)).unwrap();
+        owner.update(|sim_world| {
+            due.run(
+                owner,
+                |handle, fields, runtime, inputs, world| {
+                    assert_eq!(handle, h);
+                    assert_eq!(runtime.time, None);
+                    fields.mBirthTimer = 4000;
+                    {
+                        assert!(std::sync::Arc::ptr_eq(&inputs.assets, &world.shared));
+                        assert!(std::sync::Arc::ptr_eq(&inputs.data, world.data()));
+                        world.areas_mut().herd_fields_mut(h).unwrap().mNumYoung = 1;
+                    }
+                },
+                sim_world,
+            )
         });
         let read = |handle| {
             owner.inspect(|w| {
@@ -1375,33 +1426,50 @@ mod tests {
         assert_eq!(read(h), (4000, 1));
         let missing = owner.inspect(|w| HerdSnapshot::archive(w, 0));
         assert_eq!(
-            missing.run(owner, |handle, fields, _, _| {
-                assert_eq!(handle, 0);
-                fields.mBirthTimer = 77;
-                assert_eq!(read(h), (4000, 1));
-                -10
-            }),
+            owner.update(|sim_world| missing.run(
+                owner,
+                |handle, fields, _, _, w| {
+                    assert_eq!(handle, 0);
+                    fields.mBirthTimer = 77;
+                    let old = w.areas().herd_fields(h).unwrap();
+                    assert_eq!((old.mBirthTimer, old.mNumYoung), (4000, 1));
+                    -10
+                },
+                sim_world
+            )),
             -10
         );
         let load = owner.inspect(|w| HerdSnapshot::archive(w, h));
         assert_eq!(
-            load.run(owner, |_, fields, _, _| {
-                fields.mBirthTimer = 111;
-                assert_eq!(read(h), (4000, 1));
-                -1
-            }),
+            owner.update(|sim_world| load.run(
+                owner,
+                |_, fields, _, _, w| {
+                    fields.mBirthTimer = 111;
+                    let old = w.areas().herd_fields(h).unwrap();
+                    assert_eq!((old.mBirthTimer, old.mNumYoung), (4000, 1));
+                    -1
+                },
+                sim_world
+            )),
             -1
         );
         assert_eq!(read(h), (111, 1));
         let mut replacement = 0;
-        pending(Some(15)).unwrap().run(owner, |_, fields, _, _| {
-            fields.mBirthTimer = 999;
-            replacement = owner.update(|w| {
-                w.areas_mut().remove_herd(h).unwrap();
-                let (_, next) = w.areas_mut().alloc_herd(9);
-                w.areas_mut().herd_fields_mut(next).unwrap().mBirthTimer = 55;
-                next
-            });
+        let due = pending(Some(15)).unwrap();
+        owner.update(|sim_world| {
+            due.run(
+                owner,
+                |_, fields, _, _, w| {
+                    fields.mBirthTimer = 999;
+                    replacement = {
+                        w.areas_mut().remove_herd(h).unwrap();
+                        let (_, next) = w.areas_mut().alloc_herd(9);
+                        w.areas_mut().herd_fields_mut(next).unwrap().mBirthTimer = 55;
+                        next
+                    }
+                },
+                sim_world,
+            )
         });
         assert_eq!(read(replacement).0, 55);
     }
@@ -1409,45 +1477,75 @@ mod tests {
     #[test]
     fn timed_herd_update_without_physics_keeps_reentrant_membership_changes() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let h = new_herd(owner, 9);
-        AreaEdit::<EeHerdFields>::TimedUpdate(h).run_in(owner, |_, fields, runtime| {
-            assert_eq!(runtime.transition, (false, false));
-            assert_eq!(runtime.time, None);
-            fields.mBirthTimer = 4000;
-            AreaEdit::<EeHerdFields>::Update(h).run_in(owner, |_, nested, _| nested.mNumYoung = 1);
+        let h = owner.update(|sim_world| new_herd(owner, 9, sim_world));
+        owner.update(|sim_world| {
+            AreaEdit::<EeHerdFields>::TimedUpdate(h).run_in(
+                owner,
+                |_, fields, runtime, sim_world| {
+                    assert_eq!(runtime.transition, (false, false));
+                    assert_eq!(runtime.time, None);
+                    fields.mBirthTimer = 4000;
+                    AreaEdit::<EeHerdFields>::Update(h).run_in(
+                        owner,
+                        |_, nested, _, _sim_world| nested.mNumYoung = 1,
+                        sim_world,
+                    );
+                },
+                sim_world,
+            )
         });
         assert_eq!(with_herd_fields(owner, h, |f| (f.mBirthTimer, f.mNumYoung)), Some((4000, 1)));
-        delete_herd_storage(owner, h);
+        owner.update(|sim_world| delete_herd_storage(owner, h, sim_world));
     }
 
     #[test]
     fn nested_area_updates_merge_and_a_recycled_slot_rejects_the_outer_edit() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let h = new_town_storage(owner, 0);
-        AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, outer, _| {
-            outer.mTownID = 42;
-            AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, inner, _| {
-                inner.mValue = 9;
-            });
+        let h = owner.update(|sim_world| new_town_storage(owner, 0, sim_world));
+        owner.update(|sim_world| {
+            AreaEdit::<EeTownFields>::Update(h).run_in(
+                owner,
+                |_, outer, _, sim_world| {
+                    outer.mTownID = 42;
+                    AreaEdit::<EeTownFields>::Update(h).run_in(
+                        owner,
+                        |_, inner, _, _sim_world| {
+                            inner.mValue = 9;
+                        },
+                        sim_world,
+                    );
+                },
+                sim_world,
+            )
         });
         assert_eq!(with_town_fields(owner, h, |t| (t.mTownID, t.mValue)), Some((42, 9)));
-        let replacement = AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, outer, _| {
-            outer.mTownID = 99;
-            delete_town_storage(owner, h);
-            AreaEdit::<EeTownFields>::Create(0).run_in(owner, |new, t, _| {
-                t.mTownID = 77;
-                new
-            })
+        let replacement = owner.update(|sim_world| {
+            AreaEdit::<EeTownFields>::Update(h).run_in(
+                owner,
+                |_, outer, _, sim_world| {
+                    outer.mTownID = 99;
+                    delete_town_storage(owner, h, sim_world);
+                    AreaEdit::<EeTownFields>::Create(0).run_in(
+                        owner,
+                        |new, t, _, _sim_world| {
+                            t.mTownID = 77;
+                            new
+                        },
+                        sim_world,
+                    )
+                },
+                sim_world,
+            )
         });
         assert_eq!(with_town_fields(owner, replacement, |t| t.mTownID), Some(77));
-        delete_town_storage(owner, replacement);
+        owner.update(|sim_world| delete_town_storage(owner, replacement, sim_world));
     }
 
     #[test]
     fn shared_area_access_rejects_cross_kind_and_released_handles() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let town = new_town_storage(owner, 0);
-        let herd = new_herd(owner, 9);
+        let town = owner.update(|sim_world| new_town_storage(owner, 0, sim_world));
+        let herd = owner.update(|sim_world| new_herd(owner, 9, sim_world));
         for (h, serial) in [(town, 17), (herd, 23)] {
             owner.update(|w| with_area_in(w, h, |a, _| a.serial = serial)).expect("area base");
             assert!(owner.inspect(|w| inspect_continent_in(w, h, |_| ())).is_none());
@@ -1455,8 +1553,8 @@ mod tests {
         }
         assert!(with_town_fields(owner, herd, |_| ()).is_none());
         assert!(with_herd_fields(owner, town, |_| ()).is_none());
-        delete_town_storage(owner, town);
-        delete_herd_storage(owner, herd);
+        owner.update(|sim_world| delete_town_storage(owner, town, sim_world));
+        owner.update(|sim_world| delete_herd_storage(owner, herd, sim_world));
         for h in [0, town, herd] {
             assert!(owner.inspect(|w| inspect_area_in(w, h, |_, _| ())).is_none());
             assert!(with_town_fields(owner, h, |_| ()).is_none());
@@ -1467,11 +1565,13 @@ mod tests {
     #[test]
     fn a_sector_frees_its_sub_sectors() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let s = new_object(owner, EeAStarCmTable::PathSectors);
+        let s = owner.update(|sim_world| new_object(owner, EeAStarCmTable::PathSectors, sim_world));
         let mut child = Box::<EeAStarSubSectorObj>::default();
         child.rec.sector = s;
         child.rec.id = 3;
-        let sub = publish(crate::astar::cm_passes::RegionOwner(owner), AreaPayload::SubSector(child));
+        let sub = owner.update(|sim_world| {
+            publish(crate::astar::cm_passes::RegionOwner(owner), AreaPayload::SubSector(child), sim_world)
+        });
         let sub_id = owner
             .inspect(|world| {
                 assert_eq!(inspect_sector_in(world, s, |sec| sec.lists.sub_sectors[0].sub), Some(sub));
@@ -1569,36 +1669,59 @@ mod tests {
         let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;
 
         // Nested re-entrant town updates merge only into `first`, leaving `second` untouched.
-        AreaEdit::<EeTownFields>::Update(TOWN).run_in(first, |_, outer, _| {
-            outer.mTownID = 11;
-            AreaEdit::<EeTownFields>::Update(TOWN).run_in(first, |_, inner, _| {
-                inner.mValue = 42;
-            });
+        first.update(|sim_world| {
+            AreaEdit::<EeTownFields>::Update(TOWN).run_in(
+                first,
+                |_, outer, _, sim_world| {
+                    outer.mTownID = 11;
+                    AreaEdit::<EeTownFields>::Update(TOWN).run_in(
+                        first,
+                        |_, inner, _, _sim_world| {
+                            inner.mValue = 42;
+                        },
+                        sim_world,
+                    );
+                },
+                sim_world,
+            )
         });
         assert_eq!(first.inspect(|w| w.towns().get(TOWN).map(|t| (t.town.mTownID, t.town.mValue))), Some((11, 42)));
         assert_eq!(second.inspect(|w| w.towns().get(TOWN).map(|t| (t.town.mTownID, t.town.mValue))), Some((2, 90)));
 
         // Retiring the companion town during `run_with_in` only retires `first`'s companion.
-        AreaEdit::<EeTownFields>::Update(TOWN).run_with_in(
-            first,
-            |w| w.towns().get(COMPANION).map(|t| t.town),
-            |_, fields, _, companion| {
-                AreaEdit::<EeTownFields>::Delete(COMPANION).run_in(first, |_, _, _| ());
-                fields.mValue = companion.unwrap().mValue;
-            },
-        );
+        first.update(|sim_world| {
+            AreaEdit::<EeTownFields>::Update(TOWN).run_with_in(
+                first,
+                |w| w.towns().get(COMPANION).map(|t| t.town),
+                |_, fields, _, companion, sim_world| {
+                    AreaEdit::<EeTownFields>::Delete(COMPANION).run_in(first, |_, _, _, _sim_world| (), sim_world);
+                    fields.mValue = companion.unwrap().mValue;
+                },
+                sim_world,
+            )
+        });
         assert_eq!(first.inspect(|w| w.towns().get(TOWN).map(|t| t.town.mValue)), Some(15));
         assert!(first.inspect(|w| w.towns().get(COMPANION).is_none()));
         assert_eq!(second.inspect(|w| w.towns().get(COMPANION).map(|t| t.town.mValue)), Some(95));
 
         // Nested deletion + slot recycling on `first`'s herd rejects the outer merge and keeps `second` intact.
-        let replacement = AreaEdit::<EeHerdFields>::TimedUpdate(HERD).run_in(first, |_, outer, _| {
-            outer.mBirthTimer = 777;
-            AreaEdit::<EeHerdFields>::Delete(HERD).run_in(first, |_, _, _| ());
-            AreaEdit::<EeHerdFields>::Create(9).run_in(first, |new_h, inner, _| {
-                inner.mBirthTimer = 333;
-                new_h
-            })
+        let replacement = first.update(|sim_world| {
+            AreaEdit::<EeHerdFields>::TimedUpdate(HERD).run_in(
+                first,
+                |_, outer, _, sim_world| {
+                    outer.mBirthTimer = 777;
+                    AreaEdit::<EeHerdFields>::Delete(HERD).run_in(first, |_, _, _, _sim_world| (), sim_world);
+                    AreaEdit::<EeHerdFields>::Create(9).run_in(
+                        first,
+                        |new_h, inner, _, _sim_world| {
+                            inner.mBirthTimer = 333;
+                            new_h
+                        },
+                        sim_world,
+                    )
+                },
+                sim_world,
+            )
         });
         assert_eq!(first.inspect(|w| w.areas().herd_fields(replacement).map(|h| h.mBirthTimer)), Some(333));
         assert_eq!(second.inspect(|w| w.areas().herd_fields(HERD).map(|h| h.mBirthTimer)), Some(900));

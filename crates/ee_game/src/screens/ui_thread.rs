@@ -13,14 +13,14 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 /// The host: one op with up to three arguments (pointers and values as `i64`) and its answer.
 pub trait UiHost {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64;
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64;
 
     /// A payload is consumed even if the receiving HUD has closed. Only the
     /// message host owns chat deliveries, other event hosts have none.
     fn take_chat(&mut self, _entry: usize) -> Option<ChatLogEntry> {
         None
     }
-    fn show_chat(&mut self, _line: &ChatLogEntry) {}
+    fn show_chat(&mut self, _line: &ChatLogEntry, _sim_world: &mut ee_sim::World) {}
     fn log_chat(&mut self, _line: ChatLogEntry) {}
 }
 
@@ -197,315 +197,337 @@ const SCREENS_UI_SPLASH_LOAD_STATUS: i64 = 2;
 struct Ops<'a, H: UiHost>(&'a mut H);
 
 impl<H: UiHost> Ops<'_, H> {
-    fn o(&mut self, op: u32) -> i64 {
-        self.0.op(op, 0, 0, 0)
+    fn o(&mut self, op: u32, sim_world: &mut ee_sim::World) -> i64 {
+        self.0.op(op, 0, 0, 0, sim_world)
     }
-    fn a(&mut self, op: u32, a: i64) -> i64 {
-        self.0.op(op, a, 0, 0)
+    fn a(&mut self, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.0.op(op, a, 0, 0, sim_world)
     }
-    fn ab(&mut self, op: u32, a: i64, b: i64) -> i64 {
-        self.0.op(op, a, b, 0)
+    fn ab(&mut self, op: u32, a: i64, b: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.0.op(op, a, b, 0, sim_world)
     }
-    fn lock(&mut self, kind: i64) {
-        self.a(EE_SCREENS_UI_OP_LOCK, kind);
+    fn lock(&mut self, kind: i64, sim_world: &mut ee_sim::World) {
+        self.a(EE_SCREENS_UI_OP_LOCK, kind, sim_world);
     }
-    fn unlock(&mut self, kind: i64) {
-        self.a(EE_SCREENS_UI_OP_UNLOCK, kind);
+    fn unlock(&mut self, kind: i64, sim_world: &mut ee_sim::World) {
+        self.a(EE_SCREENS_UI_OP_UNLOCK, kind, sim_world);
     }
     /// A global is set (`EE_SCREENS_UI_GLOBAL_*`).
-    fn has(&mut self, global: i64) -> bool {
-        self.a(EE_SCREENS_UI_EV_HAS, global) != 0
+    fn has(&mut self, global: i64, sim_world: &mut ee_sim::World) -> bool {
+        self.a(EE_SCREENS_UI_EV_HAS, global, sim_world) != 0
     }
     /// `gUIManager != NULL && gUIManager->mMainGameForm != NULL`.
-    fn has_main(&mut self) -> bool {
-        self.o(EE_SCREENS_UI_OP_HAS_MANAGER) != 0 && self.o(EE_SCREENS_UI_OP_MAIN_FORM) != 0
+    fn has_main(&mut self, sim_world: &mut ee_sim::World) -> bool {
+        self.o(EE_SCREENS_UI_OP_HAS_MANAGER, sim_world) != 0 && self.o(EE_SCREENS_UI_OP_MAIN_FORM, sim_world) != 0
     }
     /// The graphics thread paused: false when `PostPause` fails, else after waiting for its flag.
-    fn pause_graphics_thread(&mut self) -> bool {
-        if self.o(EE_SCREENS_UI_OP_GFX_POST_PAUSE) == 0 {
+    fn pause_graphics_thread(&mut self, sim_world: &mut ee_sim::World) -> bool {
+        if self.o(EE_SCREENS_UI_OP_GFX_POST_PAUSE, sim_world) == 0 {
             return false;
         }
-        while self.o(EE_SCREENS_UI_OP_GFX_PAUSED) == 0 {
-            self.o(EE_SCREENS_UI_OP_SLEEP);
+        while self.o(EE_SCREENS_UI_OP_GFX_PAUSED, sim_world) == 0 {
+            self.o(EE_SCREENS_UI_OP_SLEEP, sim_world);
         }
         true
     }
     /// Paused graphics, the UI's copy lock and the world's read lock around `f`.
-    fn paused_ui_read(&mut self, f: impl FnOnce(&mut Self)) {
-        self.o(EE_SCREENS_UI_OP_PAUSE);
-        self.lock(SCREENS_UI_LOCK_UI);
-        self.lock(SCREENS_UI_LOCK_READ);
-        f(self);
-        self.unlock(SCREENS_UI_LOCK_READ);
-        self.unlock(SCREENS_UI_LOCK_UI);
-        self.o(EE_SCREENS_UI_OP_RESUME);
+    fn paused_ui_read(&mut self, f: impl FnOnce(&mut Self, &mut ee_sim::World), sim_world: &mut ee_sim::World) {
+        self.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
+        self.lock(SCREENS_UI_LOCK_UI, sim_world);
+        self.lock(SCREENS_UI_LOCK_READ, sim_world);
+        f(self, sim_world);
+        self.unlock(SCREENS_UI_LOCK_READ, sim_world);
+        self.unlock(SCREENS_UI_LOCK_UI, sim_world);
+        self.o(EE_SCREENS_UI_OP_RESUME, sim_world);
     }
     /// The splash form's status bar `control` set to `value` when the splash form is visible (0x443), by its id (the
     /// loading screen is model-backed: no form).
-    fn splash_status(&mut self, control: i64, value: i64) {
-        self.lock(SCREENS_UI_LOCK_UI);
-        if self.a(EE_SCREENS_UI_OP_VISIBLE_ID, SCREENS_UI_FORM_SPLASH) != 0 {
-            self.0.op(EE_SCREENS_UI_OP_STATUS_VALUE_ID, SCREENS_UI_FORM_SPLASH, control, value);
+    fn splash_status(&mut self, control: i64, value: i64, sim_world: &mut ee_sim::World) {
+        self.lock(SCREENS_UI_LOCK_UI, sim_world);
+        if self.a(EE_SCREENS_UI_OP_VISIBLE_ID, SCREENS_UI_FORM_SPLASH, sim_world) != 0 {
+            self.0.op(EE_SCREENS_UI_OP_STATUS_VALUE_ID, SCREENS_UI_FORM_SPLASH, control, value, sim_world);
         }
-        self.unlock(SCREENS_UI_LOCK_UI);
+        self.unlock(SCREENS_UI_LOCK_UI, sim_world);
     }
 }
 
 /// `EEUserInterface::HandleMessage(message, p1, p2)`: one UI thread message.
-pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64) {
+pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, sim_world: &mut ee_sim::World) {
     let mut h = Ops(host);
     match message {
         0x407 => {
-            h.o(EE_SCREENS_UI_OP_PAUSE);
-            h.o(EE_SCREENS_UI_OP_RESIZE_GAME);
+            h.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
+            h.o(EE_SCREENS_UI_OP_RESIZE_GAME, sim_world);
             // (by form id: the scenario intro is a screen of the screen stack, no form)
-            let swap = h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_LOBBY) != 0
-                || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SINGLE_PLAYER_LOAD) != 0
-                || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SCENARIO_INTRO) != 0;
+            let swap = h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_LOBBY, sim_world) != 0
+                || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SINGLE_PLAYER_LOAD, sim_world) != 0
+                || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SCENARIO_INTRO, sim_world) != 0;
             // (the loading screen by its id too)
-            h.a(if swap { EE_SCREENS_UI_OP_SWAP_ID } else { EE_SCREENS_UI_OP_PUSH_ID }, SCREENS_UI_FORM_SPLASH);
-            h.lock(SCREENS_UI_LOCK_WRITE);
-            h.o(EE_SCREENS_UI_OP_SCREEN_ACTIVE);
-            h.unlock(SCREENS_UI_LOCK_WRITE);
-            h.o(EE_SCREENS_UI_OP_POST_LOAD_GAME);
+            h.a(
+                if swap { EE_SCREENS_UI_OP_SWAP_ID } else { EE_SCREENS_UI_OP_PUSH_ID },
+                SCREENS_UI_FORM_SPLASH,
+                sim_world,
+            );
+            h.lock(SCREENS_UI_LOCK_WRITE, sim_world);
+            h.o(EE_SCREENS_UI_OP_SCREEN_ACTIVE, sim_world);
+            h.unlock(SCREENS_UI_LOCK_WRITE, sim_world);
+            h.o(EE_SCREENS_UI_OP_POST_LOAD_GAME, sim_world);
             // gUIManager->FnE123D(): an empty body
-            h.o(EE_SCREENS_UI_OP_RESUME);
+            h.o(EE_SCREENS_UI_OP_RESUME, sim_world);
         }
         0x404 => {
-            h.o(EE_SCREENS_UI_OP_SHOW_EPOCH_NAME);
+            h.o(EE_SCREENS_UI_OP_SHOW_EPOCH_NAME, sim_world);
         }
         0x403 => {
-            h.lock(SCREENS_UI_LOCK_UI);
-            h.lock(SCREENS_UI_LOCK_READ);
-            h.o(EE_SCREENS_UI_OP_BACKGROUND_MEDIA);
-            h.unlock(SCREENS_UI_LOCK_READ);
-            h.unlock(SCREENS_UI_LOCK_UI);
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
+            h.lock(SCREENS_UI_LOCK_READ, sim_world);
+            h.o(EE_SCREENS_UI_OP_BACKGROUND_MEDIA, sim_world);
+            h.unlock(SCREENS_UI_LOCK_READ, sim_world);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
         0x402 => {
-            h.a(EE_SCREENS_UI_OP_SET_UPDATING, p1);
+            h.a(EE_SCREENS_UI_OP_SET_UPDATING, p1, sim_world);
         }
         // WM_QUIT, kThreadMessageQuit
         0x12 | 0x401 => {
-            h.o(EE_SCREENS_UI_OP_SET_QUITTING);
+            h.o(EE_SCREENS_UI_OP_SET_QUITTING, sim_world);
         }
         0x408 => {
-            h.a(EE_SCREENS_UI_OP_LOAD_SAVED_GAME, p1);
+            h.a(EE_SCREENS_UI_OP_LOAD_SAVED_GAME, p1, sim_world);
         }
         0x40e => {
-            h.o(EE_SCREENS_UI_OP_PAUSE);
-            h.lock(SCREENS_UI_LOCK_READ);
-            h.ab(EE_SCREENS_UI_OP_PROCESS_EVENT, p1, p2);
-            h.unlock(SCREENS_UI_LOCK_READ);
-            h.o(EE_SCREENS_UI_OP_RESUME);
+            h.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
+            h.lock(SCREENS_UI_LOCK_READ, sim_world);
+            h.ab(EE_SCREENS_UI_OP_PROCESS_EVENT, p1, p2, sim_world);
+            h.unlock(SCREENS_UI_LOCK_READ, sim_world);
+            h.o(EE_SCREENS_UI_OP_RESUME, sim_world);
         }
-        0x40d => h.paused_ui_read(|h| {
-            h.a(EE_SCREENS_UI_OP_SWAP, p1);
-        }),
+        0x40d => h.paused_ui_read(
+            |h, sim_world| {
+                h.a(EE_SCREENS_UI_OP_SWAP, p1, sim_world);
+            },
+            sim_world,
+        ),
         0x40c => {
-            if h.pause_graphics_thread() {
-                h.a(EE_SCREENS_UI_OP_QUICK_LOAD, p1);
+            if h.pause_graphics_thread(sim_world) {
+                h.a(EE_SCREENS_UI_OP_QUICK_LOAD, p1, sim_world);
             }
         }
         0x40b => {
-            h.a(EE_SCREENS_UI_OP_LOADING_TEXT, p1);
+            h.a(EE_SCREENS_UI_OP_LOADING_TEXT, p1, sim_world);
         }
         0x40a => {
-            h.lock(SCREENS_UI_LOCK_UI);
-            if h.o(EE_SCREENS_UI_OP_HAS_MANAGER) != 0
-                && h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SPLASH) != 0
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
+            if h.o(EE_SCREENS_UI_OP_HAS_MANAGER, sim_world) != 0
+                && h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SPLASH, sim_world) != 0
             {
-                h.0.op(EE_SCREENS_UI_OP_STATUS_VALUE_ID, SCREENS_UI_FORM_SPLASH, SCREENS_UI_SPLASH_LOAD_STATUS, p1);
+                h.0.op(
+                    EE_SCREENS_UI_OP_STATUS_VALUE_ID,
+                    SCREENS_UI_FORM_SPLASH,
+                    SCREENS_UI_SPLASH_LOAD_STATUS,
+                    p1,
+                    sim_world,
+                );
             }
-            h.unlock(SCREENS_UI_LOCK_UI);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
         0x40f => {
-            h.o(EE_SCREENS_UI_OP_SAVE_AND_TEST);
+            h.o(EE_SCREENS_UI_OP_SAVE_AND_TEST, sim_world);
         }
         0x41b => {
             let keep_cursor = p2 > 0;
             if !keep_cursor {
-                h.o(EE_SCREENS_UI_OP_RESET_GFX_VALUES);
+                h.o(EE_SCREENS_UI_OP_RESET_GFX_VALUES, sim_world);
             }
-            h.a(EE_SCREENS_UI_OP_SCREEN_CAPTURE, p1);
+            h.a(EE_SCREENS_UI_OP_SCREEN_CAPTURE, p1, sim_world);
             if !keep_cursor {
-                h.o(EE_SCREENS_UI_OP_POST_GFX_ALL);
+                h.o(EE_SCREENS_UI_OP_POST_GFX_ALL, sim_world);
             }
-            h.o(EE_SCREENS_UI_OP_REDRAW);
+            h.o(EE_SCREENS_UI_OP_REDRAW, sim_world);
         }
         0x410 => {
-            h.o(EE_SCREENS_UI_OP_CLOSE_EDITOR);
+            h.o(EE_SCREENS_UI_OP_CLOSE_EDITOR, sim_world);
         }
         0x411 => {
-            h.a(EE_SCREENS_UI_OP_ENTER_EDITOR, (p1 > 0) as i64);
+            h.a(EE_SCREENS_UI_OP_ENTER_EDITOR, (p1 > 0) as i64, sim_world);
         }
         0x412 => {
-            h.o(EE_SCREENS_UI_OP_CANCEL_GAME);
+            h.o(EE_SCREENS_UI_OP_CANCEL_GAME, sim_world);
         }
         0x413 => {
-            h.o(EE_SCREENS_UI_OP_LOAD_FROM_EDITOR);
+            h.o(EE_SCREENS_UI_OP_LOAD_FROM_EDITOR, sim_world);
         }
         0x415 => {
-            h.o(EE_SCREENS_UI_OP_TEST_SCENARIO);
+            h.o(EE_SCREENS_UI_OP_TEST_SCENARIO, sim_world);
         }
         0x416 => {
-            if h.o(EE_SCREENS_UI_OP_MAIN_FORM) != 0 {
-                h.o(EE_SCREENS_UI_OP_REFRESH_GROUP);
+            if h.o(EE_SCREENS_UI_OP_MAIN_FORM, sim_world) != 0 {
+                h.o(EE_SCREENS_UI_OP_REFRESH_GROUP, sim_world);
             }
         }
-        0x419 => h.paused_ui_read(|h| {
-            if p1 == 0 {
-                h.o(EE_SCREENS_UI_OP_POP);
-            } else {
-                h.a(EE_SCREENS_UI_OP_POP_TO, p1);
-            }
-        }),
-        0x414 => h.paused_ui_read(|h| {
-            h.a(EE_SCREENS_UI_OP_PUSH, p1);
-        }),
-        EE_SCREENS_UI_MSG_SCREEN_REQUEST => h.paused_ui_read(|h| {
-            h.o(EE_SCREENS_UI_OP_SCREEN_REQUEST);
-        }),
+        0x419 => h.paused_ui_read(
+            |h, sim_world| {
+                if p1 == 0 {
+                    h.o(EE_SCREENS_UI_OP_POP, sim_world);
+                } else {
+                    h.a(EE_SCREENS_UI_OP_POP_TO, p1, sim_world);
+                }
+            },
+            sim_world,
+        ),
+        0x414 => h.paused_ui_read(
+            |h, sim_world| {
+                h.a(EE_SCREENS_UI_OP_PUSH, p1, sim_world);
+            },
+            sim_world,
+        ),
+        EE_SCREENS_UI_MSG_SCREEN_REQUEST => h.paused_ui_read(
+            |h, sim_world| {
+                h.o(EE_SCREENS_UI_OP_SCREEN_REQUEST, sim_world);
+            },
+            sim_world,
+        ),
         0x417 => {
-            h.o(EE_SCREENS_UI_OP_PAUSE);
-            h.lock(SCREENS_UI_LOCK_UI);
-            if h.a(EE_SCREENS_UI_OP_ON_STACK, p1) == 0 {
-                if h.a(EE_SCREENS_UI_OP_ERROR_HAS_CALLBACK, p2) != 0 {
-                    h.lock(SCREENS_UI_LOCK_READ);
-                    h.a(EE_SCREENS_UI_OP_ERROR_CALLBACK, p2);
-                    h.unlock(SCREENS_UI_LOCK_READ);
+            h.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
+            if h.a(EE_SCREENS_UI_OP_ON_STACK, p1, sim_world) == 0 {
+                if h.a(EE_SCREENS_UI_OP_ERROR_HAS_CALLBACK, p2, sim_world) != 0 {
+                    h.lock(SCREENS_UI_LOCK_READ, sim_world);
+                    h.a(EE_SCREENS_UI_OP_ERROR_CALLBACK, p2, sim_world);
+                    h.unlock(SCREENS_UI_LOCK_READ, sim_world);
                 }
                 if p1 != 0 {
-                    h.a(EE_SCREENS_UI_OP_DELETE_FORM, p1);
+                    h.a(EE_SCREENS_UI_OP_DELETE_FORM, p1, sim_world);
                 }
-                h.a(EE_SCREENS_UI_OP_DELETE_ERROR_DATA, p2);
+                h.a(EE_SCREENS_UI_OP_DELETE_ERROR_DATA, p2, sim_world);
             }
-            h.unlock(SCREENS_UI_LOCK_UI);
-            h.o(EE_SCREENS_UI_OP_RESUME);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
+            h.o(EE_SCREENS_UI_OP_RESUME, sim_world);
         }
         0x418 => {
-            let visible = h.has_main();
+            let visible = h.has_main(sim_world);
             let Some(line) = h.0.take_chat(p1 as usize) else { return };
             if visible {
-                h.lock(SCREENS_UI_LOCK_UI);
-                h.0.show_chat(&line);
-                h.unlock(SCREENS_UI_LOCK_UI);
+                h.lock(SCREENS_UI_LOCK_UI, sim_world);
+                h.0.show_chat(&line, sim_world);
+                h.unlock(SCREENS_UI_LOCK_UI, sim_world);
                 if line.kind != 2 {
                     h.0.log_chat(line);
                 }
             }
         }
         0x422 => {
-            if h.has_main() {
-                h.lock(SCREENS_UI_LOCK_UI);
-                h.a(EE_SCREENS_UI_OP_SHOW_INFORMATION, p1);
-                h.unlock(SCREENS_UI_LOCK_UI);
+            if h.has_main(sim_world) {
+                h.lock(SCREENS_UI_LOCK_UI, sim_world);
+                h.a(EE_SCREENS_UI_OP_SHOW_INFORMATION, p1, sim_world);
+                h.unlock(SCREENS_UI_LOCK_UI, sim_world);
             }
-            h.a(EE_SCREENS_UI_OP_DIALOG_LOG, p1);
+            h.a(EE_SCREENS_UI_OP_DIALOG_LOG, p1, sim_world);
             if p1 != 0 {
-                h.a(EE_SCREENS_UI_OP_DELETE_DIALOG, p1);
+                h.a(EE_SCREENS_UI_OP_DELETE_DIALOG, p1, sim_world);
             }
         }
         0x429 => {
-            h.o(EE_SCREENS_UI_OP_PAUSE);
-            h.o(EE_SCREENS_UI_OP_RESIZE_GAME);
-            h.lock(SCREENS_UI_LOCK_READ);
-            h.o(EE_SCREENS_UI_OP_POP);
-            h.unlock(SCREENS_UI_LOCK_READ);
-            h.o(EE_SCREENS_UI_OP_RESUME);
+            h.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
+            h.o(EE_SCREENS_UI_OP_RESIZE_GAME, sim_world);
+            h.lock(SCREENS_UI_LOCK_READ, sim_world);
+            h.o(EE_SCREENS_UI_OP_POP, sim_world);
+            h.unlock(SCREENS_UI_LOCK_READ, sim_world);
+            h.o(EE_SCREENS_UI_OP_RESUME, sim_world);
         }
         0x430 => {
-            h.o(EE_SCREENS_UI_OP_PAUSE);
-            h.o(EE_SCREENS_UI_OP_RESIZE_MENU);
+            h.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
+            h.o(EE_SCREENS_UI_OP_RESIZE_MENU, sim_world);
             if p2 <= 0 {
-                h.o(EE_SCREENS_UI_OP_POP);
+                h.o(EE_SCREENS_UI_OP_POP, sim_world);
             } else {
-                h.o(EE_SCREENS_UI_OP_HOST_GONE);
+                h.o(EE_SCREENS_UI_OP_HOST_GONE, sim_world);
             }
-            h.o(EE_SCREENS_UI_OP_RESUME);
+            h.o(EE_SCREENS_UI_OP_RESUME, sim_world);
         }
         0x424 => {
-            if !h.has_main() {
+            if !h.has_main(sim_world) {
                 return;
             }
-            h.lock(SCREENS_UI_LOCK_UI);
-            h.lock(SCREENS_UI_LOCK_READ);
-            h.o(EE_SCREENS_UI_OP_UPDATE_ICON_BAR);
-            h.unlock(SCREENS_UI_LOCK_READ);
-            h.unlock(SCREENS_UI_LOCK_UI);
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
+            h.lock(SCREENS_UI_LOCK_READ, sim_world);
+            h.o(EE_SCREENS_UI_OP_UPDATE_ICON_BAR, sim_world);
+            h.unlock(SCREENS_UI_LOCK_READ, sim_world);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
         0x41e => {
-            if !h.pause_graphics_thread() {
+            if !h.pause_graphics_thread(sim_world) {
                 return;
             }
-            h.ab(EE_SCREENS_UI_OP_CHANGE_RASTERIZER, p1, p2);
-            h.o(EE_SCREENS_UI_OP_GFX_POST_RESUME);
-            while h.o(EE_SCREENS_UI_OP_GFX_PAUSED) != 0 {
-                h.o(EE_SCREENS_UI_OP_SLEEP);
+            h.ab(EE_SCREENS_UI_OP_CHANGE_RASTERIZER, p1, p2, sim_world);
+            h.o(EE_SCREENS_UI_OP_GFX_POST_RESUME, sim_world);
+            while h.o(EE_SCREENS_UI_OP_GFX_PAUSED, sim_world) != 0 {
+                h.o(EE_SCREENS_UI_OP_SLEEP, sim_world);
             }
-            h.o(EE_SCREENS_UI_OP_REDRAW);
+            h.o(EE_SCREENS_UI_OP_REDRAW, sim_world);
         }
         0x427 => {
-            if !h.has_main() {
+            if !h.has_main(sim_world) {
                 return;
             }
-            h.lock(SCREENS_UI_LOCK_UI);
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
             // `(unsigned long)inParameter1 > 0`: the low 32 bits
-            h.a(EE_SCREENS_UI_OP_INFORMATION, (p1 as u32 != 0) as i64);
-            h.unlock(SCREENS_UI_LOCK_UI);
+            h.a(EE_SCREENS_UI_OP_INFORMATION, (p1 as u32 != 0) as i64, sim_world);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
         0x420 => {
-            h.0.op(EE_SCREENS_UI_OP_CIV_BUILDER, p1, p2, 0);
+            h.0.op(EE_SCREENS_UI_OP_CIV_BUILDER, p1, p2, 0, sim_world);
         }
         0x432 => {
-            if h.o(EE_SCREENS_UI_OP_MAIN_FORM) != 0 {
-                h.o(EE_SCREENS_UI_OP_HIDE_MESSAGES);
+            if h.o(EE_SCREENS_UI_OP_MAIN_FORM, sim_world) != 0 {
+                h.o(EE_SCREENS_UI_OP_HIDE_MESSAGES, sim_world);
             }
         }
         0x421 => {
-            if h.o(EE_SCREENS_UI_OP_EDITOR_FORM) == 0 {
+            if h.o(EE_SCREENS_UI_OP_EDITOR_FORM, sim_world) == 0 {
                 return;
             }
-            h.o(EE_SCREENS_UI_OP_PAUSE);
-            h.lock(SCREENS_UI_LOCK_WRITE);
-            h.ab(EE_SCREENS_UI_OP_SELECT_TAB, p1, p2);
-            h.unlock(SCREENS_UI_LOCK_WRITE);
-            h.o(EE_SCREENS_UI_OP_RESUME);
+            h.o(EE_SCREENS_UI_OP_PAUSE, sim_world);
+            h.lock(SCREENS_UI_LOCK_WRITE, sim_world);
+            h.ab(EE_SCREENS_UI_OP_SELECT_TAB, p1, p2, sim_world);
+            h.unlock(SCREENS_UI_LOCK_WRITE, sim_world);
+            h.o(EE_SCREENS_UI_OP_RESUME, sim_world);
         }
         0x426 => {
             // the main game form's FnE123D (an empty body) when it is the current form
-            h.lock(SCREENS_UI_LOCK_UI);
-            h.unlock(SCREENS_UI_LOCK_UI);
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
         0x428 => {
-            h.o(EE_SCREENS_UI_OP_RESTART);
+            h.o(EE_SCREENS_UI_OP_RESTART, sim_world);
         }
         0x435 => {
-            if !h.has_main() {
+            if !h.has_main(sim_world) {
                 return;
             }
-            h.lock(SCREENS_UI_LOCK_UI);
-            h.lock(SCREENS_UI_LOCK_READ);
-            let main = h.o(EE_SCREENS_UI_OP_MAIN_FORM);
-            if h.a(EE_SCREENS_UI_OP_VISIBLE, main) != 0 {
-                h.a(EE_SCREENS_UI_OP_SAVED_GROUP, p1.wrapping_add(0xd3));
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
+            h.lock(SCREENS_UI_LOCK_READ, sim_world);
+            let main = h.o(EE_SCREENS_UI_OP_MAIN_FORM, sim_world);
+            if h.a(EE_SCREENS_UI_OP_VISIBLE, main, sim_world) != 0 {
+                h.a(EE_SCREENS_UI_OP_SAVED_GROUP, p1.wrapping_add(0xd3), sim_world);
             }
-            h.unlock(SCREENS_UI_LOCK_READ);
-            h.unlock(SCREENS_UI_LOCK_UI);
+            h.unlock(SCREENS_UI_LOCK_READ, sim_world);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
         0x441 => {
-            h.o(EE_SCREENS_UI_OP_SELECT_SERVER);
+            h.o(EE_SCREENS_UI_OP_SELECT_SERVER, sim_world);
         }
         0x440 => {
-            h.ab(EE_SCREENS_UI_OP_MOTD, p1, p2);
+            h.ab(EE_SCREENS_UI_OP_MOTD, p1, p2, sim_world);
             if p1 != 0 {
-                h.a(EE_SCREENS_UI_OP_DELETE_WSTRING, p1);
+                h.a(EE_SCREENS_UI_OP_DELETE_WSTRING, p1, sim_world);
             }
             if p2 != 0 {
-                h.a(EE_SCREENS_UI_OP_DELETE_WSTRING, p2);
+                h.a(EE_SCREENS_UI_OP_DELETE_WSTRING, p2, sim_world);
             }
         }
         0x41f => {
-            h.0.op(EE_SCREENS_UI_OP_CIV_BUILDER, 0, 0, 1);
+            h.0.op(EE_SCREENS_UI_OP_CIV_BUILDER, 0, 0, 1, sim_world);
         }
         0x436..=0x439 => {
             let (kind, a, b) = match message {
@@ -514,22 +536,22 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64) {
                 0x439 => (2, p1 as u8 as i64, p2 as u8 as i64),
                 _ => (3, 0, 0),
             };
-            h.lock(SCREENS_UI_LOCK_UI);
-            h.0.op(EE_SCREENS_UI_OP_LOBBY, kind, a, b);
-            h.unlock(SCREENS_UI_LOCK_UI);
+            h.lock(SCREENS_UI_LOCK_UI, sim_world);
+            h.0.op(EE_SCREENS_UI_OP_LOBBY, kind, a, b, sim_world);
+            h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
         // 0x442 falls into 0x443, which falls into 0x431
         0x442 => {
-            h.ab(EE_SCREENS_UI_OP_LAG, p1 as u16 as i64, (p2 as u32 != 0) as i64);
-            h.splash_status(p1.wrapping_add(0x14), p2);
-            h.o(EE_SCREENS_UI_OP_QUEUE_DONE);
+            h.ab(EE_SCREENS_UI_OP_LAG, p1 as u16 as i64, (p2 as u32 != 0) as i64, sim_world);
+            h.splash_status(p1.wrapping_add(0x14), p2, sim_world);
+            h.o(EE_SCREENS_UI_OP_QUEUE_DONE, sim_world);
         }
         0x443 => {
-            h.splash_status(p1.wrapping_add(0x14), p2);
-            h.o(EE_SCREENS_UI_OP_QUEUE_DONE);
+            h.splash_status(p1.wrapping_add(0x14), p2, sim_world);
+            h.o(EE_SCREENS_UI_OP_QUEUE_DONE, sim_world);
         }
         0x431 => {
-            h.o(EE_SCREENS_UI_OP_QUEUE_DONE);
+            h.o(EE_SCREENS_UI_OP_QUEUE_DONE, sim_world);
         }
         _ => {}
     }
@@ -703,19 +725,20 @@ pub fn handle_event(
     #[cfg(not(test))] kind: u32,
     #[cfg(test)] ev: &WindowEvent,
     #[cfg(test)] utf8_length: Utf8Length,
+    sim_world: &mut ee_sim::World,
 ) {
     #[cfg(test)]
     let kind = ev.kind;
     let mut h = Ops(host);
     if !st.started.load(Relaxed) {
-        let master = h.o(EE_SCREENS_UI_EV_MASTER_VOLUME) as u32;
+        let master = h.o(EE_SCREENS_UI_EV_MASTER_VOLUME, sim_world) as u32;
         st.master_volume.store(master, Relaxed);
-        let music = h.o(EE_SCREENS_UI_EV_MUSIC_VOLUME) as u32;
+        let music = h.o(EE_SCREENS_UI_EV_MUSIC_VOLUME, sim_world) as u32;
         st.music_volume.store(music, Relaxed);
         st.started.store(true, Relaxed);
     }
     // while the lobby is shown it owns the event loop and passes these on (EELobbyForwardEvent)
-    if h.o(EE_SCREENS_UI_EV_LOBBY_SHOWN) != 0
+    if h.o(EE_SCREENS_UI_EV_LOBBY_SHOWN, sim_world) != 0
         && !matches!(
             kind,
             SCREENS_UI_EVENT_MINIMIZED
@@ -730,73 +753,73 @@ pub fn handle_event(
     match kind {
         SCREENS_UI_EVENT_QUIT | SCREENS_UI_EVENT_CLOSE => {
             // a shown lobby closes its own window (the event came through it); shut a hidden one down here
-            if h.o(EE_SCREENS_UI_EV_LOBBY_OPEN) != 0 && h.o(EE_SCREENS_UI_EV_LOBBY_SHOWN) == 0 {
-                h.o(EE_SCREENS_UI_EV_LOBBY_SHUTDOWN);
+            if h.o(EE_SCREENS_UI_EV_LOBBY_OPEN, sim_world) != 0 && h.o(EE_SCREENS_UI_EV_LOBBY_SHOWN, sim_world) == 0 {
+                h.o(EE_SCREENS_UI_EV_LOBBY_SHUTDOWN, sim_world);
             }
-            if h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE) {
-                h.o(EE_SCREENS_UI_EV_POST_QUIT);
+            if h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE, sim_world) {
+                h.o(EE_SCREENS_UI_EV_POST_QUIT, sim_world);
             }
         }
         SCREENS_UI_EVENT_MINIMIZED => {
             if !st.minimized.load(Relaxed) {
-                if h.has(EE_SCREENS_UI_GLOBAL_CONDUCTOR) {
-                    let music = h.o(EE_SCREENS_UI_EV_MUSIC_VOLUME) as u32;
+                if h.has(EE_SCREENS_UI_GLOBAL_CONDUCTOR, sim_world) {
+                    let music = h.o(EE_SCREENS_UI_EV_MUSIC_VOLUME, sim_world) as u32;
                     st.music_volume.store(music, Relaxed);
-                    h.a(EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, 0);
+                    h.a(EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, 0, sim_world);
                 }
-                if h.has(EE_SCREENS_UI_GLOBAL_SOUND) {
-                    let master = h.o(EE_SCREENS_UI_EV_MASTER_VOLUME) as u32;
+                if h.has(EE_SCREENS_UI_GLOBAL_SOUND, sim_world) {
+                    let master = h.o(EE_SCREENS_UI_EV_MASTER_VOLUME, sim_world) as u32;
                     st.master_volume.store(master, Relaxed);
-                    h.a(EE_SCREENS_UI_EV_SET_MASTER_VOLUME, 0);
+                    h.a(EE_SCREENS_UI_EV_SET_MASTER_VOLUME, 0, sim_world);
                 }
                 st.minimized.store(true, Relaxed);
             }
         }
         SCREENS_UI_EVENT_RESTORED => {
             if st.minimized.load(Relaxed) {
-                if h.has(EE_SCREENS_UI_GLOBAL_CONDUCTOR) {
+                if h.has(EE_SCREENS_UI_GLOBAL_CONDUCTOR, sim_world) {
                     let music = st.music_volume.load(Relaxed) as i64;
-                    h.a(EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, music);
+                    h.a(EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, music, sim_world);
                 }
-                if h.has(EE_SCREENS_UI_GLOBAL_SOUND) {
+                if h.has(EE_SCREENS_UI_GLOBAL_SOUND, sim_world) {
                     let master = st.master_volume.load(Relaxed) as i64;
-                    h.a(EE_SCREENS_UI_EV_SET_MASTER_VOLUME, master);
+                    h.a(EE_SCREENS_UI_EV_SET_MASTER_VOLUME, master, sim_world);
                 }
                 st.minimized.store(false, Relaxed);
             }
         }
         SCREENS_UI_EVENT_FOCUS_GAINED => {
-            h.a(EE_SCREENS_UI_EV_MUTE, 0);
-            if h.has(EE_SCREENS_UI_GLOBAL_KEYBOARD) {
-                h.a(EE_SCREENS_UI_EV_KEYBOARD, 1);
+            h.a(EE_SCREENS_UI_EV_MUTE, 0, sim_world);
+            if h.has(EE_SCREENS_UI_GLOBAL_KEYBOARD, sim_world) {
+                h.a(EE_SCREENS_UI_EV_KEYBOARD, 1, sim_world);
             }
-            if h.has(EE_SCREENS_UI_GLOBAL_MOUSE) {
-                h.a(EE_SCREENS_UI_EV_MOUSE, 1);
+            if h.has(EE_SCREENS_UI_GLOBAL_MOUSE, sim_world) {
+                h.a(EE_SCREENS_UI_EV_MOUSE, 1, sim_world);
             }
-            if h.has(EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE) {
-                h.o(EE_SCREENS_UI_EV_CENTER_MOUSE);
+            if h.has(EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE, sim_world) {
+                h.o(EE_SCREENS_UI_EV_CENTER_MOUSE, sim_world);
             }
         }
         SCREENS_UI_EVENT_FOCUS_LOST => {
-            if h.o(EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND) != 0 {
-                h.a(EE_SCREENS_UI_EV_MUTE, 1);
+            if h.o(EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND, sim_world) != 0 {
+                h.a(EE_SCREENS_UI_EV_MUTE, 1, sim_world);
             }
             // a windowed game stays on screen in the background (the original's full screen minimised)
-            if h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE)
-                && h.o(EE_SCREENS_UI_EV_QUITTING) == 0
-                && h.has(EE_SCREENS_UI_GLOBAL_WINDOW)
-                && h.o(EE_SCREENS_UI_EV_FULL_SCREEN) != 0
+            if h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE, sim_world)
+                && h.o(EE_SCREENS_UI_EV_QUITTING, sim_world) == 0
+                && h.has(EE_SCREENS_UI_GLOBAL_WINDOW, sim_world)
+                && h.o(EE_SCREENS_UI_EV_FULL_SCREEN, sim_world) != 0
             {
-                h.o(EE_SCREENS_UI_EV_MINIMIZE);
+                h.o(EE_SCREENS_UI_EV_MINIMIZE, sim_world);
             }
-            if h.has(EE_SCREENS_UI_GLOBAL_KEYBOARD) {
-                h.a(EE_SCREENS_UI_EV_KEYBOARD, 0);
+            if h.has(EE_SCREENS_UI_GLOBAL_KEYBOARD, sim_world) {
+                h.a(EE_SCREENS_UI_EV_KEYBOARD, 0, sim_world);
             }
-            if h.has(EE_SCREENS_UI_GLOBAL_MOUSE) {
-                h.a(EE_SCREENS_UI_EV_MOUSE, 0);
+            if h.has(EE_SCREENS_UI_GLOBAL_MOUSE, sim_world) {
+                h.a(EE_SCREENS_UI_EV_MOUSE, 0, sim_world);
             }
-            if h.has(EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE) {
-                h.o(EE_SCREENS_UI_EV_CENTER_MOUSE);
+            if h.has(EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE, sim_world) {
+                h.o(EE_SCREENS_UI_EV_CENTER_MOUSE, sim_world);
             }
         }
         // Control, and AltGr (Control + Alt: the one Alt WM_KEYDOWN sees)
@@ -820,7 +843,8 @@ pub fn handle_event(
         }
         #[cfg(test)]
         SCREENS_UI_EVENT_TEXT_EDITING => {
-            if !h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE) || !h.has(EE_SCREENS_UI_GLOBAL_MANAGER) {
+            if !h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE, sim_world) || !h.has(EE_SCREENS_UI_GLOBAL_MANAGER, sim_world)
+            {
                 return;
             }
             // Iced already received the preedit. Suppress the following commit as a gameplay shortcut.
@@ -829,8 +853,8 @@ pub fn handle_event(
         #[cfg(test)]
         SCREENS_UI_EVENT_TEXT => {
             if st.composing.load(Relaxed)
-                && h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE)
-                && h.has(EE_SCREENS_UI_GLOBAL_MANAGER)
+                && h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE, sim_world)
+                && h.has(EE_SCREENS_UI_GLOBAL_MANAGER, sim_world)
             {
                 st.composing.store(false, Relaxed);
                 return;
@@ -843,7 +867,7 @@ pub fn handle_event(
                     let mut key = [0u8; 8];
                     key[..n.min(8)].copy_from_slice(&ev.text[at..at + n.min(8)]);
                     if !matches!(key[0], b'\t' | 0x1b | 8 | b'\r') {
-                        h.a(EE_SCREENS_UI_EV_TRANSLATED_KEY, i64::from_le_bytes(key));
+                        h.a(EE_SCREENS_UI_EV_TRANSLATED_KEY, i64::from_le_bytes(key), sim_world);
                     }
                     if n == 0 {
                         break;

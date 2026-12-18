@@ -546,17 +546,24 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 }
 
 /// Execute the same typed bodies as the live entry points, but require a case-owned dry host.
-fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<'_, impl crate::units::dry::SweepReads>) {
+fn run_body(
+    c: &SweepCase,
+    player: HostRef,
+    host: &mut DryHost<'_, impl crate::units::dry::SweepReads>,
+    sim_world: &mut crate::World,
+) {
     use crate::units::{boarding, commands, group, hack, rally};
     let selection = host.selection();
     let (x, y) = (c.x, c.y);
     match c.body {
-        SWEEP_ATTACK_GROUND => group::attack_ground(host, player, selection, x, y),
-        SWEEP_PATROL => group::patrol(host, player, selection, c.target),
-        SWEEP_GATHER => group::gather(host, player, selection, c.target as u32, c.queued),
-        SWEEP_ADD_PATROL_POINT => group::add_patrol_point(host, player, selection, x, y),
-        SWEEP_ATTACK_UNIT => group::attack_unit(host, player, selection, c.target as u32, c.queued, c.convert),
-        SWEEP_HEAL_UNIT => group::heal_unit(host, player, selection, c.target as u32),
+        SWEEP_ATTACK_GROUND => group::attack_ground(host, player, selection, x, y, sim_world),
+        SWEEP_PATROL => group::patrol(host, player, selection, c.target, sim_world),
+        SWEEP_GATHER => group::gather(host, player, selection, c.target as u32, c.queued, sim_world),
+        SWEEP_ADD_PATROL_POINT => group::add_patrol_point(host, player, selection, x, y, sim_world),
+        SWEEP_ATTACK_UNIT => {
+            group::attack_unit(host, player, selection, c.target as u32, c.queued, c.convert, sim_world)
+        }
+        SWEEP_HEAL_UNIT => group::heal_unit(host, player, selection, c.target as u32, sim_world),
         SWEEP_PATH_TO => {
             let options = group::PathToOptions {
                 facing: c.facing,
@@ -565,12 +572,14 @@ fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<'_, impl crate::u
                 queued: c.flags & 4 != 0,
                 group_movement: c.flags & 8 != 0,
             };
-            let _ = group::path_to(host, player, selection, x, y, options);
+            let _ = group::path_to(host, player, selection, x, y, options, sim_world);
         }
-        SWEEP_BUILD_WALL => group::build_wall(host, player, selection, c.target, (x, y), (c.end_x, c.end_y)),
-        SWEEP_UNLOAD_TRANSPORT => group::unload_transport(host, player, selection, x as i64, y as i64),
-        SWEEP_BUILD_UNIT => commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued),
-        SWEEP_SMART_FARMERS => commands::smart_farmers(host, player, selection, c.target as u32),
+        SWEEP_BUILD_WALL => group::build_wall(host, player, selection, c.target, (x, y), (c.end_x, c.end_y), sim_world),
+        SWEEP_UNLOAD_TRANSPORT => group::unload_transport(host, player, selection, x as i64, y as i64, sim_world),
+        SWEEP_BUILD_UNIT => {
+            commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
+        }
+        SWEEP_SMART_FARMERS => commands::smart_farmers(host, player, selection, c.target as u32, sim_world),
         SWEEP_CAST_CALAMITY => commands::cast_calamity(
             host,
             player,
@@ -580,21 +589,24 @@ fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<'_, impl crate::u
             x as i32,
             y as i32,
             c.technology,
+            sim_world,
         ),
-        SWEEP_DROPOFF_RESOURCE => group::dropoff_resource(host, player, selection, c.target as u32),
-        SWEEP_REPAIR => group::repair(host, player, selection, c.target as u32, c.queued),
+        SWEEP_DROPOFF_RESOURCE => group::dropoff_resource(host, player, selection, c.target as u32, sim_world),
+        SWEEP_REPAIR => group::repair(host, player, selection, c.target as u32, c.queued, sim_world),
         SWEEP_SET_AIRPORT_COMMAND => {
-            rally::set_airport_command(host, player, selection, x, y, c.command, c.target, c.queued)
+            rally::set_airport_command(host, player, selection, x, y, c.command, c.target, c.queued, sim_world)
         }
         // the building owner's selection is the sweep's (the dry host's player_selection)
-        SWEEP_SET_RALLY_GOAL => rally::set_rally_goal(host, player, c.caster as u32, x, y, c.target, c.queued),
-        SWEEP_CLEAR_AIRPORT_COMMANDS => rally::clear_airport_commands(host, selection),
-        SWEEP_STOP_ACTIVE_GROUP => rally::stop_active_group(host, selection),
-        SWEEP_LOAD_GARRISON => boarding::load_garrison(host, player, selection, c.target as u32),
-        SWEEP_LOAD_TRANSPORT => boarding::load_transport(host, player, selection, c.target as u32, c.caster),
+        SWEEP_SET_RALLY_GOAL => {
+            rally::set_rally_goal(host, player, c.caster as u32, x, y, c.target, c.queued, sim_world)
+        }
+        SWEEP_CLEAR_AIRPORT_COMMANDS => rally::clear_airport_commands(host, selection, sim_world),
+        SWEEP_STOP_ACTIVE_GROUP => rally::stop_active_group(host, selection, sim_world),
+        SWEEP_LOAD_GARRISON => boarding::load_garrison(host, player, selection, c.target as u32, sim_world),
+        SWEEP_LOAD_TRANSPORT => boarding::load_transport(host, player, selection, c.target as u32, c.caster, sim_world),
 
         SWEEP_HACK_A_NEW_UNIT => {
-            hack::hack_new_unit(host, player, c.technology, x, y, i64::from(c.target));
+            hack::hack_new_unit(host, player, c.technology, x, y, i64::from(c.target), sim_world);
         }
         _ => {}
     }
@@ -804,6 +816,7 @@ impl GroupSweep {
         mut self,
         arena: &dyn crate::world::game_hooks::GameWorld,
         owner: &crate::app::capture::Recording,
+        sim_world: &mut crate::World,
     ) -> Result<(), Divergence> {
         use crate::units::host::GameHost;
         use std::ffi::c_void;
@@ -812,11 +825,9 @@ impl GroupSweep {
             let player = player as *mut c_void;
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
-                arena.inspect(|mut world| {
-                    host.research(&mut world, HostRef(player), c.target as u32, c.technology, c.queued)
-                });
+                host.research(HostRef(player), c.target as u32, c.technology, c.queued, sim_world);
             } else {
-                run_body(c, HostRef(player), &mut host);
+                run_body(c, HostRef(player), &mut host, sim_world);
             }
             let (log, mismatches) = host.finish();
             owner.commit(SWEEP_TAG, &record(c, index, units, &log, mismatches));

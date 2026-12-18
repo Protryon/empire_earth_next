@@ -49,15 +49,13 @@ fn media_load(o: u64) -> i32 {
 fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
-fn loading_saved_game() -> bool {
-    crate::gamecpp::records::world_fields().mLoadingSavedGame
+fn loading_saved_game(sim_world: &ee_sim::World) -> bool {
+    crate::gamecpp::records::world_fields(&sim_world.shared).mLoadingSavedGame
 }
-fn regions() -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
-    let map = super::map::world_map();
-    if map == 0 {
-        return None;
-    }
-    crate::rts::map::map(map).effect_regions()
+fn regions(
+    scope: ee_render::gfx::effect_reads::EffectScope<'_>,
+) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
+    scope.world.view()?.map()?.as_map().effect_regions()
 }
 fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();
@@ -67,17 +65,17 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
 // Creation and queue construction run outside the admitted update. Read
 // the manager's own session here, including while loading a staged game.
 fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick {
-    scope.session.clock.effect_tick().map(with_display).unwrap_or_default()
+    scope.session.clock.effect_tick().map(|timing| with_display(timing, scope.world)).unwrap_or_default()
 }
 
-pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
+pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::world::WorldRead<'_>) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = crate::gamecpp::records::world_fields();
+        let fields = world.view().expect("effect world").fields().get();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     let speed = crate::gamecpp::records::with_g_physics(|o| o.rts.mSpeed.get());
-    let world_speed = crate::gamecpp::records::world_rts().mGameSpeed;
+    let world_speed = world.view().expect("effect world").rts().get().mGameSpeed;
     effect_frame(timing, viewer, wind, speed, world_speed)
 }
 
@@ -96,19 +94,16 @@ fn screen(preferences: bool) -> u32 {
     let _ = preferences;
     super::rast::screen_index()
 }
-fn height(at: &Ge3DPoint) -> f32 {
-    crate::gamecpp::map::world_terrain().mesh_z(at.x, at.y)
+fn terrain<'a>(scope: ee_render::gfx::effect_reads::EffectScope<'a>) -> &'a ee_sim::terrain::TerrainField {
+    &scope.world.view().and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
-fn terrain() -> &'static ee_sim::terrain::TerrainField {
-    crate::gamecpp::map::world_terrain()
-}
-fn unit_graphic(owner: &dyn GameWorld, u: u64) -> u64 {
-    crate::gamecpp::gameops_direct::unit_model_in(owner, u as P) as u64
+fn unit_graphic(_owner: &dyn GameWorld, u: u64, sim_world: &ee_sim::World) -> u64 {
+    crate::gamecpp::gameops_direct::unit_model_in(u as P, sim_world) as u64
 }
 
 // the weather storms' map
-fn storm_ground_z(x: i32, y: i32) -> f32 {
-    crate::rts::map::terrain(super::map::world_map()).z(x as u32, y as u32)
+fn storm_ground_z(scope: ee_render::gfx::effect_reads::EffectScope<'_>, x: i32, y: i32) -> f32 {
+    scope.terrain().z(x as u32, y as u32)
 }
 
 /// The retained unit of an answer's effect.
@@ -116,23 +111,26 @@ fn ask_effect_unit(ask: &EeGfxEffectAsk) -> Option<ee_sim::ids::UnitId> {
     ask.head().unit.id()
 }
 
-fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
+fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32, sim_world: &mut ee_sim::World) {
     let unit = ask_effect_unit(ask);
-    ask.owner
-        .update(|world| {
-            let complex = world.units().get(unit?)?.unit.mComplexUnit?;
-            world.units_mut().get_mut(complex)?.complex.mCloaked = variant as u32;
-            Some(())
-        })
-        .expect("live complex unit");
+    (|world: &mut ee_sim::World| {
+        let complex = world.units().get(unit?)?.unit.mComplexUnit?;
+        world.units_mut().get_mut(complex)?.complex.mCloaked = variant as u32;
+        Some(())
+    })(sim_world)
+    .expect("live complex unit");
 }
-fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
+fn farm_doppelganger_any(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> bool {
     use super::records::{read_unit_in, UnitKey};
     let Some(id) = ask_effect_unit(ask) else { return false };
-    read_unit_in(ask.owner, UnitKey::Id(id), |world, unit| {
-        let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
-        Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), unit.as_handle()))
-    })
+    read_unit_in(
+        UnitKey::Id(id),
+        |world, unit| {
+            let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
+            Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), unit.as_handle()))
+        },
+        sim_world,
+    )
     .unwrap_or(false)
 }
 fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
@@ -141,12 +139,9 @@ fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
         battlefield: p.mDisplayBattlefieldAmbients,
     })
 }
-fn tile_blocked(x: i32, y: i32) -> bool {
-    let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
+fn tile_blocked(scope: ee_render::gfx::effect_reads::EffectScope<'_>, x: i32, y: i32) -> bool {
+    let tile = super::map::map_tile(scope.map_handle(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
-}
-fn glow_rows() -> u32 {
-    super::gfxops_direct::glow_rows()
 }
 
 fn world() -> EeGfxEffectWorld {
@@ -164,7 +159,6 @@ fn world() -> EeGfxEffectWorld {
         in_view,
         tick,
         screen,
-        height,
         terrain,
         raster: super::ro_raster::raster_table(),
         unit_graphic,
@@ -174,7 +168,6 @@ fn world() -> EeGfxEffectWorld {
             wall_gate_posts: ee_gamecpp_fx_wall_gate_posts,
             wall_piece: ee_gamecpp_fx_wall_piece,
             volcano_build: ee_gamecpp_fx_volcano_build,
-            farm_terrain: &super::effect_host::FarmWorldTerrain,
             farm_drop_site: ee_gamecpp_fx_farm_drop_site,
             farm_set_variant,
             farm_doppelganger_any,
@@ -191,7 +184,6 @@ fn world() -> EeGfxEffectWorld {
             tile_blocked,
             ground_point: ee_gamecpp_fx_ground_at,
             glow_area: ee_gamecpp_fx_glow_area,
-            glow_rows,
         },
     }
 }
@@ -218,23 +210,23 @@ pub(crate) fn manager_in(slot: P) -> Option<&'static EeGfxEffectManager> {
 /// The slot at `slot` (null or a `new_slot` slot, not used again) freed, its manager first (`ee_gfx`'s
 /// destructor).
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
+pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &mut ee_sim::World) {
     if slot == 0 {
         return;
     }
     // SAFETY: a `new_slot` slot, given up by its holder
     let boxed = unsafe { Box::from_raw(slot as *mut EffectSlot) };
     if let Some(manager) = *boxed {
-        manager.free(world);
+        manager.free(world, sim_world);
     }
 }
 
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
-pub(crate) fn current() -> Option<&'static EeGfxEffectManager> {
-    manager_in(super::records::world_fields().mEffectManager as P)
+pub(crate) fn current(sim_world: &ee_sim::World) -> Option<&'static EeGfxEffectManager> {
+    manager_in(super::records::world_fields(&sim_world.shared).mEffectManager as P)
 }
-fn goal_player_count(owner: &dyn GameWorld) -> u32 {
-    owner.inspect(|world| ee_sim::world::WorldView::from_world(world).expect("live marker world").num_players() as u32)
+fn goal_player_count(_owner: &dyn GameWorld, sim_world: &ee_sim::World) -> u32 {
+    ee_sim::world::WorldView::from_world(sim_world).expect("live marker world").num_players() as u32
 }
 fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)))
@@ -249,7 +241,7 @@ fn memory_file_free(file: FileHandle) {
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: ee_gamecpp_fx_damaged_tick,
-        current,
+        current: |world| manager_in(world.view()?.fields().get().mEffectManager as P),
         goals: EeGfxGoalHost {
             player_count: goal_player_count,
             player: ee_gamecpp_fx_goal_player,
@@ -346,21 +338,27 @@ fn manager_io(
     file_: FileHandle,
     version: SaveVersion,
     save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     let Some(m) = m else { return 0 };
     let f = file(file_);
-    crate::sim_world::WorldScope::with_current(|scope| {
+    crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         if let Some(owner) = save {
-            m.save(scope.token(), &f, version, super::weather::missing_storms(owner, m))
+            m.save(scope.token(), &f, version, super::weather::missing_storms(owner, m, sim_world), sim_world)
         } else {
-            m.load(scope.token(), &f, version)
+            m.load(scope.token(), &f, version, sim_world)
         }
     })
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion) -> i32 {
-    manager_io(m, file_, version, None)
+pub fn ee_gamecpp_fw_load(
+    m: Option<&EeGfxEffectManager>,
+    file_: FileHandle,
+    version: SaveVersion,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    manager_io(m, file_, version, None, sim_world)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
@@ -369,8 +367,9 @@ pub fn ee_gamecpp_fw_save(
     m: Option<&EeGfxEffectManager>,
     file_: FileHandle,
     version: SaveVersion,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
-    manager_io(m, file_, version, Some(owner))
+    manager_io(m, file_, version, Some(owner), sim_world)
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
@@ -408,7 +407,7 @@ pub enum EffectSite<'a> {
 }
 
 /// The entry for the graphic effect `graphic` at `site` on the game's manager (none: nothing made).
-pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>) -> Made {
+pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>, sim_world: &mut ee_sim::World) -> Made {
     let a = match site {
         EffectSite::Unit { unit, keeps_unit, goal_index } => {
             EeGfxEffectArgs { unit, keeps_unit, goal_index, ..args(EffectEntry::Unit, graphic) }
@@ -422,21 +421,22 @@ pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>) -> Made {
         EffectSite::Placed(at) => EeGfxEffectArgs { at, ..args(EffectEntry::Placed, graphic) },
         EffectSite::Weather(tiles) => weather_args(tiles, graphic),
     };
-    let Some(m) = current() else { return Made::default() };
-    let (result, handle) = crate::sim_world::WorldScope::with_current(|scope| m.create(scope.token(), &a, None));
+    let Some(m) = current(sim_world) else { return Made::default() };
+    let (result, handle) =
+        crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.create(scope.token(), &a, None, sim_world));
     Made { result, handle }
 }
 
 /// DestroyEffect: the effect with `handle` (none without a manager).
-pub fn destroy(handle: u32) {
-    if let Some(m) = current() {
+pub fn destroy(handle: u32, sim_world: &ee_sim::World) {
+    if let Some(m) = current(sim_world) {
         m.destroy(handle);
     }
 }
 
 /// FindEffect: the live effect with `handle`.
-pub fn find(handle: u32) -> Option<ee_render::gfx::effect_obj::EffectId> {
-    current()?.find(handle)
+pub fn find(handle: u32, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectId> {
+    current(sim_world)?.find(handle)
 }
 
 /// Attach presentation to a slot already reserved by the storm simulation.
@@ -444,12 +444,13 @@ pub fn find(handle: u32) -> Option<ee_render::gfx::effect_obj::EffectId> {
 pub(super) fn create_storm(
     shape: &ee_sim::app::storm::StormFootprint,
     graphic: Option<GraphicEffectId>,
+    sim_world: &mut ee_sim::World,
 ) -> Option<ee_render::gfx::effect_obj::EffectId> {
-    let manager = current()?;
+    let manager = current(sim_world)?;
     let args = weather_args(&shape.tiles, Some(graphic?));
     let slot = ee_sim::world::effects::EffectHandle(shape.handle);
-    let (_, made) =
-        crate::sim_world::WorldScope::with_current(|scope| manager.create(scope.token(), &args, Some(slot)));
+    let (_, made) = crate::sim_world::WorldScope::outputs(sim_world)
+        .apply(|scope| manager.create(scope.token(), &args, Some(slot), sim_world));
     manager.visual(made?)
 }
 

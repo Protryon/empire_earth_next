@@ -76,8 +76,9 @@ fn the_buttons_send_the_toolkit_forms_events() {
 
 #[test]
 fn texts_come_from_the_host_in_the_games_language() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = crate::screens::menus::fake::Rec::default();
-    let t = Texts::read(&mut host);
+    let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.labels, ["S30200", "S30201", "S7108", "S7060", "S30203"]);
     assert_eq!(t.helps, ["S8550", "S8551", "S8553", "S8552", "S8599"]);
     assert_eq!(t.copyright, "S7209");

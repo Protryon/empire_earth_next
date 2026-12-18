@@ -113,7 +113,6 @@ impl Default for WaterClock {
 pub struct TerrainRender {
     /// `mRegisteredTextureSets` (None: a NULL registered for a missing terrain).
     texture_sets: Vec<Option<TerrainTextureSet>>,
-    color_table: Box<[[f32; 3]; 256]>,
     water_color: [f32; 3],
     /// The fog of war's visibility of each visible point (`[a][b]` at `a * SIDE + b`).
     terrain_visibility: Vec<f32>,
@@ -146,7 +145,6 @@ impl TerrainRender {
     pub fn new() -> Self {
         TerrainRender {
             texture_sets: Vec::new(),
-            color_table: Box::new([WHITE; 256]),
             water_color: WHITE,
             terrain_visibility: vec![0.0; SIDE * SIDE],
             water_texture_indices: vec![0; WATER_GRID * WATER_GRID],
@@ -206,16 +204,8 @@ impl TerrainRender {
 
     // ---- the colours
 
-    /// `SetColorTable(colors)`: up to 256 colours, the rest white.
-    pub fn set_color_table(&mut self, colors: &[[f32; 3]]) {
-        for (i, slot) in self.color_table.iter_mut().enumerate() {
-            *slot = colors.get(i).copied().unwrap_or(WHITE);
-        }
-    }
-
-    /// `GetVertexColor(x, y)`: the colour table's entry of the terrain point's index.
     pub fn vertex_color(&self, terrain: &TerrainField, x: u32, y: u32) -> [f32; 3] {
-        self.color_table[terrain.point(x, y).color_table_index as usize]
+        terrain.vertex_color(x, y)
     }
 
     /// `GetWaterColor`: the water colour (white: nothing sets it).
@@ -333,6 +323,11 @@ impl TerrainRender {
             self.terrain_materials.push(texture);
         }
         self.plan = plan;
+        terrain.set_visible_window(ee_sim::terrain::field::VisibleWindow {
+            origin: self.visible_bottom_left(),
+            size: self.visible_tile_size(),
+            rows: self.visible_rows().len() as u32,
+        });
     }
 
     /// The last frame's plan.

@@ -8,7 +8,7 @@ use crate::screens::campaign_model::*;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 /// One model op (`text` the op's text); 0 for an op the host does not know.
-pub(crate) fn call(c: &mut impl Cpp, op: u32, a: u32, text: &[u8]) -> u32 {
+pub(crate) fn call(c: &mut impl Cpp, op: u32, a: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
     let t = EeScreensShimText::of(text);
     match op {
         EE_SCREENS_CEM_STRING => {
@@ -40,16 +40,16 @@ pub(crate) fn call(c: &mut impl Cpp, op: u32, a: u32, text: &[u8]) -> u32 {
             let mut file = b"Campaigns\\".to_vec();
             file.extend_from_slice(text);
             c.cem_kept_clear();
-            return c.cem_load(EeScreensShimText::of(&file));
+            return c.cem_load(EeScreensShimText::of(&file), sim_world);
         }
         EE_SCREENS_CEM_SAVE => {
             c.cem_kept_clear();
-            return c.cem_save();
+            return c.cem_save(sim_world);
         }
         EE_SCREENS_CEM_LIST => {
             c.cem_lines_clear();
             c.cem_kept_clear();
-            return c.cem_list();
+            return c.cem_list(sim_world);
         }
         EE_SCREENS_CEM_DELETE => {
             c.cem_delete_reset();
@@ -80,7 +80,7 @@ pub(crate) fn call(c: &mut impl Cpp, op: u32, a: u32, text: &[u8]) -> u32 {
                 c.cem_list_campaign_files();
             }
         }
-        EE_SCREENS_CEM_BUILT_IN => return c.cem_built_in(t),
+        EE_SCREENS_CEM_BUILT_IN => return c.cem_built_in(t, sim_world),
         EE_SCREENS_CEM_CHECK => return check(c, a, t) as u32,
         EE_SCREENS_CEM_RESET_END => {
             c.cem_path_dereference(0);

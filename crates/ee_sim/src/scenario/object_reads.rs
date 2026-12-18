@@ -46,12 +46,18 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 }
 
 /// Produce a fresh list in the order emitted by each geometry query.
-pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuery) -> Vec<(i32, i32)> {
+pub(super) fn tiles(
+    scene: super::world_views::ScenarioContext<'_>,
+    op: TileQuery,
+    sim_world: &crate::World,
+) -> Vec<(i32, i32)> {
     let list = match op {
         TileQuery::Side(a, b, c) => {
             crate::units::uu_direct::square_ring(scene.recording.expect("live scenario recording"), a, b, c, c, true)
         }
-        TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true),
+        TileQuery::Corner(a, b, c) => {
+            crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true, sim_world)
+        }
         TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();
             // The live entry adds the capture note before invoking the geometry query.
@@ -95,12 +101,13 @@ mod tests {
 
     #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
+        let sim_world = &mut crate::World::new();
         let mut expected = Vec::new();
         crate::units::uu_tiles::tiles_near_point(3., 4., 2.5, &mut expected);
         assert!(!expected.is_empty());
-        let near = tiles(Default::default(), TileQuery::NearPoint(3, 4, 2.5));
+        let near = tiles(Default::default(), TileQuery::NearPoint(3, 4, 2.5), sim_world);
         assert_eq!(near, expected.into_iter().map(|[x, y]| (x, y)).collect::<Vec<_>>());
-        assert!(tiles(Default::default(), TileQuery::Area(0)).is_empty());
+        assert!(tiles(Default::default(), TileQuery::Area(0), sim_world).is_empty());
     }
 
     #[test]
@@ -119,8 +126,9 @@ mod tests {
 
     #[test]
     fn selection_checks_the_active_group_and_viewed_unit() {
+        let sim_world = &mut crate::World::new();
         use crate::world::group::Group;
-        let f = crate::world::view_tests::fixture();
+        let f = crate::world::view_tests::fixture(sim_world);
         let player = f.player_addr as u64;
         let unit = f.soldier_addr as u64;
         super::super::world_views::write_world(|world| {

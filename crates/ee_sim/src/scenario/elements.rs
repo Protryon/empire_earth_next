@@ -518,6 +518,15 @@ impl EESMMediaStrings {
     }
     /// The trigger text file's section `k` (the original's `GetSection`: 0 the hints, 1 the aftermath, 2 the
     /// history, else the instructions).
+    pub fn section_ref(&self, k: usize) -> &WideText {
+        match k {
+            0 => &self.mHints,
+            1 => &self.mAftermath,
+            2 => &self.mHistory,
+            _ => &self.mInstructions,
+        }
+    }
+
     pub fn section(&mut self, k: usize) -> &mut WideText {
         match k {
             0 => &mut self.mHints,

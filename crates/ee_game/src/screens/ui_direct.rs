@@ -70,19 +70,19 @@ const FORM_SPLASH: u32 = 23;
 const SPLASH_LOAD_LABEL: u32 = 3;
 
 /// The UI thread messages' handlers that only read the world and set a label (`ee_screenscpp_ui_message`).
-pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
+pub(crate) fn ui_message(op: u32, a: i64, sim_world: &ee_sim::World) -> Option<i64> {
     use crate::screens::hud_direct::resource_string;
     use crate::screens::ui_thread::*;
     match op {
         EE_SCREENS_UI_OP_SHOW_EPOCH_NAME => {
             // ShowEpochName (0x2769da): the local player's epoch name in the main game form's title label
             let id = {
-                let scope = crate::sim_world::WorldScope::read();
-                scope.view().and_then(|world| {
+                ee_sim::world::WorldView::from_world(sim_world).and_then(|world| {
                     let tree = world.current_player()?.player().objects.mTechnologies?;
-                    Some(scope.owner?.inspect(std::panic::Location::caller(), |w| {
+                    Some({
+                        let w = &*sim_world;
                         i64::from(w.tech().tree_fields(tree).mEpochNameID)
-                    }))
+                    })
                 })
             };
             if let Some(id) = id {

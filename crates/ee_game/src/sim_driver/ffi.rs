@@ -14,7 +14,7 @@ pub const EE_SIM_DRIVER_CONTINUE: i32 = -1;
 /// EE-SIM's entry: the command line parsed, the driver made over the host, the output files opened, the switches
 /// and the environment set -> [`EE_SIM_DRIVER_CONTINUE`], or the exit code (0 after --help, 64 a bad command
 /// line, 66 a file that cannot be opened).
-pub fn sim_driver_main(args: &[String]) -> i32 {
+pub fn sim_driver_main(args: &[String], sim_world: &mut ee_sim::World) -> i32 {
     let start = Instant::now();
     let (game, events) = (CppGame, EeSimDriverEvents::game());
     let mut o = Options::default();
@@ -62,7 +62,7 @@ pub fn sim_driver_main(args: &[String]) -> i32 {
             return 66;
         }
     };
-    d.start_process(&data, &config, ai_trace, &games_name);
+    d.start_process(&data, &config, ai_trace, &games_name, sim_world);
     // the game's debug strings to the driver; on Windows the fault report (POSIX: EESim.cpp's signal handler)
     ee_base::plat_core::sim::set_debug_handler(Some(ee_sim_driver_debug));
     #[cfg(windows)]
@@ -80,15 +80,15 @@ pub fn sim_driver_main(args: &[String]) -> i32 {
 /// [`crate::gamecpp::entry::run`] (no command line), whose return ends the run; on POSIX the fault report (not under
 /// a sanitizer: its own report is better) and -1: the POSIX main goes on with the game (gamecpp posix_main.rs,
 /// `ee-aoc --sim`).
-pub fn sim_main(args: &[String]) -> i32 {
+pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 {
     let cli = if args.len() > 1 { &args[1..] } else { &[] };
-    let code = sim_driver_main(cli);
+    let code = owner.command(|sim_world| sim_driver_main(cli, sim_world));
     if code != EE_SIM_DRIVER_CONTINUE {
         return code;
     }
     #[cfg(windows)]
     {
-        let result = crate::gamecpp::entry::run("");
+        let result = crate::gamecpp::entry::run(owner, "");
         ee_sim_driver_game_ended(result); // (does not return)
         4
     }
@@ -112,26 +112,27 @@ fn sanitized() -> bool {
 }
 
 /// The driver's thread started (EERun, after the engine and the threads are up, before the UI loop).
-pub fn ee_sim_driver_start() {
+pub fn ee_sim_driver_start(owner: &'static crate::sim_world::WorldCell) {
     if let Some(d) = driver::driver() {
-        std::thread::spawn(move || d.drive());
+        std::thread::spawn(move || d.drive(owner));
     }
 }
 
 /// The physics thread advances audio and driver state on the same session clock.
 pub fn ee_sim_driver_after_tick(
     d: &driver::Driver,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
     ee_audio::sound::managerobj::advance_game_clock(i64::from(shared.clock.saved().mGameTime));
-    d.after_tick(owner, shared);
+    d.after_tick(owner, shared, sim_world);
 }
 
 /// After every physics tick of the headless loop (--dump-tick; gPhysicsAfterTickHook).
-pub fn ee_sim_driver_tick_dump() {
+pub fn ee_sim_driver_tick_dump(sim_world: &mut ee_sim::World) {
     if let Some(d) = driver::driver() {
-        d.tick_dump();
+        d.tick_dump(sim_world);
     }
 }
 

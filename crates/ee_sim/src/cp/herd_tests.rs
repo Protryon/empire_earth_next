@@ -99,19 +99,19 @@ impl World {
     }
 }
 impl World {
-    fn add_unit(&mut self, unit: u64, fields: &mut EeHerdFields) -> bool {
+    fn add_unit(&mut self, unit: u64, fields: &mut EeHerdFields, sim_world: &mut crate::World) -> bool {
         let u = self.units[&unit];
         if self.tiles == 0 && !fields.has_room_for(&u) {
             return false;
         }
-        self.reference(unit);
-        self.set_herd(unit, HERD);
-        Herd::new(self, fields).join(unit, (u, 1));
+        self.reference(unit, sim_world);
+        self.set_herd(unit, HERD, sim_world);
+        Herd::new(self, fields).join(unit, (u, 1), sim_world);
         true
     }
 }
 impl HerdHost for World {
-    fn random_long(&mut self, min: i32, max: i32) -> i32 {
+    fn random_long(&mut self, min: i32, max: i32, _sim_world: &mut crate::World) -> i32 {
         self.asked.push((min as i64, max as i64));
         if self.draws.is_empty() {
             min
@@ -119,19 +119,20 @@ impl HerdHost for World {
             self.draws.remove(0) as i32
         }
     }
-    fn cancel_request(&mut self, request: u64) {
+    fn cancel_request(&mut self, request: u64, sim_world: &mut crate::World) {
         crate::astar::request::cancel_and_release(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             request,
+            sim_world,
         );
     }
     fn this(&self) -> u64 {
         HERD
     }
-    fn unit(&mut self, u: u64) -> EeHerdUnit {
+    fn unit(&mut self, u: u64, _sim_world: &crate::World) -> EeHerdUnit {
         self.units[&u]
     }
-    fn member(&mut self, id: u32) -> Member {
+    fn member(&mut self, id: u32, _sim_world: &crate::World) -> Member {
         let handle = self.lookup(id);
         let Some(u) = self.units.get(&handle) else { return Member::default() };
         Member {
@@ -144,44 +145,48 @@ impl HerdHost for World {
             waypoints: u.waypoints as usize,
         }
     }
-    fn reference(&mut self, u: u64) {
+    fn reference(&mut self, u: u64, _sim_world: &mut crate::World) {
         *self.refs.entry(u).or_default() += 1;
     }
-    fn dereference(&mut self, u: u64) {
+    fn dereference(&mut self, u: u64, _sim_world: &mut crate::World) {
         *self.refs.entry(u).or_default() -= 1;
         if let Some(prey) = self.prey_on_release.take() {
             self.prey = prey;
         }
     }
-    fn set_herd(&mut self, u: u64, herd: u64) {
+    fn set_herd(&mut self, u: u64, herd: u64, _sim_world: &mut crate::World) {
         self.units.get_mut(&u).unwrap().herd = herd
     }
-    fn draw(&mut self) -> f32 {
+    fn draw(&mut self, _sim_world: &mut crate::World) -> f32 {
         self.generate
     }
     fn game_time(&mut self) -> i32 {
         1000
     }
-    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields) -> Targets {
+    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields, sim_world: &mut crate::World) -> Targets {
         if let TargetQuery::Ships(_) = query {
             return Targets::Keep;
         }
         let target = self.lookup(fields.mTarget);
         if target != 0 && !matches!(query, TargetQuery::Rest) {
-            self.dereference(target);
+            self.dereference(target, sim_world);
         }
         if matches!(query, TargetQuery::Rest | TargetQuery::Disengage) {
             return Targets::Grazers(fields.mLists.units.iter().map(|&id| self.lookup(id)).collect());
         }
         Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(id), 0.))))
     }
-    fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
+    fn area_create(&mut self, territory: HerdTerritory<'_>, _sim_world: &mut crate::World) -> EeHerdRect {
         let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
         self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
     }
-    fn set_graze(&mut self, timers: GrazeTimers<'_>) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)> {
+    fn set_graze(
+        &mut self,
+        timers: GrazeTimers<'_>,
+        _sim_world: &mut crate::World,
+    ) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)> {
         let (unit, ids) = match timers {
             GrazeTimers::Set { units, time } => {
                 for &u in units.iter().rev() {
@@ -204,12 +209,12 @@ impl HerdHost for World {
             .collect();
         Some((tiles, self.units[&unit]))
     }
-    fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
+    fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32], _sim_world: &crate::World) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
         checks.push(x);
         checks.len() == 15
     }
-    fn media(&mut self, media: u64, load: bool) {
+    fn media(&mut self, media: u64, load: bool, _sim_world: &mut crate::World) {
         *self.media.entry(media).or_default() += if load { 1 } else { -1 };
     }
     fn animal(&mut self, _: i32) -> u64 {
@@ -218,29 +223,29 @@ impl HerdHost for World {
     fn animal_media(&mut self, _: u64) -> u64 {
         0
     }
-    fn flee(&mut self, u: u64) {
+    fn flee(&mut self, u: u64, _sim_world: &mut crate::World) {
         self.fled.push(u)
     }
-    fn can_damage(&mut self, unit: u64, _: i32) -> bool {
+    fn can_damage(&mut self, unit: u64, _: i32, _sim_world: &crate::World) -> bool {
         self.vulnerable == Some(unit)
     }
-    fn clear_attacker(&mut self, u: u64) {
+    fn clear_attacker(&mut self, u: u64, _sim_world: &mut crate::World) {
         self.units.get_mut(&u).unwrap().last_attacker = 0
     }
-    fn held(&mut self, _: u64, _: usize) -> (u64, f32) {
+    fn held(&mut self, _: u64, _: usize, _sim_world: &crate::World) -> (u64, f32) {
         (0, 0.)
     }
-    fn waypoint(&mut self, _: u64, _: usize) -> Ge3DPoint {
+    fn waypoint(&mut self, _: u64, _: usize, _sim_world: &crate::World) -> Ge3DPoint {
         Ge3DPoint::default()
     }
-    fn position(&mut self, u: u64) -> Ge3DPoint {
+    fn position(&mut self, u: u64, _sim_world: &crate::World) -> Ge3DPoint {
         let u = self.units[&u];
         Ge3DPoint { x: u.tile_x as f32, y: u.tile_y as f32, z: 0. }
     }
-    fn distance_squared(&mut self, _: u64, _: u64) -> f32 {
+    fn distance_squared(&mut self, _: u64, _: u64, _sim_world: &crate::World) -> f32 {
         0.
     }
-    fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
+    fn next_exit(&mut self, walk: &mut ExitWalk<'_>, _sim_world: &mut crate::World) -> Option<(u64, EeHerdPoint)> {
         if self.off_map {
             return None;
         }
@@ -251,14 +256,14 @@ impl HerdHost for World {
     fn flags(&mut self) -> (bool, bool) {
         (self.loading, false)
     }
-    fn goal_attack(&mut self, u: u64, target: u64) -> bool {
+    fn goal_attack(&mut self, u: u64, target: u64, _sim_world: &mut crate::World) -> bool {
         self.goals.push(Goal::Attack(u, target));
         if let Some(next) = self.busy_after_attack.take() {
             self.units.get_mut(&next).unwrap().has_goal = true;
         }
         true
     }
-    fn goal_move(&mut self, u: u64, at: Ge3DPoint, _: MoveGoal) -> bool {
+    fn goal_move(&mut self, u: u64, at: Ge3DPoint, _: MoveGoal, _sim_world: &mut crate::World) -> bool {
         self.goals.push(Goal::Move(u, at.x));
         true
     }
@@ -271,11 +276,11 @@ impl HerdHost for World {
 }
 
 impl HerdTickHost for World {
-    fn area_point(&mut self, _: u64) -> EeHerdPoint {
+    fn area_point(&mut self, _: u64, _sim_world: &mut crate::World) -> EeHerdPoint {
         self.graze_retries += 1;
         EeHerdPoint::new(10 + self.graze_retries, 10)
     }
-    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
+    fn formation(&mut self, plan: Formation, ids: &[u32], sim_world: &mut crate::World) -> (Vec<u64>, Vec<Slot>) {
         let units = if matches!(plan, Formation::MoveTo { .. }) {
             Vec::new()
         } else {
@@ -283,15 +288,20 @@ impl HerdTickHost for World {
         };
         let center = match plan {
             Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
-            Formation::Chase { target_id } => self.position(self.lookup(target_id)),
-            Formation::Surround { target } => self.position(target),
+            Formation::Chase { target_id } => self.position(self.lookup(target_id), sim_world),
+            Formation::Surround { target } => self.position(target, sim_world),
         };
         self.formation_center = [center.x, center.y, center.z];
         let slots =
             self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
         (units, slots)
     }
-    fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
+    fn next_grazing(
+        &mut self,
+        walk: &mut GrazingWalk,
+        fields: &EeHerdFields,
+        _sim_world: &mut crate::World,
+    ) -> Option<Grazing> {
         walk.check = None;
         while let Some(id) = walk.next_id(fields) {
             let unit = self.lookup(id);
@@ -349,11 +359,11 @@ fn units_of(f: &EeHerdFields) -> Vec<u32> {
 fn free(_f: &EeHerdFields) {}
 
 /// A herd of the given units made by the constructor (draws at their minimum unless scripted).
-fn herd_of(w: &mut World, units: &[u64]) -> EeHerdFields {
+fn herd_of(w: &mut World, units: &[u64], sim_world: &mut crate::World) -> EeHerdFields {
     let mut f = record();
-    Herd::new(w, &mut f).construct(PLAYER, 3, 1);
+    Herd::new(w, &mut f).construct(PLAYER, 3, 1, sim_world);
     for &u in units {
-        w.add_unit(u, &mut f);
+        w.add_unit(u, &mut f, sim_world);
     }
     f
 }
@@ -375,21 +385,23 @@ fn chase_keeps_only_a_live_moving_ship_while_hunt_releases_it() {
 
 #[test]
 fn move_center_uses_half_depth_only_at_submerged_tiles() {
+    let sim_world = &mut crate::World::new();
     let mut world = World::new();
-    let mut fields = herd_of(&mut world, &[]);
+    let mut fields = herd_of(&mut world, &[], sim_world);
     for (off_map, height, z) in [(false, -6.0, -3.0), (false, 2.0, 0.0), (true, -6.0, 0.0)] {
         world.off_map = off_map;
         world.height = height;
-        Herd::new(&mut world, &mut fields).move_to(7, 2, 3);
+        Herd::new(&mut world, &mut fields).move_to(7, 2, 3, sim_world);
         assert_eq!(world.formation_center, [7.5, 2.5, z]);
     }
 }
 
 #[test]
 fn construct_draws_the_birth_timer_then_the_size() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.draws = vec![150, 7];
-    let f = herd_of(&mut w, &[]);
+    let f = herd_of(&mut w, &[], sim_world);
     assert_eq!(w.asked, vec![(100, 200), (4, 9)]);
     assert_eq!((f.mBirthTimer, f.mMaxUnits, f.mRadiusSquared, f.mID), (150, 7, 36, 1));
     assert_eq!((f.mAnimal, f.mPlayer, f.mAnimalID, f.mIsActive), (ANIMAL, PLAYER, 3, true));
@@ -398,16 +410,17 @@ fn construct_draws_the_birth_timer_then_the_size() {
 
 #[test]
 fn empty_herd_checks_room_before_retaining_but_established_territory_accepts_members() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
-    let mut f = herd_of(&mut w, &[]);
+    let mut f = herd_of(&mut w, &[], sim_world);
     f.mMaxUnits = 0;
     let before = w.asked.len();
-    assert!(!w.add_unit(0x100, &mut f));
+    assert!(!w.add_unit(0x100, &mut f, sim_world));
     assert!(!w.refs.contains_key(&0x100));
     assert_eq!(before, w.asked.len());
     w.tiles = 1;
-    assert!(w.add_unit(0x100, &mut f));
+    assert!(w.add_unit(0x100, &mut f, sim_world));
     assert_eq!(units_of(&f), [11]);
     assert_eq!(w.units[&0x100].herd, HERD);
     free(&f);
@@ -415,10 +428,11 @@ fn empty_herd_checks_room_before_retaining_but_established_territory_accepts_mem
 
 #[test]
 fn units_join_lead_and_leave() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x200, 12, 12, 11, 90);
-    let mut f = herd_of(&mut w, &[0x100, 0x200]);
+    let mut f = herd_of(&mut w, &[0x100, 0x200], sim_world);
     assert_eq!(units_of(&f), vec![11, 12]);
     // the second, stronger animal leads (referenced twice: the herd, the leader)
     assert_eq!(f.mLeader, 12);
@@ -429,10 +443,10 @@ fn units_join_lead_and_leave() {
     // the area from the units' tiles, from the last
     assert_eq!(w.hull, vec![(12, 11), (10, 10)]);
     let mut h = Herd::new(&mut w, &mut f);
-    assert!(h.has_unit(0x200));
-    assert!(h.remove_unit(0x200));
-    assert!(!h.remove_unit(0x200));
-    assert!(!h.has_unit(0x200));
+    assert!(h.has_unit(0x200, sim_world));
+    assert!(h.remove_unit(0x200, sim_world));
+    assert!(!h.remove_unit(0x200, sim_world));
+    assert!(!h.has_unit(0x200, sim_world));
     assert_eq!(units_of(&f), vec![11]);
     assert_eq!(f.mLeader, NO_UNIT);
     assert_eq!(w.refs[&0x200], 0);
@@ -444,10 +458,11 @@ fn units_join_lead_and_leave() {
 
 #[test]
 fn the_territory_grows_by_a_margin() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    let mut f = herd_of(&mut w, &[]);
+    let mut f = herd_of(&mut w, &[], sim_world);
     w.draws = vec![3];
-    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { mX: 10, mY: 20 }, EeHerdPoint { mX: 14, mY: 22 }]);
+    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { mX: 10, mY: 20 }, EeHerdPoint { mX: 14, mY: 22 }], sim_world);
     // the margin drawn from ((6 - 2) / 2, 6), then the corners pushed out by it
     assert_eq!(w.asked.last(), Some(&(2, 6)));
     assert_eq!(f.mBounds2, EeHerdRect { mBottom: 25, mLeft: 7, mRight: 17, mTop: 17 });
@@ -456,13 +471,14 @@ fn the_territory_grows_by_a_margin() {
 
 #[test]
 fn loading_a_large_territory_rebuilds_the_hull_without_drawing_another_margin() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    let mut f = herd_of(&mut w, &[]);
+    let mut f = herd_of(&mut w, &[], sim_world);
     w.loading = true;
     let saved = EeHerdRect { mLeft: 1, mRight: 10, mTop: 5, mBottom: 15 };
     f.mBounds2 = saved;
     let before = w.asked.len();
-    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { mX: 3, mY: 4 }, EeHerdPoint { mX: 5, mY: 6 }]);
+    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { mX: 3, mY: 4 }, EeHerdPoint { mX: 5, mY: 6 }], sim_world);
     assert_eq!(w.hull, [(3, 4), (5, 6)]);
     assert_eq!(f.mBounds2, saved);
     assert_eq!(w.asked.len(), before);
@@ -470,9 +486,10 @@ fn loading_a_large_territory_rebuilds_the_hull_without_drawing_another_margin() 
 
 #[test]
 fn save_and_load_keep_the_record() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
-    let mut f = herd_of(&mut w, &[0x100]);
+    let mut f = herd_of(&mut w, &[0x100], sim_world);
     f.mState = 7;
     f.mCenter = EeHerdPoint { mX: 3, mY: 4 };
     f.mFB8 = 1.5;
@@ -509,15 +526,16 @@ fn save_and_load_keep_the_record() {
 
 #[test]
 fn a_shuffle_draws_once_a_position_from_the_second() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     for i in 0..4u32 {
         w.unit(0x100 * u64::from(i + 1), 20 + i, 10, 10, 40);
     }
-    let mut f = herd_of(&mut w, &[0x100, 0x200, 0x300, 0x400]);
+    let mut f = herd_of(&mut w, &[0x100, 0x200, 0x300, 0x400], sim_world);
     w.asked.clear();
     f.mState = 7;
     // a chase with no target ends at once: the graze times reset after a shuffle, the chase timer drawn
-    Herd::new(&mut w, &mut f).update(5000);
+    Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(&w.asked[..3], &[(0, 1), (0, 2), (0, 3)]);
     assert!(w.units.values().all(|u| u.graze_time == 0));
     assert_eq!((f.mState, f.mNextUpdateTime), (0, 6000));
@@ -538,14 +556,15 @@ fn birth_keeps_reverse_priority_and_the_original_held_count_rule() {
 
 #[test]
 fn grazing_tries_the_initial_sample_before_fourteen_more_draws() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
-    let mut f = herd_of(&mut w, &[0x100]);
+    let mut f = herd_of(&mut w, &[0x100], sim_world);
     w.graze_checks = Some(Vec::new());
     f.mIsActive = true;
     f.mBreeds = false;
     w.units.get_mut(&0x100).unwrap().command = 5000;
-    Herd::new(&mut w, &mut f).update(5000);
+    Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(w.graze_checks.unwrap(), (10..25).collect::<Vec<_>>());
     assert_eq!(w.graze_retries, 14);
     free(&f);
@@ -553,28 +572,30 @@ fn grazing_tries_the_initial_sample_before_fourteen_more_draws() {
 
 #[test]
 fn a_leaving_herd_is_gone_once_every_unit_is_off_the_map() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
-    let mut f = herd_of(&mut w, &[0x100]);
+    let mut f = herd_of(&mut w, &[0x100], sim_world);
     f.mState = 0xa;
     w.off_map = true;
-    Herd::new(&mut w, &mut f).update(5000);
+    Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(f.mState, 0xb);
     free(&f);
 }
 
 #[test]
 fn a_hit_animal_flees_unless_a_predator_strikes_back() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x900, 50, 12, 10, 80);
     w.vulnerable = Some(0x900);
-    let mut f = herd_of(&mut w, &[0x100]);
+    let mut f = herd_of(&mut w, &[0x100], sim_world);
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     w.units.get_mut(&0x100).unwrap().attack = 5;
     // a harmless animal flees, and forgets its attacker
     let member = w.units[&0x100];
-    Herd::new(&mut w, &mut f).handle_unit_hit(0x100, member);
+    Herd::new(&mut w, &mut f).handle_unit_hit(0x100, member, sim_world);
     assert_eq!((w.fled.clone(), w.goals.len()), (vec![0x100], 0));
     assert_eq!(w.units[&0x100].last_attacker, 0);
     // a predator strikes back when the draw is not below 0.75
@@ -582,7 +603,7 @@ fn a_hit_animal_flees_unless_a_predator_strikes_back() {
     w.generate = 0.8;
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     let member = w.units[&0x100];
-    Herd::new(&mut w, &mut f).handle_unit_hit(0x100, member);
+    Herd::new(&mut w, &mut f).handle_unit_hit(0x100, member, sim_world);
     assert_eq!(w.goals, vec![Goal::Attack(0x100, 0x900)]);
     assert_eq!(w.fled.len(), 1);
     free(&f);
@@ -590,25 +611,27 @@ fn a_hit_animal_flees_unless_a_predator_strikes_back() {
 
 #[test]
 fn the_whole_herd_attacks_back_from_the_last() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x200, 12, 10, 11, 40);
     w.unit(0x900, 50, 12, 10, 80);
-    let mut f = herd_of(&mut w, &[0x100, 0x200]);
-    Herd::new(&mut w, &mut f).attack(0x900, &[0x100, 0x200]);
+    let mut f = herd_of(&mut w, &[0x100, 0x200], sim_world);
+    Herd::new(&mut w, &mut f).attack(0x900, &[0x100, 0x200], sim_world);
     assert_eq!(w.goals, vec![Goal::Attack(0x200, 0x900), Goal::Attack(0x100, 0x900)]);
     free(&f);
 }
 
 #[test]
 fn hunting_follows_the_roster_after_releasing_the_old_target() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.animal.mIsPredator = true;
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x200, 12, 20, 10, 40);
     w.unit(0x300, 13, 21, 10, 40);
     w.unit(0x400, 14, 22, 10, 40);
-    let mut f = herd_of(&mut w, &[0x100]);
+    let mut f = herd_of(&mut w, &[0x100], sim_world);
     f.mTarget = 12;
     f.mIsActive = true;
     f.mBreeds = false;
@@ -618,7 +641,7 @@ fn hunting_follows_the_roster_after_releasing_the_old_target() {
     w.prey_on_release = Some(vec![13, 14]);
     // Resolve the new members in order. Reverse iteration and <= favor
     // the first member when two targets are equally far away.
-    Herd::new(&mut w, &mut f).update(1);
+    Herd::new(&mut w, &mut f).update(1, sim_world);
     assert_eq!((f.mState, f.mTarget), (2, 13));
     assert_eq!(w.refs.get(&0x300), Some(&1));
     free(&f);
@@ -626,23 +649,24 @@ fn hunting_follows_the_roster_after_releasing_the_old_target() {
 
 #[test]
 fn a_surrounding_herd_attacks_when_its_follow_time_is_up() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x200, 12, 20, 10, 40);
     w.unit(0x900, 50, 15, 10, 80);
     // the last slot (taken first) is by the second animal
     w.slots = vec![[10.0, 10.0, 0.0, 0.0], [20.0, 10.0, 0.0, 0.0]];
-    let mut f = herd_of(&mut w, &[0x100, 0x200]);
+    let mut f = herd_of(&mut w, &[0x100, 0x200], sim_world);
     f.mTarget = 50;
     f.mState = 2;
     f.mFollowTime = 9000;
     // the target moved: the herd surrounds it, the nearest animal to each slot from the last
-    Herd::new(&mut w, &mut f).update(5000);
+    Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(w.goals, vec![Goal::Move(0x200, 20.), Goal::Move(0x100, 10.)]);
     assert_eq!((f.mCenter, f.mState, f.mNextUpdateTime), (EeHerdPoint { mX: 15, mY: 10 }, 2, 7000));
     // the follow time is up: every animal attacks (from the last), the state is the attack's
     w.goals.clear();
-    Herd::new(&mut w, &mut f).update(9000);
+    Herd::new(&mut w, &mut f).update(9000, sim_world);
     assert_eq!(w.goals, vec![Goal::Attack(0x200, 0x900), Goal::Attack(0x100, 0x900)]);
     assert_eq!(f.mState, 3);
     free(&f);
@@ -705,14 +729,15 @@ fn closest_prey_prefers_the_earlier_tie_and_restarts_after_a_missing_member() {
 
 #[test]
 fn attacking_herd_rechecks_the_next_members_goal_after_each_order() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x200, 12, 20, 10, 40);
     w.unit(0x900, 50, 15, 10, 80);
-    let mut f = herd_of(&mut w, &[0x100, 0x200]);
+    let mut f = herd_of(&mut w, &[0x100, 0x200], sim_world);
     f.mTarget = 50;
     f.mState = 3;
     w.busy_after_attack = Some(0x100);
-    Herd::new(&mut w, &mut f).update(5000);
+    Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(w.goals, [Goal::Attack(0x200, 0x900)]);
 }

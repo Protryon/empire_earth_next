@@ -26,7 +26,7 @@ fn frame_view() -> (ee_render::geval::viewport::GeViewport, bool) {
     (rast::frame_viewport(), super::orthographic())
 }
 fn depth_range(g: &mut System, near: f32, far: f32) {
-    let viewport = crate::sim_world::shared().camera.frame.set_depth_range(near, far);
+    let viewport = crate::graphics_owner::active().media().camera.frame.set_depth_range(near, far);
     rast::rast().set_viewport_in(g, &viewport);
     rast::scene_viewport(g.renderer(), &viewport);
 }
@@ -42,7 +42,7 @@ fn draw_text(g: &mut System, x: f32, y: f32, text: &[u8], color: EeGfxColor) {
 /// form's `view` and `strip`, or the scenario editor's `view`.
 fn label(g: &mut System, l: &EeGfxLabel<'_>) {
     let EeGfxLabel { text, x, y, color, font, view, strip, bottom } = *l;
-    let free_camera = crate::sim_world::shared().camera.free();
+    let free_camera = crate::graphics_owner::active().media().camera.free();
     let est_height = match font {
         1 => 12.0,
         2 => 16.0,

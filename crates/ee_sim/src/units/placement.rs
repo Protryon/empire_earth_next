@@ -434,7 +434,11 @@ impl PlacementBatch {
 }
 
 #[cfg(not(test))]
-pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, placed: PlacedUnit) {
+pub(crate) fn place_entry(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    placed: PlacedUnit,
+    sim_world: &mut crate::World,
+) {
     use super::uck_dispatch::game;
     use crate::app::minimap::live::Movement;
     match placed.0 {
@@ -443,19 +447,19 @@ pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, place
                 dot.apply(Movement::Show);
             }
             if let Some(class) = region {
-                game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place);
+                game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place, sim_world);
             }
         }
         PlacementCall::Contacts { unit, drain } => {
-            super::cu_world::ContactChange::Place.run(owner, unit, Some(drain));
+            super::cu_world::ContactChange::Place.run(owner, unit, Some(drain), sim_world);
         }
         PlacementCall::Deliver => {}
     }
 }
 
 #[cfg(not(test))]
-pub fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld) {
-    crate::app::active::flush_placements(owner);
+pub fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+    crate::app::active::flush_placements(owner, sim_world);
 }
 
 /// Detach all held references, including placements queued during callbacks.

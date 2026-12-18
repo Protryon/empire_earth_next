@@ -28,13 +28,7 @@ mod stubs {
         0
     }
     pub(crate) fn surface_lock(_: ee_render::ge::cppobj::SurfaceShell, _: bool) {}
-    pub(crate) fn visible_rect(_: bool) -> (u32, u32) {
-        (0, 0)
-    }
-    pub(crate) fn glow_rows() -> u32 {
-        0
-    }
-    pub(crate) fn show_all_backgrounds(_: bool) {}
+    pub(crate) fn show_all_backgrounds(_: bool, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn brush_rectangle() -> GeRectangle {
         GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
     }
@@ -137,10 +131,10 @@ mod imp {
         gobj::with_settings(|p| p.mScreenID as u32)
     }
 
-    pub(crate) fn show_all_backgrounds(show: bool) {
+    pub(crate) fn show_all_backgrounds(show: bool, sim_world: &mut ee_sim::World) {
         use crate::screens::main_form as mf;
         let which = if show { mf::EE_SCREENS_MF_DO_SHOW_BACKGROUNDS } else { mf::EE_SCREENS_MF_DO_HIDE_BACKGROUNDS };
-        crate::screens::main_form_ffi::member_of(crate::screens::ui_objects::main_game_form(), which, 0);
+        crate::screens::main_form_ffi::member_of(crate::screens::ui_objects::main_game_form(), which, 0, sim_world);
     }
 
     pub(crate) fn brush_rectangle() -> GeRectangle {
@@ -178,21 +172,6 @@ mod imp {
     /// The surface locked or unlocked, the graphics system lent for it (the loaders' palette and volcano reads).
     pub(crate) fn surface_lock(surface: ee_render::ge::cppobj::SurfaceShell, lock: bool) {
         crate::graphics_owner::with_gx(|gx| ge::surface_lock(gx, surface, lock));
-    }
-    /// The visible window's tile dimensions (`dims`) or its bottom-left point.
-    pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {
-        let world = crate::gamecpp::records::PublishedWorld::capture();
-        let render = world.owner.expect("effect terrain owner").terrain_views.read(world.map);
-        if dims {
-            render.visible_tile_size()
-        } else {
-            render.visible_bottom_left()
-        }
-    }
-    /// The visible tile row count.
-    pub(crate) fn glow_rows() -> u32 {
-        let world = crate::gamecpp::records::PublishedWorld::capture();
-        world.owner.expect("effect terrain owner").terrain_views.read(world.map).visible_rows().len() as u32
     }
     pub(crate) fn gobj_frame_count(gobj: P, idx: usize) -> u32 {
         ee_render::gfx::effect_reads::model_info_in(&crate::graphics_owner::media().models, Gobj(gobj).model(idx))

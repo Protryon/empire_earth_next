@@ -134,14 +134,14 @@ impl MoveOrigin {
 
 /// Each phase releases its world borrow before a callback can reenter movement.
 pub(super) trait Relocation {
-    fn release_off_map(&mut self, release: super::cu_records::FinalRelease);
-    fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64));
-    fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool;
+    fn release_off_map(&mut self, release: super::cu_records::FinalRelease, sim_world: &mut crate::World);
+    fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64), sim_world: &mut crate::World);
+    fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool;
     /// A leaf edit only. No movement callbacks while the world is borrowed.
     fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
         write_position(world, unit, to)
     }
-    fn enter_region(&mut self, class: u64, to: (i64, i64));
+    fn enter_region(&mut self, class: u64, to: (i64, i64), sim_world: &mut crate::World);
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
@@ -234,17 +234,18 @@ fn update_move(
     unit: u64,
     mut stage: MoveStage,
     to: (i64, i64),
+    sim_world: &mut crate::World,
 ) {
     loop {
         stage = match stage {
-            MoveStage::Edit(edit) => owner.records(|world| edit.apply(world, h, unit, to)),
+            MoveStage::Edit(edit) => owner.records(|world| edit.apply(world, h, unit, to), sim_world),
             MoveStage::Origin(mut origin) => {
                 if let Some(release) = origin.release.take() {
-                    h.release_off_map(release);
+                    h.release_off_map(release, sim_world);
                     MoveStage::Edit(MoveEdit::Collision(origin))
                 } else {
-                    h.refresh_visibility(origin.visibility, to);
-                    let same_region = h.leave(&origin, to);
+                    h.refresh_visibility(origin.visibility, to, sim_world);
+                    let same_region = h.leave(&origin, to, sim_world);
                     let after = AfterMove {
                         activate: !origin.on_tile && origin.complex,
                         resort: (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0,
@@ -253,7 +254,7 @@ fn update_move(
                 }
             }
             MoveStage::Enter { class, after } => {
-                h.enter_region(class, to);
+                h.enter_region(class, to, sim_world);
                 // Membership and influence callbacks may move or remove
                 // the unit. Only re-resolve it if there is work left.
                 if !after.activate && !after.resort {
@@ -472,18 +473,18 @@ impl Departure {
 pub(super) trait UnitLife {
     /// Hide the departing unit and finish camera releases. Returns true
     /// when the owner still needs a UnitTaken notification.
-    fn depart(&mut self, cause: Departure) -> bool;
-    fn taken(&mut self, keep: bool);
-    fn remove(&mut self);
+    fn depart(&mut self, cause: Departure, sim_world: &mut crate::World) -> bool;
+    fn taken(&mut self, keep: bool, sim_world: &mut crate::World);
+    fn remove(&mut self, sim_world: &mut crate::World);
 }
 
 pub(super) fn loses_resource(category: i64, unit_type: u32) -> bool {
     unit_type == UNIT_TYPE_FARM || matches!(category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
 }
 
-fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
-    if h.depart(Departure::Death { killed }) {
-        h.taken(keep_research || other)
+fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool, sim_world: &mut crate::World) {
+    if h.depart(Departure::Death { killed }, sim_world) {
+        h.taken(keep_research || other, sim_world)
     }
 }
 
@@ -649,10 +650,10 @@ pub(super) fn take_resource(world: &mut crate::World, unit: u64, amount: i32) ->
         .is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_RESOURCE)
 }
 
-fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
-    if h.depart(Departure::Gather { amount: amount as i32 }) {
-        h.taken(false);
-        h.remove();
+fn deplete_resource(h: &mut impl UnitLife, amount: i64, sim_world: &mut crate::World) {
+    if h.depart(Departure::Gather { amount: amount as i32 }, sim_world) {
+        h.taken(false, sim_world);
+        h.remove(sim_world);
     }
 }
 
@@ -663,34 +664,49 @@ pub mod game {
     use crate::units::eu_more::Game;
     use crate::world::game_hooks::GameWorld;
 
-    pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
+    pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool, sim_world: &mut crate::World) {
         update_move(
             &mut Game::for_owner(owner),
             &mut OwnedLiveUnit { owner, unit },
             unit,
             MoveStage::Edit(MoveEdit::Begin { update }),
             to,
+            sim_world,
         )
     }
-    pub(crate) fn finish_move(owner: &dyn GameWorld, unit: u64, origin: MoveOrigin, to: (i64, i64)) {
+    pub(crate) fn finish_move(
+        owner: &dyn GameWorld,
+        unit: u64,
+        origin: MoveOrigin,
+        to: (i64, i64),
+        sim_world: &mut crate::World,
+    ) {
         update_move(
             &mut Game::for_owner(owner),
             &mut OwnedLiveUnit { owner, unit },
             unit,
             MoveStage::Origin(origin),
             to,
+            sim_world,
         )
     }
-    pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
+    pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64, sim_world: &mut crate::World) {
         // Caller-facing health changes can refresh the currently selected
         // unit. The icon listener may read health and activation immediately.
-        crate::units::cu_body::CommandChange::Health { unit, points }.run(owner);
+        crate::units::cu_body::CommandChange::Health { unit, points }.run(owner, sim_world);
     }
-    pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
-        super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)
+    pub(crate) fn kill_in(
+        owner: &dyn GameWorld,
+        unit: u64,
+        killed: bool,
+        keep_research: bool,
+        other: bool,
+        sim_world: &mut crate::World,
+    ) {
+        super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other, sim_world)
     }
-    pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64) {
-        super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount)
+    pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64, sim_world: &mut crate::World) {
+        super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount, sim_world)
     }
     pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {
         nearest_tile_from(world, crate::units::rec::unit_in(world, unit), other)

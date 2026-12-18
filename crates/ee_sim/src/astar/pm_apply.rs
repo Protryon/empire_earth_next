@@ -169,13 +169,18 @@ pub(super) enum RouteAction {
 }
 
 impl RouteAction {
-    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    pub(super) fn deliver(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
         match self {
-            Self::Insert(entry) => goals::add_goal_in(owner, unit, entry, 1),
-            Self::Set(entry) => goals::unit_set_goal_in(owner, unit, entry, true),
+            Self::Insert(entry) => goals::add_goal_in(owner, unit, entry, 1, sim_world),
+            Self::Set(entry) => goals::unit_set_goal_in(owner, unit, entry, true, sim_world),
             Self::PrepareMove => {
                 #[cfg(not(test))]
-                crate::units::cu_body::prepare_to_move_in(owner, unit);
+                crate::units::cu_body::prepare_to_move_in(owner, unit, sim_world);
             }
         }
     }

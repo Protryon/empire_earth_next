@@ -57,7 +57,7 @@ impl World {
 }
 
 impl HotKeyHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_HK_UPDATE_SELECTION => self.line("  updateselection -1 1".into()),
             EE_SCREENS_GAME_HK_RESET_SAVED => self.line("  savedreset 20 1".into()),
@@ -86,7 +86,7 @@ impl HotKeyHost for World {
         }
         0
     }
-    fn center(&mut self, index: usize) {
+    fn center(&mut self, index: usize, _sim_world: &mut ee_sim::World) {
         let c = self.units[index].complex as usize;
         let at = self.units[c].at;
         self.line("  camchanged".into());
@@ -94,7 +94,7 @@ impl HotKeyHost for World {
         self.line("  minimaprefresh".into());
         self.following = false;
     }
-    fn units(&mut self, aircraft: bool) -> Vec<EeScreensHotKeyUnit> {
+    fn units(&mut self, aircraft: bool, _sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit> {
         let (mut tx, mut ty) = (f32::from_bits(self.target.0), f32::from_bits(self.target.1));
         if aircraft {
             self.line(format!("  locationat {:08x} {:08x} 1 -> {}", self.center.0, self.center.1, self.on_map as i32));
@@ -218,6 +218,7 @@ fn event_of(kind: &[&str]) -> u32 {
 
 #[test]
 fn golden_hot_keys() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -235,7 +236,7 @@ fn golden_hot_keys() {
         read_state(&mut w, case[1]);
         w.out.clear();
         w.following = true;
-        let result = dispatch(&mut w, event_of(&kind)).unwrap();
+        let result = dispatch(&mut w, event_of(&kind), sim_world).unwrap();
         w.line(format!("  result {result}"));
         let after = format!("  after following {}", w.following as i32);
         w.line(after);
@@ -251,6 +252,7 @@ fn golden_hot_keys() {
 
 #[test]
 fn hud_idle_citizen_uses_captured_shift() {
+    let sim_world = &mut ee_sim::World::new();
     let unit = Unit {
         id: 17,
         hp: 1,
@@ -261,7 +263,7 @@ fn hud_idle_citizen_uses_captured_shift() {
     };
     for (shift, expected) in [(true, "  local 118 255 17"), (false, "  local 72 255 17")] {
         let mut h = World { shift: i64::from(!shift), units: vec![unit.clone()], ..World::default() };
-        IdleUnit::Citizen.select(&mut h, shift);
+        IdleUnit::Citizen.select(&mut h, shift, sim_world);
         assert!(h.out.iter().any(|s| s == expected));
         assert!(!h.out.iter().any(|s| s == "  keyentity 225"));
     }

@@ -196,9 +196,9 @@ pub(crate) trait ViewHost {
     /// Camera state belongs to the active manager, independent of display settings.
     fn free_camera(&mut self) -> bool;
     /// A group's values (`ee_screenscpp_game_view`).
-    fn view(&mut self, group: u32, arg: u32) -> EeScreensGameView;
+    fn view(&mut self, group: u32, arg: u32, sim_world: &ee_sim::World) -> EeScreensGameView;
     /// A text group's texts, each ended by a 0 byte (`ee_screenscpp_game_texts`).
-    fn texts(&mut self, group: u32, arg: u32) -> Vec<u8>;
+    fn texts(&mut self, group: u32, arg: u32, sim_world: &ee_sim::World) -> Vec<u8>;
     /// `SEConductor`'s, on the conductor `c`: `SetVolume`'s result, `GetVolume`, `SetReverb`, `SetConductorState`,
     /// `GetConductorState`.
     fn conductor(&mut self, c: ConductorId, op: Sound, value: u32) -> u32;
@@ -211,7 +211,7 @@ pub(crate) trait ViewHost {
     /// The manager's form of an id (`gUIManager->GetFormByID`) is there.
     fn form_exists(&mut self, id: u32) -> bool;
     /// A lobby slot (`gWorld.GetLobbyOptions().mPlayers[index]`): its type, local flag, colour and name.
-    fn lobby_slot(&mut self, index: u32) -> (u32, bool, u32, Vec<u8>);
+    fn lobby_slot(&mut self, index: u32, sim_world: &ee_sim::World) -> (u32, bool, u32, Vec<u8>);
     /// The status bar's `SetStatusBarColor(colour)` on the event's form's control.
     fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]);
 }
@@ -335,15 +335,15 @@ pub(crate) fn value(op: u32, a: u32, v: &EeScreensGameView) -> u32 {
 
 /// The ops the view answers: the reads, the sound objects', the chat log's count, the form question, the loading
 /// screen's slot and the two colour ops. `None` for the others (the C++ host's).
-pub(crate) fn op<H: ViewHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32) -> Option<u32> {
+pub(crate) fn op<H: ViewHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32, sim_world: &ee_sim::World) -> Option<u32> {
     if matches!(op, EE_SCREENS_GAME_FREE_CAMERA | EE_SCREENS_GAME_CAM_FREE) {
         return Some(u32::from(h.free_camera()));
     }
     if let Some((group, arg)) = group_of(op) {
-        return Some(value(op, a, &h.view(group, arg)));
+        return Some(value(op, a, &h.view(group, arg, sim_world)));
     }
-    let sound = |h: &mut H, s: Sound, value: u32, conductor: bool| {
-        let v = h.view(EE_SCREENS_VIEW_SOUND, 0);
+    let sound = |h: &mut H, s: Sound, value: u32, conductor: bool, sim_world: &ee_sim::World| {
+        let v = h.view(EE_SCREENS_VIEW_SOUND, 0, sim_world);
         let target = if conductor { v.conductor } else { v.sound_manager };
         // (the C++ called through a NULL manager; nothing is done)
         if target == 0 {
@@ -358,44 +358,44 @@ pub(crate) fn op<H: ViewHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32) -> Op
     let r = match op {
         EE_SCREENS_GAME_GO_HIDE_RESIGN => {
             // the current player observes, or the game is a scenario (the second read only when it does not)
-            let observer = h.view(EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_CURRENT).observer;
-            (observer || h.view(EE_SCREENS_VIEW_WORLD, 0).scenario_game) as u32
+            let observer = h.view(EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_CURRENT, sim_world).observer;
+            (observer || h.view(EE_SCREENS_VIEW_WORLD, 0, sim_world).scenario_game) as u32
         }
-        EE_SCREENS_GAME_CONDUCTOR_VOLUME => sound(h, Sound::SetVolume, a, true),
-        EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME => sound(h, Sound::Volume, 0, true),
+        EE_SCREENS_GAME_CONDUCTOR_VOLUME => sound(h, Sound::SetVolume, a, true, sim_world),
+        EE_SCREENS_GAME_GET_CONDUCTOR_VOLUME => sound(h, Sound::Volume, 0, true, sim_world),
         EE_SCREENS_GAME_REVERB => {
-            sound(h, Sound::SetReverb, a, true);
+            sound(h, Sound::SetReverb, a, true, sim_world);
             0
         }
         EE_SCREENS_GAME_CONDUCTOR_STATE => {
-            sound(h, Sound::SetState, a, true);
+            sound(h, Sound::SetState, a, true, sim_world);
             0
         }
-        EE_SCREENS_GAME_GET_CONDUCTOR_STATE => sound(h, Sound::State, 0, true),
-        EE_SCREENS_GAME_MASTER_VOLUME => sound(h, Sound::SetMasterVolume, a, false),
-        EE_SCREENS_GAME_GET_MASTER_VOLUME => sound(h, Sound::MasterVolume, 0, false),
-        EE_SCREENS_GAME_GET_CHANNELS => sound(h, Sound::MaxChannels, 0, false),
+        EE_SCREENS_GAME_GET_CONDUCTOR_STATE => sound(h, Sound::State, 0, true, sim_world),
+        EE_SCREENS_GAME_MASTER_VOLUME => sound(h, Sound::SetMasterVolume, a, false, sim_world),
+        EE_SCREENS_GAME_GET_MASTER_VOLUME => sound(h, Sound::MasterVolume, 0, false, sim_world),
+        EE_SCREENS_GAME_GET_CHANNELS => sound(h, Sound::MaxChannels, 0, false, sim_world),
         EE_SCREENS_GAME_CHANNELS => {
-            sound(h, Sound::SetMaxChannels, a, false);
+            sound(h, Sound::SetMaxChannels, a, false, sim_world);
             0
         }
         EE_SCREENS_GAME_SOUND_STOP => {
-            sound(h, Sound::Stop, a, false);
+            sound(h, Sound::Stop, a, false, sim_world);
             0
         }
         EE_SCREENS_GAME_SOUND_LATENCY => {
-            sound(h, Sound::SetLatency, a, false);
+            sound(h, Sound::SetLatency, a, false, sim_world);
             0
         }
         EE_SCREENS_GAME_CL_COUNT => h.chat_log_count(),
         EE_SCREENS_GAME_GO_FORM_EXISTS => h.form_exists(a) as u32,
         EE_SCREENS_GAME_SS_PLAYER => {
-            let (kind, local, _, _) = h.lobby_slot(a);
+            let (kind, local, _, _) = h.lobby_slot(a, sim_world);
             (kind & 0xff) | if local { 1 << 8 } else { 0 }
         }
         EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR => {
-            let (_, _, slot_colour, _) = h.lobby_slot(b);
-            let colour = h.view(EE_SCREENS_VIEW_COLOUR, slot_colour).colour;
+            let (_, _, slot_colour, _) = h.lobby_slot(b, sim_world);
+            let colour = h.view(EE_SCREENS_VIEW_COLOUR, slot_colour, sim_world).colour;
             h.set_bar_colour(a, colour);
             0
         }
@@ -410,7 +410,12 @@ fn nth(block: &[u8], n: usize) -> Vec<u8> {
 }
 
 /// The texts the view answers; `None` for the others (the C++ host's).
-pub(crate) fn text<H: ViewHost + ?Sized>(h: &mut H, which: u32, arg: u32) -> Option<Vec<u8>> {
+pub(crate) fn text<H: ViewHost + ?Sized>(
+    h: &mut H,
+    which: u32,
+    arg: u32,
+    sim_world: &ee_sim::World,
+) -> Option<Vec<u8>> {
     let (group, garg, slot) = match which {
         EE_SCREENS_TEXT_RASTERIZER_SETTING => (EE_SCREENS_VIEW_TEXTS_SETTINGS, 0, T_RASTERIZER + (arg != 0) as usize),
         EE_SCREENS_TEXT_AUDIO_DEVICE => (EE_SCREENS_VIEW_TEXTS_SETTINGS, 0, T_AUDIO + (arg != 0) as usize),
@@ -441,12 +446,12 @@ pub(crate) fn text<H: ViewHost + ?Sized>(h: &mut H, which: u32, arg: u32) -> Opt
         #[cfg(test)]
         EE_SCREENS_TEXT_PGS_NAME => (EE_SCREENS_VIEW_TEXTS_RECORD, arg, 0),
         EE_SCREENS_TEXT_LE_MAP_TYPE => (EE_SCREENS_VIEW_TEXTS_MAP_TYPE, arg, 0),
-        EE_SCREENS_TEXT_SS_NAME => return Some(h.lobby_slot(arg).3),
+        EE_SCREENS_TEXT_SS_NAME => return Some(h.lobby_slot(arg, sim_world).3),
         EE_SCREENS_TEXT_CL_NAME => return Some(h.chat_log_text(arg, 0)),
         EE_SCREENS_TEXT_CL_TEXT => return Some(h.chat_log_text(arg, 1)),
         _ => return None,
     };
-    Some(nth(&h.texts(group, garg), slot))
+    Some(nth(&h.texts(group, garg, sim_world), slot))
 }
 
 #[cfg(test)]

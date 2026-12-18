@@ -99,26 +99,26 @@ fn atoi(s: &[u8]) -> i32 {
 
 pub trait TokenHost: Host {
     /// Evaluate the named object before reading the resulting count or attribute.
-    fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64>;
+    fn object_token(&mut self, number: i32, attribute: bool, sim_world: &mut crate::World) -> Option<i64>;
     /// The player choice and attribute of a player-attribute condition.
-    fn player_token(&mut self, number: i32) -> Option<(u32, u32)>;
+    fn player_token(&mut self, number: i32, sim_world: &crate::World) -> Option<(u32, u32)>;
 }
 
 /// The replacement of tag `marker` with id `index` (the original's switch; `sprintf` "%ld" / "%zu").
-fn replacement<H: TokenHost>(host: &mut H, marker: usize, index: i32) -> Vec<u8> {
+fn replacement<H: TokenHost>(host: &mut H, marker: usize, index: i32, sim_world: &mut crate::World) -> Vec<u8> {
     let value = if marker == 1 {
-        host.player_token(index).and_then(|(kind, attribute)| {
-            let (_, players) = choose_player_recorded(host, kind as i32, true, true);
-            players.first().map(|&player| i64::from(player_value(host, player, attribute) as i32))
+        host.player_token(index, sim_world).and_then(|(kind, attribute)| {
+            let (_, players) = choose_player_recorded(host, kind as i32, true, true, sim_world);
+            players.first().map(|&player| i64::from(player_value(host, player, attribute, sim_world) as i32))
         })
     } else {
-        host.object_token(index, marker == 0)
+        host.object_token(index, marker == 0, sim_world)
     };
     value.map_or_else(Vec::new, |value| value.to_string().into_bytes())
 }
 
 /// `EESMEffect::ExpandTokens(inText, outText)`: the expanded text.
-pub fn expand_tokens<H: TokenHost>(host: &mut H, text: &[u8]) -> Vec<u8> {
+pub fn expand_tokens<H: TokenHost>(host: &mut H, text: &[u8], sim_world: &mut crate::World) -> Vec<u8> {
     let mut out = text.to_vec();
     let mut marker = 0;
     while marker < MARKERS.len() {
@@ -128,7 +128,7 @@ pub fn expand_tokens<H: TokenHost>(host: &mut H, text: &[u8]) -> Vec<u8> {
         if found < len.wrapping_sub(4) {
             let position = found + utf8::char_len(m);
             let index = atoi(chars_from(&out, position, 5));
-            let with = replacement(host, marker, index);
+            let with = replacement(host, marker, index, sim_world);
             if len < 4 && with.is_empty() {
                 // the original looped here forever (see the module's text)
                 marker += 1;
@@ -159,7 +159,7 @@ mod tests {
     }
 
     impl TokenHost for Mock {
-        fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
+        fn object_token(&mut self, number: i32, attribute: bool, _sim_world: &mut crate::World) -> Option<i64> {
             self.object_calls += 1;
             let o = self.objects.iter().find(|o| o.0 == number)?;
             if attribute {
@@ -168,12 +168,12 @@ mod tests {
                 Some(o.2)
             }
         }
-        fn player_token(&mut self, number: i32) -> Option<(u32, u32)> {
+        fn player_token(&mut self, number: i32, _sim_world: &crate::World) -> Option<(u32, u32)> {
             self.conditions.iter().find(|c| c.0 == number).map(|c| (c.1 as u32, c.2 as u32))
         }
     }
     impl Host for Mock {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             self.reads.push(op);
             match op {
                 ScenarioRead::CaptureSeed => -1,
@@ -186,8 +186,8 @@ mod tests {
         }
     }
 
-    fn run(m: &mut Mock, text: &str) -> String {
-        String::from_utf8(expand_tokens(m, text.as_bytes())).unwrap()
+    fn run(m: &mut Mock, text: &str, sim_world: &mut crate::World) -> String {
+        String::from_utf8(expand_tokens(m, text.as_bytes(), sim_world)).unwrap()
     }
 
     #[test]
@@ -202,55 +202,61 @@ mod tests {
 
     #[test]
     fn text_without_tags_is_kept() {
+        let sim_world = &mut crate::World::new();
         let mut m = Mock::default();
-        assert_eq!(run(&mut m, "Hold the bridge!"), "Hold the bridge!");
+        assert_eq!(run(&mut m, "Hold the bridge!", sim_world), "Hold the bridge!");
         assert!(m.reads.is_empty());
     }
 
     #[test]
     fn unit_count_attribute_and_player_value() {
+        let sim_world = &mut crate::World::new();
         let mut m = Mock {
             objects: vec![(12, true, 3, -45), (7, false, 9, 0)],
             conditions: vec![(5, 8, 12)],
             ..Default::default()
         };
         // the 5th character after the tag is read into the number and kept after it
-        assert_eq!(run(&mut m, "You have /#OC0007 men"), "You have 9 men");
-        assert_eq!(run(&mut m, "HP /#OA0012!"), "HP -45!");
+        assert_eq!(run(&mut m, "You have /#OC0007 men", sim_world), "You have 9 men");
+        assert_eq!(run(&mut m, "HP /#OA0012!", sim_world), "HP -45!");
         // choice 8 = player 2, attribute 12 = variable 1
-        assert_eq!(run(&mut m, "Score /#PA0005 now"), "Score 201 now");
+        assert_eq!(run(&mut m, "Score /#PA0005 now", sim_world), "Score 201 now");
         // five digits: 00071 is object 71 (none here), and its last digit stays
-        assert_eq!(run(&mut m, "x/#OC00071"), "x1");
+        assert_eq!(run(&mut m, "x/#OC00071", sim_world), "x1");
     }
 
     #[test]
     fn missing_or_unchecked_ids_vanish() {
+        let sim_world = &mut crate::World::new();
         let mut m = Mock { objects: vec![(7, false, 9, 0)], ..Default::default() };
-        assert_eq!(run(&mut m, "a /#OA0007 b /#PA0003 c"), "a  b  c");
-        assert_eq!(run(&mut m, "/#OC0001"), "");
+        assert_eq!(run(&mut m, "a /#OA0007 b /#PA0003 c", sim_world), "a  b  c");
+        assert_eq!(run(&mut m, "/#OC0001", sim_world), "");
     }
 
     #[test]
     fn a_tag_in_the_last_four_characters_stays() {
+        let sim_world = &mut crate::World::new();
         let mut m = Mock { objects: vec![(0, false, 2, 0)], ..Default::default() };
-        assert_eq!(run(&mut m, "abcd/#OC"), "abcd/#OC");
+        assert_eq!(run(&mut m, "abcd/#OC", sim_world), "abcd/#OC");
     }
 
     #[test]
     fn short_texts_append_the_replacement_or_move_on() {
+        let sim_world = &mut crate::World::new();
         // object 0 (no attribute check) counts 2 units: the count tag appends "2" until the text has 4 characters
         let mut m = Mock { objects: vec![(0, false, 2, 0)], ..Default::default() };
-        assert_eq!(run(&mut m, "ab"), "ab22");
+        assert_eq!(run(&mut m, "ab", sim_world), "ab22");
         // no object 0: the original never ended; the port moves on
         let mut m = Mock::default();
-        assert_eq!(run(&mut m, "ok"), "ok");
+        assert_eq!(run(&mut m, "ok", sim_world), "ok");
         assert_eq!(m.object_calls, 2);
     }
 
     #[test]
     fn characters_are_code_points() {
+        let sim_world = &mut crate::World::new();
         let mut m = Mock { objects: vec![(3, false, 4, 0)], ..Default::default() };
-        assert_eq!(run(&mut m, "€€ /#OC0003 ü"), "€€ 4 ü");
+        assert_eq!(run(&mut m, "€€ /#OC0003 ü", sim_world), "€€ 4 ü");
     }
 
     #[test]

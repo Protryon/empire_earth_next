@@ -91,10 +91,11 @@ pub(crate) trait Selection: Sized {
     /// In particular a (player, unit) pair must belong to the same world.
     fn read_for<R>(
         self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
         read: impl for<'w> FnOnce(&'w crate::World, Self::Matched<'w>) -> R,
+        sim_world: &crate::World,
     ) -> Option<R> {
-        owner.inspect(|world| self.read_in(world, read))
+        self.read_in(sim_world, read)
     }
 
     fn read_in<'w, R>(

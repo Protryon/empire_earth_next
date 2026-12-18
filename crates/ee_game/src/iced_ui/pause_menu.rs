@@ -188,20 +188,22 @@ impl Texts {
     /// (`screens::main_game_options`, `EEUIEMGOEOpenOptionsScreen`) set them over their rows' (`host`'s strings): Pause
     /// renamed Unpause in a paused game, Exit renamed Return to Editor with its help in the editor's test game, the
     /// host's and single player's buttons shown or hidden.
-    pub(crate) fn read(host: &mut impl OptionsHost, model: &Model) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
+    pub(crate) fn read(host: &mut impl OptionsHost, model: &Model, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let labels = BUTTONS
             .iter()
             .map(|b| {
                 let set = model.label(b.control);
                 if set.is_empty() {
-                    string(b.label_id)
+                    string(b.label_id, sim_world)
                 } else {
                     String::from_utf8_lossy(&set).into_owned()
                 }
             })
             .collect();
-        let helps = BUTTONS.iter().map(|b| string(model.string_id(b.control).unwrap_or(b.help_id))).collect();
+        let helps =
+            BUTTONS.iter().map(|b| string(model.string_id(b.control).unwrap_or(b.help_id), sim_world)).collect();
         let visible = BUTTONS.map(|b| model.shown(b.control).unwrap_or(b.default_visible));
         let in_editor =
             model.trigger(BUTTONS[10].control, super::nav::Trigger::ButtonUp) == Some(EE_SCREENS_GO_RETURN_TO_EDITOR);

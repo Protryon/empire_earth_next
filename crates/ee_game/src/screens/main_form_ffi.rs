@@ -17,13 +17,13 @@ impl Host<'_, '_> {
 }
 
 impl main_form::StatusHost for Host<'_, '_> {
-    fn wonder_countdowns(&mut self) -> Vec<(i64, u32)> {
-        self.0.owner.map(crate::civilization::wonder_countdowns).unwrap_or_default()
+    fn wonder_countdowns(&mut self, sim_world: &mut ee_sim::World) -> Vec<(i64, u32)> {
+        self.0.owner.map(|owner| crate::civilization::wonder_countdowns(owner, sim_world)).unwrap_or_default()
     }
 }
 
 impl FormHost for Host<'_, '_> {
-    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo, sim_world: &mut ee_sim::World) -> i64 {
         if a == main_form::EE_SCREENS_MF_FIELD_CLOCK_MODE {
             match op {
                 main_form::EE_SCREENS_MF_OP_FIELD => return crate::iced_ui::hud_model::clock_mode(None) as i64,
@@ -36,13 +36,17 @@ impl FormHost for Host<'_, '_> {
         if let Some(Some(value)) = self.0.with_fields(|fields| super::main_form_fields::op(fields, op, a, b)) {
             return value;
         }
-        if let Some(r) = crate::screens::hud_views::main_form(self.0.scope, op, a) {
+        if let Some(r) = crate::screens::hud_views::main_form(
+            &crate::sim_world::WorldScope::borrowed(sim_world, self.0.owner),
+            op,
+            a,
+        ) {
             return r;
         }
         if op == crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_UNIT
             || op == crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_FIRST_FIELD
         {
-            if let Some(r) = crate::screens::hud_views::mouse_mode(self.0, op, a) {
+            if let Some(r) = crate::screens::hud_views::mouse_mode(self.0, op, a, sim_world) {
                 return r;
             }
         }
@@ -52,7 +56,7 @@ impl FormHost for Host<'_, '_> {
         if let Some(r) = crate::screens::hud_views::main_form_toolkit(self.form(), op, a, b) {
             return r;
         }
-        if let Some(r) = crate::screens::hud_direct::main_form(self.0, op, a, b, io) {
+        if let Some(r) = crate::screens::hud_direct::main_form(self.0, op, a, b, io, sim_world) {
             return r;
         }
         if op == crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_SEND {
@@ -72,10 +76,19 @@ impl FormHost for Host<'_, '_> {
                 a,
                 b,
                 io.n[0],
+                sim_world,
             );
         }
-        if let Some(r) = crate::screens::main_form_calls::call(&mut crate::screens::game_cpp::Ffi, self.0, op, a, b, io)
-        {
+        if let Some(r) = crate::screens::main_form_calls::call(
+            &mut crate::screens::game_cpp::Ffi,
+            self.0,
+            op,
+            a,
+            b,
+            io,
+            sim_world,
+            self.0.owner.expect("main form session"),
+        ) {
             return r;
         }
         // (the original C++ host's cases are main_form_calls.rs'; an op that is none of them answers 0)
@@ -87,120 +100,145 @@ impl FormHost for Host<'_, '_> {
     fn text(&mut self) -> Vec<u8> {
         self.0.text.bytes().to_vec()
     }
-    fn preview_wall(&mut self, tiles: &[[i32; 2]]) {
-        super::main_form_calls::preview_wall(&mut super::game_cpp::Ffi, self.0, tiles)
+    fn preview_wall(&mut self, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
+        super::main_form_calls::preview_wall(&mut super::game_cpp::Ffi, self.0, tiles, sim_world)
     }
 }
 
 /// One of the form's host ops (`EE_SCREENS_MF_OP_*`) over the host's call record `call`, answered as the form's
 /// own calls are (the Rust answers first, then the C++ host): the command buttons' form ops go here.
-pub(crate) fn op(call: &mut FormCallHead, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64 {
-    Host(call).op(op, a, b, io)
+pub(crate) fn op(
+    call: &mut FormCallHead,
+    op: u32,
+    a: i64,
+    b: i64,
+    io: &mut EeScreensMainFormIo,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    Host(call).op(op, a, b, io, sim_world)
 }
 
 /// The world stack has already registered the HUD when these callbacks run.
-pub(crate) fn lifecycle(world: &super::world_form::WorldForm, slot: super::world_form::Slot) -> isize {
+pub(crate) fn lifecycle(
+    world: &super::world_form::WorldForm,
+    slot: super::world_form::Slot,
+    sim_world: &mut ee_sim::World,
+) -> isize {
     use super::world_form::Slot;
     if slot == Slot::Destroy {
         super::hud_bodies_ffi::ee_screens_mfb_destroy(world.address());
         return 0;
     }
-    with_form_call(core::ptr::with_exposed_provenance_mut(world.address()), |call| {
-        let mut host = Host(call);
-        match slot {
-            Slot::Activate => main_form::activate(&mut host),
-            Slot::Deactivate => main_form::deactivate(&mut host),
-            Slot::Open => {
-                super::icon_bar_ops::sounds(&mut super::game_cpp::Ffi, true);
-                main_form::open(&mut host);
-            }
-            Slot::Close => {
-                main_form::close(&mut host);
-                super::icon_bar_ops::sounds(&mut super::game_cpp::Ffi, false);
-                crate::iced_ui::hud_model::close();
-                if crate::lobby::shell::take_game_return() {
-                    crate::lobby::shell::post_return_from_game();
+    with_form_call(
+        crate::sim_world::WorldScope::outputs(sim_world),
+        core::ptr::with_exposed_provenance_mut(world.address()),
+        |call| {
+            let mut host = Host(call);
+            match slot {
+                Slot::Activate => main_form::activate(&mut host, sim_world),
+                Slot::Deactivate => main_form::deactivate(&mut host, sim_world),
+                Slot::Open => {
+                    super::icon_bar_ops::sounds(&mut super::game_cpp::Ffi, true);
+                    main_form::open(&mut host, sim_world);
                 }
+                Slot::Close => {
+                    main_form::close(&mut host, sim_world);
+                    super::icon_bar_ops::sounds(&mut super::game_cpp::Ffi, false);
+                    crate::iced_ui::hud_model::close();
+                    if crate::lobby::shell::take_game_return() {
+                        crate::lobby::shell::post_return_from_game();
+                    }
+                }
+                Slot::CopyData => {
+                    let result = main_form::copy_data(&mut host, sim_world);
+                    super::status_button::refresh_commands(call, sim_world);
+                    return result as i32 as isize;
+                }
+                Slot::Destroy => unreachable!(),
             }
-            Slot::CopyData => {
-                let result = main_form::copy_data(&mut host);
-                super::status_button::refresh_commands(call);
-                return result as i32 as isize;
-            }
-            Slot::Destroy => unreachable!(),
-        }
-        0
-    })
+            0
+        },
+    )
 }
 
 /// `EEUIFMainGame::ShowInformation` of the host's call record's dialog message.
-pub fn ee_screens_main_form_show_information(call: &mut FormCallHead) {
-    main_form::show_information(&mut Host(call));
+pub fn ee_screens_main_form_show_information(call: &mut FormCallHead, sim_world: &mut ee_sim::World) {
+    main_form::show_information(&mut Host(call), sim_world);
 }
 
-pub(crate) fn construct(form: *mut c_void) {
+pub(crate) fn construct(form: *mut c_void, sim_world: &mut ee_sim::World) {
     super::camera_ffi::ee_screens_camera_grab_reset(0);
-    with_form_call(form, |call| main_form::construct(&mut Host(call)));
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
+        main_form::construct(&mut Host(call), sim_world)
+    });
 }
 
 /// Set the HUD's current interaction mode.
-pub(crate) fn set_ui_state_of(form: *mut c_void, state: i64) {
-    with_form_call(form, |call| main_form::set_ui_state(&mut Host(call), state));
+pub(crate) fn set_ui_state_of(form: *mut c_void, state: i64, sim_world: &mut ee_sim::World) {
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
+        main_form::set_ui_state(&mut Host(call), state, sim_world)
+    });
 }
 
 /// `form->Rust(which, a)` (an `EE_SCREENS_MF_DO_*` member) from Rust, on a call record of the form alone (as
 /// [`set_ui_state_of`]).
 #[cfg(not(test))]
-pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
-    with_form_call(form, |call| main_form::member(&mut Host(call), which, a))
+pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
+        main_form::member(&mut Host(call), which, a, sim_world)
+    })
 }
 
-pub(crate) fn update_input(world: &super::world_form::WorldForm, pass: super::ui_helpers::WorldInput) {
+pub(crate) fn update_input(
+    world: &super::world_form::WorldForm,
+    pass: super::ui_helpers::WorldInput,
+    sim_world: &mut ee_sim::World,
+) {
     use super::ui_helpers::WorldInput;
     let form = core::ptr::with_exposed_provenance_mut(world.address());
-    with_form_call(form, |call| match pass {
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| match pass {
         WorldInput::Keyboard => {
             let mode = super::main_form_fields::with_fields(form as usize, |record| {
                 record.mKeyboardModes.get(record.mUIState as usize).copied().unwrap_or(0)
             })
             .unwrap_or(0);
-            super::mouse_modes::update_keyboard(&mut Host(call), i64::from(mode))
+            super::mouse_modes::update_keyboard(&mut Host(call), i64::from(mode), sim_world)
         }
-        WorldInput::Mouse => super::mouse_modes::update_mouse(&mut Host(call)),
+        WorldInput::Mouse => super::mouse_modes::update_mouse(&mut Host(call), sim_world),
     });
 }
 
 /// `EEUIFMainGame::SetEntityGroup(group)`.
-pub fn ee_screens_main_form_entity_group(call: &mut FormCallHead, group: i64) {
-    main_form::set_entity_group(&mut Host(call), group);
+pub fn ee_screens_main_form_entity_group(call: &mut FormCallHead, group: i64, sim_world: &mut ee_sim::World) {
+    main_form::set_entity_group(&mut Host(call), group, sim_world);
 }
 
 /// `EEUIFMainGame::BuildUnit(unit, tech)`.
-pub fn ee_screens_main_form_build_unit(call: &mut FormCallHead, unit: i64, tech: i64) {
-    main_form::build_unit(&mut Host(call), unit, tech);
+pub fn ee_screens_main_form_build_unit(call: &mut FormCallHead, unit: i64, tech: i64, sim_world: &mut ee_sim::World) {
+    main_form::build_unit(&mut Host(call), unit, tech, sim_world);
 }
 
 /// The start of a mode: `StartGate(tech)` (kind 0), `StartWall(tech)` (1), `StartCalamity(tech)` (2),
 /// `StartFlare()` (3), `StartPatrol()` (4).
-pub fn ee_screens_main_form_start(call: &mut FormCallHead, kind: u32, tech: i64) {
+pub fn ee_screens_main_form_start(call: &mut FormCallHead, kind: u32, tech: i64, sim_world: &mut ee_sim::World) {
     let h = &mut Host(call);
     match kind {
-        0 => main_form::start_gate(h, tech),
-        1 => main_form::start_wall(h, tech),
-        2 => main_form::start_calamity(h, tech),
-        3 => main_form::start_targeting(h, main_form::EE_SCREENS_MF_STATE_FLARE),
-        _ => main_form::start_targeting(h, main_form::EE_SCREENS_MF_STATE_PATROL),
+        0 => main_form::start_gate(h, tech, sim_world),
+        1 => main_form::start_wall(h, tech, sim_world),
+        2 => main_form::start_calamity(h, tech, sim_world),
+        3 => main_form::start_targeting(h, main_form::EE_SCREENS_MF_STATE_FLARE, sim_world),
+        _ => main_form::start_targeting(h, main_form::EE_SCREENS_MF_STATE_PATROL, sim_world),
     }
 }
 
 /// Keep the active wall placement alive through nested form callbacks.
-pub(crate) fn ee_screens_wall_update(call: &mut FormCallHead, x: f32, y: f32) {
+pub(crate) fn ee_screens_wall_update(call: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let wall = call.o.mWall.clone().expect("active wall placement");
-    crate::screens::mouse_modes::wall_update(&mut Host(call), &wall, x, y)
+    crate::screens::mouse_modes::wall_update(&mut Host(call), &wall, x, y, sim_world)
 }
 
 /// Keep the active gate placement alive through nested form callbacks.
-pub(crate) fn ee_screens_gate_update(call: &mut FormCallHead, x: f32, y: f32) {
+pub(crate) fn ee_screens_gate_update(call: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let gate = call.o.mGate.clone().expect("active gate placement");
-    crate::screens::mouse_modes::gate_update(&mut Host(call), &gate, x, y)
+    crate::screens::mouse_modes::gate_update(&mut Host(call), &gate, x, y, sim_world)
 }

@@ -13,7 +13,9 @@ use climate::install_terrain;
 use ee_sim::World;
 
 fn set_weather(store: &WorldStore, enabled: bool) -> Option<ee_sim::world::environment::WeatherProjection> {
-    store.update(|w| w.storms.set_weather(enabled)).map(|pending| pending.finish(store))
+    store
+        .update(|w| w.storms.set_weather(enabled))
+        .map(|pending| store.update(|sim_world| pending.finish(store, sim_world)))
 }
 
 struct Session {
@@ -30,14 +32,17 @@ impl Session {
 
     fn advance(&self, manager: usize, time: u32, schedule: &mut StormSchedule) -> Vec<StormProjection> {
         let shared = self.store.shared();
-        ee_sim::world::environment::Storms::advance_storms(
-            &self.store,
-            manager,
-            time,
-            &shared.recording,
-            &shared.random,
-            schedule,
-        )
+        self.store.update(|sim_world| {
+            ee_sim::world::environment::Storms::advance_storms(
+                &self.store,
+                manager,
+                time,
+                &shared.recording,
+                &shared.random,
+                schedule,
+                sim_world,
+            )
+        })
     }
 }
 
@@ -251,9 +256,12 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     let mut yaw = 0.;
     for time in [500, 1000, 1500, 2000, 2500] {
         let tick = TickDriver::begin(&session.store, time).unwrap();
-        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let (resources, _) =
+            session.store.update(|sim_world| tick.civilization(CivilizationInputs::default(), sim_world));
         let manager = WeatherManager::Installed { manager: 3, schedule };
-        let (storms, weather) = resources.after_civilization().weather(0., yaw, Some(manager));
+        let (storms, weather) = session
+            .store
+            .update(|sim_world| resources.after_civilization(sim_world).weather(0., yaw, Some(manager), sim_world));
         yaw = weather.yaw;
         draws.generate(); // Tick random.
         draws.generate(); // Wind direction.
@@ -261,7 +269,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
         let due = matches!(time, 1000 | 2500);
         assert_eq!(weather.environment_ms, due.then_some(time));
         assert!(session.store.inspect(|world| world.storms.in_snow([2, 2])));
-        let (paths, update) = storms.advance_storms();
+        let (paths, update) = session.store.update(|sim_world| storms.advance_storms(sim_world));
         assert_eq!(update.is_some(), due);
         if let Some(update) = update {
             assert_eq!(update.manager, 3);
@@ -289,11 +297,15 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
             }
         );
 
-        let (units, capture) = paths.after_weather().after_area().update_units(None);
+        let (units, capture) = session
+            .store
+            .update(|sim_world| paths.after_weather(sim_world).after_area(sim_world).update_units(None, sim_world));
         capture.unwrap();
-        let (completion, ai) = units.after_effects().after_calamities().after_log(false, &0);
+        let (completion, ai) = session
+            .store
+            .update(|sim_world| units.after_effects().after_calamities(sim_world).after_log(false, &0, sim_world));
         assert!(ai.is_none());
-        completion.finish(time + 1);
+        session.store.update(|sim_world| completion.finish(time + 1, sim_world));
     }
     assert_eq!(shared.clock.saved().mNumTicksDone, 5);
     assert!(session.store.update(World::take_outputs).is_none());
@@ -380,21 +392,32 @@ fn run_search(kind: StormKind, staged: bool) -> SearchRun {
     let shared = owner.shared();
     shared.random.set_seed(27);
     let storm = if staged {
-        let handle = StormState::spawn_standalone(owner, 1, kind, PlayerId::new(1).unwrap(), &terrain);
+        let handle = owner.update(|sim_world| {
+            StormState::spawn_standalone(owner, 1, kind, PlayerId::new(1).unwrap(), &terrain, sim_world)
+        });
         assert_eq!(handle, 1);
         assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
         owner.inspect(|world| world.storms.storm_state(1, handle as usize)).unwrap()
     } else {
         let kind = kind as i32;
         let climate = kind.into();
-        let route = StormRoute::choose_standalone(owner, climate, &shared.random, PlayerId::new(1).unwrap(), &terrain);
+        let route = owner.update(|sim_world| {
+            StormRoute::choose_standalone(
+                owner,
+                climate,
+                &shared.random,
+                PlayerId::new(1).unwrap(),
+                &terrain,
+                sim_world,
+            )
+        });
         assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
-        let footprint = route.footprint(owner, climate, &shared.random);
+        let footprint = owner.update(|sim_world| route.footprint(owner, climate, &shared.random, sim_world));
         assert_eq!(footprint.handle, 1);
         assert!(footprint.tiles.len() > 1);
         assert!(footprint.tiles.iter().all(|[x, y]| (0..12).contains(x) && (0..12).contains(y)));
         let mut storm = StormState { fields: new_fields(kind), route, ..Default::default() };
-        storm.begin(owner, footprint.tiles);
+        owner.update(|sim_world| storm.begin(owner, footprint.tiles, sim_world));
         owner.update(|world| world.storms.add_state(1, 11, storm.clone()));
         storm
     };
@@ -431,8 +454,10 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     install_terrain(&source.store);
     let route = StormRoute { start: [2, 6], goal: [10, 6] };
     let mut storm = StormState { fields: new_fields(STORM_RAIN), route, ..Default::default() };
-    let visited = route.footprint(&source.store, STORM_RAIN.into(), &source.store.shared().random);
-    storm.begin(&source.store, visited.tiles);
+    let visited = source.store.update(|sim_world| {
+        route.footprint(&source.store, STORM_RAIN.into(), &source.store.shared().random, sim_world)
+    });
+    source.store.update(|sim_world| storm.begin(&source.store, visited.tiles, sim_world));
     let mut geometry = MemoryBuffer::new(128, true, 1);
     assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &storm.tiles, storm.center), 0);
     let mut archive = MemoryBuffer::new(128, true, 1);
@@ -685,7 +710,11 @@ mod offline_weather {
 }
 
 fn next_effect(store: &WorldStore) -> u32 {
-    StormRoute { start: [2, 6], goal: [10, 6] }.footprint(store, STORM_RAIN.into(), &store.shared().random).handle
+    store.update(|sim_world| {
+        StormRoute { start: [2, 6], goal: [10, 6] }
+            .footprint(store, STORM_RAIN.into(), &store.shared().random, sim_world)
+            .handle
+    })
 }
 
 #[test]
@@ -705,22 +734,40 @@ fn weather_only_restore_preserves_retired_effects_and_never_rewinds_the_session(
     assert!(bytes.starts_with(b"SH01"));
 
     let restored = session();
-    StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes).unwrap();
+    restored
+        .store
+        .update(|sim_world| StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes, sim_world).unwrap());
     assert_eq!(next_effect(&restored.store), 3);
 
     let advanced = session();
     for id in 1..=3 {
         assert_eq!(next_effect(&advanced.store), id);
     }
-    StormSchedule::restore_checkpoint(&advanced.store, 2, 3, &bytes).unwrap();
+    advanced
+        .store
+        .update(|sim_world| StormSchedule::restore_checkpoint(&advanced.store, 2, 3, &bytes, sim_world).unwrap());
     assert_eq!(next_effect(&advanced.store), 4);
 
     let rejected = session();
     let mut invalid = bytes.clone();
     invalid[4..8].copy_from_slice(&1u32.to_le_bytes());
-    assert!(StormSchedule::restore_checkpoint(&rejected.store, 2, 3, &invalid).is_err());
+    assert!(rejected.store.update(|sim_world| StormSchedule::restore_checkpoint(
+        &rejected.store,
+        2,
+        3,
+        &invalid,
+        sim_world
+    )
+    .is_err()));
     rejected.store.update(|world| world.storms.install_manager(9));
-    assert!(StormSchedule::restore_checkpoint(&rejected.store, 2, 3, &bytes).is_err());
+    assert!(rejected.store.update(|sim_world| StormSchedule::restore_checkpoint(
+        &rejected.store,
+        2,
+        3,
+        &bytes,
+        sim_world
+    )
+    .is_err()));
     assert_eq!(next_effect(&rejected.store), 1);
 }
 
@@ -822,7 +869,9 @@ fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
     assert_eq!(bytes[0], 1);
     assert_eq!(&bytes[1..], legacy.contents());
     assert!(schedule.checkpoint(&origin.store, 6).is_err());
-    let mut loaded = StormSchedule::restore_checkpoint(&target.store, 17, 7, &bytes).unwrap();
+    let mut loaded = target
+        .store
+        .update(|sim_world| StormSchedule::restore_checkpoint(&target.store, 17, 7, &bytes, sim_world).unwrap());
     assert_eq!(loaded, schedule);
     assert_eq!(loaded.checkpoint(&target.store, 17).unwrap(), bytes);
     let deferred = target.store.inspect(|world| world.storms.storm_state(17, 73)).unwrap();
@@ -866,7 +915,9 @@ fn native_weather_binds_effect_footprints_by_id_before_starting_paths() {
         NativeFootprint { effect: 13, center: [4, 6], tiles: &[[4, 6]] },
     ];
     let load = |bytes: &[u8], geometry: &[NativeFootprint<'_>]| {
-        StormSchedule::restore_native(&session.store, 7, true, 4, bytes, geometry)
+        session
+            .store
+            .update(|sim_world| StormSchedule::restore_native(&session.store, 7, true, 4, bytes, geometry, sim_world))
     };
     session.store.shared().random.set_seed(0x87ae);
     assert!(load(data, &footprints[..1]).is_err());
@@ -909,14 +960,23 @@ fn invalid_checkpoint_never_installs_partial_storms() {
     let mut trailing = bytes.clone();
     trailing.push(1);
     for data in [&bad_flag[..], &path, &trailing, &bytes[..bytes.len() - 1]] {
-        assert!(StormSchedule::restore_checkpoint(&target.store, 4, 3, data).is_err());
+        assert!(target.store.update(|sim_world| StormSchedule::restore_checkpoint(
+            &target.store,
+            4,
+            3,
+            data,
+            sim_world
+        )
+        .is_err()));
         assert_eq!(dest.random.seed(), 37);
         assert!(target.store.inspect(|world| world.storms.enabled_manager()).is_none());
         assert!(target.store.inspect(|world| world.storms.storm_state(4, 11)).is_none());
     }
-    StormSchedule::restore_checkpoint(&target.store, 4, 3, &bytes).unwrap();
+    target.store.update(|sim_world| StormSchedule::restore_checkpoint(&target.store, 4, 3, &bytes, sim_world).unwrap());
     assert_eq!(target.store.inspect(|world| world.storms.enabled_manager()), Some(4));
-    assert!(StormSchedule::restore_checkpoint(&target.store, 8, 3, &bytes).is_err());
+    assert!(target
+        .store
+        .update(|sim_world| StormSchedule::restore_checkpoint(&target.store, 8, 3, &bytes, sim_world).is_err()));
     assert_eq!(target.store.inspect(|world| world.storms.enabled_manager()), Some(4));
 }
 
@@ -963,7 +1023,7 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
             route: StormRoute { start: [0, 0], goal: [11, 11] },
             ..Default::default()
         };
-        state.begin(&live.store, vec![[0, 0]]);
+        live.store.update(|sim_world| state.begin(&live.store, vec![[0, 0]], sim_world));
         live.store.update(|world| world.storms.add_state(1, effect, state));
     }
     let first = schedule.checkpoint(&live.store, 1).unwrap();
@@ -971,7 +1031,14 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     let bytes = schedule.checkpoint(&live.store, 1).unwrap();
     assert_ne!(bytes, first);
     let changed = extended_route(true);
-    assert!(StormSchedule::restore_checkpoint(&changed.store, 2, 3, &bytes).is_err());
+    assert!(changed.store.update(|sim_world| StormSchedule::restore_checkpoint(
+        &changed.store,
+        2,
+        3,
+        &bytes,
+        sim_world
+    )
+    .is_err()));
     assert!(changed.store.inspect(|world| world.storms.enabled_manager()).is_none());
 
     let restored = extended_route(false);
@@ -980,9 +1047,18 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     let mut invalid = bytes.clone();
     let at = invalid.len() - 4;
     invalid[at..].copy_from_slice(&499i32.to_le_bytes());
-    assert!(StormSchedule::restore_checkpoint(&restored.store, 2, 3, &invalid).is_err());
+    assert!(restored.store.update(|sim_world| StormSchedule::restore_checkpoint(
+        &restored.store,
+        2,
+        3,
+        &invalid,
+        sim_world
+    )
+    .is_err()));
     assert!(restored.store.inspect(|world| world.storms.enabled_manager()).is_none());
-    let mut resumed = StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes).unwrap();
+    let mut resumed = restored
+        .store
+        .update(|sim_world| StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes, sim_world).unwrap());
     let mut done = false;
     for tick in 1..=16 {
         assert_eq!(schedule.checkpoint(&live.store, 1).unwrap(), resumed.checkpoint(&restored.store, 2).unwrap());
@@ -1009,7 +1085,7 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     // state is still 2 but there is no queue left to resume. The pre-existing
     // checkpoint format must continue to represent this case.
     let ready = extended_route(false);
-    StormSchedule::restore_checkpoint(&ready.store, 3, 3, &bytes).unwrap();
+    ready.store.update(|sim_world| StormSchedule::restore_checkpoint(&ready.store, 3, 3, &bytes, sim_world).unwrap());
     for _ in 0..16 {
         advance_paths(&ready);
     }
@@ -1017,7 +1093,9 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     assert_eq!(&bytes[..completed.len()], completed);
     assert!(completed.len() < bytes.len());
     let restored = extended_route(false);
-    let mut schedule = StormSchedule::restore_checkpoint(&restored.store, 4, 3, &completed).unwrap();
+    let mut schedule = restored
+        .store
+        .update(|sim_world| StormSchedule::restore_checkpoint(&restored.store, 4, 3, &completed, sim_world).unwrap());
     let results = restored.advance(4, 1, &mut schedule);
     assert_eq!(results.len(), 2);
     assert!(results.iter().all(|p| p.state.fields.mState == 3 && p.state.request == 0 && p.state.path.len() > 90));
@@ -1025,20 +1103,23 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
 
 fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> u64 {
     use ee_sim::astar::{pm, request::EePathAsgFlags};
-    pm::call(
-        store,
-        pm::PathCall::RequestPath {
-            from: (0, 0),
-            to: goal,
-            player: 1,
-            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-            kind: 1,
-            revs: 500,
-            modifier: None,
-            unlimited: false,
-        },
-    )
-    .request()
+    store.update(|sim_world| {
+        pm::call(
+            store,
+            pm::PathCall::RequestPath {
+                from: (0, 0),
+                to: goal,
+                player: 1,
+                flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                kind: 1,
+                revs: 500,
+                modifier: None,
+                unlimited: false,
+            },
+            sim_world,
+        )
+        .request()
+    })
 }
 
 #[test]
@@ -1052,7 +1133,7 @@ fn mixed_graph_checkpoint_preserves_owners_completed_results_and_rotation() {
         route: StormRoute { start: [0, 0], goal: [11, 11] },
         ..Default::default()
     };
-    rain.begin(&live.store, vec![[0, 0]]);
+    live.store.update(|sim_world| rain.begin(&live.store, vec![[0, 0]], sim_world));
     live.store.update(|world| world.storms.add_state(7, 11, rain));
     let short = independent_graph(&live.store, (0, 1));
     let schedule = StormSchedule::default();
@@ -1066,8 +1147,12 @@ fn mixed_graph_checkpoint_preserves_owners_completed_results_and_rotation() {
     let owners = [(45, short), (11, long)];
     let bytes = schedule.checkpoint_with_requests(&live.store, 7, &owners).unwrap();
     let other = extended_route(false);
-    assert!(StormSchedule::restore_checkpoint(&other.store, 1, 3, &bytes).is_err());
-    let (loaded, handles) = StormSchedule::restore_checkpoint_with_requests(&other.store, 1, 3, &bytes).unwrap();
+    assert!(other
+        .store
+        .update(|sim_world| StormSchedule::restore_checkpoint(&other.store, 1, 3, &bytes, sim_world).is_err()));
+    let (loaded, handles) = other.store.update(|sim_world| {
+        StormSchedule::restore_checkpoint_with_requests(&other.store, 1, 3, &bytes, sim_world).unwrap()
+    });
     assert_eq!(handles.len(), 2);
     let restored = [(11, handles[&11]), (45, handles[&45])];
     assert_eq!(bytes, loaded.checkpoint_with_requests(&other.store, 1, &restored).unwrap());
@@ -1114,9 +1199,12 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     // follows the long route across several 15-second movement deadlines.
     for kind in [STORM_RAIN, STORM_SNOW] {
         let route = StormRoute { start: [0, 0], goal: [11, 11] };
-        let handle = route.footprint(live.as_ref(), kind.into(), &session.random).handle;
+        let handle =
+            live.update(|sim_world| route.footprint(live.as_ref(), kind.into(), &session.random, sim_world).handle);
         let mut state = StormState { fields: new_fields(kind), route, ..Default::default() };
-        state.begin(live.as_ref(), (0..7).flat_map(|x| (0..7).map(move |y| [x, y])).collect());
+        live.update(|sim_world| {
+            state.begin(live.as_ref(), (0..7).flat_map(|x| (0..7).map(move |y| [x, y])).collect(), sim_world)
+        });
         live.update(|world| world.storms.add_state(1, handle as usize, state));
     }
     let schedule = StormSchedule { interval: 1000, ..Default::default() };
@@ -1206,11 +1294,16 @@ fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() 
         .save_weather_fields(&mut file)
         .unwrap();
         shared.random.set_seed(8);
-        let schedule = StormSchedule::restore_native(&session.store, 1, enabled, 3, file.contents(), &[]).unwrap();
+        let schedule = session.store.update(|sim_world| {
+            StormSchedule::restore_native(&session.store, 1, enabled, 3, file.contents(), &[], sim_world).unwrap()
+        });
         let manager = WeatherManager::Installed { manager: 1, schedule };
         let tick = TickDriver::begin(&session.store, 0).unwrap();
-        let (resources, _) = tick.civilization(CivilizationInputs::default());
-        let (storms, weather) = resources.after_civilization().weather(0.5, 0., Some(manager));
+        let (resources, _) =
+            session.store.update(|sim_world| tick.civilization(CivilizationInputs::default(), sim_world));
+        let (storms, weather) = session
+            .store
+            .update(|sim_world| resources.after_civilization(sim_world).weather(0.5, 0., Some(manager), sim_world));
         let mut expected = URandom::new(8);
         expected.generate(); // tick
         let yaw = (expected.generate() * 2. - 1.) * 500. * 0.005;
@@ -1218,7 +1311,7 @@ fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() 
         assert_eq!(weather.daylight, Some(0.5 + (0.125 + 0.5 * 0.0016666667)));
         assert_eq!(weather.environment_ms, due.then_some(1500));
         assert_eq!(shared.random.seed(), expected.seed);
-        let (_paths, update) = storms.advance_storms();
+        let (_paths, update) = session.store.update(|sim_world| storms.advance_storms(sim_world));
         assert_eq!(update.is_some(), due);
         if let Some(update) = update {
             assert!(expected.generate() < 0.19);

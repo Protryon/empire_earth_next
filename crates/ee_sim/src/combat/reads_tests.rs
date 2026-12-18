@@ -125,7 +125,7 @@ impl FixtureReads for World {
     }
 }
 impl QueryHost for World {
-    fn complex_unit(&mut self, object: u64) -> u64 {
+    fn complex_unit(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
         object
     }
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -134,7 +134,7 @@ impl QueryHost for World {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.unit(object).goal_target
     }
-    fn unit_player(&mut self, object: u64) -> u64 {
+    fn unit_player(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
         self.unit(object).player
     }
     fn attack_target(&mut self) -> u64 {
@@ -213,13 +213,17 @@ impl ImpactWalk for World {
     }
 }
 
-fn impact_unit(h: &mut World, unit: u64) -> u64 {
+fn impact_unit(h: &mut World, unit: u64, sim_world: &mut crate::World) -> u64 {
     let shot = Projectile {
-        position: h.position(unit),
-        goal: Ge3DPoint { x: h.contact_x(unit), y: h.contact_y(unit), z: h.contact_z(unit) },
-        scale: h.model_scale(unit),
+        position: h.position(unit, sim_world),
+        goal: Ge3DPoint {
+            x: h.contact_x(sim_world, unit),
+            y: h.contact_y(sim_world, unit),
+            z: h.contact_z(sim_world, unit),
+        },
+        scale: h.model_scale(sim_world, unit),
         owner: h.unit_owner(unit),
-        target: h.has_attack_goal(unit).then(|| h.goal_target(unit)),
+        target: h.has_attack_goal(sim_world, unit).then(|| h.goal_target(unit)),
     };
     impact(h, unit, shot)
 }
@@ -260,10 +264,11 @@ fn shot_world() -> World {
 
 #[test]
 fn a_shot_hits_its_target_first() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world();
     w.intersecting = vec![TARGET, OTHER];
     w.region = Some(vec![OTHER]);
-    assert_eq!(impact_unit(&mut w, SHOT), TARGET);
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), TARGET);
     // the segment: the contact point is 3 away, past the 0.5 scale; a small unit's LOD 1, built: scale 1
     assert_eq!(w.intersections, vec![(TARGET, true, 1, 1.0)]);
     assert!(w.acts.is_empty());
@@ -271,23 +276,25 @@ fn a_shot_hits_its_target_first() {
 
 #[test]
 fn an_unfinished_target_is_scaled_by_its_health() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world();
     w.units.get_mut(&TARGET).unwrap().built = false;
     w.units.get_mut(&TARGET).unwrap().hp = 0;
     w.units.get_mut(&TARGET).unwrap().stats_scale = 2.0;
     w.region = Some(vec![]);
-    assert_eq!(impact_unit(&mut w, SHOT), 0);
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), 0);
     assert!(w.intersections.is_empty(), "a dead foundation is never hit");
     w.units.get_mut(&TARGET).unwrap().hp = 0;
     w.units.get_mut(&TARGET).unwrap().hp = 1;
     w.intersecting = vec![TARGET];
-    assert_eq!(impact_unit(&mut w, SHOT), TARGET);
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), TARGET);
     // 1 / 10 = 0.1 (the minimum); a large unit's LOD 2
     assert_eq!(w.intersections, vec![(TARGET, true, 2, 0.1)]);
 }
 
 #[test]
 fn the_region_walk_skips_friends_shots_and_buildings() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world();
     w.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
     let friend = 6;
@@ -300,7 +307,7 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     w.region = Some(vec![LAUNCHER, 9, friend, shot, building, OTHER]);
     w.intersecting = vec![friend, shot, building, OTHER, LAUNCHER];
     w.units.get_mut(&OTHER).unwrap().in_set = true;
-    assert_eq!(impact_unit(&mut w, SHOT), OTHER);
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), OTHER);
     assert_eq!(w.intersections, vec![(OTHER, true, 1, 1.0)]);
     // a fire-high set unit that is not the target: the launcher fires high
     assert_eq!(w.acts, vec![Effect::FiringHigh(LAUNCHER)]);
@@ -311,105 +318,109 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     w2.units.insert(building, Unit { category: CATEGORY_BUILDING, ..w2.unit(OTHER) });
     w2.region = Some(vec![building]);
     w2.intersecting = vec![building];
-    assert_eq!(impact_unit(&mut w2, SHOT), building);
+    assert_eq!(impact_unit(&mut w2, SHOT, sim_world), building);
 }
 
 #[test]
 fn some_shots_hit_only_their_target() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world();
     w.intersecting = vec![OTHER];
     w.region = Some(vec![OTHER]);
     for ty in [TYPE_FLAMING_ARROW, TYPE_PILUM, TYPE_ICBM] {
         w.units.get_mut(&SHOT).unwrap().unit_type = ty;
-        assert_eq!(impact_unit(&mut w, SHOT), 0);
+        assert_eq!(impact_unit(&mut w, SHOT, sim_world), 0);
     }
     w.units.get_mut(&SHOT).unwrap().unit_type = 0;
     w.region = None;
-    assert_eq!(impact_unit(&mut w, SHOT), 0);
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), 0);
 }
 
 #[test]
 fn walls_are_hit_unless_passable_or_fired_over() {
+    let sim_world = &mut crate::World::new();
     let mut w = shot_world();
     w.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
     w.units.insert(WALL, Unit { flags: EE_COMBAT_CLASS_WALL, player: P1, ..w.unit(OTHER) });
     w.region = Some(vec![WALL]);
     w.intersecting = vec![WALL];
-    assert_eq!(impact_unit(&mut w, SHOT), WALL, "a wall of any player");
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), WALL, "a wall of any player");
     w.units.get_mut(&LAUNCHER).unwrap().fire_over_walls = true;
     w.units.get_mut(&LAUNCHER).unwrap().firing_high = true;
-    assert_eq!(impact_unit(&mut w, SHOT), 0, "fired over");
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), 0, "fired over");
     // the target's own wall (one part chain) is hit even when firing high
     w.units.get_mut(&TARGET).unwrap().previous = WALL;
-    assert_eq!(impact_unit(&mut w, SHOT), WALL);
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), WALL);
     w.units.get_mut(&WALL).unwrap().passable = true;
-    assert_eq!(impact_unit(&mut w, SHOT), 0);
+    assert_eq!(impact_unit(&mut w, SHOT, sim_world), 0);
 }
 
 #[test]
 fn reach_by_contact_range_and_ballistics() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { range: 4.0, ..Default::default() };
     w.units.insert(TARGET, Unit { hp: 1, hit_distance: 9.0, ..Default::default() });
     w.units.insert(SHOT, Unit { flags: EE_COMBAT_CLASS_MELEE, ..Default::default() });
     w.contact = true;
-    assert!(in_reach(&mut w, SHOT, TARGET));
+    assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     w.range = 0.0;
-    assert!(!in_reach(&mut w, SHOT, TARGET), "no range");
+    assert!(!in_reach(&mut w, SHOT, TARGET, sim_world), "no range");
     w.range = 4.0;
     w.units.get_mut(&TARGET).unwrap().hp = 0;
-    assert!(!in_reach(&mut w, SHOT, TARGET), "a dead target");
+    assert!(!in_reach(&mut w, SHOT, TARGET, sim_world), "a dead target");
     w.units.get_mut(&TARGET).unwrap().hp = 1;
     // ranged without a projectile class: the range test
     w.units.get_mut(&SHOT).unwrap().flags = 0;
     w.projectile = u32::MAX;
     w.in_range = true;
-    assert!(in_reach(&mut w, SHOT, TARGET));
+    assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     // a ballistic shooter tries its tag points from the current one round
     w.projectile = CATEGORY_PROJECTILE;
     w.tag_count = 3;
     w.weapon_tag = 1;
     w.ballistic = vec![true, false, false];
-    assert!(in_reach(&mut w, SHOT, TARGET));
+    assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     assert_eq!(w.acts, vec![Effect::WeaponTag(SHOT, 2), Effect::WeaponTag(SHOT, 0)]);
     assert_eq!(w.weapon_tag, 0, "the point that hit");
     w.acts.clear();
     w.ballistic = vec![false; 3];
-    assert!(!in_reach(&mut w, SHOT, TARGET));
+    assert!(!in_reach(&mut w, SHOT, TARGET, sim_world));
     assert_eq!(w.weapon_tag, 2, "the last point tried");
     // out of range plus the collision radius
     w.collision = 0.5;
     w.units.get_mut(&TARGET).unwrap().hit_distance = 20.26;
     w.ballistic = vec![true; 3];
-    assert!(!in_reach(&mut w, SHOT, TARGET));
+    assert!(!in_reach(&mut w, SHOT, TARGET, sim_world));
     w.units.get_mut(&TARGET).unwrap().hit_distance = 20.25;
-    assert!(in_reach(&mut w, SHOT, TARGET));
+    assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     // a legionnaire's special attack: its heal range, and not melee
     w.units.get_mut(&SHOT).unwrap().unit_type = TYPE_ROMAN_LEGIONNAIRE;
     w.units.get_mut(&SHOT).unwrap().flags = EE_COMBAT_CLASS_MELEE;
     w.special = true;
     w.heal_range = 0.0;
-    assert!(!in_reach(&mut w, SHOT, TARGET));
+    assert!(!in_reach(&mut w, SHOT, TARGET, sim_world));
 }
 
 #[test]
 fn still_reachable_or_ignored() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { target: TARGET, attack_reachable: true, path_attempts: 25, ..Default::default() };
-    assert!(still_reachable(&mut w, SHOT));
+    assert!(still_reachable(&mut w, SHOT, sim_world));
     assert!(w.acts.is_empty());
     w.path_attempts = 26;
-    assert!(!still_reachable(&mut w, SHOT));
+    assert!(!still_reachable(&mut w, SHOT, sim_world));
     assert_eq!(w.acts, vec![Effect::Ignore(TARGET)]);
     w.acts.clear();
     w.ignored = true;
-    assert!(!still_reachable(&mut w, SHOT));
+    assert!(!still_reachable(&mut w, SHOT, sim_world));
     assert!(w.acts.is_empty(), "already ignored");
     // a melee unit must reach the target first
     w.ignored = false;
     w.path_attempts = 0;
     w.units.insert(SHOT, Unit { flags: EE_COMBAT_CLASS_MELEE, ..Default::default() });
-    assert!(!still_reachable(&mut w, SHOT));
+    assert!(!still_reachable(&mut w, SHOT, sim_world));
     w.can_reach = true;
-    assert!(still_reachable(&mut w, SHOT));
+    assert!(still_reachable(&mut w, SHOT, sim_world));
 }
 
 #[test]
@@ -628,7 +639,7 @@ impl FixtureReads for Plain {
     }
 }
 impl QueryHost for Plain {
-    fn complex_unit(&mut self, _object: u64) -> u64 {
+    fn complex_unit(&mut self, _object: u64, _sim_world: &crate::World) -> u64 {
         0x77
     }
     fn unit_owner(&mut self, _object: u64) -> u64 {
@@ -637,7 +648,7 @@ impl QueryHost for Plain {
     fn goal_target(&mut self, _object: u64) -> u64 {
         0x77
     }
-    fn unit_player(&mut self, _object: u64) -> u64 {
+    fn unit_player(&mut self, _object: u64, _sim_world: &crate::World) -> u64 {
         0x77
     }
     fn attack_target(&mut self) -> u64 {
@@ -657,6 +668,7 @@ impl QueryHost for Plain {
 
 #[test]
 fn plain_reads_come_from_the_unit_store() {
+    let sim_world = &mut crate::World::new();
     let mut world = crate::World::new();
     world.combat_records.put_unit(EeCombatStoredUnit {
         object: 61,
@@ -685,7 +697,7 @@ fn plain_reads_come_from_the_unit_store() {
         let mut h = Stored::with_world(&mut host, &world);
         assert_eq!(h.tile_x(61) as u32, 9, "the store's");
         assert_eq!(h.hit_points(61) as u32, (-3i32) as u32);
-        assert_eq!(h.position(61).x, 7.5);
+        assert_eq!(h.position(61, sim_world).x, 7.5);
         assert_eq!(store::unit_of_in(&world, 61).unwrap().target_search_timer, 250);
         assert_eq!(h.unit_id(61), 900_061);
         assert_eq!(h.class_flags(61), EE_COMBAT_CLASS_WALL | EE_COMBAT_CLASS_MELEE);
@@ -698,7 +710,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.category(61), 0x19);
         assert_eq!(h.command_type(61), 15001);
         assert_eq!(u32::from(h.built(61)), 1);
-        assert_eq!(h.unit_player(61), 0x500, "the record's player");
+        assert_eq!(h.unit_player(61, sim_world), 0x500, "the record's player");
         assert_eq!(h.player_id(0x500), 3);
         assert_eq!(u32::from(h.is_enemy(0x500, 4)), 1);
         assert_eq!(u32::from(h.is_enemy(0x500, 2)), 0);
@@ -707,13 +719,13 @@ fn plain_reads_come_from_the_unit_store() {
     {
         let mut h = Stored::with_world(&mut host, &world);
         // a read the store does not mirror, no record, no table, no handle: the host's
-        assert_eq!(h.line_of_sight(61).to_bits(), 2.0f32.to_bits());
+        assert_eq!(h.line_of_sight(sim_world, 61).to_bits(), 2.0f32.to_bits());
         assert_eq!(h.tile_x(63) as u32, 5);
-        assert_eq!(h.position(63).x, 1.0);
+        assert_eq!(h.position(63, sim_world).x, 1.0);
         assert_eq!(h.tile_x(0) as u32, 5, "no handle");
         assert_eq!(h.player_id(0x501), 1);
         assert_eq!(u32::from(h.is_enemy(0x500, 17)), 1, "out of the table");
-        assert_eq!(h.unit_player(63), 0x77);
+        assert_eq!(h.unit_player(63, sim_world), 0x77);
         assert_eq!(h.unit_owner(61), 0x77);
     }
     assert_eq!(host.asked.len(), 5);
@@ -721,6 +733,7 @@ fn plain_reads_come_from_the_unit_store() {
 
 #[test]
 fn the_damage_reads_and_the_complex_unit_come_from_the_unit_store() {
+    let sim_world = &mut crate::World::new();
     use crate::combat::store::{EE_COMBAT_STORED_COMPLEX_OTHER, EE_COMBAT_STORED_COMPLEX_SELF};
     let mut world = crate::World::new();
     let unit = |object, complex| EeCombatStoredUnit {
@@ -742,10 +755,10 @@ fn the_damage_reads_and_the_complex_unit_come_from_the_unit_store() {
     assert_eq!(u32::from(h.has_herd(71)), 1);
     assert_eq!(h.cloak_timer(71), 0xffff_fff0);
     assert_eq!(h.resource_amount(72) as u32, 175);
-    assert_eq!(h.complex_unit(71), 71, "the unit itself");
-    assert_eq!(h.complex_unit(72), 0, "none");
-    assert_eq!(h.complex_unit(73), 0x77, "another object: the host's");
-    assert_eq!(h.complex_unit(0), 0x77, "no handle: the host's");
+    assert_eq!(h.complex_unit(71, sim_world), 71, "the unit itself");
+    assert_eq!(h.complex_unit(72, sim_world), 0, "none");
+    assert_eq!(h.complex_unit(73, sim_world), 0x77, "another object: the host's");
+    assert_eq!(h.complex_unit(0, sim_world), 0x77, "no handle: the host's");
 }
 
 #[test]

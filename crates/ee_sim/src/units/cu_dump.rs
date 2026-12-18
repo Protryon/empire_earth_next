@@ -48,8 +48,9 @@ fn write_location(
     text: &mut String,
     call: goal_obj::GoalCall,
     point: &mut [f32; 3],
+    sim_world: &mut crate::World,
 ) {
-    *point = call.point_for_owner(owner, *point);
+    *point = call.point_for_owner(owner, *point, sim_world);
     for (axis, v) in ['x', 'y', 'z'].into_iter().zip(*point) {
         if v.is_finite() {
             text.push_str(&format!("OUT OF SYNCH DUMP:  Goal Location ({axis}): {:6.6}\n", f64::from(v)));
@@ -230,7 +231,8 @@ impl UnitDump {
     pub fn render_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        format_goal: impl Fn(usize) -> String,
+        format_goal: impl Fn(usize, &mut crate::World) -> String,
+        sim_world: &mut crate::World,
     ) -> String {
         let unit = self.unit;
         let [mut text, tail] = self.parts;
@@ -267,10 +269,10 @@ impl UnitDump {
                 }
             }
             line
-        }) {
+        }, sim_world) {
             match line {
-                GoalLine::Detail(raw) => text.push_str(&format_goal(raw as usize)),
-                GoalLine::Location(call) => write_location(owner, &mut text, call, &mut point),
+                GoalLine::Detail(raw) => text.push_str(&format_goal(raw as usize, sim_world)),
+                GoalLine::Location(call) => write_location(owner, &mut text, call, &mut point, sim_world),
             }
         }
         text
@@ -325,12 +327,17 @@ impl Description {
     }
 
     /// Collect the goal's line separately, keeping the destination outside the simulation.
-    pub fn append_to(self, owner: &dyn crate::world::game_hooks::GameWorld, text: &mut ee_base::ustring::UWideString) {
+    pub fn append_to(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        text: &mut ee_base::ustring::UWideString,
+        sim_world: &mut crate::World,
+    ) {
         for line in self.lines() {
             text.append_str(&line);
         }
         if let Some(goal) = self.goal {
-            text.append_str(&crate::units::goal_obj::debug_line(owner, goal.to_raw()));
+            text.append_str(&crate::units::goal_obj::debug_line(owner, goal.to_raw(), sim_world));
         }
     }
 }
@@ -406,25 +413,33 @@ mod tests {
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());
-        let text = report.render_in(owner, |goal| {
-            calls.borrow_mut().push(goal as u64);
-            if calls.borrow().len() == 1 {
-                owner.update(|w| {
-                    w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = b.to_raw()
-                });
-            } else if calls.borrow().len() == 4 {
-                owner.update(|world| {
-                    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
-                    path.push_back(crate::units::waypoints::EeUnitsWaypoint {
-                        location: [1., 2., 3.],
-                        ..Default::default()
-                    });
-                    let u = world.units_mut().get_mut(id).unwrap();
-                    u.waypoints = Some(Box::new(path));
-                    u.rts.mUnitID = 0x1234;
-                });
-            }
-            "detail\n".to_owned()
+        let text = owner.update(|sim_world| {
+            report.render_in(
+                owner,
+                |goal, _sim_world| {
+                    calls.borrow_mut().push(goal as u64);
+                    if calls.borrow().len() == 1 {
+                        {
+                            let w = &mut *_sim_world;
+                            w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = b.to_raw()
+                        }
+                    } else if calls.borrow().len() == 4 {
+                        {
+                            let world = &mut *_sim_world;
+                            let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+                            path.push_back(crate::units::waypoints::EeUnitsWaypoint {
+                                location: [1., 2., 3.],
+                                ..Default::default()
+                            });
+                            let u = world.units_mut().get_mut(id).unwrap();
+                            u.waypoints = Some(Box::new(path));
+                            u.rts.mUnitID = 0x1234;
+                        }
+                    }
+                    "detail\n".to_owned()
+                },
+                sim_world,
+            )
         });
         assert_eq!(calls.into_inner(), [a.to_raw(), b.to_raw(), a.to_raw(), a.to_raw()]);
         assert!(text.starts_with("first section\n"));

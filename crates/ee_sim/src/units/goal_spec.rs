@@ -248,15 +248,20 @@ fn prepare_unload(
 pub(super) fn make_from(
     owner: &dyn crate::world::game_hooks::GameWorld,
     order: Construction<'_, impl super::unit_queries::UnitAddress>,
+    sim_world: &mut crate::World,
 ) -> Option<u64> {
-    Some(finish(owner, order.commit_for(owner)?))
+    Some(finish(owner, order.commit_for(owner, sim_world)?, sim_world))
 }
 
 /// Constructors can release references and re-enter the world.
-pub(crate) fn finish(owner: &dyn crate::world::game_hooks::GameWorld, (goal, deferred): PendingGoal) -> u64 {
+pub(crate) fn finish(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    (goal, deferred): PendingGoal,
+    sim_world: &mut crate::World,
+) -> u64 {
     match deferred {
-        Some(Constructor::Plan(body)) => initialize(owner, goal, &body),
-        Some(Constructor::Unload(search)) => search.finish_placement(owner, goal),
+        Some(Constructor::Plan(body)) => initialize(owner, goal, &body, sim_world),
+        Some(Constructor::Unload(search)) => search.finish_placement(owner, goal, sim_world),
         None => {}
     }
     goal
@@ -264,18 +269,23 @@ pub(crate) fn finish(owner: &dyn crate::world::game_hooks::GameWorld, (goal, def
 
 /// Resolve all handles and allocate before any constructor can re-enter the World.
 #[cfg(test)]
-pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    make_from(crate::units::rust_goal::TEST_GOAL_OWNER, Order::Spec(spec)).unwrap_or(0) as usize as *mut c_void
+pub fn new_goal(spec: &EeGoalSpec, sim_world: &mut crate::World) -> *mut c_void {
+    make_from(crate::units::rust_goal::TEST_GOAL_OWNER, Order::Spec(spec), sim_world).unwrap_or(0) as usize
+        as *mut c_void
 }
 
 /// Resolve all handles in `owner` and allocate before any constructor can re-enter the World.
-pub fn new_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, spec: &EeGoalSpec) -> u64 {
-    make_from(owner, Order::Spec(spec)).unwrap_or(0)
+pub fn new_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    spec: &EeGoalSpec,
+    sim_world: &mut crate::World,
+) -> u64 {
+    make_from(owner, Order::Spec(spec), sim_world).unwrap_or(0)
 }
 
 /// `goal->Clone()` in `owner`: the kind's clone with the goal's own argument.
-pub fn clone_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    crate::units::goal_obj::clone_goal_in(owner, goal)
+pub fn clone_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) -> u64 {
+    crate::units::goal_obj::clone_goal_in(owner, goal, sim_world)
 }
 
 /// The cargo test follows the saved ID index and its store fallback.
@@ -313,22 +323,26 @@ pub(super) fn transport_assignment(
 }
 
 /// The unload goal's `CanUnloadAtDestination()` in `owner`.
-pub fn can_unload_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> bool {
-    crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0)) != 0
+pub fn can_unload_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0), sim_world) != 0
 }
 
 /// Carries out a plan in `owner`.
-pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan) -> u64 {
-    make_from(owner, Order::Plan(p)).expect("a resolved plan has no missing inputs")
+pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan, sim_world: &mut crate::World) -> u64 {
+    make_from(owner, Order::Plan(p), sim_world).expect("a resolved plan has no missing inputs")
 }
 
-fn initialize(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, p: &GoalPlan) {
+fn initialize(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, p: &GoalPlan, sim_world: &mut crate::World) {
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);
-    crate::units::goal_obj::initialize_for_owner(owner, goal, p.kind, p.op, (p.a, p.b), &mut io);
+    crate::units::goal_obj::initialize_for_owner(owner, goal, p.kind, p.op, (p.a, p.b), &mut io, sim_world);
     if let Some(g) = p.group_movement {
-        crate::units::goal_calls::set_group_movement_for(owner, goal, g);
+        crate::units::goal_calls::set_group_movement_for(owner, goal, g, sim_world);
     }
 }
 

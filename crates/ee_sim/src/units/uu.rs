@@ -577,7 +577,8 @@ impl<H: UuHost> PlacementReader for H {
         self.tile_line(capture, from, to, false, true)
     }
     fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
-        if self.is_edge_tile(x, y) {
+        let sim_world = &mut crate::World::new();
+        if self.is_edge_tile(x, y, sim_world) {
             return false;
         }
         let terrain = self.tile_terrain(tile);
@@ -612,16 +613,19 @@ impl<H: UuHost> PlacementReader for H {
         self.mesh_z(map, x, y)
     }
     fn hostile(&mut self, player: u64, other_id: i32) -> bool {
-        self.enemy(player, other_id)
+        let sim_world = &mut crate::World::new();
+        self.enemy(player, other_id, sim_world)
     }
     fn human(&mut self, player: u64) -> bool {
-        self.is_human(player)
+        let sim_world = &mut crate::World::new();
+        self.is_human(player, sim_world)
     }
     fn height(&mut self, tile: u64) -> f32 {
         self.tile_height(tile)
     }
     fn goal(&mut self, unit: u64) -> i32 {
-        self.goal_kind(unit)
+        let sim_world = &mut crate::World::new();
+        self.goal_kind(unit, sim_world)
     }
     fn range(&mut self, unit: u64) -> f32 {
         self.stats_range(unit)
@@ -645,19 +649,23 @@ impl<H: UuHost> PlacementReader for H {
         self.class(handle)
     }
     fn map_handle(&mut self) -> u64 {
-        self.map()
+        let sim_world = &mut crate::World::new();
+        self.map(sim_world)
     }
     fn tile_handle(&mut self, map: u64, [x, y]: Tile) -> u64 {
-        self.map_tile(map, x, y)
+        let sim_world = &mut crate::World::new();
+        self.map_tile(map, x, y, sim_world)
     }
     fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass> {
-        Some(self.class_of_type(slot as i32))
+        let sim_world = &mut crate::World::new();
+        Some(self.class_of_type(slot as i32, sim_world))
     }
     fn tile_occupants(&mut self, tile: u64) -> Vec<u64> {
         units_of(self, tile)
     }
     fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
-        let tile = self.map_tile(map, x, y);
+        let sim_world = &mut crate::World::new();
+        let tile = self.map_tile(map, x, y, sim_world);
         if tile == 0 {
             Vec::new()
         } else {
@@ -665,25 +673,32 @@ impl<H: UuHost> PlacementReader for H {
         }
     }
     fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
-        self.inspect_unit(obj, overlap)
+        let sim_world = &mut crate::World::new();
+        self.inspect_unit(obj, overlap, sim_world)
     }
     fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool {
-        self.reserved(group, point)
+        let sim_world = &mut crate::World::new();
+        self.reserved(group, point, sim_world)
     }
     fn gate_points(&mut self, gate: u64) -> [[f32; 3]; 2] {
         self.gate_ends(gate)
     }
     fn transform(&mut self, complex: u64) -> GeTransformation {
-        self.location(complex)
+        let sim_world = &mut crate::World::new();
+        self.location(complex, sim_world)
     }
 }
 
 /// Allow callers including the dynamically dispatched goal hosts to return
 /// an owned result from one synchronous placement walk.
 pub(super) trait PlacementRead: UuHost {
-    fn read_placement<R>(&mut self, mut read: impl FnMut(&mut dyn PlacementReader) -> R) -> R {
+    fn read_placement<R>(
+        &mut self,
+        mut read: impl FnMut(&mut dyn PlacementReader) -> R,
+        sim_world: &crate::World,
+    ) -> R {
         let mut result = None;
-        self.visit_placement(&mut |view| result = Some(read(view)));
+        self.visit_placement(&mut |view| result = Some(read(view)), sim_world);
         result.expect("the placement reader runs synchronously")
     }
 }
@@ -720,26 +735,27 @@ pub trait SearchTerrain: PlacementReader {
 pub trait SearchHost: UuHost {
     fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R;
     fn position(&mut self, obj: u64) -> [f32; 3];
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
+    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, sim_world: &crate::World) -> bool;
 }
 
 /// Wall and goal actions can change a model. Terrain searches cannot.
 pub trait UnitEdits: UuHost {
-    fn set_animation(&mut self, complex: u64, animation: i32);
-    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4];
-    fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32);
+    fn set_animation(&mut self, complex: u64, animation: i32, sim_world: &mut crate::World);
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation, sim_world: &mut crate::World)
+        -> [[f32; 4]; 4];
+    fn center_offset(&mut self, complex: u64, x: f32, y: f32, sim_world: &mut crate::World) -> (f32, f32);
 }
 
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
 pub trait UuHost {
-    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader));
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader), sim_world: &crate::World);
     /// `gWorld.mMap` (0: none)
-    fn map(&mut self) -> u64 {
-        self.published_map().handle
+    fn map(&mut self, sim_world: &crate::World) -> u64 {
+        self.published_map(sim_world).handle
     }
-    fn published_map(&mut self) -> PublishedMap;
+    fn published_map(&mut self, sim_world: &crate::World) -> PublishedMap;
     /// `RTSMap::GetTile(x, y)` of `map` (its `unsigned long` bounds test; 0: off the map)
-    fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64;
+    fn map_tile(&mut self, map: u64, x: i32, y: i32, sim_world: &crate::World) -> u64;
     /// the tile's `mTerrainType`, `GetHeight()`
     #[cfg(test)]
     fn tile_terrain(&mut self, tile: u64) -> i32;
@@ -749,7 +765,7 @@ pub trait UuHost {
     #[cfg(test)]
     fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>);
     /// `RTSMap::IsEdgeTile(x, y)`
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
+    fn is_edge_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> bool;
     /// `map->GetNumRaisedCorners(x, y)`, `map->mTerrainMesh.GetZ(x, y)`, `GetMeshZ(x, y)`
     #[cfg(test)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32;
@@ -758,15 +774,15 @@ pub trait UuHost {
     #[cfg(test)]
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        self.inspect_unit(obj, None).0
+    fn unit(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsUuUnit {
+        self.inspect_unit(obj, None, sim_world).0
     }
-    fn inspect_unit(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
-        self.read_placement(|r| r.placed(obj, overlap))
+    fn inspect_unit(&mut self, obj: u64, overlap: Option<Overlap>, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
+        self.read_placement(|r| r.placed(obj, overlap), sim_world)
     }
     /// `gUnitClassTable[unit_type]`'s record
-    fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
-        self.read_placement(|reader| reader.class_at(unit_type as usize).unwrap_or_default())
+    fn class_of_type(&mut self, unit_type: i32, sim_world: &crate::World) -> EeUnitsUuClass {
+        self.read_placement(|reader| reader.class_at(unit_type as usize).unwrap_or_default(), sim_world)
     }
     /// a class object's record
     #[cfg(test)]
@@ -789,15 +805,15 @@ pub trait UuHost {
         thin: bool,
     ) -> Vec<Tile>;
     /// `group->IsReserved(point)`
-    fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
-        self.read_placement(|r| r.reservation(group, point))
+    fn reserved(&mut self, group: u64, point: [f32; 3], sim_world: &crate::World) -> bool {
+        self.read_placement(|r| r.reservation(group, point), sim_world)
     }
     /// the player's `mEnemies[id] != 0`, `IsHuman()`
-    fn enemy(&mut self, player: u64, other_id: i32) -> bool {
-        self.read_placement(|reader| reader.hostile(player, other_id))
+    fn enemy(&mut self, player: u64, other_id: i32, sim_world: &crate::World) -> bool {
+        self.read_placement(|reader| reader.hostile(player, other_id), sim_world)
     }
-    fn is_human(&mut self, player: u64) -> bool {
-        self.read_placement(|reader| reader.human(player))
+    fn is_human(&mut self, player: u64, sim_world: &crate::World) -> bool {
+        self.read_placement(|reader| reader.human(player), sim_world)
     }
     /// a complex unit's `mPreviousPart` (`next` false) or `mNextPart`
     #[cfg(test)]
@@ -806,8 +822,8 @@ pub trait UuHost {
     #[cfg(test)]
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
     /// A complex unit's `mPhysicalModel.GetLocation()`.
-    fn location(&mut self, complex: u64) -> GeTransformation {
-        self.read_placement(|reader| reader.transform(complex))
+    fn location(&mut self, complex: u64, sim_world: &crate::World) -> GeTransformation {
+        self.read_placement(|reader| reader.transform(complex), sim_world)
     }
     /// `gWorld.mMap->IsTileFlat(x, y)`; `tile->IsVisibleTo(player)`
     #[cfg(test)]
@@ -820,8 +836,8 @@ pub trait UuHost {
     #[cfg(test)]
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool;
     /// a complex unit's goal's `mKind` (-1: none), `mStats->GetRange()`
-    fn goal_kind(&mut self, unit: u64) -> i32 {
-        self.read_placement(|reader| reader.goal(unit))
+    fn goal_kind(&mut self, unit: u64, sim_world: &crate::World) -> i32 {
+        self.read_placement(|reader| reader.goal(unit), sim_world)
     }
     #[cfg(test)]
     fn stats_range(&mut self, unit: u64) -> f32;
@@ -847,8 +863,15 @@ fn units_of(h: &mut (impl UuHost + ?Sized), tile: u64) -> Vec<u64> {
 
 /// `EEIsCornerBlocked` (0x246edc): whether both tiles hold a wall piece (each list read until its first wall, or a
 /// node without a unit).
-pub fn is_corner_blocked<H: UuHost + ?Sized>(h: &mut H, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-    h.read_placement(|reader| corner_blocked_in(reader, [x1, y1], [x2, y2]))
+pub fn is_corner_blocked<H: UuHost + ?Sized>(
+    h: &mut H,
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+    sim_world: &crate::World,
+) -> bool {
+    h.read_placement(|reader| corner_blocked_in(reader, [x1, y1], [x2, y2]), sim_world)
 }
 
 pub(super) fn corner_blocked_in(reader: &mut dyn PlacementReader, first: Tile, second: Tile) -> bool {
@@ -895,8 +918,16 @@ fn ring_corner_tiles(
 }
 
 /// `EEGetRingCorners` (0x247021) / `EEGetCornerTiles` (the square's).
-pub fn ring_corners<H: UuHost + ?Sized>(h: &mut H, corners: i32, x: i32, y: i32, width: i32, height: i32) -> Vec<Tile> {
-    h.read_placement(|r| ring_corners_in(r, corners, [x, y], [width, height]))
+pub fn ring_corners<H: UuHost + ?Sized>(
+    h: &mut H,
+    corners: i32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    sim_world: &crate::World,
+) -> Vec<Tile> {
+    h.read_placement(|r| ring_corners_in(r, corners, [x, y], [width, height]), sim_world)
 }
 
 pub(crate) fn ring_corners_in(reader: &mut dyn PlacementReader, corners: i32, at: Tile, size: Tile) -> Vec<Tile> {
@@ -917,8 +948,9 @@ pub fn block_ring<H: UuHost + ?Sized>(
     height: i32,
     out: &mut Vec<Tile>,
     append: bool,
+    sim_world: &crate::World,
 ) {
-    h.read_placement(|r| block_ring_in(r, corners, [x, y], [width, height], out, append));
+    h.read_placement(|r| block_ring_in(r, corners, [x, y], [width, height], out, append), sim_world);
 }
 
 pub(crate) fn block_ring_in(
@@ -950,12 +982,12 @@ pub(crate) fn block_ring_in(
 }
 
 /// `EERemoveEdgeTiles` (0x24ba75): drops the tiles off the map or on its edge.
-pub fn remove_edge_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &mut Vec<Tile>) {
-    let map = h.map();
+pub fn remove_edge_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &mut Vec<Tile>, sim_world: &crate::World) {
+    let map = h.map(sim_world);
     let mut i = 0;
     while i < tiles.len() {
         let [x, y] = tiles[i];
-        if h.map_tile(map, x, y) == 0 || h.is_edge_tile(x, y) {
+        if h.map_tile(map, x, y, sim_world) == 0 || h.is_edge_tile(x, y, sim_world) {
             tiles.remove(i);
         } else {
             i += 1;
@@ -979,10 +1011,18 @@ fn ring_sides_and_corners(
 /// `EEGetRingTiles` (0x24bb36): ring `ring` around the `size` square at (`x`, `y`) (a two- or one-tile square's in
 /// the C++'s fixed orders, the one-tile square's with its centre first), off-map and edge tiles dropped; ring 0 is
 /// the tile itself.
-pub fn ring_tiles<H: UuHost + ?Sized>(h: &mut H, x: i32, y: i32, size: i32, ring: i32, corners: i32) -> Vec<Tile> {
+pub fn ring_tiles<H: UuHost + ?Sized>(
+    h: &mut H,
+    x: i32,
+    y: i32,
+    size: i32,
+    ring: i32,
+    corners: i32,
+    sim_world: &crate::World,
+) -> Vec<Tile> {
     let mut out = Vec::new();
     if ring > 0 {
-        let mut tiles = h.read_placement(|r| ring_sides_and_corners(r, [x, y, size], ring, corners));
+        let mut tiles = h.read_placement(|r| ring_sides_and_corners(r, [x, y, size], ring, corners), sim_world);
         if tiles.len() == 12 {
             out.extend(RING_ORDER_12.iter().map(|&i| tiles[i]));
         } else if tiles.len() == 8 {
@@ -994,7 +1034,7 @@ pub fn ring_tiles<H: UuHost + ?Sized>(h: &mut H, x: i32, y: i32, size: i32, ring
     } else {
         out.push([x, y]);
     }
-    remove_edge_tiles(h, &mut out);
+    remove_edge_tiles(h, &mut out, sim_world);
     out
 }
 
@@ -1009,11 +1049,12 @@ pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
     size: i32,
     range: i32,
     corners: i32,
+    sim_world: &crate::World,
 ) -> Vec<Tile> {
     if range <= 0 {
         return vec![[x, y]];
     }
-    h.read_placement(|r| sorted_ring_tiles_in(r, from, [x, y, size], range, corners))
+    h.read_placement(|r| sorted_ring_tiles_in(r, from, [x, y, size], range, corners), sim_world)
 }
 
 pub(super) fn sorted_ring_tiles_in(
@@ -1048,8 +1089,8 @@ pub(super) fn combine_rings(origin: [f32; 3], inner: Vec<Tile>, mut outer: Vec<T
 // ---- the units on tiles ----
 
 /// `EEGetUnitsOn` (0x24c433): appends the units of the tiles' lists (in tile order, node order); their number.
-pub fn units_on<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
-    h.read_placement(|reader| units_on_in(reader, tiles, out))
+pub fn units_on<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>, sim_world: &crate::World) -> i32 {
+    h.read_placement(|reader| units_on_in(reader, tiles, out), sim_world)
 }
 
 pub(super) fn units_on_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
@@ -1106,8 +1147,9 @@ pub fn units_of_type_on_tiles<H: UuHost + ?Sized>(
     player: Option<u64>,
     unit_type: i32,
     out: &mut Vec<u64>,
+    sim_world: &crate::World,
 ) -> i32 {
-    h.read_placement(|reader| units_of_type_on_tiles_in(reader, tiles, player, unit_type, out))
+    h.read_placement(|reader| units_of_type_on_tiles_in(reader, tiles, player, unit_type, out), sim_world)
 }
 
 pub(super) fn units_of_type_on_tiles_in(
@@ -1138,8 +1180,14 @@ pub(super) fn units_of_type_on_tiles_in(
 
 /// `EEGetTileUnitOfType` (0x24c312; `player` none) and `EEGetWallAt` (0x24c4be): the tile's first unit of the type
 /// (and player) that is alive or a tree, else 0.
-pub fn tile_unit_of_type<H: UuHost + ?Sized>(h: &mut H, at: Tile, unit_type: u32, player: Option<u64>) -> u64 {
-    h.read_placement(|reader| tile_unit_of_type_in(reader, at, unit_type, player))
+pub fn tile_unit_of_type<H: UuHost + ?Sized>(
+    h: &mut H,
+    at: Tile,
+    unit_type: u32,
+    player: Option<u64>,
+    sim_world: &crate::World,
+) -> u64 {
+    h.read_placement(|reader| tile_unit_of_type_in(reader, at, unit_type, player), sim_world)
 }
 
 pub(super) fn tile_unit_of_type_in(
@@ -1189,11 +1237,14 @@ pub(super) fn player_units_of_type_in(
 /// `EEGetFootprintTiles` (0x24b5b3): a gate's pieces' tiles (appended, from the first piece), else (the list
 /// cleared) the unit's square, an airport's four tiles long the way its quarter faces. The coordinates are the C++'s
 /// `unsigned long`s.
-pub fn footprint_tiles<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<Tile>) {
-    h.read_placement(|reader| {
-        let unit = reader.record(obj);
-        footprint_from(reader, unit, out);
-    });
+pub fn footprint_tiles<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<Tile>, sim_world: &crate::World) {
+    h.read_placement(
+        |reader| {
+            let unit = reader.record(obj);
+            footprint_from(reader, unit, out);
+        },
+        sim_world,
+    );
 }
 
 pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<Tile>) {
@@ -1417,11 +1468,12 @@ pub fn extend_wall<H: UuHost + ?Sized>(
     player: u64,
     unit_type: u32,
     tiles: &mut Vec<Tile>,
+    sim_world: &crate::World,
 ) {
     let dx = to[0] - from[0];
     let dy = to[1] - from[1];
     let mut t = [to[0] + dx, to[1] + dy];
-    while tile_unit_of_type(h, t, unit_type, Some(player)) != 0 {
+    while tile_unit_of_type(h, t, unit_type, Some(player), sim_world) != 0 {
         tiles.insert(0, t);
         t = [t[0] + dx, t[1] + dy];
     }
@@ -1452,6 +1504,7 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
     player: u64,
     unit_type: u32,
     out: &mut Vec<Tile>,
+    sim_world: &crate::World,
 ) -> i32 {
     let n = tiles.len();
     if n == 0 {
@@ -1459,36 +1512,36 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
         return 0;
     }
     if n >= 2 {
-        extend_wall(h, tiles[1], tiles[0], player, unit_type, out);
+        extend_wall(h, tiles[1], tiles[0], player, unit_type, out, sim_world);
         let result = out.len() as i32;
         out.extend_from_slice(tiles);
         let mut line = Vec::new();
-        extend_wall(h, tiles[n - 2], tiles[n - 1], player, unit_type, &mut line);
+        extend_wall(h, tiles[n - 2], tiles[n - 1], player, unit_type, &mut line, sim_world);
         out.extend(line.iter().rev());
         return result;
     }
     let [x, y] = tiles[0];
-    let mut around = ring_corners(h, 0, x, y, 1, 1);
+    let mut around = ring_corners(h, 0, x, y, 1, 1, sim_world);
     around.extend(square_ring(x, y, 1, 1));
     let mut units = Vec::new();
-    units_of_type_on_tiles(h, &around, Some(player), unit_type as i32, &mut units);
+    units_of_type_on_tiles(h, &around, Some(player), unit_type as i32, &mut units, sim_world);
     let tile_of = |h: &mut H, u: u64| {
-        let unit = UuView(h.unit(u));
+        let unit = UuView(h.unit(u, sim_world));
         [unit.tile_x(), unit.tile_y()]
     };
     if units.len() == 2 {
         let to = tile_of(h, units[0]);
-        extend_wall(h, tiles[0], to, player, unit_type, out);
+        extend_wall(h, tiles[0], to, player, unit_type, out, sim_world);
         out.push(to);
         out.push(tiles[0]);
         let other = tile_of(h, units[1]);
         out.push(other);
         let mut line = Vec::new();
-        extend_wall(h, tiles[0], other, player, unit_type, &mut line);
+        extend_wall(h, tiles[0], other, player, unit_type, &mut line, sim_world);
         out.extend(line.iter().rev());
     } else if units.len() == 1 {
         let to = tile_of(h, units[0]);
-        extend_wall(h, tiles[0], to, player, unit_type, out);
+        extend_wall(h, tiles[0], to, player, unit_type, out, sim_world);
         out.push(to);
         out.push(tiles[0]);
     } else {
@@ -1499,8 +1552,8 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
 
 /// `EEPickWallPieces` (0x24cca5): each wall tile's piece (0: flat) from the step to the next tile and the heights
 /// (the tile's, its raised corners, the terrain corners), as the C++'s run states pick them.
-pub fn pick_wall_pieces<H: UuHost + ?Sized>(h: &mut H, map: u64, tiles: &[Tile]) -> Vec<i32> {
-    h.read_placement(|reader| wall_pieces_in(reader, map, tiles))
+pub fn pick_wall_pieces<H: UuHost + ?Sized>(h: &mut H, map: u64, tiles: &[Tile], sim_world: &crate::World) -> Vec<i32> {
+    h.read_placement(|reader| wall_pieces_in(reader, map, tiles), sim_world)
 }
 
 /// Choose pieces in the map borrow that filtered the wall line.
@@ -1687,10 +1740,17 @@ pub(super) fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Til
 /// `EEMakeWallJunctions` (0x243ae1): each wall piece with three or more neighbours (the player's live wall pieces on
 /// the eight tiles around it, and the placed tiles within one tile, the C++'s `unsigned long` differences) becomes the
 /// plain junction piece (frame set 11) facing south.
-pub fn make_wall_junctions<H: UnitEdits + ?Sized>(h: &mut H, units: &[u64], placed: &[Tile], player: u64, map: u64) {
+pub fn make_wall_junctions<H: UnitEdits + ?Sized>(
+    h: &mut H,
+    units: &[u64],
+    placed: &[Tile],
+    player: u64,
+    map: u64,
+    sim_world: &mut crate::World,
+) {
     for &u in units {
-        if h.read_placement(|reader| wall_junction(reader, u, placed, player, map)) {
-            install_junction(h, u);
+        if h.read_placement(|reader| wall_junction(reader, u, placed, player, map), sim_world) {
+            install_junction(h, u, sim_world);
         }
     }
 }
@@ -1729,11 +1789,11 @@ pub(super) fn wall_junction(reader: &mut dyn PlacementReader, u: u64, placed: &[
     count >= 3
 }
 
-pub(super) fn install_junction(h: &mut (impl UnitEdits + ?Sized), u: u64) {
-    h.set_animation(u, 0xb);
-    let mut m = h.read_placement(|reader| reader.transform(u));
+pub(super) fn install_junction(h: &mut (impl UnitEdits + ?Sized), u: u64, sim_world: &mut crate::World) {
+    h.set_animation(u, 0xb, sim_world);
+    let mut m = h.read_placement(|reader| reader.transform(u), sim_world);
     m.set_orientation(RotationOrder::Ypr, 0.0, 0.0, 0.0);
-    h.set_transformation(u, &m);
+    h.set_transformation(u, &m, sim_world);
 }
 
 // ---- the standing of units on a site ----
@@ -1746,9 +1806,10 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
     player: u64,
     unit_type: i32,
     ignore_owner: bool,
+    sim_world: &crate::World,
 ) -> i32 {
     let check = StandingCheck { player, unit_type, ignore_owner };
-    h.read_placement(|reader| check.standing_in(reader, obj))
+    h.read_placement(|reader| check.standing_in(reader, obj), sim_world)
 }
 
 /// The same player and placement policy apply to every occupant of the tile.
@@ -1817,12 +1878,16 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
     ignore_owner: bool,
     standing: i32,
     out: &mut Vec<u64>,
+    sim_world: &crate::World,
 ) -> bool {
     let check = StandingCheck { player, unit_type, ignore_owner };
-    h.read_placement(|reader| {
-        let occupants = if tile == 0 { Vec::new() } else { reader.tile_occupants(tile) };
-        collect_standing(reader, &check, &occupants, standing, out)
-    })
+    h.read_placement(
+        |reader| {
+            let occupants = if tile == 0 { Vec::new() } else { reader.tile_occupants(tile) };
+            collect_standing(reader, &check, &occupants, standing, out)
+        },
+        sim_world,
+    )
 }
 
 /// Preserve node order and skip null entries while checking one tile.
@@ -1874,8 +1939,8 @@ pub(super) fn is_tile_unblocked(
 /// `EECanStandOn` (0x241658): whether the complex unit may stand on the tile: an air unit that does not fly over
 /// may anywhere; else the tile on the map, off its edge, of a terrain its class moves on; then a flyer or a space
 /// unit may; a sea unit needs the tile's water side; and no unit on the tile may block it.
-pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64) -> bool {
-    h.read_placement(|reader| can_stand_at(reader, at, obj))
+pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, sim_world: &crate::World) -> bool {
+    h.read_placement(|reader| can_stand_at(reader, at, obj), sim_world)
 }
 
 pub(super) fn can_stand_at(reader: &mut dyn PlacementReader, at: Tile, obj: u64) -> bool {
@@ -1950,10 +2015,11 @@ pub fn find_place_on_tile<H: SearchHost + ?Sized>(
     to_y: i32,
     square: i32,
     out: &mut [f32; 3],
+    sim_world: &crate::World,
 ) -> bool {
     h.search_terrain(|reader| {
         let actor = PlacementActor::read(reader, obj, class);
-        place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, out)
+        place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, out, sim_world)
     })
 }
 
@@ -1965,6 +2031,7 @@ pub(super) fn place_on_tile(
     [to_x, to_y]: Tile,
     square: i32,
     out: &mut [f32; 3],
+    _sim_world: &crate::World,
 ) -> bool {
     let PlacementActor { handle: obj, unit: me, class: cls } = actor;
     let class_obj = cls.1;
@@ -2073,8 +2140,11 @@ pub fn tiles_around<H: SearchHost + ?Sized>(
     range: i32,
     corners: i32,
     virtual_call: bool,
+    sim_world: &crate::World,
 ) -> Vec<Tile> {
-    h.search_terrain(|reader| surrounding(reader, (obj, target), [x, y], size, (range, corners), virtual_call))
+    h.search_terrain(|reader| {
+        surrounding(reader, (obj, target), [x, y], size, (range, corners), virtual_call, sim_world)
+    })
 }
 
 pub(super) fn surrounding(
@@ -2084,6 +2154,7 @@ pub(super) fn surrounding(
     size: i32,
     (range, corners): (i32, i32),
     virtual_call: bool,
+    _sim_world: &crate::World,
 ) -> Vec<Tile> {
     let mut out = if target != 0 {
         h.surrounding_tiles(target, virtual_call)
@@ -2126,9 +2197,10 @@ pub fn pick_tile_near<H: SearchHost + ?Sized>(
     container: u64,
     ignore_blocked_line: bool,
     out: &mut [f32; 3],
+    sim_world: &crate::World,
 ) -> bool {
-    let actors = h.read_placement(|reader| (reader.record(obj), reader.record(container)));
-    pick_near(h, tiles, obj, container, actors, ignore_blocked_line, out)
+    let actors = h.read_placement(|reader| (reader.record(obj), reader.record(container)), sim_world);
+    pick_near(h, tiles, obj, container, actors, ignore_blocked_line, out, sim_world)
 }
 
 pub(super) fn pick_near<H: SearchHost + ?Sized>(
@@ -2139,6 +2211,7 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
     (me, box_): (UuView, UuView),
     ignore_blocked_line: bool,
     out: &mut [f32; 3],
+    sim_world: &crate::World,
 ) -> bool {
     let mut continent = None;
     let mut remaining = tiles.iter().copied();
@@ -2164,11 +2237,20 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
                     return false;
                 }
                 let actor = PlacementActor::read(reader, me.0.complex, 0);
-                place_on_tile(reader, actor, [box_.tile_x(), box_.tile_y()], box_.class().tile_size(), t, 0, out)
+                place_on_tile(
+                    reader,
+                    actor,
+                    [box_.tile_x(), box_.tile_y()],
+                    box_.class().tile_size(),
+                    t,
+                    0,
+                    out,
+                    sim_world,
+                )
             })
         });
         let Some([x, y]) = next else { return false };
-        if ignore_blocked_line || !h.line_blocked(x, y, box_.tile_x(), box_.tile_y()) {
+        if ignore_blocked_line || !h.line_blocked(x, y, box_.tile_x(), box_.tile_y(), sim_world) {
             return true;
         }
     }
@@ -2177,8 +2259,16 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
 /// `EEGetNearestFootprintTile` (0x246d8d): the tile of the unit's footprint whose centre (on the terrain mesh) is
 /// nearest the point, and that squared distance (a one-tile unit: its tile, the ground distance... in 3D from the
 /// tile's centre at height 0).
-pub fn nearest_footprint_tile<H: UuHost + ?Sized>(h: &mut H, obj: u64, point: [f32; 3]) -> (f32, Tile) {
-    h.read_placement(|reader| nearest_footprint_tile_from(reader.record(obj), point, |x, y| reader.ground_at(x, y)))
+pub fn nearest_footprint_tile<H: UuHost + ?Sized>(
+    h: &mut H,
+    obj: u64,
+    point: [f32; 3],
+    sim_world: &crate::World,
+) -> (f32, Tile) {
+    h.read_placement(
+        |reader| nearest_footprint_tile_from(reader.record(obj), point, |x, y| reader.ground_at(x, y)),
+        sim_world,
+    )
 }
 
 pub(super) fn nearest_footprint_tile_from(
@@ -2221,7 +2311,11 @@ pub(super) struct PlacementSearch {
     kind: i32,
 }
 impl PlacementSearch {
-    pub(super) fn read(reader: &mut impl SearchTerrain, request: crate::units::uc_produce::FindPlacement) -> Self {
+    pub(super) fn read(
+        reader: &mut impl SearchTerrain,
+        request: crate::units::uc_produce::FindPlacement,
+        _sim_world: &crate::World,
+    ) -> Self {
         let map = reader.map_handle();
         let class = if request.class != 0 {
             UuClassView(reader.class_record_for(request.class).fields, request.class)
@@ -2246,6 +2340,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
     h: &mut H,
     search: PlacementSearch,
     m: &mut GeTransformation,
+    sim_world: &crate::World,
 ) -> bool {
     let PlacementSearch { request, class: cls, map, kind, continent } = search;
     let crate::units::uc_produce::FindPlacement {
@@ -2268,9 +2363,9 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
             break;
         }
         let tiles = if face_point {
-            sorted_ring_tiles(h, point, x as i32, y as i32, size, ring, i32::from(corners))
+            sorted_ring_tiles(h, point, x as i32, y as i32, size, ring, i32::from(corners), sim_world)
         } else {
-            ring_tiles(h, x as i32, y as i32, size, ring, i32::from(corners))
+            ring_tiles(h, x as i32, y as i32, size, ring, i32::from(corners), sim_world)
         };
         let mut i = 0;
         while searching && i < tiles.len() {
@@ -2303,7 +2398,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
             }) else {
                 continue;
             };
-            if !corners && rings > 1 && h.line_blocked(tx, ty, to_x, to_y) {
+            if !corners && rings > 1 && h.line_blocked(tx, ty, to_x, to_y, sim_world) {
                 continue;
             }
             let (from_x, from_y) = if include_center { (tx, ty) } else { (x as i32, y as i32) };
@@ -2318,6 +2413,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
                 ty,
                 i32::from(include_center),
                 &mut location,
+                sim_world,
             ) {
                 searching = false;
             }
@@ -2374,8 +2470,9 @@ pub(super) fn jitter(
     angle: f32,
     min: f32,
     max: f32,
+    sim_world: &mut crate::World,
 ) -> Option<f32> {
-    let turn = if min == max { min } else { wait.finish(owner)? * (max - min) + min };
+    let turn = if min == max { min } else { wait.finish(owner, sim_world)? * (max - min) + min };
     Some(jitter_heading(angle, turn))
 }
 

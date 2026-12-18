@@ -55,20 +55,20 @@ pub struct GroupText {
 }
 
 pub trait GroupHost {
-    fn value(&mut self, which: u32) -> i32;
+    fn value(&mut self, which: u32, sim_world: &ee_sim::World) -> i32;
     fn print(&mut self, text: &GroupText);
 }
 
 /// A group's `Refresh` or `Select`.
-pub fn group_call(kind: u32, call: u32, h: &mut impl GroupHost) {
+pub fn group_call(kind: u32, call: u32, h: &mut impl GroupHost, sim_world: &ee_sim::World) {
     if kind != EE_SCREENS_GROUP_STATISTICS {
         return;
     }
     match call {
-        EE_SCREENS_GROUP_REFRESH => statistics_refresh(h),
+        EE_SCREENS_GROUP_REFRESH => statistics_refresh(h, sim_world),
         EE_SCREENS_GROUP_SELECT => {
             // 0x667db1: the wonders to win, the epoch wonders become available in, then the conversions
-            let wonders = h.value(EE_SCREENS_GROUP_VALUE_WONDERS_TO_WIN);
+            let wonders = h.value(EE_SCREENS_GROUP_VALUE_WONDERS_TO_WIN, sim_world);
             h.print(&GroupText {
                 control: MAIN_GAME_WONDERS_TO_WIN,
                 if_changed: false,
@@ -76,7 +76,7 @@ pub fn group_call(kind: u32, call: u32, h: &mut impl GroupHost) {
                 strings: [IDS_WONDERS_TO_WIN, -1],
                 values: [wonders, 0],
             });
-            let epoch = h.value(EE_SCREENS_GROUP_VALUE_EPOCH_TITLE);
+            let epoch = h.value(EE_SCREENS_GROUP_VALUE_EPOCH_TITLE, sim_world);
             h.print(&GroupText {
                 control: MAIN_GAME_WONDERS_AVAILABLE,
                 if_changed: false,
@@ -84,19 +84,19 @@ pub fn group_call(kind: u32, call: u32, h: &mut impl GroupHost) {
                 strings: [IDS_WONDERS_AVAILABLE_IN, epoch],
                 values: [0, 0],
             });
-            statistics_refresh(h);
+            statistics_refresh(h, sim_world);
         }
         _ => {}
     }
 }
 
 /// 0x667ce7: the conversions against their limit, set only when the text changed; nothing without a player.
-fn statistics_refresh(h: &mut impl GroupHost) {
-    if h.value(EE_SCREENS_GROUP_VALUE_HAS_PLAYER) == 0 {
+fn statistics_refresh(h: &mut impl GroupHost, sim_world: &ee_sim::World) {
+    if h.value(EE_SCREENS_GROUP_VALUE_HAS_PLAYER, sim_world) == 0 {
         return;
     }
-    let conversions = h.value(EE_SCREENS_GROUP_VALUE_CONVERSIONS);
-    let limit = h.value(EE_SCREENS_GROUP_VALUE_CONVERSIONS_MAX);
+    let conversions = h.value(EE_SCREENS_GROUP_VALUE_CONVERSIONS, sim_world);
+    let limit = h.value(EE_SCREENS_GROUP_VALUE_CONVERSIONS_MAX, sim_world);
     h.print(&GroupText {
         control: MAIN_GAME_CONVERSIONS,
         if_changed: true,
@@ -239,7 +239,7 @@ mod tests {
     }
 
     impl GroupHost for Log {
-        fn value(&mut self, which: u32) -> i32 {
+        fn value(&mut self, which: u32, _sim_world: &ee_sim::World) -> i32 {
             self.calls.push(format!("value {which}"));
             match which {
                 EE_SCREENS_GROUP_VALUE_HAS_PLAYER => self.player as i32,
@@ -258,8 +258,9 @@ mod tests {
 
     #[test]
     fn statistics_select_then_refresh() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Log { player: true, ..Log::default() };
-        group_call(EE_SCREENS_GROUP_STATISTICS, EE_SCREENS_GROUP_SELECT, &mut h);
+        group_call(EE_SCREENS_GROUP_STATISTICS, EE_SCREENS_GROUP_SELECT, &mut h, sim_world);
         assert_eq!(
             h.calls,
             [
@@ -277,23 +278,25 @@ mod tests {
 
     #[test]
     fn statistics_refresh_needs_a_player() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Log::default();
-        group_call(EE_SCREENS_GROUP_STATISTICS, EE_SCREENS_GROUP_REFRESH, &mut h);
+        group_call(EE_SCREENS_GROUP_STATISTICS, EE_SCREENS_GROUP_REFRESH, &mut h, sim_world);
         assert_eq!(h.calls, ["value 5"]);
         h.player = true;
         h.calls.clear();
-        group_call(EE_SCREENS_GROUP_STATISTICS, EE_SCREENS_GROUP_REFRESH, &mut h);
+        group_call(EE_SCREENS_GROUP_STATISTICS, EE_SCREENS_GROUP_REFRESH, &mut h, sim_world);
         assert_eq!(h.calls.len(), 4);
     }
 
     #[test]
     fn the_other_groups_do_nothing() {
+        let sim_world = &mut ee_sim::World::new();
         for kind in
             [EE_SCREENS_GROUP_CHAT, EE_SCREENS_GROUP_DIPLOMACY, EE_SCREENS_GROUP_OPTIONS, EE_SCREENS_GROUP_CIV_BUILDER]
         {
             for call in [EE_SCREENS_GROUP_REFRESH, EE_SCREENS_GROUP_SELECT] {
                 let mut h = Log { player: true, ..Log::default() };
-                group_call(kind, call, &mut h);
+                group_call(kind, call, &mut h, sim_world);
                 assert!(h.calls.is_empty());
             }
         }

@@ -49,13 +49,13 @@ fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option
     })
 }
 
-fn resolve_focus_point(focus: Option<Focus>) -> Ge3DPoint {
+fn resolve_focus_point(focus: Option<Focus>, sim_world: &ee_sim::World) -> Ge3DPoint {
     match focus {
         None => Ge3DPoint::default(),
         Some(Focus::Tile(tx, ty)) => {
             let x = tx as f32 + 0.5;
             let y = 0.5 + ty as f32;
-            let z = super::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32 + 0.3;
+            let z = super::map::terrain_in(sim_world).mesh_z(x, y) + 0.3;
             Ge3DPoint::new(x, y, z)
         }
         Some(Focus::Model { model, volumes, scale, focus, location }) => {
@@ -78,29 +78,31 @@ fn resolve_focus_point(focus: Option<Focus>) -> Ge3DPoint {
 /// `GetUnitPoint`: a unit's model centre at its camera-focus height (scaled, at its location), else its tile's
 /// centre just above the terrain.
 pub(super) fn unit_point_in(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     key: super::records::UnitKey,
+    sim_world: &ee_sim::World,
 ) -> Ge3DPoint {
-    let focus = owner.inspect(|world| read_focus(world, key.resolve(world)?));
-    resolve_focus_point(focus)
+    let focus = (|world: &ee_sim::World| read_focus(world, key.resolve(world)?))(sim_world);
+    resolve_focus_point(focus, sim_world)
 }
 
 /// `EEWorld::SetCameraTransformation`: the world's camera, unless a scenario camera move is running: the
 /// transformation, its view line, yaw and pitch. Whether it was set (the viewport's camera then follows).
 fn set_world_camera(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     view: &ee_base::math::types::GeTransformation,
+    sim_world: &ee_sim::World,
 ) -> bool {
-    let manager = crate::gamecpp::records::world_fields().mScenarioManager as P;
+    let manager = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
-        if owner.inspect(|world| world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera)).unwrap_or(false) {
+        if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
             return false;
         }
     }
     let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let yaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
     let pitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-    crate::gamecpp::records::with_world_rts_mut(|w| {
+    crate::gamecpp::records::with_world_rts_mut(&sim_world.shared, |w| {
         w.mTransformation = *view;
         w.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
         w.mLine.direction = direction;
@@ -113,17 +115,22 @@ fn set_world_camera(
 /// `Update`: the camera's frame (ee_game app camera.rs over the host, camera_io.rs); when it moved, the view to the
 /// world and the viewport (the orthographic size, the field of view, the clipping distances) and the mini map's
 /// view; CAMU before and after (TEST ONLY).
-pub(crate) fn update(owner: &dyn ee_sim::world::game_hooks::GameWorld, session: &SharedWorld, elapsed: f32) {
+pub(crate) fn update(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    session: &SharedWorld,
+    elapsed: f32,
+    sim_world: &mut ee_sim::World,
+) {
     let targets = &session.camera;
-    let mut host = CameraIoHost::new(owner, targets);
+    let mut host = CameraIoHost::new(sim_world.shared.clone(), owner, targets);
     capture(session, &host, 0, elapsed);
     let mut size = 0f32;
     let (action, view) = host.apply(|f, h| {
-        let action = camera::update(f, h, elapsed, &mut size);
+        let action = camera::update(f, h, elapsed, &mut size, sim_world);
         (action, f.mView)
     });
     if action != EE_APP_CAMERA_UPDATE_DONE {
-        let camera_set = set_world_camera(owner, &view);
+        let camera_set = set_world_camera(owner, &view, sim_world);
         let vp = super::rast::update_game_viewport(|vp| {
             if action == EE_APP_CAMERA_UPDATE_ORTHO {
                 // GERectangle(-size, -size, size, size): left, top, right, bottom
@@ -138,8 +145,8 @@ pub(crate) fn update(owner: &dyn ee_sim::world::game_hooks::GameWorld, session: 
         });
         targets.set_projection(vp, super::orthographic());
         host.apply(|f, h| camera::set_clipping_distances(f, h));
-        if crate::rts::minimap::installed() {
-            super::minimap::refresh_view();
+        if sim_world.shared.minimap.installed() {
+            super::minimap::refresh_view(sim_world);
         }
         super::globals::set!(gB529066, false);
         targets.set_following(false);
@@ -206,7 +213,7 @@ fn capture(session: &SharedWorld, host: &CameraIoHost<'_>, phase: u32, elapsed: 
         return;
     }
     let mut r = camera_pose(session, &host.snapshot(), phase, elapsed);
-    let keys = super::camera_io::keys().clone();
+    let keys = session.camera.keys().clone();
     r.u32(keys.len() as u32);
     for k in keys {
         matrix(&mut r, &k.mT00);

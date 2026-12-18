@@ -27,7 +27,7 @@ fn rotates_turning_ghosts_or_selected_units() {
     });
     let mut f = Fake::default();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
-    rotate(&mut f, 0.5, owner, &session);
+    owner.command(|sim_world| rotate(&mut f, 0.5, owner, &session, sim_world));
     assert!(std::sync::LazyLock::get(&session.ghost_units).is_some());
     assert!(f.calls().is_empty());
     owner.update(std::panic::Location::caller(), |world| {
@@ -47,7 +47,7 @@ fn rotates_turning_ghosts_or_selected_units() {
     f.answer("sh_editor_selected_count", &[1]).answer("sh_editor_selected", &[0x70]);
     f.answer("sh_unit_has_complex", &[1]).answer("sh_unit_turns", &[1]);
     let session = ee_sim::world::game_hooks::SharedWorld::default();
-    rotate(&mut f, 0.25, owner, &session);
+    owner.command(|sim_world| rotate(&mut f, 0.25, owner, &session, sim_world));
     assert!(std::sync::LazyLock::get(&session.ghost_units).is_none());
     assert!(f.calls().ends_with("sh_tr_from_unit(112)\nsh_tr_orient(0.25)\nsh_tr_to_unit(112)"));
 }

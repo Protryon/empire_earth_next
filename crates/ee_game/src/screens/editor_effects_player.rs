@@ -26,17 +26,17 @@ pub struct PlayerTypes {
 }
 
 impl PlayerTypes {
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
+    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
         let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
+                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
                 if let Some(s) = c.choice(0).selected {
                     self.family.current.store(s, Ordering::Relaxed);
                 }
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
-                self.update_name(c);
+                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
+                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                self.update_name(c, sim_world);
             }
             EE_SCREENS_SEET_STORE => {
                 if let Some(s) = c.choice(0).selected {
@@ -45,8 +45,8 @@ impl PlayerTypes {
                 }
                 let p = c.player(0);
                 c.fields.mPlayer = p as u32;
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
-                self.sub(c, cur(), EE_SCREENS_SEET_STORE);
+                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+                self.sub(c, cur(), EE_SCREENS_SEET_STORE, sim_world);
             }
             EE_SCREENS_SEET_HIDE => {
                 c.hide(Caption, 0);
@@ -54,43 +54,50 @@ impl PlayerTypes {
                 c.hide(Caption, 2);
                 c.display_player(0, false);
                 c.hide_choice(0);
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
+                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
             }
             EE_SCREENS_SEET_LOAD => {
                 let action = c.fields.mPlayerAction;
                 load_action(c, &self.family, action as u32);
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
+                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
                 let p = c.fields.mPlayer;
                 c.set_player(0, p as u32);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
+                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
             }
             EE_SCREENS_SEET_SHOW => {
-                show_actions(c, IDS_PLAYER_EFFECT, 210.0, IDS_TRIGGER_PLAYER_EFFECT_FIRST, IDS_MINI_MAP_FLARE);
-                label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0);
+                show_actions(
+                    c,
+                    IDS_PLAYER_EFFECT,
+                    210.0,
+                    IDS_TRIGGER_PLAYER_EFFECT_FIRST,
+                    IDS_MINI_MAP_FLARE,
+                    sim_world,
+                );
+                label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0, sim_world);
                 c.locate_player(0, 220.0, 666.0);
                 c.player_flags(0, 0x80);
                 c.display_player(0, true);
             }
-            EE_SCREENS_SEET_UPDATE_NAME => self.update_name(c),
+            EE_SCREENS_SEET_UPDATE_NAME => self.update_name(c, sim_world),
             _ => {}
         }
     }
 
     /// `UpdateName`: `<first word of the action> <player> <detail>` (the other player and stance, the attribute,
     /// the technology added or removed, the amount).
-    fn update_name<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>) {
-        if !default_named(c) {
+    fn update_name<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
+        if !default_named(c, sim_world) {
             return;
         }
         let p = c.player(0);
-        let player = player_name(c, p);
+        let player = player_name(c, p, sim_world);
         let cur = self.family.current.load(Ordering::Relaxed);
-        let action = c.string(cur.wrapping_add(IDS_TRIGGER_PLAYER_EFFECT_FIRST));
+        let action = c.string(cur.wrapping_add(IDS_TRIGGER_PLAYER_EFFECT_FIRST), sim_world);
         let mut detail = Vec::new();
         match cur {
             DIPLOMACY => {
                 let other = c.player(1);
-                detail = player_name(c, other);
+                detail = player_name(c, other, sim_world);
                 detail.push(b' ');
                 detail.extend_from_slice(c.choice(5).text());
             }
@@ -109,17 +116,17 @@ impl PlayerTypes {
         name.push(b' ');
         name.extend_from_slice(&detail);
         name.push(b'>');
-        rename(c, &name);
+        rename(c, &name, sim_world);
     }
 
-    fn sub<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: u32) {
+    fn sub<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut ee_sim::World) {
         match k {
-            SCRIPT_CAMERA => camera(c, slot),
-            DIPLOMACY => diplomacy(c, slot),
-            ATTRIBUTE => attribute(c, slot),
-            TECH_TREE => self.technology(c, slot),
-            CIV_POINTS => civ_points(c, slot),
-            MINI_MAP_FLARE => flare(c, slot),
+            SCRIPT_CAMERA => camera(c, slot, sim_world),
+            DIPLOMACY => diplomacy(c, slot, sim_world),
+            ATTRIBUTE => attribute(c, slot, sim_world),
+            TECH_TREE => self.technology(c, slot, sim_world),
+            CIV_POINTS => civ_points(c, slot, sim_world),
+            MINI_MAP_FLARE => flare(c, slot, sim_world),
             // victory, defeat, the camera fades, visibility on and off
             0..=11 => match slot {
                 EE_SCREENS_SEET_LOAD => {
@@ -134,7 +141,7 @@ impl PlayerTypes {
     }
 
     /// `EESETSETPlayerTechnology`: add (`mRadioButtons[2]`) or remove (`[3]`) the technology (`mEffectComboBoxes[1]`).
-    fn technology<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
+    fn technology<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
@@ -162,11 +169,11 @@ impl PlayerTypes {
                 c.check(if add { 2 } else { 3 });
             }
             EE_SCREENS_SEET_SHOW => {
-                let lines = c.technology_lines(&self.technologies);
+                let lines = c.technology_lines(&self.technologies, sim_world);
                 radio(c, 2, IDS_TRIGGER_EDITOR_ADD, 405.0, 616.0);
                 let y = c.radio_edge(2, 3) + 1.0;
                 radio(c, 3, IDS_SE_REMOVE, 405.0, y);
-                label(c, 3, IDS_TECHNOLOGY, 405.0, 666.0, 254.0, 20.0);
+                label(c, 3, IDS_TECHNOLOGY, 405.0, 666.0, 254.0, 20.0, sim_world);
                 let y = c.bottom(Caption, 3) + 3.0;
                 c.show_choice(5, [405.0, y], 254, lines);
                 c.player_flags(0, 0x98);
@@ -177,7 +184,7 @@ impl PlayerTypes {
 }
 
 /// `EESETSETPlayerCivPoint`: the amount (`mEditBoxes[0]`).
-fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
+fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             let n = c.amount().value();
@@ -193,7 +200,7 @@ fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.set_amount(n as i32);
         }
         EE_SCREENS_SEET_SHOW => {
-            label(c, 3, IDS_AMOUNT, 405.0, 641.0, 75.0, 20.0);
+            label(c, 3, IDS_AMOUNT, 405.0, 641.0, 75.0, 20.0, sim_world);
             let y = (f64::from(c.bottom(Caption, 3)) + 5.0) as f32;
             c.set_amount(1);
             c.show_amount(405.0, y);
@@ -204,7 +211,7 @@ fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 }
 
 /// `EESETSETPlayerDiplomacy`: the other player (`mPlayers[1]`) and the stance (`mEffectComboBoxes[1]`).
-fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
+fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             let other = c.player(1);
@@ -228,18 +235,18 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_SHOW => {
             c.set_rect(Caption, 3, 405.0, 666.0, 20.0, 20.0);
-            c.text_id(3, IDS_TO);
+            c.text_id(3, IDS_TO, sim_world);
             c.align(3, TextAlignment::Center);
             c.show(Caption, 3);
             let x = c.right(Caption, 3) + 10.0;
-            label(c, 4, IDS_SE_PLAYER, x, 641.0, 175.0, 20.0);
+            label(c, 4, IDS_SE_PLAYER, x, 641.0, 175.0, 20.0, sim_world);
             c.locate_player(1, x, 666.0);
             c.player_flags(1, 0x99);
             c.display_player(1, true);
             let y = c.player_rect(1)[3] + 5.0;
-            label(c, 5, IDS_TRIGGER_EDITOR_DIPLOMACY, x, y, 100.0, 20.0);
+            label(c, 5, IDS_TRIGGER_EDITOR_DIPLOMACY, x, y, 100.0, 20.0, sim_world);
             let y = c.bottom(Caption, 5) + 3.0;
-            c.show_choice_ids(5, [x, y], 100, IDS_ALLIED..=IDS_TRIGGER_ENEMY);
+            c.show_choice_ids(5, [x, y], 100, IDS_ALLIED..=IDS_TRIGGER_ENEMY, sim_world);
             c.player_flags(0, 0x99);
         }
         _ => {}
@@ -251,7 +258,7 @@ const STAT_BASE: u32 = 0x79e0;
 
 /// `EESETSETPlayerResource`: the attribute (`mEffectComboBoxes[1]`), the mode (`mComboBoxes[2]`), the amount
 /// (`mEditBoxes[0]`).
-fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
+fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             if let Some(s) = c.choice(5).selected {
@@ -285,22 +292,22 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.set_amount(n as i32);
         }
         EE_SCREENS_SEET_SHOW => {
-            label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE, 405.0, 641.0, 75.0, 20.0);
+            label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE, 405.0, 641.0, 75.0, 20.0, sim_world);
             let x = c.right(Caption, 3) + 5.0;
             let mut lines = Vec::new();
             for i in 0..=10 {
-                lines.push(c.string(i + IDS_TRIGGER_RESOURCE_FIRST));
+                lines.push(c.string(i + IDS_TRIGGER_RESOURCE_FIRST, sim_world));
             }
-            let variable = c.string(IDS_VARIABLE);
+            let variable = c.string(IDS_VARIABLE, sim_world);
             for j in 0..10 {
                 let mut line = variable.clone();
                 line.extend_from_slice(j.to_string().as_bytes());
                 lines.push(line);
             }
             for j in IDS_RESOURCE_NAME_FIRST..=IDS_RESOURCE_NAME_IRON {
-                let first = c.string(j);
+                let first = c.string(j, sim_world);
                 for which in [IDS_SENT, IDS_RECEIVED] {
-                    let second = c.string(which);
+                    let second = c.string(which, sim_world);
                     let mut line = first.clone();
                     line.push(b' ');
                     line.extend_from_slice(&second);
@@ -309,16 +316,16 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
             for j in IDS_BUILDINGS_LOST..=IDS_STAT_FOR_FUTURE_USE6 {
                 let future = matches!(j.wrapping_sub(STAT_BASE), 22 | 23);
-                lines.push(c.string(if future { IDS_STAT_FOR_FUTURE_USE6 } else { j }));
+                lines.push(c.string(if future { IDS_STAT_FOR_FUTURE_USE6 } else { j }, sim_world));
             }
             for i in 0..=5 {
-                lines.push(c.string(i + IDS_TRIGGER_PLAYER_SETTING_FIRST));
+                lines.push(c.string(i + IDS_TRIGGER_PLAYER_SETTING_FIRST, sim_world));
             }
             c.show_choice(5, [x, 641.0], 125, lines);
             let y = c.bottom(Caption, 3) + 3.0;
-            c.show_choice_ids(2, [x, y], 165, IDS_TO_EXACTLY..=IDS_TO_DECREASE_BY);
+            c.show_choice_ids(2, [x, y], 165, IDS_TO_EXACTLY..=IDS_TO_DECREASE_BY, sim_world);
             let y = c.choice_rect(2)[3] + 5.0;
-            label(c, 4, IDS_AMOUNT, x, y, 75.0, 20.0);
+            label(c, 4, IDS_AMOUNT, x, y, 75.0, 20.0, sim_world);
             let x = c.choice_rect(2)[2] - 60.0;
             c.set_amount(0);
             c.show_amount(x, y);
@@ -337,13 +344,14 @@ fn load_area_object<H: SeplHost + ?Sized>(
     scen: u32,
     area: bool,
     which: (u32, u32),
+    sim_world: &mut ee_sim::World,
 ) {
     if area {
         c.check(radio);
     } else {
         c.check(radio + 1);
     }
-    c.fill_area_object(label, scen, area);
+    c.fill_area_object(label, scen, area, sim_world);
     c.select_target(scen, if area { which.0 } else { which.1 });
 }
 
@@ -364,7 +372,7 @@ fn player_below<H: SeplHost + ?Sized>(c: &mut Fx<H>, x: f32, label_y: f32, picke
 
 /// `EESETSETPlayerView` (the script camera): move to (`mRadioButtons[0..2]`, `mScenarioComboBoxes[1]`), face
 /// (`[2..4]`, `[2]`), follow and track (`mCheckBoxes[1]`, `[0]`), the scroll speed and zoom sliders (`[0]`, `[1]`).
-fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
+fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             let area = c.radio_checked(0);
@@ -421,14 +429,22 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let p = c.fields.mPlayer;
             c.set_player(0, p as u32);
             let e = c.fields;
-            load_area_object(c, 0, 3, 1, e.mUsesLocationArea, (e.mLocationArea as u32, e.mLocationObject as u32));
-            load_area_object(c, 2, 4, 2, e.mUsesTargetArea, (e.mTargetArea as u32, e.mTargetObject as u32));
+            load_area_object(
+                c,
+                0,
+                3,
+                1,
+                e.mUsesLocationArea,
+                (e.mLocationArea as u32, e.mLocationObject as u32),
+                sim_world,
+            );
+            load_area_object(c, 2, 4, 2, e.mUsesTargetArea, (e.mTargetArea as u32, e.mTargetObject as u32), sim_world);
             c.set_checked(1, e.mIsAttack);
             c.set_checked(0, e.mUsesFavorites);
-            c.set_slider(0, e.mIntValue1 as i32);
-            c.fire_range(0);
-            c.set_slider(1, e.mIntValue2 as i32);
-            c.fire_range(1);
+            c.set_slider(0, e.mIntValue1 as i32, sim_world);
+            c.fire_range(0, sim_world);
+            c.set_slider(1, e.mIntValue2 as i32, sim_world);
+            c.fire_range(1, sim_world);
             c.bind_pair(0, RadioAction::Camera);
             c.bind_pair(2, RadioAction::Camera);
         }
@@ -439,9 +455,9 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.radio_edge(1, 3) + 3.0;
             dashes(c, 3, 220.0, y);
             let y = c.bottom(Caption, 3) + 1.0;
-            c.show_target(1, [220.0, y], 0xaf, None);
+            c.show_target(1, [220.0, y], 0xaf, None, sim_world);
             player_below(c, 10.0, 690.0, 713.0);
-            label(c, 5, IDS_MOVE_CAMERA, 220.0, 616.0, 175.0, 20.0);
+            label(c, 5, IDS_MOVE_CAMERA, 220.0, 616.0, 175.0, 20.0, sim_world);
             let x = c.right(Caption, 5) + 5.0;
             radio(c, 2, IDS_USE_AREA, x, 641.0);
             let y = c.radio_edge(2, 3) + 1.0;
@@ -449,32 +465,32 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let (x, y) = (c.right(Caption, 5) + 5.0, c.radio_edge(3, 3) + 3.0);
             dashes(c, 4, x, y);
             let y = c.bottom(Caption, 4) + 1.0;
-            c.show_target(2, [x, y], 0xaf, None);
+            c.show_target(2, [x, y], 0xaf, None, sim_world);
             player_below(c, 10.0, 690.0, 713.0);
             let x = c.right(Caption, 5) + 5.0;
-            label(c, 6, IDS_FACE_CAMERA, x, 616.0, 175.0, 20.0);
+            label(c, 6, IDS_FACE_CAMERA, x, 616.0, 175.0, 20.0, sim_world);
             let x = c.right(Caption, 6) + 5.0;
             c.show_check(1, Some(IDS_FOLLOW), x, 616.0, 100);
             c.show_check(0, Some(IDS_TRACK), x + 109.0, 616.0, 100);
             let (x, y) = (c.right(Caption, 6) + 5.0, c.radio_edge(3, 3) + 3.0);
-            label(c, 8, IDS_ZOOM_LEVEL, x, y, 140.0, 20.0);
+            label(c, 8, IDS_ZOOM_LEVEL, x, y, 140.0, 20.0, sim_world);
             let x2 = c.right(Caption, 8) + 1.0;
             c.set_rect(Caption, 10, x2, y, 70.0, 20.0);
             c.show(Caption, 10);
             let y = c.bottom(Caption, 8) + 1.0;
             c.set_rect(Slider, 1, x, y, 210.0, 20.0);
-            c.range(1, 0, 0x65);
+            c.range(1, 0, 0x65, sim_world);
             c.show(Slider, 1);
             c.set_role(1, SliderRole::Zoom);
             let v = c.slider(1);
             c.number(10, v.wrapping_sub(10));
-            label(c, 7, IDS_SCROLL_SPEED, x, 641.0, 140.0, 20.0);
+            label(c, 7, IDS_SCROLL_SPEED, x, 641.0, 140.0, 20.0, sim_world);
             let x2 = c.right(Caption, 7) + 1.0;
             c.set_rect(Caption, 9, x2, 641.0, 70.0, 20.0);
             c.show(Caption, 9);
             let y = c.bottom(Caption, 7) + 1.0;
             c.set_rect(Slider, 0, x, y, 210.0, 20.0);
-            c.range(0, 0, 100);
+            c.range(0, 0, 100, sim_world);
             c.show(Slider, 0);
             c.set_role(0, SliderRole::Scroll);
             let v = c.slider(0);
@@ -485,7 +501,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 }
 
 /// `EESETSETMiniMapFlare`: the flare's area or object (`mRadioButtons[0..2]`, `mScenarioComboBoxes[1]`).
-fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
+fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             let area = c.radio_checked(0);
@@ -508,7 +524,15 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let p = c.fields.mPlayer;
             c.set_player(0, p as u32);
             let e = c.fields;
-            load_area_object(c, 0, 3, 1, e.mUsesLocationArea, (e.mLocationArea as u32, e.mLocationObject as u32));
+            load_area_object(
+                c,
+                0,
+                3,
+                1,
+                e.mUsesLocationArea,
+                (e.mLocationArea as u32, e.mLocationObject as u32),
+                sim_world,
+            );
             c.bind_pair(0, RadioAction::Camera);
         }
         EE_SCREENS_SEET_SHOW => {
@@ -518,7 +542,7 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let x = c.radio_edge(1, 2) + 10.0;
             dashes(c, 3, x, 641.0);
             let y = c.bottom(Caption, 3) + 1.0;
-            c.show_target(1, [x, y], 0xaf, None);
+            c.show_target(1, [x, y], 0xaf, None, sim_world);
             player_below(c, 220.0, 641.0, 666.0);
         }
         _ => {}

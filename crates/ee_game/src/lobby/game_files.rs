@@ -65,13 +65,13 @@ pub fn read(mode: GameMode, name: &str) -> Result<Vec<u8>, String> {
 /// The seats of the file `name` of `mode`, from its header's options; `None` when its header cannot be read (or for
 /// a random map).
 #[cfg(not(test))]
-pub fn file_seats(mode: GameMode, name: &str) -> Option<FileSeats> {
+pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Option<FileSeats> {
     use crate::gamecpp::{global_objects as gobj, persist_parts, records, wstr};
     let (folder, _) = folder(mode)?;
     let directory = format!("{folder}\\");
     let file = crate::screens::ui15a_direct::find_save_game_file(name.as_bytes(), directory.as_bytes()).ok()?;
-    let header = persist_parts::Header::new();
-    let loaded = persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut std::ffi::c_void, file) == 0;
+    let header = persist_parts::Header::new(sim_world);
+    let loaded = persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut std::ffi::c_void, file, sim_world) == 0;
     let seats = loaded.then(|| {
         let options = persist_parts::hdr_options(header.0);
         let player = |index: usize| records::options_player(gobj::opt_slot(options, index as u32));

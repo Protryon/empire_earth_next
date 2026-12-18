@@ -18,7 +18,7 @@ struct Replay<'a> {
 }
 
 impl SeHost for Replay<'_> {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
         let want = self.calls.next().unwrap_or_else(|| panic!("{}: an extra call {op} {a} {b}", self.case));
         assert_eq!([op, a, b], want[..3], "{}", self.case);
         want[3]
@@ -47,12 +47,13 @@ fn blocks() -> Vec<(&'static str, Vec<[u32; 4]>)> {
 
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let blocks = blocks();
     let mut seen = [0u32; 23];
     for (header, expected) in &blocks {
         let code: u32 = header.split(' ').nth(2).unwrap().parse().unwrap();
         let mut h = Replay { calls: expected.iter(), case: header };
-        assert_eq!(dispatch(&mut h, code), Some(0), "{header}");
+        assert_eq!(dispatch(&mut h, code, sim_world), Some(0), "{header}");
         assert!(h.calls.next().is_none(), "{header}: calls left");
         seen[(code - EE_SCREENS_SE_SHOW_TAB) as usize] += 1;
     }
@@ -95,7 +96,7 @@ struct Record {
 }
 
 impl SeHost for Record {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
         self.calls.push([op, a, b]);
         match op {
             EE_SCREENS_SE_OP_ENTITY_ID => self.id,
@@ -112,26 +113,29 @@ impl SeHost for Record {
 
 #[test]
 fn a_unit_list_pick_past_the_selection_centres_nothing() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Record { selection: 2, units: 2, ..Default::default() };
-    dispatch(&mut h, EE_SCREENS_SE_OBJECT_UNIT_SELECT);
+    dispatch(&mut h, EE_SCREENS_SE_OBJECT_UNIT_SELECT, sim_world);
     assert!(!h.calls.iter().any(|c| c[0] == EE_SCREENS_SE_OP_CENTER_ON_UNIT));
     let mut h = Record { selection: 1, units: 2, ..Default::default() };
-    dispatch(&mut h, EE_SCREENS_SE_OBJECT_UNIT_SELECT);
+    dispatch(&mut h, EE_SCREENS_SE_OBJECT_UNIT_SELECT, sim_world);
     assert_eq!(h.calls.last(), Some(&[EE_SCREENS_SE_OP_CENTER_ON_UNIT, 1, 0]));
 }
 
 #[test]
 fn a_combo_box_without_a_selection_leaves_rectangle_mode() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Record { selection: u32::MAX, ..Default::default() };
-    dispatch(&mut h, EE_SCREENS_SE_AREA_CHECK);
+    dispatch(&mut h, EE_SCREENS_SE_AREA_CHECK, sim_world);
     assert_eq!(h.calls.last(), Some(&[EE_SCREENS_SE_OP_AREA_MODE, 0, 0]));
 }
 
 #[test]
 fn another_forms_code_is_not_the_editors() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Record::default();
-    assert_eq!(dispatch(&mut h, 0x2418), None);
-    assert_eq!(dispatch(&mut h, 0x242f), None);
-    assert_eq!(dispatch(&mut h, 0x2400), None);
+    assert_eq!(dispatch(&mut h, 0x2418, sim_world), None);
+    assert_eq!(dispatch(&mut h, 0x242f, sim_world), None);
+    assert_eq!(dispatch(&mut h, 0x2400, sim_world), None);
     assert!(h.calls.is_empty());
 }

@@ -206,9 +206,9 @@ impl AreaLaunch {
     }
 
     #[cfg(test)]
-    pub(super) fn observe(&mut self, owner: &dyn GameWorld) {
+    pub(super) fn observe(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         if let Some(at) = self.observation() {
-            OrderObservation::StartPoint(at).emit(owner);
+            OrderObservation::StartPoint(at).emit(owner, sim_world);
             owner.update(|world| self.after_point(world));
         }
     }
@@ -230,12 +230,12 @@ pub(super) fn impact_in(world: &mut World, step: &UnitSpell<'_>) -> Option<Place
     (graphic != 0).then(|| place(world, graphic, step.links.mTargetLocation, None))
 }
 
-pub(super) fn publish_impact(step: &mut UnitSpell<'_>, (at, effect): Placement) {
+pub(super) fn publish_impact(step: &mut UnitSpell<'_>, (at, effect): Placement, sim_world: &mut crate::World) {
     if step.capture {
-        OrderObservation::PlacedEffect { effect, at }.emit(step.owner);
+        OrderObservation::PlacedEffect { effect, at }.emit(step.owner, sim_world);
     }
     step.links.mEffectHandle.mValue = effect;
-    step.commit();
+    step.commit(sim_world);
 }
 
 #[cfg(test)]
@@ -253,9 +253,9 @@ mod tests {
     };
     use std::sync::Mutex;
 
-    fn launch(step: &UnitSpell<'_>) -> Option<Placement> {
+    fn launch(step: &UnitSpell<'_>, sim_world: &mut crate::World) -> Option<Placement> {
         let mut launch = step.owner.update(|world| AreaLaunch::prepare(world, step));
-        launch.observe(step.owner);
+        launch.observe(step.owner, sim_world);
         launch.result()
     }
 
@@ -276,16 +276,22 @@ mod tests {
 
     impl OutputSink for Scene {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.store.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for output in batch.into_records() {
                 if let Output::Effect { request: EffectRequest { place: EffectPlace::Between { .. }, .. }, .. } =
                     &output
                 {
                     self.store.shared().random.generate();
-                    self.store.update(|world| {
-                        if let Some(tile) = world.map_mut().and_then(|map| map.tile_mut(3, 4)) {
-                            tile.set_height(6.5);
+                    {
+                        let world = &mut *sim_world;
+                        {
+                            if let Some(tile) = world.map_mut().and_then(|map| map.tile_mut(3, 4)) {
+                                tile.set_height(6.5);
+                            }
                         }
-                    });
+                    };
                 }
                 self.outputs.lock().unwrap().push(output);
             }
@@ -313,6 +319,7 @@ mod tests {
 
     #[test]
     fn launch_and_delayed_placement_reserve_in_order_and_observe_different_heights() {
+        let sim_world = &mut crate::World::new();
         let mut world = terrain();
         let graphic = |kind| {
             world
@@ -335,12 +342,12 @@ mod tests {
         links.mTargetLocation = target;
         let mut step = UnitSpell::fixture(&scene, &class, links);
         step.capture = true;
-        assert_eq!(launch(&step), Some((Ge3DPoint { z: 0., ..target }, 1)));
+        assert_eq!(launch(&step, sim_world), Some((Ge3DPoint { z: 0., ..target }, 1)));
         step.class = staged;
-        assert_eq!(launch(&step), Some((target, 2)));
+        assert_eq!(launch(&step, sim_world), Some((target, 2)));
         let impact = step.owner.update(|world| impact_in(world, &step)).unwrap();
         assert_eq!(impact, (Ge3DPoint { z: 4.05, ..target }, 3));
-        publish_impact(&mut step, impact);
+        publish_impact(&mut step, impact, sim_world);
         assert_eq!(step.links.mEffectHandle.mValue, 3);
         let sea = Ge3DPoint { z: 0., ..target };
         let ground = Ge3DPoint { z: 4.05, ..target };
@@ -369,15 +376,16 @@ mod tests {
             ]
         );
         step.links.mCasterUnit = 0;
-        assert_eq!(launch(&step), None);
+        assert_eq!(launch(&step, sim_world), None);
         step.capture = false;
         step.class = class;
         step.links.mCasterUnit = unit as usize;
-        assert_eq!(launch(&step), Some((sea, 4)));
+        assert_eq!(launch(&step, sim_world), Some((sea, 4)));
     }
 
     #[test]
     fn scatter_observer_sees_empty_helper_without_world_borrow() {
+        let sim_world = &mut crate::World::new();
         use crate::world::{
             game_hooks::{GameSession, TestOwner},
             view_tests::FakeWorld,
@@ -413,7 +421,7 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
         let mut step = UnitSpell::fixture(owner.as_ref(), &class, links);
-        assert!(super::super::calamity_disease::start(&mut step));
+        assert!(super::super::calamity_disease::start(&mut step, sim_world));
         random.set_trace(None);
         let expected = ee_base::random::RandomStream::default();
         expected.set_seed(82);
@@ -455,7 +463,7 @@ mod tests {
         let admission = order.issue(&mut world);
         assert!(admission.accepted());
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
-        assert!(admission.finish(&scene));
+        assert!((&scene as &dyn GameWorld).update(|sim_world| admission.finish(&scene, sim_world)));
         let handle = scene.store.inspect(|world| world.active_casts.active_handle(0).unwrap());
         let outputs = scene.outputs.lock().unwrap();
         let mut events = outputs.iter().filter(|e| matches!(e, Output::Effect { .. } | Output::OrderMedia(_)));
@@ -517,6 +525,7 @@ mod tests {
 
     #[test]
     fn fire_attaches_to_the_target_and_plague_distinguishes_beams_from_fixed_endpoints() {
+        let sim_world = &mut crate::World::new();
         let mut world = World::new();
         let graphic = |kind| {
             world
@@ -542,8 +551,8 @@ mod tests {
         links.mCasterUnit = from as usize;
         links.mTargetUnit = to as usize;
         let fire = ClassSnapshot { kind: kind::FIRE, ..disease };
-        let start = |class: &ClassSnapshot, links| {
-            super::super::calamity_disease::start(&mut UnitSpell::fixture(&scene, class, links))
+        let mut start = |class: &ClassSnapshot, links| {
+            super::super::calamity_disease::start(&mut UnitSpell::fixture(&scene, class, links), sim_world)
         };
         assert!(start(&fire, links));
         assert!(start(&disease, links));

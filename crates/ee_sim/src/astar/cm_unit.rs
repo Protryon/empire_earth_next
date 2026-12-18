@@ -289,6 +289,7 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
 pub(super) fn schedule_wall(
     owner: &dyn crate::world::game_hooks::GameWorld,
     prepare: impl FnOnce(&mut crate::World) -> Option<(super::cm_capture::Query, Option<bool>)>,
+    sim_world: &mut crate::World,
 ) {
     use super::cm_capture::Query;
     use super::pm::{call_then, consume_call, PathCall};
@@ -316,9 +317,10 @@ pub(super) fn schedule_wall(
             Continue((Some((call, ())), query))
         },
         |world, _, query| Some(finish(world, query)),
+        sim_world,
     );
     if let (Some(call), Some(query)) = (pending, query) {
-        drop(call_then(owner, |_| (call, ()), |world, _| finish(world, query)));
+        drop(call_then(owner, |_| (call, ()), |world, _| finish(world, query), sim_world));
     }
 }
 
@@ -361,40 +363,55 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit.
-    pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
-        update_wall(owner, unit, crate::units::player_units::WallUpdate::Explicit(now));
+    pub fn update_wall_unit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        now: bool,
+        sim_world: &mut crate::World,
+    ) {
+        update_wall(owner, unit, crate::units::player_units::WallUpdate::Explicit(now), sim_world);
     }
 
-    pub(crate) fn update_wall(owner: &dyn GameWorld, unit: u64, request: crate::units::player_units::WallUpdate) {
-        schedule_wall(owner, |world| {
-            let now = request.timing(world, unit)?;
-            let u = UnitView::from_world_handle(world, unit);
-            let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
-            let ready = world.map().is_some()
-                && order_terrain(world).is_some_and(|r| !r.clearing && !r.tables().areas.is_empty());
-            let blocks = u.is_some_and(|u| {
-                !(u.is_complex() && u.complex_fields().mIsFoundation)
-                    && u.class_in(world)
-                        .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
-            });
-            let mut q = Query::in_world(world, Kind::UpdateWallUnit);
-            q.i(id);
-            q.i(now as i64);
-            if !ready || !blocks {
-                if q.on() {
-                    if let Some(r) = order_terrain(world) {
-                        q.state_in(world, r);
+    pub(crate) fn update_wall(
+        owner: &dyn GameWorld,
+        unit: u64,
+        request: crate::units::player_units::WallUpdate,
+        sim_world: &mut crate::World,
+    ) {
+        schedule_wall(
+            owner,
+            |world| {
+                let now = request.timing(world, unit)?;
+                let u = UnitView::from_world_handle(world, unit);
+                let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
+                let ready = world.map().is_some()
+                    && order_terrain(world).is_some_and(|r| !r.clearing && !r.tables().areas.is_empty());
+                let blocks = u.is_some_and(|u| {
+                    !(u.is_complex() && u.complex_fields().mIsFoundation)
+                        && u.class_in(world)
+                            .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
+                });
+                let mut q = Query::in_world(world, Kind::UpdateWallUnit);
+                q.i(id);
+                q.i(now as i64);
+                if !ready || !blocks {
+                    if q.on() {
+                        if let Some(r) = order_terrain(world) {
+                            q.state_in(world, r);
+                        }
                     }
+                    return Some((q, None));
                 }
-                return Some((q, None));
-            }
-            let mut tiles = Vec::new();
-            let note = footprint_note(world, unit, &mut tiles);
-            let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
-            drop(note);
-            crate::astar::cm_passes::queue_wall_tiles(world, &points);
-            Some((q, Some(now)))
-        });
+                let mut tiles = Vec::new();
+                let note = footprint_note(world, unit, &mut tiles);
+                let points: Vec<_> =
+                    tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
+                drop(note);
+                crate::astar::cm_passes::queue_wall_tiles(world, &points);
+                Some((q, Some(now)))
+            },
+            sim_world,
+        );
     }
 }
 

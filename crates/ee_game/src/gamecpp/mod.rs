@@ -222,10 +222,6 @@ pub enum EeGameCpp {
     CommDeleteDetached,
     EntryClientStartThreads = 6,
     EntryDeleteCommunicationsKeep,
-    EntryNewClient,
-    EntryNewServer,
-    EntryOptionsWriteLock,
-    EntryOptionsWriteUnlock,
     OptPlayer,
 }
 
@@ -235,20 +231,20 @@ pub use EeGameCpp as O;
 pub type P = usize;
 
 /// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
-pub fn pcolor(pl: P) -> [f32; 3] {
-    let c = records::with_player(pl, |p| p.objects.mColor);
+pub fn pcolor(pl: P, sim_world: &ee_sim::World) -> [f32; 3] {
+    let c = records::with_player(pl, |p| p.objects.mColor, sim_world);
     [c.red, c.green, c.blue]
 }
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
-pub(crate) fn unit_reference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) {
-    ee_sim::units::cu_fwd_view::unit_reference_in(owner, u as u64);
+pub(crate) fn unit_reference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
+    ee_sim::units::cu_fwd_view::unit_reference_in(owner, u as u64, sim_world);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
-pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) {
+pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
     // SAFETY: as `unit_reference`
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u as u64)
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u as u64, sim_world)
 }
 
 enum HostCmd<'a> {
@@ -262,7 +258,7 @@ enum HostCmd<'a> {
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
 }
 
-fn exec_host(cmd: HostCmd<'_>) -> isize {
+fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
     match cmd {
         HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
         #[cfg(not(test))]
@@ -274,7 +270,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
         }
         #[cfg(not(test))]
         HostCmd::DeleteUiManager(mgr) => {
-            crate::screens::ui_make::ui_manager_delete(mgr);
+            crate::screens::ui_make::ui_manager_delete(mgr, sim_world);
             0
         }
         #[cfg(not(test))]
@@ -284,6 +280,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0,
                 0,
                 None,
+                sim_world,
             );
             0
         }
@@ -294,8 +291,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     }
 }
 
-pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32) {
-    exec_host(HostCmd::MessageShow(title, text, flags));
+pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32, sim_world: &mut ee_sim::World) {
+    exec_host(HostCmd::MessageShow(title, text, flags), sim_world);
 }
 pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(not(test))]
@@ -303,8 +300,8 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
-    crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)
+pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
+    crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false, sim_world)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -358,24 +355,28 @@ pub(crate) fn brush_highlight_shown() -> bool {
 }
 
 /// Whether unit `u` is a complex unit currently marked as a foundation.
-pub(crate) fn is_foundation(u: P) -> bool {
-    let cx = records::complex_of(u);
-    cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation)
+pub(crate) fn is_foundation(u: P, sim_world: &ee_sim::World) -> bool {
+    let cx = records::complex_of(u, sim_world);
+    cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world)
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
-pub(crate) fn set_player_color(pl: P, color_index: usize) {
+pub(crate) fn set_player_color(pl: P, color_index: usize, sim_world: &mut ee_sim::World) {
     let c = ee_data::tables::player_color(color_index, 0);
-    records::with_player_mut(pl, |p| {
-        let po = &mut p.objects;
-        ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
-    });
+    records::with_player_mut(
+        pl,
+        |p| {
+            let po = &mut p.objects;
+            ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+        },
+        sim_world,
+    );
 }
 
 /// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
-pub(crate) fn fwrite_bytes(file: FileHandle, bytes: &[u8]) {
+pub(crate) fn fwrite_bytes(file: FileHandle, bytes: &[u8], sim_world: &mut ee_sim::World) {
     if !file.is_null() && !bytes.is_empty() {
-        exec_host(HostCmd::FwriteBytes(file, bytes));
+        exec_host(HostCmd::FwriteBytes(file, bytes), sim_world);
     }
 }
 
@@ -395,8 +396,9 @@ pub(crate) fn calamity_io_call(
     calamity: P,
     file: ee_base::fs::FileHandle,
     loading: bool,
+    sim_world: &ee_sim::World,
 ) -> i32 {
-    calamity_io::ee_gamecpp_calamity_io(db, core::ptr::with_exposed_provenance_mut(calamity), file, loading)
+    calamity_io::ee_gamecpp_calamity_io(db, core::ptr::with_exposed_provenance_mut(calamity), file, loading, sim_world)
 }
 
 pub fn h(op: O, p: P, a: &[i64]) -> i64 {
@@ -419,29 +421,13 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             entry_client_start_threads();
             0
         }
-        O::EntryNewClient => {
-            entry_new_client();
-            0
-        }
-        O::EntryNewServer => {
-            entry_new_server();
-            0
-        }
-        O::EntryOptionsWriteLock => {
-            entry_options_write_lock(true);
-            0
-        }
-        O::EntryOptionsWriteUnlock => {
-            entry_options_write_lock(false);
-            0
-        }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
     }
 }
 
 /// `player->GetName()`: the player's name (empty for no player).
-pub fn player_name(pl: P) -> Vec<u8> {
-    crate::civilization::profile::Text::Name.read(crate::sim_world::cell(), pl as u64)
+pub fn player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
+    crate::civilization::profile::Text::Name.read(pl as u64, sim_world)
 }
 
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
@@ -514,8 +500,8 @@ impl Drop for OwnedSpec {
 }
 
 /// Locks or unlocks `gWorld.mLobbyOptions`'s write lock.
-pub(crate) fn entry_options_write_lock(lock: bool) {
-    let l = ts_lock(global_objects::options_lock(records::lobby_options_ptr()));
+pub(crate) fn entry_options_write_lock(lock: bool, shared: &ee_sim::world::game_hooks::SharedWorld) {
+    let l = ts_lock(global_objects::options_lock(records::lobby_options_ptr(shared)));
     if lock {
         l.write_lock();
     } else {
@@ -576,8 +562,10 @@ pub(crate) fn player_class_media(
     pl: P,
     class_id: i32,
     op: ee_sim::units::upgrade_media::Request,
+    sim_world: &mut ee_sim::World,
 ) {
-    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, class_id as u32 as usize, op).submit(owner);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, class_id as u32 as usize, op)
+        .submit(owner, sim_world);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
@@ -591,8 +579,8 @@ pub(crate) fn preload_shutdown(preload: &ee_sim::world::preload::PreloadQueue) {
 }
 
 /// Write the same prefix as fputs, bounded by the borrowed string.
-pub(crate) fn write_dump_text(file: FileHandle, text: &str) {
-    fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes());
+pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
+    fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
 }
 
 /// Frees `gArtificialIntelligence`.
@@ -644,38 +632,38 @@ pub(crate) fn entry_client_start_threads() {
 }
 
 /// Replaces `world.mMap`, deleting any previous map.
-pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P) {
+pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, sim_world: &mut ee_sim::World) {
     let _ = w;
-    let old = records::world_rts().mMap as P;
+    let old = records::world_rts(&sim_world.shared).mMap as P;
     if old != 0 {
-        app_direct_ops::st_delete_map(owner, old);
+        app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    records::with_world_rts_mut(|r| r.mMap = core::ptr::with_exposed_provenance_mut(map));
+    records::with_world_rts_mut(&sim_world.shared, |r| r.mMap = core::ptr::with_exposed_provenance_mut(map));
 }
 
 pub(crate) use weather::delete_manager as delete_environment;
 
 /// Allocates a new `EEScenarioManager` handle.
-pub(crate) fn new_scenario_manager(owner: &crate::sim_world::WorldCell) -> P {
+pub(crate) fn new_scenario_manager(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> P {
     #[cfg(test)]
     let _ = owner;
     #[cfg(not(test))]
     {
-        app_direct_ops::scenario_manager_new(owner) as P
+        app_direct_ops::scenario_manager_new(owner, sim_world) as P
     }
     #[cfg(test)]
     0
 }
 
 /// Creates a new client communications object in `gCommunications`.
-pub(crate) fn entry_new_client() {
-    session_objs::client_new();
+pub(crate) fn entry_new_client(world_cell: &'static crate::sim_world::WorldCell) {
+    session_objs::client_new(world_cell);
 }
 
 /// Creates a new server communications object in `gCommunications`.
-pub(crate) fn entry_new_server() {
+pub(crate) fn entry_new_server(world_cell: &'static crate::sim_world::WorldCell) {
     let adapter = global_objects::with_settings(|p| p.mNetworkAdapter as u32);
-    session_objs::server_new(b"EEName", adapter, 0, 0, true, true);
+    session_objs::server_new(b"EEName", adapter, 0, 0, true, true, world_cell);
 }
 
 /// Deletes `gCommunications` (clearing the global when `detach` is true).
@@ -688,13 +676,13 @@ pub(crate) fn comm_delete(detach: bool) {
 pub(crate) use crate::campaign::{campaign_delete, campaign_new};
 
 /// Deletes `gGraphics`.
-pub(crate) fn gfx_delete() {
+pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
         let ptr = globals::swap!(gGraphics, core::ptr::null_mut());
         if !ptr.is_null() {
             if let Some(graphics) = crate::rts::graphics::GraphicsId::from_raw(ptr as usize) {
-                crate::rts::graphics::destruct_direct(graphics);
+                crate::rts::graphics::destruct_direct(graphics, sim_world);
             }
             drop(take_boxed::<crate::rts::graphics::EeRtsGraphicsFields>(ptr as P));
         }
@@ -702,8 +690,8 @@ pub(crate) fn gfx_delete() {
 }
 
 /// Computes sound attenuation/pan/pitch at `at` for `volume`.
-pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
-    ee_sim::units::uu_ffi::compute_sound_in(crate::sim_world::cell(), volume, at)
+pub(crate) fn compute_sound(volume: f32, at: [f32; 3], sim_world: &ee_sim::World) -> [f32; 3] {
+    ee_sim::units::uu_ffi::compute_sound_in(volume, at, sim_world)
 }
 
 /// Sets `gViewport`'s view rectangle.
@@ -742,12 +730,17 @@ pub(crate) fn screen_supports_32(target: ColorTarget, sid: u32) -> bool {
 }
 
 /// Clears the primary (`secondary=false`) or secondary (`secondary=true`) surface of `screen` to black.
-pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::types::GeRectangle) {
+pub(crate) fn rast_clear(
+    secondary: bool,
+    screen: u32,
+    rect: &ee_base::math::types::GeRectangle,
+    sim_world: &mut ee_sim::World,
+) {
     #[cfg(not(test))]
     {
         let r = rast::rast_on(screen);
         let surf = if secondary { r.secondary_surface() } else { r.primary_surface() };
-        exec_host(HostCmd::RastClear(surf, *rect));
+        exec_host(HostCmd::RastClear(surf, *rect), sim_world);
     }
     #[cfg(test)]
     let _ = (secondary, screen, rect);
@@ -760,10 +753,11 @@ pub(crate) fn pl_upgrade_media(
     idx: usize,
     load: bool,
     on_demand: i32,
+    sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::units::upgrade_media::Request;
     let request = if load { Request::Load(on_demand) } else { Request::Unload };
-    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner, sim_world);
 }
 
 /// OS window actions on `gGameWindow`: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
@@ -876,8 +870,20 @@ pub(crate) fn world_write_lock(lock: bool) {
     if !crate::sim_world::is_lock_ready() {
         return;
     }
+    // Paired legacy calls can run inside a command that already owns the
+    // writer. Only the outer owner may release it. A read guard alone still
+    // cannot be upgraded to a writer.
+    thread_local! {
+        static NESTED_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
     if lock {
-        crate::sim_world::write_lock();
+        if crate::sim_world::held_depths().1 != 0 {
+            NESTED_WRITES.with(|depth| depth.set(depth.get() + 1));
+        } else {
+            crate::sim_world::write_lock();
+        }
+    } else if NESTED_WRITES.with(|depth| depth.get() != 0) {
+        NESTED_WRITES.with(|depth| depth.set(depth.get() - 1));
     } else {
         crate::sim_world::write_unlock();
     }
@@ -919,28 +925,28 @@ pub(crate) fn orthographic() -> bool {
 }
 
 /// `unit->GetUnitID()` (0 for no unit).
-pub(crate) fn unit_id(unit: P) -> i64 {
+pub(crate) fn unit_id(unit: P, sim_world: &ee_sim::World) -> i64 {
     if unit == 0 {
         0
     } else {
-        records::with_unit_in(crate::sim_world::cell(), unit, |u| u.rts.mUnitID as i64)
+        records::with_unit_in(unit, |u| u.rts.mUnitID as i64, sim_world)
     }
 }
 
 /// `player->GetPlayerID()`.
-pub(crate) fn player_id(pl: P) -> i64 {
-    i64::from(records::player_id(pl))
+pub(crate) fn player_id(pl: P, sim_world: &ee_sim::World) -> i64 {
+    i64::from(records::player_id(pl, sim_world))
 }
 
 /// `EEUnitCast<EEComplexUnit>(u)`.
-pub(crate) fn complex_cast(u: P) -> P {
-    complex_cast_in(crate::sim_world::cell(), u)
+pub(crate) fn complex_cast(u: P, sim_world: &ee_sim::World) -> P {
+    complex_cast_in(u, sim_world)
 }
-pub(crate) fn complex_cast_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
+pub(crate) fn complex_cast_in(u: P, sim_world: &ee_sim::World) -> P {
     if u == 0 {
         return 0;
     }
-    let kind = records::with_unit_in(owner, u, |unit| unit.rts.mObjectKind.mValue as usize);
+    let kind = records::with_unit_in(u, |unit| unit.rts.mObjectKind.mValue as usize, sim_world);
     if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
         u
     } else {
@@ -949,29 +955,36 @@ pub(crate) fn complex_cast_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, 
 }
 
 /// `unit->GetUnitClass()`'s record.
-pub(crate) fn unit_class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
-    records::uc(records::unit_class(unit))
+pub(crate) fn unit_class_of<'a>(
+    unit: P,
+    sim_world: &ee_sim::World,
+) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
+    records::uc(records::unit_class(unit, sim_world))
 }
 
 /// `cx->mGoalQueues[index].mGoals`.
 pub(crate) fn with_goal_queue<R>(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     cx: P,
     index: usize,
     read: impl FnOnce(&ee_sim::units::goals::EeUnitsGoalQueue) -> R,
+    sim_world: &ee_sim::World,
 ) -> R {
-    owner
-        .inspect(|world| ee_sim::units::goals::with_queue_in(world, cx as u64, index, read))
-        .expect("live unit goal queue")
+    ee_sim::units::goals::with_queue_in(sim_world, cx as u64, index, read).expect("live unit goal queue")
 }
 
-pub(crate) fn goal_kind(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> u8 {
-    owner.inspect(|world| ee_sim::units::goal_obj::goal_kind_at_in(world, goal))
+pub(crate) fn goal_kind(goal: P, sim_world: &ee_sim::World) -> u8 {
+    ee_sim::units::goal_obj::goal_kind_at_in(sim_world, goal)
 }
 
 /// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`, else 0.
-pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P, kind: u8) -> P {
-    if goal != 0 && goal_kind(owner, goal) == kind {
+pub(crate) fn goal_cast(
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    goal: P,
+    kind: u8,
+    sim_world: &ee_sim::World,
+) -> P {
+    if goal != 0 && goal_kind(goal, sim_world) == kind {
         goal
     } else {
         0
@@ -1034,9 +1047,9 @@ pub(crate) fn opt_player_assign(dst: P, src: P) {
 }
 
 /// Posts an action to the event/screen dispatcher (`es_direct::post_action`).
-pub(crate) fn post_action(action: P) {
+pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::screens::es_direct::post_action(action);
+    crate::screens::es_direct::post_action(action, sim_world);
     #[cfg(test)]
     let _ = action;
 }
@@ -1083,22 +1096,23 @@ pub(crate) fn mouse_delete() {
 pub(crate) fn new_ui_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    sim_world: &mut ee_sim::World,
 ) {
     #[cfg(test)]
     let _ = (owner, session);
     #[cfg(not(test))]
     {
-        let mgr = crate::screens::ui_make::ui_manager_new(owner, session);
+        let mgr = crate::screens::ui_make::ui_manager_new(owner, session, sim_world);
         globals::set!(gUIManager, mgr);
     }
 }
 
 /// Deletes `gUIManager`.
-pub(crate) fn delete_ui_manager() {
+pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
         let mgr = globals::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
-        exec_host(HostCmd::DeleteUiManager(mgr));
+        exec_host(HostCmd::DeleteUiManager(mgr), sim_world);
     }
 }
 
@@ -1109,17 +1123,17 @@ pub(crate) fn graphics_release_scene() {
 }
 
 /// Clears the scenario editor selection if active.
-pub(crate) fn ui_editor_clear_selection() {
+pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        exec_host(HostCmd::UiEditorClearSelection);
+        exec_host(HostCmd::UiEditorClearSelection, sim_world);
     }
 }
 
 /// Sets a player's civilization name from a `UWideString` handle and marks it modified.
-pub(crate) fn pl_civ_set_name(pl: P, name: P) {
+pub(crate) fn pl_civ_set_name(pl: P, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
-    crate::civilization::profile::Change::Civilization(&name).apply(crate::sim_world::cell(), pl as u64);
+    crate::civilization::profile::Change::Civilization(&name).apply(pl as u64, sim_world);
 }
 
 /// Copies a player's `mHumanName` into `dst` (`UWideString` handle).

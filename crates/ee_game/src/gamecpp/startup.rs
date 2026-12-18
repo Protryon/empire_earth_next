@@ -215,8 +215,8 @@ fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
 }
 
 // the shutdown routines whose argument is not read (EEGraphicsShutdown)
-fn graphics_shutdown(_shutdown: bool) {
-    ee_gamecpp_startup_graphics_shutdown();
+fn graphics_shutdown(_shutdown: bool, sim_world: &mut ee_sim::World) {
+    ee_gamecpp_startup_graphics_shutdown(sim_world);
 }
 fn verify(ok: bool, line: i64) {
     crate::gamecpp::gameops_direct::verify(0, &[ok as i64, line], &[]);
@@ -315,15 +315,16 @@ pub fn ee_gamecpp_startup_part1(
     net_handle: ee_net::runtime::NetHandle,
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
+    sim_world: &mut ee_sim::World,
 ) -> bool {
     register_shutdown(super::entry::release_instance_mutex);
     ee_base::ts::initialize();
     ee_gamecpp_startup_thread_fp();
     ee_base::time::system_initialize();
     ee_gamecpp_startup_thread_fp();
-    let initialized = ee_gamecpp_startup_display();
+    let initialized = ee_gamecpp_startup_display(sim_world);
     if initialized {
-        ee_gamecpp_startup_graphics(&session.shared.camera);
+        ee_gamecpp_startup_graphics(&session.shared.camera, sim_world, cell);
         ee_gamecpp_startup_thread_fp();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
@@ -336,16 +337,16 @@ pub fn ee_gamecpp_startup_part1(
             let title = super::OwnedPtr::new(super::str_new(), super::str_free);
             super::wstr::resource(message.0, IDS_REQUIRES_SOUND as i32 as i64);
             super::wstr::resource(title.0, IDS_CANT_RUN as i32 as i64);
-            super::app_direct_ops::message_show_error(title.0, message.0);
+            super::app_direct_ops::message_show_error(title.0, message.0, sim_world);
             return false;
         }
         ee_gamecpp_startup_thread_fp();
         super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone());
         crate::iced_ui::start_lobby_service(&net_handle);
         ee_gamecpp_startup_thread_fp();
-        ee_gamecpp_startup_database(cell, &session.shared);
+        ee_gamecpp_startup_database(cell, &session.shared, sim_world);
         ee_gamecpp_startup_thread_fp();
-        let generators = ee_gamecpp_startup_game_objects(cell, session);
+        let generators = ee_gamecpp_startup_game_objects(cell, session, sim_world);
         ee_gamecpp_startup_thread_fp();
         super::app_direct_ops::new_user_interface(cell, generators, &session.shared);
         verify(crate::gamecpp::globals::have!(gUserInterface), 853);
@@ -355,7 +356,11 @@ pub fn ee_gamecpp_startup_part1(
 
 /// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
-pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ee_gamecpp_startup_graphics(
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) {
     super::texture_manager::start();
     verify(super::texture_manager::current().is_some(), 1332);
     ee_gamecpp_startup_video_mode(
@@ -363,9 +368,10 @@ pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::Camer
         480,
         (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) as u32,
         true,
+        sim_world,
     );
-    super::app_direct_ops::window_resize(640, 480);
-    let r = super::app_direct_ops::rast_activate_screen(false, ee_render::gestate::PixelFormatId::ZPrefer16);
+    super::app_direct_ops::window_resize(640, 480, sim_world);
+    let r = super::app_direct_ops::rast_activate_screen(false, ee_render::gestate::PixelFormatId::ZPrefer16, sim_world);
     verify(r == KESE_OK, 1346);
     set_game_view(camera, START_VIEW);
     render_states(screen(), true);
@@ -373,12 +379,13 @@ pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::Camer
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
     *HEIGHTS.lock().unwrap() = heights;
-    register_shutdown(graphics_shutdown);
+    let cell = world_cell;
+    register_shutdown(move |shutdown| cell.command(|sim_world| graphics_shutdown(shutdown, sim_world)));
 }
 
 /// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
 /// ...) in their order, and the list's shutdown.
-pub fn ee_gamecpp_startup_persistents() {
+pub fn ee_gamecpp_startup_persistents(sim_world: &ee_sim::World) {
     use super::persist_save::{
         PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
         PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
@@ -396,7 +403,7 @@ pub fn ee_gamecpp_startup_persistents() {
         PS_TAG_CALAMITIES,
         PS_TAG_ENVIRONMENT,
     ] {
-        super::persistent::register_type(tag);
+        super::persistent::register_type(tag, sim_world);
     }
     register_shutdown(shutdown_persistents);
 }
@@ -493,12 +500,12 @@ pub fn ee_gamecpp_startup_set_data_paths() {
 
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
 /// present). Construct it before publishing it to the resource managers.
-pub fn ee_gamecpp_startup_data_paths() {
+pub fn ee_gamecpp_startup_data_paths(sim_world: &mut ee_sim::World) {
     use crate::screens::file_archive;
     use ee_base::fs::spec::TempSpec;
 
     let mut data = ee_base::fs::path_obj::FsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
-    if super::app_direct_ops::data_archive_present() {
+    if super::app_direct_ops::data_archive_present(sim_world) {
         let mut archive_file = TempSpec::clone_from(data.directory(0).expect("startup path has one directory"));
         let mut name = b"data".to_vec();
         let ext = super::wstr::narrow::bytes(core::ptr::addr_of!(super::global_objects::gU530B88) as P);
@@ -548,33 +555,44 @@ pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTarget
 pub fn ee_gamecpp_startup_threads(
     owner: &'static crate::sim_world::WorldCell,
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    sim_world: &mut ee_sim::World,
 ) {
-    super::music_io::create();
+    super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
-    super::app_direct_ops::new_data_preloading(owner, &shared);
+    super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
     let physics = crate::physics::new_physics(
         owner,
         shared.clone(),
         crate::gamecpp::globals::get!(gGraphics) as usize,
         game_timer().clone(),
+        sim_world,
     );
     crate::gamecpp::globals::set!(gPhysics, physics.cast());
-    owner.update(std::panic::Location::caller(), |world| {
+    ({
+        let world = &mut *sim_world;
         if std::sync::Arc::ptr_eq(&world.shared, &shared) {
             world.publish_clock();
         }
     });
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let preload = shared.preload.clone();
-    register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&preload));
-    crate::sim_world::set_enforce_guard(true);
+    register_shutdown(move |_| {
+        owner.command(|sim_world| ee_gamecpp_startup_shutdown_threads(owner, &preload, sim_world))
+    });
+    crate::sim_world::set_enforce_guard(owner, true);
 }
 
 /// EESetVideoMode: the screen switched to the mode of that size and depth (optionally the lowest refresh above
 /// 60 Hz), the window resized and both surfaces cleared; nothing when the mode is already active.
-pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_refresh: bool) {
+pub fn ee_gamecpp_startup_video_mode(
+    width: u32,
+    height: u32,
+    bits: u32,
+    prefer_refresh: bool,
+    sim_world: &mut ee_sim::World,
+) {
     let screen = screen();
     let count = super::app_direct_ops::screen_mode_count(screen as u32);
     let mut refresh: u32 = 0;
@@ -612,18 +630,18 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
     }
     verify(index < count, 2477);
     super::app_direct_ops::screen_set_mode(screen as u32, index as u32);
-    super::app_direct_ops::window_resize(width as u32, height as u32);
-    let point = super::app_direct_ops::window_client_origin();
+    super::app_direct_ops::window_resize(width as u32, height as u32, sim_world);
+    let point = super::app_direct_ops::window_client_origin(sim_world);
     let origin = [point.x, point.y];
     let end = [
         origin[0] + super::gfxops_direct::window_size(false) as f32,
         origin[1] + super::gfxops_direct::window_size(true) as f32,
     ];
     if super::rast::rast_on(screen as u32).primary_surface().is_some() {
-        super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
+        super::rast_clear(false, screen as u32, &window_rect(&origin, &end), sim_world);
     }
     if super::rast::rast_on(screen as u32).secondary_surface().is_some() {
-        super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
+        super::rast_clear(true, screen as u32, &window_rect(&origin, &end), sim_world);
     }
     let mode = super::app_direct_ops::screen_mode(screen as u32, Some(index));
     ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
@@ -647,7 +665,7 @@ pub fn ee_gamecpp_startup_stop_sounds() {
 
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
 /// game state cleared under the world lock.
-pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
+pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     pause_graphics();
     stop_physics_timer();
     super::graphics_release_scene();
@@ -657,12 +675,12 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     if super::net::present() {
         super::comm_delete(true);
     }
-    let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
+    let w = crate::gamecpp::records::world_handle(&sim_world.shared);
     crate::gamecpp::app_direct::world_write_lock(w, true);
-    super::world::clear_g_world(owner);
-    crate::gamecpp::sim_calls::game_state_clear(owner);
+    super::world::clear_g_world(owner, sim_world);
+    crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
-    crate::gamecpp::records::with_world_fields_mut(|r| r.mGameScreenActive = false);
+    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = false);
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
@@ -670,10 +688,11 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
 pub fn ee_gamecpp_startup_part2(
     owner: &'static crate::sim_world::WorldCell,
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    sim_world: &mut ee_sim::World,
 ) {
-    ee_gamecpp_startup_threads(owner, shared);
+    ee_gamecpp_startup_threads(owner, shared, sim_world);
     ee_gamecpp_startup_thread_fp();
-    ee_gamecpp_startup_persistents();
+    ee_gamecpp_startup_persistents(sim_world);
     ee_gamecpp_startup_thread_fp();
 }
 
@@ -681,6 +700,7 @@ pub fn ee_gamecpp_startup_part2(
 pub fn ee_gamecpp_startup_menu_screen(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
+    sim_world: &mut ee_sim::World,
 ) {
     let screen = screen();
     super::window_os_op(1);
@@ -695,7 +715,7 @@ pub fn ee_gamecpp_startup_menu_screen(
     r.show_scene();
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
     let (w, hgt) = (super::posix_main::menu_width() as i64, super::posix_main::menu_height() as i64);
-    ee_gamecpp_startup_change_screen(owner, camera, w as u32, hgt as u32, false);
+    ee_gamecpp_startup_change_screen(owner, camera, w as u32, hgt as u32, false, sim_world);
     if let Some(m) = ee_base::input::system::mouse() {
         m.suspend();
     }
@@ -707,15 +727,15 @@ pub fn ee_gamecpp_startup_menu_screen(
 
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
-pub fn ee_gamecpp_startup_graphics_shutdown() {
+pub fn ee_gamecpp_startup_graphics_shutdown(sim_world: &mut ee_sim::World) {
     // a root someone still holds stays cached
     let _ = crate::graphics_owner::media().models.remove_all();
     super::texture_manager::clear();
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
-    super::app_direct_ops::screen_release_window();
+    super::app_direct_ops::screen_release_window(sim_world);
     *HEIGHTS.lock().unwrap() = LayoutHeights::default();
     super::utilities::display_clear();
-    super::app_direct_ops::delete_game_window();
+    super::app_direct_ops::delete_game_window(sim_world);
     ee_render::gfx::effect_batch::release_vertices();
     crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     super::texture_manager::stop();
@@ -737,7 +757,11 @@ fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), de
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
 /// data preloading and graphics threads shut down and deleted, the music manager and the user
 /// interface deleted.
-pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::PreloadQueue) {
+pub fn ee_gamecpp_startup_shutdown_threads(
+    owner: &crate::sim_world::WorldCell,
+    preload: &ee_sim::world::preload::PreloadQueue,
+    sim_world: &mut ee_sim::World,
+) {
     stop_physics_timer();
     super::comm_delete(false);
     pause_graphics();
@@ -756,20 +780,20 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
             // SAFETY: new_physics published a boxed object. Its worker is now
             // stopped and the global cleared, so the box is uniquely owned.
             let owner = unsafe { Box::from_raw(physics.cast::<crate::physics::EePhysicsObject>()) };
-            owner.destroy();
+            owner.destroy(sim_world);
         },
     );
     super::preload_shutdown(preload);
-    super::app_direct_ops::preload_delete(preload);
+    super::app_direct_ops::preload_delete(preload, sim_world);
     #[cfg(not(test))]
     if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
         crate::rts::graphics::shutdown_direct(graphics);
     }
-    super::gfx_delete();
+    super::gfx_delete(sim_world);
     super::music_io::shutdown();
-    super::app_direct_ops::user_interface_delete();
+    super::app_direct_ops::user_interface_delete(sim_world);
     crate::gamecpp::sim_calls::picker_reset();
-    crate::sim_world::set_enforce_guard(false);
+    crate::sim_world::set_enforce_guard(owner, false);
 }
 
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
@@ -780,8 +804,9 @@ pub fn ee_gamecpp_startup_change_screen(
     width: u32,
     height: u32,
     full_screen: bool,
+    sim_world: &mut ee_sim::World,
 ) {
-    let point = super::app_direct_ops::window_client_origin();
+    let point = super::app_direct_ops::window_client_origin(sim_world);
     let origin = [point.x, point.y];
     let screen = screen();
     let window_end = |o: &[f32; 2]| {
@@ -790,29 +815,30 @@ pub fn ee_gamecpp_startup_change_screen(
     let old_end = window_end(&origin);
     let precision = fp::precision();
     if super::rast::rast().is_activated() {
-        super::rast_clear(false, screen as u32, &window_rect(&origin, &old_end));
-        super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
-        super::app_direct_ops::screen_release_window();
+        super::rast_clear(false, screen as u32, &window_rect(&origin, &old_end), sim_world);
+        super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end), sim_world);
+        super::app_direct_ops::screen_release_window(sim_world);
         ee_render::gfx::effect_batch::release_vertices();
         crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     }
     let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 2978);
-    let r = super::app_direct_ops::screen_capture();
+    let r = super::app_direct_ops::screen_capture(sim_world);
     verify(r == KESE_OK, 2987);
     ee_gamecpp_startup_video_mode(
         width,
         height,
         (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) as u32,
         true,
+        sim_world,
     );
-    super::app_direct_ops::window_resize(width as u32, height as u32);
+    super::app_direct_ops::window_resize(width as u32, height as u32, sim_world);
     let format = if (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) == 16 {
         ee_render::gestate::PixelFormatId::ZPrefer16
     } else {
         ee_render::gestate::PixelFormatId::ZPrefer32
     };
-    let r = super::app_direct_ops::rast_activate_screen(full_screen, format);
+    let r = super::app_direct_ops::rast_activate_screen(full_screen, format, sim_world);
     verify(r == KESE_OK, 3004);
     if crate::gamecpp::globals::have!(gGraphics) {
         #[cfg(not(test))]
@@ -825,16 +851,16 @@ pub fn ee_gamecpp_startup_change_screen(
             }
         }
     }
-    let mut host = super::camera_io::CameraIoHost::new(owner, camera);
-    host.set_zoom(1.);
+    let mut host = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, camera);
+    host.set_zoom(1., sim_world);
     host.set_changed();
     set_game_view(camera, START_VIEW);
     render_states(screen, false);
     let end = window_end(&origin);
-    super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
+    super::rast_clear(false, screen as u32, &window_rect(&origin, &end), sim_world);
     let end = window_end(&origin);
-    super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
-    super::app_direct_ops::mouse_set_window_bounds();
+    super::rast_clear(true, screen as u32, &window_rect(&origin, &end), sim_world);
+    super::app_direct_ops::mouse_set_window_bounds(sim_world);
     let r = i64::from(super::texture_manager::refresh());
     verify(r == KESE_OK, 3070);
     super::db_media::button_reload();
@@ -858,15 +884,15 @@ fn rasterizer_count() -> i64 {
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
 /// resolution validated (800x600x16 as the fallback), the game window made and captured.
 #[inline(never)]
-pub fn ee_gamecpp_startup_display() -> bool {
-    let r = super::app_direct_ops::ge_initialize();
+pub fn ee_gamecpp_startup_display(sim_world: &mut ee_sim::World) -> bool {
+    let r = super::app_direct_ops::ge_initialize(sim_world);
     verify(r == KESE_OK, 3369);
     super::utilities::enumerate_display_devices();
     let count = rasterizer_count() as u32;
     let mut k: u32 = 0;
     while k < count {
         select_rasterizer(k as usize);
-        if super::app_direct_ops::rasterizer_is_preferred() {
+        if super::app_direct_ops::rasterizer_is_preferred(sim_world) {
             break;
         }
         k += 1;
@@ -875,7 +901,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         select_rasterizer(k as usize);
     } else {
         select_rasterizer(0);
-        super::app_direct_ops::pref_set_rasterizer_name();
+        super::app_direct_ops::pref_set_rasterizer_name(sim_world);
     }
     let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 3402);
@@ -913,7 +939,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
             s.mGameWindowHeight = ph;
         });
     } else {
-        super::app_direct_ops::game_size_from_preferences();
+        super::app_direct_ops::game_size_from_preferences(sim_world);
     }
     let modes = super::app_direct_ops::screen_mode_count(screen() as u32);
     let (w, hgt, bits) =
@@ -950,19 +976,19 @@ pub fn ee_gamecpp_startup_display() -> bool {
                 ((w * 4 / 5) as u32, (h * 4 / 5) as u32)
             }
         };
-        let r = super::app_direct_ops::create_game_window(origin[0], origin[1], ww, wh, 1);
+        let r = super::app_direct_ops::create_game_window(origin[0], origin[1], ww, wh, 1, sim_world);
         if r == KESE_OK {
             super::window_os_op(2);
         }
         r
     } else {
         let (dw, dh) = ((desktop.right - desktop.left) as u32, (desktop.bottom - desktop.top) as u32);
-        super::app_direct_ops::create_game_window(origin[0], origin[1], dw, dh, 0)
+        super::app_direct_ops::create_game_window(origin[0], origin[1], dw, dh, 0, sim_world)
     };
     verify(r == KESE_OK, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
     super::window_os_op(3);
-    let r = super::app_direct_ops::screen_capture();
+    let r = super::app_direct_ops::screen_capture(sim_world);
     verify(r == KESE_OK, 3527);
     ORIGINAL_VIDEO_MODE.store(super::app_direct_ops::screen_current_mode_index(), Ordering::Relaxed);
     true
@@ -1031,12 +1057,17 @@ fn ee_gamecpp_startup_delete_sound_manager(voices: &crate::preload_media::Voices
 /// A db table found (its text form: EEDbFindFile, the name `k` of db_text.rs's `DB_TABLE_FILES`) and loaded
 /// by its case; a failure stops the game (ESVerify at the original's lines: `line` the find, + 1 the file, + 3 the
 /// load).
-fn load_table(k: usize, load: impl FnOnce(FileHandle) -> i32, line: i64) {
+fn load_table(
+    k: usize,
+    load: impl FnOnce(FileHandle, &mut ee_sim::World) -> i32,
+    line: i64,
+    sim_world: &mut ee_sim::World,
+) {
     let mut file = FileHandle::NULL;
-    let r = super::db_text::find_in_data_path(super::db_text::DB_TABLE_FILES[k], &mut file);
+    let r = super::db_text::find_in_data_path(super::db_text::DB_TABLE_FILES[k], &mut file, sim_world);
     verify(r == KESE_OK, line);
     verify(!file.is_null(), line + 1);
-    let r = i64::from(load(file));
+    let r = i64::from(load(file, sim_world));
     verify(r == KESE_OK, line + 3);
     super::file_spec_delete(file);
 }
@@ -1094,14 +1125,20 @@ fn load_world(f: FileHandle) -> i32 {
     crate::gamecpp::records::edit_state(super::global_objects::gGameState.as_mut_ptr() as P, |r| r.mGameSpeed = speed);
     res as i32
 }
-fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture::Recording, f: FileHandle) -> i32 {
+fn load_family(
+    _cell: &crate::sim_world::WorldCell,
+    owner: &ee_sim::app::capture::Recording,
+    f: FileHandle,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let percents = core::cell::RefCell::new(Vec::<i32>::new());
     let mut total_count: u32 = 0;
     let mut counted = false;
     const COLS: usize = ee_sim::combat::DAMAGE_COLUMNS;
-    drop(cell.update(std::panic::Location::caller(), |world| {
+    drop({
+        let world = &mut *sim_world;
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
-    }));
+    });
     let res = super::db_media::read_records(
         f,
         ee_data::tables::DbDamageTable::SIZE,
@@ -1133,7 +1170,10 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
             dmg_scale.mFloatValue,
             dmg_scale.mFloatValue2,
         );
-        drop(cell.update(std::panic::Location::caller(), |world| tables.apply_in(world)));
+        drop({
+            let world = &mut *sim_world;
+            tables.apply_in(world)
+        });
     }
     res as i32
 }
@@ -1157,7 +1197,7 @@ fn load_weapon_to_hit(f: FileHandle) -> i32 {
         false,
     ) as i32
 }
-fn load_unit_set(cell: &crate::sim_world::WorldCell, f: FileHandle) -> i32 {
+fn load_unit_set(_cell: &crate::sim_world::WorldCell, f: FileHandle, sim_world: &mut ee_sim::World) -> i32 {
     use ee_sim::app::unit_sets;
     let mut records = Vec::new();
     let res = super::db_media::read_records(
@@ -1168,12 +1208,15 @@ fn load_unit_set(cell: &crate::sim_world::WorldCell, f: FileHandle) -> i32 {
         &mut |_, rec| records.push(unit_sets::DbUnitSet::from_le_bytes(rec)),
         false,
     );
-    drop(cell.update(std::panic::Location::caller(), |world| unit_sets::ReplaceSets(&records).apply_in(world)));
+    drop({
+        let world = &mut *sim_world;
+        unit_sets::ReplaceSets(&records).apply_in(world)
+    });
     res as i32
 }
 /// Decode one row at a time. Even a short read contributes its zero-filled
 /// remainder and the last read determines the result, as in EEAEManager::Load.
-fn load_area_effect(cell: &crate::sim_world::WorldCell, file: FileHandle) -> i32 {
+fn load_area_effect(cell: &crate::sim_world::WorldCell, file: FileHandle, sim_world: &mut ee_sim::World) -> i32 {
     use super::persistent::Pf;
     use ee_sim::ids::AreaMediaHandle;
     use ee_sim::tech::area_effect::EeAreaEffectData;
@@ -1193,7 +1236,10 @@ fn load_area_effect(cell: &crate::sim_world::WorldCell, file: FileHandle) -> i32
                 .and_then(|index| AreaMediaHandle::from_raw(crate::preload_media::media_get(u64::from(index))));
             slots.push(areas.make_template(&data, media));
         }
-        cell.update(std::panic::Location::caller(), |w| w.area_templates.extend(slots));
+        ({
+            let w = &mut *sim_world;
+            w.area_templates.extend(slots)
+        });
     }
     let _ = super::db_text::file_close(file);
     result as i32
@@ -1201,6 +1247,7 @@ fn load_area_effect(cell: &crate::sim_world::WorldCell, file: FileHandle) -> i32
 
 #[test]
 fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record() {
+    let sim_world = &mut ee_sim::World::new();
     use ee_base::fs::{path_obj::new_memory_file, MemoryBuffer};
     use ee_sim::tech::area_effect::EeAreaEffectData;
     use std::mem::{offset_of, size_of};
@@ -1213,15 +1260,18 @@ fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record
     let mut bytes = 2_u32.to_le_bytes().to_vec();
     bytes.extend_from_slice(&row);
     let file = new_memory_file(MemoryBuffer::over(bytes.into_boxed_slice(), 1000, true));
-    let result = load_area_effect(&cell, file);
+    let result = load_area_effect(&cell, file, sim_world);
     file.free();
     assert_eq!(result, ee_base::fs::Error::EndOfFile.code());
-    let slots = cell.inspect(std::panic::Location::caller(), |w| w.area_templates.clone());
+    let slots = {
+        let w = &*sim_world;
+        w.area_templates.clone()
+    };
     assert_eq!(slots.len(), 2);
     let template = slots[0].as_ref().unwrap();
     assert_eq!(areas.capture_template(template).0.mID, 5);
     assert!(slots[1].is_none());
-    cell.update(std::panic::Location::caller(), ee_sim::World::release_area_templates);
+    ee_sim::World::release_area_templates(sim_world);
 }
 
 fn load_cp_behavior(f: FileHandle) -> i32 {
@@ -1235,7 +1285,7 @@ fn load_cp_behavior(f: FileHandle) -> i32 {
     ) as i32
 }
 
-fn load_civ_table(cell: &crate::sim_world::WorldCell, file: FileHandle, table: CivFile) -> i32 {
+fn load_civ_table(file: FileHandle, table: CivFile, sim_world: &mut ee_sim::World) -> i32 {
     #[cfg(not(test))]
     {
         let Some((source, bytes)) =
@@ -1243,11 +1293,14 @@ fn load_civ_table(cell: &crate::sim_world::WorldCell, file: FileHandle, table: C
         else {
             return 1;
         };
-        cell.update(std::panic::Location::caller(), |world| source.install(world.tech_mut(), &bytes))
+        {
+            let world = &mut *sim_world;
+            source.install(world.tech_mut(), &bytes)
+        }
     }
     #[cfg(test)]
     {
-        let _ = (cell, file, table);
+        let _ = (sim_world, file, table);
         0
     }
 }
@@ -1285,70 +1338,82 @@ fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: 
 fn ee_gamecpp_startup_database(
     cell: &'static crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
-    let publish_data = || {
+    let publish_data = |sim_world: &mut ee_sim::World| {
         let data = std::sync::Arc::new(ee_data::tables::SimulationData::capture());
-        cell.update(std::panic::Location::caller(), |world| world.install_data(data));
+        ({
+            let world = &mut *sim_world;
+            world.install_data(data)
+        });
     };
-    super::db_text::ee_gamecpp_db_load_rules();
+    super::db_text::ee_gamecpp_db_load_rules(sim_world);
     let mut k = 0usize;
     for (load, line) in TABLES_1_PRE {
-        load_table(k, load, line);
+        load_table(k, |file, _| load(file), line, sim_world);
         k += 1;
     }
-    load_table(k, |file| crate::preload_media::load_sounds(shared, file), 925);
-    load_table(k + 1, |file| crate::preload_media::load_graphic_objects(shared, file), 933);
-    load_table(k + 2, |file| crate::preload_media::load_effects(shared, file), 941);
+    load_table(k, |file, _sim_world| crate::preload_media::load_sounds(shared, file), 925, sim_world);
+    load_table(k + 1, |file, _sim_world| crate::preload_media::load_graphic_objects(shared, file), 933, sim_world);
+    load_table(k + 2, |file, _sim_world| crate::preload_media::load_effects(shared, file), 941, sim_world);
     k += 3;
     for (load, line) in TABLES_1_POST {
-        load_table(k, load, line);
+        load_table(k, |file, _| load(file), line, sim_world);
         k += 1;
     }
-    load_table(k, |file| load_family(cell, &shared.recording, file), 970);
-    load_table(k + 1, super::db_media::button_load, 978);
+    load_table(k, |file, sim_world| load_family(cell, &shared.recording, file, sim_world), 970, sim_world);
+    load_table(k + 1, |file, _| super::db_media::button_load(file), 978, sim_world);
     // Tree links resolve buttons during loading. Civilizations also need
     // the loaded rules before the remaining tables have been decoded.
-    publish_data();
-    load_table(k + 2, |file| crate::tech_tree::host::load_database(cell, file), 986);
+    publish_data(sim_world);
+    load_table(k + 2, |file, sim_world| crate::tech_tree::host::load_database(cell, file, sim_world), 986, sim_world);
     k += 3;
     let (mut events, mut effects) = (FileHandle::NULL, FileHandle::NULL);
-    let r = super::db_text::find_in_data_path(super::db_text::DB_EVENTS_FILE, &mut events);
+    let r = super::db_text::find_in_data_path(super::db_text::DB_EVENTS_FILE, &mut events, sim_world);
     verify(r == KESE_OK, 0x3e2);
     verify(!events.is_null(), 0x3e3);
-    let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects);
+    let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects, sim_world);
     verify(r == KESE_OK, 0x3e5);
     verify(!effects.is_null(), 0x3e6);
     let (table, status) =
         events.with(|events| effects.with(|effects| ee_sim::scenario::event::EvTable::read_files(events, effects)));
-    cell.update(std::panic::Location::caller(), |world| table.install_in(world.tech_mut()));
+    ({
+        let world = &mut *sim_world;
+        table.install_in(world.tech_mut())
+    });
     verify(status.is_ok(), 0x3e8);
     super::file_spec_delete(events);
     super::file_spec_delete(effects);
     for (load, line) in TABLES_2 {
-        load_table(k, load, line);
+        load_table(k, |file, _| load(file), line, sim_world);
         k += 1;
     }
     let r = i64::from(super::db_media::colors_load());
     verify(r == KESE_OK, 0x40e);
     for (load, line) in TABLES_3 {
-        load_table(k, load, line);
+        load_table(k, |file, _| load(file), line, sim_world);
         k += 1;
     }
-    load_table(k, |f| load_civ_table(cell, f, CivFile::Powers), 1058);
-    load_table(k + 1, |f| load_civ_table(cell, f, CivFile::Categories), 1066);
-    load_table(k + 2, load_weapon_to_hit, 1082);
+    load_table(k, |f, sim_world| load_civ_table(f, CivFile::Powers, sim_world), 1058, sim_world);
+    load_table(k + 1, |f, sim_world| load_civ_table(f, CivFile::Categories, sim_world), 1066, sim_world);
+    load_table(k + 2, |file, _| load_weapon_to_hit(file), 1082, sim_world);
     k += 3;
-    load_table(k, |f| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f), 1090);
-    load_table(k + 1, |file| load_unit_set(cell, file), 1098);
-    load_table(k + 2, |f| load_area_effect(cell, f), 1106);
+    load_table(
+        k,
+        |f, _sim_world| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f),
+        1090,
+        sim_world,
+    );
+    load_table(k + 1, |file, sim_world| load_unit_set(cell, file, sim_world), 1098, sim_world);
+    load_table(k + 2, |f, sim_world| load_area_effect(cell, f, sim_world), 1106, sim_world);
     k += 3;
     for (load, line) in TABLES_4 {
-        load_table(k, load, line);
+        load_table(k, |file, _| load(file), line, sim_world);
         k += 1;
     }
     // Complete all gameplay inputs before premade civilizations and units.
-    publish_data();
-    load_table(k, |f| load_civ_table(cell, f, CivFile::Premade), 1138);
+    publish_data(sim_world);
+    load_table(k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
     let directory = super::OwnedSpec::new();
     let directory = directory.handle();
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
@@ -1370,7 +1435,7 @@ fn ee_gamecpp_startup_database(
     }
     ensure_directory(directory);
     let mut file = FileHandle::NULL;
-    let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file);
+    let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file, sim_world);
     verify(r == KESE_OK, 0x4b3);
     verify(!file.is_null(), 0x4b4);
     super::ambient_io::game_load(file);
@@ -1388,7 +1453,9 @@ fn ee_gamecpp_startup_database(
     ee_gamecpp_startup_game_pools();
     super::db_text::ee_gamecpp_db_dump_rules();
     let environment = shared.environment.clone();
-    register_shutdown(move |_| ee_gamecpp_startup_delete_database(cell, &environment));
+    register_shutdown(move |_| {
+        cell.command(|sim_world| ee_gamecpp_startup_delete_database(cell, &environment, sim_world))
+    });
 }
 
 /// `IDS_CIVILIZATIONS`, `kSoundHotKeyAlarm` (Empire Earth.cpp static_asserts them).
@@ -1405,22 +1472,23 @@ pub fn ee_gamecpp_startup_game_pools() {
 pub fn ee_gamecpp_startup_game_objects(
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
+    sim_world: &mut ee_sim::World,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
-    super::options::set_defaults(cell, super::records::lobby_options_ptr(), &generators);
-    let world = super::records::world_options_ptr(super::records::g_world());
-    super::options::set_defaults(cell, world, &generators);
+    super::options::set_defaults(cell, super::records::lobby_options_ptr(&sim_world.shared), &generators, sim_world);
+    let world = super::records::world_options_ptr(super::records::world_handle(&sim_world.shared));
+    super::options::set_defaults(cell, world, &generators, sim_world);
     super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
-    super::app_direct_ops::mouse_set_window_bounds();
+    super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
     crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity)));
     crate::rts::mouse::with(|m| m.set_pointer(0));
-    crate::gamecpp::sim_calls::create_unit_classes(cell);
+    crate::gamecpp::sim_calls::create_unit_classes(cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
     super::db_text::capture_ai_names(&session.ai);
-    super::new_ui_manager(cell, session.shared.clone());
+    super::new_ui_manager(cell, session.shared.clone(), sim_world);
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
         p.mRightHandMouseOrientation
@@ -1430,25 +1498,25 @@ pub fn ee_gamecpp_startup_game_objects(
     super::globals::set!(gCheatCodes, Box::into_raw(Box::new(super::cheats::ee_gamecpp_cheats_new())).cast());
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
     *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
-    register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell));
+    register_shutdown(move |_| cell.command(|sim_world| ee_gamecpp_startup_delete_game_objects(cell, sim_world)));
     generators
 }
 
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
-fn ee_gamecpp_startup_delete_game_objects(owner: &crate::sim_world::WorldCell) {
+fn ee_gamecpp_startup_delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if let Some(timer) = game_timer().take() {
         let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
     }
-    super::app_direct::continents_shutdown(owner);
+    super::app_direct::continents_shutdown(owner, sim_world);
     super::delete_cheat_codes();
     super::delete_artificial_intelligence();
-    super::delete_ui_manager();
+    super::delete_ui_manager(sim_world);
     super::mouse_delete();
-    super::world::clear_g_world(owner);
+    super::world::clear_g_world(owner, sim_world);
     crate::rts::minimap::remove(&owner.shared().minimap);
-    crate::gamecpp::sim_calls::ae_clear(owner, false);
-    crate::gamecpp::sim_calls::game_state_clear(owner);
+    crate::gamecpp::sim_calls::ae_clear(owner, false, sim_world);
+    crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
 }
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
@@ -1456,22 +1524,24 @@ fn ee_gamecpp_startup_delete_game_objects(owner: &crate::sim_world::WorldCell) {
 fn ee_gamecpp_startup_delete_database(
     cell: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
+    sim_world: &mut ee_sim::World,
 ) {
-    super::app_direct::path_manager_call(3);
+    super::app_direct::path_manager_call(3, sim_world, cell);
     crate::rts::tile::release_unit_list_pool();
-    cell.update(std::panic::Location::caller(), ee_sim::units::uc_rest::game::release_unit_database);
+    ee_sim::units::uc_rest::game::release_unit_database(sim_world);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
         super::media_load(crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, false);
     }
     super::db_media::animal_unload();
     super::ambient_io::game_clear_sounds();
-    drop(cell.update(std::panic::Location::caller(), |world| {
+    drop({
+        let world = &mut *sim_world;
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
-    }));
+    });
     let calamities = &env.calamities;
     if calamities.loaded() {
-        crate::gamecpp::calamity_objects::calamity_destroy_classes(cell, env);
+        crate::gamecpp::calamity_objects::calamity_destroy_classes(cell, env, sim_world);
     }
     super::db_media::button_unload();
     let shared = cell.shared();
@@ -1491,11 +1561,14 @@ fn ee_gamecpp_startup_delete_database(
     EeDataList::StartingResources.clear();
     EeDataList::GameVariants.clear();
     ee_data::tables::world_clear();
-    cell.update(std::panic::Location::caller(), ee_sim::World::unload_technology_database);
+    ee_sim::World::unload_technology_database(sim_world);
     super::entry::delete_resource();
-    crate::gamecpp::sim_calls::cu_release_pool(cell);
+    crate::gamecpp::sim_calls::cu_release_pool(cell, sim_world);
     // The host has retired the symbols backing these media and class links.
-    cell.update(std::panic::Location::caller(), |world| world.install_data(Default::default()));
+    ({
+        let world = &mut *sim_world;
+        world.install_data(Default::default())
+    });
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.

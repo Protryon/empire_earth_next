@@ -166,11 +166,11 @@ struct FakeLobbyHost {
 }
 
 impl LobbyHost for FakeLobbyHost {
-    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
+    fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         ee_sim::tech::tech_ids::EpochTitles::sequential(3, 300)
     }
 
-    fn call(&mut self, _form: u32, op: u32, a: u32, b: u32, _c: u32, _d: u32) -> u32 {
+    fn call(&mut self, _form: u32, op: u32, a: u32, b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         if op == EE_SCREENS_GAME_LE_FIND_GENERATOR {
             return 1;
         }
@@ -199,7 +199,7 @@ impl LobbyHost for FakeLobbyHost {
         rules.iter().find(|&&(k, _)| k == a).map_or(0, |&(_, v)| v)
     }
 
-    fn text(&mut self, _form: u32, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, _form: u32, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_LE_ENGINE => format!("Eng{arg}").into_bytes(),
             EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => format!("Map{arg}").into_bytes(),
@@ -207,11 +207,11 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn text_checked(&mut self, form: u32, which: u32, arg: u32) -> Option<Vec<u8>> {
-        Some(self.text(form, which, arg))
+    fn text_checked(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        Some(self.text(form, which, arg, sim_world))
     }
 
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         self.mutations += 1;
         0
     }
@@ -224,7 +224,7 @@ impl LobbyHost for FakeLobbyHost {
         (false, 0)
     }
 
-    fn player(&mut self, _source: u32, index: u32) -> LobbyPlayer {
+    fn player(&mut self, _source: u32, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
         if index == 0 {
             LobbyPlayer {
                 r: EeScreensLobbyPlayerRecord {
@@ -259,11 +259,11 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn put_player(&mut self, _source: u32, _index: u32, _player: &LobbyPlayer) {
+    fn put_player(&mut self, _source: u32, _index: u32, _player: &LobbyPlayer, _sim_world: &ee_sim::World) {
         self.mutations += 1;
     }
 
-    fn options(&mut self, _source: u32) -> EeScreensLobbyOptionsRecord {
+    fn options(&mut self, _source: u32, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         EeScreensLobbyOptionsRecord {
             map_size: 2,
             resources: 1,
@@ -361,8 +361,9 @@ fn set_snapshot_closes_open_combo_while_refresh_preserves_it() {
 
 #[test]
 fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeLobbyHost { engine: 1, ..Default::default() };
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(host.mutations, 0, "reading snapshot must not mutate host");
     assert_eq!(snap.title, "S30239");
     assert_eq!(snap.start_game_label, "S30238");
@@ -394,17 +395,19 @@ fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
 
 #[test]
 fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeLobbyHost { engine: 2, ..Default::default() };
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.engine_options.len(), 2);
     assert_eq!(snap.slots[1].engine, 0);
 }
 
 #[test]
 fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeLobbyHost::default();
     let mut s = screen();
-    s.set_snapshot(Snapshot::read(&mut host));
+    s.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(s.snapshot.combos[3].options, ["S300", "S301", "S302", "S303"]);
     assert_eq!(s.snapshot.combos[4].options, ["S301", "S302"]);
     assert_eq!(s.snapshot.combos[4].selected, 1);
@@ -424,7 +427,7 @@ fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
     );
 
     host.random_start = true;
-    s.refresh_snapshot(Snapshot::read(&mut host));
+    s.refresh_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(s.snapshot.combos[4].options, ["S300", "S301", "S302"]);
     assert_eq!(s.snapshot.combos[4].selected, 2);
 }

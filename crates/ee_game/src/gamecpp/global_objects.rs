@@ -38,7 +38,7 @@ pub const EE_GAME_SIZE_gGraphicsThreadName: usize = 8;
 pub const EE_GAME_SIZE_gDataPreLoadingThreadName: usize = 8;
 
 /// An object's storage: zeroed bytes, aligned to 16 (a compiler assumes that alignment for a global object of 16
-/// bytes or more: clang's movaps on gWorld's members).
+/// bytes or more: clang's movaps on the session's members).
 #[repr(C, align(16))]
 pub struct Storage<const N: usize>(UnsafeCell<[u8; N]>);
 
@@ -78,7 +78,6 @@ ee_objects! {
     gU530B88: EE_GAME_SIZE_gU530B88;
     gCampaignExtension: EE_GAME_SIZE_gCampaignExtension;
     gGamePreferences: EE_GAME_SIZE_gGamePreferences;
-    gWorld: EE_GAME_SIZE_gWorld;
     gTechTree: EE_GAME_SIZE_gTechTree;
     #[cfg(test)]
     gPathManager: EE_GAME_SIZE_gPathManager;
@@ -207,12 +206,18 @@ impl GameOptionsM {
 
 /// Access one options record while its owner is live. The callback must
 /// finish the local edit before calling back into the world.
-pub(crate) fn with_world_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    edit_options_record(world_member::<u8>(offset_of!(WorldM, mGameOptions)) as usize, 0, apply)
+pub(crate) fn with_world_options<R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    apply: impl FnOnce(&mut GameOptionsM) -> R,
+) -> R {
+    edit_options_record(world_member::<u8>(shared, offset_of!(WorldM, mGameOptions)) as usize, 0, apply)
 }
 
-pub(crate) fn with_lobby_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    edit_options_record(world_member::<u8>(offset_of!(WorldM, mLobbyOptions)) as usize, 0, apply)
+pub(crate) fn with_lobby_options<R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    apply: impl FnOnce(&mut GameOptionsM) -> R,
+) -> R {
+    edit_options_record(world_member::<u8>(shared, offset_of!(WorldM, mLobbyOptions)) as usize, 0, apply)
 }
 
 /// `EEGameSettings` (ee/EEGamePreferences.h): the plain members' base, the options, the strings.
@@ -268,7 +273,8 @@ pub(crate) struct WorldM {
     reserved_chain_head: usize,
     pub(crate) mGameOptions: GameOptionsM,
     pub(crate) mLobbyOptions: GameOptionsM,
-    pub(crate) mCameraControl: crate::app::camera::EeAppCameraFields,
+    // Keep the original host layout. CameraTargets owns the live camera.
+    reserved_camera: core::mem::MaybeUninit<crate::app::camera::EeAppCameraFields>,
 }
 
 /// A member of the settings: its offset in `EEGamePreferences`.
@@ -416,11 +422,11 @@ thread_local! {
 
 /// gGamePreferences.mSettings' plain members.
 static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
-/// gWorld's `RTSWorld` record.
-static WORLD_RTS: RecordLock = RecordLock::new("gWorld's RTSWorld record", &WORLD_RTS_HELD);
-/// gWorld's `EEWorld` record.
-static WORLD_FIELDS: RecordLock = RecordLock::new("gWorld's EEWorld record", &WORLD_FIELDS_HELD);
-/// Every `EEGameOptions` record: gWorld's game and lobby options, each game state's, the settings' last options and
+/// the session's `RTSWorld` record.
+static WORLD_RTS: RecordLock = RecordLock::new("the session's RTSWorld record", &WORLD_RTS_HELD);
+/// the session's `EEWorld` record.
+static WORLD_FIELDS: RecordLock = RecordLock::new("the session's EEWorld record", &WORLD_FIELDS_HELD);
+/// Every `EEGameOptions` record: the session's game and lobby options, each game state's, the settings' last options and
 /// the screens' copies (one lock: an edit of one inside an access to another panics as well).
 static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
 /// Every calamity record (`CalamityHead`), calamity class record (`EeCalamityClassFields`) and its contagion
@@ -466,18 +472,23 @@ pub fn settings_snapshot() -> EeAppSettingsFields {
     with_settings(|s| *s)
 }
 
-// ---- gWorld's two records (`RTSWorld`'s and `EEWorld`'s plain members): gWorld owns them; shared reads, one
-// scoped writer each. Later: they are sim state (ee_sim reads them through its WorldView), a candidate for World.
+// SharedWorld owns both legacy records. The locks serialize access across sessions
+// but never select which session supplies the storage.
 
-/// A member's place in gWorld's storage (the storage's provenance; `offset` is a `WorldM` field's, so aligned).
-fn world_member<T>(offset: usize) -> *mut T {
-    gWorld.as_mut_ptr().wrapping_add(offset).cast()
+/// The offset of the aligned member comes from the WorldM layout.
+fn world_member<T>(shared: &ee_sim::world::game_hooks::SharedWorld, offset: usize) -> *mut T {
+    shared.host_world_ptr().wrapping_add(offset).cast()
 }
 
-/// Read one of gWorld's records under its lock.
-fn read_member<T, R>(lock: &'static RecordLock, offset: usize, f: impl FnOnce(&T) -> R) -> R {
+/// Read one of the session's records under its lock.
+fn read_member<T, R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    lock: &'static RecordLock,
+    offset: usize,
+    f: impl FnOnce(&T) -> R,
+) -> R {
     let _access = lock.shared();
-    // SAFETY: validity: gWorld is a static, so the member lives for the program, aligned as its `WorldM` field
+    // SAFETY: validity: the session owns stable, aligned host storage, aligned as its `WorldM` field
     // (`offset` is one, and `T` its type: the two callers below pair them); zeroed storage or what init_globals
     // and the writers leave there is a valid record (raw pointers, integers, floats, bools, math structs: zero is
     // valid for each). Exclusivity: in ee_game only read_member and edit_member make references to these members,
@@ -485,45 +496,62 @@ fn read_member<T, R>(lock: &'static RecordLock, offset: usize, f: impl FnOnce(&T
     // `&mut` is live while this `&` is. The higher-ranked closure keeps the reference inside the access. Outside the
     // lock: ee_sim's WorldView reads the published records by address on the thread that holds the World, as the
     // C++ did; no ee_game write runs while such a read is live there.
-    f(unsafe { &*world_member(offset) })
+    f(unsafe { &*world_member(shared, offset) })
 }
 
-/// Change one of gWorld's records under its lock (no access to it inside `f`).
-fn edit_member<T, R>(lock: &'static RecordLock, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
+/// Change one of the session's records under its lock (no access to it inside `f`).
+fn edit_member<T, R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    lock: &'static RecordLock,
+    offset: usize,
+    f: impl FnOnce(&mut T) -> R,
+) -> R {
     let _access = lock.exclusive();
     // SAFETY: as in read_member; the write lock excludes every other thread's access, and the thread's mark (-1)
     // panics any nested access on this one, so this is the only reference to the member while it lives.
-    f(unsafe { &mut *world_member(offset) })
+    f(unsafe { &mut *world_member(shared, offset) })
 }
 
-/// Read gWorld's `RTSWorld` record. [`world_rts`] copies it.
-pub fn with_world_rts<R>(f: impl FnOnce(&ee_sim::records::EeRtsWorldFields) -> R) -> R {
-    read_member(&WORLD_RTS, offset_of!(WorldM, rts), f)
+/// Read the session's `RTSWorld` record. [`world_rts`] copies it.
+pub fn with_world_rts<R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    f: impl FnOnce(&ee_sim::records::EeRtsWorldFields) -> R,
+) -> R {
+    read_member(shared, &WORLD_RTS, offset_of!(WorldM, rts), f)
 }
 
-/// Change gWorld's `RTSWorld` record (no access to it inside `f`).
-pub fn with_world_rts_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R) -> R {
-    edit_member(&WORLD_RTS, offset_of!(WorldM, rts), f)
+/// Change the session's `RTSWorld` record (no access to it inside `f`).
+pub fn with_world_rts_mut<R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R,
+) -> R {
+    edit_member(shared, &WORLD_RTS, offset_of!(WorldM, rts), f)
 }
 
-/// Read gWorld's `EEWorld` record. [`world_fields`] copies it.
-pub fn with_world_fields<R>(f: impl FnOnce(&ee_sim::records::EeWorldFields) -> R) -> R {
-    read_member(&WORLD_FIELDS, offset_of!(WorldM, fields), f)
+/// Read the session's `EEWorld` record. [`world_fields`] copies it.
+pub fn with_world_fields<R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    f: impl FnOnce(&ee_sim::records::EeWorldFields) -> R,
+) -> R {
+    read_member(shared, &WORLD_FIELDS, offset_of!(WorldM, fields), f)
 }
 
-/// Change gWorld's `EEWorld` record (no access to it inside `f`).
-pub fn with_world_fields_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeWorldFields) -> R) -> R {
-    edit_member(&WORLD_FIELDS, offset_of!(WorldM, fields), f)
+/// Change the session's `EEWorld` record (no access to it inside `f`).
+pub fn with_world_fields_mut<R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    f: impl FnOnce(&mut ee_sim::records::EeWorldFields) -> R,
+) -> R {
+    edit_member(shared, &WORLD_FIELDS, offset_of!(WorldM, fields), f)
 }
 
-/// A copy of gWorld's `RTSWorld` record.
-pub fn world_rts() -> ee_sim::records::EeRtsWorldFields {
-    with_world_rts(|r| *r)
+/// A copy of the session's `RTSWorld` record.
+pub fn world_rts(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::records::EeRtsWorldFields {
+    with_world_rts(shared, |r| *r)
 }
 
-/// A copy of gWorld's `EEWorld` record.
-pub fn world_fields() -> ee_sim::records::EeWorldFields {
-    with_world_fields(|f| *f)
+/// A copy of the session's `EEWorld` record.
+pub fn world_fields(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::records::EeWorldFields {
+    with_world_fields(shared, |f| *f)
 }
 
 /// Read the calamity record at `c` (a `CalamityHead`, published by ee_sim or the game's staging).
@@ -621,13 +649,12 @@ fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
 }
 
 // ---- records the game hands out by address: the `EEGameOptions` records (the plain members at an options record's
-// address, a slot's at a slot's) and the calamity and calamity class records. Their owners: gWorld (game and lobby
+// address, a slot's at a slot's) and the calamity and calamity class records. Their owners include SharedWorld (game and lobby
 // options), the game states, the settings and the screens' copies for the options; ee_sim's `Calamities` (the
 // active list's boxed records, the class rows) and the game's staged copies for the calamities; the game states
 // (gGameState, the loaders' and the lobby's) and the environment managers (boxed by weather.rs, owned by their
 // game state) for theirs. Each is live while
-// its address is handed out; one RecordLock per family separates the accesses. Later: gWorld's options and the
-// calamities are sim state (ee_sim reads them through its own views), candidates for World.
+// its address is handed out. Each family shares a RecordLock.
 
 /// A part of the record at `address`: `offset` into it.
 fn record_place<T>(address: usize, offset: usize) -> *mut T {
@@ -642,7 +669,7 @@ fn read_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f
     // initialized when made, and `offset`/`T` name one of its parts (the family's accessors below pair them), so
     // aligned. Exclusivity: in ee_game only read_record and edit_record make references to these parts, each under
     // the family's lock, and a writer holds the write lock and marks its thread, so no `&mut` is live while this `&`
-    // is. The closure keeps the reference inside the access. Outside the lock: ee_sim reads gWorld's options through
+    // is. The closure keeps the reference inside the access. Outside the lock: ee_sim reads the session's options through
     // its WorldView and steps the active calamities under its own list lock; neither runs while an ee_game writer is
     // live (no game code runs under ee_sim's calamity locks, and these closures call no other record access: at most
     // pure ee_sim arithmetic or the file reads and writes of a record's own fields).
@@ -806,14 +833,14 @@ pub fn opt_player_name(player: usize) -> usize {
 }
 
 /// Copy the live lobby settings for the preloader. The copy owns all strings and its lock.
-pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> usize {
-    let other = super::records::lobby_options_ptr();
+pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> usize {
+    let other = super::records::lobby_options_ptr(&sim_world.shared);
     let mut opts = Box::<GameOptionsM>::default();
     for slot in &mut opts.mPlayers {
         slot.base = crate::app::game_options::player_default();
     }
     let o = Box::into_raw(opts).expose_provenance();
-    crate::gamecpp::options::copy_construct(owner, o, other);
+    crate::gamecpp::options::copy_construct(owner, o, other, sim_world);
     o
 }
 
@@ -883,15 +910,16 @@ fn init_game_settings(epochs: i32, s: &mut GameSettingsM) {
 /// Called once at startup from `ee_rust_init`.
 #[cfg(not(test))]
 pub(crate) unsafe fn init_globals(
-    owner: &'static crate::sim_world::WorldCell,
+    _owner: &'static crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
+    sim_world: &mut ee_sim::World,
 ) {
     use core::mem::{align_of, size_of};
     // Every slot starts zeroed, is constructed once, and outlives all game threads.
     // Check capacity and alignment before projecting the concrete startup records.
     const {
         assert!(size_of::<GamePreferencesM>() <= EE_GAME_SIZE_gGamePreferences * EE_GAME_STORAGE_FACTOR);
-        assert!(size_of::<WorldM>() <= EE_GAME_SIZE_gWorld * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<WorldM>() <= ee_sim::world::game_hooks::HostWorldStorage::CAPACITY);
         assert!(size_of::<GameStateM>() <= EE_GAME_SIZE_gGameState * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<UString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<UWideString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
@@ -900,7 +928,10 @@ pub(crate) unsafe fn init_globals(
         assert!(align_of::<UString>() <= 16 && align_of::<UWideString>() <= 16);
     }
     gGameVersion.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(b"2002.8.17.v1.00"));
-    let epochs = owner.inspect(std::panic::Location::caller(), |world| world.tech().epoch_count());
+    let epochs = {
+        let world = &*sim_world;
+        world.tech().epoch_count()
+    };
     init_game_settings(epochs, &mut *DEFAULT_SETTINGS.as_mut_ptr().cast::<GameSettingsM>());
     gU530BC8.as_mut_ptr().cast::<UWideString>().write(UWideString::new());
     for (slot, text) in [
@@ -913,15 +944,19 @@ pub(crate) unsafe fn init_globals(
     }
     init_game_settings(epochs, &mut (*gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>()).mSettings);
 
-    let w = gWorld.as_mut_ptr().cast::<WorldM>();
-    (*w).reserved_chain_head = 0;
-    init_game_options(epochs, &mut (*w).mGameOptions);
-    init_game_options(epochs, &mut (*w).mLobbyOptions);
-    crate::gamecpp::camera_io::initialize(&mut (*w).mCameraControl, camera);
-    crate::rts::world::ffi::construct_direct(w as usize);
-    crate::gamecpp::world::ee_gamecpp_world_init();
+    sim_world.shared.initialize_host_records(|storage| {
+        let w = storage.cast::<WorldM>().as_ptr();
+        (*w).reserved_chain_head = 0;
+        init_game_options(epochs, &mut (*w).mGameOptions);
+        init_game_options(epochs, &mut (*w).mLobbyOptions);
+    });
+    let w = sim_world.shared.host_world_ptr();
+    crate::gamecpp::camera_io::initialize(camera);
+    crate::rts::world::ffi::construct_direct(w as usize, &sim_world.shared);
+    crate::gamecpp::world::ee_gamecpp_world_init(sim_world);
 
-    owner.update(std::panic::Location::caller(), |world| {
+    ({
+        let world = &mut *sim_world;
         ee_sim::astar::pm::install(world);
         ee_sim::astar::world_view::install_manager(world);
     });
@@ -1032,17 +1067,21 @@ mod tests {
 
     #[test]
     fn world_records_are_borrowed_one_writer_at_a_time() {
-        let panics = |f: fn()| std::panic::catch_unwind(f).is_err();
+        let sim_world = ee_sim::World::new();
         // nested reads are fine; any access nested in a writer panics instead of aliasing its `&mut`
-        assert!(with_world_rts(|a| with_world_rts(|b| a.mNumPlayers == b.mNumPlayers)));
-        assert!(panics(|| with_world_rts_mut(|_| {
-            world_rts();
+        assert!(with_world_rts(&sim_world.shared, |a| with_world_rts(&sim_world.shared, |b| a.mNumPlayers
+            == b.mNumPlayers)));
+        assert!(panics(|| with_world_rts_mut(&sim_world.shared, |_| {
+            world_rts(&sim_world.shared);
         })));
-        assert!(panics(|| with_world_fields_mut(|_| with_world_fields_mut(|_| ()))));
-        assert!(panics(|| with_world_fields(|_| with_world_fields_mut(|_| ()))));
+        assert!(panics(|| with_world_fields_mut(&sim_world.shared, |_| with_world_fields_mut(
+            &sim_world.shared,
+            |_| ()
+        ))));
+        assert!(panics(|| with_world_fields(&sim_world.shared, |_| with_world_fields_mut(&sim_world.shared, |_| ()))));
         // the two records are disjoint members: a writer of one may read the other
-        let current = with_world_rts_mut(|_| world_fields().mCurrentPlayer);
-        assert_eq!(world_fields().mCurrentPlayer, current);
+        let current = with_world_rts_mut(&sim_world.shared, |_| world_fields(&sim_world.shared).mCurrentPlayer);
+        assert_eq!(world_fields(&sim_world.shared).mCurrentPlayer, current);
         WORLD_RTS_HELD.with(|held| assert_eq!(held.get(), 0));
         WORLD_FIELDS_HELD.with(|held| assert_eq!(held.get(), 0));
     }
@@ -1134,7 +1173,8 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 20);
+        assert_eq!(OBJECTS.len(), 19);
+        assert!(!OBJECTS.iter().any(|o| o.0 == "gWorld"));
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
         assert_eq!(REFS.len(), 19);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
@@ -1255,7 +1295,7 @@ mod tests {
             );
             assert_eq!(field("EEWorld", "mGameOptions"), Some(offset_of!(WorldM, mGameOptions) as u64));
             assert_eq!(field("EEWorld", "mLobbyOptions"), Some(offset_of!(WorldM, mLobbyOptions) as u64));
-            assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, mCameraControl) as u64));
+            assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, reserved_camera) as u64));
         }
         if layout.contains_key("EEGameSettings") {
             assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));

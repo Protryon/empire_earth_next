@@ -683,7 +683,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
 
 /// The first toolkit control of a model-backed screen whose event is `event` (the fixture's `clickevent`, EE-SIM's
 /// control search), as `event_of` names a control's event.
-pub(crate) fn event_control(event: u32, event_of: impl Fn(u32) -> Option<u32>) -> Option<u32> {
+pub(crate) fn event_control(event: u32, mut event_of: impl FnMut(u32) -> Option<u32>) -> Option<u32> {
     (0..MAX_CONTROLS).find(|&c| event_of(c) == Some(event))
 }
 

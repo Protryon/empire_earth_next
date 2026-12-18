@@ -98,7 +98,7 @@ impl FixtureReads for World {
     }
 }
 impl QueryHost for World {
-    fn complex_unit(&mut self, object: u64) -> u64 {
+    fn complex_unit(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
         self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
     }
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -107,7 +107,7 @@ impl QueryHost for World {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::GoalTarget, object)).copied().unwrap_or(0)
     }
-    fn unit_player(&mut self, object: u64) -> u64 {
+    fn unit_player(&mut self, object: u64, _sim_world: &crate::World) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
     fn attack_target(&mut self) -> u64 {
@@ -142,6 +142,7 @@ impl WorldHost for World {
         _tile: [i32; 2],
         _radius: f32,
         _friendly: bool,
+        _sim_world: &crate::World,
     ) {
         self.log.push((Event::Area, unit, target, 0));
         self.victims = victims.to_vec();
@@ -182,11 +183,17 @@ impl World {
 
 impl DamageHost for World {
     fn record_factors(&self, _: &DamageSample) {}
-    fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample {
+    fn sample_damage(
+        &mut self,
+        unit: u64,
+        target: u64,
+        call: &EeCombatDamageCall,
+        sim_world: &crate::World,
+    ) -> DamageSample {
         let factors = call.form != DAMAGE_DIRECT || call.attack > 0.;
         self.log.push((Event::Factors, unit, target, i32::from(factors)));
-        let player = self.unit_player(unit);
-        let other = self.unit_player(target);
+        let player = self.unit_player(unit, sim_world);
+        let other = self.unit_player(target, sim_world);
         let id = self.player_id(other);
         let mut input = EeCombatDamageIn {
             form: call.form,
@@ -209,7 +216,7 @@ impl DamageHost for World {
             ..Default::default()
         };
         if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
-            let complex = self.complex_unit(target);
+            let complex = self.complex_unit(target, sim_world);
             self.log.push((Event::Elevation, unit, complex, 0));
             input.elevation = self.elevation;
             let owner = self.unit_owner(unit);
@@ -218,21 +225,23 @@ impl DamageHost for World {
         }
         DamageSample::evaluate(input, self.hit_points(target), 0)
     }
-    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep {
+    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase, sim_world: &mut crate::World) -> HitStep {
         match phase {
-            HitPhase::Scan(previous) => self.deliver(previous),
+            HitPhase::Scan(previous) => self.deliver(previous, sim_world),
             HitPhase::Finish(strike) => {
-                self.deliver(strike);
+                self.deliver(strike, sim_world);
                 self.log.push((Event::EndHit, plan.unit, plan.target, 0));
                 return HitStep::Done(HitResult::Complete);
             }
         }
         let (unit, target) = (plan.unit, plan.target);
         if plan.scan.is_none() {
-            if plan.kind == HitKind::Obstacle && self.unit_player(unit) == self.unit_player(target) {
+            if plan.kind == HitKind::Obstacle
+                && self.unit_player(unit, sim_world) == self.unit_player(target, sim_world)
+            {
                 return HitStep::Done(HitResult::Friendly);
             }
-            let complex = if target == 0 { 0 } else { self.complex_unit(target) };
+            let complex = if target == 0 { 0 } else { self.complex_unit(target, sim_world) };
             if self.immune(unit, complex) {
                 return HitStep::Direct;
             }
@@ -242,7 +251,7 @@ impl DamageHost for World {
         if let Some(scan) = &mut plan.scan {
             if let Some(victim) = scan.next(&TestArea { world: self, source: unit }) {
                 if !self.immune(unit, victim) {
-                    plan.sample = Some(self.sample_damage(unit, victim, &plan.splash_call()));
+                    plan.sample = Some(self.sample_damage(unit, victim, &plan.splash_call(), sim_world));
                 }
                 return HitStep::Splash(victim);
             }
@@ -253,14 +262,15 @@ impl DamageHost for World {
                 plan.tile,
                 plan.class.radius,
                 plan.class.friendly_factor > 0.,
+                sim_world,
             );
         }
-        plan.prepare_direct(|call| self.sample_damage(unit, target, call));
+        plan.prepare_direct(|call| self.sample_damage(unit, target, call, sim_world));
         HitStep::Direct
     }
 }
 impl World {
-    fn deliver(&mut self, strike: Option<Strike>) {
+    fn deliver(&mut self, strike: Option<Strike>, sim_world: &mut crate::World) {
         if let Some(Strike { hit, react, hunt }) = strike {
             let Hit { source, target, amount, .. } = hit;
             self.log.push((Event::Hit, target, source, amount));
@@ -279,7 +289,7 @@ impl World {
                     hit.before,
                     self.hit_points(v),
                     self.category(v),
-                    self.resource_type(v),
+                    self.resource_type(sim_world, v),
                     self.resource_amount(v),
                 ) {
                     self.log.push((Event::Food, v, 0, food));
@@ -296,9 +306,10 @@ fn direct(attack: f32) -> EeCombatDamageCall {
 
 #[test]
 fn the_damage_record_takes_the_cpps_part_then_the_players_and_the_elevation() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     // (10 - 2) x 1.5 = 12
-    assert_eq!(compute_damage(&mut w, UNIT, TARGET, &direct(10.0)), Some(12));
+    assert_eq!(compute_damage(&mut w, UNIT, TARGET, &direct(10.0), sim_world), Some(12));
     let i = w.records[0];
     assert_eq!((i.form, i.attack, i.attack_factor, i.armor, i.elevation), (DAMAGE_DIRECT, 10.0, 1.0, 2.0, 1.5));
     assert_eq!((i.same_player, i.allied, i.herd, i.fanatic), (0, 0, 0, 0));
@@ -310,35 +321,38 @@ fn the_damage_record_takes_the_cpps_part_then_the_players_and_the_elevation() {
 
 #[test]
 fn a_direct_hit_without_attack_reads_no_elevation_and_does_nothing() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    assert_eq!(compute_damage(&mut w, UNIT, TARGET, &direct(0.0)), None);
+    assert_eq!(compute_damage(&mut w, UNIT, TARGET, &direct(0.0), sim_world), None);
     assert_eq!((w.records[0].attack_factor, w.records[0].elevation), (0.0, 1.0));
     assert_eq!(w.ops(), vec![Event::Factors, Event::Damage]);
 }
 
 #[test]
 fn a_cloaked_owner_makes_a_fanatic_hit_and_an_ally_takes_a_share() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.handles.insert((Link::Owner, UNIT), OTHER);
     w.set(Field::CloakTimer, OTHER, 500);
-    compute_damage(&mut w, UNIT, TARGET, &direct(10.0));
+    compute_damage(&mut w, UNIT, TARGET, &direct(10.0), sim_world);
     assert_eq!(w.records[0].fanatic, 1);
     // splash is never fanatic
     let splash = EeCombatDamageCall { form: DAMAGE_SPLASH, ..direct(10.0) };
-    compute_damage(&mut w, UNIT, TARGET, &splash);
+    compute_damage(&mut w, UNIT, TARGET, &splash, sim_world);
     assert_eq!(w.records[1].fanatic, 0);
     // the own player's unit
     w.handles.insert((Link::Player, TARGET), PLAYER);
     w.set(Field::Herd, UNIT, 1);
-    compute_damage(&mut w, UNIT, TARGET, &direct(10.0));
+    compute_damage(&mut w, UNIT, TARGET, &direct(10.0), sim_world);
     assert_eq!((w.records[2].same_player, w.records[2].allied, w.records[2].herd), (1, 1, 1));
 }
 
 #[test]
 fn the_trample_reads_no_elevation() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     let trample = EeCombatDamageCall { form: DAMAGE_TRAMPLE, ..direct(10.0) };
-    assert_eq!(compute_damage(&mut w, UNIT, TARGET, &trample), Some(5));
+    assert_eq!(compute_damage(&mut w, UNIT, TARGET, &trample, sim_world), Some(5));
     assert_eq!(w.records[0].elevation, 1.0);
     assert!(!w.ops().contains(&Event::Elevation));
 }
@@ -347,8 +361,9 @@ fn the_trample_reads_no_elevation() {
 
 #[test]
 fn a_hit_damages_the_target_and_its_class_reacts() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     let ops = w.ops();
     assert_eq!(
         ops,
@@ -359,36 +374,38 @@ fn a_hit_damages_the_target_and_its_class_reacts() {
     // a class with a shot effect: no reaction
     let mut w = World::new();
     w.class.shot_effect = true;
-    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert!(!w.ops().contains(&Event::React));
     // no target: only the capture
     let mut w = World::new();
-    apply_hit(&mut w, UNIT, 0, HitKind::Direct);
+    apply_hit(&mut w, UNIT, 0, HitKind::Direct, sim_world);
     assert_eq!(w.ops(), vec![Event::Weapon, Event::EndHit]);
 }
 
 #[test]
 fn the_volcano_projectile_only_plays_the_targets_effect() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.set(Field::UnitType, UNIT, TYPE_VOLCANO_PROJECTILE);
     w.effect = true;
-    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert_eq!(w.ops(), vec![Event::Immunity, Event::EndHit]);
     // without the effect it hits as any shot
     w.effect = false;
     w.log.clear();
-    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert!(w.ops().contains(&Event::Hit));
 }
 
 #[test]
 fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.set(Field::HitPoints, TARGET, 5);
     w.set(Field::Category, TARGET, CATEGORY_LAND);
     w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
     w.set(Field::ResourceAmount, TARGET, 150);
-    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     let ops = w.ops();
     assert_eq!(&ops[ops.len() - 3..], &[Event::Experience, Event::Food, Event::EndHit]);
     // lrintf(150 x 0.25 = 37.5) = 38 (to even)
@@ -401,18 +418,19 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
         w.set(Field::Category, TARGET, CATEGORY_LAND);
         w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
         w.set(Field::ResourceAmount, TARGET, 150);
-        apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
+        apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
         assert!(!w.ops().contains(&Event::Food));
     }
 }
 
 #[test]
 fn a_friendly_obstacle_skips_both_damage_and_hit_capture() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.handles.insert((Link::Player, TARGET), PLAYER);
-    assert_eq!(apply_hit(&mut w, UNIT, TARGET, HitKind::Obstacle), HitResult::Friendly);
+    assert_eq!(apply_hit(&mut w, UNIT, TARGET, HitKind::Obstacle, sim_world), HitResult::Friendly);
     assert!(w.log.is_empty());
-    assert_eq!(apply_hit(&mut w, UNIT, TARGET, HitKind::Direct), HitResult::Complete);
+    assert_eq!(apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world), HitResult::Complete);
     assert_eq!(w.ops().last(), Some(&Event::EndHit));
 }
 
@@ -437,23 +455,24 @@ fn immediate_settlement_is_limited_to_direct_misses_and_empty_targets() {
 
 #[test]
 fn direct_damage_samples_at_entry_or_after_the_last_splash() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.set(Field::HitPoints, TARGET, 45);
     let mut direct = HitPlan::new(UNIT, TARGET, HitKind::Direct);
-    assert_eq!(w.advance_hit(&mut direct, HitPhase::Scan(None)), HitStep::Direct);
+    assert_eq!(w.advance_hit(&mut direct, HitPhase::Scan(None), sim_world), HitStep::Direct);
     assert_eq!(direct.sample.unwrap().before, 45);
     w.set_class(10., 1.);
     w.tiles.insert((0, 0), vec![OTHER]);
     let mut splash = HitPlan::new(UNIT, TARGET, HitKind::Direct);
-    assert_eq!(w.advance_hit(&mut splash, HitPhase::Scan(None)), HitStep::Splash(OTHER));
+    assert_eq!(w.advance_hit(&mut splash, HitPhase::Scan(None), sim_world), HitStep::Splash(OTHER));
     assert_eq!(splash.sample.take().unwrap().before, 100);
     w.set(Field::HitPoints, TARGET, 12);
-    assert_eq!(w.advance_hit(&mut splash, HitPhase::Scan(None)), HitStep::Direct);
+    assert_eq!(w.advance_hit(&mut splash, HitPhase::Scan(None), sim_world), HitStep::Direct);
     assert_eq!(splash.sample.unwrap().before, 12);
     assert!(w.ops().contains(&Event::Area));
     w.tiles.clear();
     let mut empty = HitPlan::new(UNIT, 0, HitKind::Direct);
-    assert_eq!(w.advance_hit(&mut empty, HitPhase::Scan(None)), HitStep::Direct);
+    assert_eq!(w.advance_hit(&mut empty, HitPhase::Scan(None), sim_world), HitStep::Direct);
     assert!(empty.sample.is_none());
 }
 
@@ -461,6 +480,7 @@ fn direct_damage_samples_at_entry_or_after_the_last_splash() {
 
 #[test]
 fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.set_class(10.0, 1.0);
     w.class.splash_category = 3;
@@ -475,7 +495,7 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     w.set(Field::Category, OTHER, CATEGORY_LAND);
     w.set(Field::ResourceType, OTHER, RESOURCE_FOOD);
     w.set(Field::ResourceAmount, OTHER, 150);
-    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert_eq!(w.victims, vec![OTHER]);
     assert_eq!(w.log.iter().filter(|row| row.0 == Event::EndHit).count(), 1);
     assert_eq!(w.log.last(), Some(&(Event::EndHit, UNIT, TARGET, 0)));
@@ -492,13 +512,14 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
 
 #[test]
 fn a_splash_with_a_friendly_factor_hits_the_own_units() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.set_class(10.0, 1.0);
     w.class.friendly_factor = 0.5;
     const OWN: u64 = 0x400;
     w.handles.insert((Link::Player, OWN), PLAYER);
     w.tiles.insert((0, 0), vec![OWN]);
-    apply_hit(&mut w, UNIT, 0, HitKind::Direct);
+    apply_hit(&mut w, UNIT, 0, HitKind::Direct, sim_world);
     assert_eq!(w.victims, vec![OWN]);
     assert_eq!(w.records[0].friendly_factor, 0.5);
     assert_eq!(w.records[0].same_player, 1);
@@ -671,7 +692,7 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     session.random.set_trace(Some(std::sync::Arc::new(|stream, _| stream.set_trace(None))));
     let draw = store.update(|world| strike.settle(world, Some(attacker), None)).expect_err("observed draw");
     assert_eq!(session.random.seed(), 1);
-    let roll = draw.finish(&store).unwrap();
+    let roll = (&store as &dyn crate::world::game_hooks::GameWorld).update(|world| draw.finish(&store, world)).unwrap();
     store.update(|world| {
         // Reuse the same address before settlement. The attacker still sees
         // the kill, but the replacement must not inherit the old target's roll.

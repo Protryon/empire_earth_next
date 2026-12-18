@@ -97,30 +97,36 @@ fn advance_started(
         return Ok(None);
     };
     let step = super::WeatherStep { tick, resources_due };
-    let (step, weather) = step.finish_weather(input.yaw, input.weather, weather);
-    let (paths, storms) = step.advance_storms();
-    let area = paths.after_weather_in(input.round.as_ref().is_some_and(|round| round.victory.cinematic));
-    let area_due = area.area_due;
-    let players = area.after_area();
-    let shift_due = players.shift_due;
-    let (units, capture) = players.update_units(None);
-    capture.map_err(Error::Capture)?;
-    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick());
-    let log = units.after_effects().after_calamities();
+    let weather = step.complete_sample(store, weather);
+    let (step, weather) = store.update(|world| step.finish_weather(input.yaw, input.weather, weather, world));
+    let (log, storms, area_due, shift_due) = store.update(|sim_world| -> Result<_, Error> {
+        let (paths, storms) = step.advance_storms(sim_world);
+        let area = paths.after_weather_in(input.round.as_ref().is_some_and(|round| round.victory.cinematic), sim_world);
+        let area_due = area.area_due;
+        let players = area.after_area(sim_world);
+        let shift_due = players.shift_due;
+        let (units, capture) = players.update_units(None, sim_world);
+        capture.map_err(Error::Capture)?;
+        crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick(), sim_world);
+        let log = units.after_effects().after_calamities(sim_world);
+        Ok((log, storms, area_due, shift_due))
+    })?;
     let victory = input.round.as_ref().map(|round| round.victory);
     let completion = log.advance_ai(store, input.processed, input.scripts, victory)?;
-    let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
-    let manager = input.round.as_ref().map(|round| round.victory.manager);
-    let result = if let Some(round) = input.round {
-        round.time_of_day = time_of_day;
-        let result = round.run_with_inputs(store.as_ref(), input.scenario).map_err(Error::Scenario)?;
-        time_of_day = round.time_of_day;
-        Some(result)
-    } else {
-        None
-    };
-    completion.finish_round(0, manager);
-    Ok(Some(Outcome { civilization, resources_due, weather, time_of_day, storms, area_due, shift_due, result }))
+    store.update(|sim_world| {
+        let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
+        let manager = input.round.as_ref().map(|round| round.victory.manager);
+        let result = if let Some(round) = input.round {
+            round.time_of_day = time_of_day;
+            let result = round.run_with_inputs(store.as_ref(), input.scenario, sim_world).map_err(Error::Scenario)?;
+            time_of_day = round.time_of_day;
+            Some(result)
+        } else {
+            None
+        };
+        completion.finish_round(0, manager, sim_world);
+        Ok(Some(Outcome { civilization, resources_due, weather, time_of_day, storms, area_due, shift_due, result }))
+    })
 }
 
 #[path = "offline_server.rs"]

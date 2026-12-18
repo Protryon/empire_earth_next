@@ -12,15 +12,16 @@ use crate::gfx::effect_obj::tests::{setup, take, unused};
 
 static CURRENT: AtomicPtr<EeGfxEffectManager> = AtomicPtr::new(std::ptr::null_mut());
 
-fn current_manager() -> Option<&'static EeGfxEffectManager> {
+fn current_manager(_: &ee_sim::world::WorldRead<'_>) -> Option<&'static EeGfxEffectManager> {
     // SAFETY: the test's manager, cleared before it is freed
     unsafe { CURRENT.load(Ordering::Relaxed).as_ref() }
 }
-fn player_zero(_: &dyn ee_sim::world::game_hooks::GameWorld) -> u32 {
+fn player_zero(_: &dyn ee_sim::world::game_hooks::GameWorld, _: &ee_sim::World) -> u32 {
     0
 }
 fn no_units(
     _: &dyn ee_sim::world::game_hooks::GameWorld,
+    _: &ee_sim::World,
 ) -> (u32, Option<ee_sim::ids::GroupId>, crate::gfx::goal_markers::EeGfxGoalPlayer) {
     (0, None, crate::gfx::goal_markers::EeGfxGoalPlayer { late_epoch: false, shift_mode: false, unit_count: 0 })
 }
@@ -70,6 +71,7 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
 
 #[test]
 fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
+    let sim_world = &mut ee_sim::World::new();
     let (_l, g, _o) = setup();
     world_once();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
@@ -92,12 +94,12 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     // a kind the unit entry does not make: refused, nothing made
     token.graphic(g.id()).set_kind(ee_sim::world::graphic_effects::GraphicKind(0x50));
     let args = EeGfxEffectArgs { graphic_effect: g.id(), ..EeGfxEffectArgs::default() };
-    assert_eq!(m.create_in(token, &args, None), (10, None));
+    assert_eq!(m.create_in(token, &args, None, sim_world), (10, None));
     assert_eq!(m.count(false), 0);
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first
     token.graphic(g.id()).set_kind(ee_sim::world::graphic_effects::GraphicKind(4));
-    assert_eq!(m.create_in(token, &args, None), (0, Some(1)));
-    assert_eq!(m.create_in(token, &args, None), (0, Some(2)));
+    assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(1)));
+    assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(2)));
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());
     assert_ne!(first, second);
     assert_eq!((m.first(), m.next(second)), (Some(second), Some(first)));
@@ -106,15 +108,15 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     m.destroy(1);
     assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    m.update(token.world, (obj::world().tick)(token));
+    m.update(token.world, (obj::world().tick)(token), sim_world);
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());
-    assert_eq!(m.create_in(token, &args, None), (0, Some(3)));
+    assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(3)));
     assert_eq!(m.count(false), 1);
-    m.clear(token.world);
+    m.clear(token.world, sim_world);
     assert_eq!(m.count(false), 0);
     CURRENT.store(std::ptr::null_mut(), Ordering::Relaxed);
-    m.free(token.world);
+    m.free(token.world, sim_world);
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     take();
 }

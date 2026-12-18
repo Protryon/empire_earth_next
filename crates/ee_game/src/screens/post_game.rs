@@ -183,21 +183,21 @@ struct GameReport {
 /// The calls of the post-game summary.
 pub trait PostGameHost {
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32;
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text of the game; `None` when it is missing.
-    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>>;
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
     /// A text into the game, and the host's answer.
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32;
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
     /// The statistics' history.
-    fn history(&mut self) -> EeScreensPgsHistory;
+    fn history(&mut self, sim_world: &ee_sim::World) -> EeScreensPgsHistory;
     /// Record `index`.
     fn record(&mut self, index: u32) -> EeScreensPgsRecord;
     /// Reload the campaign and preserve its name for the scenario selector only on success.
-    fn reload_campaign(&mut self, campaign: &[u8]) -> bool {
-        if self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, campaign) == 0 {
+    fn reload_campaign(&mut self, campaign: &[u8], sim_world: &mut ee_sim::World) -> bool {
+        if self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, campaign, sim_world) == 0 {
             return false;
         }
-        self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, 0, campaign);
+        self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, 0, campaign, sim_world);
         true
     }
     /// Only a toolkit destination needs the summary to install its open and close handlers.
@@ -257,12 +257,12 @@ impl HistoryGraphs {
     }
 }
 
-fn op<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32) -> u32 {
-    h.call(op, a, 0, 0, 0)
+fn op<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32, sim_world: &mut ee_sim::World) -> u32 {
+    h.call(op, a, 0, 0, 0, sim_world)
 }
 #[cfg(test)]
-fn op2<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32) -> u32 {
-    h.call(op, a, b, 0, 0)
+fn op2<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
+    h.call(op, a, b, 0, 0, sim_world)
 }
 /// `sprintf("%.2ld")`: at least two digits.
 fn two_digits(value: i32) -> String {
@@ -337,7 +337,7 @@ impl GameReport {
 
 /// Only the server slot of a finished game with at least two humans reports the match.
 /// Record zero is Gaia. The screen reads its own rows separately.
-fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory) {
+fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory, sim_world: &mut ee_sim::World) {
     if !history.victory_enabled || history.current_slot != 0xfe || history.records <= 2 {
         return;
     }
@@ -348,47 +348,53 @@ fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory) {
         if record.result == 0 {
             return;
         }
-        let name = h.text(EE_SCREENS_TEXT_PGS_NAME, i).unwrap_or_default();
+        let name = h.text(EE_SCREENS_TEXT_PGS_NAME, i, sim_world).unwrap_or_default();
         reports.push(game.add_player(&record, name));
     }
     if game.humans < 2 {
         return;
     }
-    let Some(server) = h.text(EE_SCREENS_TEXT_PGS_SERVER, 0) else {
+    let Some(server) = h.text(EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world) else {
         return;
     };
     for (record, report) in (1..history.records).zip(&mut reports) {
         report.units_killed = history_series(h, record, 3).range().max_y;
         report.units_lost = history_series(h, record, 4).range().max_y;
     }
-    send_reports(h, &server, &game, &reports);
+    send_reports(h, &server, &game, &reports, sim_world);
 }
 
 /// Send a complete match in record order, beginning with the game totals.
-fn send_reports<H: PostGameHost + ?Sized>(h: &mut H, server: &[u8], game: &GameReport, reports: &[PlayerReport]) {
+fn send_reports<H: PostGameHost + ?Sized>(
+    h: &mut H,
+    server: &[u8],
+    game: &GameReport,
+    reports: &[PlayerReport],
+    sim_world: &mut ee_sim::World,
+) {
     let mut parts = server.splitn(2, |&c| c == 0);
     let mut host = parts.next().unwrap_or_default().to_vec();
     host.push(0);
     let port = atoi(parts.next().unwrap_or_default()) as u32;
-    op(h, EE_SCREENS_GAME_PGS_PROTOCOL, 0);
-    let mut send = |message: Vec<u8>| {
+    op(h, EE_SCREENS_GAME_PGS_PROTOCOL, 0, sim_world);
+    let mut send = |message: Vec<u8>, sim_world: &mut ee_sim::World| {
         let mut payload = host.clone();
         payload.extend_from_slice(&message);
-        h.put_text(EE_SCREENS_TEXT_PGS_SEND, port, &payload);
+        h.put_text(EE_SCREENS_TEXT_PGS_SEND, port, &payload, sim_world);
     };
-    send(game_message(game));
+    send(game_message(game), sim_world);
     for report in reports {
-        send(player_message(report));
+        send(player_message(report), sim_world);
     }
 }
 
 /// `EEUIEPGSEExit`: after a campaign scenario its campaign reloaded and its scenario select screen opened; otherwise
 /// (or when it does not load) the form closed.
-fn exit<H: PostGameHost + ?Sized>(h: &mut H) {
-    let campaign = h.text(EE_SCREENS_TEXT_PGS_CAMPAIGN, 0).unwrap_or_default();
-    if h.history().is_campaign {
-        if h.reload_campaign(&campaign) {
-            op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0);
+fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let campaign = h.text(EE_SCREENS_TEXT_PGS_CAMPAIGN, 0, sim_world).unwrap_or_default();
+    if h.history(sim_world).is_campaign {
+        if h.reload_campaign(&campaign, sim_world) {
+            op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0, sim_world);
             // OpenForm queues a nav swap for the model-backed scenario selector. nav_opened runs CS_OPEN,
             // and CS_CLOSE has no side effects. Only the original form needs to have the events attached.
             #[cfg(test)]
@@ -398,46 +404,48 @@ fn exit<H: PostGameHost + ?Sized>(h: &mut H) {
                     crate::screens::menus::EE_SCREENS_OP_OPEN_EVENT,
                     PGS_FORM_CAMPAIGN_SELECT,
                     crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
+                    sim_world,
                 );
                 op2(
                     h,
                     crate::screens::menus::EE_SCREENS_OP_CLOSE_EVENT,
                     PGS_FORM_CAMPAIGN_SELECT,
                     crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE,
+                    sim_world,
                 );
             }
-            op(h, crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, PGS_FORM_CAMPAIGN_SELECT);
+            op(h, crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, PGS_FORM_CAMPAIGN_SELECT, sim_world);
             return;
         }
-        op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0);
+        op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0, sim_world);
     }
-    op(h, EE_SCREENS_OP_CLOSE_FORM, 0);
+    op(h, EE_SCREENS_OP_CLOSE_FORM, 0, sim_world);
 }
 
 /// The screen stack owns the lifetime. Tab selection, player checkboxes and the graph index live in
 /// PostGameScreen. Only preferences, reports and exit navigation need the game host.
-pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32) -> Option<i32> {
+pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if !is_post_game_event(event) {
         return None;
     }
     match event {
         EE_SCREENS_PGS_OPEN => {
-            let history = h.history();
-            report_match(h, &history);
-            let page = history.summary_page(op(h, EE_SCREENS_GAME_PGS_PAGE, 0));
-            op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page);
-            op(h, EE_SCREENS_GAME_PGS_SCI_DELETE, 0);
+            let history = h.history(sim_world);
+            report_match(h, &history, sim_world);
+            let page = history.summary_page(op(h, EE_SCREENS_GAME_PGS_PAGE, 0, sim_world));
+            op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page, sim_world);
+            op(h, EE_SCREENS_GAME_PGS_SCI_DELETE, 0, sim_world);
         }
         EE_SCREENS_PGS_CLOSE => {
-            op(h, EE_SCREENS_GAME_PGS_SAVE, 0);
-            op(h, EE_SCREENS_GAME_PGS_REJOIN, 0);
+            op(h, EE_SCREENS_GAME_PGS_SAVE, 0, sim_world);
+            op(h, EE_SCREENS_GAME_PGS_REJOIN, 0, sim_world);
         }
-        EE_SCREENS_PGS_EXIT => exit(h),
+        EE_SCREENS_PGS_EXIT => exit(h, sim_world),
         e if e < EE_SCREENS_PGS_CHECKED => {
             let page = e - EE_SCREENS_PGS_TAB + 1;
             // A fixture can also dispatch a tab by control id, bypassing the visible widgets.
-            if page != 4 || !h.history().is_scenario {
-                op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page);
+            if page != 4 || !h.history(sim_world).is_scenario {
+                op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page, sim_world);
             }
         }
         _ => {}

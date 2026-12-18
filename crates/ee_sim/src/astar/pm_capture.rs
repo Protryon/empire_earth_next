@@ -59,9 +59,18 @@ pub(crate) struct Scope<'a> {
     kind: u32,
     rec: Record,
     before: Vec<Entry>,
+    abandoned: Arc<std::sync::Mutex<Vec<u64>>>,
 }
 
 impl Scope<'_> {
+    pub(super) fn release(&mut self, world: &mut crate::World) {
+        if self.installation.strong_count() != 0 {
+            for request in self.take_requests() {
+                request::release_in(world, request);
+            }
+        }
+    }
+
     /// Transfer the held queue references to the caller's final edit.
     /// Unwinding before transfer still releases them in Drop.
     pub(super) fn take_requests(&mut self) -> impl Iterator<Item = u64> + 'static {
@@ -74,7 +83,9 @@ impl Drop for Scope<'_> {
         // Replacement worlds can reuse every arena index. Their requests
         // never held these references.
         if self.installation.strong_count() != 0 {
-            request::release_many(self.owner, self.before.iter().map(|e| e.request));
+            if !self.before.is_empty() {
+                self.abandoned.lock().unwrap().extend(self.before.iter().map(|e| e.request).filter(|&id| id != 0));
+            }
         }
     }
 }
@@ -158,6 +169,7 @@ fn open<'a>(
     let installed = world.path_manager.as_mut()?;
     let (active, recording) = installed.begin_capture()?;
     let installation = installed.generation();
+    let abandoned = installed.abandoned_requests.clone();
     let mut rec = Record::for_recording(TAG, recording);
     rec.u32(kind);
     // Capture inputs and retain the same queue generation until the closing
@@ -169,7 +181,7 @@ fn open<'a>(
             request::reference_in(world, e.request);
         }
     }
-    Some(Scope { installation, owner, active: Some(active), emit: false, kind, rec, before })
+    Some(Scope { installation, abandoned, owner, active: Some(active), emit: false, kind, rec, before })
 }
 
 pub(super) fn open_update<'a>(
@@ -188,9 +200,9 @@ impl Scope<'_> {
         self.emit = close_in(world, self, m, result);
     }
 
-    pub(super) fn commit(&self) {
+    pub(super) fn commit(&self, world: &mut crate::World) {
         if self.emit {
-            self.rec.commit();
+            self.rec.commit_in(world);
         }
     }
 }
@@ -332,7 +344,8 @@ pub(super) fn bounded<I, R>(
     tiles: [(i32, i32); 2],
     select_map: impl FnOnce(&crate::World) -> (u64, I),
     inputs: impl FnOnce(u32, &mut Record),
-    search: impl FnOnce(&mut dyn PathHost, super::pm_bounded::BoundedRoute, Option<&mut Record>) -> R,
+    search: impl FnOnce(&mut dyn PathHost, super::pm_bounded::BoundedRoute, Option<&mut Record>, &mut crate::World) -> R,
+    sim_world: &mut crate::World,
 ) -> (I, Option<R>) {
     let ((route, input), prepared) = prepare_path_with_input(
         owner,
@@ -342,24 +355,25 @@ pub(super) fn bounded<I, R>(
             (route, input)
         },
         |world, m, _, _| open(world, owner, m, kind, |world, rec| inputs(unit_id_in(world, unit), rec)),
+        sim_world,
     );
     let (Some(route), Some(Prepared { mut host, queues })) = (route, prepared) else {
         return (input, None);
     };
     let Some(mut scope) = queues.and_then(|(_, scope)| scope) else {
-        return (input, Some(search(&mut host, route, None)));
+        return (input, Some(search(&mut host, route, None, sim_world)));
     };
-    let result = search(&mut host, route, Some(&mut scope.rec));
+    let result = search(&mut host, route, Some(&mut scope.rec), sim_world);
     if scope.installation.strong_count() == 0 {
         return (input, Some(result));
     }
     // Reacquiring the queue and taking its closing snapshot are one edit.
     // Keep it unavailable until the writer and release of retained requests finish.
     if let Some((_, _running, ())) =
-        prepare_path(owner, |world, m, _| scope.finish(world, m, None)).and_then(Prepared::into_manager)
+        prepare_path(owner, |world, m, _| scope.finish(world, m, None), sim_world).and_then(Prepared::into_manager)
     {
-        scope.commit();
-        drop(scope);
+        scope.commit(sim_world);
+        scope.release(sim_world);
     }
     (input, Some(result))
 }
@@ -384,7 +398,7 @@ mod tests {
     fn close(mut scope: Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
         let owner = scope.owner;
         owner.inspect(|world| scope.finish(world, m, result));
-        scope.commit();
+        owner.update(|world| scope.commit(world));
     }
 
     #[test]

@@ -48,11 +48,12 @@ impl Texts {
     /// The strings from `host` (`ChatHost`) and the log's lines from its label in the screen's model (`log`, as the
     /// open event `screens::chat::open_log` wrote it: a line per entry; `centered`: the empty log's centred
     /// "no chat messages", which the view draws from `empty_message`).
-    pub fn read(host: &mut impl ChatHost, log: &[u8], centered: bool) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(IDS_TITLE);
-        let close_label = string(IDS_CLOSE);
-        let empty_message = string(IDS_NO_CHAT_MESSAGES);
+    pub fn read(host: &mut impl ChatHost, log: &[u8], centered: bool, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(IDS_TITLE, sim_world);
+        let close_label = string(IDS_CLOSE, sim_world);
+        let empty_message = string(IDS_NO_CHAT_MESSAGES, sim_world);
         let lines = if centered {
             Vec::new()
         } else {

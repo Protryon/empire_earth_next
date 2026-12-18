@@ -39,12 +39,18 @@ pub(super) enum Section {
 }
 
 /// RTS unit transfers enter the simulation to load and repair each unit.
-pub fn transfer_rts(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, file: SaveFile, save: bool) -> i32 {
+pub fn transfer_rts(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    p: u64,
+    file: SaveFile,
+    save: bool,
+    sim_world: &mut crate::World,
+) -> i32 {
     if p != 0 && !file.file.is_null() {
         if save {
-            ee_units_rts_player_save(owner, p, file);
+            ee_units_rts_player_save(owner, p, file, sim_world);
         } else {
-            ee_units_rts_player_load(owner, p, file);
+            ee_units_rts_player_load(owner, p, file, sim_world);
         }
     }
     0

@@ -233,9 +233,10 @@ impl GraphicEffects {
         handle: usize,
         loading: bool,
         on_demand: bool,
+        sim_world: &mut crate::World,
     ) {
         for row in self.media_rows(graphics, handle, loading, on_demand) {
-            row.load_media(owner, loading);
+            row.load_media(owner, loading, sim_world);
         }
     }
 

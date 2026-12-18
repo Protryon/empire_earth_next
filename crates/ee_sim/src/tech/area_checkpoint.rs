@@ -51,10 +51,10 @@ pub struct AreaLoads {
 }
 
 impl AreaLoads {
-    pub fn deliver(self, store: &WorldStore) {
+    pub fn deliver(self, store: &WorldStore, sim_world: &mut crate::World) {
         assert!(Arc::ptr_eq(&self.records, &store.shared().areas), "area loads belong to another session");
         for asset in self.media {
-            asset.apply(store, &self.records);
+            asset.apply(store, &self.records, sim_world);
         }
     }
 }

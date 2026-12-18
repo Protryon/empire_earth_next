@@ -154,45 +154,45 @@ impl RecordUpdate for (&mut Repair, Stage) {
 }
 
 impl PendingRepair {
-    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let Self { unit, version, phase } = self;
         if matches!(phase, RepairPhase::StartIdle) {
-            cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
+            cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE, sim_world);
         }
         let mut repair = Repair { walk: GoalRepairs::new(version, phase), stranded: false };
         let mut stage = Stage::Goals(Returned::Start);
-        while let Some(work) = (&mut repair, stage).commit_in(owner, unit) {
+        while let Some(work) = (&mut repair, stage).commit_in(owner, unit, sim_world) {
             stage = match work {
                 Work::RepairGoal(goal, call) => {
-                    let status = call.invoke_in(owner, (version.major.into(), version.minor.into())) as i32;
+                    let status = call.invoke_in(owner, (version.major.into(), version.minor.into()), sim_world) as i32;
                     Stage::Goals(Returned::Goal { goal, status })
                 }
                 Work::Clear(queue) => {
-                    goals::clear_queue_in(owner, unit, queue);
+                    goals::clear_queue_in(owner, unit, queue, sim_world);
                     Stage::Goals(Returned::Cleared(queue))
                 }
                 Work::Idle => {
-                    cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
+                    cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE, sim_world);
                     Stage::Goals(Returned::Idled)
                 }
                 Work::Create(init) => Stage::Ghost(links::CreatedAttacker {
-                    unit: crate::units::u12a_small::game::create_unit(owner),
+                    unit: crate::units::u12a_small::game::create_unit(owner, sim_world),
                     init,
                 }),
                 Work::Frame(start) => {
-                    crate::units::cu_small::set_animation_frame(&mut Game::for_owner(owner), unit, start);
+                    crate::units::cu_small::set_animation_frame(&mut Game::for_owner(owner), unit, start, sim_world);
                     Stage::Research
                 }
                 Work::Load(post) => {
                     post.post();
                     Stage::Wonder(None)
                 }
-                Work::Wonder(call) => Stage::Wonder(Some(call.resume(owner))),
+                Work::Wonder(call) => Stage::Wonder(Some(call.resume(owner, sim_world))),
                 Work::Publish(next) => next,
                 Work::Tail(tail, work) => {
                     match work {
-                        TailWork::Effects(work) => work.deliver(owner),
-                        TailWork::Pop => goals::pop_delete_queue(owner, unit, 0, false),
+                        TailWork::Effects(work) => work.deliver(owner, sim_world),
+                        TailWork::Pop => goals::pop_delete_queue(owner, unit, 0, false, sim_world),
                     }
                     Stage::Tail(tail)
                 }

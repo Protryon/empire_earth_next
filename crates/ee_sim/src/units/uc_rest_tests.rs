@@ -81,17 +81,17 @@ impl FacingHost for Mock {
 }
 
 impl HealingSearch for Mock {
-    fn healing_area(&mut self, _: u64, range: HealingRange) -> Vec<u64> {
+    fn healing_area(&mut self, _: u64, range: HealingRange, _sim_world: &crate::World) -> Vec<u64> {
         let HealingRange::Explicit(range) = range else { panic!("use a live unit for stats") };
         let radius = if range == 0. { self.rest.sight } else { range };
         self.log.push((-5, 0, radius as i64, 0));
         vec![11, 12, 13]
     }
-    fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
+    fn healing_candidate(&mut self, _: u64, other: u64, _sim_world: &crate::World) -> bool {
         self.rest.checked.push(other);
         true
     }
-    fn target_reachable(&mut self, _: u64, other: u64) -> bool {
+    fn target_reachable(&mut self, _: u64, other: u64, _sim_world: &mut crate::World) -> bool {
         other == self.rest.reachable
     }
 }
@@ -99,21 +99,21 @@ impl UcRestRust for Mock {
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
-    fn erupt_at(&mut self, unit: u64, point: [f32; 3]) {
+    fn erupt_at(&mut self, unit: u64, point: [f32; 3], _sim_world: &mut crate::World) {
         self.eruption = Some((unit, point));
     }
 
-    fn volcano_site(&mut self, unit: u64) -> Option<VolcanoSite> {
+    fn volcano_site(&mut self, unit: u64, sim_world: &mut crate::World) -> Option<VolcanoSite> {
         self.log.push((VOLCANO_RADII, 0, 0, 0));
         let radii = self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]])?;
-        Some(VolcanoSite { radii, center: self.world_position(unit) })
+        Some(VolcanoSite { radii, center: self.world_position(unit, sim_world) })
     }
     fn volcano_draw(&mut self) -> f32 {
         let index = self.args(VOLCANO_DRAW).len();
         self.log.push((VOLCANO_DRAW, 0, 0, 0));
         self.floats.get(&VOLCANO_DRAW).map_or(0.0, |f| f[index])
     }
-    fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
+    fn volcano_tile_height(&mut self, [x, y]: [i32; 2], _sim_world: &mut crate::World) -> Option<f32> {
         self.log.push((VOLCANO_TILE, 0, x.into(), y.into()));
         (x >= 0).then_some(3.5)
     }
@@ -152,7 +152,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
     assert_eq!(origin[0], 4.);
     assert_eq!(retained, first.to_raw());
     let Approach::Destination { call, cast: false } = request else { panic!("expected transport order") };
-    let mut point = call.destination_for(owner, unit);
+    let mut point = owner.update(|sim_world| call.destination_for(owner, unit, sim_world));
     assert_eq!(point, [8., 9., 3.]);
     owner.update(|world| {
         world.goals_mut().remove(first);
@@ -184,26 +184,35 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
 
 #[test]
 fn a_helicopter_priest_aims_at_its_attack_and_lands() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_ATTACK_UNIT);
-    helicopter_priest_path(&mut h, 1, 2);
+    helicopter_priest_path(&mut h, 1, 2, sim_world);
     assert_eq!(h.rest.flight, [Drop, Aim, Landing([1., 2., 3.]), Path(2, [1., 2., 3.], false)]);
     let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_CAST_CALAMITY);
-    helicopter_priest_path(&mut h, 1, 2);
+    helicopter_priest_path(&mut h, 1, 2, sim_world);
     assert_eq!(h.rest.flight[..2], [Goal, Priest]);
     let mut h = Mock::default().with_goal_kind(GOAL_EXPLORE).cruise(7.0);
-    helicopter_priest_path(&mut h, 1, 2);
+    helicopter_priest_path(&mut h, 1, 2, sim_world);
     assert!(h.rest.flight.contains(&Landing([0., 0., 7.])));
 }
 
 #[test]
 fn a_new_helicopter_priest_takes_its_height() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let mut pose = GeTransformation::IDENTITY;
-    h.read_transform(2, &mut pose.m);
-    crate::units::ucx_transports::Lift::Aircraft.create(&mut h, 1, 2, pose, |host| {
-        host.rest.height_at = Some(host.log.len());
-        4.5
-    });
+    h.read_transform(2, &mut pose.m, sim_world);
+    crate::units::ucx_transports::Lift::Aircraft.create(
+        &mut h,
+        1,
+        2,
+        pose,
+        |host| {
+            host.rest.height_at = Some(host.log.len());
+            4.5
+        },
+        sim_world,
+    );
     let (unit, completed, _) = h.transform_reads[0];
     assert_eq!(unit, 2);
     assert!(completed <= h.class_actions[0].2);
@@ -349,13 +358,14 @@ fn only_the_final_unit_sets_the_time() {
 
 #[test]
 fn camouflage_preserves_the_timer() {
+    let sim_world = &mut crate::World::new();
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mCamouflageTimer = 0x8000_0005;
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut h = Mock::default();
     for value in [false, true] {
-        set_camouflaged(&mut h, handle, value);
+        set_camouflaged(&mut h, handle, value, sim_world);
         h.edits.pop().unwrap().2.apply_in(&mut world, handle).unwrap();
         assert_eq!(world.units().get(id).unwrap().complex.mCamouflageTimer, if value { 0x8000_0005 } else { 5 });
     }
@@ -384,11 +394,12 @@ fn group_speed_takes_precedence_until_the_group_splits_or_retires() {
 
 #[test]
 fn small_unit_bodies() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().on_tile(4);
     base_tile(&mut h, 2, false);
     assert_eq!(h.ground.tiles, [(4, 2, false)]);
     let mut h = Mock::default();
-    assert_eq!(distance_3d(&mut h, 2, [1.0, 2.0, 2.0]), 9.0);
+    assert_eq!(distance_3d(&mut h, 2, [1.0, 2.0, 2.0], sim_world), 9.0);
 }
 
 #[test]
@@ -400,8 +411,9 @@ fn the_parts_follow_their_links() {
 
 #[test]
 fn the_volcano_erupts_toward_a_random_point() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(erupt_volcano(&mut h, 1, 2));
+    assert!(erupt_volcano(&mut h, 1, 2, sim_world));
     assert!(h.volcano_missing);
     assert_eq!(h.eruption, Some((2, [0., 0., 3.5])));
     assert_eq!(h.position_reads, [(1, 2)]);
@@ -427,19 +439,21 @@ fn healing_uses_base_sight_before_the_zero_range_fallback() {
 
 #[test]
 fn the_target_near_is_the_last_healable_reachable_unit() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     h.rest.sight = 6.;
     h.rest.reachable = 12;
-    assert_eq!(find_target_near(&mut h, 2, 0.0), Some(12));
+    assert_eq!(find_target_near(&mut h, 2, 0.0, sim_world), Some(12));
     assert_eq!(h.rest.checked, [13, 12]);
     assert_eq!(h.args(-5), [(0, 6, 0)]);
 }
 
 #[test]
 fn explicit_range_without_a_reachable_healee_returns_none() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     h.rest.sight = 6.;
-    assert_eq!(find_target_near(&mut h, 2, 3.0), None);
+    assert_eq!(find_target_near(&mut h, 2, 3.0, sim_world), None);
     assert_eq!(h.rest.checked, [13, 12, 11]);
     assert_eq!(h.args(-5), [(0, 3, 0)]);
 }
@@ -455,30 +469,33 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
 
 #[test]
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(4);
     h.rest.terrain = 3;
-    assert!(tile_free(&mut h, 1, 2));
+    assert!(tile_free(&mut h, 1, 2, sim_world));
     let mut h = Mock::default().with_tile(4);
     h.rest.terrain = TERRAIN_SPACE;
-    assert!(!tile_free(&mut h, 1, 2));
+    assert!(!tile_free(&mut h, 1, 2, sim_world));
     assert!(h.rest.edges.is_empty());
 }
 
 #[test]
 fn a_unit_faces_its_target_tile_centre_when_simple() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_coords(3, 4);
-    assert!(faces_target(&mut h, 1, 2, 9, true));
+    assert!(faces_target(&mut h, 1, 2, 9, true, sim_world));
     assert_eq!(h.rest.facing, Some(([3.5, 4.5], true)));
 }
 
 #[test]
 fn the_base_ring_empties_the_list_unless_appending() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(3);
     let mut tiles = vec![[1, 2], [3, 4]];
-    base_surrounding(&mut h, 1, 2, &mut tiles, 1, false);
+    base_surrounding(&mut h, 1, 2, &mut tiles, 1, false, sim_world);
     assert!(tiles.is_empty());
     tiles.push([5, 6]);
-    base_surrounding(&mut h, 1, 2, &mut tiles, 0, true);
+    base_surrounding(&mut h, 1, 2, &mut tiles, 0, true, sim_world);
     assert_eq!(tiles, [[5, 6]]);
     assert_eq!(h.rings, [(1, [0, 0, 3, 3], 0, false), (0, [0, 0, 3, 3], 1, true)]);
 }
@@ -555,11 +572,12 @@ fn an_upgrade_copies_its_class_then_reapplies() {
 
 #[test]
 fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .float(VOLCANO_RADII, [2.0, 6.0, 0.0, 0.0])
         .with_position([1.25, 4.25, 8.0])
         .float(VOLCANO_DRAW, [0.0, 0.0, 0.5, 0.75]);
-    assert!(erupt_volcano(&mut h, 1, 2));
+    assert!(erupt_volcano(&mut h, 1, 2, sim_world));
     assert!(!h.volcano_missing);
     assert_eq!(h.args(VOLCANO_RADII).len(), 1);
     assert_eq!(
@@ -575,6 +593,7 @@ fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
 
 #[test]
 fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
+    let sim_world = &mut crate::World::new();
     use crate::world::unit_fields::EeUnitsOrbital;
     use ee_base::math::um::{PI, TWO_PI};
     let mut world = crate::World::new();
@@ -590,7 +609,7 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
     world.set_physics_rate(2, 1.);
     world.publish_clock();
     let mut h = Mock::default();
-    update_orbitals(&mut h, handle);
+    update_orbitals(&mut h, handle, sim_world);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
     edit.apply_in(&mut world, target).unwrap();

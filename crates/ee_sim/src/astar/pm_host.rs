@@ -121,7 +121,7 @@ pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, b
 }
 
 impl TileWorld for PathServices<'_> {
-    fn new_view(&mut self, map: u64) -> crate::astar::world_view::EeAStarWorldView {
+    fn new_view(&mut self, map: u64, _: &crate::World) -> crate::astar::world_view::EeAStarWorldView {
         crate::astar::world_view::EeAStarWorldView {
             map,
             quiet: false,
@@ -129,8 +129,8 @@ impl TileWorld for PathServices<'_> {
             ..Default::default()
         }
     }
-    fn release_goal_unit(&mut self, unit: u64) {
-        reference(self.owner, unit, false)
+    fn release_goal_unit(&mut self, unit: u64, sim_world: &mut crate::World) {
+        reference(self.owner, unit, false, sim_world)
     }
 }
 
@@ -259,13 +259,13 @@ pub(super) fn resolve(world: &crate::World, id: u32) -> u64 {
     crate::units::ffi::UnitLookup::Held.resolve_in(world, id) as u64
 }
 
-fn reference(owner: &dyn GameWorld, unit: u64, add: bool) {
+fn reference(owner: &dyn GameWorld, unit: u64, add: bool, sim_world: &mut crate::World) {
     use crate::units::group_obj::GroupHost;
     let mut groups = crate::units::group_host::GameGroups::for_owner(owner);
     if add {
-        groups.reference_unit(unit);
+        groups.reference_unit(unit, sim_world);
     } else {
-        groups.dereference_unit(unit);
+        groups.dereference_unit(unit, sim_world);
     }
 }
 
@@ -298,8 +298,8 @@ pub(super) fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [Graph
 }
 
 impl GraphWorld for PathServices<'_> {
-    fn release_graph_unit(&mut self, unit: u64) {
-        reference(self.owner, unit, false)
+    fn release_graph_unit(&mut self, unit: u64, sim_world: &mut crate::World) {
+        reference(self.owner, unit, false, sim_world)
     }
 }
 
@@ -497,51 +497,86 @@ pub enum PathDelivery<'a> {
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
     #[cfg(test)]
-    fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
+    fn path_unit_id(
+        &mut self,
+        unit: u64,
+        binding: Option<super::request::NodeRequests>,
+        sim_world: &mut crate::World,
+    ) -> u32;
     #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64;
-    fn unit_reference(&mut self, unit: u64, add: bool);
+    fn unit_reference(&mut self, unit: u64, add: bool, sim_world: &mut crate::World);
     fn recording(&mut self) -> bool;
-    fn commit_record(&mut self, tag: u32, bytes: &[u8]);
-    fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
-    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
+    fn commit_record(&mut self, tag: u32, bytes: &[u8], _world: &mut crate::World);
+    fn path_position(
+        &mut self,
+        unit: u64,
+        points: Option<&mut Vec<EePathPoint>>,
+        sim_world: &crate::World,
+    ) -> PathPosition;
+    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart>;
+    fn begin_unit_path(
+        &mut self,
+        walker: PathWalker,
+        origin: PathOrigin,
+        sim_world: &mut crate::World,
+    ) -> Option<UnitStart>;
 }
 impl PathUnits for PathServices<'_> {
     #[cfg(test)]
-    fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32 {
-        super::pm::PathManager::default().path_unit_id(self, unit, binding)
+    fn path_unit_id(
+        &mut self,
+        unit: u64,
+        binding: Option<super::request::NodeRequests>,
+        sim_world: &mut crate::World,
+    ) -> u32 {
+        super::pm::PathManager::default().path_unit_id(self, unit, binding, sim_world)
     }
     #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64 {
         self.owner.inspect(|world| resolve(world, id))
     }
-    fn unit_reference(&mut self, unit: u64, add: bool) {
-        reference(self.owner, unit, add)
+    fn unit_reference(&mut self, unit: u64, add: bool, sim_world: &mut crate::World) {
+        reference(self.owner, unit, add, sim_world)
     }
     fn recording(&mut self) -> bool {
         self.recording.active()
     }
-    fn commit_record(&mut self, tag: u32, bytes: &[u8]) {
-        self.recording.commit(tag, bytes);
+    fn commit_record(&mut self, tag: u32, bytes: &[u8], _world: &mut crate::World) {
+        self.recording.commit_in(tag, bytes, _world);
     }
-    fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition {
-        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, row| {
-            PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points)
-        })
+    fn path_position(
+        &mut self,
+        unit: u64,
+        points: Option<&mut Vec<EePathPoint>>,
+        sim_world: &crate::World,
+    ) -> PathPosition {
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+            self.owner,
+            |world, row| PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points),
+            sim_world,
+        )
     }
-    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>) {
+    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::waypoints::deliver_path(self.owner, unit, delivery);
+        crate::units::waypoints::deliver_path(self.owner, unit, delivery, sim_world);
         #[cfg(test)]
         if matches!(delivery, PathDelivery::Found(_)) {
-            self.owner.update(|world| PathPosition::complete(world, unit));
+            {
+                let world = &mut *sim_world;
+                PathPosition::complete(world, unit)
+            };
         }
     }
     #[cfg(test)]
-    fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart> {
-        super::pm::PathManager::default().begin_unit_path(self, walker, origin)
+    fn begin_unit_path(
+        &mut self,
+        walker: PathWalker,
+        origin: PathOrigin,
+        sim_world: &mut crate::World,
+    ) -> Option<UnitStart> {
+        super::pm::PathManager::default().begin_unit_path(self, walker, origin, sim_world)
     }
 }
 

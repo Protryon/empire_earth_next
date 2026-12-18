@@ -149,7 +149,7 @@ impl Driver {
 }
 
 impl ScenarioHost for Driver {
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_SHOW_SINGLE_PLAYER => self.line("showsingle"),
             EE_SCREENS_OP_FORM_LIST_CLEAR => {
@@ -196,7 +196,7 @@ impl ScenarioHost for Driver {
             EE_SCREENS_OP_OPEN_MAIN_GAME_FORM => self.line("openform 11"),
             EE_SCREENS_OP_POST_EVENT => {
                 self.line(&format!("postevent {} 999", event_name(a)));
-                assert!(dispatch(self, &STATE, a));
+                assert!(dispatch(self, &STATE, a, sim_world));
             }
             EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM => {
                 self.checksum = hash(self.salt, &self.campaign) % 3 + 2;
@@ -300,7 +300,7 @@ impl ScenarioHost for Driver {
         }
         0
     }
-    fn text(&mut self, _form: u32, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, _form: u32, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_CS_CAMPAIGN_NAME => self.campaign.clone(),
             EE_SCREENS_TEXT_CAMPAIGN_EXTENSION => b".ssa".to_vec(),
@@ -334,7 +334,7 @@ impl ScenarioHost for Driver {
             _ => panic!("text {which:#x}"),
         }
     }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
         match which {
             EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN => {
                 return match text {
@@ -393,7 +393,7 @@ impl ScenarioHost for Driver {
                     self.live -= 1;
                     return (loads || which == EE_SCREENS_TEXT_CS_START) as u32;
                 }
-                self.call(form, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0);
+                self.call(form, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0, sim_world);
                 if self.file.take().is_some() {
                     self.live -= 1;
                 }
@@ -405,7 +405,7 @@ impl ScenarioHost for Driver {
         }
         0
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.line(&format!("string {id}"));
         format!("S{id}").into_bytes()
     }
@@ -470,6 +470,7 @@ const KINDS: [u32; 19] = [
 
 #[test]
 fn replays_the_cpp_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let lines: Vec<&[u8]> =
         GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
@@ -560,7 +561,7 @@ fn replays_the_cpp_golden() {
             if kind != 7 {
                 d.line(&format!("event {}", event_name(KINDS[kind])));
             }
-            assert!(dispatch(&mut d, &STATE, KINDS[kind]));
+            assert!(dispatch(&mut d, &STATE, KINDS[kind], sim_world));
         }
         for code in std::mem::take(&mut d.triggers) {
             d.line(&format!("totrigger {} 19", event_name(code)));

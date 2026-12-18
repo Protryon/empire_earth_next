@@ -245,6 +245,7 @@ fn a_single_resource_needs_the_required_statistic() {
 
 #[test]
 fn pay_takes_the_single_resource_and_lowers_the_statistic() {
+    let sim_world = &mut crate::World::new();
     let mut n = node(1001, [0, 0, 40, 40, 0, 0, 0]);
     n.3 = 2;
     n.4 = 0x18;
@@ -252,25 +253,26 @@ fn pay_takes_the_single_resource_and_lowers_the_statistic() {
     let mut r = Run::new(World { nodes: vec![n], scale: 1, ..Default::default() });
     r.caps([0, 0, 50, 0, 0, 0, 0]);
     r.stats.set(0x18, 3, 1, 0);
-    r.p(|p| p.pay(1, 0, 0.5));
+    r.p(|p| p.pay(1, 0, 0.5, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 30);
     assert!(r.w.log.contains(&"lower 24 3".to_string()));
 }
 
 #[test]
 fn pay_takes_every_resource_or_nothing_past_a_short_one_and_metallurgy_covers_gold_with_iron() {
+    let sim_world = &mut crate::World::new();
     let mut r = Run::new(World { nodes: vec![node(1002, [0, 0, 10, 20, 0, 30, 0])], scale: 1, ..Default::default() });
     r.caps([0, 0, 100, 100, 0, 100, 100]);
-    r.p(|p| p.pay(1, 0, 1.0));
+    r.p(|p| p.pay(1, 0, 1.0, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps, [0, 0, 90, 80, 0, 70, 100]);
     // gold short (30 > 20): with metallurgy, gold 20 and iron 10
     r.caps([0, 0, 100, 100, 0, 20, 100]);
     r.w.metallurgy = true;
-    r.p(|p| p.pay(1, 0, 1.0));
+    r.p(|p| p.pay(1, 0, 1.0, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps, [0, 0, 90, 80, 0, 0, 90]);
     // wood short: nothing taken
     r.caps([0, 0, 100, 10, 0, 100, 100]);
-    r.p(|p| p.pay(1, 0, 1.0));
+    r.p(|p| p.pay(1, 0, 1.0, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps, [0, 0, 100, 10, 0, 100, 100]);
 }
 
@@ -384,51 +386,54 @@ fn the_level_counts_the_queue_and_can_buy_counts_its_points_and_cost() {
 
 #[test]
 fn queue_pays_unless_paid_and_remove_refunds_and_stops_the_running_one() {
+    let sim_world = &mut crate::World::new();
     let mut r = improving();
     r.caps([0, 0, 1000, 0, 0, 0, 0]);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-    r.p(|p| p.queue_improvement(40, 3, false, Some(&owner)));
-    r.p(|p| p.queue_improvement(40, 4, true, None));
+    r.p(|p| p.queue_improvement(40, 3, false, Some(&owner), sim_world));
+    r.p(|p| p.queue_improvement(40, 4, true, None, sim_world));
     assert_eq!(r.fields.mQueued.map[&40].1, vec![4, 3]);
     assert_eq!(r.w.log.iter().filter(|l| l.starts_with("pay improvement")).count(), 1);
     r.fields.mQueued.map.get_mut(&40).unwrap().0 = 5.0;
     // not the running one: 4 is running, so 4 is not found past it
-    r.p(|p| p.remove_queued(&owner, 40, 4, true));
+    r.p(|p| p.remove_queued(&owner, 40, 4, true, sim_world));
     assert_eq!(r.fields.mQueued.map[&40].1, vec![4, 3]);
     r.w.log.clear();
-    r.p(|p| p.remove_queued(&owner, 40, 4, false));
+    r.p(|p| p.remove_queued(&owner, 40, 4, false, sim_world));
     assert_eq!(r.fields.mQueued.map[&40], (0.0, vec![3]));
     // the refund at the level after the removal: improvement 4's is 0 (none queued now), so nothing
     assert_eq!(r.w.log.iter().filter(|l| l.starts_with("add 2")).collect::<Vec<_>>(), ["add 2 0"]);
-    r.p(|p| p.remove_queued(&owner, 40, 3, false));
+    r.p(|p| p.remove_queued(&owner, 40, 3, false, sim_world));
     assert!(r.fields.mQueued.map.is_empty());
 }
 
 #[test]
 fn advance_starts_the_first_improvement_for_its_level_and_reports_an_empty_queue() {
+    let sim_world = &mut crate::World::new();
     let mut r = improving();
     r.w.local = true;
     r.fields.mQueued.map.insert(40, (0.0, vec![3]));
-    assert!(!r.p(|p| p.advance(40)));
+    assert!(!r.p(|p| p.advance(40, sim_world)));
     // its level is 1: the first time
     assert_eq!(r.fields.mQueued.map[&40].0, 1000.0);
     assert_eq!(r.w.log, ["jit"]);
     r.fields.mInstantBuild = true;
-    r.p(|p| p.advance(40));
+    r.p(|p| p.advance(40, sim_world));
     assert_eq!(r.fields.mQueued.map[&40].0, 1.0);
     r.fields.mQueued.map.get_mut(&40).unwrap().1.clear();
-    assert!(r.p(|p| p.advance(40)));
-    assert!(!r.p(|p| p.advance(99)));
+    assert!(r.p(|p| p.advance(40, sim_world)));
+    assert!(!r.p(|p| p.advance(99, sim_world)));
 }
 
 #[test]
 fn the_requeue_keeps_what_can_be_bought() {
+    let sim_world = &mut crate::World::new();
     let mut r = improving();
     r.caps([0, 0, 1000, 0, 0, 0, 0]);
     r.fields.mQueued.map.insert(40, (7.0, vec![3, 3, 3]));
     r.fields.mQueued.map.insert(41, (0.0, vec![3]));
     r.w.max_level = 2;
-    r.p(|p| p.requeue());
+    r.p(|p| p.requeue(sim_world));
     // 40: the level may reach 2 (1 + 1 queued, then 2 <= 2), a third asks at 3 > 2; 41 has no class: erased
     assert_eq!(r.fields.mQueued.map.len(), 1);
     assert_eq!(r.fields.mQueued.map[&40], (7.0, vec![3, 3]));
@@ -437,13 +442,14 @@ fn the_requeue_keeps_what_can_be_bought() {
 
 #[test]
 fn pay_and_refund_improvement_at_the_queued_level() {
+    let sim_world = &mut crate::World::new();
     let mut r = improving();
     r.caps([0, 0, 30, 0, 0, 0, 0]);
     // level 1 * 0.5: food 50; short: no cover outside gold and iron, so nothing taken for food
-    r.p(|p| p.pay_improvement(40, 3));
+    r.p(|p| p.pay_improvement(40, 3, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 30);
     r.caps([0, 0, 60, 0, 0, 0, 0]);
-    r.p(|p| p.pay_improvement(40, 3));
+    r.p(|p| p.pay_improvement(40, 3, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 10);
     r.p(|p| {
         p.refund_improvement(
@@ -451,6 +457,7 @@ fn pay_and_refund_improvement_at_the_queued_level() {
             40,
             3,
             0.5,
+            sim_world,
         )
     });
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 35);
@@ -608,11 +615,16 @@ fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
     let refs = refs_of(&owner, player).unwrap();
     with_ref(&refs, |p| {
         assert!(p.can_afford(node.to_raw(), 9, 1));
-        p.pay(node.to_raw(), 9, 0.5);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.pay(node.to_raw(), 9, 0.5, sim_world));
         assert!(!p.can_afford_single(node.to_raw(), 9, 1));
         // A failed reservation rechecks the current stock and statistic
         // inside the edit, without debiting either or opening a nested read.
-        assert!(!p.try_pay(node.to_raw(), 9));
+        assert!(!(&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| p.try_pay(
+            node.to_raw(),
+            9,
+            sim_world
+        )));
     });
     assert_eq!(owner.reads.into_inner(), 2);
     assert_eq!(owner.writes.into_inner(), 2);
@@ -639,7 +651,15 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
     w.player_by_handle_mut(player).unwrap().objects.upgrades.clear();
     assert_eq!(improvement::Progress(order).read(&w, player), None);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
-    assert!(matches!(PlayerEdit::run(&owner, player, |edit| edit.advance(2)), improvement::Advance::Missing));
+    assert!(matches!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| PlayerEdit::run(
+            &owner,
+            player,
+            |edit| edit.advance(2),
+            sim_world
+        )),
+        improvement::Advance::Missing
+    ));
 }
 
 #[test]
@@ -763,17 +783,22 @@ fn live_cancellation_and_queue_repair_each_publish_once() {
     let current = || owner.world.lock().unwrap().player_by_handle(player).unwrap().fields.mQueued.map.clone();
     let refs = refs_of(&owner, player).unwrap();
     with_ref(&refs, |p| {
-        p.remove_queued(&owner, 2, 1, true);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.remove_queued(&owner, 2, 1, true, sim_world));
         assert_eq!(current()[&2], (3., vec![1, 2]));
-        p.remove_queued(&owner, 2, 1, false);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.remove_queued(&owner, 2, 1, false, sim_world));
         assert_eq!(current()[&2], (0., vec![2]));
         // A prepaid order still checks availability before touching the queue.
-        p.queue_improvement(2, 5, true, None);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.queue_improvement(2, 5, true, None, sim_world));
         assert_eq!(current()[&2], (0., vec![2]));
         // A missing sight upgrade must return before invoking any callbacks.
-        p.apply_improvement(&owner, 2, 11, false);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.apply_improvement(&owner, 2, 11, false, sim_world));
         // Neither class exists in the newly loaded database.
-        PlayerEdit::run(&owner, player, |edit| edit.requeue());
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| PlayerEdit::run(&owner, player, |edit| edit.requeue(), sim_world));
         assert!(current().is_empty());
     });
     assert_eq!(owner.writes.load(Ordering::Relaxed), 5);

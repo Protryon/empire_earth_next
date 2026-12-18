@@ -80,7 +80,7 @@ impl Session {
             store.manager_mut(self.victory.manager).unwrap().lists.list_mut(Effects).push(id);
             id
         });
-        apply_offline(&self.owner, &mut self.victory, id, false, &mut 0.)
+        self.owner.update(|sim_world| apply_offline(&self.owner, &mut self.victory, id, false, &mut 0., sim_world))
     }
 
     fn pending(&self) -> Vec<(i32, bool)> {
@@ -163,7 +163,7 @@ fn slot_linked_tree_grants_and_accounts_for_the_correct_player_without_terrain()
         let next = world.tech_mut().prepare_epoch(tree, 1);
         world.tech_mut().node_data_mut(next).unwrap().fields.mID = 1;
     });
-    bound.walk_in(&s.owner).reset_epoch_range(1, 1);
+    s.owner.update(|sim_world| bound.walk_in(&s.owner).reset_epoch_range(1, 1, sim_world));
     s.owner.inspect(|world| {
         assert!(world.tech().fields(node).mIsResearched);
         let stats = &world.player(slot).unwrap().stats_store;

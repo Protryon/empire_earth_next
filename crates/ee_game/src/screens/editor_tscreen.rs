@@ -56,9 +56,16 @@ pub struct TriggerTab {
     model: SharedEditorModel,
 }
 
-fn op<H: TriggerHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4], floats: [f32; 4]) -> i32 {
+fn op<H: TriggerHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: [usize; 3],
+    ints: [i32; 4],
+    floats: [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let (mut i, mut f) = (ints, floats);
-    h.op(op, p, &mut i, &mut f)
+    h.op(op, p, &mut i, &mut f, sim_world)
 }
 
 /// The hour slider has 81 pixels of travel. Preserve the exact drag position between
@@ -504,9 +511,9 @@ impl TriggerEntries {
 }
 
 pub trait TriggerHost {
-    fn set_view(&mut self, editor: usize, enter: bool);
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32;
-    fn entry_names(&mut self, page: i32) -> Vec<String>;
+    fn set_view(&mut self, editor: usize, enter: bool, sim_world: &mut ee_sim::World);
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32;
+    fn entry_names(&mut self, page: i32, sim_world: &mut ee_sim::World) -> Vec<String>;
 }
 
 /// State shared by the entry toolbar on the five trigger pages.
@@ -540,21 +547,27 @@ impl TriggerTab {
         state.trigger_screen = Some(0);
     }
 
-    fn screen_call<H: TriggerHost + ?Sized>(&self, h: &mut H, what: i32) {
-        op(h, EE_SCREENS_SETS_OP_SCREEN, [0; 3], [self.screen(), what, 0, 0], [0.0; 4]);
+    fn screen_call<H: TriggerHost + ?Sized>(&self, h: &mut H, what: i32, sim_world: &mut ee_sim::World) {
+        op(h, EE_SCREENS_SETS_OP_SCREEN, [0; 3], [self.screen(), what, 0, 0], [0.0; 4], sim_world);
     }
 
     /// The open sub-screen's selection and whether it has one.
-    fn selection_of<H: TriggerHost + ?Sized>(&self, h: &mut H) -> (u32, bool) {
+    fn selection_of<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> (u32, bool) {
         let (mut i, mut f) = ([self.screen(), 0, 0, 0], [0.0f32; 4]);
-        let s = h.op(EE_SCREENS_SETS_OP_SELECTION, [0; 3], &mut i, &mut f);
+        let s = h.op(EE_SCREENS_SETS_OP_SELECTION, [0; 3], &mut i, &mut f, sim_world);
         (s as u32, i[1] != 0)
     }
 
-    fn set_selection<H: TriggerHost + ?Sized>(&self, h: &mut H, selection: Option<u32>, has: Option<bool>) {
+    fn set_selection<H: TriggerHost + ?Sized>(
+        &self,
+        h: &mut H,
+        selection: Option<u32>,
+        has: Option<bool>,
+        sim_world: &mut ee_sim::World,
+    ) {
         let s = selection.map_or(-1, |s| s as i32);
         let b = has.map_or(-1, |b| b as i32);
-        op(h, EE_SCREENS_SETS_OP_SET_SELECTION, [0; 3], [self.screen(), s, b, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_SET_SELECTION, [0; 3], [self.screen(), s, b, 0], [0.0; 4], sim_world);
     }
 
     fn list_selection(&self) -> Option<u32> {
@@ -570,138 +583,138 @@ impl TriggerTab {
     }
 
     /// A user click selects the next list row before storing and leaving the previous sub-screen entry.
-    pub fn choose_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, row: u32) {
+    pub fn choose_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, row: u32, sim_world: &mut ee_sim::World) {
         if row < self.line_count() {
             self.select_line(row);
-            self.select_entry(h);
+            self.select_entry(h, sim_world);
         }
     }
 
     /// `AlphaSort`: with a selection, the entries sorted and the first one selected.
-    pub fn alpha_sort<H: TriggerHost + ?Sized>(&self, h: &mut H) {
+    pub fn alpha_sort<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if self.list_selection().is_none() {
             return;
         }
-        self.store_entry(h);
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_SORT);
-        self.set_selection(h, Some(0), None);
-        self.fill_list(h);
+        self.store_entry(h, sim_world);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_SORT, sim_world);
+        self.set_selection(h, Some(0), None, sim_world);
+        self.fill_list(h, sim_world);
         self.select_line(0);
-        self.show_selection(h);
+        self.show_selection(h, sim_world);
     }
 
     /// `SelectEntry`: the open entry stored and the list's selected one loaded (the last one without a selection).
-    pub fn select_entry<H: TriggerHost + ?Sized>(&self, h: &mut H) {
+    pub fn select_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let line = match self.list_selection() {
             Some(s) => s,
             None => {
                 let count = self.line_count();
                 if count == 0 {
-                    self.set_selection(h, Some(0), Some(false));
+                    self.set_selection(h, Some(0), Some(false), sim_world);
                     return;
                 }
                 count - 1
             }
         };
-        self.store_entry(h);
-        self.set_selection(h, Some(line), None);
-        self.fill_list(h);
+        self.store_entry(h, sim_world);
+        self.set_selection(h, Some(line), None, sim_world);
+        self.fill_list(h, sim_world);
         self.select_line(line);
-        self.show_selection(h);
+        self.show_selection(h, sim_world);
     }
 
     /// `Leave`: the hide-UI box hidden, the full game view, the sub-screens' groups disabled, the open entry stored,
     /// the sub-screen deactivated.
-    pub fn leave<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        h.set_view(self.form, false);
+    pub fn leave<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        h.set_view(self.form, false, sim_world);
         self.model.lock().trigger_screen_enabled = false;
-        self.store_entry(h);
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
+        self.store_entry(h, sim_world);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE, sim_world);
     }
 
     /// `Update`: the open sub-screen's.
-    pub fn update<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_UPDATE);
+    pub fn update<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_UPDATE, sim_world);
     }
 
     /// `DecPriority`: the selected entry one place down, still selected.
-    pub fn dec_priority<H: TriggerHost + ?Sized>(&self, h: &mut H) {
+    pub fn dec_priority<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let Some(s) = self.list_selection() else { return };
         if s >= self.line_count().wrapping_sub(1) {
             return;
         }
-        self.store_entry(h);
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_MOVE_DOWN);
-        self.set_selection(h, Some(s + 1), None);
-        self.fill_list(h);
+        self.store_entry(h, sim_world);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_MOVE_DOWN, sim_world);
+        self.set_selection(h, Some(s + 1), None, sim_world);
+        self.fill_list(h, sim_world);
         self.select_line(s + 1);
-        self.show_selection(h);
+        self.show_selection(h, sim_world);
     }
 
     /// `DeleteEntry`: the selected entry deleted, the entry now in its place selected (or the last one).
-    pub fn delete_entry<H: TriggerHost + ?Sized>(&self, h: &mut H) {
+    pub fn delete_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let Some(s) = self.list_selection() else { return };
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DELETE);
-        self.fill_list(h);
-        self.set_selection(h, None, Some(false));
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DELETE, sim_world);
+        self.fill_list(h, sim_world);
+        self.set_selection(h, None, Some(false), sim_world);
         let count = self.line_count();
         let line = if s < count { s } else { count.wrapping_sub(1) };
         self.select_line(line);
-        self.show_selection(h);
+        self.show_selection(h, sim_world);
     }
 
     /// `DuplicateEntry`: the selected entry copied, the copy at the end selected.
-    pub fn duplicate_entry<H: TriggerHost + ?Sized>(&self, h: &mut H) {
+    pub fn duplicate_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if self.list_selection().is_none() {
             return;
         }
-        self.store_entry(h);
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DUPLICATE);
-        self.fill_list(h);
+        self.store_entry(h, sim_world);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DUPLICATE, sim_world);
+        self.fill_list(h, sim_world);
         let line = self.line_count().wrapping_sub(1);
         self.select_line(line);
-        self.show_selection(h);
+        self.show_selection(h, sim_world);
     }
 
     /// `ShowTab`: the sub-screen of the tab button `id` opened: the open entry stored, the list refilled, the
     /// sub-screen's entry selected again (the last one when out of range), the sub-screen activated.
-    pub fn show_tab<H: TriggerHost + ?Sized>(&self, h: &mut H, id: u32) {
-        self.store_entry(h);
+    pub fn show_tab<H: TriggerHost + ?Sized>(&self, h: &mut H, id: u32, sim_world: &mut ee_sim::World) {
+        self.store_entry(h, sim_world);
         self.model.lock().trigger_screen_enabled = false;
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE, sim_world);
         self.show_text(false);
         let k = id.wrapping_sub(EE_SCREENS_SETS_TAB_FIRST);
         if k < 5 {
             self.model.lock().trigger_screen = Some(k as usize);
         }
-        self.fill_list(h);
-        let (s, has) = self.selection_of(h);
+        self.fill_list(h, sim_world);
+        let (s, has) = self.selection_of(h, sim_world);
         let count = self.line_count();
         if has && count > s {
             self.select_line(s);
         } else if count > 0 {
-            self.set_selection(h, Some(count - 1), None);
+            self.set_selection(h, Some(count - 1), None, sim_world);
             self.select_line(count - 1);
         } else {
-            self.set_selection(h, None, Some(false));
-            self.set_selection(h, Some(0), None);
+            self.set_selection(h, None, Some(false), sim_world);
+            self.set_selection(h, Some(0), None, sim_world);
         }
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_ACTIVATE);
-        self.show_selection(h);
-        op(h, EE_SCREENS_SETS_OP_REDRAW, [0; 3], [0; 4], [0.0; 4]);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_ACTIVATE, sim_world);
+        self.show_selection(h, sim_world);
+        op(h, EE_SCREENS_SETS_OP_REDRAW, [0; 3], [0; 4], [0.0; 4], sim_world);
     }
 
     /// `StoreEntry`: the controls written back into the open entry when there is one (the writing-back flag set).
-    pub fn store_entry<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SETS_OP_STORING, [0; 3], [1, 0, 0, 0], [0.0; 4]);
-        if self.selection_of(h).1 {
-            self.screen_call(h, EE_SCREENS_SETS_SCREEN_STORE);
+    pub fn store_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        op(h, EE_SCREENS_SETS_OP_STORING, [0; 3], [1, 0, 0, 0], [0.0; 4], sim_world);
+        if self.selection_of(h, sim_world).1 {
+            self.screen_call(h, EE_SCREENS_SETS_SCREEN_STORE, sim_world);
         }
     }
 
     /// Hide the current detail page along with the editor UI.
-    pub fn disable<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_HIDE);
+    pub fn disable<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_HIDE, sim_world);
     }
 
     /// The selected page decides whether the entry description is visible.
@@ -716,78 +729,78 @@ impl TriggerTab {
 
     /// `ShowSelection`: the list's selected entry loaded and the name, duplicate and delete controls shown; without
     /// a selection they and the description are hidden.
-    pub fn show_selection<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SETS_OP_STORING, [0; 3], [0; 4], [0.0; 4]);
-        let ids = op(h, EE_SCREENS_SETS_OP_DEBUG_IDS, [0; 3], [0; 4], [0.0; 4]) != 0;
+    pub fn show_selection<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        op(h, EE_SCREENS_SETS_OP_STORING, [0; 3], [0; 4], [0.0; 4], sim_world);
+        let ids = op(h, EE_SCREENS_SETS_OP_DEBUG_IDS, [0; 3], [0; 4], [0.0; 4], sim_world) != 0;
         self.model.lock().trigger_toolbar.show_debug_ids = ids;
         let shown = self.list_selection();
         if let Some(s) = shown {
-            self.set_selection(h, Some(s), Some(true));
+            self.set_selection(h, Some(s), Some(true), sim_world);
         } else {
-            self.set_selection(h, None, Some(false));
+            self.set_selection(h, None, Some(false), sim_world);
         }
         self.model.lock().trigger_screen_enabled = shown.is_some();
         if shown.is_some() {
-            self.screen_call(h, EE_SCREENS_SETS_SCREEN_LOAD);
+            self.screen_call(h, EE_SCREENS_SETS_SCREEN_LOAD, sim_world);
         } else {
             self.show_text(false);
         }
     }
 
     /// `IncPriority`: the selected entry one place up, still selected.
-    pub fn inc_priority<H: TriggerHost + ?Sized>(&self, h: &mut H) {
+    pub fn inc_priority<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let Some(s) = self.list_selection() else { return };
         if s == 0 {
             return;
         }
-        self.store_entry(h);
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_MOVE_UP);
-        self.set_selection(h, Some(s - 1), None);
-        self.fill_list(h);
+        self.store_entry(h, sim_world);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_MOVE_UP, sim_world);
+        self.set_selection(h, Some(s - 1), None, sim_world);
+        self.fill_list(h, sim_world);
         self.select_line(s - 1);
-        self.show_selection(h);
+        self.show_selection(h, sim_world);
     }
 
     /// `NewEntry`: the open entry stored, a new one added and selected.
-    pub fn new_entry<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.store_entry(h);
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_NEW);
-        self.fill_list(h);
+    pub fn new_entry<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        self.store_entry(h, sim_world);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_NEW, sim_world);
+        self.fill_list(h, sim_world);
         let line = self.line_count().wrapping_sub(1);
         self.select_line(line);
-        self.show_selection(h);
+        self.show_selection(h, sim_world);
     }
 
     /// `Enter`: the game view above the panel, the hide-UI box shown and checked, the list refilled, the
     /// sub-screen's entry selected again when still valid, the sub-screen activated.
-    pub fn enter<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        h.set_view(self.form, true);
+    pub fn enter<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        h.set_view(self.form, true, sim_world);
         self.model.lock().trigger_screen_enabled = true;
-        self.fill_list(h);
-        let (s, has) = self.selection_of(h);
+        self.fill_list(h, sim_world);
+        let (s, has) = self.selection_of(h, sim_world);
         if has {
             if s < self.line_count() {
                 self.select_line(s);
             } else {
-                self.set_selection(h, None, Some(false));
+                self.set_selection(h, None, Some(false), sim_world);
             }
         }
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_ACTIVATE);
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_ACTIVATE, sim_world);
     }
 
     /// Store the name and refresh its row. Iced manages the text cursor.
-    pub fn select_name<H: TriggerHost + ?Sized>(&self, h: &mut H) {
+    pub fn select_name<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let Some(s) = self.list_selection() else { return };
-        self.store_entry(h);
-        self.show_selection(h);
-        self.fill_list(h);
+        self.store_entry(h, sim_world);
+        self.show_selection(h, sim_world);
+        self.fill_list(h, sim_world);
         self.select_line(s);
     }
 
     /// `FillList`: the list refilled from the open sub-screen; its group enabled only with entries.
-    pub fn fill_list<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.set_selection(h, None, Some(false));
-        let names = h.entry_names(self.screen());
+    pub fn fill_list<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        self.set_selection(h, None, Some(false), sim_world);
+        let names = h.entry_names(self.screen(), sim_world);
         let any = !names.is_empty();
         {
             let mut state = self.model.lock();
@@ -795,19 +808,26 @@ impl TriggerTab {
             state.trigger_screen_enabled = any;
         }
         if any {
-            self.set_selection(h, None, Some(true));
+            self.set_selection(h, None, Some(true), sim_world);
         }
     }
 
     /// Show the current detail page after restoring the editor UI.
-    pub fn enable<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.screen_call(h, EE_SCREENS_SETS_SCREEN_SHOW);
+    pub fn enable<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        self.screen_call(h, EE_SCREENS_SETS_SCREEN_SHOW, sim_world);
     }
 
     /// `UpdateKeys`, `MouseMove`, `RefreshScreen`: the open sub-screen's, when it has a selection.
-    pub fn when_selected<H: TriggerHost + ?Sized>(&self, h: &mut H, what: i32, x: f32, y: f32) {
-        if self.selection_of(h).1 {
-            op(h, EE_SCREENS_SETS_OP_SCREEN, [0; 3], [self.screen(), what, 0, 0], [x, y, 0.0, 0.0]);
+    pub fn when_selected<H: TriggerHost + ?Sized>(
+        &self,
+        h: &mut H,
+        what: i32,
+        x: f32,
+        y: f32,
+        sim_world: &mut ee_sim::World,
+    ) {
+        if self.selection_of(h, sim_world).1 {
+            op(h, EE_SCREENS_SETS_OP_SCREEN, [0; 3], [self.screen(), what, 0, 0], [x, y, 0.0, 0.0], sim_world);
         }
     }
 }
@@ -826,14 +846,21 @@ mod tests {
     }
 
     impl TriggerHost for Rec {
-        fn set_view(&mut self, _editor: usize, enter: bool) {
+        fn set_view(&mut self, _editor: usize, enter: bool, _sim_world: &mut ee_sim::World) {
             self.log.push((408, [i32::from(enter), 0, 0, 0]));
         }
-        fn entry_names(&mut self, page: i32) -> Vec<String> {
+        fn entry_names(&mut self, page: i32, _sim_world: &mut ee_sim::World) -> Vec<String> {
             (0..self.names[page as usize]).map(|row| format!("{page}-{row}")).collect()
         }
 
-        fn op(&mut self, op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+        fn op(
+            &mut self,
+            op: u32,
+            _p: [usize; 3],
+            i: &mut [i32; 4],
+            _f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             match op {
                 EE_SCREENS_SETS_OP_DEBUG_IDS => return self.debug_ids as i32,
                 EE_SCREENS_SETS_OP_SELECTION => {
@@ -907,9 +934,10 @@ mod tests {
 
     #[test]
     fn toolbar_tracks_sort_description_and_debug_ids_without_widgets() {
+        let sim_world = &mut ee_sim::World::new();
         let mut host = Rec { debug_ids: true, ..Rec::default() };
         let tab = tab();
-        tab.new_entry(&mut host);
+        tab.new_entry(&mut host, sim_world);
         tab.show_alpha_sort(true);
         tab.show_text(true);
         assert_eq!(
@@ -918,56 +946,59 @@ mod tests {
         );
         tab.show_alpha_sort(false);
         host.debug_ids = false;
-        tab.delete_entry(&mut host);
+        tab.delete_entry(&mut host, sim_world);
         assert_eq!(tab.model.lock().trigger_toolbar, TriggerToolbar::default());
     }
 
     #[test]
     fn new_duplicate_and_delete_keep_the_selection_in_range() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
         let t = tab();
-        t.new_entry(&mut r);
-        t.new_entry(&mut r);
+        t.new_entry(&mut r, sim_world);
+        t.new_entry(&mut r, sim_world);
         assert_eq!((t.line_count(), t.list_selection()), (2, Some(1)));
         assert_eq!(r.screens[0], (1, true));
-        t.duplicate_entry(&mut r);
+        t.duplicate_entry(&mut r, sim_world);
         assert_eq!(t.list_selection(), Some(2));
-        t.delete_entry(&mut r);
+        t.delete_entry(&mut r, sim_world);
         assert_eq!((t.line_count(), t.list_selection()), (2, Some(1)));
         t.select_line(0);
-        t.delete_entry(&mut r);
+        t.delete_entry(&mut r, sim_world);
         assert_eq!((t.line_count(), t.list_selection()), (1, Some(0)));
         // the description hidden with no selection
-        t.delete_entry(&mut r);
+        t.delete_entry(&mut r, sim_world);
         assert_eq!(t.line_count(), 0);
         assert!(!t.model.lock().trigger_toolbar.description_visible);
     }
 
     #[test]
     fn priorities_move_within_the_list() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
         let t = tab();
         for _ in 0..3 {
-            t.new_entry(&mut r);
+            t.new_entry(&mut r, sim_world);
         }
         r.log.clear();
-        t.dec_priority(&mut r);
+        t.dec_priority(&mut r, sim_world);
         assert!(screen_calls(&r).is_empty());
         t.select_line(0);
-        t.inc_priority(&mut r);
+        t.inc_priority(&mut r, sim_world);
         assert!(screen_calls(&r).is_empty());
-        t.dec_priority(&mut r);
+        t.dec_priority(&mut r, sim_world);
         assert_eq!(
             screen_calls(&r),
             [EE_SCREENS_SETS_SCREEN_STORE, EE_SCREENS_SETS_SCREEN_MOVE_DOWN, EE_SCREENS_SETS_SCREEN_LOAD]
         );
         assert_eq!(t.list_selection(), Some(1));
-        t.inc_priority(&mut r);
+        t.inc_priority(&mut r, sim_world);
         assert_eq!(t.list_selection(), Some(0));
     }
 
     #[test]
     fn all_trigger_pages_share_one_screen_with_the_editor() {
+        let sim_world = &mut ee_sim::World::new();
         let model = SharedEditorModel::default();
         let mut host = Rec::default();
         let mut index = 100;
@@ -975,22 +1006,23 @@ mod tests {
         assert_eq!(model.lock().trigger_screen, None);
         tab.finish();
         for (index, group) in EE_SCREENS_SETS_GROUPS.into_iter().enumerate() {
-            tab.show_tab(&mut host, EE_SCREENS_SETS_TAB_FIRST + index as u32);
+            tab.show_tab(&mut host, EE_SCREENS_SETS_TAB_FIRST + index as u32, sim_world);
             assert_eq!(model.lock().trigger_screen, Some(index));
             assert_eq!(tab.group(), group);
         }
-        tab.show_tab(&mut host, EE_SCREENS_SETS_TAB_FIRST - 1);
+        tab.show_tab(&mut host, EE_SCREENS_SETS_TAB_FIRST - 1, sim_world);
         assert_eq!(model.lock().trigger_screen, Some(4));
     }
 
     #[test]
     fn show_tab_switches_screens_and_groups() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
         let t = tab();
         r.names[2] = 3;
         r.screens[2] = (7, true);
         r.log.clear();
-        t.show_tab(&mut r, EE_SCREENS_SETS_TAB_FIRST + 2);
+        t.show_tab(&mut r, EE_SCREENS_SETS_TAB_FIRST + 2, sim_world);
         assert_eq!((t.screen(), t.group()), (2, 13));
         // out of range: the last entry
         assert_eq!(t.list_selection(), Some(2));
@@ -999,7 +1031,7 @@ mod tests {
         assert!(effect.group_enabled(13));
         assert!(!effect.group_enabled(9));
         // an empty sub-screen
-        t.show_tab(&mut r, EE_SCREENS_SETS_TAB_FIRST + 4);
+        t.show_tab(&mut r, EE_SCREENS_SETS_TAB_FIRST + 4, sim_world);
         assert_eq!(r.screens[4], (0, false));
         assert!(!(9..=13).any(|group| t.model.lock().group_enabled(group)));
         assert!(effect.group_enabled(13));
@@ -1008,30 +1040,32 @@ mod tests {
 
     #[test]
     fn choose_entry_keeps_prior_snapshots_and_ignores_stale_rows() {
+        let sim_world = &mut ee_sim::World::new();
         let mut host = Rec::default();
         let tab = tab();
-        tab.new_entry(&mut host);
-        tab.new_entry(&mut host);
+        tab.new_entry(&mut host, sim_world);
+        tab.new_entry(&mut host, sim_world);
         let before = tab.model.lock().trigger_entries.clone();
         assert_eq!(&*before.names, ["0-0", "0-1"]);
-        tab.choose_entry(&mut host, 0);
+        tab.choose_entry(&mut host, 0, sim_world);
         assert_eq!(before.selected, Some(1));
         assert_eq!(host.screens[0], (0, true));
         host.log.clear();
-        tab.choose_entry(&mut host, 2);
+        tab.choose_entry(&mut host, 2, sim_world);
         assert_eq!(tab.list_selection(), Some(0));
         assert!(host.log.is_empty());
     }
 
     #[test]
     fn select_entry_without_selection_takes_the_last_or_clears() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
         let t = tab();
-        t.select_entry(&mut r);
+        t.select_entry(&mut r, sim_world);
         assert_eq!(r.screens[0], (0, false));
         r.names[0] = 2;
-        t.fill_list(&mut r);
-        t.select_entry(&mut r);
+        t.fill_list(&mut r, sim_world);
+        t.select_entry(&mut r, sim_world);
         assert_eq!(t.list_selection(), Some(1));
         assert_eq!(r.screens[0], (1, true));
     }

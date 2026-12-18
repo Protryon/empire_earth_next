@@ -57,13 +57,17 @@ fn reciprocal_stances_reconcile_after_redraw_and_replay_without_a_renderer() {
         let stance = live.update(|world| order(slot, input).begin(world)).unwrap();
         let source = stance.sender;
         let mut redrawn = false;
-        stance.finish(&live, |_| {
-            redrawn = true;
-            live.inspect(|world| {
-                let p = world.player_by_handle(source).unwrap();
-                assert_eq!(p.saved.mEnemies[input[0] as usize], input[1] as u32);
-                assert_eq!(teams_ffi::count_in(world), before);
-            });
+        live.update(|sim_world| {
+            stance.finish(
+                &live,
+                |_, world| {
+                    redrawn = true;
+                    let p = world.player_by_handle(source).unwrap();
+                    assert_eq!(p.saved.mEnemies[input[0] as usize], input[1] as u32);
+                    assert_eq!(teams_ffi::count_in(world), before);
+                },
+                sim_world,
+            )
         });
         assert!(redrawn);
         assert_eq!(replay.inspect(teams_ffi::count_in), before);
@@ -93,7 +97,7 @@ fn queued_orders_resolve_changed_slots_and_ignore_absent_participants() {
     assert!(session.update(|w| order(7, [4, 0]).begin(w)).is_none());
     session.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 3);
     let pending = session.update(|w| queued.begin(w)).unwrap();
-    pending.finish(&session, |_| {});
+    session.update(|sim_world| pending.finish(&session, |_, _| {}, sim_world));
     session.inspect(|world| {
         let player = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(player.saved.mEnemies[2], 0);
@@ -105,11 +109,15 @@ fn queued_orders_resolve_changed_slots_and_ignore_absent_participants() {
 fn team_reconciliation_samples_the_reciprocal_stance_after_redraw() {
     let live = roster();
     let pending = live.update(|w| order(7, [2, 0]).begin(w)).unwrap();
-    pending.finish(&live, |_| {
-        live.update(|w| {
-            assert_eq!(teams_ffi::count_in(w), 2);
-            w.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mEnemies[1] = 0;
-        });
+    live.update(|sim_world| {
+        pending.finish(
+            &live,
+            |_, w| {
+                assert_eq!(teams_ffi::count_in(w), 2);
+                w.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mEnemies[1] = 0;
+            },
+            sim_world,
+        )
     });
     assert_eq!(live.inspect(teams_ffi::count_in), 1);
 }

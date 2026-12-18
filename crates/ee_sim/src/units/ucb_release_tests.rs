@@ -32,7 +32,7 @@ impl BuildingActions for Mock {
         true
     }
 
-    fn return_to_base(&mut self, unit: u64, cargo: u64) {
+    fn return_to_base(&mut self, unit: u64, cargo: u64, _sim_world: &mut crate::World) {
         self.building.returned = Some((unit, cargo))
     }
     fn update_healing(&mut self, class: u64, unit: u64) -> bool {
@@ -43,7 +43,8 @@ impl BuildingActions for Mock {
 }
 impl Garrison for Mock {
     fn count(&self, unit: u64) -> usize {
-        self.passenger_count(unit) as usize
+        let sim_world = &mut crate::World::new();
+        self.passenger_count(unit, sim_world) as usize
     }
     fn occupant(&self, _: u64, index: usize) -> Option<(u64, Passenger)> {
         Some(self.building.passengers[index])
@@ -52,7 +53,8 @@ impl Garrison for Mock {
         false
     }
     fn rally_ready(&mut self, unit: u64, queue: usize) -> bool {
-        self.first_queued_goal(unit, queue) != 0
+        let sim_world = &mut crate::World::new();
+        self.first_queued_goal(unit, queue, sim_world) != 0
     }
     fn first_rally(&self, unit: u64) -> Option<Rally> {
         self.queued_order(unit, (1, 0)).filter(|o| o.goal != 0).map(|o| o.rally)
@@ -60,7 +62,7 @@ impl Garrison for Mock {
 }
 
 impl UcbRust for Mock {
-    fn select_passenger(&mut self, unit: u64, naval: bool) -> Option<Departure> {
+    fn select_passenger(&mut self, unit: u64, naval: bool, _sim_world: &mut crate::World) -> Option<Departure> {
         self.choose(unit, naval)
     }
     fn passenger(&self, cargo: u64) -> Passenger {
@@ -76,7 +78,7 @@ impl UcbRust for Mock {
     fn alive(&self, _: u64) -> bool {
         true
     }
-    fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64 {
+    fn unload_goal(&mut self, cargo: u64, at: [i32; 2], _sim_world: &mut crate::World) -> u64 {
         self.building.drop = Some((cargo, at));
         66
     }
@@ -93,42 +95,59 @@ impl UcbRust for Mock {
         }
         self.building.scale = Some((cargo, position[2]));
     }
-    fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation, yaw: f32) -> (u64, ReleaseOrders) {
+    fn unload(
+        &mut self,
+        unit: u64,
+        id: u32,
+        location: &GeTransformation,
+        yaw: f32,
+        sim_world: &mut crate::World,
+    ) -> (u64, ReleaseOrders) {
         self.building.unloaded = Some((unit, id, [location.m[0][3], location.m[1][3], location.m[2][3]]));
         let cargo = self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0;
-        self.edit_unit(cargo, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0., roll: 0. }));
+        self.edit_unit(
+            cargo,
+            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0., roll: 0. }),
+            sim_world,
+        );
         self.set_land_planet(cargo);
         let orders = if let Some(first) = self.queued_order(cargo, (1, 0)) {
             ReleaseOrders::Own(first)
         } else {
             ReleaseOrders::for_passenger(self.exit(unit), self.passenger(cargo), |queue| {
-                self.first_queued_goal(unit, queue)
+                self.first_queued_goal(unit, queue, sim_world)
             })
         };
         (cargo, orders)
     }
 
-    fn set_home(&mut self, cargo: u64, base: u64) {
+    fn set_home(&mut self, cargo: u64, base: u64, _sim_world: &mut crate::World) {
         self.building.home = Some((cargo, base, self.log.len()))
     }
 
-    fn clear_built(&mut self, unit: u64) {
+    fn clear_built(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.building.built = Some(unit);
     }
-    fn finish_building(&mut self, class: u64, unit: u64) {
-        finish_building(self, class, unit, UcHost::edit_unit, |h| match h.class_profile(class).unit_type {
-            UNIT_TYPE_AIRPORT | UNIT_TYPE_SPACE_DOCK => {
-                let mut t = GeTransformation::IDENTITY;
-                h.read_transform(unit, &mut t.m);
-                if h.creation.unit_type == UNIT_TYPE_AIRPORT {
-                    BuildingFacing::Airport(t, h.building.quarter)
-                } else {
-                    BuildingFacing::Dock(t, 0.75)
+    fn finish_building(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+        finish_building(
+            &mut (self, sim_world),
+            class,
+            unit,
+            |(h, world), unit, edit| h.edit_unit(unit, edit, world),
+            |(h, sim_world)| match h.class_profile(class, sim_world).unit_type {
+                UNIT_TYPE_AIRPORT | UNIT_TYPE_SPACE_DOCK => {
+                    let mut t = GeTransformation::IDENTITY;
+                    h.read_transform(unit, &mut t.m, sim_world);
+                    if h.creation.unit_type == UNIT_TYPE_AIRPORT {
+                        BuildingFacing::Airport(t, h.building.quarter)
+                    } else {
+                        BuildingFacing::Dock(t, 0.75)
+                    }
                 }
-            }
-            UNIT_TYPE_NAVY_YARD => BuildingFacing::NavyYard(3),
-            _ => BuildingFacing::Unchanged,
-        });
+                UNIT_TYPE_NAVY_YARD => BuildingFacing::NavyYard(3),
+                _ => BuildingFacing::Unchanged,
+            },
+        );
     }
     fn quarter(&mut self, _: [i32; 2]) -> i32 {
         self.building.quarter
@@ -145,13 +164,13 @@ impl UcbRust for Mock {
     fn moving(&mut self, _: u64) -> bool {
         false
     }
-    fn turn_turrets(&mut self, _: u64) {
+    fn turn_turrets(&mut self, _: u64, _sim_world: &mut crate::World) {
         self.building.turned = true;
     }
-    fn converting(&mut self, _: u64) -> bool {
+    fn converting(&mut self, _: u64, _sim_world: &crate::World) -> bool {
         self.building.converting
     }
-    fn end_conversion(&mut self, class: u64, unit: u64) {
+    fn end_conversion(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
         self.building.ended = Some((class, unit))
     }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], _: &mut Vec<[i32; 2]>, append: bool) {
@@ -160,12 +179,13 @@ impl UcbRust for Mock {
 }
 #[test]
 fn a_healed_unit_with_a_goal_is_picked_to_leave() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(2);
     h.building.passengers = vec![
         (70, Passenger { goal: 8, ..Default::default() }),
         (71, Passenger { id: 333, goal: 9, healed: true, ..Default::default() }),
     ];
-    assert!(select_to_release(&mut h, 1, 2));
+    assert!(select_to_release(&mut h, 1, 2, sim_world));
     assert!(h.edited(2, UnitEdit::ExitingUnit(333)));
     // a computer player's unit keeps its goals
     assert!(h.building.clears.is_empty());
@@ -173,37 +193,41 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
 
 #[test]
 fn a_human_bomber_leaves_by_its_rally_queue() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(1).with_first_goal(5);
     h.building.passengers.push((
         70,
         Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
     ));
-    assert!(select_to_release(&mut h, 1, 2));
+    assert!(select_to_release(&mut h, 1, 2, sim_world));
     assert_eq!(h.queue_reads, [(2, 4)]);
 }
 
 #[test]
 fn nobody_leaves_an_empty_building() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(!select_to_release(&mut h, 1, 2));
-    assert!(!naval_select_to_release(&mut h, 1, 2));
+    assert!(!select_to_release(&mut h, 1, 2, sim_world));
+    assert!(!naval_select_to_release(&mut h, 1, 2, sim_world));
 }
 
 #[test]
 fn a_human_ship_with_a_move_goal_leaves_the_dock() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(1);
     h.building.passengers.push((70, Passenger { id: 7, healed: true, human: true, ..Default::default() }));
     h.building.queues.insert((70, 1), vec![44]);
     h.building.kind = Rally::Location;
-    assert!(naval_select_to_release(&mut h, 1, 2));
+    assert!(naval_select_to_release(&mut h, 1, 2, sim_world));
     assert!(h.edited(2, UnitEdit::ExitingUnit(7)));
 }
 
 #[test]
 fn no_exiting_unit_releases_nothing() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     h.building.exit.id = u32::MAX;
-    release_unit(&mut h, 1, 2);
+    release_unit(&mut h, 1, 2, sim_world);
     assert!(h.building.unloaded.is_none());
 }
 
@@ -214,10 +238,11 @@ fn airfield(mut h: Mock) -> Mock {
 }
 #[test]
 fn a_release_uses_the_passenger_frame_and_the_projected_height() {
+    let sim_world = &mut crate::World::new();
     let mut h = airfield(Mock::default());
     h.weapon_count = Some(1);
     h.building.exit.traffic = 0;
-    release_unit(&mut h, 1, 2);
+    release_unit(&mut h, 1, 2, sim_world);
     assert_eq!(h.building.scale, Some((70, 2.75)));
     assert_eq!(h.tag_reads, [2]);
     assert_eq!(h.planet_units, [70]);
@@ -226,8 +251,9 @@ fn a_release_uses_the_passenger_frame_and_the_projected_height() {
 
 #[test]
 fn a_released_unit_without_goals_goes_back_in() {
+    let sim_world = &mut crate::World::new();
     let mut h = airfield(Mock::default());
-    release_unit(&mut h, 1, 2);
+    release_unit(&mut h, 1, 2, sim_world);
     assert_eq!(h.building.returned, Some((2, 70)));
     assert_eq!(h.edits.last(), Some(&(h.log.len(), 2, UnitEdit::ExitingUnit(-1))));
     assert!(h.building.home.is_none());
@@ -235,11 +261,12 @@ fn a_released_unit_without_goals_goes_back_in() {
 
 #[test]
 fn a_released_unit_copies_its_own_queue_and_takes_off() {
+    let sim_world = &mut crate::World::new();
     let mut h = airfield(Mock::default());
     h.copied_goal = 88;
     h.building.exit.facing = 1;
     h.building.queues.insert((70, 1), vec![42, 43]);
-    release_unit(&mut h, 1, 2);
+    release_unit(&mut h, 1, 2, sim_world);
     assert_eq!(h.orientation(70).yaw, std::f32::consts::PI);
     assert_eq!(h.goals_queued, [(70, 88), (70, 88)]);
     assert_eq!(h.start_actions, [(70, ACTION_TAKEOFF)]);
@@ -248,6 +275,7 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
 
 #[test]
 fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
+    let sim_world = &mut crate::World::new();
     let mut h = airfield(Mock::default().with_first_goal(5).with_tile(9));
     h.forced_move = 55;
     h.building.passengers[0].1 = Passenger {
@@ -259,16 +287,17 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
         ..Default::default()
     };
     h.building.queues.insert((2, 4), vec![40, 41]);
-    release_unit(&mut h, 1, 2);
+    release_unit(&mut h, 1, 2, sim_world);
     assert_eq!(h.goals_queued, [(70, 55), (70, 66)]);
     assert_eq!(h.building.drop, Some((70, [0, 0])));
 }
 
 #[test]
 fn an_airport_faces_its_quarter() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
     h.building.quarter = 2;
-    unit_created(&mut h, 1, 2);
+    unit_created(&mut h, 1, 2, sim_world);
     assert_eq!(h.building.built, Some(2));
     assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert!(h.edited(2, UnitEdit::Facing(2)));
@@ -279,12 +308,13 @@ fn an_airport_faces_its_quarter() {
 
 #[test]
 fn naval_buildings_store_facing_and_space_docks_only_turn_the_model() {
+    let sim_world = &mut crate::World::new();
     let mut navy = Mock::default().unit_type(UNIT_TYPE_NAVY_YARD);
-    unit_created(&mut navy, 1, 2);
+    unit_created(&mut navy, 1, 2, sim_world);
     assert!(navy.edited(2, UnitEdit::Facing(3)));
     assert!(navy.transform_reads.is_empty());
     let mut dock = Mock::default().unit_type(UNIT_TYPE_SPACE_DOCK);
-    unit_created(&mut dock, 1, 2);
+    unit_created(&mut dock, 1, 2, sim_world);
     assert!(dock.edited(2, UnitEdit::RegenerationTimer(1000)));
     assert!(dock.edits.iter().any(|(_, unit, edit)| *unit == 2 && matches!(edit, UnitEdit::Transform(_))));
     assert!(!dock.edits.iter().any(|(_, _, edit)| matches!(edit, UnitEdit::Facing(_))));
@@ -292,16 +322,18 @@ fn naval_buildings_store_facing_and_space_docks_only_turn_the_model() {
 
 #[test]
 fn a_disabled_armed_building_skips_its_tick() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_life(&[true]);
     h.building.disabled = true;
-    update_armed(&mut h, 1, 2);
+    update_armed(&mut h, 1, 2, sim_world);
     assert!(h.ticks.is_empty());
 }
 
 #[test]
 fn an_armed_building_ticks_and_rots() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().physics().with_command(ACTION_UNIT_ROTTING);
-    update_armed(&mut h, 1, 2);
+    update_armed(&mut h, 1, 2, sim_world);
     assert!(h.building.turned);
     assert_eq!(
         h.ticks,
@@ -318,42 +350,46 @@ fn an_armed_building_ticks_and_rots() {
 
 #[test]
 fn a_converting_temple_keeps_its_conversion_effects() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_command(ACTION_CONVERT_ENEMY_UNIT);
-    assert!(priest_update(&mut h, 1, 2));
+    assert!(priest_update(&mut h, 1, 2, sim_world));
     assert_eq!(h.building.healing, Some((1, 2)));
     assert_eq!(h.building.power, Some((1, 2)));
     assert!(h.building.ended.is_none());
     let mut h = Mock::default();
     h.building.converting = true;
-    assert!(!priest_update(&mut h, 1, 2));
+    assert!(!priest_update(&mut h, 1, 2, sim_world));
     assert!(h.edited(2, UnitEdit::ClearConversionStart));
     assert_eq!(h.building.ended, Some((1, 2)));
 }
 
 #[test]
 fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
+    let sim_world = &mut crate::World::new();
     let mut m = GeTransformation::IDENTITY.m;
     m[2][3] = 2.0;
     let mut h = Mock::default().complex(1);
-    create_unit_at(&mut h, 1, m, 3, false, 0);
+    create_unit_at(&mut h, 1, m, 3, false, 0, sim_world);
     // the transformation BaseCreateUnitAt levels: its z read into the levelling
     assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
     let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK).complex(1);
-    create_unit_at(&mut h, 1, m, 3, false, 0);
+    create_unit_at(&mut h, 1, m, 3, false, 0, sim_world);
     assert_eq!(h.levels[0], 0.0);
 }
 
 #[test]
 fn an_off_map_building_gets_the_sentinel() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1);
-    create_unit(&mut h, 1, 3, 4, 1, false, 0);
+    create_unit(&mut h, 1, 3, 4, 1, false, 0, sim_world);
     assert!(h.projections.is_empty());
 }
 
 #[test]
 fn a_mine_ties_to_the_first_resource_it_can_gather() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(2).allocating(50).with_tile(9).units_at(9, &[77, 78]);
-    let mine = mining_create_unit_at(&mut h, 1, GeTransformation::IDENTITY.m, 2, false, 0);
+    let mine = mining_create_unit_at(&mut h, 1, GeTransformation::IDENTITY.m, 2, false, 0, sim_world);
     assert_eq!(mine, 50);
     assert_eq!(h.building.mine, Some((50, 77)));
 }
@@ -363,11 +399,11 @@ fn an_airport_ring_runs_along_its_runway() {
     let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
     h.building.runway = ([10, 20], 3);
     let mut tiles = vec![[1, 1]];
-    surrounding_tiles(&mut h, 1, 2, &mut tiles, 1, false);
+    surrounding_tiles(&mut h, 1, 2, &mut tiles, 1, false, &mut crate::World::new());
     assert!(tiles.is_empty());
     assert_eq!(h.building.rings, [(1, [10, 20, 3, 12], false)]);
     let mut h = Mock::default();
-    surrounding_tiles(&mut h, 1, 2, &mut tiles, 1, true);
+    surrounding_tiles(&mut h, 1, 2, &mut tiles, 1, true, &mut crate::World::new());
     assert_eq!(h.building.base, Some(((1, 2), 1, true)));
 }
 
@@ -481,9 +517,10 @@ fn passenger_projection_uses_the_current_manifest_and_passenger_frame() {
 
 #[test]
 fn a_tiled_mine_uses_terrain_height_before_scanning_its_new_footprint() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1).tile_size(1).allocating(50).with_tile(9).units_at(9, &[77]);
     h.elevation = 2.0;
-    let mine = mining_create_unit(&mut h, 1, 3, 4, 2, false, 0);
+    let mine = mining_create_unit(&mut h, 1, 3, 4, 2, false, 0, sim_world);
     assert_eq!(mine, 50);
     assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
     assert_eq!(h.building.mine, Some((50, 77)));
@@ -492,10 +529,11 @@ fn a_tiled_mine_uses_terrain_height_before_scanning_its_new_footprint() {
 
 #[test]
 fn space_placement_keeps_the_projected_transform_for_the_caller() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1).cruise(4.);
     h.leveled = Some(2.);
     let mut t = GeTransformation::IDENTITY;
-    space_create_unit(&mut h, 1, &mut t, 2, false, 0);
+    space_create_unit(&mut h, 1, &mut t, 2, false, 0, sim_world);
     assert_eq!(h.levels, [4.]);
     assert_eq!(t.m[2][3], 4.);
 }

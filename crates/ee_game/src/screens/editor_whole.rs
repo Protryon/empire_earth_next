@@ -179,29 +179,37 @@ pub struct SewElevation {
 
 /// The world, the screens and the files (the placements' world calls: [`SepHost`]).
 pub trait SewHost: SepHost {
-    fn localize(&mut self, job: &Localization);
+    fn localize(&mut self, job: &Localization, sim_world: &mut ee_sim::World);
     /// Build the map for the active slots and return the camera location.
-    fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3];
+    fn random_map(
+        &mut self,
+        players: &[i32],
+        local: i32,
+        style: i32,
+        epoch: i32,
+        size: i32,
+        sim_world: &mut ee_sim::World,
+    ) -> [f32; 3];
     /// One op of the `EE_SCREENS_SEW_OP_*` list.
-    fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32;
+    fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32;
     /// The map tab's elevation file when one is picked and reads whole (`CreateMap`'s files).
     fn elevation(&mut self) -> Option<SewElevation>;
     /// `EESEADeleteUnit::Virtual4`'s deletion (`editor_actions::delete_units` over the selection's host).
-    fn delete(&mut self, what: SeuDelete);
+    fn delete(&mut self, what: SeuDelete, sim_world: &mut ee_sim::World);
 }
 
-fn op<H: SewHost + ?Sized>(h: &mut H, code: u32, ints: &[i32]) -> i32 {
+fn op<H: SewHost + ?Sized>(h: &mut H, code: u32, ints: &[i32], sim_world: &mut ee_sim::World) -> i32 {
     let mut i = [0i32; 8];
     i[..ints.len()].copy_from_slice(ints);
-    h.op(code, 0, &mut i, &mut [0.0; 4])
+    h.op(code, 0, &mut i, &mut [0.0; 4], sim_world)
 }
 
-fn op_f<H: SewHost + ?Sized>(h: &mut H, code: u32, ints: &[i32], floats: &[f32]) -> i32 {
+fn op_f<H: SewHost + ?Sized>(h: &mut H, code: u32, ints: &[i32], floats: &[f32], sim_world: &mut ee_sim::World) -> i32 {
     let mut i = [0i32; 8];
     i[..ints.len()].copy_from_slice(ints);
     let mut f = [0.0f32; 4];
     f[..floats.len()].copy_from_slice(floats);
-    h.op(code, 0, &mut i, &mut f)
+    h.op(code, 0, &mut i, &mut f, sim_world)
 }
 
 /// A queued wall line.
@@ -380,6 +388,7 @@ impl SewAction {
         b: i32,
         c: i32,
         d: i32,
+        sim_world: &mut ee_sim::World,
     ) -> Option<SewAction> {
         let _ = c;
         let kind = match kind {
@@ -387,7 +396,7 @@ impl SewAction {
             EE_SCREENS_SEW_TEST => SewKind::Test,
             EE_SCREENS_SEW_EXIT => SewKind::Exit,
             EE_SCREENS_SEW_QUICK_SAVE => {
-                h.op(EE_SCREENS_SEW_OP_REFERENCE, object, &mut [0; 8], &mut [0.0; 4]);
+                h.op(EE_SCREENS_SEW_OP_REFERENCE, object, &mut [0; 8], &mut [0.0; 4], sim_world);
                 SewKind::QuickSave { quick_save: object }
             }
             EE_SCREENS_SEW_TECH_TREE => SewKind::TechTree { first: a, last: b, left: d != 0 },
@@ -406,50 +415,50 @@ impl SewAction {
         Some(SewAction { owner, kind })
     }
 
-    fn post<H: SewHost + ?Sized>(&self, h: &mut H) {
-        h.op(EE_SCREENS_SEW_OP_POST, self.owner, &mut [0; 8], &mut [0.0; 4]);
+    fn post<H: SewHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        h.op(EE_SCREENS_SEW_OP_POST, self.owner, &mut [0; 8], &mut [0.0; 4], sim_world);
     }
 
     /// After the C++ object holds the action: the kinds whose constructor posted them post now (a deletion of one
     /// unit only when the unit exists, its player read first).
-    pub fn begin<H: SewHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn begin<H: SewHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         match &mut self.kind {
             SewKind::TechTree { .. }
             | SewKind::PaintArea { .. }
             | SewKind::BlankMap { .. }
-            | SewKind::RandomMap { .. } => self.post(h),
+            | SewKind::RandomMap { .. } => self.post(h, sim_world),
             SewKind::DeleteUnit { id, player, .. } => {
                 if *id != u32::MAX {
                     let mut i = [*id as i32, 0, 0, 0, 0, 0, 0, 0];
-                    if h.op(EE_SCREENS_SEW_OP_UNIT_PLAYER, 0, &mut i, &mut [0.0; 4]) == 0 {
+                    if h.op(EE_SCREENS_SEW_OP_UNIT_PLAYER, 0, &mut i, &mut [0.0; 4], sim_world) == 0 {
                         return;
                     }
                     *player = i[1];
                 }
-                self.post(h);
+                self.post(h, sim_world);
             }
             _ => {}
         }
     }
 
     /// Quick save retains an additional reference until the action is freed.
-    pub fn free<H: SewHost + ?Sized>(&self, h: &mut H) {
+    pub fn free<H: SewHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if let SewKind::QuickSave { quick_save } = self.kind {
-            h.op(EE_SCREENS_SEW_OP_DEREFERENCE, quick_save, &mut [0; 8], &mut [0.0; 4]);
+            h.op(EE_SCREENS_SEW_OP_DEREFERENCE, quick_save, &mut [0; 8], &mut [0.0; 4], sim_world);
         }
     }
 
     /// `EESEARotateUnits::Rotate`: the yaw kept and the action posted.
-    pub fn rotate<H: SewHost + ?Sized>(&mut self, h: &mut H, to: f32) {
+    pub fn rotate<H: SewHost + ?Sized>(&mut self, h: &mut H, to: f32, sim_world: &mut ee_sim::World) {
         if let SewKind::Rotate { yaw } = &mut self.kind {
             *yaw = to;
-            self.post(h);
+            self.post(h, sim_world);
         }
     }
 
     /// `EESEAPaintArea::SetCorner`: when the dragged corner moved, the rectangle between it and the first corner,
     /// and the action posted.
-    pub fn area_corner<H: SewHost + ?Sized>(&mut self, h: &mut H, x: i32, y: i32) {
+    pub fn area_corner<H: SewHost + ?Sized>(&mut self, h: &mut H, x: i32, y: i32, sim_world: &mut ee_sim::World) {
         if let SewKind::PaintArea { start, end, rectangle } = &mut self.kind {
             if *end == (x, y) {
                 return;
@@ -457,7 +466,7 @@ impl SewAction {
             *end = (x, y);
             let (l, t, r, b) = area_rectangle(start.0, start.1, x, y);
             *rectangle = [l, t, r, b];
-            self.post(h);
+            self.post(h, sim_world);
         }
     }
 
@@ -470,67 +479,67 @@ impl SewAction {
     }
 
     /// `EESEAPlaceWall::Place`: the wall's media loaded, the line queued, the action posted.
-    pub fn place_wall<H: SewHost + ?Sized>(&mut self, h: &mut H, wall: SewWall) {
+    pub fn place_wall<H: SewHost + ?Sized>(&mut self, h: &mut H, wall: SewWall, sim_world: &mut ee_sim::World) {
         if let SewKind::PlaceWall { walls } = &mut self.kind {
-            op(h, EE_SCREENS_SEW_OP_LOAD_MEDIA, &[wall.player, wall.technology]);
+            op(h, EE_SCREENS_SEW_OP_LOAD_MEDIA, &[wall.player, wall.technology], sim_world);
             walls.push(wall);
-            self.post(h);
+            self.post(h, sim_world);
         }
     }
 
     /// `EESEAPlaceGate::Place`: when every ghost can be placed, the gate's media loaded, the gate queued and the
     /// action posted (under the ghosts' lock); whether it was.
-    pub fn place_gate<H: SewHost + ?Sized>(&mut self, h: &mut H, gate: SewGate) -> bool {
+    pub fn place_gate<H: SewHost + ?Sized>(&mut self, h: &mut H, gate: SewGate, sim_world: &mut ee_sim::World) -> bool {
         if !matches!(self.kind, SewKind::PlaceGate { .. }) {
             return false;
         }
         h.with_placement(|h| {
-            let placed = op(h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, &[]) != 0;
+            let placed = op(h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, &[], sim_world) != 0;
             if placed {
-                op(h, EE_SCREENS_SEW_OP_LOAD_MEDIA, &[gate.player, gate.technology]);
+                op(h, EE_SCREENS_SEW_OP_LOAD_MEDIA, &[gate.player, gate.technology], sim_world);
                 if let SewKind::PlaceGate { gates } = &mut self.kind {
                     gates.push(gate);
                 }
-                self.post(h);
+                self.post(h, sim_world);
             }
             placed
         })
     }
 
     /// `Virtual4`: the action run (on the UI thread, under the UI copy lock and the world's write lock).
-    pub fn run<H: SewHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn run<H: SewHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         match &mut self.kind {
             SewKind::Test => {
-                op(h, EE_SCREENS_SEW_OP_EXIT_EDITOR, &[1]);
+                op(h, EE_SCREENS_SEW_OP_EXIT_EDITOR, &[1], sim_world);
             }
             SewKind::Exit => {
-                op(h, EE_SCREENS_SEW_OP_EXIT_EDITOR, &[0]);
+                op(h, EE_SCREENS_SEW_OP_EXIT_EDITOR, &[0], sim_world);
             }
             SewKind::Save => {
-                op(h, EE_SCREENS_SEW_OP_REFRESH_GROUP, &[]);
-                let event = if op(h, EE_SCREENS_SEW_OP_IN_EDITOR, &[]) != 0 {
-                    op(h, EE_SCREENS_SEW_OP_PREPARE_SAVE, &[]);
+                op(h, EE_SCREENS_SEW_OP_REFRESH_GROUP, &[], sim_world);
+                let event = if op(h, EE_SCREENS_SEW_OP_IN_EDITOR, &[], sim_world) != 0 {
+                    op(h, EE_SCREENS_SEW_OP_PREPARE_SAVE, &[], sim_world);
                     EE_SCREENS_SL_SAVE_SCREEN_SCENARIO
                 } else {
                     EE_SCREENS_SL_SAVE_SCREEN_GAME
                 };
-                op(h, EE_SCREENS_SEW_OP_POST_SCREEN_EVENT, &[event as i32]);
+                op(h, EE_SCREENS_SEW_OP_POST_SCREEN_EVENT, &[event as i32], sim_world);
             }
             SewKind::QuickSave { quick_save } => {
-                op(h, EE_SCREENS_SEW_OP_REFRESH_GROUP, &[]);
-                h.op(EE_SCREENS_SEW_OP_QUICK_SAVE, *quick_save, &mut [0; 8], &mut [0.0; 4]);
+                op(h, EE_SCREENS_SEW_OP_REFRESH_GROUP, &[], sim_world);
+                h.op(EE_SCREENS_SEW_OP_QUICK_SAVE, *quick_save, &mut [0; 8], &mut [0.0; 4], sim_world);
             }
             SewKind::TechTree { first, last, left } => {
-                op(h, EE_SCREENS_SEW_OP_TECH_FILL, &[i32::from(*left), *first, *last]);
+                op(h, EE_SCREENS_SEW_OP_TECH_FILL, &[i32::from(*left), *first, *last], sim_world);
             }
             SewKind::Rotate { yaw } => {
-                op_f(h, EE_SCREENS_SEW_OP_ROTATE, &[], &[*yaw]);
+                op_f(h, EE_SCREENS_SEW_OP_ROTATE, &[], &[*yaw], sim_world);
             }
             SewKind::PaintArea { rectangle, .. } => {
-                op(h, EE_SCREENS_SEW_OP_PAINT_AREA, &rectangle[..]);
+                op(h, EE_SCREENS_SEW_OP_PAINT_AREA, &rectangle[..], sim_world);
             }
-            SewKind::BlankMap { width, height, terrain } => blank_map(h, *width, height, *terrain),
-            SewKind::RandomMap { size, style } => random_map(h, *size, *style),
+            SewKind::BlankMap { width, height, terrain } => blank_map(h, *width, height, *terrain, sim_world),
+            SewKind::RandomMap { size, style } => random_map(h, *size, *style, sim_world),
             SewKind::PlaceWall { walls } => {
                 while let Some(w) = walls.pop() {
                     op_f(
@@ -538,39 +547,40 @@ impl SewAction {
                         EE_SCREENS_SEW_OP_PLAN_WALL,
                         &[w.player, w.technology],
                         &[w.start.0, w.start.1, w.end.0, w.end.1],
+                        sim_world,
                     );
-                    op(h, EE_SCREENS_SEW_OP_UNLOAD_MEDIA, &[w.player, w.technology]);
+                    op(h, EE_SCREENS_SEW_OP_UNLOAD_MEDIA, &[w.player, w.technology], sim_world);
                 }
             }
             SewKind::PlaceGate { gates } => {
                 while let Some(g) = gates.pop() {
-                    op(h, EE_SCREENS_SEW_OP_BUILD_GATE, &[g.x, g.y, g.player, g.technology, g.direction]);
-                    op(h, EE_SCREENS_SEW_OP_UNLOAD_MEDIA, &[g.player, g.technology]);
+                    op(h, EE_SCREENS_SEW_OP_BUILD_GATE, &[g.x, g.y, g.player, g.technology, g.direction], sim_world);
+                    op(h, EE_SCREENS_SEW_OP_UNLOAD_MEDIA, &[g.player, g.technology], sim_world);
                 }
-                op(h, EE_SCREENS_SEW_OP_SELECT_UNIT_TYPE, &[]);
+                op(h, EE_SCREENS_SEW_OP_SELECT_UNIT_TYPE, &[], sim_world);
             }
-            SewKind::PlaceUnit(place) => place.run(h),
-            SewKind::MoveUnit(moving) => moving.run(h),
+            SewKind::PlaceUnit(place) => place.run(h, sim_world),
+            SewKind::MoveUnit(moving) => moving.run(h, sim_world),
             SewKind::DeleteUnit { id, player, group } => {
                 let what = if *id != u32::MAX {
                     SeuDelete::Unit { player: *player, id: *id }
                 } else {
                     SeuDelete::Selection { group: *group }
                 };
-                h.delete(what);
+                h.delete(what, sim_world);
             }
             SewKind::PlayerCount { count } => {
-                op(h, EE_SCREENS_SEW_OP_SET_MAX_PLAYERS, &[*count as i32]);
+                op(h, EE_SCREENS_SEW_OP_SET_MAX_PLAYERS, &[*count as i32], sim_world);
             }
-            SewKind::Text(job) => h.localize(job),
+            SewKind::Text(job) => h.localize(job, sim_world),
         }
     }
 
     /// `EESEAPlaceUnit::Place(player)`.
-    pub fn place_unit<H: SewHost + ?Sized>(&mut self, h: &mut H, player: i32) -> bool {
+    pub fn place_unit<H: SewHost + ?Sized>(&mut self, h: &mut H, player: i32, sim_world: &mut ee_sim::World) -> bool {
         let owner = self.owner;
         match &mut self.kind {
-            SewKind::PlaceUnit(place) => place.place(h, owner, player),
+            SewKind::PlaceUnit(place) => place.place(h, owner, player, sim_world),
             _ => false,
         }
     }
@@ -583,25 +593,25 @@ impl SewAction {
     }
 
     /// `EESEAMoveUnit::PickUp(id)`.
-    pub fn pick_up<H: SewHost + ?Sized>(&mut self, h: &mut H, id: u32) {
+    pub fn pick_up<H: SewHost + ?Sized>(&mut self, h: &mut H, id: u32, sim_world: &mut ee_sim::World) {
         let owner = self.owner;
         if let SewKind::MoveUnit(moving) = &mut self.kind {
-            moving.pick_up(h, owner, id);
+            moving.pick_up(h, owner, id, sim_world);
         }
     }
 
     /// `EESEAMoveUnit::PutDown`.
-    pub fn put_down<H: SewHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn put_down<H: SewHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         let owner = self.owner;
         if let SewKind::MoveUnit(moving) = &mut self.kind {
-            moving.put_down(h, owner);
+            moving.put_down(h, owner, sim_world);
         }
     }
 
     /// `EESEAMoveUnit::Cancel`.
-    pub fn cancel<H: SewHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn cancel<H: SewHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         if let SewKind::MoveUnit(moving) = &mut self.kind {
-            moving.cancel(h);
+            moving.cancel(h, sim_world);
         }
     }
 
@@ -630,32 +640,38 @@ fn min_macro(a: f32, b: f32) -> f32 {
 }
 
 /// The renderer paused and the world reset (both new-map actions begin so).
-fn pause_and_reset<H: SewHost + ?Sized>(h: &mut H) {
-    op(h, EE_SCREENS_SEW_OP_PAUSE, &[]);
-    op(h, EE_SCREENS_SEW_OP_RESET, &[]);
+fn pause_and_reset<H: SewHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_SEW_OP_PAUSE, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_RESET, &[], sim_world);
 }
 
 /// The minimap redrawn and the renderer resumed (both new-map actions end so).
-fn redraw_and_resume<H: SewHost + ?Sized>(h: &mut H) {
-    op(h, EE_SCREENS_SEW_OP_MINIMAP_REDRAW, &[]);
-    op(h, EE_SCREENS_SEW_OP_RESUME, &[]);
+fn redraw_and_resume<H: SewHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_SEW_OP_MINIMAP_REDRAW, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_RESUME, &[], sim_world);
 }
 
 /// `EESEACreateBlankMap::Virtual4`.
-fn blank_map<H: SewHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, terrain: i32) {
-    pause_and_reset(h);
-    create_map(h, width, height, terrain);
-    op(h, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR, &[]);
-    let size = op(h, EE_SCREENS_SEW_OP_MAP_SIZE, &[]);
-    if op(h, EE_SCREENS_SEW_OP_TERRAIN_AMBIENT, &[terrain]) != 0 {
-        op(h, EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT, &[terrain, size]);
+fn blank_map<H: SewHost + ?Sized>(
+    h: &mut H,
+    width: u32,
+    height: &mut u32,
+    terrain: i32,
+    sim_world: &mut ee_sim::World,
+) {
+    pause_and_reset(h, sim_world);
+    create_map(h, width, height, terrain, sim_world);
+    op(h, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR, &[], sim_world);
+    let size = op(h, EE_SCREENS_SEW_OP_MAP_SIZE, &[], sim_world);
+    if op(h, EE_SCREENS_SEW_OP_TERRAIN_AMBIENT, &[terrain], sim_world) != 0 {
+        op(h, EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT, &[terrain, size], sim_world);
     }
-    op(h, EE_SCREENS_SEW_OP_CONTINENTS_BUILD, &[]);
-    op(h, EE_SCREENS_SEW_OP_INFLUENCE, &[]);
+    op(h, EE_SCREENS_SEW_OP_CONTINENTS_BUILD, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_INFLUENCE, &[], sim_world);
     let centre = size as u32 as f32 * 0.5;
-    op_f(h, EE_SCREENS_SEW_OP_CAMERA, &[], &[centre, centre, 0.0]);
-    op(h, EE_SCREENS_SEW_OP_MINIMAP_SET, &[]);
-    redraw_and_resume(h);
+    op_f(h, EE_SCREENS_SEW_OP_CAMERA, &[], &[centre, centre, 0.0], sim_world);
+    op(h, EE_SCREENS_SEW_OP_MINIMAP_SET, &[], sim_world);
+    redraw_and_resume(h, sim_world);
 }
 
 /// The file's height at the map's point (x, y): the point through the transformation, rounded, clamped to the file.
@@ -672,13 +688,19 @@ fn file_point(t: &GeTransformation, x: u32, y: u32, file: &SewElevation) -> usiz
 
 /// `EESEACreateBlankMap::CreateMap`: the map of the terrain, shaped by the elevation file when one is picked (its
 /// height follows the file's aspect then).
-pub fn create_map<H: SewHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, terrain: i32) {
+pub fn create_map<H: SewHost + ?Sized>(
+    h: &mut H,
+    width: u32,
+    height: &mut u32,
+    terrain: i32,
+    sim_world: &mut ee_sim::World,
+) {
     let file = h.elevation();
     if let Some(e) = &file {
         *height = width.wrapping_mul(e.height) / e.width;
     }
-    let players = op(h, EE_SCREENS_SEW_OP_PLAYER_COUNT, &[]);
-    op(h, EE_SCREENS_SEW_OP_NEW_MAP, &[width as i32, *height as i32, players, terrain]);
+    let players = op(h, EE_SCREENS_SEW_OP_PLAYER_COUNT, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_NEW_MAP, &[width as i32, *height as i32, players, terrain], sim_world);
     let Some(file) = file else { return };
     let land_scale =
         if file.land_cutoff as f32 == 0.0 { 0.0 } else { (file.land_height as f32 / file.land_cutoff as f32).abs() };
@@ -697,13 +719,17 @@ pub fn create_map<H: SewHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, 
     t.m[1][3] += -cy;
     t.m[2][3] += 0.0;
     t.scale((file.width as f32 - 1.0) / (width as f32 * core::f32::consts::SQRT_2), 1.0, 1.0);
-    let size = op(h, EE_SCREENS_SEW_OP_MAP_SIZE, &[]) as u32;
-    let point = |h: &mut H, x: u32, y: u32| op(h, EE_SCREENS_SEW_OP_POINT, &[x as i32, y as i32]) != 0;
-    let tile = |h: &mut H, x: u32, y: u32| op(h, EE_SCREENS_SEW_OP_TILE, &[x as i32, y as i32]) != 0;
-    let get_z = |h: &mut H, x: u32, y: u32| {
+    let size = op(h, EE_SCREENS_SEW_OP_MAP_SIZE, &[], sim_world) as u32;
+    let point = |h: &mut H, x: u32, y: u32, sim_world: &mut ee_sim::World| {
+        op(h, EE_SCREENS_SEW_OP_POINT, &[x as i32, y as i32], sim_world) != 0
+    };
+    let tile = |h: &mut H, x: u32, y: u32, sim_world: &mut ee_sim::World| {
+        op(h, EE_SCREENS_SEW_OP_TILE, &[x as i32, y as i32], sim_world) != 0
+    };
+    let get_z = |h: &mut H, x: u32, y: u32, sim_world: &mut ee_sim::World| {
         let mut i = [x as i32, y as i32, 0, 0, 0, 0, 0, 0];
         let mut f = [0.0f32; 4];
-        h.op(EE_SCREENS_SEW_OP_GET_Z, 0, &mut i, &mut f);
+        h.op(EE_SCREENS_SEW_OP_GET_Z, 0, &mut i, &mut f, sim_world);
         f[0]
     };
     // (float)-depth: the integer negated (no -0.0)
@@ -711,7 +737,7 @@ pub fn create_map<H: SewHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, 
     let land_height = file.land_height as f32;
     for x in 0..size {
         for y in 0..size {
-            if !point(h, x, y) {
+            if !point(h, x, y, sim_world) {
                 continue;
             }
             let mut z = file.data[file_point(&t, x, y, &file)] as f32;
@@ -723,28 +749,28 @@ pub fn create_map<H: SewHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, 
             if z < 0.0 && z > -0.1 {
                 z = 0.0;
             }
-            op_f(h, EE_SCREENS_SEW_OP_SET_Z, &[x as i32, y as i32], &[z]);
+            op_f(h, EE_SCREENS_SEW_OP_SET_Z, &[x as i32, y as i32], &[z], sim_world);
         }
     }
     for x in 0..size {
         for y in 0..size {
-            if !point(h, x, y) {
+            if !point(h, x, y, sim_world) {
                 continue;
             }
-            op(h, EE_SCREENS_SEW_OP_NORMAL, &[x as i32, y as i32]);
-            if !tile(h, x, y) {
+            op(h, EE_SCREENS_SEW_OP_NORMAL, &[x as i32, y as i32], sim_world);
+            if !tile(h, x, y, sim_world) {
                 continue;
             }
-            let mut least = min_macro(get_z(h, x, y), get_z(h, x + 1, y));
-            least = min_macro(least, get_z(h, x, y + 1));
-            least = min_macro(least, get_z(h, x + 1, y + 1));
-            op_f(h, EE_SCREENS_SEW_OP_TILE_WATER, &[x as i32, y as i32, i32::from(least < 0.0)], &[least]);
+            let mut least = min_macro(get_z(h, x, y, sim_world), get_z(h, x + 1, y, sim_world));
+            least = min_macro(least, get_z(h, x, y + 1, sim_world));
+            least = min_macro(least, get_z(h, x + 1, y + 1, sim_world));
+            op_f(h, EE_SCREENS_SEW_OP_TILE_WATER, &[x as i32, y as i32, i32::from(least < 0.0)], &[least], sim_world);
         }
     }
     for x in 0..size {
         for y in 0..size {
-            if tile(h, x, y) {
-                op(h, EE_SCREENS_SEW_OP_SHORELINES, &[x as i32, y as i32]);
+            if tile(h, x, y, sim_world) {
+                op(h, EE_SCREENS_SEW_OP_SHORELINES, &[x as i32, y as i32], sim_world);
             }
         }
     }
@@ -752,55 +778,55 @@ pub fn create_map<H: SewHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, 
     const AROUND: [(i32, i32); 8] = [(-1, 1), (0, 1), (1, 1), (-1, 0), (1, 0), (-1, -1), (0, -1), (1, -1)];
     for x in 0..size {
         for y in 0..size {
-            if !point(h, x, y) {
+            if !point(h, x, y, sim_world) {
                 continue;
             }
-            let depth = get_z(h, x, y);
+            let depth = get_z(h, x, y, sim_world);
             #[allow(clippy::neg_cmp_op_on_partial_ord)]
             if !(depth < 0.0) {
                 continue;
             }
-            if tile(h, x, y) {
-                op(h, EE_SCREENS_SEW_OP_PAINT_TERRAIN, &[x as i32, y as i32, 0x1f]);
+            if tile(h, x, y, sim_world) {
+                op(h, EE_SCREENS_SEW_OP_PAINT_TERRAIN, &[x as i32, y as i32, 0x1f], sim_world);
             }
             let mut highest = 0.0f32;
             for (dx, dy) in AROUND {
                 let (nx, ny) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
-                if point(h, nx, ny) {
-                    highest = max_macro(highest, get_z(h, nx, ny));
+                if point(h, nx, ny, sim_world) {
+                    highest = max_macro(highest, get_z(h, nx, ny, sim_world));
                 }
             }
             if -depth > highest {
-                op(h, EE_SCREENS_SEW_OP_WATER_COLOR, &[x as i32, y as i32]);
+                op(h, EE_SCREENS_SEW_OP_WATER_COLOR, &[x as i32, y as i32], sim_world);
             }
         }
     }
-    let size = op(h, EE_SCREENS_SEW_OP_MAP_SIZE, &[]);
-    op(h, EE_SCREENS_SEW_OP_UPDATE_CLIFFS, &[0, size, 0, size]);
+    let size = op(h, EE_SCREENS_SEW_OP_MAP_SIZE, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_UPDATE_CLIFFS, &[0, size, 0, size], sim_world);
 }
 
 /// `EESEACreateRandomMap::Virtual4`: the new world's map from the generator of `style` for the players not
 /// observing (the local player's index among them; the start epoch the lowest of the human players', at most 14).
-fn random_map<H: SewHost + ?Sized>(h: &mut H, size: u32, style: u32) {
-    let local = op(h, EE_SCREENS_SEW_OP_LOCAL_PLAYER, &[]);
-    op(h, EE_SCREENS_SEW_OP_PAUSE, &[]);
+fn random_map<H: SewHost + ?Sized>(h: &mut H, size: u32, style: u32, sim_world: &mut ee_sim::World) {
+    let local = op(h, EE_SCREENS_SEW_OP_LOCAL_PLAYER, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_PAUSE, &[], sim_world);
     let mut i = [size as i32, 0, 0, 0, 0, 0, 0, 0];
-    h.op(EE_SCREENS_SEW_OP_MAP_DIMENSIONS, 0, &mut i, &mut [0.0; 4]);
+    h.op(EE_SCREENS_SEW_OP_MAP_DIMENSIONS, 0, &mut i, &mut [0.0; 4], sim_world);
     let (width, height) = (i[0], i[1]);
-    let players = op(h, EE_SCREENS_SEW_OP_PLAYER_COUNT, &[]);
-    op(h, EE_SCREENS_SEW_OP_RESET, &[]);
-    let terrain = op(h, EE_SCREENS_SEW_OP_DEFAULT_TERRAIN, &[]);
-    op(h, EE_SCREENS_SEW_OP_NEW_MAP, &[width, height, players, terrain]);
-    op(h, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR, &[]);
-    op(h, EE_SCREENS_SEW_OP_INFLUENCE, &[]);
-    op(h, EE_SCREENS_SEW_OP_MINIMAP_SET, &[]);
-    let slots = op(h, EE_SCREENS_SEW_OP_MAX_PLAYERS, &[]).max(0);
+    let players = op(h, EE_SCREENS_SEW_OP_PLAYER_COUNT, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_RESET, &[], sim_world);
+    let terrain = op(h, EE_SCREENS_SEW_OP_DEFAULT_TERRAIN, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_NEW_MAP, &[width, height, players, terrain], sim_world);
+    op(h, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_INFLUENCE, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_MINIMAP_SET, &[], sim_world);
+    let slots = op(h, EE_SCREENS_SEW_OP_MAX_PLAYERS, &[], sim_world).max(0);
     let mut active: Vec<i32> = Vec::new();
     let mut local_index = 0i32;
     let mut epoch = 14i32;
     for k in 0..slots {
         let mut i = [k, 0, 0, 0, 0, 0, 0, 0];
-        if h.op(EE_SCREENS_SEW_OP_PLAYER, 0, &mut i, &mut [0.0; 4]) == 0 || i[1] != 0 {
+        if h.op(EE_SCREENS_SEW_OP_PLAYER, 0, &mut i, &mut [0.0; 4], sim_world) == 0 || i[1] != 0 {
             continue;
         }
         active.push(k);
@@ -814,14 +840,14 @@ fn random_map<H: SewHost + ?Sized>(h: &mut H, size: u32, style: u32) {
             epoch = i[3];
         }
     }
-    let camera = h.random_map(&active, local_index, style as i32, epoch, size as i32);
-    op_f(h, EE_SCREENS_SEW_OP_CAMERA, &[], &camera);
+    let camera = h.random_map(&active, local_index, style as i32, epoch, size as i32, sim_world);
+    op_f(h, EE_SCREENS_SEW_OP_CAMERA, &[], &camera, sim_world);
     for k in 0..slots {
-        op(h, EE_SCREENS_SEW_OP_ADD_PENDING, &[k]);
+        op(h, EE_SCREENS_SEW_OP_ADD_PENDING, &[k], sim_world);
     }
-    op(h, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR, &[]);
-    op(h, EE_SCREENS_SEW_OP_CONTINENTS_BUILD, &[]);
-    redraw_and_resume(h);
+    op(h, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR, &[], sim_world);
+    op(h, EE_SCREENS_SEW_OP_CONTINENTS_BUILD, &[], sim_world);
+    redraw_and_resume(h, sim_world);
 }
 
 #[cfg(test)]
@@ -855,24 +881,40 @@ mod tests {
             result
         }
 
-        fn parts(&mut self, _: i32, _: &mut [i32]) -> usize {
+        fn parts(&mut self, _: i32, _: &mut [i32], _sim_world: &mut ee_sim::World) -> usize {
             panic!("unexpected unit pickup")
         }
-        fn sep(&mut self, op: u32, _: usize, _: &mut GeTransformation, _: &mut [i32; 8], _: &mut [f32; 4]) -> i32 {
+        fn sep(
+            &mut self,
+            op: u32,
+            _: usize,
+            _: &mut GeTransformation,
+            _: &mut [i32; 8],
+            _: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             self.log.push(format!("sep {op}"));
             0
         }
     }
 
     impl SewHost for Rec {
-        fn localize(&mut self, job: &Localization) {
+        fn localize(&mut self, job: &Localization, _sim_world: &mut ee_sim::World) {
             self.log.push(format!("{job:?}"));
         }
-        fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
+        fn random_map(
+            &mut self,
+            players: &[i32],
+            local: i32,
+            style: i32,
+            epoch: i32,
+            size: i32,
+            _sim_world: &mut ee_sim::World,
+        ) -> [f32; 3] {
             self.log.push(format!("random {players:?} local {local} style {style} epoch {epoch} size {size}"));
             [5.0, 6.0, 0.0]
         }
-        fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
+        fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4], _sim_world: &mut ee_sim::World) -> i32 {
             match op {
                 EE_SCREENS_SEW_OP_MAP_SIZE => return self.size as i32,
                 EE_SCREENS_SEW_OP_POINT => return i32::from(self.valid(i[0], i[1])),
@@ -911,28 +953,39 @@ mod tests {
         fn elevation(&mut self) -> Option<SewElevation> {
             self.file.clone()
         }
-        fn delete(&mut self, what: SeuDelete) {
+        fn delete(&mut self, what: SeuDelete, _sim_world: &mut ee_sim::World) {
             self.log.push(format!("delete {what:?}"));
         }
     }
 
-    fn make(h: &mut Rec, kind: u32, object: usize, a: i32, b: i32, c: i32, d: i32) -> SewAction {
-        let mut action = SewAction::new(h, 0x100, kind, object, a, b, c, d).unwrap();
-        action.begin(h);
+    fn make(
+        h: &mut Rec,
+        kind: u32,
+        object: usize,
+        a: i32,
+        b: i32,
+        c: i32,
+        d: i32,
+        sim_world: &mut ee_sim::World,
+    ) -> SewAction {
+        let mut action = SewAction::new(h, 0x100, kind, object, a, b, c, d, sim_world).unwrap();
+        action.begin(h, sim_world);
         action
     }
 
     #[test]
     fn player_count_sets_the_world_count_when_it_runs() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_PLAYER_COUNT, 0, 5, 0, 0, 0);
+        let mut a = make(&mut h, EE_SCREENS_SEW_PLAYER_COUNT, 0, 5, 0, 0, 0, sim_world);
         assert!(h.log.is_empty());
-        a.run(&mut h);
+        a.run(&mut h, sim_world);
         assert_eq!(h.log, [format!("{EE_SCREENS_SEW_OP_SET_MAX_PLAYERS} p0 [5, 0, 0, 0, 0] [0.0, 0.0, 0.0]")]);
     }
 
     #[test]
     fn delete_posts_one_unit_only_when_it_exists_with_its_player() {
+        let sim_world = &mut ee_sim::World::new();
         // the unit 7 exists (player 3): posted, run with that player; the unit 8 does not: not posted
         struct Units(Rec);
         impl SepHost for Units {
@@ -943,21 +996,44 @@ mod tests {
                 result
             }
 
-            fn parts(&mut self, id: i32, out: &mut [i32]) -> usize {
-                self.0.parts(id, out)
+            fn parts(&mut self, id: i32, out: &mut [i32], sim_world: &mut ee_sim::World) -> usize {
+                self.0.parts(id, out, sim_world)
             }
-            fn sep(&mut self, op: u32, p: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
-                self.0.sep(op, p, t, i, f)
+            fn sep(
+                &mut self,
+                op: u32,
+                p: usize,
+                t: &mut GeTransformation,
+                i: &mut [i32; 8],
+                f: &mut [f32; 4],
+                sim_world: &mut ee_sim::World,
+            ) -> i32 {
+                self.0.sep(op, p, t, i, f, sim_world)
             }
         }
         impl SewHost for Units {
-            fn localize(&mut self, job: &Localization) {
-                self.0.localize(job);
+            fn localize(&mut self, job: &Localization, sim_world: &mut ee_sim::World) {
+                self.0.localize(job, sim_world);
             }
-            fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
-                self.0.random_map(players, local, style, epoch, size)
+            fn random_map(
+                &mut self,
+                players: &[i32],
+                local: i32,
+                style: i32,
+                epoch: i32,
+                size: i32,
+                sim_world: &mut ee_sim::World,
+            ) -> [f32; 3] {
+                self.0.random_map(players, local, style, epoch, size, sim_world)
             }
-            fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
+            fn op(
+                &mut self,
+                op: u32,
+                p: usize,
+                i: &mut [i32; 8],
+                f: &mut [f32; 4],
+                sim_world: &mut ee_sim::World,
+            ) -> i32 {
                 if op == EE_SCREENS_SEW_OP_UNIT_PLAYER {
                     self.0.log.push(format!("unit {}", i[0]));
                     if i[0] != 7 {
@@ -966,21 +1042,21 @@ mod tests {
                     i[1] = 3;
                     return 1;
                 }
-                self.0.op(op, p, i, f)
+                self.0.op(op, p, i, f, sim_world)
             }
             fn elevation(&mut self) -> Option<SewElevation> {
                 None
             }
-            fn delete(&mut self, what: SeuDelete) {
-                self.0.delete(what);
+            fn delete(&mut self, what: SeuDelete, sim_world: &mut ee_sim::World) {
+                self.0.delete(what, sim_world);
             }
         }
         let mut h = Units(Rec::new());
-        let mut a = SewAction::new(&mut h, 0x100, EE_SCREENS_SEW_DELETE_UNIT, 0, 7, 0, 0, 0).unwrap();
-        a.begin(&mut h);
-        a.run(&mut h);
-        let mut b = SewAction::new(&mut h, 0x200, EE_SCREENS_SEW_DELETE_UNIT, 0, 8, 0, 0, 0).unwrap();
-        b.begin(&mut h);
+        let mut a = SewAction::new(&mut h, 0x100, EE_SCREENS_SEW_DELETE_UNIT, 0, 7, 0, 0, 0, sim_world).unwrap();
+        a.begin(&mut h, sim_world);
+        a.run(&mut h, sim_world);
+        let mut b = SewAction::new(&mut h, 0x200, EE_SCREENS_SEW_DELETE_UNIT, 0, 8, 0, 0, 0, sim_world).unwrap();
+        b.begin(&mut h, sim_world);
         let post = EE_SCREENS_SEW_OP_POST;
         assert_eq!(
             h.0.log,
@@ -995,11 +1071,12 @@ mod tests {
 
     #[test]
     fn delete_of_a_selection_posts_at_once() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_DELETE_UNIT, 0, -1, 2, 1, 0);
-        a.run(&mut h);
-        let mut b = make(&mut h, EE_SCREENS_SEW_DELETE_UNIT, 0, -1, 2, 0, 0);
-        b.run(&mut h);
+        let mut a = make(&mut h, EE_SCREENS_SEW_DELETE_UNIT, 0, -1, 2, 1, 0, sim_world);
+        a.run(&mut h, sim_world);
+        let mut b = make(&mut h, EE_SCREENS_SEW_DELETE_UNIT, 0, -1, 2, 0, 0, sim_world);
+        b.run(&mut h, sim_world);
         let post = EE_SCREENS_SEW_OP_POST;
         assert_eq!(
             h.log,
@@ -1014,14 +1091,16 @@ mod tests {
 
     #[test]
     fn unknown_kind_is_none() {
-        assert!(SewAction::new(&mut Rec::new(), 1, 99, 0, 0, 0, 0, 0).is_none());
+        let sim_world = &mut ee_sim::World::new();
+        assert!(SewAction::new(&mut Rec::new(), 1, 99, 0, 0, 0, 0, 0, sim_world).is_none());
     }
 
     #[test]
     fn save_test_exit() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
         for kind in [EE_SCREENS_SEW_SAVE, EE_SCREENS_SEW_TEST, EE_SCREENS_SEW_EXIT] {
-            make(&mut h, kind, 0, 0, 0, 0, 0).run(&mut h);
+            make(&mut h, kind, 0, 0, 0, 0, 0, sim_world).run(&mut h, sim_world);
         }
         assert_eq!(
             h.log,
@@ -1037,10 +1116,11 @@ mod tests {
 
     #[test]
     fn quick_save_references_its_object() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_QUICK_SAVE, 0x55, 0, 0, 0, 0);
-        a.run(&mut h);
-        a.free(&mut h);
+        let mut a = make(&mut h, EE_SCREENS_SEW_QUICK_SAVE, 0x55, 0, 0, 0, 0, sim_world);
+        a.run(&mut h, sim_world);
+        a.free(&mut h, sim_world);
         let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["2", "5", "9", "3"]);
         assert!(h.log[2].starts_with("9 p85"));
@@ -1048,59 +1128,64 @@ mod tests {
 
     #[test]
     fn text_actions_own_the_filename_and_run_only_when_dispatched() {
+        let sim_world = &mut ee_sim::World::new();
         for job in
             [Localization::Export(b"a.lcl".to_vec()), Localization::Import { file: b"b.lcl".to_vec(), validate: true }]
         {
             let mut h = Rec::new();
             let expected = format!("{job:?}");
             let mut action = SewAction { owner: 0x100, kind: SewKind::Text(job) };
-            action.begin(&mut h);
+            action.begin(&mut h, sim_world);
             assert!(h.log.is_empty());
-            action.run(&mut h);
-            action.free(&mut h);
+            action.run(&mut h, sim_world);
+            action.free(&mut h, sim_world);
             assert_eq!(h.log, [expected]);
         }
     }
 
     #[test]
     fn tech_tree_posts_when_made_and_fills_the_list() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        make(&mut h, EE_SCREENS_SEW_TECH_TREE, 0, 3, 9, 2, 1).run(&mut h);
+        make(&mut h, EE_SCREENS_SEW_TECH_TREE, 0, 3, 9, 2, 1, sim_world).run(&mut h, sim_world);
         assert_eq!(h.log[0], "1 p256 [0, 0, 0, 0, 0] [0.0, 0.0, 0.0]");
         assert_eq!(h.log[1], "10 p0 [1, 3, 9, 0, 0] [0.0, 0.0, 0.0]");
     }
 
     #[test]
     fn rotation_keeps_the_yaw() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_ROTATE, 0, 0, 0, 0, 0);
+        let mut a = make(&mut h, EE_SCREENS_SEW_ROTATE, 0, 0, 0, 0, 0, sim_world);
         assert!(h.log.is_empty());
-        a.rotate(&mut h, 0.75);
-        a.run(&mut h);
+        a.rotate(&mut h, 0.75, sim_world);
+        a.run(&mut h, sim_world);
         assert_eq!(h.log, ["1 p256 [0, 0, 0, 0, 0] [0.0, 0.0, 0.0]", "11 p0 [0, 0, 0, 0, 0] [0.75, 0.0, 0.0]"]);
     }
 
     #[test]
     fn paint_area_follows_the_corner() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_PAINT_AREA, 0, 5, 6, 0, 0);
+        let mut a = make(&mut h, EE_SCREENS_SEW_PAINT_AREA, 0, 5, 6, 0, 0, sim_world);
         assert_eq!(a.area(), [5, 6, 5, 6]);
-        a.area_corner(&mut h, 2, 9);
+        a.area_corner(&mut h, 2, 9, sim_world);
         assert_eq!(a.area(), [2, 6, 5, 9]);
-        a.area_corner(&mut h, 2, 9); // unchanged: not posted again
-        a.run(&mut h);
+        a.area_corner(&mut h, 2, 9, sim_world); // unchanged: not posted again
+        a.run(&mut h, sim_world);
         assert_eq!(h.log.iter().filter(|l| l.starts_with("1 ")).count(), 2);
         assert_eq!(h.log.last().unwrap(), "12 p0 [2, 6, 5, 9, 0] [0.0, 0.0, 0.0]");
     }
 
     #[test]
     fn walls_and_gates_run_last_queued_first() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut w = make(&mut h, EE_SCREENS_SEW_PLACE_WALL, 0, 0, 0, 0, 0);
-        w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: 1, technology: 7 });
-        w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: 2, technology: 8 });
+        let mut w = make(&mut h, EE_SCREENS_SEW_PLACE_WALL, 0, 0, 0, 0, 0, sim_world);
+        w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: 1, technology: 7 }, sim_world);
+        w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: 2, technology: 8 }, sim_world);
         h.log.clear();
-        w.run(&mut h);
+        w.run(&mut h, sim_world);
         assert_eq!(
             h.log,
             [
@@ -1110,19 +1195,19 @@ mod tests {
                 "45 p0 [1, 7, 0, 0, 0] [0.0, 0.0, 0.0]",
             ]
         );
-        let mut g = make(&mut h, EE_SCREENS_SEW_PLACE_GATE, 0, 0, 0, 0, 0);
+        let mut g = make(&mut h, EE_SCREENS_SEW_PLACE_GATE, 0, 0, 0, 0, 0, sim_world);
         h.ghosts_ok = false;
         h.log.clear();
-        assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: 1, technology: 3, direction: 2 }));
+        assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: 1, technology: 3, direction: 2 }, sim_world));
         assert_eq!(h.log.first().unwrap(), "enter");
         assert_eq!(h.log.last().unwrap(), "leave");
         h.log.clear();
         h.ghosts_ok = true;
-        assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: 1, technology: 3, direction: 0 }));
+        assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: 1, technology: 3, direction: 0 }, sim_world));
         assert_eq!(h.log.first().unwrap(), "enter");
         assert_eq!(h.log.last().unwrap(), "leave");
         h.log.clear();
-        g.run(&mut h);
+        g.run(&mut h, sim_world);
         assert_eq!(
             h.log,
             [
@@ -1135,8 +1220,9 @@ mod tests {
 
     #[test]
     fn blank_map_without_a_file_scatters_ambients_of_its_terrain() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        make(&mut h, EE_SCREENS_SEW_BLANK_MAP, 0, 40, 40, 7, 0).run(&mut h);
+        make(&mut h, EE_SCREENS_SEW_BLANK_MAP, 0, 40, 40, 7, 0, sim_world).run(&mut h, sim_world);
         let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["1", "13", "14", "15", "16", "28", "31", "29", "32", "33", "34", "35", "36"]);
         assert_eq!(h.log[4], "16 p0 [40, 40, 0, 7, 0] [0.0, 0.0, 0.0]");
@@ -1146,6 +1232,7 @@ mod tests {
 
     #[test]
     fn blank_map_from_a_file_follows_its_aspect_and_heights() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
         h.file = Some(SewElevation {
             width: 4,
@@ -1157,7 +1244,7 @@ mod tests {
             land_cutoff: 100,
         });
         let mut height = 40;
-        create_map(&mut h, 8, &mut height, 3);
+        create_map(&mut h, 8, &mut height, 3, sim_world);
         assert_eq!(height, 4);
         assert!(h.log.iter().any(|l| l == "16 p0 [8, 4, 0, 3, 0] [0.0, 0.0, 0.0]"));
         // every height is the file's scaled and clamped: water at most 4 deep, land at most 12 high, the shallowest
@@ -1204,12 +1291,13 @@ mod tests {
 
     #[test]
     fn random_map_for_the_players_not_observing() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
         // gaia, a human at epoch 5, an observer, the local human at epoch 3, a computer at epoch 1
         h.players = vec![(false, false, 0), (false, true, 5), (true, true, 1), (false, true, 3), (false, false, 1)];
         h.log.clear();
-        let mut a = SewAction::new(&mut h, 1, EE_SCREENS_SEW_RANDOM_MAP, 0, 2, 4, 0, 0).unwrap();
-        a.run(&mut h);
+        let mut a = SewAction::new(&mut h, 1, EE_SCREENS_SEW_RANDOM_MAP, 0, 2, 4, 0, 0, sim_world).unwrap();
+        a.run(&mut h, sim_world);
         assert!(h.log.iter().any(|l| l == "random [0, 1, 3, 4] local 0 style 4 epoch 3 size 2"), "{:?}", h.log);
         assert!(h.log.iter().any(|l| l == "16 p0 [100, 90, 0, 0, 0] [0.0, 0.0, 0.0]"));
         assert!(h.log.iter().any(|l| l == "33 p0 [0, 0, 0, 0, 0] [5.0, 6.0, 0.0]"));

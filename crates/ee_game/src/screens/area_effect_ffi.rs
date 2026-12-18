@@ -9,10 +9,16 @@ pub(crate) fn record_area_tick(
     world: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
     elapsed: f32,
+    sim_world: &ee_sim::World,
 ) {
     let mut host = AreaFfi { owner: Some(world) };
     let owner = &shared.recording;
-    super::area_effect_capture::tick(world, &mut host, elapsed, owner.begin_area_tick(), &mut |tag, payload| {
-        owner.commit(tag, payload)
-    });
+    super::area_effect_capture::tick(
+        world,
+        &mut host,
+        elapsed,
+        owner.begin_area_tick(),
+        &mut |tag, payload| owner.commit(tag, payload),
+        sim_world,
+    );
 }
