@@ -53,14 +53,9 @@ pub fn find_next_free_tile(owner: &dyn GameWorld, unit: u64, target: u64, io: &m
     game!(ffi::find_next_free_tile_in(owner, unit, target, io))
 }
 
-/// `EEIsWithinReachOf`.
-pub fn within_reach_of(owner: &dyn GameWorld, point: [f32; 3], unit: u64, target: u64) -> bool {
-    game!(ffi::within_reach(owner, unit, target, Some(point)))
-}
-
-/// `EEIsWithinReach(unit, target)` (from the unit's own position).
-pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64) -> bool {
-    game!(ffi::within_reach(owner, unit, target, None))
+/// `EEIsWithinReachOf` from a waypoint or `EEIsWithinReach` from the worker.
+pub(super) fn within_reach_in(world: &crate::World, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
+    game!(ffi::within_reach_in(world, unit, target, at))
 }
 
 /// `EEGetPathLengthTo(unit, tile, limit, walls)` (the tile's update dropped).
