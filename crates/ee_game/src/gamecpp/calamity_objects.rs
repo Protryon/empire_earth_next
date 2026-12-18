@@ -266,10 +266,12 @@ pub fn calamity_load_classes(
 pub(crate) struct ClassResources(std::sync::Mutex<Vec<Option<GameClass>>>);
 
 #[cfg(test)]
-pub(super) fn install_test_class(owner: &crate::sim_world::WorldCell, kind: i32) -> cc::ClassSnapshot {
+pub(super) fn install_test_class(
+    owner: &crate::sim_world::WorldCell,
+    fields: EeCalamityClassFields,
+) -> cc::ClassSnapshot {
     let shared = owner.shared();
     let env = &shared.environment;
-    let fields = cc::EeCalamityClassFields { mClassEnum: kind, mID: 0, ..Default::default() };
     let handle = super::global_objects::CLASSES.insert(fields);
     let row = GameClass { handle, table: env.graphic_effects().clone() };
     owner.calamity_classes.install(&env.calamities, vec![Some(row)]);
@@ -716,7 +718,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia::*;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class = install_test_class(&owner, 13).handle as usize;
+        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 13, mID: 0, ..Default::default() })
+            .handle as usize;
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mClass = class;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
@@ -745,7 +748,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class = install_test_class(&owner, 15).handle as usize;
+        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 15, mID: 0, ..Default::default() })
+            .handle as usize;
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mClass = class;
         record.links.mSound = 42;

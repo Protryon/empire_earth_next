@@ -1097,6 +1097,7 @@ fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::tech::calamity_class::EeCalamityClassFields;
 
     #[test]
     fn a_staged_calamity_chunk_cannot_alias_the_live_session() {
@@ -1225,7 +1226,10 @@ mod tests {
     fn saving_a_registered_storm_archives_its_id_without_changing_the_live_checksum() {
         use ee_sim::world::{heads::CalamityHead, Unit};
         let world = &crate::sim_world::WorldCell::isolated();
-        let snapshot = crate::gamecpp::calamity_objects::install_test_class(world, 4);
+        let snapshot = crate::gamecpp::calamity_objects::install_test_class(
+            world,
+            EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() },
+        );
         let class = snapshot.handle as usize;
         let caller = std::panic::Location::caller();
         let mut unit = Box::new(Unit::new(true));
@@ -1288,7 +1292,11 @@ mod tests {
         let owner = crate::sim_world::WorldCell::isolated();
         let helper = new_calamities();
         let db = owner.shared().environment.calamities.clone();
-        let handle = crate::gamecpp::calamity_objects::install_test_class(&owner, 7).handle as usize;
+        let handle = crate::gamecpp::calamity_objects::install_test_class(
+            &owner,
+            EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() },
+        )
+        .handle as usize;
         let mut plague = ee_sim::world::heads::CalamityHead::empty();
         plague.links.mClass = handle;
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
