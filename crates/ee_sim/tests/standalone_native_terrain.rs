@@ -603,6 +603,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let batches = trace.len();
         let mut end = pt;
         let portable = std::env::var_os("EE_SIM_NATIVE_CHECK_PORTABLE").is_some();
+        let resume = std::env::var_os("EE_SIM_NATIVE_RESUME_PORTABLE").is_some();
         for (index, expected) in trace.into_iter().enumerate() {
             assert_eq!(
                 session.sample(),
@@ -652,7 +653,19 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(result.tick.unwrap().is_some());
                 }
             }
-            if portable && index == 0 {
+            if resume && index == 0 {
+                let bytes = session.portable_checkpoint().unwrap_or_else(|error| {
+                    panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                let mut fresh = database.world();
+                database.ai.install(&mut fresh, chunks.seed);
+                let counters = session.transport_counters();
+                drop(session);
+                session = world_save::NativeSession::from_portable(fresh, &bytes, counters).unwrap_or_else(|error| {
+                    panic!("portable resume failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                eprintln!("Resumed portable session for {}", path.display());
+            } else if portable && index == 0 {
                 let size = session.check_portable_checkpoint().unwrap_or_else(|error| {
                     panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
                 });
