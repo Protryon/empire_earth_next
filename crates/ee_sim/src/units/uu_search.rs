@@ -798,7 +798,7 @@ pub mod game {
             self.0.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_priest())
         }
         fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
-            crate::units::ag_host::attack_class(self.0, unit, class)
+            crate::units::uh_body::attack_class(self.0, unit, class)
         }
         fn has_ignored(&mut self, unit: u64) -> bool {
             rec::unit_in(self.0, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty())

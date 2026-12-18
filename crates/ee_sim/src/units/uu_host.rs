@@ -291,8 +291,18 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }
-    fn group_len(&mut self, group: u64) -> i32 {
-        self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32)
+    fn wall_crew(&mut self, group: u64, pieces: &[u64]) -> super::uu_world::WallCrew {
+        use super::uu_note::{Note, Session as Capture};
+        let count = self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32);
+        let capture = Capture::from_world(self.0);
+        let ids = capture.unit_ids(self.0, pieces);
+        let note = Note::for_session(73, Some(capture));
+        note.i(count.into()).ids(ids.into_iter());
+        super::uu_world::WallCrew { group, count, _note: Some(note) }
+    }
+    fn record_assignment(&mut self, builder: u64, piece: u64) {
+        let (stream, words) = uu_world_ops::build_target_note(self, builder, piece);
+        super::uu_note::event(stream, words);
     }
     fn group_unit(&mut self, group: u64, index: i32) -> u64 {
         self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0)
@@ -338,7 +348,7 @@ impl UuWorld for Session<'_> {
     }
 
     fn add_build_target(&mut self, unit: u64, piece: u64) {
-        uu_world_ops::add_build_target(&mut super::uu_cases::OwnedOps(self.0), unit, piece);
+        uu_world_ops::UuOps::add_build_target(&mut super::uu_cases::OwnedOps(self.0), unit, piece);
     }
     fn restart_idle(&mut self, unit: u64) {
         uu_world_ops::restart_idle(&mut super::uu_cases::OwnedOps(self.0), unit);
@@ -378,12 +388,6 @@ impl UuWorld for Session<'_> {
             )
         };
         path.first().map(|p| [p.x, p.y])
-    }
-    fn can_produce(&mut self, player: u64, class: u64) -> bool {
-        super::player::PlayerEdit::run(self.0, player, |edit| {
-            let tech = super::uu_body::ClassSummary::in_world(edit.world, class).technology;
-            super::player_kind::can_produce_in(edit.world, player, (tech, 0x20, 1), true, 3, None)
-        })
     }
     fn make_wall_piece(
         &mut self,

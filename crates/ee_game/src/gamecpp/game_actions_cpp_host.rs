@@ -591,7 +591,7 @@ pub(crate) fn ga(
                 let ut = ut as i32;
                 let owner = owner.expect("editor improvement owner");
                 if let Some(refs) = ee_sim::units::player::refs_of(owner, pl as u64) {
-                    refs.economy(|e| e.apply(owner, ut, r.mImprovement as i32, i[1] != 0));
+                    refs.apply_improvement(ut, r.mImprovement as i32, i[1] != 0);
                 }
             }
             0

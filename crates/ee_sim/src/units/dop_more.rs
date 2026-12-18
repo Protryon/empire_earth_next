@@ -5,6 +5,7 @@ use crate::units::dm_dop::SavedImage;
 use crate::units::dop_records::RecordEdit;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
+use crate::world::restore::Restorable;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 impl EeUnitsComplexDopFields {
@@ -146,9 +147,9 @@ impl ModelRepair {
         self.model.raw()
     }
 
-    fn place(&self, owner: &dyn crate::world::game_hooks::GameWorld, frames: Option<u32>) -> Option<(bool, i32, i32)> {
+    fn place(&self, world: &mut crate::World, frames: Option<u32>) -> Option<(bool, i32, i32)> {
         let last = frames?.wrapping_sub(1);
-        PlaceModel { model: self.model, last }.commit_in(owner, self.dop)
+        PlaceModel { model: self.model, last }.apply(world, self.dop)
     }
 }
 
@@ -160,29 +161,62 @@ pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u3
     unit.complex.mIsFoundation
 }
 
-#[cfg(not(test))]
-pub(crate) mod game {
-    use super::*;
-    use crate::units::{dm_body, dm_body::game::Game, dm_dop};
+/// Read one registration at a time. A model callback can change the live
+/// image or append more restorables. Placement itself only edits the image
+/// and its footprint, so it can share the next registration's borrow.
+#[derive(Default)]
+pub struct RepairWalk {
+    index: usize,
+    loaded: Option<(ModelRepair, Option<u32>)>,
+}
 
-    pub fn repair_pointers_in(owner: &dyn crate::world::game_hooks::GameWorld, dop: u64) -> Option<ModelRepair> {
-        let mut host = Game::for_owner(owner);
-        let (model, restored) = RestoreImage.commit_in(owner, dop);
-        let repaired = dm_dop::repair_pointers(&mut host, dop, restored) == 0;
-        let model = model?;
-        if repaired && !model.is_null() {
-            return Some(ModelRepair { dop, model });
-        }
-        dm_body::free(&mut host, dop);
-        None
+#[must_use]
+pub struct ImageRepair {
+    dop: u64,
+    bound: Option<(Option<GraphicObjectHandle>, super::dm_dop::RestoredImage)>,
+}
+
+impl RepairWalk {
+    /// A failed load still needs to retire the complex image.
+    pub fn model_loaded(&mut self, repair: ModelRepair, frames: Option<u32>) {
+        self.loaded = Some((repair, frames));
     }
 
-    impl ModelRepair {
-        pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, frames: Option<u32>) {
-            if self.place(owner, frames).is_none() {
-                dm_body::free(&mut Game::for_owner(owner), self.dop);
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<Restorable<ImageRepair>> {
+        if let Some((repair, frames)) = self.loaded.take() {
+            if repair.place(world, frames).is_none() {
+                // Disposal can reenter the game. Leave the next item unread.
+                return Some(Restorable::Doppelganger(ImageRepair { dop: repair.dop, bound: None }));
             }
         }
+        let next = world.restorables.at(self.index)?;
+        self.index += 1;
+        Some(match next {
+            Restorable::Effects(id) => Restorable::Effects(id),
+            Restorable::Environment(id) => Restorable::Environment(id),
+            Restorable::Calamities(id) => Restorable::Calamities(id),
+            Restorable::Doppelganger(id) => {
+                let dop = id.to_raw();
+                let bound = Some(RestoreImage.apply(world, dop));
+                Restorable::Doppelganger(ImageRepair { dop, bound })
+            }
+        })
+    }
+}
+
+impl ImageRepair {
+    pub fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<ModelRepair> {
+        use crate::units::{dm_body, dm_dop};
+        let mut host = dm_body::game::Game::for_owner(owner);
+        if let Some((model, restored)) = self.bound {
+            let repaired = dm_dop::repair_pointers(&mut host, self.dop, restored) == 0;
+            let model = model?;
+            if repaired && !model.is_null() {
+                return Some(ModelRepair { dop: self.dop, model });
+            }
+        }
+        dm_body::free(&mut host, self.dop);
+        None
     }
 }
 #[cfg(test)]

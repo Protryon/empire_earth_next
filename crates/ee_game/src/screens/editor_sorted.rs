@@ -85,14 +85,22 @@ pub(crate) fn technologies(
     condition: bool,
     classes: &ee_sim::units::uc_rest::ScenarioUnitCatalog,
 ) -> Vec<(i32, Vec<u8>)> {
-    let tree = owner
-        .inspect(|world| world.tech().existing_global_tree())
-        .unwrap_or_else(|| owner.update(|world| world.tech_mut().global_tree()));
+    let (tree, epochs) = owner
+        .inspect(|world| {
+            let tech = world.tech();
+            tech.existing_global_tree().map(|tree| (tree, tech.epoch_count()))
+        })
+        .unwrap_or_else(|| {
+            owner.update(|world| {
+                let tech = world.tech_mut();
+                (tech.global_tree(), tech.epoch_count())
+            })
+        });
     technology_rows(
         kept,
         condition,
         || owner.inspect(|world| world.tech().node_keys(tree, None).collect()),
-        ee_sim::tech::tech_ids::epoch_titles_in(owner).count,
+        epochs,
         |id| {
             owner.inspect(|world| {
                 let node = world.tech().tree_get(tree, id)?;

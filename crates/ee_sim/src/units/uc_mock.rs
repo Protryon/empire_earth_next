@@ -922,7 +922,20 @@ impl crate::units::uc_create::FarmHost for Mock {
     }
 }
 impl UcCreateRust for Mock {
-    fn prepare_launch(&mut self, class: u64, unit: u64) -> super::uc_create::LaunchSource {
+    fn prepare_launch(&mut self, class: u64, unit: u64, prefer_turret: bool) -> super::uc_create::LaunchSource {
+        if let Some(index) = self.turret.filter(|_| prefer_turret).map(|index| index as usize) {
+            let mut location = ee_base::math::types::GeTransformation::IDENTITY;
+            self.read_transform(unit, &mut location.m);
+            self.turret_reads.push(index);
+            return super::uc_create::TurretLaunch {
+                chain: self.launch_tag.take(),
+                location,
+                scale: 0.,
+                yaw: self.turret_angles.get(index).copied().unwrap_or_default(),
+                trace: Default::default(),
+            }
+            .into_source();
+        }
         self.tag_reads.push(unit);
         let projectile = self.projectile_class(class);
         let unit_type = self.unit_type_id(unit);
@@ -945,9 +958,6 @@ impl UcCreateRust for Mock {
         }
         .prepare(self.weapon_count.unwrap_or_default(), Default::default(), |_| self.launch_tag.take())
     }
-    fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32) {
-        (self.projectile_class(class), self.unit_player_id(unit) as i32)
-    }
     fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
         let velocity = self.unit_velocity(unit);
         let complex = self.complex_handle(shot);
@@ -956,18 +966,5 @@ impl UcCreateRust for Mock {
         let complex = self.complex_handle(shot);
         self.edit_unit(complex, UnitEdit::Height(here[2]));
         complex
-    }
-    fn turret_launch(&mut self, unit: u64) -> Option<super::uc_create::TurretLaunch> {
-        let index = self.turret? as usize;
-        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut location.m);
-        self.turret_reads.push(index);
-        Some(super::uc_create::TurretLaunch {
-            chain: self.launch_tag.take(),
-            location,
-            scale: 0.,
-            yaw: self.turret_angles.get(index).copied().unwrap_or_default(),
-            trace: Default::default(),
-        })
     }
 }

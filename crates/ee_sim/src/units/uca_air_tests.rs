@@ -91,13 +91,17 @@ impl UcaRust for Flight {
         self.edit_unit(unit, death_spin(spin, Some(crate::units::pm::Kind::Airplane), animal, 0.5, motion));
     }
     fn flight_order(&mut self, _: (u64, u64), retained: Option<u64>) -> FlightOrder {
+        let goal = retained.unwrap_or(if self.kind != 0 { 8 } else { 0 });
+        if self.kind == K::kGoalPatrol as u8 {
+            self.events.push(Patrol(goal));
+        }
         FlightOrder {
             origin: [0.; 3],
             target_tile: self.tile,
             aircraft_tile: [2, 3],
             targets_enemies: true,
             cruise: self.cruise,
-            goal: retained.unwrap_or(if self.kind != 0 { 8 } else { 0 }),
+            goal,
             kind: self.kind,
             flag: true,
             target: self.target,
@@ -109,10 +113,6 @@ impl UcaRust for Flight {
                 [4., 5., 6.]
             },
         }
-    }
-    fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
-        self.events.push(Patrol(goal));
-        self.tile
     }
     fn explore_center(&mut self, _: u64) -> [f32; 3] {
         self.events.push(Explore);
@@ -126,9 +126,6 @@ impl UcaRust for Flight {
     }
     fn traffic_type(&mut self, _: u64) -> i32 {
         self.traffic_type
-    }
-    fn ground_target(&mut self, _: u64) -> [f32; 3] {
-        unreachable!()
     }
     fn goal_location(&mut self, _: u64) -> [f32; 3] {
         unreachable!()
@@ -259,14 +256,17 @@ impl UcaRust for Flight {
     fn drop_path(&mut self, _: u64) {
         self.events.push(DropPath);
     }
-    fn install_return(&mut self, _class: u64, unit: u64, t: GeTransformation) -> [f32; 3] {
+    fn install_return(&mut self, class: u64, unit: u64) -> Option<([f32; 3], FlightOrder)> {
+        let field = self.airfield(unit);
+        field.control?;
+        let t = field.transform;
         self.drop_path(unit);
         let points = return_points(t, 0., self.cruise);
         for p in points {
             self.add_waypoint_at(unit, p, true);
         }
         self.edit_unit(unit, UnitEdit::Orientation(t.orientation()));
-        points[1]
+        Some((points[1], self.flight_order((class, unit), None)))
     }
     fn path_toward(&mut self, _: u64, _: [f32; 3], to: [f32; 3], snap: bool) {
         self.events.push(Path(to, snap));
@@ -724,4 +724,30 @@ fn holding_takes_the_first_base_and_unmatched_takeoff_still_returns() {
     flight.events.clear();
     spaceship_holding(&mut flight, 1, 2);
     assert_eq!(flight.events, [Traffic, Home(50)]);
+}
+
+#[test]
+fn ground_order_copies_the_exact_point_from_the_retained_goal() {
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(K::kGoalAttackGround as u8, true, 0);
+    let target = [-0.0_f32, 18.5, -2.3].map(f32::to_bits);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        crate::world::GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal { target });
+    let order = FlightOrder::read(&world, (0, 0), Some(goal.to_raw()));
+    assert_eq!(order.point.map(f32::to_bits), target);
+}
+
+#[test]
+fn patrol_order_reads_the_live_point_with_the_goal() {
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(K::kGoalPatrol as u8, false, 0).to_raw();
+    let mut marker = Box::new(crate::world::Unit::new(false));
+    marker.rts.mTileX = -8;
+    marker.rts.mTileY = 6;
+    let (id, point) = world.units_mut().insert(marker, false);
+    crate::units::patrol::install_in(&mut world, goal, 0, point);
+    let first = FlightOrder::read(&world, (0, 0), Some(goal));
+    assert_eq!(first.target_tile, [-8, 6]);
+    world.units_mut().get_mut(id).unwrap().rts.mTileX = 3;
+    assert_eq!(FlightOrder::read(&world, (0, 0), Some(goal)).target_tile, [3, 6]);
 }

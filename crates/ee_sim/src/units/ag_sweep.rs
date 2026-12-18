@@ -110,7 +110,7 @@ mod live {
             let mut created = None;
             let mut members = units.iter().copied();
             loop {
-                let pending = self.groups.update_world(|world| {
+                let pending = self.arena.update(|world| {
                     if let Some(prepare) = prepare.take() {
                         let target = prepare(world, self.player)?;
                         created = Some((go::new_active_group(world, self.player), target));
@@ -143,7 +143,7 @@ mod live {
         /// `mIsSpecialAttack` first
         fn run(&mut self, g: u64, goal: impl Into<SweepGoal>, action: i64, queued: bool, special: bool) {
             let mut plan = ag::Plan::new(g);
-            let call = self.groups.update_world(|world| {
+            let call = self.arena.update(|world| {
                 let goal = match goal.into() {
                     SweepGoal::Ready(goal) => goal,
                     SweepGoal::Seed(seed) => seed.insert_in(world, true).expect("a resolved sweep goal"),
@@ -175,7 +175,7 @@ mod live {
             r.i32(case as i32);
             let mut pass = CapturePass::new(self.player, g, units, probes);
             loop {
-                match self.groups.update_world(|world| pass.advance(world, &mut r)) {
+                match self.arena.update(|world| pass.advance(world, &mut r)) {
                     CaptureStep::Location(call) => write_location(&mut r, call.location_for_owner(self.arena)),
                     CaptureStep::FinalDraw(draw) => {
                         if !write_draw(&mut r, draw, self.arena) {

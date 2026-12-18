@@ -79,13 +79,19 @@ fn timers_finish_before_the_next_live_slot_is_captured() {
     let old = install(&mut world, 3);
     let mut sweep = PlayerSweep::new(TICK, None);
     assert!(matches!(sweep.advance(&mut world,PlayerResume::Start),Some((p,PlayerAction::Traffic(None))) if p==player));
-    assert!(matches!(
-        sweep.advance(&mut world, PlayerResume::Events(player)),
-        Some((_, PlayerAction::Timer(TimerAction::Advance(4))))
-    ));
+    // An earlier output may replace the following player before we
+    // advance the queue. Only this boundary should suspend the walk.
+    world.improvement_rejected(vec![1]);
+    let Some((_, PlayerAction::Timer(timer @ TimerAction::Advance(4)))) =
+        sweep.advance(&mut world, PlayerResume::Events(player))
+    else {
+        panic!("expected output boundary")
+    };
+    assert_eq!(world.take_outputs().unwrap().len(), 1);
     let replacement = install(&mut world, 3);
     assert_ne!(old, replacement);
-    let after = PlayerResume::Timers(player, Resume::Advanced { key: 4, remove: true });
+    let after =
+        PlayerResume::Timers(player, timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player));
     assert!(matches!(sweep.advance(&mut world,after),Some((p,PlayerAction::Traffic(None))) if p==replacement));
     assert!(world.player_by_handle(player).unwrap().fields.mQueued.map.is_empty());
     assert!(sweep.advance(&mut world, PlayerResume::Timers(replacement, Resume::Start)).is_none());
@@ -157,6 +163,35 @@ fn queued(entries: &[(u32, f32, Vec<u32>)]) -> (World, u64) {
     let handle = p.as_handle();
     world.set_player(PlayerId::new(1).unwrap(), p);
     (world, handle)
+}
+
+#[test]
+fn retained_standalone_outputs_do_not_restart_the_same_timer() {
+    let (mut world, player) = queued(&[(1, 3., vec![1]), (2, 0., vec![]), (3, 0., vec![]), (4, 0.5, vec![7])]);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    world.improvement_rejected(vec![7]);
+    let Some((_, PlayerAction::Timer(timer @ TimerAction::Advance(2)))) =
+        sweep.advance(&mut world, PlayerResume::Timers(player, Resume::Start))
+    else {
+        panic!("missing output boundary")
+    };
+    let next = timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player);
+    let result = sweep.advance(&mut world, PlayerResume::Timers(player, next));
+    assert!(matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply { key: 4, improvement: 7 })))));
+    assert_eq!(world.player_by_handle(player).unwrap().fields.mQueued.map[&1].0, 2.);
+    assert_eq!(world.take_outputs().unwrap().len(), 1);
+}
+
+#[test]
+fn advancement_drains_unstartable_entries_before_the_next_expired_order() {
+    let (mut world, player) = queued(&[(1, 3., vec![1]), (2, 0., vec![]), (3, 0., vec![1]), (4, 0.5, vec![7])]);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    let result = sweep.advance(&mut world, PlayerResume::Timers(player, Resume::Start));
+    assert!(matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply { key: 4, improvement: 7 })))));
+    let entries = &world.player_by_handle(player).unwrap().fields.mQueued.map;
+    assert_eq!(entries[&1].0, 2.);
+    assert!(!entries.contains_key(&2) && !entries.contains_key(&3));
+    assert_eq!(entries[&4].0, -0.5);
 }
 
 #[test]
@@ -368,11 +403,11 @@ fn expired_sight_precedes_the_live_improvement_queue() {
     };
     let live = world.player_by_handle_mut(player).unwrap();
     assert!(live.events.deferred.is_some());
-    live.fields.mQueued.map.insert(2, (0.0, vec![7]));
+    live.fields.mQueued.map.insert(2, (0.5, vec![7]));
     boundary.deliver(&crate::world::game_hooks::TestOwner(Default::default()));
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Events(player)),
-        Some((_, PlayerAction::Timer(TimerAction::Advance(2))))
+        Some((_, PlayerAction::Timer(TimerAction::Apply { key: 2, improvement: 7 })))
     ));
     let events = &world.player_by_handle(player).unwrap().events;
     assert!(events.deferred.is_none());

@@ -260,7 +260,11 @@ impl Tick {
             return Err("AI replay publication replaced");
         }
         let schedule = &world.ai_schedule;
-        if schedule.replay_catalog.as_deref().is_some_and(|saved| saved != catalog) {
+        if schedule
+            .replay_catalog
+            .as_deref()
+            .is_some_and(|saved| !crate::ai::manifest::same_replay_catalog(saved, catalog))
+        {
             return Err("AI replay catalog changed");
         }
         if schedule

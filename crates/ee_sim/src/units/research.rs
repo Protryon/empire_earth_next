@@ -1,12 +1,8 @@
-//! The research order (RUST_PLAN R5b.4, the game messages lane, round 2): `EEMResearchTechnology::Execute` over the
-//! store and host calls (`src/Empire Earth/Units/EEUnitHost.cpp`). The C++ `Execute` hands the sender, its
-//! selection and the message's members; the body reads the units' plain state from the store and the technology's
-//! node, the buildings' research state and the class's shared research through host reads, and queues the research
-//! (and interrupts a unit-making research for the Bundeswehr power) through host calls.
+//! A research command reads the selection until it can issue a queue edit.
+//! The shortest queue wins for kinds 0, 2, 7, 8 and non-scenario heroes.
+//! Other orders visit every eligible building and may enqueue five times.
 
-use crate::units::group::world_unit;
 use crate::units::host::{Host, HostRef, EE_UNIT_ID_NONE};
-use crate::units::rally::selected;
 
 /// `kTechNone`
 const TECH_NONE: i32 = 100000;
@@ -54,77 +50,138 @@ impl Candidate {
     }
 }
 
-/// The Bundeswehr power's interruption: a living building that is not disabled and researches a technology of the
-/// player's tree that makes a unit goes idle (`StartAction(kActionIdle)`, `ActionChanged`).
-fn interrupt(host: &mut impl Host, player: HostRef, other: u32, complex: u32) {
-    let (_, current, disabled) = host.unit_research_state(complex);
-    if current != TECH_NONE
-        && selected(host, other).is_some_and(|u| u.hit_points > 0)
-        && !disabled
-        && host.research_node(player, current).is_some_and(|n| n.makes_unit)
-    {
-        host.unit_start_action(complex, ACTION_IDLE);
+/// The live implementation borrows a World. Fixtures use their own records.
+pub(super) trait ResearchRead {
+    fn building(&mut self, id: u32) -> Option<i64>;
+    fn members(&mut self, selection: HostRef, ids: &mut Vec<u32>);
+    fn research_node(&mut self, player: HostRef, technology: i32) -> Option<ResearchNode>;
+    fn research_candidate(&mut self, unit: u32, building_type: i64) -> Candidate;
+    fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool);
+    fn alive(&mut self, unit: u32) -> bool;
+}
+
+pub(super) enum Selection {
+    Group(HostRef),
+    Ids(Vec<u32>),
+}
+
+/// Membership and the clicked technology are fixed at issue time. The
+/// next candidate and any interruption depend on the most recent queue.
+pub(super) struct Research {
+    player: HostRef,
+    technology: i32,
+    five: bool,
+    start: Option<(Selection, u32)>,
+    building: i64,
+    ids: std::vec::IntoIter<u32>,
+    single: bool,
+    power: bool,
+    front: bool,
+    repeat: Option<(u32, u32, u8)>,
+}
+
+pub(super) struct Queue {
+    unit: u32,
+    front: bool,
+    interrupt: bool,
+}
+
+impl Queue {
+    pub(super) fn issue(self, host: &mut impl Host, technology: i32) {
+        if self.interrupt {
+            host.unit_start_action(self.unit, ACTION_IDLE);
+        }
+        host.unit_queue_research(self.unit, technology, self.front);
     }
 }
 
-/// `EEMResearchTechnology::Execute`: when the clicked building lives, each living built selected unit of its type
-/// (or sharing its research) queues the research (`count` times: 5 when asked, else 1; first in its queue for an
-/// epoch or the Bundeswehr power's technology). Kinds 0, 2, 7 and 8 and a hero's technology outside a scenario go to
-/// one building instead: the one with the shortest queue (the research in progress counts one), the first on a tie.
-/// With the Bundeswehr power (a kind 3 technology whose first prerequisite is the power's), a building researching
-/// a unit-making technology goes idle first. A technology the tree lacks queues nothing (the original read through
-/// NULL).
-pub fn research_technology(
-    host: &mut impl Host,
+impl Research {
+    pub(super) fn new(player: HostRef, selection: Selection, building: u32, technology: i32, five: bool) -> Self {
+        Self {
+            player,
+            technology,
+            five,
+            start: Some((selection, building)),
+            building: 0,
+            ids: Vec::new().into_iter(),
+            single: false,
+            power: false,
+            front: false,
+            repeat: None,
+        }
+    }
+
+    /// Return the next order to issue outside the read. The dry sweep records
+    /// every examined candidate, including rejections, in selection order.
+    pub(super) fn next(&mut self, view: &mut impl ResearchRead, mut examined: impl FnMut(u32, u32)) -> Option<Queue> {
+        if let Some((selection, id)) = self.start.take() {
+            self.building = view.building(id)?;
+            let node = view.research_node(self.player, self.technology)?;
+            self.single = matches!(node.kind, 0 | 2 | 7 | 8) || (node.hero && !node.scenario);
+            self.power = !node.hero && node.kind == 3 && node.bundeswehr;
+            self.front = node.epoch || self.power;
+            self.ids = match selection {
+                Selection::Group(group) => {
+                    let mut ids = Vec::new();
+                    if !group.0.is_null() {
+                        view.members(group, &mut ids);
+                    }
+                    ids
+                }
+                Selection::Ids(ids) => ids,
+            }
+            .into_iter();
+        }
+        let (other, unit, remaining) = if let Some(repeat) = self.repeat.take() {
+            repeat
+        } else {
+            let mut best = None;
+            let mut shortest = NO_QUEUE;
+            for other in self.ids.by_ref() {
+                let Candidate { complex, eligible } = view.research_candidate(other, self.building);
+                examined(other, complex);
+                if !eligible {
+                    continue;
+                }
+                if !self.single {
+                    best = Some((other, complex, if self.five { 4 } else { 0 }));
+                    break;
+                }
+                let (queued, current, _) = view.unit_research_state(complex);
+                let len = queued + usize::from(current != TECH_NONE);
+                if len < shortest {
+                    shortest = len;
+                    best = Some((other, complex, 0));
+                }
+            }
+            best?
+        };
+        if remaining > 0 {
+            self.repeat = Some((other, unit, remaining - 1));
+        }
+        let interrupt = self.power && {
+            let (_, current, disabled) = view.unit_research_state(unit);
+            current != TECH_NONE
+                && view.alive(other)
+                && !disabled
+                && view.research_node(self.player, current).is_some_and(|node| node.makes_unit)
+        };
+        Some(Queue { unit, front: self.front, interrupt })
+    }
+}
+
+#[cfg(test)]
+fn research_technology(
+    host: &mut super::host::tests::MockHost,
     player: HostRef,
     selection: HostRef,
-    building_id: u32,
+    building: u32,
     technology: i32,
     five: bool,
 ) {
-    let count = if five { 5 } else { 1 };
-    let Some(building) = world_unit(host, building_id) else { return };
-    if building.hit_points <= 0 {
-        return;
-    }
-    let Some(node) = host.research_node(player, technology) else { return };
-    let all = matches!(node.kind, 0 | 2 | 7 | 8);
-    let power2 = !node.hero && node.kind == 3 && node.bundeswehr;
-    let front = node.epoch || power2;
-    let mut ids = Vec::new();
-    if !selection.0.is_null() {
-        host.group_ids(selection, &mut ids);
-    }
-    let mut best: Option<(u32, u32)> = None;
-    let mut best_queue = NO_QUEUE;
-    for &other in &ids {
-        let Candidate { complex, eligible } = host.research_candidate(other, building.unit_type);
-        if !eligible {
-            continue;
-        }
-        for _ in 0..count {
-            if all || (node.hero && !node.scenario) {
-                let (queue, current, _) = host.unit_research_state(complex);
-                let queue = queue + usize::from(current != TECH_NONE);
-                if queue < best_queue {
-                    best_queue = queue;
-                    best = Some((other, complex));
-                }
-            } else {
-                if power2 {
-                    interrupt(host, player, other, complex);
-                }
-                host.unit_queue_research(complex, technology, front);
-            }
-        }
-    }
-    if all || (node.hero && !node.scenario) {
-        if let Some((other, complex)) = best {
-            if power2 {
-                interrupt(host, player, other, complex);
-            }
-            host.unit_queue_research(complex, technology, front);
-        }
+    let mut order = Research::new(player, Selection::Group(selection), building, technology, five);
+    while let Some(queue) = order.next(host, |_, _| {}) {
+        queue.issue(host, technology);
     }
 }
 
@@ -179,6 +236,27 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn dry_research_records_rejected_candidates_and_the_first_shortest_queue() {
+        let mut records = host(2);
+        let mut dry = crate::units::dry::DryHost::new(MockHost::default(), &[B, C, A], &());
+        dry.research(&mut records, r(P), A, 77, true);
+        assert_eq!(dry.finish(), (vec![35, B, B, 35, C, C, 35, A, A, 94, B, 77, 0], 0));
+        assert!(queued(&records).is_empty());
+    }
+
+    #[test]
+    fn membership_is_frozen_but_the_next_building_is_rechecked_after_a_queue_edit() {
+        let mut records = host(1);
+        let mut order = Research::new(r(P), Selection::Group(r(S)), A, 77, false);
+        assert_eq!(order.next(&mut records, |_, _| {}).unwrap().unit, A);
+        records.groups.get_mut(&S).unwrap().clear();
+        records.units.get_mut(&B).unwrap().hit_points = 0;
+        records.shares_research.push(C);
+        assert_eq!(order.next(&mut records, |_, _| {}).unwrap().unit, C);
+        assert!(order.next(&mut records, |_, _| {}).is_none());
     }
 
     #[test]

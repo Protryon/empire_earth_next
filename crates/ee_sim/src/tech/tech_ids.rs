@@ -86,10 +86,6 @@ impl EpochTitles {
     }
 }
 
-pub fn epoch_titles_in(owner: &dyn crate::world::game_hooks::GameWorld) -> EpochTitles {
-    owner.inspect(|world| world.tech().epochs.labels())
-}
-
 /// One complete file record, read before borrowing the world to publish it.
 pub struct DatabaseEntry {
     pub record: EeTechTreeRecord,
@@ -98,6 +94,10 @@ pub struct DatabaseEntry {
 }
 
 impl store::TechStore {
+    pub fn epoch_titles(&self) -> EpochTitles {
+        self.epochs.labels()
+    }
+
     /// Count from this database, which can differ from an individual tree's list length.
     pub fn epoch_count(&self) -> i32 {
         self.epochs.count

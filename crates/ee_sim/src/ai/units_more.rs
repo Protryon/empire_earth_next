@@ -898,8 +898,7 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 /// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let state = StateRef::charged(l, me_ptr, COST_CALL);
-    let line = state.command().state().notify(crate::ai::chat::Poll);
+    let line = StateRef::charged_query(l, me_ptr, COST_CALL, || Some(crate::ai::chat::Poll)).flatten();
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);
@@ -1099,8 +1098,7 @@ fn recipient<'t>(input: BindingWorld<'t>, s: StateRef<'_>, slot: i32) -> Option<
 /// `ai.tribute(player, {food=, wood=, stone=, gold=, iron=})`: the resources given as a human's tribute
 pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    s.with_mut(|st| st.ids2.clear());
+    let s = StateRef::direct_command(l, me_ptr);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     if recipient(input, s, other).is_none_or(|(p, _)| p.handle() == g.me.handle()) || l.type_of(2) != LUA_TTABLE {
@@ -1160,8 +1158,7 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.trade(resource, "buy" or "sell", n)`: n lots of 100 bought with gold or sold for it (1 or 5 a call)
 pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    s.with_mut(|st| st.ids2.clear());
+    let s = StateRef::direct_command(l, me_ptr);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let mut resource: i32 = -1;
     if l.type_of(1) == LUA_TSTRING {
@@ -1244,8 +1241,7 @@ impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
 
 /// `ai.diplomacy(player, "ally" or "enemy")`: the stance towards another player
 pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let s = StateRef::charged(l, input.player, COST_COMMAND);
-    s.with_mut(|st| st.ids2.clear());
+    let s = StateRef::direct_command(l, input.player);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     if other <= 0 {
@@ -1384,18 +1380,11 @@ pub(super) fn lua_can_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.enemy_near(x, y)` -> whether armed enemy units stand near the tile: the seat's threat memory, or with
 /// "sees_all" the classic's influence regions through the fog
 pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let state = StateRef::charged(l, me_ptr, COST_CALL + 20 * COST_SCAN);
-    let Some(g) = input.command_seat(l) else {
-        l.push_boolean(false);
-        return 1;
-    };
-    if !is_int(l, 1) || !is_int(l, 2) {
-        l.push_boolean(false);
-        return 1;
-    }
-    let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = state.command().state().notify(crate::ai::next_game::NearbyEnemy(&g, [x, y]));
+    let near = StateRef::charged_query(l, input.player, COST_CALL + 20 * COST_SCAN, || {
+        let g = input.command_seat(l)?;
+        (is_int(l, 1) && is_int(l, 2)).then(|| crate::ai::next_game::NearbyEnemy(g, [int_at(l, 1), int_at(l, 2)]))
+    })
+    .unwrap_or(false);
     l.push_boolean(near);
     1
 }
@@ -1403,12 +1392,13 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.site_blocked(resource)` -> nil when gatherers may go to the resource, else why not
 pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     use crate::ai::next_game::{SiteCheck, SiteTarget};
-    let state = StateRef::charged(l, input.player, COST_CALL + 400);
-    let Some(g) = input.command_seat(l) else {
+    let Some(kind) = StateRef::charged_query(l, input.player, COST_CALL + 400, || {
+        let g = input.command_seat(l)?;
+        let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
+        Some(SiteCheck(g, SiteTarget::Resource(id)))
+    }) else {
         return 0;
     };
-    let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
-    let kind = state.command().state().notify(SiteCheck(&g, SiteTarget::Resource(id)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1419,15 +1409,12 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.build_unsafe(x, y)` -> nil when builders may go to the tile, else why not
 pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     use crate::ai::next_game::{SiteCheck, SiteTarget};
-    let state = StateRef::charged(l, input.player, COST_CALL + 400);
-    let Some(g) = input.command_seat(l) else {
+    let Some(kind) = StateRef::charged_query(l, input.player, COST_CALL + 400, || {
+        let g = input.command_seat(l)?;
+        (is_int(l, 1) && is_int(l, 2)).then(|| SiteCheck(g, SiteTarget::Building([int_at(l, 1), int_at(l, 2)])))
+    }) else {
         return 0;
     };
-    if !is_int(l, 1) || !is_int(l, 2) {
-        return 0;
-    }
-    let tile = [int_at(l, 1), int_at(l, 2)];
-    let kind = state.command().state().notify(SiteCheck(&g, SiteTarget::Building(tile)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1460,22 +1447,40 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.pop(1);
     }
     let units = &ids[..count];
-    s.with_mut(|st| {
-        st.ids.clear();
-        st.ids.extend_from_slice(units);
-        st.used = true;
-    });
     let first = first.max(0);
     let last = last.min(30);
-    let Some(mode) = mode.filter(|_| unit_type >= 0) else {
-        l.charge(COST_CALL);
-        return 0;
+    let mode = mode.filter(|_| unit_type >= 0);
+    let cost = mode.map_or(COST_CALL, |mode| {
+        let rings = mode.charged_rings(last);
+        COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50
+    });
+    let admitted = crate::ai::lua_host::debit(l, cost);
+    let found = {
+        let command = s.command();
+        let random = command.script.as_ref().map(|script| script.resources().random.as_ref());
+        command.state().owner.update(|world| {
+            // The script keeps the submitted IDs even if its budget runs out.
+            let st = world.ai_units_states_mut().get_mut(s.ctx).expect("live UnitsState");
+            st.ids.clear();
+            st.ids.extend_from_slice(units);
+            st.used = true;
+            let mode = mode.filter(|_| admitted)?;
+            let request = crate::cp::placement::SiteRequest {
+                class: unit_type,
+                mode,
+                at: [x, y],
+                first,
+                last,
+                site: site - 1,
+                units,
+            };
+            Some(crate::cp::place_game::search_site(world, me_ptr.0, request, random))
+        })
     };
-    let rings = mode.charged_rings(last);
-    l.charge(COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50);
-    let request =
-        crate::cp::placement::SiteRequest { class: unit_type, mode, at: [x, y], first, last, site: site - 1, units };
-    let found = world_ops::place(&s.command(), me_ptr, request);
+    if !admitted {
+        crate::ai::lua_host::over_budget(l);
+    }
+    let Some(found) = found else { return 0 };
     if found.found == 0 {
         return 0;
     }
@@ -1882,24 +1887,20 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.wall_route(enemy, x1, y1, x2, y2)` -> handle: the classic wall planner's way from the enemy's centre to the
 /// own town (the path manager's request on its coarse graph); one request a player at a time
 pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    if !(1..=5).all(|i| is_int(l, i)) {
-        l.push_nil();
-        return 1;
-    }
-    let enemy = int_at(l, 1);
-    if input.command_seat(l).is_none() || enemy <= 0 {
-        l.push_nil();
-        return 1;
-    }
-    // The coordinate reads must still follow admission. Release this
-    // command before touching Lua and resume with a fresh guard below.
-    let flags = s.command().state().notify(PrepareRoute { key: s.ctx, input, enemy: enemy as usize });
-    let Some(flags) = flags else {
+    let prepared = StateRef::charged_query(l, input.player, COST_COMMAND, || {
+        if !(1..=5).all(|i| is_int(l, i)) {
+            return None;
+        }
+        let enemy = int_at(l, 1);
+        input.command_seat(l)?;
+        (enemy > 0).then_some(PrepareRoute { input, enemy: enemy as usize })
+    });
+    let Some((ctx, enemy, flags)) = prepared.flatten() else {
         l.push_nil();
         return 1;
     };
+    // Coordinates follow admission, after the old routes have been released.
+    let s = StateRef { ctx, owner: l.owner(), token: l.token() };
     let (from, to) = ([int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]);
     let handle = route_request(s, enemy as i64, flags, from, to);
     if handle == 0 {
@@ -1982,12 +1983,11 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
 /// Only an admitted route may discard the previous request. Derive the
 /// citizen's terrain mask after releasing it, before pathfinding reenters.
 struct PrepareRoute<'t> {
-    key: UnitsStateId,
     input: BindingWorld<'t>,
     enemy: usize,
 }
 impl PlayerMutation for PrepareRoute<'_> {
-    type Output = Option<crate::astar::request::EePathAsgFlags>;
+    type Output = Option<(UnitsStateId, usize, crate::astar::request::EePathAsgFlags)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if let Some(view) = self.input.world {
             view.map()?;
@@ -1997,11 +1997,16 @@ impl PlayerMutation for PrepareRoute<'_> {
         }
         self.input.slot_in(world, self.enemy)?;
         let citizen = world.unit_classes().handle_at(TYPE_CITIZEN as usize)?;
-        self.key.clear_routes(world);
-        Some(crate::astar::request::EePathAsgFlags {
-            player: 0,
-            flags: crate::units::gather_spot::class_terrain_flags_in(world, citizen, 0),
-        })
+        let key = self.input.player.units_key(world).expect("admitted route binding");
+        key.clear_routes(world);
+        Some((
+            key,
+            self.enemy,
+            crate::astar::request::EePathAsgFlags {
+                player: 0,
+                flags: crate::units::gather_spot::class_terrain_flags_in(world, citizen, 0),
+            },
+        ))
     }
 }
 

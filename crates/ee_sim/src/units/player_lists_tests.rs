@@ -323,6 +323,22 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
 }
 
 #[test]
+fn wonder_swap_releases_before_retaining_and_cannot_repeat() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    let owner = player.as_handle();
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists[PlayerList::Wonders].push(21);
+    player.lists = Some(lists);
+    world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
+    let mut changes = Vec::new();
+    for _ in 0..2 {
+        ListEdit::Swap(PlayerListSwap { player: owner, old: 21, new: 22 }).apply(&mut world, &mut changes);
+    }
+    assert_eq!(changes, [RefChange::Release(ListReference::Unit(21)), RefChange::Retain(ListReference::Unit(22))]);
+}
+
+#[test]
 fn stranded_restore_keeps_order_and_retains_only_new_members() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());

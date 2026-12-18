@@ -469,9 +469,36 @@ mod live {
             }
         }
         fn face_members(&mut self, object: u32, yaw: f32, immediate: bool) {
+            enum Phase {
+                Scan,
+                Ground(u32, FaceGround),
+                Turn(u32),
+            }
+            enum Action {
+                Next,
+                Face(u32, u64, Option<ee_base::math::types::GeTransformation>),
+                Apply(u32, Option<u64>),
+            }
             let mut scan = super::MemberScan::default();
-            while !scan.finished() {
-                let Some((id, complex, transform)) = self.scene.records(|records| {
+            let mut phase = Phase::Scan;
+            loop {
+                let action = self.scene.edit(|mut edit| {
+                    match phase {
+                        Phase::Scan => {}
+                        Phase::Ground(id, ground) => {
+                            edit.unit(PlayerBucket(id), ground);
+                            // Terrain capture may have queued an observer.
+                            // Resume at the next member even if outputs persist.
+                            if edit.has_outputs() {
+                                return Some(Action::Next);
+                            }
+                        }
+                        Phase::Turn(id) => return Some(Action::Apply(id, edit.unit(PlayerBucket(id), TurnGoal(yaw)))),
+                    }
+                    if scan.finished() {
+                        return None;
+                    }
+                    let records = edit.snapshot();
                     let obj = records.current_lists().object(object as usize).expect("live object");
                     scan.remaining(&obj.mUnits.items).find_map(|id| {
                         let unit = records.saved(id);
@@ -479,33 +506,43 @@ mod live {
                             return None;
                         }
                         let transform = unit.transform();
-                        super::needs_turn(transform, yaw).then(|| (id, unit.complex_handle(), transform))
+                        super::needs_turn(transform, yaw).then(|| Action::Face(id, unit.complex_handle(), transform))
                     })
-                }) else {
-                    break;
-                };
-                if immediate {
-                    let state = self.ctx.run_state_mut().expect("effect run");
-                    if let Some(transform) = transform {
-                        state.mFace = transform;
+                });
+                phase = match action {
+                    None => break,
+                    Some(Action::Next) => Phase::Scan,
+                    Some(Action::Apply(id, goal)) => {
+                        if let Some(goal) = goal {
+                            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
+                        }
+                        self.apply_unit_goal(id);
+                        self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE);
+                        if scan.finished() {
+                            break;
+                        }
+                        Phase::Scan
                     }
-                    state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
-                    crate::units::u12a_small::game::set_transformation_of(
-                        self.scene.owner(),
-                        complex,
-                        &state.mFace.m,
-                        true,
-                    );
-                    let m = &state.mFace.m;
-                    self.scene.edit_unit(PlayerBucket(id), FaceGround([m[0][3], m[1][3], m[2][3]]));
-                } else {
-                    // Clearing goals can replace the unit. Use its current location afterwards.
-                    crate::units::cu_life::clear_goals(&mut Game::for_owner(self.scene.owner()), complex, 0);
-                    if let Some(goal) = self.scene.edit_unit(PlayerBucket(id), TurnGoal(yaw)) {
-                        self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
+                    Some(Action::Face(id, complex, transform)) if immediate => {
+                        let state = self.ctx.run_state_mut().expect("effect run");
+                        if let Some(transform) = transform {
+                            state.mFace = transform;
+                        }
+                        state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
+                        crate::units::u12a_small::game::set_transformation_of(
+                            self.scene.owner(),
+                            complex,
+                            &state.mFace.m,
+                            true,
+                        );
+                        let m = &state.mFace.m;
+                        Phase::Ground(id, FaceGround([m[0][3], m[1][3], m[2][3]]))
                     }
-                    self.apply_unit_goal(id);
-                    self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE);
+                    Some(Action::Face(id, complex, _)) => {
+                        // Clearing goals can replace the unit. Resolve its location afterwards.
+                        crate::units::cu_life::clear_goals(&mut Game::for_owner(self.scene.owner()), complex, 0);
+                        Phase::Turn(id)
+                    }
                 }
             }
         }

@@ -12,13 +12,50 @@ pub trait PlayerEffects {
     // EEPlayer::NoticeTargetPlayer is empty and never overridden.
     fn notice_target(&mut self, _player: i32, _other: i32) {}
     fn fade_screen(&mut self, visible: bool);
-    fn set_sees_all(&mut self, player: i32, enabled: bool);
-    fn award_civ_points(&mut self, player: i32, points: u32);
+    fn change_roster(&mut self, players: &[i32], change: RosterChange);
     fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]);
     fn set_time_of_day(&mut self, hour: f32);
     fn set_time_of_day_running(&mut self, enabled: bool);
     fn set_game_speed(&mut self, speed: f32);
     fn set_ambient_weather(&mut self, enabled: bool);
+}
+
+#[derive(Clone, Copy)]
+pub enum RosterChange {
+    Visibility(bool),
+    CivPoints(u32),
+}
+
+impl RosterChange {
+    /// Ordinary visibility changes share the roster edit. Consume the slot
+    /// before yielding for a redraw or a civilization award, even when an
+    /// offline session retains the output queue between edits.
+    fn advance(
+        self,
+        mut edit: super::world_views::ScenarioEdit<'_, '_>,
+        view: Option<WorldView<'_>>,
+        players: &mut &[i32],
+    ) -> bool {
+        while let Some((&player, rest)) = players.split_first() {
+            *players = rest;
+            if edit.roster_slot(player as usize).is_none() {
+                continue;
+            }
+            match self {
+                Self::Visibility(enabled) => {
+                    edit.visibility(player, enabled, view.is_some_and(|view| is_current(view, player)));
+                    if edit.has_outputs() {
+                        break;
+                    }
+                }
+                Self::CivPoints(points) => {
+                    edit.award_points(player, points);
+                    return true;
+                }
+            }
+        }
+        false
+    }
 }
 
 pub(super) fn change_trigger_in(
@@ -205,17 +242,13 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         crate::world::outputs::MediaRequest::scenario_fade(visible, 3000).submit(self.scene.owner());
     }
 
-    fn set_sees_all(&mut self, player: i32, enabled: bool) {
-        self.scene.edit(|edit| {
-            let local = self.scene.view.is_some_and(|view| is_current(view, player));
-            edit.visibility(player, enabled, local);
-        });
-    }
-
-    fn award_civ_points(&mut self, player: i32, points: u32) {
-        self.scene.edit(|edit| edit.award_points(player, points));
-        // Delivery of the blink can change the installed sound catalog.
-        super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
+    fn change_roster(&mut self, mut players: &[i32], change: RosterChange) {
+        while !players.is_empty() {
+            if self.scene.edit(|edit| change.advance(edit, self.scene.view, &mut players)) {
+                // Delivery of the blink can change the installed sound catalog.
+                super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
+            }
+        }
     }
 
     fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]) {
@@ -287,11 +320,20 @@ impl<T: super::host::Host> PlayerEffects for T {
     fn fade_screen(&mut self, visible: bool) {
         self.record(if visible { Trace::FadeIn } else { Trace::FadeOut }, &[]);
     }
-    fn set_sees_all(&mut self, player: i32, enabled: bool) {
-        self.record(Trace::SeesAll, &[i64::from(player), i64::from(enabled)]);
-    }
-    fn award_civ_points(&mut self, player: i32, points: u32) {
-        self.record(Trace::CivPoints, &[i64::from(player), i64::from(points)]);
+    fn change_roster(&mut self, players: &[i32], change: RosterChange) {
+        for &player in players {
+            if self.read(super::host::ScenarioRead::PlayerExists(player)) == 0 {
+                continue;
+            }
+            match change {
+                RosterChange::Visibility(enabled) => {
+                    self.record(Trace::SeesAll, &[i64::from(player), i64::from(enabled)])
+                }
+                RosterChange::CivPoints(points) => {
+                    self.record(Trace::CivPoints, &[i64::from(player), i64::from(points)])
+                }
+            };
+        }
     }
     fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]) {
         for &change in changes {
@@ -321,6 +363,26 @@ impl<T: super::host::Host> PlayerEffects for T {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn retained_outputs_do_not_repeat_roster_slots() {
+        use crate::scenario::{trigger_members::OfflineTrigger, world_views::ScenarioEdit};
+        use crate::world::outputs::{MediaRequest, ScenarioNotice};
+        let mut world = crate::World::new();
+        let manager = world.scenario_mut().new_manager();
+        let slot = crate::ids::PlayerId::new(2).unwrap();
+        world.set_player(slot, Box::new(crate::world::Player::new()));
+        MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).queue(&mut world);
+        let mut players = &[2, 4, 2][..];
+        for left in [2, 0] {
+            let mut edit = ScenarioEdit::new(&mut world, None);
+            edit.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
+            assert!(!RosterChange::Visibility(true).advance(edit, None, &mut players));
+            assert_eq!(players.len(), left);
+            assert!(world.player(slot).unwrap().rts.mSeesAll);
+            assert!(world.has_outputs());
+        }
+    }
 
     #[test]
     fn result_is_announced_before_removal() {
@@ -376,7 +438,9 @@ mod tests {
                 time_of_day: 0.,
                 cinematic: false,
             });
-            edit.award_points(7, u32::MAX);
+            let mut players = &[9, 7, 7][..];
+            assert!(RosterChange::CivPoints(u32::MAX).advance(edit, None, &mut players));
+            assert_eq!(players, &[7]);
             assert_eq!(world.player(slot).unwrap().civilization.mAvailablePoints, u32::MAX);
             assert_eq!(
                 world.take_outputs(),

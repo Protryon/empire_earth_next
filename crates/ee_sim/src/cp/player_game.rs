@@ -127,7 +127,7 @@ fn try_context_in<R>(
     Some((ctx, facts))
 }
 
-fn controller(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
+pub(super) fn controller(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
     player.computer()?;
     Some(EeCpPlaceCtx {
         data: world.data().clone(),

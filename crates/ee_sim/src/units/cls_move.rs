@@ -257,6 +257,13 @@ pub struct PathInput {
     pub(super) radius: f32,
 }
 
+#[cfg(not(test))]
+pub enum DetourStart {
+    Route(i32, Option<Ge3DPoint>),
+    Sidestep(Option<u64>),
+}
+
+#[cfg(test)]
 pub enum Obstacle {
     One(Tile),
     Footprint(u64),
@@ -322,14 +329,14 @@ pub trait MoveHost {
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
     fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R) -> R;
-    /// The inner collision sphere and first-step flag of a moving melee attack.
+    /// The first melee sidestep resolves its target after releasing the path.
     #[cfg(not(test))]
     fn start_detour(
         &mut self,
         actor: (u64, u64),
         attack: u64,
-        approach: Option<(Ge3DPoint, Ge3DPoint)>,
-    ) -> Option<(i32, Option<Ge3DPoint>)>;
+        approach: Option<(u64, Ge3DPoint, Ge3DPoint)>,
+    ) -> DetourStart;
     #[cfg(test)]
     fn melee_approach(&mut self, unit: u64, attack: u64) -> Option<(f32, bool)>;
     #[cfg(test)]
@@ -350,6 +357,7 @@ pub trait MoveHost {
     /// `EEGetUnitTiles(unit, out, margin)`, `EEGetTileLine(.., ends, thin)`, `EEMoveInDirection`, `EETurnAway`
     fn can_stand_on(&mut self, tile: Tile, unit: u64) -> bool;
     fn tile_top_above(&mut self, x: i32, y: i32) -> bool;
+    #[cfg(test)]
     fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile>;
     fn tile_line(
         &mut self,
@@ -383,7 +391,7 @@ pub trait MoveHost {
         actor: (u64, u64),
         count: i32,
         tile: Tile,
-    ) -> Option<(i32, Option<Obstacle>, crate::units::uu_line::CombatCapture)>;
+    ) -> Option<(i32, crate::units::uu_line::CombatCapture)>;
     #[cfg(not(test))]
     fn change_motion(&mut self, unit: u64, change: MotionChange);
     #[cfg(test)]
@@ -401,6 +409,7 @@ pub trait MoveHost {
     /// `GetDestination` reads its out point as an input too (EEUGRust's `PointOut`): `from` is the point it is given
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint;
     fn sidestep(&mut self, attack: u64, change: Sidestep);
+    #[cfg(test)]
     fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64>;
     fn failed_detour(&mut self, unit: u64, goal: u64);
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
@@ -499,15 +508,16 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 false
             };
             if first {
-                sidestep(h, class, unit, goal, attack, goal_point);
+                let candidate = h.retarget_candidate(attack, goal);
+                sidestep(h, class, unit, goal, attack, goal_point, candidate);
                 return;
             }
         }
     }
     #[cfg(not(test))]
-    let Some((count, first)) = h.start_detour((class, unit), attack, (goal != 0).then_some((position, located))) else {
-        sidestep(h, class, unit, goal, attack, located);
-        return;
+    let (count, first) = match h.start_detour((class, unit), attack, (goal != 0).then_some((goal, position, located))) {
+        DetourStart::Route(count, first) => (count, first),
+        DetourStart::Sidestep(candidate) => return sidestep(h, class, unit, goal, attack, located, candidate),
     };
     #[cfg(test)]
     let (count, first) = h.begin_route((class, unit), attack);
@@ -533,18 +543,18 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     {
         None
     } else {
-        Some(h.detour((class, unit), count))
+        let (index, obstacle, capture) = h.detour((class, unit), count);
+        let footprint =
+            if let Some(Obstacle::Footprint(carrier)) = obstacle { h.unit_tiles(carrier, 0.) } else { Vec::new() };
+        let single = if let Some(Obstacle::One(point)) = obstacle { Some(point) } else { None };
+        h.change_motion(unit, MotionChange::Blocked { single, footprint });
+        Some((index, capture))
     };
-    let Some((index, obstacle, capture)) = detour else {
+    let Some((index, capture)) = detour else {
         h.set_blocking_unit(unit, 0);
         set_collision_state(h, unit, 8);
         return;
     };
-    // Footprint enumeration may reenter. Append to the current list afterwards.
-    let footprint =
-        if let Some(Obstacle::Footprint(carrier)) = obstacle { h.unit_tiles(carrier, 0.) } else { Vec::new() };
-    let single = if let Some(Obstacle::One(point)) = obstacle { Some(point) } else { None };
-    h.change_motion(unit, MotionChange::Blocked { single, footprint });
     h.set_blocking_unit(unit, 0);
     let from = [floor_unsigned(position.x) as i32, floor_unsigned(position.y) as i32];
     let to = [floor_unsigned(goal_point.x) as i32, floor_unsigned(goal_point.y) as i32];
@@ -592,8 +602,16 @@ pub(super) fn collision_action<H: MoveHost + ?Sized>(h: &mut H, unit: u64, actio
 }
 
 /// `FindPath`'s melee sidestep: retarget, else step to the side with fewer units beside the unit and its goal.
-fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, attack: u64, mut goal_point: Ge3DPoint) {
-    if let Some(target) = h.retarget_candidate(attack, goal) {
+fn sidestep<H: MoveHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    goal: u64,
+    attack: u64,
+    mut goal_point: Ge3DPoint,
+    candidate: Option<u64>,
+) {
+    if let Some(target) = candidate {
         h.ignore_target(unit, target);
         if h.melee_retarget(unit, target, attack) {
             h.sidestep(attack, Sidestep::Reset);

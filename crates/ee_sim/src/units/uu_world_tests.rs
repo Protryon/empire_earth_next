@@ -34,6 +34,8 @@ struct World {
     near: Vec<u64>,
     group: Vec<u64>,
     replacement_builder: Option<u64>,
+    search_reads: usize,
+    assignments: Vec<(u64, u64)>,
     off_map: Option<u64>,
     path: Option<Tile>,
     map_reads: u32,
@@ -351,8 +353,11 @@ impl WorldSearch for World {
     fn placement_position(&mut self, unit: u64) -> [f32; 3] {
         self.position(unit)
     }
-    fn group_len(&mut self, _group: u64) -> i32 {
-        self.group.len() as i32
+    fn wall_crew(&mut self, group: u64, _: &[u64]) -> WallCrew {
+        WallCrew { group, count: self.group.len() as i32, _note: None }
+    }
+    fn record_assignment(&mut self, unit: u64, piece: u64) {
+        self.assignments.push((unit, piece));
     }
     fn group_unit(&mut self, _group: u64, i: i32) -> u64 {
         self.group[i as usize]
@@ -393,6 +398,7 @@ impl DepositReader for World {
 
 impl UuWorld for World {
     fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn WorldSearch) -> R) -> R {
+        self.search_reads += 1;
         read(self)
     }
 
@@ -421,9 +427,6 @@ impl UuWorld for World {
         let b = search.bounds;
         self.acts.push(format!("path {from:?} {to:?} {b:?} {limit}"));
         self.path
-    }
-    fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
-        true
     }
     fn make_wall_piece(
         &mut self,
@@ -730,11 +733,10 @@ fn the_wall_builders_spread_then_step_along() {
     let pieces: Vec<u64> = (0..5).map(|i| w.add(i, 0, 0x60, 1, |_| {})).collect();
     w.group = (0..3).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
     w.units[h_of(w.group[1])].goal = 7;
-    let builders = w.group_len(9);
-    build_wall(&mut w, 9, builders, &pieces);
+    build_wall(&mut w, 9, &pieces);
     assert_eq!(w.acts, vec!["build 5 0", "build 6 2", "build 7 4", "build 5 1", "build 6 1", "build 7 3", "restart 6"]);
     w.acts.clear();
-    build_wall(&mut w, 9, builders, &[]);
+    build_wall(&mut w, 9, &[]);
     assert!(w.acts.is_empty());
 }
 
@@ -746,9 +748,46 @@ fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
     let next = w.add(2, 5, 1, 1, |_| {});
     w.units[h_of(next)].goal = 7;
     w.replacement_builder = Some(next);
-    let builders = w.group_len(9);
-    build_wall(&mut w, 9, builders, &pieces);
+    build_wall(&mut w, 9, &pieces);
+    assert_eq!(w.search_reads, 2, "crew, first assignment and IDs share a borrow");
+    assert_eq!(w.assignments, [(w.group[0], pieces[0]), (next, pieces[1])]);
     assert_eq!(w.acts, vec!["build 2 0", "build 4 1", "restart 4"]);
+}
+
+fn build_foundation(w: &mut World, wall: WallClass, out: &mut Vec<u64>) {
+    let mut plan = WallPlan::new(w, [1.2, 2.0], [4.9, 2.0], wall, 1, true);
+    let mut checks = 0;
+    while let Some(action) = plan.next(w, true) {
+        match action {
+            WallAction::CheckCost(class) => {
+                assert_ne!(class, 0);
+                checks += 1;
+                assert!(checks <= 2, "a resumed wall must not repeat pricing");
+                plan.priced(true);
+            }
+            command => plan.apply(w, command, &mut WallPlacement::Foundation, out),
+        }
+    }
+    assert_eq!(checks, 2);
+}
+
+#[test]
+fn wall_resumes_with_the_price_decision_and_live_terrain() {
+    let mut w = World::new(8, 8);
+    let class = w.add(0, 7, 0x60, 1, |c| {
+        c.mIsWall = true;
+        c.mTerrainTypes[0] = true;
+    });
+    let wall = WallClass::read(&mut w, class + 1);
+    let mut plan = WallPlan::new(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, true);
+    assert!(matches!(plan.next(&mut w, true), Some(WallAction::CheckCost(_))));
+    plan.priced(false);
+    assert!(matches!(plan.next(&mut w, true), Some(WallAction::CheckCost(_))));
+    plan.priced(true);
+    // A callback places a wall on the second tile during output delivery.
+    w.add(3, 2, 0x60, 1, |c| c.mIsWall = true);
+    assert!(matches!(plan.next(&mut w, true), Some(WallAction::Shape(..))));
+    assert!(plan.next(&mut w, true).is_none());
 }
 
 #[test]
@@ -761,7 +800,7 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
     let mut out = Vec::new();
     let wall = WallClass::read(&mut w, class + 1);
     assert_eq!(wall.record_type(), 0x60);
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, WallPlacement::Foundation, true, &mut out);
+    build_foundation(&mut w, wall, &mut out);
     // the mock's line has no ends: the two tiles between (2, 2) and (3, 2), each a new piece
     assert_eq!(out.len(), 2);
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("piece")).count(), 2, "{:?}", w.acts);
@@ -770,7 +809,7 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
     let mut again = Vec::new();
     let wall = WallClass::read(&mut w, class + 1);
     assert_eq!(wall.record_type(), 0x60);
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, WallPlacement::Foundation, true, &mut again);
+    build_foundation(&mut w, wall, &mut again);
     assert!(again.is_empty());
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("animation")).count(), 2, "{:?}", w.acts);
 }

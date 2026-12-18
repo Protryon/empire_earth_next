@@ -166,7 +166,7 @@ pub(super) fn duration(world: &crate::World, index: u32, second: bool) -> i32 {
     }
 }
 
-pub(super) enum Advance {
+pub(in crate::units) enum Advance {
     Missing,
     Empty,
     Started(Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>),
@@ -241,7 +241,7 @@ impl PlayerEdit<'_> {
         }
     }
 
-    pub(super) fn advance(&mut self, unit_type: u32) -> Advance {
+    pub(in crate::units) fn advance(&mut self, unit_type: u32) -> Advance {
         let world = &mut *self.world;
         let player = self.player;
         let fields = &world.player_by_handle(player).expect("improvement owner").fields;
@@ -341,25 +341,32 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         lower: bool,
     ) {
         use crate::units::player_units::ImprovedUnits;
-        let Ok(unit_type) = u32::try_from(unit_type) else { return };
-        let order = Order { unit_type, index };
+        use std::ops::ControlFlow;
+        #[cfg(not(test))]
+        let mut capture = crate::units::player_econ::game::GameEcon::improvement(session, player);
+        #[cfg(not(test))]
+        let mut first = Some(&mut capture);
+        #[cfg(not(test))]
+        let mut trace = None;
         let mut health: Option<HealthChange> = None;
         let mut before = index == 11;
-        let sight = |edit: &PlayerEdit<'_>| {
-            ImprovedUnits(unit_type)
-                .read(edit.world, player)
-                .into_iter()
-                .filter_map(|(_, u)| (u.complex != 0).then_some(u.complex))
-                .collect::<Vec<_>>()
-        };
-        loop {
-            let notice = PlayerEdit::run(self.h.live().owner, player, |edit| {
-                if let Some(pass) = &mut health {
+        let advance =
+            |world: &mut crate::World, unit_type: u32, before: &mut bool, health: &mut Option<HealthChange>| {
+                let order = Order { unit_type, index };
+                let edit = &mut PlayerEdit { world, player };
+                let sight = |edit: &PlayerEdit<'_>| {
+                    ImprovedUnits(unit_type)
+                        .read(edit.world, player)
+                        .into_iter()
+                        .filter_map(|(_, u)| (u.complex != 0).then_some(u.complex))
+                        .collect::<Vec<_>>()
+                };
+                if let Some(pass) = health {
                     return pass.resume(edit.world);
                 }
-                if before {
+                if *before {
                     crate::units::player_upgrades::UpgradeStats(unit_type as usize).read(edit.world, player)?;
-                    before = false;
+                    *before = false;
                     let units = sight(edit);
                     if !units.is_empty() {
                         return Some(LevelNotice::Sight(units, false));
@@ -377,6 +384,18 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     .collect::<Vec<_>>()
                     .into_iter();
                 health.insert(HealthChange { units, old, new }).resume(edit.world)
+            };
+        loop {
+            let notice = session.prepare_update(|_world| {
+                #[cfg(not(test))]
+                if let Some(capture) = first.take() {
+                    trace = Some(capture.start(_world, player));
+                }
+                // An invalid type still produces a capture, without draining pending outputs.
+                let Ok(ty) = u32::try_from(unit_type) else { return ControlFlow::Break(None) };
+                let before = &mut before;
+                let health = &mut health;
+                ControlFlow::Continue(move |world: &mut crate::World| advance(world, ty, before, health))
             });
             match notice {
                 None => break,
@@ -392,6 +411,10 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     ui.deliver();
                 }
             }
+        }
+        #[cfg(not(test))]
+        if let Some(trace) = trace {
+            trace.finish(unit_type, index, lower);
         }
     }
 }

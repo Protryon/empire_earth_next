@@ -2,20 +2,32 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 280, 2026-12-18. Simulation checkpoint `77dad2ec20`. Fetch `origin/rust`
+Round 282, 2026-12-18. Integrated checkpoint `9bf9e948f5`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
-Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
+See the [current progress table](ee-sim-burndown.md) for all measured families.
+Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before changing ownership.
 
 ## What the owner wants
 
 Keep working autonomously toward **zero implicit access to mutable state in
 production ee_sim**. The primary progress measure is the number of static
 World access sites. Report runtime frequency and unsafe counts separately
-when useful. The owner has asked for six parallel workers where useful, up
-to ten. Use separate worktrees from one baseline, assign disjoint files,
-integrate centrally, test the combined tree and push verified checkpoints to
-`origin/rust`. Leave unrelated local files alone. Never force-push.
+when useful. Use one continuous branch for the World signature changes.
+In a disposable build, make all four direct methods private together.
+At `9bf9e948f5` the Linux library produced 193 privacy errors and 47
+secondary diagnostics. The compiler probe finds two additional sites
+within the privacy boundary, in `game_hooks.rs` and its child `load_queue.rs`.
+
+Propagate `&World` or `&mut World` through callers until the operation
+reaches the session entry point. Treat helper methods and stored handles
+as part of the same call graph. Each remaining opening needs an identified
+entry point or a specific reason to release the borrow and resume. Never
+hold the borrow across reentrant output delivery. Track both direct sites
+and the remaining internal callers. Deleting a wrapper alone is insufficient.
+Run verification in parallel with the migration on frozen code when useful.
+Push verified checkpoints to `origin/rust`. Leave unrelated local files
+alone. Never force-push.
 
 Given the same initial state, content, seeds and ordered inputs, independent
 worlds should produce the same gameplay state and ordered events each tick.
@@ -45,7 +57,7 @@ python3 -I tools/port/unsafe_census.py --world-sites ee_sim
 python3 -I tools/port/unsafe_census.py --world-sites ee_game
 python3 -I tools/port/unsafe_census.py --owner-sites ee_sim | wc -l
 mkdir -p build
-python3 -I tools/port/sim_owner_calls.py "$base" > build/owner-calls.txt
+python3 -I tools/port/sim_owner_calls.py --all "$base" > build/owner-calls.txt
 python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
@@ -194,6 +206,8 @@ removed from the count before measuring round 65.
 | 271–274 (`8610ad295b`) | 0 | 0 | 0 | 0 | 0 |
 | 275–278 (`0fa7f220ba`) | 0 | 0 | 0 | 0 | 0 |
 | 279–280 (`77dad2ec20`) | 0 | 0 | 0 | 0 | 0 |
+| 281 (`119b1654e8`) | 0 | 0 | 0 | 0 | 0 |
+| 282 (`9bf9e948f5`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -567,9 +581,12 @@ storage recovers before exit. Continue checking available space.
 
 Count direct access through the explicit owner separately from global
 access. [sim_owner_calls.py](../../tools/port/sim_owner_calls.py) uses
-Cargo diagnostics for two methods on `dyn GameWorld`. It instruments
-a temporary copy of a committed revision. Run it on both revisions with
-the same toolchain and target. These Linux library counts exclude tests.
+Cargo diagnostics for `inspect`, `update`, `prepare_update` and `draw_phase`
+on `dyn GameWorld`. The update column includes the last three methods.
+The `--all` option also measures selected helpers, some of which call
+each other. Keep those counts separate. Run the same scanner, toolchain
+and target on both committed revisions. The current Linux library probe
+excludes imports and tests.
 
 | Round | inspect | update | Direct sites | Explicit owner type mentions |
 |---|---:|---:|---:|---:|
@@ -687,6 +704,8 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 275–276 | 17 | 45 | 62 | 1,107 |
 | 277–278 | 17 | 97 | 114 | 1,115 |
 | 279–280 | 44 | 115 | 159 | 1,104 |
+| 281 | 44 | 145 | 189 | 1,100 |
+| 282 | 44 | 151 | 195 | 1,097 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -2133,6 +2152,65 @@ scenario reads (23). Preserve reachability progress even if the runner
 buffers outputs until the end of a tick. Include the portable next save at
 1,900 seconds when changing group orders.
 
+## Round 281
+
+Group writes now use the supplied session. The 42 calls to update_world
+disappeared, direct writes rose by 30 and group mutations rose by three.
+Exercise the release-before-retain order when replacing a wonder. Walker
+footprints and production placement share their caller's borrow. Utility
+reads fell to 36. See the [trial results](ee-sim-ownership-pivot.md)
+for the comparison with the original baseline.
+
+### Integration with the concurrent lobby and rendering work
+
+The first ten lanes landed in `c63ffc41ba`. The group follow-up at
+`119b1654e8` was verified separately before merging `81aa335bc1`. The
+integrated tree at `2dc216d963` retains the round 281 counts. Check the
+ratchet against the latest remote base as well as the previous checkpoint.
+Using a single PlayerListSwap for a replacement keeps the player, outgoing
+unit and incoming unit together through the list edit.
+
+The Learning replay exposed a missing byte in standalone computer saves.
+After the unit script block, version 0.286 and later store the seat's
+difficulty override. A value of 255 inherits the match difficulty. Keep
+the separate 0.287 match lock flag in the game options. Verify both
+the cursor position and the restored difficulty when changing the layout.
+
+The C++ capture runs one random stream across the NMSW, NMCU and NMNE
+sweeps. Full game options and full player information now append lobby
+fields. Generating random bytes for them shifted the remaining cases.
+Supply their defaults without consuming more draws and verify them through
+import and export. Only the synthetic sweep projects back to the original
+C++ fields. Gameplay messages still use their full wire format. Keep the
+original goldens.
+
+## Round 282
+
+Ten lanes worked from `3566e12707`. The [progress table](ee-sim-burndown.md)
+compares all three trees with the same compiler probe, including goal
+construction and Lua helpers. The original ten families fell from 123 to
+106, including nine fewer physics writes. Unit records fell from 65 to
+54, goal commits from 53 to 43, and target inspections from 40 to 34.
+Goal constructors rose by three and Lua charged queries by five.
+Direct updates rose by three and conditional updates by three.
+The six additional direct sites need review alongside the remaining 189.
+
+Physics now resolves a contact from the supplied records and resamples
+after reentry. Group release can retire an empty group in the same edit.
+Keep the deferred path for active goals, paths and callbacks. Wall crews
+retain the group identity while resolving the next builder after each
+assignment. The player timer advances past a buffered output even if the
+standalone consumer has yet to drain it.
+
+The current `data/ai/ais.json` exposed a portable replay failure at
+`5f1aee586c`. The first turn after restoration rejected the catalog
+for the oracle save and the Learning campaign. EARP v1 intentionally
+omits the lobby menu's list of available difficulties. Compare the
+ordered entries on every persisted field, including script and visibility
+flags. Keep the actual per-seat difficulty in the player save. The
+regression test covers a menu difference and rejects changed flags,
+a changed script and missing entries. The wire format is unchanged.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2193,6 +2271,50 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 282 evidence.** At `9bf9e948f5`, the Linux workspace gate passed
+10,239 tests with eight ignored. The simulation run passed 5,802 with one
+ignored. All three standalone 4,096-tick comparisons passed. Linux release,
+Windows x64 cross-target Clippy, the scanner tests and the unsafe ratchet
+passed. Native Windows was unavailable. Eight portable saves passed the
+initial checks and resumed at batch 16 through batch 19. Learning matched
+114 communications ticks both on the original failing archive and a new
+one. The continuous 3,086-tick trace matched the previous checkpoint and
+loading at 2,100 seconds reproduced the last 686 ticks. Seven seed-2
+profiles matched 343 C++ digests and 211 round 159 records. The live tour,
+two-AI game and LAN passed, with both peers at physics tick 2,740.
+The full main merge matrix remains separate.
+
+**Integrated round 281 evidence.** At `2dc216d963`, the Linux workspace
+gate passed 10,214 tests with eight ignored. The simulation run passed
+5,777 with one ignored. All three 4,096-tick standalone checks, Windows
+x64 cross-target Clippy, Linux release build, scanner tests and the
+ratchet against `81aa335bc1` passed. Native Windows was unavailable.
+All eight portable saves passed the initial and resumed checks. Learning
+matched 114 communications ticks on a fresh save and the corrected reader
+also replayed the original failing save. The continuous 3,086-tick trace
+matched the pre-merge run and loading at 2,100 seconds matched the remaining
+686 ticks. Seven seed-2 profiles matched 343 C++ digests and 211 round 159
+records without changing the goldens.
+
+The live suite reported a failure. The tour and LAN passed (both peers
+at physics tick 2,738). The two-AI fixture reported a stall at tick 8,435.
+Rerunning that exercise alone with the same executable, settings and seed
+passed at tick 11,843 with both classic Lua players alive. The cause of
+the first stall is unresolved. Preserve both results when assessing a
+main merge. The separate frozen iced reference suite was not run here.
+
+**Round 281 evidence.** At `119b1654e8`, the Linux workspace gate
+passed 10,183 tests with eight ignored, including standalone server,
+scenario and physics checks at 4,096 ticks. Simulation tests passed 5,773
+with one ignored. The release build, Windows x64 cross-target Clippy,
+unsafe ratchet and seven probe tests passed. Native Windows was unavailable.
+All eight portable saves passed both initial playback and restart at
+batch 16 through 19. Learning matched 114 communications ticks. The full
+3,086-tick trace matched the earlier runs and loading at 2,100 seconds
+matched all 686 remaining ticks. The same seven seed-2 profiles matched
+343 C++ digests and 211 round 159 records. The live tour, two-AI game and
+LAN passed. The host finished at physics tick 2,684 and the joiner at 2,691.
 
 **Rounds 275–280 evidence.** The first unit step trial at `5852c3fccb`
 passed the ordinary gate but stalled on the portable next save at 1,900 s.

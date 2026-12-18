@@ -499,15 +499,9 @@ pub(crate) trait GoalMutation: Sized {
     }
 }
 
-impl GoalMutation for (GoalSeed, bool) {
-    type Pending = Option<u64>;
-    fn prepare_in(self, world: &mut World) -> Self::Pending {
-        self.0.insert_in(world, self.1)
-    }
-}
 impl GoalSeed {
     pub(crate) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
-        (self, arg).commit_for(owner)
+        super::goal_spec::make_from(owner, super::goal_spec::Order::Seed(self, arg))
     }
 }
 
@@ -518,6 +512,7 @@ pub(super) enum GoalLinks {
     Cast(super::calamity::Cast),
     SavedBuild { major: u32, minor: u32 },
     SavedCast,
+    SavedHeal,
     SavedLoad(u8),
     SavedPatrol,
     SavedUnload { snapshot: Option<super::unload::Unload>, version: super::dop_repair::Version },
@@ -539,6 +534,7 @@ impl GoalLinks {
         let links = match world.goals().get_raw(goal)?.kind {
             GOAL_BUILD_REPAIR => Self::SavedBuild { major: version.major, minor: version.minor },
             GOAL_CAST_CALAMITY => Self::SavedCast,
+            crate::combat::goal_heal::GOAL_HEAL_UNIT => Self::SavedHeal,
             GOAL_PATROL => Self::SavedPatrol,
             GOAL_UNLOAD_TRANSPORT => Self::SavedUnload { snapshot: None, version },
             kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON) => Self::SavedLoad(kind),
@@ -552,6 +548,7 @@ impl GoalLinks {
             Self::Cast(cast) => cast.install(world, goal),
             Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
             Self::SavedCast => return super::calamity::restore(world, goal),
+            Self::SavedHeal => return crate::combat::goal_heal::restore_in(world, goal),
             Self::SavedPatrol => return super::patrol::restore(world, goal),
             Self::SavedUnload { snapshot, version } => return super::unload::restore(world, goal, snapshot, version),
             Self::SavedLoad(kind) => return super::load::ManifestKey { goal, kind }.prepare_in(world),
@@ -1329,6 +1326,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn queued_heal_repair_retains_the_complex_unit_and_preserves_the_saved_timer() {
+        use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
+        let mut world = World::new();
+        world.goals_mut().enable_fixture_orders();
+        let (parent, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (part, child) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(parent);
+        world.unit_ids.register(41, child as usize);
+        let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0).to_raw();
+        let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
+        for (target, status) in [(43, 3), (41, 0)] {
+            let saved = EeCombatHealGoal { target, elapsed: 81, location: [1, 2, 3] };
+            world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Heal(saved));
+            assert_eq!(GoalLinks::repair_queued(&mut world, goal, version), Some(status));
+            let expected = if status == 0 { handle } else { 0 };
+            assert_eq!(GoalRecord::in_world(&world, goal).heal(), EeCombatHealGoal { target: expected, ..saved });
+        }
+        assert_eq!(world.units().holders(parent), Some(2));
+        assert_eq!(world.units().holders(part), Some(1));
+    }
+
+    #[test]
     fn goal_allocation_distinguishes_saved_and_live_targets() {
         use crate::units::unit_queries::{SavedComplex, UnitQueries};
         let mut world = World::new();
@@ -1593,7 +1612,7 @@ mod tests {
     fn formation_clone_samples_the_selected_queue_before_copying() {
         let mut world = World::new();
         world.goals_mut().enable_fixture_orders();
-        let goal = (GoalSeed::Location(Default::default()), true).prepare_in(&mut world).unwrap();
+        let goal = GoalSeed::Location(Default::default()).insert_in(&mut world, true).unwrap();
         let mut shipyard = Box::new(crate::world::Unit::new(true));
         crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
         shipyard.owned_goal_queue_mut(2).unwrap().goals.push(goal);
@@ -1617,7 +1636,7 @@ mod tests {
             ..Default::default()
         };
         world.goals_mut().enable_fixture_orders();
-        let source = (GoalSeed::Location(state), true).prepare_in(&mut world).unwrap();
+        let source = GoalSeed::Location(state).insert_in(&mut world, true).unwrap();
         let original = world.goals_mut().get_raw_mut(source).unwrap();
         original.path_attempts = 77;
         let Some(PreparedClone::Copied(copy)) =

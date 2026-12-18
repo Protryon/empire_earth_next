@@ -17,7 +17,7 @@
 
 use crate::combat::goal_objects::{set_goal_kind_for, GoalCapture, GoalHost};
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
-use crate::units::step::{FinalRelease, UnitStep};
+use crate::units::step::UnitStep;
 use crate::world::goal::GoalKind;
 
 // ---- the host's operations (goal_dispatch.rs's numbering goes on)
@@ -43,7 +43,7 @@ pub struct EeCombatHealGoal {
 /// Both fresh and copied orders retain the patient and sample its current position.
 pub(crate) fn create_in(world: &mut crate::World, goal: u64, target: u64) {
     let result = (goal, Patient::New(target)).prepare_in(world);
-    debug_assert!(matches!(result, Ok(0)));
+    debug_assert_eq!(result, 0);
 }
 
 #[cfg(test)]
@@ -69,14 +69,13 @@ fn position(w: &crate::World, unit: u64) -> [u32; 3] {
 
 enum Patient {
     New(u64),
-    Replacement { old: u64, new: u64 },
     Saved,
 }
 
-/// Creating a goal remembers its initial location. A replacement resets
-/// the timer but preserves that location. Repair preserves both fields.
+/// Creating a goal remembers its initial location. Repair preserves both
+/// that location and the elapsed time while resolving the saved target.
 impl GoalMutation for (u64, Patient) {
-    type Pending = Result<i32, (FinalRelease, super::goal_objects::GoalPatch)>;
+    type Pending = i32;
     fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
         let (goal, patient) = self;
         let mut state = GoalRecord::in_world(w, goal).heal();
@@ -85,20 +84,9 @@ impl GoalMutation for (u64, Patient) {
             Patient::New(target) => {
                 state = EeCombatHealGoal { target, location: position(w, target), elapsed: 0 };
             }
-            Patient::Replacement { old, new } => {
-                if state.target != old {
-                    return Ok(0);
-                }
-                let patch = super::goal_objects::GoalPatch::Healee { goal, target: new };
-                if let Some(release) = FinalRelease::take(w, old) {
-                    return Err((release, patch));
-                }
-                patch.prepare_in(w);
-                return Ok(0);
-            }
             Patient::Saved => {
                 if state.target == 0 {
-                    return Ok(0);
+                    return 0;
                 }
                 let handle = crate::units::ffi::UnitLookup::Held.resolve_in(w, state.target as u32) as u64;
                 state.target = crate::units::rec::complex_handle_in(w, handle);
@@ -111,24 +99,17 @@ impl GoalMutation for (u64, Patient) {
             UnitStep::retained(w, key).retain();
         }
         w.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
-        Ok(status)
+        status
     }
+}
+
+pub(crate) fn restore_in(world: &mut crate::World, goal: u64) -> i32 {
+    (goal, Patient::Saved).prepare_in(world)
 }
 
 impl Patient {
     fn bind(self, h: &mut impl GoalHost, goal: u64) -> i32 {
-        match (goal, self).commit_for(h.session()) {
-            Ok(status) => status,
-            Err((release, patch)) => {
-                #[cfg(not(test))]
-                release.finish(h.session());
-                #[cfg(test)]
-                let _ = release;
-                // Final destruction can edit the goal. Read its location again.
-                patch.commit_for(h.session());
-                0
-            }
-        }
+        (goal, self).commit_for(h.session())
     }
 }
 
@@ -151,7 +132,7 @@ pub(super) fn destroy_patient<H: GoalHost>(h: &mut H, goal: u64, x: EeCombatHeal
 }
 
 pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    Patient::Replacement { old, new }.bind(h, goal);
+    super::goal_objects::GoalPatch::ReplacePatient { goal, old, new }.run(h.session());
 }
 
 pub(crate) fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32; 3] {

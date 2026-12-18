@@ -236,16 +236,13 @@ mod live {
         fn records<'a>(&'a self, world: &'a crate::World) -> &'a Self::Records {
             world
         }
-        fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-            self.world_owner().update(f)
-        }
         fn remove_member(&mut self, group: G, source: go::RemovalSource<'_>) -> Option<usize> {
             go::RemovePass::new(group, source).run(self)
         }
         fn transfer_selection(&mut self, source: go::SelectionSource) -> u64 {
             let mut pending = None;
             loop {
-                let release = self.update_world(|world| {
+                let release = self.world_owner().update(|world| {
                     let (copy, _) = pending.get_or_insert_with(|| source.prepare(world, world));
                     copy.advance(world)
                 });
@@ -262,13 +259,13 @@ mod live {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
             #[cfg(test)]
-            self.update_world(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
+            self.world_owner().update(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
         }
         fn dereference_unit(&mut self, unit: u64) {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
             #[cfg(test)]
-            self.update_world(|w| {
+            self.world_owner().update(|w| {
                 let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
             });
         }
@@ -313,7 +310,7 @@ mod live {
         }
         fn release_groups(&mut self, player: u64, which: go::GroupTeardown) {
             let mut release = None;
-            while let Some(callback) = self.update_world(|world| {
+            while let Some(callback) = self.world_owner().update(|world| {
                 let pass = release.get_or_insert_with(|| which.begin(world, player));
                 let callback = pass.advance(world);
                 if callback.is_none() && matches!(which, go::GroupTeardown::Running) {
@@ -324,12 +321,9 @@ mod live {
                 callback.deliver(self);
             }
         }
-        fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
-            self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
-        }
         fn end_order(&mut self, group: u64, end: go::OrderEnd) {
             let mut released = None;
-            while let Some(pending) = self.update_world(|world| end.retire(world, group, released)) {
+            while let Some(pending) = self.world_owner().update(|world| end.retire(world, group, released)) {
                 released = Some(pending.release(self.world_owner()));
             }
         }
@@ -406,7 +400,7 @@ mod live {
         fn replace_view(&mut self, player: u64, unit: u64) -> G {
             let mut change = crate::units::selection::ViewReplacement::new(player, unit);
             loop {
-                match self.update_world(|world| change.advance(world)) {
+                match self.world_owner().update(|world| change.advance(world)) {
                     Ok(group) => return group,
                     Err(last) => last.finish(self.world_owner()),
                 }
@@ -418,7 +412,7 @@ mod live {
             speaker: crate::units::selection::Speaker,
             cue: crate::units::selection::Sound,
         ) {
-            self.update_world(|world| speaker.queue(world, player, cue))
+            self.world_owner().update(|world| speaker.queue(world, player, cue))
         }
     }
 

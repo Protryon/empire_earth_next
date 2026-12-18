@@ -260,6 +260,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         s.finish(Trace::CountQueued, &[ty as i32, index], self.p.count_queued(ty, index))
     }
+    #[cfg(test)]
     pub fn advance(self, ty: u32) -> bool {
         let s = Decision::new(self.e);
         s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty))
@@ -280,6 +281,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         s.finish(Trace::Heroes, &[living as i32, requests as i32], self.p.num_heroes(living, requests))
     }
+    #[cfg(test)]
     pub fn apply(self, session: &dyn crate::world::game_hooks::GameWorld, ty: i32, index: i32, lower: bool) {
         let s = Decision::new(self.e);
         self.p.apply_improvement(session, ty, index, lower);
@@ -344,6 +346,47 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
     }
 }
 
+/// Advancement itself is a pure queue edit. Only the selected player's
+/// group refresh can reenter, and its PLEC balance must follow that post.
+pub(super) struct QueueRefresh {
+    key: u32,
+    ui: std::sync::Arc<crate::world::ui_posts::UiPosts>,
+    #[cfg(not(test))]
+    participant: Participant,
+}
+
+#[cfg(test)]
+impl QueueRefresh {
+    pub(super) fn deliver(self, _: &dyn crate::world::game_hooks::GameWorld, _: u64) -> u32 {
+        self.ui.refresh_group();
+        self.key
+    }
+}
+
+pub(super) fn advance_queue(world: &mut crate::World, player: u64, key: u32) -> Result<bool, QueueRefresh> {
+    use crate::units::player::{Advance, PlayerEdit};
+    if player == 0 {
+        return Ok(false);
+    }
+    #[cfg(not(test))]
+    let participant = DecisionContext.read(world, player);
+    let remove = match (PlayerEdit { world, player }).advance(key) {
+        Advance::Missing | Advance::Started(None) => false,
+        Advance::Empty => true,
+        Advance::Started(Some(ui)) => {
+            return Err(QueueRefresh {
+                key,
+                ui,
+                #[cfg(not(test))]
+                participant,
+            })
+        }
+    };
+    #[cfg(not(test))]
+    game::record_advance(world, player, participant, key, remove);
+    Ok(remove)
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -351,7 +394,7 @@ pub mod game {
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
     enum BalanceSource<'a> {
-        Live(EeUnitsPlayerRefs<'a>),
+        Live(&'a dyn crate::world::game_hooks::GameWorld, u64),
         Borrowed(&'a crate::World, u64),
         Production(crate::units::player::PlayerEdit<'a>),
     }
@@ -399,9 +442,7 @@ pub mod game {
         fn player_record(&mut self, payment: Option<u64>) -> Balance {
             match &self.source {
                 // Apply and Advance can call back into the game before the receipt.
-                BalanceSource::Live(refs) => {
-                    refs.owner.inspect(|world| Receipt(payment).read(world, refs.player as u64))
-                }
+                BalanceSource::Live(owner, player) => owner.inspect(|world| Receipt(payment).read(world, *player)),
                 BalanceSource::Borrowed(world, player) => Receipt(payment).read(world, *player),
                 BalanceSource::Production(edit) => Receipt(payment).read(edit.world, edit.player),
             }
@@ -633,20 +674,43 @@ pub mod game {
         }
     }
 
-    impl Participant {
-        // Player calls can re-enter. Keep only the recording, never a view or lock.
-        fn decide<'a, R>(
-            self,
-            refs: &EeUnitsPlayerRefs<'a>,
-            body: impl FnOnce(Economy<'_, '_, EeUnitsPlayerRefs<'a>, GameEcon<'a>>) -> R,
-        ) -> R {
-            let mut host = GameEcon { source: BalanceSource::Live(*refs), owner: self.recording };
-            with_ref(refs, |p| body(Economy { p, e: &mut host }))
+    pub(super) fn record_advance(world: &crate::World, player: u64, participant: Participant, key: u32, remove: bool) {
+        let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
+        Decision::new(&mut host).finish(Trace::Advance, &[key as i32], remove);
+    }
+
+    impl QueueRefresh {
+        pub(in crate::units) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
+            debug_assert_ne!(player, 0);
+            let mut host = GameEcon { source: BalanceSource::Live(owner, player), owner: self.participant.recording };
+            let decision = Decision::new(&mut host);
+            self.ui.refresh_group();
+            decision.finish(Trace::Advance, &[self.key as i32], false);
+            self.key
         }
     }
-    impl<'a> EeUnitsPlayerRefs<'a> {
-        pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
-            self.owner.inspect(|world| DecisionContext.read(world, self.player as u64)).decide(self, body)
+
+    /// Capture starts in the first level edit. It spans visibility and
+    /// selection callbacks, so the final balance must be resolved afterwards.
+    pub(in crate::units) struct ImprovementTrace<'a, 's>(Decision<'a, GameEcon<'s>>);
+
+    impl<'s> GameEcon<'s> {
+        pub(in crate::units) fn improvement(owner: &'s dyn crate::world::game_hooks::GameWorld, player: u64) -> Self {
+            Self { source: BalanceSource::Live(owner, player), owner: None }
+        }
+        pub(in crate::units) fn start(&mut self, world: &crate::World, player: u64) -> ImprovementTrace<'_, 's> {
+            self.owner = DecisionContext.read(world, player).recording;
+            ImprovementTrace(Decision::new(self))
+        }
+    }
+    impl ImprovementTrace<'_, '_> {
+        pub(in crate::units) fn finish(self, ty: i32, index: i32, lower: bool) {
+            self.0.finish(Trace::Apply, &[ty, index, lower as i32], 0);
+        }
+    }
+    impl EeUnitsPlayerRefs<'_> {
+        pub fn apply_improvement(&self, ty: i32, index: i32, lower: bool) {
+            with_ref(self, |p| p.apply_improvement(self.owner, ty, index, lower));
         }
     }
 }

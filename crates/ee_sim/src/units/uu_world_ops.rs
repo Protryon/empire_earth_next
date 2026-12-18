@@ -72,11 +72,14 @@ pub trait UuOps {
     fn shape_new_wall(&mut self, piece: u64, at: [i32; 2], corner: i32) -> u64;
 }
 
-/// `AddBuildTarget` with its UUTL note
-pub fn add_build_target<H: UuOps + ?Sized>(h: &mut H, unit: u64, piece: u64) {
-    let (a, b, stream) = h.read(|records| (records.unit_id(unit), records.unit_id(piece), records.utility_stream()));
-    h.note_event(stream, [a, b, EVENT_BUILD_TARGET]);
-    h.add_build_target(unit, piece);
+/// Capture both IDs while the group's live slot is still borrowed.
+pub(super) fn build_target_note(
+    records: &mut dyn Records,
+    unit: u64,
+    piece: u64,
+) -> (Option<super::notes::NoteStream<128>>, [i32; 3]) {
+    let words = [records.unit_id(unit), records.unit_id(piece), EVENT_BUILD_TARGET];
+    (records.utility_stream(), words)
 }
 
 /// the goals cleared and the idle action restarted, with its UUTL note

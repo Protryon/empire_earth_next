@@ -10,7 +10,9 @@
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
 use super::leaves::FiringPoint;
-use crate::combat::goal_objects::{goal_drop, set_goal_kind_for, GoalHost};
+#[cfg(test)]
+use crate::combat::goal_objects::goal_drop;
+use crate::combat::goal_objects::{set_goal_kind_for, GoalHost};
 #[cfg(test)]
 use crate::units::goal_obj::read_goal;
 use crate::units::goal_obj::{GoalFile, GoalMutation, GoalRecord};
@@ -127,40 +129,26 @@ pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) 
     put(owner, goal, EeCombatAttackGoal::default());
 }
 
-struct EndAttack(u64);
-
-impl GoalMutation for EndAttack {
-    type Pending = Option<crate::units::step::FinalRelease>;
-
-    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
-        let a = GoalRecord::in_world(w, self.0).attack();
-        if a.attacker != 0 && a.target != 0 {
-            AttackActivity::End.apply(w, a.attacker, a.target);
-            let flags = Attacker::read(w, a.attacker);
-            if !flags.human && !flags.projectile {
-                let complex = rec::complex_handle_in(w, a.target);
-                if let Some(u) = rec::unit_mut_in(w, complex) {
-                    u.complex.mNumAttackers = u.complex.mNumAttackers.saturating_sub(1);
-                }
+/// Stop the attack before releasing the old target. The body remains
+/// visible until its last holder has finished retiring the unit.
+pub(super) fn end_attack(w: &mut crate::World, goal: u64) -> u64 {
+    let a = GoalRecord::in_world(w, goal).attack();
+    if a.attacker != 0 && a.target != 0 {
+        AttackActivity::End.apply(w, a.attacker, a.target);
+        let flags = Attacker::read(w, a.attacker);
+        if !flags.human && !flags.projectile {
+            let complex = rec::complex_handle_in(w, a.target);
+            if let Some(u) = rec::unit_mut_in(w, complex) {
+                u.complex.mNumAttackers = u.complex.mNumAttackers.saturating_sub(1);
             }
         }
-        if let Some(release) = crate::units::step::FinalRelease::take(w, a.target) {
-            return Some(release);
-        }
-        w.goals_mut().replace_kind_state(self.0, None);
-        None
     }
+    a.target
 }
 
 /// Leave the goal visible through the last dereference of its target.
 pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
-    if let Some(release) = EndAttack(goal).commit_for(h.session()) {
-        #[cfg(not(test))]
-        release.finish(h.session());
-        #[cfg(test)]
-        let _ = release;
-        goal_drop(h.session(), goal);
-    }
+    super::goal_objects::GoalPatch::EndAttack(goal).run(h.session());
 }
 
 #[cfg(not(test))]
@@ -182,14 +170,15 @@ fn verify_target(world: &crate::World, attacker: u64, target: u64) {
     }
 }
 
-enum TargetChange {
+pub(super) enum TargetChange {
+    Attacker(u64),
     Set(u64),
     GatePart,
     Replace { old: u64, new: u64 },
 }
 
 /// The old goal stays published if releasing the last holder calls unit cleanup.
-struct TargetCommit {
+pub(super) struct TargetCommit {
     goal: u64,
     state: EeCombatAttackGoal,
     update_tile: bool,
@@ -212,13 +201,15 @@ impl GoalMutation for TargetCommit {
     }
 }
 
-impl GoalMutation for (u64, TargetChange) {
-    type Pending = Option<(crate::units::step::FinalRelease, TargetCommit)>;
-
-    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
-        let (goal, change) = self;
+impl TargetChange {
+    pub(super) fn resolve(self, w: &mut crate::World, goal: u64) -> Option<(u64, TargetCommit)> {
         let mut state = GoalRecord::in_world(w, goal).attack();
-        let (next, update_tile) = match change {
+        let (next, update_tile) = match self {
+            Self::Attacker(attacker) => {
+                state.attacker = attacker;
+                w.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(state));
+                return None;
+            }
             TargetChange::Set(target) => (target, true),
             TargetChange::GatePart => {
                 let (_, class) = rec::unit_and_class_in(w, state.target)?;
@@ -240,36 +231,23 @@ impl GoalMutation for (u64, TargetChange) {
                 (new, false)
             }
         };
-        let release = crate::units::step::FinalRelease::take(w, state.target);
+        let old = state.target;
         state.target = next;
-        let commit = TargetCommit { goal, state, update_tile };
-        if let Some(release) = release {
-            return Some((release, commit));
-        }
-        commit.prepare_in(w);
-        None
+        Some((old, TargetCommit { goal, state, update_tile }))
     }
-}
 
-impl TargetChange {
-    fn apply(self, h: &mut impl GoalHost, goal: u64) {
-        if let Some((release, commit)) = (goal, self).commit_for(h.session()) {
-            #[cfg(not(test))]
-            release.finish(h.session());
-            #[cfg(test)]
-            let _ = release;
-            commit.commit_for(h.session());
-        }
+    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
+        super::goal_objects::GoalPatch::Target { goal, change: self }.run(owner);
     }
 }
 
 pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    TargetChange::Set(target).apply(h, goal);
+    TargetChange::Set(target).apply(h.session(), goal);
 }
 
 /// `RetargetGatePart`: a gate target becomes the part `EEGetAttackPart` gives.
 pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
-    TargetChange::GatePart.apply(h, goal);
+    TargetChange::GatePart.apply(h.session(), goal);
 }
 
 struct UpdateDestination {
@@ -310,7 +288,7 @@ impl UpdateDestination {
 
 /// `ReplaceUnit(old, new)`: the attacker, or a target whose complex unit is the old unit (the reference moved).
 pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    TargetChange::Replace { old, new }.apply(h, goal);
+    TargetChange::Replace { old, new }.apply(h.session(), goal);
 }
 
 /// Velocity comes from the parent complex unit. Prediction uses the stored
@@ -613,7 +591,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
 }
 
 pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
-    super::goal_objects::GoalPatch::Attacker { goal, attacker }.commit_for(owner);
+    TargetChange::Attacker(attacker).apply(owner, goal);
 }
 
 /// A completed detour also charges eight attempts to the path goal.

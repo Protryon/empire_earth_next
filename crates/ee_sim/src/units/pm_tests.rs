@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{um_arctan2, um_cos};
+use std::ops::ControlFlow::{Break, Continue};
 
 use crate::units::physics::{self, EeUnitsSpeedIn};
 use crate::units::pm::*;
@@ -141,6 +142,56 @@ impl World {
     fn ctx(&mut self) -> Ctx<'_> {
         let t = self.tick;
         Ctx { h: self, t }
+    }
+}
+
+impl World {
+    fn inputs(&mut self, obj: u64, other: u64, source: PushSource) -> Option<PushInputs> {
+        if source == PushSource::Contact {
+            if let Some((source, visited)) = &mut self.gate_walk {
+                visited.push(other);
+                let source = *source;
+                self.u(source).contacts.clear();
+                return None;
+            }
+        }
+        let motion = |u: &MockUnit| CollisionMotion {
+            location: u.location,
+            radius: u.cx.mCollisionRadius,
+            velocity: u.cx.mVelocity,
+            state: u.cx.mCollisionState,
+            immune_until: u.cx.mPushImmuneUntil,
+            max_velocity: u.stats.max_velocity,
+            melee: u.class.is_melee != 0,
+            goal_kind: u.goal_kind,
+        };
+        Some(PushInputs {
+            motion: motion(self.u(obj)),
+            other_reloading: self.u(other).cx.mReloadTimer != 0,
+            other: motion(self.u(other)),
+            final_waypoint: self.waypoint_leg(obj).filter(|l| l.count == 1).map(|l| l.target),
+            friendly: self.u(obj).player == self.u(other).player,
+        })
+    }
+}
+impl CollisionUnits for World {
+    fn body(&mut self, unit: u64) -> Option<&mut EeUnitsComplexUnitFields> {
+        Some(&mut self.u(unit).cx)
+    }
+    fn priority(&mut self, unit: u64) -> (f32, u32) {
+        (self.waypoint_leg(unit).map_or(0., |l| l.remaining), self.rts_summary(unit).0)
+    }
+    fn pose(&mut self, unit: u64) -> GeTransformation {
+        self.location(unit)
+    }
+    fn max_speed(&mut self, unit: u64) -> f32 {
+        self.motion(unit).linear.max
+    }
+    fn inspected_goal(&mut self, unit: u64) -> MotionGoal {
+        self.motion_goal(unit)
+    }
+    fn tile_size(&mut self, unit: u64) -> i32 {
+        self.class(unit).tile_size
     }
 }
 
@@ -311,37 +362,18 @@ impl PmHost for World {
     fn can_stand_on(&mut self, _obj: u64, x: i32, y: i32) -> bool {
         self.tiles.get(&(x, y)).map(|t| t.1.is_empty()).unwrap_or(false)
     }
-    fn push_inputs(&mut self, obj: u64, other: u64, source: PushSource) -> Option<PushInputs> {
-        if source == PushSource::Contact {
-            if let Some((source, visited)) = &mut self.gate_walk {
-                visited.push(other);
-                let source = *source;
-                self.u(source).contacts.clear();
-                return None;
-            }
+    fn resolve_contact(&mut self, pair: Contact, stage: ContactStage) -> ContactResult {
+        match pair.prepare(stage, |source| self.inputs(pair.u, pair.o, source)) {
+            Continue(edit) => pair.apply(self, edit),
+            Break(result) => result,
         }
-        let motion = |u: &MockUnit| CollisionMotion {
-            location: u.location,
-            radius: u.cx.mCollisionRadius,
-            velocity: u.cx.mVelocity,
-            state: u.cx.mCollisionState,
-            immune_until: u.cx.mPushImmuneUntil,
-            max_velocity: u.stats.max_velocity,
-            melee: u.class.is_melee != 0,
-            goal_kind: u.goal_kind,
-        };
-        Some(PushInputs {
-            motion: motion(self.u(obj)),
-            other: motion(self.u(other)),
-            final_waypoint: self.waypoint_leg(obj).filter(|l| l.count == 1).map(|l| l.target),
-            friendly: self.u(obj).player == self.u(other).player,
-        })
     }
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
     }
-    fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
-        self.u(obj).contacts.clone()
+    fn contact_snapshot(&mut self, obj: u64) -> (f32, Vec<u64>) {
+        let u = self.u(obj);
+        (u.cx.mCollisionRadius, u.contacts.clone())
     }
     fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
@@ -1044,7 +1076,9 @@ fn a_stuck_unit_gives_up_to_idle() {
     w.u(a).cx.mCollisionState = 2;
     w.u(a).goal_kind = 1;
     let view = w.view_of(a);
-    give_up(&mut w.ctx(), view);
+    let b = w.add(at(0., 0.5, 0., 0.), 1.);
+    let peer = w.view_of(b);
+    assert!(push_moving(&mut w.ctx(), Kind::Land, view, peer));
     assert_eq!(w.u(a).cx.mVelocity, 0.0);
     assert_eq!(w.u(a).cx.mCurrentPhysicsAction, 6);
     assert_eq!(w.u(a).cx.mCollisionState, 0);
@@ -1257,7 +1291,7 @@ fn push_axes_are_mutated_together_and_unchanged_zero_keeps_its_sign() {
     let u = w.view_of(obj);
     w.u(obj).cx.mPushVelocityX = 3.;
     w.u(obj).cx.mPushVelocityY = -4.;
-    add_push(&mut w.ctx(), u, -2., 1.);
+    add_push(&mut w.u(obj).cx, -2., 1.);
     assert_eq!((w.u(obj).cx.mPushVelocityX, w.u(obj).cx.mPushVelocityY), (1., -3.));
     w.u(obj).cx.mPushVelocityX = -0.;
     clear_push(&mut w.u(u.obj).cx);
@@ -1623,7 +1657,7 @@ fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
 #[test]
 fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear() {
     use super::cu_transition::Pause;
-    use std::ops::ControlFlow::{Break, Continue};
+
     let mut world = crate::World::new();
     let (blocker, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let mut walker = Box::new(crate::world::Unit::new(true));
@@ -1648,4 +1682,81 @@ fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear()
     );
     assert!(matches!(blocked.advance(&mut world), Break(Some(action)) if action == ACTION_IDLE as i32));
     assert_eq!(world.units().get(key).unwrap().complex.mCollisionState, 0);
+}
+
+#[test]
+fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
+    let mut world = crate::World::new();
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.physical_model.location = ident();
+    actor.complex.mCollisionRadius = 1.;
+    actor.complex.mVelocity = 1.;
+    actor.complex.mCollisionState = 2;
+    let (key, u) = world.units_mut().insert(actor, true);
+    let mut peer = Box::new(crate::world::Unit::new(true));
+    peer.physical_model.location = at(0.625, 0.5, 0., 0.);
+    peer.complex.mCollisionRadius = 1.;
+    let (_, o) = world.units_mut().insert(peer, true);
+    let pair = Contact { u, o, tick: EeUnitsPmTick { game_time: 40, ..Default::default() } };
+    let inspect =
+        |source| PushInputs::read(super::unit_queries::UnitQueries { unit: u, class: 0 }.resolve(&world), o, source);
+    // Outside the ground corridor but inside the wider naval corridor.
+    assert!(matches!(pair.prepare(ContactStage::Moving(Kind::Land), inspect), Break(ContactResult::Done(false))));
+    let Break(ContactResult::Block(Blocked::GiveUp, next)) = pair.prepare(ContactStage::Moving(Kind::Naval), inspect)
+    else {
+        panic!("naval contact did not give up")
+    };
+    assert_eq!(world.units().get(key).unwrap().complex.mVelocity, 1.);
+    // The callback stopped the mover. Standalone worlds retain their outputs.
+    world.units_mut().get_mut(key).unwrap().complex.mVelocity = 0.;
+    world.request_replant(7);
+    let Continue(edit) = pair.prepare(ContactStage::Yield(next), |_| panic!("retried contact")) else {
+        panic!("missing yield")
+    };
+    assert!(matches!(pair.apply(&mut world, edit), ContactResult::Done(true)));
+    let cx = &world.units().get(key).unwrap().complex;
+    assert_eq!((cx.mPushVelocityX, cx.mPushVelocityY, cx.mPushImmuneUntil), (TURN_EPSILON, TURN_EPSILON, 5040));
+    assert!(world.has_outputs());
+}
+
+#[test]
+fn equal_ground_contacts_break_a_route_tie_by_unit_id_before_pushing_the_peer() {
+    let mut world = World::new();
+    let mut across = at(-0.5, 0.5, 0., 0.);
+    across.m[0][1] = 1.;
+    across.m[1][1] = 0.;
+    let peer = world.add(across, 1.);
+    let actor = world.add(ident(), 1.);
+    world.u(actor).cx.mVelocity = 2.;
+    world.u(actor).cx.mCollisionResolutionCount = 11.;
+    world.u(peer).cx.mVelocity = 1.;
+    let own = world.view_of(actor);
+    let other = world.view_of(peer);
+    assert!(!push_moving(&mut world.ctx(), Kind::Land, own, other));
+    let row = &world.u(actor).cx;
+    assert_eq!((row.mVelocity, row.mCollisionResolutionCount), (0.5, 0.));
+    assert_eq!(world.u(peer).cx.mPushVelocityX, -1.5);
+}
+
+#[test]
+fn melee_contact_resamples_speed_and_attack_target_after_aiming() {
+    let mut world = World::new();
+    let u = world.add(ident(), 1.);
+    let o = world.add(at(0., 0.5, 0., 0.), 1.);
+    world.u(u).cx.mVelocity = 1.;
+    world.u(u).class.is_melee = 1;
+    world.u(o).goal_kind = GOAL_ATTACK_UNIT;
+    world.u(o).cx.mReloadTimer = 1;
+    let pair = Contact { u, o, tick: world.tick };
+    let ContactResult::Aim(geometry) = world.resolve_contact(pair, ContactStage::Direct) else {
+        panic!("missing melee aim")
+    };
+    assert_eq!(world.u(o).cx.mPushVelocityY, 0.);
+    world.u(u).cx.mVelocity = 3.;
+    world.u(u).goal_kind = GOAL_ATTACK_UNIT;
+    world.u(u).attack = o;
+    let result = world.resolve_contact(pair, ContactStage::Melee(geometry, Some(Ge3DPoint::new(0., 1., 0.))));
+    assert!(matches!(result, ContactResult::Done(false)));
+    assert!((world.u(u).cx.mPushVelocityY + 6.).abs() < 0.001);
+    assert_eq!(world.u(o).cx.mPushVelocityY, 0.75 * 0.25);
 }

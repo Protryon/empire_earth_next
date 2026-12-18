@@ -316,22 +316,6 @@ impl RecordUpdate for InsertGoal {
     }
 }
 
-struct AppendAndRefresh<U>(UnitQueries<U>, QueueEntry);
-
-impl<U: super::unit_queries::UnitAddress> goal_obj::GoalMutation for AppendAndRefresh<U> {
-    type Pending = Option<(u64, u64, goal_obj::GoalCall)>;
-    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        let Self(source, QueueEntry { index, goal }) = self;
-        let unit = source.unit.handle(world);
-        let insert = InsertGoal { index, insertion: Insertion::At(usize::MAX), goal };
-        if let Some((recipient, Some(call))) = insert.apply(world, unit) {
-            return Some((unit, recipient, call));
-        }
-        refresh_both_in(world, unit);
-        None
-    }
-}
-
 /// An owner callback may change either queue. Refresh only after it returns.
 #[cfg(not(test))]
 pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
@@ -339,11 +323,7 @@ pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
     source: UnitQueries<U>,
     entry: QueueEntry,
 ) {
-    use super::goal_obj::GoalMutation;
-    if let Some((unit, recipient, call)) = AppendAndRefresh(source, entry).commit_for(owner) {
-        call.invoke_in(owner, (recipient, 0));
-        refresh_both_for(owner, unit);
-    }
+    QueuePass::append(entry, true).run(owner, source.unit);
 }
 
 impl InsertGoal {
@@ -713,7 +693,7 @@ enum Phase {
     Scan(u32),
     Set { goal: u64, keep: bool },
     Replace(u64),
-    Insert { goal: u64, end: End },
+    Insert { goal: u64, end: End, refresh_missing: bool },
     ForcedMove([f32; 3]),
     Pop(End),
     Check { popped: bool },
@@ -752,6 +732,12 @@ pub(super) struct QueuePass {
 impl QueuePass {
     fn new(index: usize, phase: Phase) -> Self {
         Self { index, phase, remove: None, released: None, after: AfterQueue::Done }
+    }
+
+    /// Host order commands refresh both goal links even if the requested
+    /// slot is absent. Ordinary QueueGoal leaves the links alone on failure.
+    fn append(entry: QueueEntry, refresh_missing: bool) -> Self {
+        Self::new(entry.index, Phase::Insert { goal: entry.goal, end: End::Back, refresh_missing })
     }
 
     pub(super) fn flight(goal: u64) -> Self {
@@ -1206,7 +1192,7 @@ impl QueuePass {
                             let action =
                                 crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
                             goal_obj::update_attempts(world.goals_mut(), old, 0, Some(action), false);
-                            Phase::Insert { goal, end: End::Front }
+                            Phase::Insert { goal, end: End::Front, refresh_missing: true }
                         } else {
                             if index == 0 {
                                 world.units_mut().get_by_handle_mut(unit)?.complex.mActiveGoal = None;
@@ -1214,7 +1200,7 @@ impl QueuePass {
                             Phase::Replace(goal)
                         }
                     } else {
-                        Phase::Insert { goal, end: End::Front }
+                        Phase::Insert { goal, end: End::Front, refresh_missing: true }
                     }
                 }
                 Phase::Replace(goal) => {
@@ -1223,10 +1209,10 @@ impl QueuePass {
                         if auto_waypoint_in(world.goals(), old) {
                             Phase::Replace(goal)
                         } else {
-                            Phase::Insert { goal, end: End::Front }
+                            Phase::Insert { goal, end: End::Front, refresh_missing: true }
                         }
                     } else {
-                        Phase::Insert { goal, end: End::Front }
+                        Phase::Insert { goal, end: End::Front, refresh_missing: true }
                     }
                 }
                 Phase::ForcedMove(location) => {
@@ -1237,7 +1223,7 @@ impl QueuePass {
                         .expect("a location needs no targets");
                     Phase::Set { goal, keep: false }
                 }
-                Phase::Insert { goal, end } => {
+                Phase::Insert { goal, end, refresh_missing } => {
                     let (at, change) = match end {
                         End::Front => (0, LinkUpdate::Install { goal, main: index == 0 }),
                         End::Back => (usize::MAX, LinkUpdate::Both),
@@ -1248,7 +1234,7 @@ impl QueuePass {
                             self.phase = Phase::Relink(change);
                             return Some(Callback::Bind { call, owner });
                         }
-                        None if matches!(end, End::Back) => return None,
+                        None if !refresh_missing => return None,
                         _ => Phase::Relink(change),
                     }
                 }
@@ -1392,7 +1378,7 @@ pub fn append_and_set_owner_in(
 
 /// `QueueGoal(goal, index)` in `owner`.
 pub fn unit_queue_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: impl UnitAddress, entry: QueueEntry) {
-    QueuePass::new(entry.index, Phase::Insert { goal: entry.goal, end: End::Back }).run(owner, unit);
+    QueuePass::append(entry, false).run(owner, unit);
 }
 
 /// Allocate the movement goal before replacing the builder's current order.
@@ -1628,15 +1614,31 @@ mod tests {
         goals.enable_fixture_orders();
         let movement = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
         let cast = goals.alloc(crate::units::rust_goal::GOAL_CAST_CALAMITY, false, 0);
-        let mut append = QueuePass::new(0, Phase::Insert { goal: movement.to_raw(), end: End::Back });
+        let mut append = QueuePass::append(QueueEntry { index: 0, goal: movement.to_raw() }, false);
         assert!(append.apply(&mut world, unit).is_none());
         let record = &mut world.units_mut().get_mut(id).unwrap().complex;
         assert_eq!(record.mGoalState, Some(movement));
         assert_eq!(record.mActiveGoal, Some(movement));
         record.mActiveGoal = None;
-        let mut append = QueuePass::new(1, Phase::Insert { goal: cast.to_raw(), end: End::Back });
+        let mut append = QueuePass::append(QueueEntry { index: 1, goal: cast.to_raw() }, true);
         assert!(matches!(append.apply(&mut world,unit),Some(Callback::Bind {owner,..}) if owner == unit));
         assert_eq!(world.units().get(id).unwrap().complex.mActiveGoal, None);
+    }
+
+    #[test]
+    fn host_append_refreshes_the_main_queue_when_a_secondary_slot_is_missing() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
+        let movement = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+        world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(movement.to_raw());
+        for refresh in [false, true] {
+            let mut pass = QueuePass::append(QueueEntry { index: 1, goal: movement.to_raw() }, refresh);
+            assert!(pass.apply(&mut world, unit).is_none());
+            let links = &world.units().get(id).unwrap().complex;
+            let expected = refresh.then_some(movement);
+            assert_eq!((links.mGoalState, links.mActiveGoal), (expected, expected));
+        }
     }
 
     #[test]
@@ -1726,7 +1728,9 @@ mod tests {
         assert_eq!((read(old), read(new)), (0, 9));
         let goal = world.goals_mut().alloc(4, false, 0);
         let entry = QueueEntry { index: 0, goal: goal.to_raw() };
-        let pending = AppendAndRefresh(UnitQueries::order(7), entry).prepare_in(&mut world);
+        let mut pass = QueuePass::append(entry, true);
+        let (resolved, pending) = (UnitQueries::order(7).unit, &mut pass).prepare_in(&mut world);
+        assert_eq!(resolved, new);
         assert!(pending.is_none());
         assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
         assert!(world.units().get_by_handle(old).unwrap().owned_goal_queue(0).unwrap().goals.is_empty());

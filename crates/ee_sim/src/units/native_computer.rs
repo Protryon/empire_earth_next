@@ -67,6 +67,8 @@ pub struct NativeComputer {
     pub strategy: Option<next_save::NextSave>,
     pub strategy_len: usize,
     pub units: Option<UnitsState>,
+    /// From 0.286, the seat may override the match difficulty.
+    pub own_difficulty: Option<u8>,
 }
 
 struct Pending {
@@ -200,6 +202,12 @@ impl NativeComputer {
             }
             Some(state)
         };
+        let own_difficulty = if crate::save_versions::EESaveHasComputerDifficulty(major, minor) {
+            let [value] = file.take().ok_or("truncated computer difficulty")?;
+            (value != u8::MAX).then_some(value)
+        } else {
+            None
+        };
         *bytes = file.0;
         Ok(Self {
             fields,
@@ -210,6 +218,7 @@ impl NativeComputer {
             strategy,
             strategy_len,
             units,
+            own_difficulty,
         })
     }
 }
@@ -248,6 +257,18 @@ mod tests {
         let mut input = data.as_slice();
         let mut ai = NativeComputer::read(&mut input, (0, 283)).unwrap();
         assert_eq!(input, &[99]);
+        assert_eq!(ai.own_difficulty, None);
+        for (minor, byte, expected) in [(286, 0, Some(0)), (287, 2, Some(2)), (287, 255, None)] {
+            let mut saved = data[..data.len() - 1].to_vec();
+            let mut truncated = saved.as_slice();
+            assert_eq!(NativeComputer::read(&mut truncated, (0, minor)).err(), Some("truncated computer difficulty"));
+            assert_eq!(truncated, saved.as_slice());
+            saved.extend([byte, 99]);
+            let mut input = saved.as_slice();
+            let loaded = NativeComputer::read(&mut input, (0, minor)).unwrap();
+            assert_eq!(loaded.own_difficulty, expected);
+            assert_eq!(input, &[99]);
+        }
         assert_eq!(ai.fields.lists().history, [(42, 7)]);
         assert_eq!(ai.town, [32, -5]);
         let mut initialized = EeCpFields { mSeed: 7, mLists: Some(Default::default()), ..Default::default() };

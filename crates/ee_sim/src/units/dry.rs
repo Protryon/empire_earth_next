@@ -13,8 +13,8 @@ use std::ffi::c_void;
 
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
-use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupStart, GroupTransfer, Host, HostRef};
+use crate::units::host::{LoadCarrier, OrderMember, PatrolInsert, PatrolTarget, EE_UNIT_ID_NONE};
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
@@ -389,6 +389,12 @@ impl SweepReads for crate::units::host::tests::MockHost {
 }
 
 impl<'s, G: SweepReads> DryHost<'s, G> {
+    fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
+        // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
+        // capture's TCST records, which the sweep must not add)
+        self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology as u32]);
+        true
+    }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         // no draw: the answers walk the range
         let answer = if high >= low {
@@ -403,6 +409,23 @@ impl<'s, G: SweepReads> DryHost<'s, G> {
     }
     pub(super) fn new(game: G, units: &[u32], inputs: &'s G::Inputs) -> Self {
         Self { game, inputs, groups: vec![units.to_vec()], goals: Vec::new(), log: Vec::new(), mismatches: 0, draws: 0 }
+    }
+
+    /// A research sweep has no gameplay callbacks. Run every decision in
+    /// the capture driver's borrow and log the same actions as a live order.
+    pub(super) fn research(
+        &mut self,
+        view: &mut impl super::research::ResearchRead,
+        player: HostRef,
+        building: u32,
+        technology: i32,
+        five: bool,
+    ) {
+        let selection = super::research::Selection::Ids(std::mem::take(&mut self.groups[0]));
+        let mut order = super::research::Research::new(player, selection, building, technology, five);
+        while let Some(queue) = order.next(view, |unit, complex| self.log(&[COMPLEX_OF, unit, complex])) {
+            queue.issue(self, technology);
+        }
     }
 
     /// Group zero always holds the sweep's selection.
@@ -600,10 +623,13 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
         self.log(&[ACKNOWLEDGE_UNIT, self.game.pid(self.inputs, player), unit]);
     }
-    fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-        let point = self.game.town_patrol_point(unit);
-        self.log(&[TOWN_POINT, unit, u32::from(point.is_some()), point.unwrap_or(EE_UNIT_ID_NONE)]);
-        point
+    fn patrol_leader(&mut self, member: OrderMember, nearest: bool) -> Option<(u32, Option<u32>)> {
+        let id = member.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        let (unit, point) = self.game.patrol_leader(OrderMember::Unit(id), nearest)?;
+        if nearest {
+            self.log(&[TOWN_POINT, unit, u32::from(point.is_some()), point.unwrap_or(EE_UNIT_ID_NONE)]);
+        }
+        Some((unit, point))
     }
     fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
         let (x, y) = self.game.tile(self.inputs, target);
@@ -636,14 +662,17 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
         self.log(&[LONE_PATROL, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
-    fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-        self.log(&[INSERT_POINT, unit, self.game.pid(self.inputs, player), bits(x), bits(y)]);
+    fn patrol_target(&mut self, member: OrderMember, player: HostRef) -> Option<PatrolTarget> {
+        let unit = member.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        let target = self.game.patrol_target(OrderMember::Unit(unit), player)?;
+        if let PatrolTarget::Goal(route) = &target {
+            self.log(&[LOG_GOAL_ROUTE, unit]);
+            self.log_route(*route);
+        }
+        Some(target)
     }
-    fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-        let route = self.game.unit_goal_patrol_route(unit);
-        self.log(&[LOG_GOAL_ROUTE, unit]);
-        self.log_route(route);
-        route
+    fn patrol_insert_point_at(&mut self, at: PatrolInsert, x: f32, y: f32, player: HostRef) {
+        self.log(&[INSERT_POINT, at.unit, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
     fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
         self.log(&[ADD_POINT]);
@@ -667,10 +696,11 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[COMPLEX_OF, unit, id]);
         id
     }
-    fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
-        let (nx, ny, z) = self.game.path_to_point(first, x, y);
+    fn path_to_point(&mut self, member: OrderMember, x: f32, y: f32) -> Option<(f32, f32, f32)> {
+        let first = member.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        let (nx, ny, z) = self.game.path_to_point(OrderMember::Unit(first), x, y)?;
         self.log(&[PATH_POINT, first, bits(x), bits(y), bits(nx), bits(ny), bits(z)]);
-        (nx, ny, z)
+        Some((nx, ny, z))
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
         self.keep(group, KEEP_CITIZENS, crate::units::group::MemberFilter::Citizens);
@@ -719,10 +749,11 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         &mut self,
         player: HostRef,
         technology: i32,
-        builder: super::host::OrderMember,
+        builder: super::host::BuildingRequest,
     ) -> Option<(u32, i32, i32)> {
-        let unit = builder.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
-        let choice = self.game.building_technology(player, technology, super::host::OrderMember::Unit(unit));
+        use super::host::BuildingRequest;
+        let unit = builder.first(|group| self.groups[tag(group)].first().copied())?;
+        let choice = self.game.building_technology(player, technology, BuildingRequest::Preview(unit));
         let pid = self.game.pid(self.inputs, player);
         self.log(&[
             TECH_CLASS,
@@ -734,13 +765,13 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         if let Some((_, crate::units::commands::EE_UNIT_TYPE_CAPITOL, n)) = choice {
             self.log(&[CAPITOLS, pid, n as u32]);
         }
+        let (_, class, capitols) = choice?;
+        if matches!(builder, BuildingRequest::Group(_))
+            && (BuildingRequest::blocked(class, capitols) || !self.can_produce(player, technology))
+        {
+            return None;
+        }
         choice
-    }
-    fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
-        // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
-        // capture's TCST records, which the sweep must not add)
-        self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology as u32]);
-        true
     }
     fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
         let r = self.game.can_place_on_tile(player, unit_type, x, y);
@@ -964,14 +995,16 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_load_traits(&mut self, unit: u32) -> u8 {
         self.game.unit_load_traits(unit)
     }
-    fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef {
-        // the real goal, wrapped
-        let real = self.game.unit_load_goal(unit, kind);
-        self.log(&[LOAD_GOAL, unit, u32::from(kind), u32::from(!real.0.is_null())]);
-        if real.0.is_null() {
-            return HostRef(std::ptr::null_mut());
+    fn load_carrier(&mut self, part: u32, kind: u8) -> Option<LoadCarrier> {
+        let carrier = self.game.load_carrier(part, kind);
+        self.log(&[COMPLEX_OF, part, carrier.as_ref().map_or(EE_UNIT_ID_NONE, |c| c.id)]);
+        let mut carrier = carrier?;
+        let real = carrier.goal.0;
+        self.log(&[LOAD_GOAL, carrier.id, u32::from(kind), u32::from(!real.is_null())]);
+        if !real.is_null() {
+            carrier.goal = HostRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, unit: carrier.id, real }));
         }
-        HostRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, unit, real: real.0 }))
+        Some(carrier)
     }
     fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
         self.log(&[ADD_LOAD_UNITS, self.goal_of(goal.0).ctor]);
@@ -1017,17 +1050,6 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[FILTER, transport]);
         Self::log_ids(&mut self.log, units);
         Self::log_ids(&mut self.log, &rejected[first..]);
-    }
-    fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-        self.game.research_node(player, technology)
-    }
-    fn research_candidate(&mut self, unit: u32, building_type: i64) -> super::research::Candidate {
-        let candidate = self.game.research_candidate(unit, building_type);
-        self.log(&[COMPLEX_OF, unit, candidate.complex]);
-        candidate
-    }
-    fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-        self.game.unit_research_state(unit)
     }
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
         self.log(&[QUEUE_RESEARCH, unit, technology as u32, u32::from(front)]);

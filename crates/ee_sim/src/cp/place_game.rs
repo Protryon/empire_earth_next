@@ -680,19 +680,14 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: T
     sites
 }
 
-/// Resolve the query before the search can call back into the map. Ring
-/// searches need the origin's region, adjacent ones the town's region.
-pub(crate) struct SiteSearch {
+/// Ring searches need the origin's region, adjacent ones the town's region.
+struct SiteSearch {
     placement: std::sync::Arc<pl::EeCpPlacementObj>,
     area: pl::SearchArea,
 }
 
 impl SiteSearch {
-    pub(crate) fn read(
-        world: &crate::World,
-        player: &crate::world::Player,
-        request: &pl::SiteRequest<'_>,
-    ) -> Option<Self> {
+    fn read(world: &crate::World, player: &crate::world::Player, request: &pl::SiteRequest<'_>) -> Option<Self> {
         use pl::PlacementMode::*;
         let placement = player.computer()?.objects.placement.clone()?;
         let grid = pw::Terrain::from_world(world);
@@ -722,22 +717,50 @@ impl SiteSearch {
         }
         Some(Self { placement, area })
     }
+}
 
-    pub(crate) fn run(
-        self,
-        cp: &Cp<'_>,
-        request: pl::SiteRequest<'_>,
-        random: &ee_base::random::RandomStream,
-    ) -> EeCpPlaceResult {
-        cp.owner.update(|world| {
-            pl::next_place_search(
-                &mut Game { random, ..game_in(world, &cp.ctx) },
-                &self.placement.rust,
-                request,
-                &self.area,
-            )
-        })
+/// Record the request, run the candidate search, and digest the resulting
+/// centres before returning to Lua. No game callbacks interrupt placement.
+pub(crate) fn search_site(
+    world: &mut crate::World,
+    me: u64,
+    request: pl::SiteRequest<'_>,
+    random: Option<&ee_base::random::RandomStream>,
+) -> EeCpPlaceResult {
+    const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
+    let player = world.player_by_handle(me).expect("registered player");
+    let mut ctx = super::player_game::controller(world, player).expect("computer player");
+    let mut scope = pc::placement_in(world, &ctx.session.recording, me, PLCE_NEXT_PLACE_SEARCH);
+    let search = SiteSearch::read(world, player, &request);
+    ctx.capture = ctx.session.recording.active();
+    if let Some(note) = &mut scope {
+        note.word(request.class as u32);
+        note.word(request.mode.capture_id() as u32);
+        for word in [request.at[0], request.at[1], request.first, request.last] {
+            note.word(word as u32);
+        }
+        note.word(request.units.len() as u32);
+        for &id in request.units {
+            note.word(id as u32);
+        }
+        note.word(request.site as u32);
     }
+    let found = search.map_or(EeCpPlaceResult::MISSING, |s| {
+        let mut game = game_in(world, &ctx);
+        if let Some(random) = random {
+            game.random = random;
+        }
+        pl::next_place_search(&mut game, &s.placement.rust, request, &s.area)
+    });
+    if let Some(mut note) = scope {
+        note.word(u32::from(found.found));
+        note.word(found.x as u32);
+        note.word(found.y as u32);
+        note.word(found.gap as u32);
+        note.record_centers_in(world, me);
+        note.finish_placement(None);
+    }
+    found
 }
 
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres

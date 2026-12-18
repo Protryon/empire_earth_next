@@ -12,7 +12,6 @@ use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
 use crate::astar::world_view::search_terrain;
-use crate::units::rec;
 use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
 
@@ -101,28 +100,6 @@ fn contact_of(world: &crate::World, u: &UnitView<'_>) -> Contact {
     }
 }
 
-/// `EEGetUnitTiles(unit, tiles, margin)` with an empty list, its UUNT note as the C++ call made it.
-#[cfg(not(test))]
-fn unit_tiles(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    margin: f32,
-    domains: Option<u8>,
-) -> Vec<(i64, i64)> {
-    let tiles = crate::units::uu_ffi::unit_tiles_matching(owner, unit, margin, domains);
-    tiles.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect()
-}
-
-#[cfg(test)]
-fn unit_tiles(
-    _owner: &dyn crate::world::game_hooks::GameWorld,
-    _unit: u64,
-    _margin: f32,
-    _domains: Option<u8>,
-) -> Vec<(i64, i64)> {
-    Vec::new()
-}
-
 fn points(tiles: Vec<(i64, i64)>) -> Vec<TilePoint> {
     tiles.into_iter().map(|(x, y)| TilePoint { x: x as i32, y: y as i32 }).collect()
 }
@@ -155,24 +132,6 @@ impl TileWorld for PathServices<'_> {
     fn release_goal_unit(&mut self, unit: u64) {
         reference(self.owner, unit, false)
     }
-    fn unit_tiles(&self, unit: u64) -> Vec<TilePoint> {
-        points(unit_tiles(self.owner, unit, 0.0, Some(MOVEMENT_SEA)))
-    }
-    fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint> {
-        points(blocked_tiles(self.owner, unit, (goal.x.into(), goal.y.into()), wide).unwrap_or_default())
-    }
-}
-
-/// Filter the walker's contacts in one World snapshot, preserving contact
-/// order. Collecting their actual footprints invokes the unit host later.
-fn blocked_tiles(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    handle: u64,
-    goal: (i64, i64),
-    wide: bool,
-) -> Option<Vec<(i64, i64)>> {
-    let blockers = rec::with_world_unit_in(owner, handle, |world, _, _| Blockers::read(world, handle))??;
-    Some(blockers.tiles(goal, wide, |h, margin| unit_tiles(owner, h, margin, None)))
 }
 
 struct Blockers {
@@ -218,9 +177,9 @@ impl Blockers {
     }
 }
 
-/// Without a capture writer the walker and all contact footprints can
-/// share the same terrain and unit records.
-pub(super) fn quiet_obstacles(
+/// The walker and each contact use the terrain of the current expansion.
+/// Emit walker tiles first, then contact footprints in traversal order.
+pub(super) fn obstacles(
     world: &crate::World,
     unit: u64,
     goal: TilePoint,
@@ -228,10 +187,10 @@ pub(super) fn quiet_obstacles(
 ) -> (Vec<TilePoint>, Vec<TilePoint>) {
     #[cfg(not(test))]
     let tiles = |handle, margin, domains| {
-        let Some((_, tiles)) = crate::units::uu_ffi::matching_footprint(world, handle, margin, domains) else {
-            return Vec::new();
-        };
-        tiles.into_iter().map(|[x, y]| (i64::from(x), i64::from(y))).collect()
+        crate::units::uu_ffi::unit_tiles_matching(world, handle, margin, domains)
+            .into_iter()
+            .map(|[x, y]| (i64::from(x), i64::from(y)))
+            .collect()
     };
     #[cfg(test)]
     let tiles = |_: u64, _: f32, _: Option<u8>| Vec::new();

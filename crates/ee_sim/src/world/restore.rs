@@ -2,12 +2,14 @@
 //! game-owned managers with units from the simulation arena.
 use crate::ids::DoppelgangerId;
 
+/// Registration stores the image ID. During repair the same order carries
+/// an owned image operation ready for media callbacks outside the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Restorable {
+pub enum Restorable<Image = DoppelgangerId> {
     Effects(usize),
     Environment(usize),
     Calamities(usize),
-    Doppelganger(DoppelgangerId),
+    Doppelganger(Image),
 }
 
 #[derive(Default, Debug)]

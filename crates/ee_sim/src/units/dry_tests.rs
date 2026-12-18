@@ -64,6 +64,40 @@ fn the_selection_is_group_zero() {
 }
 
 #[test]
+fn route_queries_use_the_dry_selection_and_skip_missing_slots() {
+    let mut h = dry(&[7, 8]);
+    let selection = h.selection();
+    let absent = OrderMember::Slot(selection, 2);
+    assert_eq!(h.path_to_point(absent, 2., 3.), None);
+    assert_eq!(h.patrol_leader(absent, true), None);
+    assert!(h.patrol_target(absent, player()).is_none());
+    assert!(h.game.calls.is_empty());
+    h.game.path_point = Some((5., 6., 7.));
+    let first = OrderMember::Slot(selection, 0);
+    assert_eq!(h.path_to_point(first, 2., 3.), Some((5., 6., 7.)));
+    assert_eq!(h.patrol_leader(first, false), Some((7, None)));
+    assert_eq!(h.finish().0, vec![PATH_POINT, 7, bits(2.), bits(3.), bits(5.), bits(6.), bits(7.)]);
+}
+
+#[test]
+fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
+    use crate::units::{boarding::GOAL_LOAD_TRANSPORT, host::EE_UNITS_LOAD_TRANSPORT};
+    let mut h = dry(&[]);
+    h.game.complex_of.insert(5, 9);
+    h.game.load_traits.insert(9, EE_UNITS_LOAD_TRANSPORT);
+    h.game.load_goals.insert(9, 0x7000);
+    let carrier = h.load_carrier(5, GOAL_LOAD_TRANSPORT).unwrap();
+    assert_eq!((carrier.id, carrier.traits), (9, EE_UNITS_LOAD_TRANSPORT));
+    assert_eq!(h.goal_of(carrier.goal.0).real as usize, 0x7000);
+    h.game.complex_of.insert(5, EE_UNIT_ID_NONE);
+    assert!(h.load_carrier(5, GOAL_LOAD_TRANSPORT).is_none());
+    assert_eq!(
+        h.finish().0,
+        vec![COMPLEX_OF, 5, 9, LOAD_GOAL, 9, u32::from(GOAL_LOAD_TRANSPORT), 1, COMPLEX_OF, 5, EE_UNIT_ID_NONE,]
+    );
+}
+
+#[test]
 fn groups_get_tags_and_their_calls_log_them() {
     let mut h = dry(&[]);
     let selection = h.selection();
@@ -144,7 +178,7 @@ fn reads_go_to_the_game_and_are_logged() {
     h.game.height = 2.5;
     h.game.town_point = Some(42);
     assert_eq!(h.map_height(1.0, 2.0), Some(2.5));
-    assert_eq!(h.town_patrol_point(9), Some(42));
+    assert_eq!(h.patrol_leader(OrderMember::Unit(9), true), Some((9, Some(42))));
     assert_eq!(h.game.calls, vec![Call::MapHeight(1.0f32.to_bits(), 2.0f32.to_bits()), Call::TownPoint(9)]);
     let (log, _) = h.finish();
     assert_eq!(log, vec![MAP_HEIGHT, 1.0f32.to_bits(), 2.0f32.to_bits(), 2.5f32.to_bits(), TOWN_POINT, 9, 1, 42]);
@@ -207,13 +241,29 @@ fn interleaved_cases_keep_their_draws_and_logs_separate() {
 }
 
 #[test]
+fn preview_skips_live_production_and_stops_after_a_duplicate_capitol() {
+    use crate::units::commands::EE_UNIT_TYPE_CAPITOL;
+    use crate::units::host::BuildingRequest;
+    let mut h = dry(&[42]);
+    h.game.capitols = 1;
+    h.game.tech_classes.insert(8, EE_UNIT_TYPE_CAPITOL);
+    let order = BuildingRequest::Group(h.selection());
+    assert!(h.building_technology(player(), 8, order).is_none());
+    assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols]);
+    h.game.capitols = 0;
+    h.game.produce = false;
+    assert_eq!(h.building_technology(player(), 8, order), Some((42, EE_UNIT_TYPE_CAPITOL, 0)));
+    assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols, Call::TechClass(8), Call::Capitols]);
+}
+
+#[test]
 fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     use crate::units::commands::EE_UNIT_TYPE_CAPITOL;
     let mut h = dry(&[]);
     h.game.capitols = 2;
     h.game.tech_classes.insert(8, EE_UNIT_TYPE_CAPITOL);
     assert_eq!(
-        h.building_technology(player(), 8, crate::units::host::OrderMember::Unit(42)),
+        h.building_technology(player(), 8, crate::units::host::BuildingRequest::Preview(42)),
         Some((42, EE_UNIT_TYPE_CAPITOL, 2))
     );
     h.game.object_hp.insert(42, 1);

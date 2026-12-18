@@ -114,6 +114,7 @@ mod tests {
             strategy: None,
             strategy_len: 0,
             units: None,
+            own_difficulty: None,
         };
         assert!(ai.stage_centers(&mut world, seat).is_err());
         ai.centers[1].main = EE_CP_LISTS_NONE;

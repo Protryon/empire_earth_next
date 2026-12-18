@@ -418,54 +418,78 @@ impl GoalRecord<'_> {
     }
 }
 
-/// Install an already prepared body without fetching the previous record.
-struct GoalBody {
-    destination: u64,
-    state: Option<GoalKind>,
-}
-
-impl GoalMutation for GoalBody {
-    type Pending = ();
-
-    fn prepare_in(self, world: &mut crate::World) {
-        world.goals_mut().replace_kind_state(self.destination, self.state);
-    }
-}
-
-/// Refresh the source after reference callbacks and
-/// publish the resulting body before releasing the same world borrow.
+/// A goal that owns a reference must remain visible until the last
+/// release finishes. Retargeting preserves the attacker's original state,
+/// whereas replacing a patient keeps any location changed by the callback.
 pub(super) enum GoalPatch {
-    Attacker { goal: u64, attacker: u64 },
+    Target { goal: u64, change: super::goal_attack::TargetChange },
+    EndAttack(u64),
+    ReplacePatient { goal: u64, old: u64, new: u64 },
+    PublishAttack(super::goal_attack::TargetCommit),
     Healee { goal: u64, target: u64 },
+    Body { goal: u64, state: Option<GoalKind> },
 }
 
 impl GoalMutation for GoalPatch {
-    type Pending = ();
+    type Pending = Option<(crate::units::step::FinalRelease, Self)>;
 
-    fn prepare_in(self, world: &mut crate::World) {
-        let (destination, state) = match self {
-            Self::Attacker { goal, attacker } => {
-                let mut state = GoalRecord::in_world(world, goal).attack();
-                state.attacker = attacker;
-                (goal, GoalKind::AttackUnit(state))
-            }
-            Self::Healee { goal, target } => {
-                let mut state = GoalRecord::in_world(world, goal).heal();
-                state.target = target;
-                state.elapsed = 0;
-                world.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
-                if let Some(key) = world.units().id_of_handle(target) {
-                    crate::units::step::UnitStep::retained(world, key).retain();
+    fn prepare_in(mut self, world: &mut crate::World) -> Self::Pending {
+        loop {
+            let (old, next) = match self {
+                Self::Target { goal, change } => {
+                    let (old, commit) = change.resolve(world, goal)?;
+                    (old, Self::PublishAttack(commit))
                 }
-                return;
+                Self::EndAttack(goal) => {
+                    (super::goal_attack::end_attack(world, goal), Self::Body { goal, state: None })
+                }
+                Self::ReplacePatient { goal, old, new } => {
+                    if GoalRecord::in_world(world, goal).heal().target != old {
+                        return None;
+                    }
+                    (old, Self::Healee { goal, target: new })
+                }
+                Self::PublishAttack(commit) => {
+                    commit.prepare_in(world);
+                    return None;
+                }
+                Self::Healee { goal, target } => {
+                    let mut state = GoalRecord::in_world(world, goal).heal();
+                    state.target = target;
+                    state.elapsed = 0;
+                    world.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
+                    if let Some(key) = world.units().id_of_handle(target) {
+                        crate::units::step::UnitStep::retained(world, key).retain();
+                    }
+                    return None;
+                }
+                Self::Body { goal, state } => {
+                    world.goals_mut().replace_kind_state(goal, state);
+                    return None;
+                }
+            };
+            if let Some(release) = crate::units::step::FinalRelease::take(world, old) {
+                return Some((release, next));
             }
-        };
-        world.goals_mut().set_kind_state(destination, state);
+            self = next;
+        }
+    }
+}
+
+impl GoalPatch {
+    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        while let Some((release, next)) = self.commit_for(owner) {
+            #[cfg(not(test))]
+            release.finish(owner);
+            #[cfg(test)]
+            let _ = release;
+            self = next;
+        }
     }
 }
 
 pub(crate) fn set_goal_kind_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, kind: GoalKind) {
-    GoalBody { destination: goal, state: Some(kind) }.commit_for(owner);
+    GoalPatch::Body { goal, state: Some(kind) }.run(owner);
 }
 
 pub(super) fn ground_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> GroundGoal {
@@ -562,7 +586,7 @@ pub fn ground_create(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64,
 }
 
 pub fn goal_drop(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
-    GoalBody { destination: goal, state: None }.commit_for(owner);
+    GoalPatch::Body { goal, state: None }.run(owner);
 }
 
 #[cfg(test)]

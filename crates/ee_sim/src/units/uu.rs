@@ -1689,47 +1689,51 @@ pub(super) fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Til
 /// plain junction piece (frame set 11) facing south.
 pub fn make_wall_junctions<H: UnitEdits + ?Sized>(h: &mut H, units: &[u64], placed: &[Tile], player: u64, map: u64) {
     for &u in units {
-        let count = h.read_placement(|reader| {
-            let unit = reader.record(u);
-            let x = unit.tile_x() as u32;
-            let y = unit.tile_y() as u32;
-            let mut count = 0u32;
-            let mut nx = x.wrapping_sub(1);
-            while nx <= x.wrapping_add(1) {
-                let mut ny = y.wrapping_sub(1);
-                while ny <= y.wrapping_add(1) {
-                    if !(nx == x && ny == y) {
-                        for other in reader.occupants(map, [nx as i32, ny as i32]) {
-                            if other == 0 {
-                                continue;
-                            }
-                            let o = reader.record(other);
-                            if o.0.player == player && o.hit_points() > 0 && o.class().is_wall() {
-                                count += 1;
-                            }
-                        }
-                    }
-                    ny = ny.wrapping_add(1);
-                }
-                nx = nx.wrapping_add(1);
-            }
-            for t in placed.iter().rev() {
-                let dx = (t[0] as u32).wrapping_sub(x) as f32;
-                let dy = (t[1] as u32).wrapping_sub(y) as f32;
-                if dx.abs() <= 1.0 && dy.abs() <= 1.0 {
-                    count += 1;
-                }
-            }
-            count
-        });
-        if count < 3 {
-            continue;
+        if h.read_placement(|reader| wall_junction(reader, u, placed, player, map)) {
+            install_junction(h, u);
         }
-        h.set_animation(u, 0xb);
-        let mut m = h.read_placement(|reader| reader.transform(u));
-        m.set_orientation(RotationOrder::Ypr, 0.0, 0.0, 0.0);
-        h.set_transformation(u, &m);
     }
+}
+
+pub(super) fn wall_junction(reader: &mut dyn PlacementReader, u: u64, placed: &[Tile], player: u64, map: u64) -> bool {
+    let unit = reader.record(u);
+    let x = unit.tile_x() as u32;
+    let y = unit.tile_y() as u32;
+    let mut count = 0u32;
+    let mut nx = x.wrapping_sub(1);
+    while nx <= x.wrapping_add(1) {
+        let mut ny = y.wrapping_sub(1);
+        while ny <= y.wrapping_add(1) {
+            if !(nx == x && ny == y) {
+                for other in reader.occupants(map, [nx as i32, ny as i32]) {
+                    if other == 0 {
+                        continue;
+                    }
+                    let o = reader.record(other);
+                    if o.0.player == player && o.hit_points() > 0 && o.class().is_wall() {
+                        count += 1;
+                    }
+                }
+            }
+            ny = ny.wrapping_add(1);
+        }
+        nx = nx.wrapping_add(1);
+    }
+    for t in placed.iter().rev() {
+        let dx = (t[0] as u32).wrapping_sub(x) as f32;
+        let dy = (t[1] as u32).wrapping_sub(y) as f32;
+        if dx.abs() <= 1.0 && dy.abs() <= 1.0 {
+            count += 1;
+        }
+    }
+    count >= 3
+}
+
+pub(super) fn install_junction(h: &mut (impl UnitEdits + ?Sized), u: u64) {
+    h.set_animation(u, 0xb);
+    let mut m = h.read_placement(|reader| reader.transform(u));
+    m.set_orientation(RotationOrder::Ypr, 0.0, 0.0, 0.0);
+    h.set_transformation(u, &m);
 }
 
 // ---- the standing of units on a site ----

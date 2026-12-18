@@ -206,11 +206,6 @@ pub mod game {
         }
     }
     impl objeval::ObjectHost for EeScenarioHost<'_> {
-        fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
-            let id = elem_id(self.ctx.host().object);
-            self.scene.edit(|edit| edit.evaluate_object(id, scan, resume, self.scene.capturing()))
-        }
-
         fn shuffle(&mut self, items: &mut [u32]) {
             crate::units::uu_direct::ai_random_shuffle(items, |low, high| self.scene.draw(low, high));
         }
@@ -250,26 +245,79 @@ pub mod game {
         evaluate_selected(scene, include_dead, |records, seed| {
             Some((objeval::Start::at(&records.current_lists(), index, seed)?, ()))
         })
-        .map(|(result, ())| result)
     }
 
-    /// Resolve token IDs, dialogue speakers or indexed objects together with
-    /// their first scan. Resume outside the edit for draws and nested effects.
-    pub(in crate::scenario) fn evaluate_selected<T>(
+    pub(in crate::scenario) fn evaluate_selected(
+        scene: v::ScenarioContext<'_>,
+        include_dead: bool,
+        select: impl FnOnce(v::ScenarioRecords<'_>, Option<u32>) -> Option<(objeval::Start, ())>,
+    ) -> Option<bool> {
+        evaluate_then(scene, include_dead, select, None::<fn(v::ScenarioEdit<'_, '_>, ())>)
+    }
+
+    /// Selection, resumed scans and token or dialogue lookups share one
+    /// edit loop. Only the completed object can be read, after any capture
+    /// or queued output has had an opportunity to change its members.
+    pub(in crate::scenario) fn evaluate_then<T>(
         scene: v::ScenarioContext<'_>,
         include_dead: bool,
         select: impl FnOnce(v::ScenarioRecords<'_>, Option<u32>) -> Option<(objeval::Start, T)>,
-    ) -> Option<(bool, T)> {
-        let seed = scene.capturing().then(|| scene.seed());
-        let objeval::Evaluation { start, scan, boundary, inputs } =
-            scene.edit(|edit| edit.start_scan(include_dead, seed, select))?;
-        let mut ctx = EeScenarioHostContext { object: elem_ptr(start.id), ..Default::default() };
-        let mut h = host(&mut ctx, scene.for_object());
-        let result = objeval::finish(&mut h, scan, boundary);
-        if let Some(before) = start.before {
-            cap::ee_scenario_cap_object_end(scene, start.id, include_dead, result, &before);
+        mut finish: Option<impl FnOnce(v::ScenarioEdit<'_, '_>, T)>,
+    ) -> Option<bool> {
+        use objeval::{Boundary, Evaluation, Resume, Scan};
+        enum Phase<S, T> {
+            Select(S),
+            Resume(crate::ids::ScenarioElementId, Option<sm_capture::EeScenarioCapObjectBefore>, Scan, Resume, T),
+            Finish(bool, T),
         }
-        Some((result, inputs))
+        let seed = scene.capturing().then(|| scene.seed());
+        let mut phase = Phase::Select(select);
+        let mut ctx = EeScenarioHostContext::default();
+        loop {
+            let next = scene.edit(|mut edit| {
+                let (id, before, scan, boundary, inputs) = match phase {
+                    Phase::Select(select) => {
+                        let Evaluation { start, scan, boundary, inputs } =
+                            edit.start_scan(include_dead, seed, select)?;
+                        (start.id, start.before, scan, boundary, inputs)
+                    }
+                    Phase::Resume(id, before, mut scan, resume, inputs) => {
+                        let boundary = edit.evaluate_object(id, &mut scan, resume, scene.capturing());
+                        (id, before, scan, boundary, inputs)
+                    }
+                    Phase::Finish(result, inputs) => {
+                        finish.take().expect("post-evaluation work")(edit, inputs);
+                        return Some(Break(result));
+                    }
+                };
+                if let Boundary::Complete(result) = boundary {
+                    if before.is_none() && !edit.has_outputs() {
+                        if let Some(finish) = finish.take() {
+                            finish(edit, inputs);
+                        }
+                        return Some(Break(result));
+                    }
+                }
+                Some(Continue((id, before, scan, boundary, inputs)))
+            })?;
+            let (id, before, scan, boundary, inputs) = match next {
+                Break(result) => return Some(result),
+                Continue(evaluation) => evaluation,
+            };
+            ctx.object = elem_ptr(id);
+            phase = match boundary.resolve(&mut host(&mut ctx, scene.for_object()), &scan) {
+                Continue(resume) => Phase::Resume(id, before, scan, resume, inputs),
+                Break(result) => {
+                    if let Some(before) = before {
+                        cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before);
+                    }
+                    if finish.is_none() {
+                        return Some(result);
+                    }
+                    Phase::Finish(result, inputs)
+                }
+            }
+        }
     }
 
     /// `EESMObject::PickUnitType`.
@@ -549,26 +597,7 @@ pub mod game {
     /// `EESMEffect::CreateUnits`: on its own effect run, the effect's object (none: nothing); create.rs's units, which
     /// become the object's units when it made any.
     pub(crate) fn ee_scenario_en_effect_create_units(scene: v::ScenarioContext<'_>, e: *mut c_void) {
-        with_run(e, scene, |h| {
-            use crate::scenario::create::{create_new, Creation, Step};
-            let mut creation = Creation::new(elem_id(e));
-            while let Some((object, step)) = scene.records(|records| creation.advance(&records)) {
-                h.ctx.host_mut().object = elem_ptr(object);
-                match step {
-                    Step::Create { index, fields } => {
-                        create_new(h, index, &fields);
-                        let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
-                        if !created.is_empty() {
-                            scene.edit(|edit| edit.object(object, objeval::ObjectEdit::Created(created)));
-                        }
-                        break;
-                    }
-                    Step::Copy(unit) => {
-                        crate::scenario::placement_effects::create_unit(h, unit.player, unit.class, Some(unit.index))
-                    }
-                }
-            }
-        });
+        with_run(e, scene, |h| crate::scenario::placement_effects::create_batch(h, elem_id(e)));
     }
 
     /// The scheduled message remains valid across nested evaluations.

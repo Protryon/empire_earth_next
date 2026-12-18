@@ -6,6 +6,7 @@ use crate::units::goal_obj::GoalFile;
 
 use crate::combat::goal_dispatch::body;
 use crate::units::rust_goal::GoalAction;
+use crate::units::FinalRelease;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
@@ -473,4 +474,29 @@ fn load(h: &mut impl GoalHost, goal: u64) -> i32 {
 fn destroy(h: &mut impl GoalHost, goal: u64) {
     let state = heal_of_for(h.session(), goal);
     destroy_patient(h, goal, state)
+}
+
+#[test]
+fn patient_is_visible_during_last_release_and_keeps_the_reentrant_location() {
+    use crate::combat::goal_objects::GoalPatch;
+    let mut w = world();
+    let [old, new] = w.actors;
+    let goal = w.new_goal();
+    create(&mut w, goal, old);
+    let next = w.session().update(|world| {
+        let key = world.units().id_of_handle(old).unwrap();
+        assert_eq!(world.units_mut().release_holder(key), Some(1));
+        let (_, next) = GoalPatch::ReplacePatient { goal, old, new }.prepare_in(world).expect("last holder");
+        let mut observed = GoalRecord::in_world(world, goal).heal();
+        assert_eq!(observed.target, old);
+        observed.location = bits([42., 11., 3.]);
+        observed.elapsed = 517;
+        world.goals_mut().set_kind_state(goal, GoalKind::Heal(observed));
+        next
+    });
+    assert_eq!(w.refs(new), 0);
+    next.run(w.session());
+    let state = heal_of_for(w.session(), goal);
+    assert_eq!((state.target, state.elapsed, state.location), (new, 0, bits([42., 11., 3.])));
+    assert_eq!(w.refs(new), 1);
 }

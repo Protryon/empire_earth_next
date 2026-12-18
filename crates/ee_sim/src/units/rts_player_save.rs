@@ -9,6 +9,7 @@
 
 #![allow(non_snake_case)]
 use super::dop_records::RecordUpdate;
+use super::dop_repair::{BeginRepair, PendingRepair};
 use super::player::PlayerQuery;
 use super::player_objects::EeRtsUnitBucket;
 use super::player_save::SavedUnit;
@@ -34,7 +35,7 @@ trait PlayerRecordIo {
     fn save_name(&mut self, player: &Player) -> ee_base::fs::Result<()>;
     fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>>;
     fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32);
-    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64);
+    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64, repair: Option<PendingRepair>);
     type Pause;
     type Resume;
     fn write_section(
@@ -128,14 +129,15 @@ impl UnitPlan {
 
 enum LoadAction {
     Unit(UnitPlan),
-    Repair(u64),
+    Repair(u64, Option<PendingRepair>),
     AddPending,
     Done(i32),
 }
 
 struct RosterLoad<'a, S> {
     stream: &'a mut S,
-    version: Option<(u32, u32)>,
+    version: (u32, u32),
+    read_header: bool,
     buckets: u32,
     remaining: u32,
     count: u32,
@@ -151,7 +153,8 @@ impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
     /// unit operations and pending registration need a callback boundary.
     fn apply(self, world: &mut crate::World, player: u64) -> LoadAction {
         let stream = &mut *self.stream;
-        if let Some((major, minor)) = self.version.take() {
+        if std::mem::take(&mut self.read_header) {
+            let (major, minor) = self.version;
             let header = load_header(stream, world.player_by_handle_mut(player).expect("loading player"), major, minor);
             if let Err(e) = header {
                 return LoadAction::Done(e.code());
@@ -169,7 +172,10 @@ impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
         }
         if let Some((plan, unit)) = self.loaded.take() {
             if let Some(stand_in) = plan.finish(world, player, unit) {
-                return LoadAction::Repair(stand_in);
+                // Recording the ID only mutates the list. Start link repair in
+                // the same borrow, before an idle action or goal can reenter.
+                let repair = BeginRepair(self.version).apply(world, stand_in);
+                return LoadAction::Repair(stand_in, repair);
             }
         }
         while self.result == OK {
@@ -358,8 +364,10 @@ impl PlayerRecordIo for PlayerRecord {
         };
         (unit, super::unit_file::load_unit(owner, unit, self.0))
     }
-    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64) {
-        super::unit_calls::game::repair_pointers(owner, unit, self.0.major, self.0.minor);
+    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64, repair: Option<PendingRepair>) {
+        if let Some(repair) = repair {
+            repair.finish(owner);
+        }
         super::unit_calls::game::clear(owner, unit);
         super::cu_fwd_view::release_unit_ref_in(owner, unit);
     }
@@ -397,7 +405,8 @@ pub(super) fn ee_units_rts_player_load(
 fn load_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo, version: (u32, u32)) -> i32 {
     let mut roster = RosterLoad {
         stream,
-        version: Some(version),
+        version,
+        read_header: true,
         buckets: BUCKETS,
         remaining: 0,
         count: 0,
@@ -412,7 +421,7 @@ fn load_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecor
                 roster.loaded = Some((plan, unit));
                 roster.result = result;
             }
-            LoadAction::Repair(unit) => roster.stream.repair_stand_in(owner, unit),
+            LoadAction::Repair(unit, repair) => roster.stream.repair_stand_in(owner, unit, repair),
             LoadAction::AddPending => roster.stream.add_pending(owner, player),
             LoadAction::Done(result) => return result,
         }
@@ -642,6 +651,8 @@ mod tests {
                 if self.stand_in {
                     assert_eq!(plan, UnitPlan::ComplexStandIn);
                     u.rts.mUnitID = 45;
+                    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    u.complex.mCurrentResearch = 12;
                 } else {
                     assert!(matches!(plan, UnitPlan::Class(_)));
                 }
@@ -651,8 +662,14 @@ mod tests {
             self.loaded_units += 1;
             (unit, if self.stand_in { 7 } else { OK })
         }
-        fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64) {
-            owner.inspect(|world| assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, 45));
+        fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64, repair: Option<PendingRepair>) {
+            assert_eq!(repair.expect("complex stand-in").unit, unit);
+            owner.inspect(|world| {
+                let record = world.units().get_by_handle(unit).unwrap();
+                assert_eq!(record.rts.mUnitID, 45);
+                // The classless reset must precede this callback even on a short read.
+                assert_eq!(record.complex.mCurrentResearch, 100000);
+            });
             self.log.push(Repair);
         }
         type Pause = ();

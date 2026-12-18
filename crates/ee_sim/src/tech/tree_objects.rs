@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn two_world_owners_isolate_store_and_tree_object_queries_without_global_hooks() {
-        use crate::tech::{civ, nodes::EeTechTreeRecord, tech_ids};
+        use crate::tech::{nodes::EeTechTreeRecord, tech_ids};
         use crate::world::unit_class_fields::ButtonHandle;
 
         let first = TestOwner::new();
@@ -509,12 +509,12 @@ mod tests {
         assert_eq!(tree_a, tree_b);
         assert_eq!(node_a, node_b);
 
-        let a = tech_ids::epoch_titles_in(&first);
-        let b = tech_ids::epoch_titles_in(&second);
-        assert_eq!((a.count, a.title_id(1)), (4, 41001));
-        assert_eq!((b.count, b.title_id(1)), (7, 42001));
-        assert_eq!(civ::catalog_in(&first).powers_category, 120);
-        assert_eq!(civ::catalog_in(&second).powers_category, 340);
+        for (store, expected) in [(&first, (4, 41001, 120)), (&second, (7, 42001, 340))] {
+            (store as &dyn GameWorld).inspect(|world| {
+                let titles = world.tech().epoch_titles();
+                assert_eq!((titles.count, titles.title_id(1), world.tech().civ_tables().powers_category), expected);
+            });
+        }
 
         for (owner, player, tree, node, epoch, cost) in
             [(&first, player_a, tree_a, node_a, 2, 120), (&second, player_b, tree_b, node_b, 5, 340)]

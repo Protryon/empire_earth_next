@@ -239,6 +239,9 @@ impl super::group_host::GroupWorld for World {
 }
 
 impl World {
+    fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        f(&mut self.arena.0.try_lock().unwrap())
+    }
     fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self) -> R) -> R {
         read(&self.arena.0.try_lock().unwrap(), self)
     }
@@ -248,9 +251,6 @@ impl GroupHost for World {
     type Records = Self;
     fn records<'a>(&'a self, _world: &'a crate::World) -> &'a Self {
         self
-    }
-    fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        f(&mut self.arena.0.try_lock().unwrap())
     }
     fn unlink_active(&mut self, group: G, count: usize) -> Option<u64> {
         for index in 0..count {
@@ -425,6 +425,10 @@ impl GroupHost for World {
         self.lists.entry((player, list)).or_default().push(group);
     }
     fn end_order(&mut self, group: u64, end: OrderEnd) {
+        if let OrderEnd::Install { goal, queued, action } = end {
+            self.update_world(|world| install_goal::<Self>(world, group as G, goal, queued, action));
+            return;
+        }
         if let OrderEnd::FinishPending(player) = end {
             self.player_groups_push(player, GroupList::Pending, group);
         }
@@ -1696,7 +1700,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
         };
         self.complex_order.get(i).copied().unwrap_or_default()
     }
-    fn swap_player_lists(&mut self, player: u64, old: u64, new: u64) {
+    fn swap_player_lists(&mut self, swap: super::player_lists::PlayerListSwap) {
+        let super::player_lists::PlayerListSwap { player, old, new } = swap;
         self.log.push(format!("body unbuilt_wall {new:#x} 0 0"));
         if self.answer("unbuilt_wall") != 0 && self.list_op(player, PlayerList::Sites, ListOp::Has(new)) == 0 {
             self.list_op(player, PlayerList::Sites, ListOp::Add(new));

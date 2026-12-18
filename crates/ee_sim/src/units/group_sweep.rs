@@ -547,7 +547,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 
 /// Execute the same typed bodies as the live entry points, but require a case-owned dry host.
 fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<'_, impl crate::units::dry::SweepReads>) {
-    use crate::units::{boarding, commands, group, hack, rally, research};
+    use crate::units::{boarding, commands, group, hack, rally};
     let selection = host.selection();
     let (x, y) = (c.x, c.y);
     match c.body {
@@ -592,9 +592,7 @@ fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<'_, impl crate::u
         SWEEP_STOP_ACTIVE_GROUP => rally::stop_active_group(host, selection),
         SWEEP_LOAD_GARRISON => boarding::load_garrison(host, player, selection, c.target as u32),
         SWEEP_LOAD_TRANSPORT => boarding::load_transport(host, player, selection, c.target as u32, c.caster),
-        SWEEP_RESEARCH_TECHNOLOGY => {
-            research::research_technology(host, player, selection, c.target as u32, c.technology, c.queued)
-        }
+
         SWEEP_HACK_A_NEW_UNIT => {
             hack::hack_new_unit(host, player, c.technology, x, y, i64::from(c.target));
         }
@@ -813,7 +811,13 @@ impl GroupSweep {
         self.visit(|player, index, c, units| {
             let player = player as *mut c_void;
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
-            run_body(c, HostRef(player), &mut host);
+            if c.body == SWEEP_RESEARCH_TECHNOLOGY {
+                arena.inspect(|mut world| {
+                    host.research(&mut world, HostRef(player), c.target as u32, c.technology, c.queued)
+                });
+            } else {
+                run_body(c, HostRef(player), &mut host);
+            }
             let (log, mismatches) = host.finish();
             owner.commit(SWEEP_TAG, &record(c, index, units, &log, mismatches));
             if mismatches != 0 {
