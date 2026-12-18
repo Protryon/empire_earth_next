@@ -92,6 +92,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         row(0xd, 0),
         row(0x29, 0),
         row(0x2e, 1000),
+        row(0x3a, 2000),
     ]);
     (world, units)
 }
@@ -743,17 +744,22 @@ fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() 
     }
 
     let mut bytes = Vec::new();
-    words(&mut bytes, &[11, 5]);
+    words(&mut bytes, &[12, 6]);
     for (kind, index, unit, handle, keeps_unit) in [
         (0xd, 6, 1, 1, true),
         (0x29, 7, 1, 3, false),
         (0xd, 6, 1, 5, false),
         (0xd, 6, 41, 8, true), // stale unit, discarded at repair
         (0x2e, 8, 1, 11, false),
+        (0x3a, 9, 2, 12, false),
     ] {
         words(&mut bytes, &[kind, index, 0, 0, unit, handle]);
         bytes.push(u8::from(keeps_unit));
         match kind {
+            0x3a => {
+                bytes.extend([0; 80]); // transform, radius and velocity
+                words(&mut bytes, &[1000f32.to_bits(), 0, 0]); // one second left
+            }
             0x29 => bytes.extend([0; 98]),     // transform, radius, farm fields
             0xd => words(&mut bytes, &[0; 6]), // empty sprite list and age
             _ => {
@@ -775,14 +781,15 @@ fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() 
     flush_world(store.as_ref());
     let holders = || store.inspect(|w| [old, new].map(|key| w.units().holders(key).unwrap()));
     // The farm and the pinned glow stayed with the original.
-    assert_eq!(holders(), [3, 3]);
+    assert_eq!(holders(), [3, 4]);
     store.update(|w| {
         queue_two_ticks(w);
         w.units_mut().get_mut(old).unwrap().unit.mHitPoints = 0;
     });
     let mut server = Server::default();
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
-    assert_eq!(holders(), [1, 2]);
+    // Emitter survives at exactly its duration and expires on the next step.
+    assert_eq!(holders(), [1, 3]);
     store.update(|w| w.destroy_effect(EffectHandle(5)));
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
     assert_eq!(holders(), [1, 1]);

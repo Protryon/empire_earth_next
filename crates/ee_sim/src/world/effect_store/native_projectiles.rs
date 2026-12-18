@@ -187,6 +187,11 @@ fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) ->
                 .ok_or("missing native particle definition")?;
             binding.attachment = Some(Attachment::Particle { age, last_time, duration });
         }
+        0x3a => {
+            skip(input, 12)?;
+            binding.attachment = Some(Attachment::Emitter { time: scalar(input)? });
+            skip(input, 8)?;
+        }
         0x21 | 0x26 => {
             shot.position = scalar(input)?;
             shot.speed = scalar(input)?;
@@ -284,8 +289,8 @@ impl World {
             };
             match kind {
                 0x2a | 0x3d => footprints.push(SavedFootprint::read(&mut input.0, handle, kind)?),
-                0x21 | 0x26 | 0x40 | 0xf | 0x10 | 0xd | 0x29 | 0x2e => {
-                    if unit == u32::MAX && matches!(kind, 0x2e | 0xd | 0x29) {
+                0x21 | 0x26 | 0x40 | 0xf | 0x10 | 0xd | 0x29 | 0x2e | 0x3a => {
+                    if unit == u32::MAX && matches!(kind, 0x2e | 0xd | 0x29 | 0x3a) {
                         visual(&mut input, kind)?;
                         continue;
                     }

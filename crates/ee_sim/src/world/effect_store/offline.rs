@@ -34,11 +34,12 @@ impl Drop for Graphic {
 enum Attachment {
     Glow,
     Farm,
+    Emitter { time: f32 },
     Particle { age: f32, last_time: f32, duration: u32 },
 }
 
 impl Attachment {
-    fn expired(self, world: &crate::World, unit: UnitId, tick: EffectTick) -> bool {
+    fn expired(&mut self, world: &crate::World, unit: UnitId, graphic: usize, tick: EffectTick) -> bool {
         let Some(owner) = world.units().get(unit) else { return true };
         match self {
             Self::Glow => owner.unit.mHitPoints == 0,
@@ -48,9 +49,30 @@ impl Attachment {
                         crate::units::dm_body::has_doppelganger(world, tile.as_handle(), owner.as_handle())
                     })
             }
+            Self::Emitter { time } => {
+                let Some(fields) = world.shared.graphic_effects.read(graphic, |row| row.fields) else { return true };
+                let complex = owner.unit.mComplexUnit.and_then(|id| world.units().get(id));
+                let unit = super::emitter::EmitterUnit {
+                    has_unit: true,
+                    complex: complex.is_some(),
+                    dead: complex
+                        .and_then(|c| crate::world::UnitView::from_world_handle(world, c.as_handle()))
+                        .is_some_and(|c| c.command_type() == crate::unit_ids::EEUnitActionID::kActionDead as u32),
+                    hit_points: complex.unwrap_or(owner).unit.mHitPoints,
+                    ..Default::default()
+                };
+                let mut emitter = super::emitter::Emitter { time: *time, ..Default::default() };
+                emitter.begin(tick.tick_seconds);
+                *time = emitter.time;
+                unit.expired(*time, fields.mDuration, fields.mFlag2, fields.mEndsWithUnitOrDuration)
+            }
             Self::Particle { age, last_time, duration } => {
-                let mut particle =
-                    super::particle::Particle { age, last_time, duration: duration as f32, ..Default::default() };
+                let mut particle = super::particle::Particle {
+                    age: *age,
+                    last_time: *last_time,
+                    duration: *duration as f32,
+                    ..Default::default()
+                };
                 matches!(particle.step(GraphicKind(0x2e), tick.game_clock), super::lifetime::Motion::Finished)
             }
         }
@@ -316,10 +338,13 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
                 }
             }
             EffectAction::Step(key, tick) => {
-                let held = projectiles.holders.get(&key).expect("indexed effect");
-                if let Some(lifetime) = held.binding.attachment {
-                    let (unit, handle) = (held.attachment, held.handle);
-                    update.complete(lifetime.expired(world, unit, tick).then_some(handle));
+                let held = projectiles.holders.get_mut(&key).expect("indexed effect");
+                if let Some(mut lifetime) = held.binding.attachment.take() {
+                    let (unit, handle, graphic) = (held.attachment, held.handle, held.graphic.handle);
+                    let expired = lifetime.expired(world, unit, graphic, tick);
+                    let held = world.offline_projectiles.as_mut()?.holders.get_mut(&key).expect("indexed effect");
+                    held.binding.attachment = Some(lifetime);
+                    update.complete(expired.then_some(handle));
                     continue;
                 }
                 if let Some(child) = tick.linked_impact {
