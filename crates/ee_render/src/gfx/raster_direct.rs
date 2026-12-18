@@ -29,7 +29,7 @@ use crate::renderer::textures::{AnimatedTextures, MaterialTexture, TexturesHeld}
 
 /// The renderer's tables a draw list's model, material and texture operations act on: the models built in Rust, the
 /// animated textures, the 3D scene's draw state and (live) the model store a built model's draws leave entries in.
-/// The live ones are the renderer's ([`with_live`]); the tests' are a `LogRaster`'s own ([`TestTables`]).
+/// The live ones are the renderer's; the tests' are a `LogRaster`'s own ([`TestTables`]).
 pub(crate) struct RasterTables<'a> {
     pub(crate) built: &'a mut BuiltModels,
     pub(crate) animated: TexturesHeld<'a, AnimatedTextures>,
@@ -38,18 +38,6 @@ pub(crate) struct RasterTables<'a> {
     pub(crate) media: &'a mut RoMedia,
     /// The loaded models (the session's model cache).
     pub(crate) models: &'a ModelCache,
-}
-
-/// `f` on the renderer's tables (the graphics thread's renderer, under the system's lock).
-#[cfg(not(test))]
-pub(crate) fn with_live<R>(f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
-    crate::renderer::system::with_renderer(|r| f(&mut r.raster_tables()))
-}
-
-// the test builds have no renderer: no live list is made there
-#[cfg(test)]
-pub(crate) fn with_live<R>(_: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
-    crate::gfx::raster::no_system::locked()
 }
 
 /// The tests' tables (a `LogRaster`'s, shared by its draw lists).
@@ -82,11 +70,6 @@ impl TestTables {
             models: &self.models,
         }
     }
-}
-
-/// A built model's `Dereference` (effect_obj.rs), on the renderer's tables.
-pub(crate) fn dereference_built(id: BuiltModelId) {
-    with_live(|t| t.dereference_built(id));
 }
 
 /// `GetFrameTexture(frame)` (format 0) of a texture with `frame` in its frames: frame 0 is the texture itself, any
@@ -543,21 +526,6 @@ impl RasterTables<'_> {
             tags.set_color(&CacheModels(self.models), part as usize, [c.red, c.green, c.blue]);
         }
     }
-}
-
-// ---- the 3D scene's draw state (the renderer's, R4 step 5 part 2)
-
-/// The 3D scene's draw state, to read or set (the effects' and units' render states, ambient and fog): the renderer's,
-/// for the callers outside a draw list (effect_batch.rs's recorder, the table's scene reads).
-#[cfg(not(test))]
-pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
-    crate::gx::ffi::with_renderer(|r| f(r.scene_state_mut()))
-}
-
-// the test builds have no renderer: the tests' recorders carry their own scene state (effect_batch.rs)
-#[cfg(test)]
-pub(crate) fn scene<R>(_: impl FnOnce(&mut SceneState) -> R) -> R {
-    crate::gfx::raster::no_system::locked()
 }
 
 #[cfg(test)]

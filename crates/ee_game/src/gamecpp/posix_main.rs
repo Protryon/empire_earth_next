@@ -144,8 +144,9 @@ pub fn run(args: &[String]) -> i32 {
 
 #[cfg(not(test))]
 fn smoke_test() -> i32 {
+    use crate::graphics_owner::with_gx;
     use ee_render::dx7::api::{Gx, IRect, PixelFormat, SurfaceDesc};
-    use ee_render::dx7::gx::{with_gx, SystemGx};
+    use ee_render::dx7::gx::SystemGx;
     use ee_render::gx::abi::*;
     use sys as plat;
 

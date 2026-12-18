@@ -1,9 +1,8 @@
 //! The render objects' media (the units', the terrain's and the shadows' textures and built models: were statics of
 //! ro_units.rs, ro_terrain.rs and shadows.rs, the original's 0x5294e0.., 0x5293f4.. and 0x529098): the renderer's,
-//! reached through a draw list's tables ([`crate::gfx::draw_list::DrawList::media`]) or, outside one, [`live`].
+//! reached through a draw list's tables ([`crate::gfx::draw_list::DrawList::media`]).
 
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::BuiltModelId;
 
 /// The media the render objects load and draw with.
@@ -30,9 +29,4 @@ pub(crate) fn keep(model: EeGfxModel) -> Option<BuiltModelId> {
         EeGfxModel::Built(id) => Some(id),
         EeGfxModel::None | EeGfxModel::Loaded(_) => None,
     }
-}
-
-/// `f` on the renderer's media (outside a draw list: the game's views, the effects' command textures).
-pub(crate) fn live<R>(f: impl FnOnce(&mut RoMedia) -> R) -> R {
-    crate::gfx::raster_direct::with_live(|t: &mut RasterTables<'_>| f(t.media))
 }

@@ -139,6 +139,7 @@ fn world_once() {
             terrain,
             // a raster table of answers never called (the tests draw nothing)
             raster: Box::leak(Box::new(EeGfxRaster {
+                graphics: || crate::gfx::raster::no_system::locked(),
                 lighting: unused(),
                 model_draw: unused(),
                 camera: unused(),

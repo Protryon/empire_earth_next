@@ -407,8 +407,7 @@ fn shutdown_persistents(_: bool) {
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::create_planes);
+    super::ro_raster::media(ee_render::gfx::effect_batch::create_planes);
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -416,11 +415,10 @@ pub(super) fn create_plane_models() {
 pub fn ee_gamecpp_startup_load_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::load();
-    create_plane_models();
-    super::ro_units::ee_gamecpp_ru_load_media();
-    super::ro_views::create_sky_model();
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, |l| {
+    super::ro_raster::media(|l| {
+        ee_render::gfx::effect_batch::create_planes(l);
+        super::ro_units::ee_gamecpp_ru_load_media(l);
+        super::ro_views::create_sky_model(l);
         ee_render::gfx::shadows::create_shadow_model(l);
     });
 }
@@ -429,12 +427,12 @@ pub fn ee_gamecpp_startup_load_media() {
 pub fn ee_gamecpp_startup_unload_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::release_planes);
-    super::ro_units::ee_gamecpp_ru_release_media();
-    super::ro_views::release_sky_models();
-    // SAFETY: the same
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::shadows::release_shadow_model);
+    super::ro_raster::media(|l| {
+        ee_render::gfx::effect_batch::release_planes(l);
+        ee_render::gfx::ro_units::release_media(l);
+        super::ro_views::release_sky_models(l);
+        ee_render::gfx::shadows::release_shadow_model(l);
+    });
 }
 
 /// The game's data search path (`gDataPath`). The managers it is handed to keep their own references; searches and
@@ -719,7 +717,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
-    crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
+    crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = crate::graphics_owner::media().models.remove_all();
@@ -796,9 +794,9 @@ pub fn ee_gamecpp_startup_change_screen(
         super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
         super::app_direct_ops::screen_release_window();
         ee_render::gfx::effect_batch::release_vertices();
-        crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
+        crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     }
-    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
+    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 2978);
     let r = super::app_direct_ops::screen_capture();
     verify(r == KESE_OK, 2987);
@@ -879,7 +877,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         select_rasterizer(0);
         super::app_direct_ops::pref_set_rasterizer_name();
     }
-    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
+    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 3402);
     let screens = super::rast::rast().screen_count() as i64;
     let screen_id = crate::gamecpp::records::with_settings_mut(|s| {

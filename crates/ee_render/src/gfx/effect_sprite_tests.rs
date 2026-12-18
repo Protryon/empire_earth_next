@@ -65,9 +65,6 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn object_media(&mut self) -> i32 {
         self.calls.push("media".into());
         self.media

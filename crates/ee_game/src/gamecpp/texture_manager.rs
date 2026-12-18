@@ -118,7 +118,7 @@ impl Drop for Manager {
 
 /// The graphics system for the manager's calls, which run off the graphics thread (lent: [`crate::rts::graphics`]).
 fn lend<R>(f: impl FnOnce(&mut dyn ee_render::dx7::api::Gx) -> R) -> R {
-    crate::rts::graphics::with_lent_gx(|gx| f(gx))
+    crate::graphics_owner::with_gx(|gx| f(gx))
 }
 
 /// `f` with the live manager's calls held off: a texture's last reference, given back on another thread, changes its

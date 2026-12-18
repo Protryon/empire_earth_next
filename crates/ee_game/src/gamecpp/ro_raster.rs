@@ -79,6 +79,7 @@ fn can_modulate_alpha() -> bool {
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
 static RASTER: EeGfxRaster = EeGfxRaster {
+    graphics: ee_render::renderer::system::Graphics::active,
     lighting: super::render_object::apply_lighting_kind_in,
     model_draw,
     camera,
@@ -105,6 +106,11 @@ pub fn raster_table() -> &'static EeGfxRaster {
     &RASTER
 }
 
+/// Run a media operation outside a frame, keeping its builds and replay in the same renderer.
+pub(crate) fn media<T>(f: impl FnOnce(&mut ee_render::gfx::draw_list::DrawList) -> T) -> T {
+    (RASTER.graphics)().access(|g| RASTER.drawn_in(g, false, f))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,7 +134,7 @@ mod tests {
         use ee_render::renderer::world2d::BarSlot;
 
         // the replay itself needs the graphics system (not in the tests): the list it would replay
-        let mut list = RASTER.list(false);
+        let mut list = ee_render::gfx::draw_list::DrawList::unread(RASTER.resources());
         let color = EeGfxColor::default();
         list.bar_set(BarSlot::Back, None, Some(&[color; 4]));
         list.bar_draw(BarSlot::Fill);

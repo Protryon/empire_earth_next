@@ -154,18 +154,12 @@ const ADDRESSING_CLAMP: u32 = 0;
 
 pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
-        let table = crate::gamecpp::ro_raster::raster_table();
-        let mut x = table.list(false);
-        x.model_reference(model);
-        ee_render::renderer::system::with_system(|g| x.replay(table, g));
+        crate::gamecpp::ro_raster::media(|x| x.model_reference(model));
     }
 }
 pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
-        let table = crate::gamecpp::ro_raster::raster_table();
-        let mut x = table.list(false);
-        x.model_dereference(model);
-        ee_render::renderer::system::with_system(|g| x.replay(table, g));
+        crate::gamecpp::ro_raster::media(|x| x.model_dereference(model));
     }
 }
 /// The main game form's events and actions released (its destructor's).

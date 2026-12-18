@@ -7,6 +7,7 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
+mod graphics_owner;
 /// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
 pub mod records;
 pub mod rts;
@@ -207,7 +208,7 @@ pub mod test_fixture;
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
-    ee_render::media::install(ee_render::media::GameMedia::new());
+    let _graphics = graphics_owner::start();
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
         return gamecpp::posix_main::run(args);
@@ -231,7 +232,7 @@ fn run_windowed(args: &[String]) -> i32 {
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
 pub fn run_sim(args: &[String]) -> i32 {
     // the headless session's own media (its model cache; it never draws)
-    ee_render::media::install(ee_render::media::GameMedia::new());
+    let _graphics = graphics_owner::start();
     #[cfg(windows)]
     {
         sim_driver::ffi::sim_main(args)

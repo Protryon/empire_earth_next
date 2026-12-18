@@ -85,8 +85,9 @@ fn texture(x: &DrawList, i: usize) -> EeGfxTexture {
 }
 
 /// The renderer's sky cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
-pub fn sky_textures() -> (EeGfxTexture, EeGfxTexture) {
-    ro_media::live(|m| (m.terrain_textures[CLOUD_TEXTURE], m.terrain_textures[STAR_TEXTURE]))
+pub fn sky_textures(g: &mut crate::gfx::raster::System) -> (EeGfxTexture, EeGfxTexture) {
+    let m = g.renderer().raster_tables().media;
+    (m.terrain_textures[CLOUD_TEXTURE], m.terrain_textures[STAR_TEXTURE])
 }
 fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
     x.media(|m| m.terrain_textures[i] = t);
@@ -178,8 +179,8 @@ pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrain
 
 /// `ReleaseSkyModels` (0x5138d2): the textures forgotten (the renderer's, kept by it: the original's texture
 /// dereferences have nothing to drop).
-pub fn release_sky_models() {
-    ro_media::live(forget_sky_textures);
+pub fn release_sky_models(x: &DrawList) {
+    x.media(forget_sky_textures);
 }
 
 fn forget_sky_textures(media: &mut ro_media::RoMedia) {

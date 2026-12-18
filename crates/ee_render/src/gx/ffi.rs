@@ -121,11 +121,6 @@ pub fn settings() -> &'static Arc<DisplaySettings> {
     SETTINGS.get_or_init(Arc::default)
 }
 
-/// `f` on the graphics system, locked (`dx7::gx::RawGx`'s way in until the system is handed down).
-pub(crate) fn with<R>(f: impl FnOnce(&mut System) -> R) -> R {
-    f(&mut system::lock())
-}
-
 /// The window size the game plays at for a render percentage (windowed: 4/5 of the display).
 pub fn game_size(percent: u32, windowed: bool) -> (u32, u32) {
     modes::game_size(&RealPlatform.display_info(), percent, windowed) // no lock: as the C++

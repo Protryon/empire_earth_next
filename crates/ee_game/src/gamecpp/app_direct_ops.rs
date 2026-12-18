@@ -97,7 +97,7 @@ mod stubs {
 mod imp {
     use core::ffi::c_void;
 
-    use crate::rts::graphics::with_lent_gx;
+    use crate::graphics_owner::with_gx;
     use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
@@ -314,7 +314,7 @@ mod imp {
                         return ee_base::fs::Error::NotFound.code() as i64;
                     };
                     let manager = manager.shell();
-                    with_lent_gx(|gx| {
+                    with_gx(|gx| {
                         (*dx7).activate_screen(
                             gx,
                             &mut *base,
@@ -333,7 +333,7 @@ mod imp {
                     let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
                     rast_on(sid)
                         .with_display(|screen| {
-                            with_lent_gx(|gx| {
+                            with_gx(|gx| {
                                 ee_render::dx7::scrobj::EeDx7Screen::capture(
                                     screen,
                                     gx,
@@ -347,7 +347,7 @@ mod imp {
                 }
                 AppCmd::ScreenReleaseWindow(sid) => {
                     rast_on(sid).with_display(|screen| {
-                        with_lent_gx(|gx| {
+                        with_gx(|gx| {
                             ee_render::dx7::scrobj::EeDx7Screen::release(
                                 screen,
                                 gx,
@@ -364,7 +364,7 @@ mod imp {
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
-                AppCmd::GeInitialize => with_lent_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
+                AppCmd::GeInitialize => with_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
                     let title = "Empire Earth: The Art of Conquest";
                     match ee_render::ge::game_hosts::create_game_window(x, y, w, h, title, flags) {
@@ -413,7 +413,7 @@ mod imp {
     }
     pub(crate) fn screen_set_mode(sid: u32, idx: u32) {
         rast_on(sid).with_display(|screen| {
-            with_lent_gx(|gx| screen.set_mode(gx, &mut RawHost, idx));
+            with_gx(|gx| screen.set_mode(gx, &mut RawHost, idx));
         });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {

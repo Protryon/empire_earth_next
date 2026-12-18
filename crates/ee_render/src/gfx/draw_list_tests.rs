@@ -115,6 +115,7 @@ fn replayed_texts_end_at_their_first_nul() {
 /// A raster table whose replay calls do nothing and whose reads answer defaults.
 fn quiet_table() -> EeGfxRaster {
     EeGfxRaster {
+        graphics: || crate::gfx::raster::no_system::locked(),
         lighting: |_, _| {},
         model_draw: |_, _, _| {},
         camera: || GeTransformation::IDENTITY,
@@ -156,7 +157,22 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
 }
 
 #[test]
+fn frame_media_is_read_from_the_held_renderer() {
+    use crate::gfx::{ro_terrain, shadows};
+
+    crate::gfx::raster::no_system::held(|system| {
+        let (cloud, star) = ro_terrain::sky_textures(system);
+        assert!(cloud.is_none() && star.is_none());
+        let quad = quiet_table().drawn_in(system, false, shadows::create_shadow_model);
+        assert!(matches!(quad, EeGfxModel::Built(_)));
+        assert_eq!(shadows::shadow_model(system), quad);
+        quiet_table().drawn_in(system, false, shadows::release_shadow_model);
+        assert_eq!(shadows::shadow_model(system), EeGfxModel::NULL);
+    });
+}
+
+#[test]
 #[should_panic(expected = "locked again")]
 fn a_lock_inside_a_held_system_fails_the_test() {
-    crate::gfx::raster::no_system::held(|_| quiet_table().drawn(true, |_| ()));
+    crate::gfx::raster::no_system::held(|_| quiet_table().effect(true, |_| ()));
 }

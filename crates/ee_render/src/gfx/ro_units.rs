@@ -228,11 +228,6 @@ pub(crate) fn command_texture_in(media: &RoMedia, i: u32) -> EeGfxTexture {
     media.units_textures[COMMAND0 + (i as usize).min(2)]
 }
 
-/// One of the renderer's command confirmation textures.
-pub fn command_texture(i: u32) -> EeGfxTexture {
-    ro_media::live(|m| command_texture_in(m, i))
-}
-
 fn vertex(set: u32) -> EeGfxMeshVertex {
     EeGfxMeshVertex { set, ..EeGfxMeshVertex::default() }
 }

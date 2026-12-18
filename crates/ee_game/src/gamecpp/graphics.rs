@@ -13,6 +13,7 @@ use std::sync::atomic::Ordering;
 
 use super::P;
 use crate::rts::render_objects::RenderPass;
+use ee_render::renderer::system::System;
 
 /// The graphics thread reads only the shared frame lock mode.
 fn lock_mode(g: GraphicsId) -> i32 {
@@ -20,11 +21,11 @@ fn lock_mode(g: GraphicsId) -> i32 {
 }
 
 /// The engine's render objects' pass `which` (RTSGraphics::FrameStarting, FrameDone).
-fn engine_pass(g: GraphicsId, which: RenderPass) {
+fn engine_pass(system: &mut System, g: GraphicsId, which: RenderPass) {
     #[cfg(not(test))]
-    crate::rts::graphics::objects_pass_direct(g, which);
+    crate::rts::graphics::objects_pass_direct(system, g, which);
     #[cfg(test)]
-    let _ = (g, which);
+    let _ = (system, g, which);
 }
 
 /// A message posted to the graphics object's thread.
@@ -37,7 +38,8 @@ fn post(g: GraphicsId, message: u32) {
 
 /// EEGraphics::FrameStarting: the frame's data copied under the world lock
 /// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
-pub fn ee_gamecpp_gfx_frame_starting(g: GraphicsId) {
+#[cfg(not(test))]
+pub fn lock_frame(g: GraphicsId) {
     let mode = lock_mode(g);
     if mode == 0 || mode == 1 {
         crate::frame::enter();
@@ -45,10 +47,13 @@ pub fn ee_gamecpp_gfx_frame_starting(g: GraphicsId) {
     } else {
         super::world_write_lock(true);
     }
+}
+
+pub fn ee_gamecpp_gfx_frame_starting(system: &mut System, g: GraphicsId) {
     super::globals::set!(gB529066, false);
     super::globals::set!(gB529068, false);
     super::ro_views::take_render_snapshot();
-    engine_pass(g, RenderPass::FrameStarting);
+    engine_pass(system, g, RenderPass::FrameStarting);
     let mode = lock_mode(g);
     if mode == 0 {
         super::world_read_lock(false);
@@ -59,8 +64,8 @@ pub fn ee_gamecpp_gfx_frame_starting(g: GraphicsId) {
 }
 
 /// EEGraphics::FrameDone: the frame finished and the lock kept since FrameStarting released (modes 1 and 3).
-pub fn ee_gamecpp_gfx_frame_done(g: GraphicsId) {
-    engine_pass(g, RenderPass::FrameDone);
+pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: GraphicsId) {
+    engine_pass(system, g, RenderPass::FrameDone);
     let mode = lock_mode(g);
     if mode == 1 {
         super::world_read_lock(false);
@@ -172,7 +177,7 @@ fn screenshot(
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
         file.handle().with(|file| {
-            crate::rts::graphics::with_lent_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
+            crate::graphics_owner::with_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
         });
     }
     capture.complete(id);
