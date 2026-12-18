@@ -505,24 +505,58 @@ impl CollisionCandidate {
     }
 }
 
-/// A push can stop the mover at its final waypoint. Resolve the contact
-/// relationship and path together with the mover, after gate callbacks.
+/// A contact walk filters gates and workers. A direct push
+/// has already selected the pair.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PushSource {
+    Contact,
+    Direct,
+}
+
+/// Read both participants after any preceding push. Their motion, final
+/// waypoint and player relationship must describe the same pair.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PushInputs {
     pub motion: CollisionMotion,
+    pub other: CollisionMotion,
     pub final_waypoint: Option<Ge3DPoint>,
     pub friendly: bool,
 }
 
 impl PushInputs {
-    pub(super) fn read(
-        world: &crate::World,
-        unit: &crate::world::Unit,
-        class: Option<&crate::world::UnitClass>,
-        other: u64,
-    ) -> Self {
+    fn contact_allowed(mover: &super::unit_queries::Target<'_>, peer: &super::unit_queries::Target<'_>) -> bool {
+        const GATE_OPEN_COMMAND: u32 = 0x3a99;
+        let mut allowed = true;
+        if peer.unit().is_some_and(|u| u.complex.mIsCitizen) {
+            let goal = MotionGoal::linked(peer, &peer.current_goal());
+            if matches!(goal.kind, GOAL_GATHER | GOAL_BUILD_REPAIR) {
+                allowed = mover.unit().is_some_and(|u| u.complex.mIsCitizen) && {
+                    let own = MotionGoal::linked(mover, &mover.current_goal());
+                    own.kind == goal.kind && own.work_target == goal.work_target
+                };
+            }
+        }
+        let Some(class) = peer.unit().and_then(|u| peer.world.class(u.unit.mUnitClass?)) else { return allowed };
+        if class.fields.mCategory != CATEGORY_GATE {
+            return allowed;
+        }
+        let gate = super::cls_condition::class_kinds(&class.fields) & super::kinds::EE_CLASS_KIND_GATE != 0;
+        !gate || peer.view().is_some_and(|view| view.command_type() == GATE_OPEN_COMMAND)
+    }
+
+    pub(super) fn read(mover: super::unit_queries::Target<'_>, other: u64, source: PushSource) -> Option<Self> {
+        let world = mover.world;
+        let peer = super::unit_queries::UnitQueries { unit: other, class: 0 }.resolve(world);
+        if source == PushSource::Contact && !Self::contact_allowed(&mover, &peer) {
+            return None;
+        }
+        let motion = |unit: &crate::world::Unit| {
+            CollisionMotion::from_unit(world, unit, unit.unit.mUnitClass.and_then(|id| world.class(id)))
+        };
+        let other = peer.unit().map(motion).unwrap_or_default();
+        let Some(unit) = mover.unit() else { return Some(Self { other, ..Self::default() }) };
         let mine = unit.rts.mPlayer;
-        let theirs = crate::units::rec::unit_in(world, other).and_then(|u| u.rts.mPlayer);
+        let theirs = peer.unit().and_then(|u| u.rts.mPlayer);
         let friendly = mine == theirs
             || mine
                 .and_then(|id| world.player(id))
@@ -534,7 +568,7 @@ impl PushInputs {
             .filter(|p| p.len() == 1)
             .and_then(|p| p.path_start())
             .map(|([x, y, z], _)| Ge3DPoint::new(x, y, z));
-        Self { motion: CollisionMotion::from_unit(world, unit, class), final_waypoint, friendly }
+        Some(Self { motion: motion(unit), other, final_waypoint, friendly })
     }
 }
 
@@ -736,23 +770,9 @@ pub trait PmHost {
     fn action_changed(&mut self, obj: u64);
     /// `EECanStandOn(EETileCoordinate(x, y), unit)`
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool;
-    fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs;
+    fn push_inputs(&mut self, obj: u64, other: u64, source: PushSource) -> Option<PushInputs>;
     /// the trample's damage: `EECombatComputeDamage(kDamageTrample, ...)` and `TakeHit`
     fn trample(&mut self, obj: u64, other: u64);
-    fn collision_motion(&mut self, obj: u64) -> CollisionMotion {
-        let mut input = CollisionMotion::default();
-        self.with_cx(obj, &mut |cx| {
-            input.radius = cx.mCollisionRadius;
-            input.velocity = cx.mVelocity;
-            input.state = cx.mCollisionState;
-            input.immune_until = cx.mPushImmuneUntil;
-        });
-        input.location = self.location(obj);
-        input.max_velocity = self.motion(obj).linear.max;
-        input.melee = self.class(obj).is_melee != 0;
-        input.goal_kind = self.motion_goal(obj).kind;
-        input
-    }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         let mut shuffle = false;
         if self.command_type(obj) == ACTION_IDLE {
@@ -771,8 +791,6 @@ pub trait PmHost {
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
     /// Contact handles in prepend order, detached from the world before collision callbacks.
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
-    /// 0: not a gate, 1: a gate the unit collides with, 2: a closed gate (`EEUCGate` and command not 0x3a99)
-    fn contact_gate(&mut self, obj: u64) -> i32;
     fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
@@ -1202,12 +1220,12 @@ impl ModelWork {
 }
 
 pub(crate) fn push_moving(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, o: EeUnitsPmUnit) -> bool {
-    let other = c.h.collision_motion(o.obj);
-    push_moving_with(c, k, u, o, other)
+    let Some(pair) = c.h.push_inputs(u.obj, o.obj, PushSource::Direct) else { return false };
+    push_moving_with(c, k, u, o, pair)
 }
 
-fn push_moving_with(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMotion) -> bool {
-    let own = c.h.collision_motion(u.obj);
+fn push_moving_with(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, o: EeUnitsPmUnit, pair: PushInputs) -> bool {
+    let PushInputs { motion: own, other, .. } = pair;
     match k {
         Kind::Naval | Kind::Spaceship => crate::units::pm_ground::push_moving_naval(c, u, o, own, other),
         _ => push_moving_base(c, u, o, own, other),
@@ -1947,31 +1965,13 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let speed = rd!(c, u, mCollisionRadius);
     for other in c.h.contact_snapshot(u.obj) {
         let o = c.h.view(other);
-        // each contact is judged on its own
-        let mut collides = true;
-        if rb!(c, o, mIsCitizen) {
-            let goal = c.h.motion_goal(other);
-            if matches!(goal.kind, GOAL_GATHER | GOAL_BUILD_REPAIR) {
-                collides = rb!(c, u, mIsCitizen) && {
-                    let own = c.h.motion_goal(u.obj);
-                    own.kind == goal.kind && own.work_target == goal.work_target
-                };
-            }
-        }
-        match c.h.contact_gate(other) {
-            2 => continue,
-            1 => collides = true,
-            _ => {}
-        }
-        if collides {
-            let motion = c.h.collision_motion(other);
-            if speed >= MINIMUM_SPEED && motion.radius >= MINIMUM_SPEED && motion.max_velocity > 0. {
-                if push_moving_with(c, k, u, o, motion) {
-                    return;
-                }
-            } else if push_with(c, u, o, motion) {
+        let Some(pair) = c.h.push_inputs(u.obj, other, PushSource::Contact) else { continue };
+        if speed >= MINIMUM_SPEED && pair.other.radius >= MINIMUM_SPEED && pair.other.max_velocity > 0. {
+            if push_moving_with(c, k, u, o, pair) {
                 return;
             }
+        } else if push_with(c, u, o, pair) {
+            return;
         }
     }
 }
@@ -2127,12 +2127,12 @@ pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
 /// `EEPhysicsModel::Push`: the other unit pushed off an overlapping one; the unit stopped at its last waypoint under
 /// the other; a large enemy tramples a small one (world flag 2). Always false.
 pub(crate) fn push(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit) -> bool {
-    let other = c.h.collision_motion(o.obj);
-    push_with(c, u, o, other)
+    let Some(pair) = c.h.push_inputs(u.obj, o.obj, PushSource::Direct) else { return false };
+    push_with(c, u, o, pair)
 }
 
-fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMotion) -> bool {
-    let PushInputs { motion: own, final_waypoint, friendly } = c.h.push_inputs(u.obj, o.obj);
+fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, pair: PushInputs) -> bool {
+    let PushInputs { motion: own, other, final_waypoint, friendly } = pair;
     let radius = own.radius;
     let other_radius = other.radius;
     let location = own.location;

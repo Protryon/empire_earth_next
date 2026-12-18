@@ -300,12 +300,31 @@ impl PmHost for World {
     fn can_stand_on(&mut self, _obj: u64, x: i32, y: i32) -> bool {
         self.tiles.get(&(x, y)).map(|t| t.1.is_empty()).unwrap_or(false)
     }
-    fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
-        PushInputs {
-            motion: self.collision_motion(obj),
+    fn push_inputs(&mut self, obj: u64, other: u64, source: PushSource) -> Option<PushInputs> {
+        if source == PushSource::Contact {
+            if let Some((source, visited)) = &mut self.gate_walk {
+                visited.push(other);
+                let source = *source;
+                self.u(source).contacts.clear();
+                return None;
+            }
+        }
+        let motion = |u: &MockUnit| CollisionMotion {
+            location: u.location,
+            radius: u.cx.mCollisionRadius,
+            velocity: u.cx.mVelocity,
+            state: u.cx.mCollisionState,
+            immune_until: u.cx.mPushImmuneUntil,
+            max_velocity: u.stats.max_velocity,
+            melee: u.class.is_melee != 0,
+            goal_kind: u.goal_kind,
+        };
+        Some(PushInputs {
+            motion: motion(self.u(obj)),
+            other: motion(self.u(other)),
             final_waypoint: self.waypoint_leg(obj).filter(|l| l.count == 1).map(|l| l.target),
             friendly: self.u(obj).player == self.u(other).player,
-        }
+        })
     }
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
@@ -338,16 +357,6 @@ impl PmHost for World {
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         self.u(obj).contacts.clone()
     }
-    fn contact_gate(&mut self, obj: u64) -> i32 {
-        if let Some((source, visited)) = &mut self.gate_walk {
-            visited.push(obj);
-            let source = *source;
-            self.u(source).contacts.clear();
-            return 2;
-        }
-        0
-    }
-
     fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
         if tile == 0 {
@@ -1164,6 +1173,34 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
 }
 
 #[test]
+fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pair() {
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+    let mut peer = Box::new(crate::world::Unit::new(true));
+    peer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    peer.complex.mIsCitizen = true;
+    peer.complex.mGoalState = Some(goal);
+    let (peer_key, other) = world.units_mut().insert(peer, false);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mover = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let allowed = |world: &crate::World, source| PushInputs::read(mover.resolve(world), other, source).is_some();
+    assert!(!allowed(&world, PushSource::Contact));
+    assert!(allowed(&world, PushSource::Direct));
+    let worker = &mut world.units_mut().get_mut(key).unwrap().complex;
+    worker.mIsCitizen = true;
+    worker.mGoalState = Some(goal);
+    assert!(allowed(&world, PushSource::Contact));
+
+    let mut gate = crate::world::UnitClass::new();
+    gate.fields.mCategory = CATEGORY_GATE;
+    let gate_id = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(gate_id, gate);
+    world.units_mut().get_mut(peer_key).unwrap().unit.mUnitClass = Some(gate_id);
+    assert!(!allowed(&world, PushSource::Contact));
+    assert!(allowed(&world, PushSource::Direct));
+}
+
+#[test]
 fn push_inputs_track_the_last_waypoint_and_directional_relations() {
     let mut world = crate::World::new();
     let mine = crate::ids::PlayerId::new(1).unwrap();
@@ -1181,13 +1218,18 @@ fn push_inputs_track_the_last_waypoint_and_directional_relations() {
     unit.waypoints.as_mut().unwrap().add([3., 4., 0.], [0.; 3]);
     let mut other = Box::new(crate::world::Unit::new(true));
     other.rts.mPlayer = Some(theirs);
-    let (_, peer) = world.units_mut().insert(other, true);
-    let a = PushInputs::read(&world, &unit, None, peer);
+    other.complex.mVelocity = 2.;
+    let (key, peer) = world.units_mut().insert(other, true);
+    let (actor, handle) = world.units_mut().insert(Box::new(unit), true);
+    let mover = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let a = PushInputs::read(mover.resolve(&world), peer, PushSource::Contact).unwrap();
     assert!(!a.friendly);
     assert_eq!(a.final_waypoint.unwrap().x, 3.);
     world.player_mut(mine).unwrap().saved.mEnemies[2] = 0;
-    unit.waypoints.as_mut().unwrap().add([8., 5., 0.], [0.; 3]);
-    let b = PushInputs::read(&world, &unit, None, peer);
+    world.units_mut().get_mut(key).unwrap().complex.mVelocity = 4.;
+    world.units_mut().get_mut(actor).unwrap().waypoints.as_mut().unwrap().add([8., 5., 0.], [0.; 3]);
+    let b = PushInputs::read(mover.resolve(&world), peer, PushSource::Contact).unwrap();
+    assert_eq!((a.other.velocity, b.other.velocity), (2., 4.));
     assert!(b.friendly && b.final_waypoint.is_none());
 }
 
