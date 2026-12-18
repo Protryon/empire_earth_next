@@ -5,103 +5,64 @@ use crate::units::cu_body::game::Game;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::{cu_body, goals, host_fwd, player_lists, rec};
 
-struct Repair<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    version: Version,
+use crate::units::player_units::wonders::{Pause, Pending};
+use crate::units::tech_cases::UnitPreload;
+use std::ops::ControlFlow;
+
+struct Repair {
+    walk: GoalRepairs,
+    stranded: bool,
 }
 
-impl Repair<'_> {
+enum Stage {
+    Goals(Returned),
+    Ghost(links::CreatedAttacker),
+    Model,
+    Research,
+    Wonder(Option<Pending>),
+    Links,
+    Tail(RepairTail),
+}
+
+enum Work {
+    RepairGoal(u64, crate::units::goal_obj::GoalCall),
+    Clear(usize),
+    Idle,
+    Create(crate::units::world_save::GhostInit),
+    Frame(i64),
+    Load(UnitPreload),
+    Wonder(Pause),
+    Tail(RepairTail, TailWork),
+    Publish(Stage),
+}
+
+impl Repair {
     // Repair uses the stats graphic, even while the linked model is a foundation.
     fn stats_model(world: &crate::World, handle: u64) -> host_fwd::UnitModel {
         let record = rec::unit_in(world, handle);
         let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
         host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
     }
-    fn model_and_wonder(&self, references: std::ops::ControlFlow<crate::units::world_save::GhostInit, bool>) -> bool {
-        let references = references.map_break(|init| links::CreatedAttacker {
-            unit: crate::units::u12a_small::game::create_unit(self.owner),
-            init,
-        });
-        let (missing_owner, model) = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
-            let missing_owner = match references {
-                std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
-                std::ops::ControlFlow::Break(ghost) => ghost.apply(step.world, step.handle),
-            };
-            let model = host_fwd::UnitModel::linked(step.world, rec::unit_in(step.world, step.handle));
-            let parts = model.graphics.turret_count(model.handle);
-            if let Some(u) = rec::unit_mut_in(step.world, step.handle) {
-                UnitEdit::ResizeTurrets(parts).apply(u);
-            }
-            (missing_owner, Self::stats_model(step.world, step.handle))
-        });
+    fn repair_model(world: &mut crate::World, unit: u64) -> Option<i64> {
+        let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
+        let parts = model.graphics.turret_count(model.handle);
+        if let Some(u) = rec::unit_mut_in(world, unit) {
+            UnitEdit::ResizeTurrets(parts).apply(u);
+        }
+        let model = Self::stats_model(world, unit);
         let (start, last) = model
             .graphics
             .fields(model.handle)
             .map(|g| (g.mStartFrames[model.animation], g.mLastFrames[model.animation]))
             .unwrap_or_default();
-        if last <= model.frame {
-            crate::units::cu_small::set_animation_frame(&mut Game::for_owner(self.owner), self.unit, start as i64);
-        }
-        // Resolve the research post first. A post can wake the preloader,
-        // so only start the wonder walk once it has returned.
-        use crate::units::player_units::wonders::{Pause, Pending};
-        use crate::units::tech_cases::UnitPreload;
-        enum Action {
-            Load(UnitPreload),
-            Wonder(Pause),
-        }
-        let mut posted = false;
-        let mut pending: Option<Pending> = None;
-        loop {
-            let pause = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
-                let world = step.world;
-                let power = match pending.take() {
-                    Some(power) => power,
-                    None => {
-                        let (unit, class) = rec::unit_and_class_in(world, step.handle)?;
-                        if !posted && unit.complex.mCurrentResearch != TECH_NONE {
-                            return Some(Action::Load(UnitPreload::read(
-                                world,
-                                step.handle,
-                                crate::world::preload::MediaPost::LoadTechnology,
-                                unit.complex.mCurrentResearch,
-                            )));
-                        }
-                        let tech = class.map_or(0, |c| c.fields.mTechnology);
-                        let kind = unit
-                            .rts
-                            .mPlayer
-                            .and_then(|id| world.player(id))
-                            .and_then(|p| p.objects.mTechnologies)
-                            .and_then(|tree| world.tech().tree_get(tree, tech))
-                            .and_then(|node| world.tech().node_data(node))
-                            .map(|n| n.fields.mKind);
-                        let loading = wonder_timer(self.version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
-                        let player = rec::player_handle_in(world, unit.rts.mPlayer);
-                        assert_ne!(player, 0, "a player host");
-                        Pending::added(player, step.handle, loading)
-                    }
-                };
-                power.advance(world).map(Action::Wonder)
-            });
-            match pause {
-                Some(Action::Load(post)) => {
-                    post.post();
-                    posted = true;
-                }
-                Some(Action::Wonder(call)) => pending = Some(call.resume(self.owner)),
-                None => break,
-            }
-        }
-        missing_owner
+        (last <= model.frame).then_some(i64::from(start))
     }
 
     fn restore_behavior(&self, world: &mut crate::World, unit: u64) {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
-        let restored = restored_behavior(world, u, class, (self.version.major, self.version.minor));
+        let restored = restored_behavior(world, u, class, (self.walk.version.major, self.walk.version.minor));
         let player = rec::player_handle_in(world, u.rts.mPlayer);
         let Some(u) = rec::unit_mut_in(world, unit) else {
             return;
@@ -118,29 +79,75 @@ impl Repair<'_> {
         }
     }
 
-    fn restore_links_and_effects(&self, stranded: bool, auto: bool) {
-        let mut tail = None;
-        while let Some(next) = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
-            let world = step.world;
-            if tail.is_none() {
-                links::Held.apply(world, step.handle);
-                if stranded {
-                    let player = crate::units::player_units::Roster::OwnerOf(step.handle).resolve(world);
-                    player_lists::append_stranded(world, player, vec![step.handle]);
+    fn restore_links(&self, world: &mut crate::World, unit: u64) {
+        links::Held.apply(world, unit);
+        if self.stranded {
+            let player = crate::units::player_units::Roster::OwnerOf(unit).resolve(world);
+            player_lists::append_stranded(world, player, vec![unit]);
+        }
+        self.restore_behavior(world, unit);
+        links::Resource::Last.apply(world, unit);
+    }
+}
+
+/// Keep progressing in the current world until a callback, a media post,
+/// or a pending output requires leaving it. Rebind by handle on return.
+impl RecordUpdate for (&mut Repair, Stage) {
+    type Output = Option<Work>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let (repair, mut stage) = self;
+        let version = repair.walk.version;
+        loop {
+            stage = match stage {
+                Stage::Goals(returned) => match (&mut repair.walk, returned).apply(world, unit) {
+                    GoalWork::Repair(goal, call) => return Some(Work::RepairGoal(goal, call)),
+                    GoalWork::Clear(queue) => return Some(Work::Clear(queue)),
+                    GoalWork::Idle => return Some(Work::Idle),
+                    GoalWork::Classless => return None,
+                    GoalWork::Ready { missing_transport, references } => {
+                        repair.stranded = missing_transport;
+                        match references {
+                            ControlFlow::Continue(missing_owner) => repair.stranded |= missing_owner,
+                            ControlFlow::Break(init) => return Some(Work::Create(init)),
+                        }
+                        Stage::Model
+                    }
+                },
+                Stage::Ghost(ghost) => {
+                    repair.stranded |= ghost.apply(world, unit);
+                    Stage::Model
                 }
-                self.restore_behavior(world, step.handle);
-                links::Resource::Last.apply(world, step.handle);
-                tail = Some(RepairTail::begin(world, step.handle, self.version));
-                if world.has_outputs() {
-                    return Some(TailWork::Publish);
+                Stage::Model => {
+                    if let Some(frame) = Repair::repair_model(world, unit) {
+                        return Some(Work::Frame(frame));
+                    }
+                    Stage::Research
                 }
-            }
-            tail.as_mut().unwrap().advance(world, step.handle, self.version, auto)
-        }) {
-            match next {
-                TailWork::Publish => {}
-                TailWork::Effects(work) => work.deliver(self.owner),
-                TailWork::Pop => goals::pop_delete_queue(self.owner, self.unit, 0, false),
+                Stage::Research => {
+                    if let Some(post) = research_post(world, unit) {
+                        return Some(Work::Load(post));
+                    }
+                    Stage::Wonder(None)
+                }
+                Stage::Wonder(pending) => {
+                    let power = pending.or_else(|| repair_wonder(world, unit, version));
+                    if let Some(call) = power.and_then(|power| power.advance(world)) {
+                        return Some(Work::Wonder(call));
+                    }
+                    Stage::Links
+                }
+                Stage::Links => {
+                    repair.restore_links(world, unit);
+                    Stage::Tail(RepairTail::begin(world, unit, version))
+                }
+                Stage::Tail(mut tail) => {
+                    let work = tail.advance(world, unit, version, repair.walk.auto)?;
+                    return Some(Work::Tail(tail, work));
+                }
+            };
+            if world.has_outputs() {
+                return Some(Work::Publish(stage));
             }
         }
     }
@@ -152,28 +159,42 @@ impl PendingRepair {
         if matches!(phase, RepairPhase::StartIdle) {
             cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
         }
-        let mut walk = GoalRepairs::new(version, phase);
-        let mut returned = Returned::Start;
-        loop {
-            returned = match (&mut walk, returned).commit_in(owner, unit) {
-                GoalWork::Repair(goal, call) => {
+        let mut repair = Repair { walk: GoalRepairs::new(version, phase), stranded: false };
+        let mut stage = Stage::Goals(Returned::Start);
+        while let Some(work) = (&mut repair, stage).commit_in(owner, unit) {
+            stage = match work {
+                Work::RepairGoal(goal, call) => {
                     let status = call.invoke_in(owner, (version.major.into(), version.minor.into())) as i32;
-                    Returned::Goal { goal, status }
+                    Stage::Goals(Returned::Goal { goal, status })
                 }
-                GoalWork::Clear(queue) => {
+                Work::Clear(queue) => {
                     goals::clear_queue_in(owner, unit, queue);
-                    Returned::Cleared(queue)
+                    Stage::Goals(Returned::Cleared(queue))
                 }
-                GoalWork::Idle => {
+                Work::Idle => {
                     cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
-                    Returned::Idled
+                    Stage::Goals(Returned::Idled)
                 }
-                GoalWork::Classless => return,
-                GoalWork::Ready { missing_transport, references } => {
-                    let repair = Repair { owner, unit, version };
-                    let missing_owner = repair.model_and_wonder(references);
-                    repair.restore_links_and_effects(missing_transport || missing_owner, walk.auto);
-                    return;
+                Work::Create(init) => Stage::Ghost(links::CreatedAttacker {
+                    unit: crate::units::u12a_small::game::create_unit(owner),
+                    init,
+                }),
+                Work::Frame(start) => {
+                    crate::units::cu_small::set_animation_frame(&mut Game::for_owner(owner), unit, start);
+                    Stage::Research
+                }
+                Work::Load(post) => {
+                    post.post();
+                    Stage::Wonder(None)
+                }
+                Work::Wonder(call) => Stage::Wonder(Some(call.resume(owner))),
+                Work::Publish(next) => next,
+                Work::Tail(tail, work) => {
+                    match work {
+                        TailWork::Effects(work) => work.deliver(owner),
+                        TailWork::Pop => goals::pop_delete_queue(owner, unit, 0, false),
+                    }
+                    Stage::Tail(tail)
                 }
             };
         }

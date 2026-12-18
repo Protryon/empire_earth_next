@@ -374,3 +374,40 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
         assert_eq!(world.goals().get_raw(goal).is_some(), slot < 2);
     }
 }
+
+#[test]
+fn research_post_precedes_rereading_the_repaired_wonder() {
+    let mut world = crate::World::new();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let node = store.new_node(true);
+    let data = store.new_data();
+    store.tree_fields_mut(tree).epochs_mut().push(node);
+    store.fields_mut(node).mData = Some(data);
+    let fields = &mut store.data_mut(data).unwrap().fields;
+    fields.mID = 0;
+    fields.mKind = NODE_KIND_WONDER;
+    player.objects.mTechnologies = Some(tree);
+    world.set_player(owner, player);
+    let class = crate::ids::ClassId::new(1);
+    let mut record = crate::world::UnitClass::new();
+    record.fields.mTechnology = 0;
+    world.unit_classes_mut().insert(class, record);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(owner);
+    unit.unit.mUnitClass = Some(class);
+    unit.unit.mHitPoints = 1;
+    unit.complex.mIsBuilt = true;
+    unit.complex.mCurrentResearch = 42;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let post = research_post(&world, handle).unwrap();
+    assert!(repair_wonder(&world, handle, NEW).is_some());
+    post.post();
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.complex.mCurrentResearch = TECH_NONE;
+    unit.complex.mIsBuilt = false;
+    assert!(research_post(&world, handle).is_none());
+    assert!(repair_wonder(&world, handle, NEW).is_none());
+}
