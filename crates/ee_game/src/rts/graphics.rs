@@ -688,11 +688,17 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
     let pointer = draw_mouse.then(|| super::frame::pointer(c.mouse(graphics))).flatten();
+    #[cfg(all(feature = "test_profile", not(test)))]
+    let before_world = std::time::Instant::now();
     #[cfg(not(test))]
     crate::gamecpp::graphics::lock_frame(graphics);
+    #[cfg(all(feature = "test_profile", not(test)))]
+    let before_graphics = std::time::Instant::now();
     #[cfg(not(test))]
     let mut leftovers = None;
     let result = frame_access(graphics, |system| {
+        #[cfg(all(feature = "test_profile", not(test)))]
+        let entered = std::time::Instant::now();
         #[cfg(not(test))]
         super::frame::begin(system);
         let f = gf(c, graphics);
@@ -719,6 +725,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
             c.frame_done(system, graphics);
         }
         c.raster_text_unlock(rasterizer, screen);
+        #[cfg(all(feature = "test_profile", not(test)))]
+        let after_scene = std::time::Instant::now();
         if result == OK {
             // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
             #[cfg(not(test))]
@@ -730,12 +738,29 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
             super::frame::draw_pointer(system, pointer);
             #[cfg(test)]
             let _ = draw_mouse;
+            #[cfg(all(feature = "test_profile", not(test)))]
+            let after_ui = std::time::Instant::now();
             if show_scene {
                 c.lobby_lock();
                 if !c.lobby_shown() {
                     c.raster_show(system, rasterizer, screen);
                 }
                 c.lobby_unlock();
+            }
+            #[cfg(all(feature = "test_profile", not(test)))]
+            if system.settings().stats_every() == 1 {
+                let done = std::time::Instant::now();
+                let stats = system.renderer().model_upload_stats();
+                ee_render::renderer::system::log_line(&format!(
+                    "frame_us world={} graphics={} scene={} ui={} present={} total={} model_bytes={} staging_growths={} mesh_uploads={} resident_meshes={} mesh_bytes={}",
+                    before_graphics.duration_since(before_world).as_micros(),
+                    entered.duration_since(before_graphics).as_micros(),
+                    after_scene.duration_since(entered).as_micros(),
+                    after_ui.duration_since(after_scene).as_micros(),
+                    done.duration_since(after_ui).as_micros(),
+                    done.duration_since(before_world).as_micros(),
+                    stats.bytes, stats.staging_growths, stats.mesh_uploads, stats.resident_meshes, stats.resident_bytes,
+                ));
             }
         }
         #[cfg(not(test))]

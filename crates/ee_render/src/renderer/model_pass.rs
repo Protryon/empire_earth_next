@@ -230,9 +230,21 @@ pub fn cull_face(culling: u32) -> Option<wgpu::Face> {
     }
 }
 
+/// Model uploads for a single frame. Staging growths count non-empty CPU byte buffers
+/// requiring capacity, including their first allocation. GPU bytes exclude textures.
+#[derive(Default, Clone, Copy)]
+pub struct UploadStats {
+    pub bytes: u64,
+    pub staging_growths: u64,
+    pub mesh_uploads: u64,
+    pub resident_meshes: usize,
+    pub resident_bytes: u64,
+}
+
 /// The models pass: its pipelines, layouts, samplers, the meshes on the device.
 #[derive(Default)]
 pub struct ModelPass {
+    uploads: UploadStats,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
@@ -241,6 +253,18 @@ pub struct ModelPass {
 }
 
 impl ModelPass {
+    pub(super) fn begin_frame(&mut self) {
+        self.uploads = UploadStats::default();
+    }
+
+    pub(super) fn upload_stats(&self) -> UploadStats {
+        UploadStats {
+            resident_meshes: self.meshes.len(),
+            resident_bytes: self.meshes.values().map(|m| m.vertices.size() + m.indices.size()).sum(),
+            ..self.uploads
+        }
+    }
+
     fn layout(
         &mut self,
         device: &wgpu::Device,
@@ -434,6 +458,7 @@ impl ModelPass {
                 indices: buffer("renderer model indices", &indices, wgpu::BufferUsages::INDEX),
                 vertex_count: data.vertex_count,
             };
+            self.uploads.mesh_uploads += 1;
             self.meshes.insert(p.mesh, mesh);
         }
     }
@@ -485,6 +510,8 @@ impl ModelPass {
         let frame_bytes: Vec<u8> = frame_uniforms(draws).iter().flat_map(|v| v.to_le_bytes()).collect();
         let piece_bytes = words(draws.pieces.iter().flat_map(piece_words).collect());
         let state_bytes = words(draws.states.iter().flat_map(state_words).collect());
+        self.uploads.bytes += (frame_bytes.len() + piece_bytes.len() + state_bytes.len()) as u64;
+        self.uploads.staging_growths += 3;
         let buffer = |label, contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
         };
