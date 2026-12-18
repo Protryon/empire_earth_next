@@ -518,6 +518,7 @@ pub(super) enum GoalLinks {
     Cast(super::calamity::Cast),
     SavedBuild { major: u32, minor: u32 },
     SavedCast,
+    SavedHeal,
     SavedLoad(u8),
     SavedPatrol,
     SavedUnload { snapshot: Option<super::unload::Unload>, version: super::dop_repair::Version },
@@ -539,6 +540,7 @@ impl GoalLinks {
         let links = match world.goals().get_raw(goal)?.kind {
             GOAL_BUILD_REPAIR => Self::SavedBuild { major: version.major, minor: version.minor },
             GOAL_CAST_CALAMITY => Self::SavedCast,
+            crate::combat::goal_heal::GOAL_HEAL_UNIT => Self::SavedHeal,
             GOAL_PATROL => Self::SavedPatrol,
             GOAL_UNLOAD_TRANSPORT => Self::SavedUnload { snapshot: None, version },
             kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON) => Self::SavedLoad(kind),
@@ -552,6 +554,7 @@ impl GoalLinks {
             Self::Cast(cast) => cast.install(world, goal),
             Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
             Self::SavedCast => return super::calamity::restore(world, goal),
+            Self::SavedHeal => return crate::combat::goal_heal::restore_in(world, goal),
             Self::SavedPatrol => return super::patrol::restore(world, goal),
             Self::SavedUnload { snapshot, version } => return super::unload::restore(world, goal, snapshot, version),
             Self::SavedLoad(kind) => return super::load::ManifestKey { goal, kind }.prepare_in(world),
@@ -1327,6 +1330,28 @@ pub(super) fn ee_units_goal_counter() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_heal_repair_retains_the_complex_unit_and_preserves_the_saved_timer() {
+        use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
+        let mut world = World::new();
+        world.goals_mut().enable_fixture_orders();
+        let (parent, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (part, child) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(parent);
+        world.unit_ids.register(41, child as usize);
+        let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0).to_raw();
+        let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
+        for (target, status) in [(43, 3), (41, 0)] {
+            let saved = EeCombatHealGoal { target, elapsed: 81, location: [1, 2, 3] };
+            world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Heal(saved));
+            assert_eq!(GoalLinks::repair_queued(&mut world, goal, version), Some(status));
+            let expected = if status == 0 { handle } else { 0 };
+            assert_eq!(GoalRecord::in_world(&world, goal).heal(), EeCombatHealGoal { target: expected, ..saved });
+        }
+        assert_eq!(world.units().holders(parent), Some(2));
+        assert_eq!(world.units().holders(part), Some(1));
+    }
 
     #[test]
     fn goal_allocation_distinguishes_saved_and_live_targets() {
