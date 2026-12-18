@@ -7,7 +7,7 @@
 
 use crate::units::rust_goal::GoalAction;
 
-use super::more::{EeAiUnitsTiles, EeAiUnitsTuning};
+use super::more::EeAiUnitsTuning;
 use super::*;
 use crate::world::UnitView;
 
@@ -51,10 +51,9 @@ pub(super) fn map_size(world: &crate::World, has_map: bool) -> (i32, i32) {
 
 pub(super) fn wall_line(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    t: &mut EeAiUnitsTiles,
+    [from, to]: [[i32; 2]; 2],
     recording: &std::sync::Arc<crate::app::capture::Recording>,
-) -> i64 {
-    let (from, to) = ([t.from[0] as i32, t.from[1] as i32], [t.to[0] as i32, t.to[1] as i32]);
+) -> Vec<(i32, i32)> {
     let n = crate::units::uu_note::Note::for_session(37, Some(crate::units::uu_note::Session::borrowed(recording)));
     n.i(from[0].into()).i(from[1].into()).i(to[0].into()).i(to[1].into());
     let tiles = crate::units::uu::wall_line(
@@ -65,13 +64,7 @@ pub(super) fn wall_line(
     );
     n.t(&tiles);
     drop(n);
-    tiles_out(t, tiles.iter().map(|p| (p[0] as i32, p[1] as i32)).collect())
-}
-
-pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
-    let n = tiles.len() as i64;
-    t.xy = tiles;
-    n
+    tiles.into_iter().map(|[x, y]| (x, y)).collect()
 }
 
 /// The goal's place and target, a gatherer's kind and wait, a stalled builder, the home

@@ -295,7 +295,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 || (c.tile_xy().0 != NO_TILE && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
             Some((c, class, show_tile))
         }) {
-            charge(l, s, COST_ID);
+            l.charge(COST_ID);
             l.create_table(0, 7);
             set_int(l, c"id", c.id() as i32);
             set_int(l, c"player", p.id() as i32);
@@ -418,9 +418,10 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         } else {
             st.ids.extend(world.tech().node_keys_through(tr, epoch));
         }
+        st.used = true;
         st.ids.len()
     });
-    charge(l, s, COST_CALL + n_ids as i64 * COST_RECORD);
+    l.charge(COST_CALL + n_ids as i64 * COST_RECORD);
     l.create_table(n_ids as c_int, 0);
     let mut n: i64 = 0;
     let mut buf = [0u8; 1024];
@@ -1471,39 +1472,35 @@ pub(super) fn lua_used(l: LuaCtx<'_>) -> i32 {
 // planner's utilities and the path manager's requests).
 use crate::ai::units_area::{Feature, Selection};
 
-/// A tile list the host fills or reads; `from`, `to` the ends.
-#[derive(Clone, Debug, Default)]
-pub struct EeAiUnitsTiles {
-    pub xy: Vec<(i32, i32)>,
-    pub from: [i32; 2],
-    pub to: [i32; 2],
+/// Wall geometry only records the line and its tiles. Publish the result
+/// and used flag together before Lua checks the work budget.
+fn wall_line(l: LuaCtx<'_>, s: StateRef, ends: [[i32; 2]; 2]) -> i64 {
+    let tiles = host_ops::wall_line(s.owner, ends, &crate::ai::lua_host::session(l).shared.recording);
+    s.with_mut(|st| {
+        st.used = true;
+        st.tiles = tiles;
+        st.tiles.len() as i64
+    })
 }
 
-/// Fills `s.tiles` via `fill` with the list's ends -> the count it has (-1: none).
-fn fill_tiles(s: StateRef, ends: [[i32; 2]; 2], fill: impl FnOnce(&mut EeAiUnitsTiles) -> i64) -> i64 {
-    let mut t = s.with_mut(|st| {
-        st.tiles.clear();
-        EeAiUnitsTiles { xy: std::mem::take(&mut st.tiles), from: ends[0], to: ends[1] }
-    });
-    let n = fill(&mut t);
-    if n < 0 {
-        t.xy.clear();
-    }
-    s.with_mut(|st| st.tiles = t.xy);
-    n
-}
-
-/// `{{x, y}, ...}` of `s.tiles` into the table on top
+/// Only stack values cross Lua allocations, even for a long wall.
 fn push_tiles(l: LuaCtx<'_>, s: StateRef) {
-    let n = s.with(|st| st.tiles.len());
-    for k in 0..n {
-        let (x, y) = s.with(|st| st.tiles[k]);
-        l.create_table(2, 0);
-        l.push_integer(x as i64);
-        l.raw_seti(-2, 1);
-        l.push_integer(y as i64);
-        l.raw_seti(-2, 2);
-        l.raw_seti(-2, k as i64 + 1);
+    let mut start = 0;
+    let mut batch = [(0, 0); 64];
+    loop {
+        let (n, more) = s.with(|st| st.copy_tiles(start, &mut batch));
+        for &(x, y) in &batch[..n] {
+            l.create_table(2, 0);
+            l.push_integer(x as i64);
+            l.raw_seti(-2, 1);
+            l.push_integer(y as i64);
+            l.raw_seti(-2, 2);
+            start += 1;
+            l.raw_seti(-2, start as i64);
+        }
+        if !more {
+            return;
+        }
     }
 }
 
@@ -1540,7 +1537,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Areas::in_world(world)?.water_shore(x, y, &mut st.tiles)
     });
     let Some(shore) = shore else { return 1 };
-    charge(l, s, shore as i64 * 9 * COST_SCAN);
+    l.charge(shore as i64 * 9 * COST_SCAN);
     let Some(g) = input.command_seat(l) else { return 1 };
     let (player, sees_all) = (g.me.id() as usize, g.me.sees_all());
     // A bounded copy survives Lua allocation errors without owning heap
@@ -1560,7 +1557,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.raw_seti(-2, 2);
         l.raw_seti(-2, (i + 1) as i64);
     }
-    charge(l, s, count as i64 * COST_FIELD * 3);
+    l.charge(count as i64 * COST_FIELD * 3);
     1
 }
 
@@ -1606,7 +1603,7 @@ fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: Feature) -> i32 {
     }) else {
         return 0;
     };
-    charge(l, s, p.total as i64 * COST_SCAN * 4);
+    l.charge(p.total as i64 * COST_SCAN * 4);
     let Some((px, py)) = p.point else { return 0 };
     l.push_integer(i64::from(px));
     l.push_integer(i64::from(py));
@@ -1705,13 +1702,14 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         l.pop(1);
     }
-    let (w, h) = s.read(|world, _| {
+    let (w, h) = s.scan(|world, st| {
+        st.used = true;
         if land == 0 {
             land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near(x, y, sea)));
         }
         host_ops::map_size(world, true)
     });
-    charge(l, s, COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
+    l.charge(COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
     let Some(g) = input.command_seat(l) else { return 0 };
     let me_id = g.me.id() as usize;
     let best = s.read(|world, _| {
@@ -1754,8 +1752,8 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = fill_tiles(s, ends, |t| host_ops::wall_line(s.owner, t, &crate::ai::lua_host::session(l).shared.recording));
-    charge(l, s, COST_CALL + n * COST_FIELD * 2);
+    let n = wall_line(l, s, ends);
+    l.charge(COST_CALL + n * COST_FIELD * 2);
     push_tiles(l, s);
     1
 }
@@ -1772,8 +1770,8 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
         return 2;
     };
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = fill_tiles(s, ends, |t| host_ops::wall_line(s.owner, t, &crate::ai::lua_host::session(l).shared.recording));
-    charge(l, s, COST_CALL + n * 25 * COST_SCAN);
+    let n = wall_line(l, s, ends);
+    l.charge(COST_CALL + n * 25 * COST_SCAN);
     let blocked = host_ops::wall_blocked(me_ptr, s, published);
     l.push_boolean(blocked);
     l.create_table(0, 0);
@@ -1856,7 +1854,7 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let ends = [[int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]];
     let n = wall_path_tiles(s, unit, map, ends);
     let area = ((ends[1][0] - ends[0][0]).abs() + 1) * ((ends[1][1] - ends[0][1]).abs() + 1);
-    charge(l, s, COST_CALL + area as i64 * COST_SCAN + n * COST_FIELD * 2);
+    l.charge(COST_CALL + area as i64 * COST_SCAN + n * COST_FIELD * 2);
     push_tiles(l, s);
     1
 }
@@ -1911,10 +1909,9 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i
         l.push_nil();
         return 1;
     }
-    charge(l, s, state * COST_FIELD * 2);
+    l.charge(state * COST_FIELD * 2);
     l.create_table(state as c_int, 0);
     let h = int_at(l, 1) as i64;
-    s.with_mut(|st| st.tiles.reserve(state as usize));
     route_take(s, h);
     push_tiles(l, s);
     1
@@ -1945,6 +1942,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
         Some(TilePlan::wall_pather()),
     );
     s.with_mut(|st| {
+        st.used = true;
         let v = &mut st.tiles;
         v.clear();
         v.extend(path.iter().map(|p| (p.x as i32, p.y as i32)));
@@ -1954,7 +1952,10 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
 
 #[cfg(test)]
 fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> i64 {
-    s.with_mut(|st| st.tiles.clear());
+    s.with_mut(|st| {
+        st.used = true;
+        st.tiles.clear();
+    });
     0
 }
 
