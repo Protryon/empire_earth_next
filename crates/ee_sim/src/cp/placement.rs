@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use ee_base::random::float_to_long;
 
 use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, CandidateAreas, LandAccess, PlaceHost, Rect, SiteSafety, SiteShore,
+    distance_squared, shuffle, sort_by_key, within, CandidateAreas, PlaceHost, Rect, SiteAccess, SiteSafety, SiteShore,
     Tile, CP_NO_TILE,
 };
 use super::resource_center as rc;
@@ -272,7 +272,7 @@ pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) ->
 
 /// `HasEnemyNear`: a real threat the player sees or remembers (`EECPNextSiteThreat`).
 pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    h.site_safety(t, None, None) == SiteSafety::Blocked
+    h.site_safety(t, None, SiteAccess::Unrestricted) == SiteSafety::Blocked
 }
 
 // ---- the site tiles
@@ -369,21 +369,30 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     } else {
         h.block_takes(class, x, y, size, size)
     };
-    if result && is_site_class(class) {
-        let tiles = h.side_tiles([x, y], size);
-        result = h.touches_continent(&tiles, continent);
-        if !result {
-            let tiles = h.corner_tiles([x, y], size);
-            result = h.touches_continent(&tiles, continent);
-        }
-    }
     if !result {
         return false;
     }
-    let access = (!is_site_class(class) && !is_anti_air(class)).then_some(LandAccess { from, continent });
-    let safety = h.site_safety(t, strict.then_some(class), access);
-    if !strict || safety == SiteSafety::Blocked {
-        return safety != SiteSafety::Blocked;
+    let strict_class = strict.then_some(class);
+    let safety = if is_site_class(class) {
+        // Generate each recorded tile list outside the world borrow. Only
+        // disconnected sides warrant the corner record and second pass.
+        let sides = h.side_tiles(t, size);
+        match h.site_safety(t, strict_class, SiteAccess::Perimeter { tiles: &sides, continent }) {
+            SiteSafety::Disconnected => {
+                let corners = h.corner_tiles(t, size);
+                h.site_safety(t, strict_class, SiteAccess::Perimeter { tiles: &corners, continent })
+            }
+            safety => safety,
+        }
+    } else {
+        let access = if is_anti_air(class) { SiteAccess::Unrestricted } else { SiteAccess::Land { from, continent } };
+        h.site_safety(t, strict_class, access)
+    };
+    if matches!(safety, SiteSafety::Blocked | SiteSafety::Disconnected) {
+        return false;
+    }
+    if !strict {
+        return true;
     }
     let open = safety == SiteSafety::OpenMap;
     if count_own(h, CP_TYPE_AIRPORT) > 0 {
@@ -980,14 +989,8 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         if any_within(h, &units, site, distance) {
             continue;
         }
-        result = if class != CP_TYPE_SPACE_DOCK {
-            can_build_at(h, continent, class, site, size, false, true, town)
-        } else {
-            h.space_dock_open(site)
-        };
-        if result && !h.has_builder_for(site, class) {
-            result = false;
-        }
+        result = (class == CP_TYPE_SPACE_DOCK || can_build_at(h, continent, class, site, size, false, true, town))
+            && h.has_builder_for(site, class);
         if !result {
             continue;
         }

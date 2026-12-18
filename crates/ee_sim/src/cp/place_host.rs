@@ -95,12 +95,13 @@ pub enum CitizenTarget {
     Unit(u64),
 }
 
-/// A land site requires a reachable continent before checking threats.
-/// Docks have already checked their perimeter and anti-air ignores continents.
+/// Check reachability before initializing threat memory. Anti-air and
+/// direct threat queries need no land connection.
 #[derive(Clone, Copy)]
-pub struct LandAccess {
-    pub from: Tile,
-    pub continent: u16,
+pub enum SiteAccess<'a> {
+    Unrestricted,
+    Land { from: Tile, continent: u16 },
+    Perimeter { tiles: &'a [Tile], continent: u16 },
 }
 
 /// Without a town continent, retry on the next placement search.
@@ -252,6 +253,8 @@ pub(super) fn runway(airport: u64, mut unit: impl FnMut(u64) -> EeCpUnitInfo) ->
 /// Strict placement on islands and planets skips gate proximity checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiteSafety {
+    /// Only a failed side connection permits a second pass over corners.
+    Disconnected,
     Blocked,
     Clear,
     OpenMap,
@@ -396,11 +399,7 @@ pub trait PlaceHost {
     fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool;
     /// `GetContinent(tile, kAIPathLandMass)`
     fn tile_continent(&mut self, t: Tile) -> u16;
-    /// One uninterrupted side or corner pass, stopping at the first connected tile.
-    fn touches_continent(&mut self, tiles: &[Tile], continent: u16) -> bool {
-        tiles.iter().any(|&tile| self.tile_continent(tile) == continent)
-    }
-    /// Check the player's living citizens against a site's path area and shores.
+    /// Check the space dock footprint first, then living citizens and their path areas.
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool;
     /// Nearby choke handles in search order. Building checks can re-enter
     /// gameplay, so resolve the matching tiles again on each iteration.
@@ -417,11 +416,9 @@ pub trait PlaceHost {
     /// `EEGetFacingQuarter(x, y)`
     fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
     /// A strict class also checks terrain and the farm's forage restriction.
-    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety;
+    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety;
     /// `gPhysics->GetRandom(0, max)`
     fn random(&mut self, max: i32) -> i32;
-    /// `EEIsSpaceDockSiteOpen(x, y, player)`
-    fn space_dock_open(&mut self, t: Tile) -> bool;
     /// the order `std::sort` puts elements with these keys in (comparator: key less)
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize>;
 
