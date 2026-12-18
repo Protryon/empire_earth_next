@@ -8,7 +8,6 @@
 
 use super::*;
 use crate::ai::CpHandle;
-use crate::world::game_hooks::GameWorld;
 use crate::world::UnitView;
 
 /// Lua reads and affordability checks are complete before the first debit.
@@ -46,34 +45,6 @@ pub(super) enum Fortification {
     Wall = 45,
 }
 
-const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
-
-/// A PLCE scope (TEST ONLY), closed when dropped.
-struct Plce<'a> {
-    owner: &'a dyn GameWorld,
-    scope: std::cell::RefCell<Option<crate::cp::place_capture::EeCpPlaceScope>>,
-}
-
-impl<'a> Plce<'a> {
-    fn i(&self, w: i64) -> &Self {
-        if let Some(s) = self.scope.borrow_mut().as_mut() {
-            s.word(w as u32);
-        }
-        self
-    }
-    fn centers(&self, player: u64) {
-        if let Some(s) = self.scope.borrow_mut().as_mut() {
-            s.record_centers_in(self.owner, player);
-        }
-    }
-}
-
-impl Drop for Plce<'_> {
-    fn drop(&mut self) {
-        crate::cp::place_capture::scope_end_in(self.owner, self.scope.get_mut().take(), false)
-    }
-}
-
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortification) -> i32 {
     use crate::cp::Selection;
@@ -93,44 +64,6 @@ pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortificatio
         scope.finish_placement(None);
     }
     class
-}
-
-/// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
-pub(super) fn place(
-    command: &CommandState<'_>,
-    me: CpHandle,
-    request: crate::cp::placement::SiteRequest<'_>,
-) -> crate::cp::placement::EeCpPlaceResult {
-    let owner = command.state().owner;
-    let (cp, (scope, search)) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |world, p| {
-        let scope =
-            crate::cp::place_capture::placement_in(world, &p.ai_session().recording, me.0, PLCE_NEXT_PLACE_SEARCH);
-        (scope, crate::cp::place_game::SiteSearch::read(world, p, &request))
-    });
-    let scope = Plce { owner, scope: std::cell::RefCell::new(scope) };
-    let [x, y] = request.at;
-    scope
-        .i(request.class as i64)
-        .i(request.mode.capture_id())
-        .i(x as i64)
-        .i(y as i64)
-        .i(request.first as i64)
-        .i(request.last as i64);
-    scope.i(request.units.len() as i64);
-    for &u in request.units {
-        scope.i(i64::from(u));
-    }
-    scope.i(request.site as i64);
-    let found = search.map_or(crate::cp::placement::EeCpPlaceResult::MISSING, |s| {
-        let random = match &command.script {
-            Some(script) => &script.resources().random,
-            None => &cp.ctx.random,
-        };
-        s.run(&cp, request, random)
-    });
-    scope.i(i64::from(found.found)).i(found.x as i64).i(found.y as i64).i(found.gap as i64);
-    scope.centers(me.0);
-    found
 }
 
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): every armed unit not the
