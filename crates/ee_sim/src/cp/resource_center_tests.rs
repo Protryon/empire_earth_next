@@ -117,7 +117,8 @@ fn save_then_load() {
     let tc = h.add(0x23, [3, 3], true);
     let c = center(&mut h, &[a, b], tc, true);
     let mut bytes = Bytes::default();
-    let r = save(&mut h, &mut test_file::file(&mut bytes), c);
+    let record = save_record(&mut h, c);
+    let r = save(&mut test_file::file(&mut bytes), &record);
     assert_eq!(r, OK);
     // the valid unit only, the main building, the flag
     let (ida, idtc) = (h.units[a as usize - 1].id, h.units[tc as usize - 1].id);
@@ -182,21 +183,20 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
 
 #[test]
 fn capture_load_before_listing_even_on_short_read() {
-    let mut h = Fake::default();
+    let mut words = Vec::new();
     let minor = CP_ACTIVE_FLAG_VERSION;
     let mut bytes = Bytes::default();
     bytes.u32(2).u32(7).u32(9).u32(42).b(true);
-    let (r, c) = super::lists::load(&mut h, 0, minor, &mut test_file::file(&mut bytes));
+    let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut bytes), |word| words.push(word));
     assert_eq!(r, OK);
     assert_eq!(*c, CpCenter { units: vec![7, 9], main: 42, active: true });
-    assert_eq!(h.load_words, [0, minor, 0, 2, 7, 9, 42, 1]);
+    assert_eq!(words, [0, minor, 0, 2, 7, 9, 42, 1]);
 
-    h.load_words.clear();
+    words.clear();
     let mut short = Bytes::default();
     short.u32(2).u32(7);
-    let (r, c) = super::lists::load(&mut h, 0, minor, &mut test_file::file(&mut short));
+    let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut short), |word| words.push(word));
     assert_eq!(r, 0xa);
     assert_eq!(*c, CpCenter { units: vec![7], ..Default::default() });
-    assert_eq!(h.load_words, [0, minor, 0xa, 1, 7, u32::MAX, 2]);
-    assert!(h.centers.is_empty());
+    assert_eq!(words, [0, minor, 0xa, 1, 7, u32::MAX, 2]);
 }

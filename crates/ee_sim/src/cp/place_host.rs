@@ -474,8 +474,6 @@ pub trait PlaceHost {
     // defaults: no game, no record)
     /// `unit->Reference()`
     fn unit_reference(&mut self, _unit: u64) {}
-    /// `unit->Dereference()`
-    fn unit_dereference(&mut self, _unit: u64) {}
     /// `EEUnitHandleID(unit)` (the unit's id: what a handle to it holds)
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
