@@ -80,7 +80,7 @@ pub fn sim_driver_main(args: &[String]) -> i32 {
 /// [`crate::gamecpp::entry::run`] (no command line), whose return ends the run; on POSIX the fault report (not under
 /// a sanitizer: its own report is better) and -1: the POSIX main goes on with the game (gamecpp posix_main.rs,
 /// `ee-aoc --sim`).
-pub fn sim_main(args: &[String], _graphics: &std::sync::Arc<ee_render::renderer::system::Graphics>) -> i32 {
+pub fn sim_main(args: &[String], _owner: &'static crate::sim_world::WorldCell) -> i32 {
     let cli = if args.len() > 1 { &args[1..] } else { &[] };
     let code = sim_driver_main(cli);
     if code != EE_SIM_DRIVER_CONTINUE {
@@ -88,7 +88,7 @@ pub fn sim_main(args: &[String], _graphics: &std::sync::Arc<ee_render::renderer:
     }
     #[cfg(windows)]
     {
-        let result = crate::gamecpp::entry::run("", _graphics.clone());
+        let result = crate::gamecpp::entry::run("", _owner);
         ee_sim_driver_game_ended(result); // (does not return)
         4
     }

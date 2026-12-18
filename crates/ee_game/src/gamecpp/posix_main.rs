@@ -120,22 +120,22 @@ pub fn posix_start(args: &[String], graphics: &ee_render::renderer::system::Grap
 /// `ee-sim*`), else the game; the arguments' test, the command line, the data root's check and entry, and
 /// `--smoke-test`.
 #[cfg(unix)]
-pub fn run(args: &[String], graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> i32 {
+pub fn run(args: &[String], owner: &'static crate::sim_world::WorldCell) -> i32 {
     let byte_args: Vec<&[u8]> = args.iter().map(String::as_bytes).collect();
     let skip = sim_skip(&byte_args);
     let mut game_args = args;
     if skip >= 0 {
-        let result = crate::sim_driver::ffi::sim_main(&args[skip as usize..], &graphics);
+        let result = crate::sim_driver::ffi::sim_main(&args[skip as usize..], owner);
         if result != -1 {
             return result;
         }
         game_args = &args[..1.min(args.len())]; // the simulation's own options are not the game's command line
     }
-    let line = match posix_start(game_args, &graphics) {
+    let line = match posix_start(game_args, &owner.graphics()) {
         Ok(line) => line,
         Err(code) => return code,
     };
-    let result = super::entry::run(&line, graphics);
+    let result = super::entry::run(&line, owner);
     if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         crate::sim_driver::ffi::ee_sim_driver_game_ended(result); // (does not return)
     }

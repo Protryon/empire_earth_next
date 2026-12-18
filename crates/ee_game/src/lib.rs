@@ -212,37 +212,39 @@ pub mod test_fixture;
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
-    let graphics = graphics_owner::start();
+    let owner = sim_world::install(graphics_owner::start());
+    let _driver = owner.graphics_run.driver();
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
-        return gamecpp::posix_main::run(args, graphics);
+        return gamecpp::posix_main::run(args, owner);
     }
     let args = args.to_owned();
-    ee_base::plat_winit::run(move || run_windowed(&args, graphics), rts::graphics::redraw_requested)
+    ee_base::plat_winit::run(move || run_windowed(&args, owner), rts::graphics::redraw_requested)
 }
 
-fn run_windowed(args: &[String], graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> i32 {
+fn run_windowed(args: &[String], owner: &'static sim_world::WorldCell) -> i32 {
     #[cfg(windows)]
     {
         let cmd = if args.len() > 1 { args[1..].join(" ") } else { String::new() };
-        gamecpp::entry::run(&cmd, graphics)
+        gamecpp::entry::run(&cmd, owner)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args, graphics)
+        gamecpp::posix_main::run(args, owner)
     }
 }
 
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
 pub fn run_sim(args: &[String]) -> i32 {
-    // the headless session's own media (its model cache; it never draws)
-    let graphics = graphics_owner::start();
+    // Driver switches already call into the world before the game entry point runs.
+    let owner = sim_world::install(graphics_owner::start());
+    let _driver = owner.graphics_run.driver();
     #[cfg(windows)]
     {
-        sim_driver::ffi::sim_main(args, &graphics)
+        sim_driver::ffi::sim_main(args, owner)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args, graphics)
+        gamecpp::posix_main::run(args, owner)
     }
 }

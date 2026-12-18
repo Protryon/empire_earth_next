@@ -537,9 +537,7 @@ pub(crate) fn delete_resource() {
 /// TEST ONLY: on Windows, the test profile's build (`test_profile` feature, `tools/build_game.py --test-profile`)
 /// first loads the harness's presentation bridge (`TestPresentation.dll`) when it is staged; the default exe has no
 /// such load.
-pub fn run(command_line: &str, graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> i32 {
-    let owner = crate::sim_world::install(graphics);
-    let _driver = owner.graphics_run.driver();
+pub fn run(command_line: &str, owner: &'static crate::sim_world::WorldCell) -> i32 {
     let command_line = CString::new(command_line).unwrap_or_default();
 
     // Install debugger and stderr output before initialization. The process hook
