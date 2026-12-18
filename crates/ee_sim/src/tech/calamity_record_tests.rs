@@ -1768,3 +1768,34 @@ fn the_first_cast_edit_resets_viewers_once_even_on_an_empty_tick() {
     assert!(CalamityTick::begin(&db, 1.).sweep(&store, &store.shared().random).is_none());
     assert!(!store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
 }
+
+#[test]
+fn warp_stop_uses_post_observation_complex_and_commits_dead_target_immediately() {
+    use crate::tech::{calamity_update::kind, calamity_warp};
+    use crate::world::{game_hooks::TestOwner, Unit};
+    let owner = TestOwner::default();
+    let mut world = crate::World::new();
+    let db = world.shared.environment.calamities.clone();
+    let class = ClassSnapshot { kind: kind::TIME_WARP, handle: 1, ..Default::default() };
+    let handle = activate_fixture(&mut world.active_casts, kind::TIME_WARP, 1);
+    let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let [(old, _), (new, live)] = [0, 1].map(|_| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mHitPoints = 10;
+        unit.complex.mIsTinted = true;
+        world.units_mut().insert(unit, false)
+    });
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
+    world.active_casts.edit_order(0, handle, |head| head.links.mTargetUnit = target as usize);
+    let mut pass = ReleaseScope::Retire { slot: 0, handle }.begin(&world.active_casts).unwrap();
+    assert!(matches!(pass.advance_stop(&mut world,true),Some(StopEvent::Observe(h)) if h==handle));
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(new);
+    assert!(matches!(pass.advance_stop(&mut world, true), Some(StopEvent::Dispatch { observe: false, .. })));
+    let mut step = db.unit_spell_in(&world, &owner, &class, 0);
+    assert_eq!(calamity_warp::prepare_stop(&mut world, &mut step), Some(live));
+    assert!(world.units().get(old).unwrap().complex.mIsTinted);
+    assert!(!world.units().get(new).unwrap().complex.mIsTinted);
+    world.units_mut().get_mut(new).unwrap().unit.mHitPoints = 0;
+    assert_eq!(calamity_warp::prepare_stop(&mut world, &mut step), None);
+    assert_eq!(world.active_casts.order(0).unwrap().2.mIntPlaceHolder2, -1);
+}
