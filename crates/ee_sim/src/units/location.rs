@@ -213,7 +213,7 @@ fn remove_for(host: &dyn LocationHost, goal: u64) {
 /// The location goal's host calls beyond the common ones.
 pub trait LocationHost: GoalHost {
     /// Resolve the move and update the search timer before notifying the class.
-    fn starting_action(&mut self, unit: u64, destination: EeUnitsLocationGoal) -> i64;
+    fn start_location(&mut self, unit: u64, destination: EeUnitsLocationGoal);
     /// the unit's `mPhysicalModel.GetLocation()`
     fn unit_transformation(&mut self, unit: u64) -> GeTransformation;
     /// the unit's `SetTransformation(t, true)`
@@ -325,12 +325,8 @@ pub(crate) fn face_yaw_with(yaw: f32, t: GeTransformation, set: impl FnOnce(&GeT
 /// `Start`: a unit that is no aircraft and stands on the location turns to face (or idles); otherwise it prepares to
 /// move, an unforced move resetting its target search timer first. Each start also tells the class (`ActionChanged`).
 pub fn start(goal: u64, unit: u64, host: &mut dyn LocationHost) {
-    start_at(state(host, goal), unit, host);
-}
-
-fn start_at(x: EeUnitsLocationGoal, unit: u64, host: &mut dyn LocationHost) {
-    let action = host.starting_action(unit, x);
-    host.start_action(unit, action);
+    let destination = state(host, goal);
+    host.start_location(unit, destination);
 }
 
 fn airborne(category: i64) -> bool {
@@ -414,7 +410,7 @@ impl LocationRead {
                 io.f[..3].copy_from_slice(&x.location);
                 super::rust_goal::Destination::GroupOnly.reserve(host, unit, x.location);
             }
-            Self::Start => start_at(x, unit, host),
+            Self::Start => host.start_location(unit, x),
             Self::Evaluate => return i64::from(evaluate_at(x, unit, event as i64, host)),
             Self::FaceYaw => return i64::from(face_yaw_at(x.yaw, unit, host)),
         }

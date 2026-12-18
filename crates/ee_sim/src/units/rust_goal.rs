@@ -1873,8 +1873,13 @@ impl BuildHost for OpHost<'_> {
 }
 
 impl crate::units::location::LocationHost for OpHost<'_> {
-    fn starting_action(&mut self, unit: u64, destination: super::location::EeUnitsLocationGoal) -> i64 {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| destination.prepare_start(step.world, unit))
+    fn start_location(&mut self, unit: u64, destination: super::location::EeUnitsLocationGoal) {
+        let command = super::cu_body::MovementCommand::Location(destination);
+        #[cfg(not(test))]
+        super::cu_body::CommandChange::Movement { unit, command }.run(self.owner);
+        #[cfg(test)]
+        self.owner.update(|world| command.request(&mut super::step::UnitStep::for_tick(world, unit)));
+        super::world::WorldHost::action_changed(self, unit);
     }
     fn unit_transformation(&mut self, unit: u64) -> ee_base::math::types::GeTransformation {
         ee_base::math::types::GeTransformation { m: read_unit_for(self.owner, unit, |world, u| u.transform_in(world)) }
@@ -2527,14 +2532,14 @@ mod work_site_tests {
             forced_move: true,
             ..Default::default()
         };
-        assert_eq!(host.starting_action(unit, destination), 8000);
+        host.start_location(unit, destination);
         host.owner.inspect(|w| {
             let c = &w.units().get(key).unwrap().complex;
             assert_eq!(c.mNumBuilders, i32::MIN);
             assert_eq!(c.mTargetSearchTimer, -1);
         });
         destination.forced_move = false;
-        assert_eq!(host.starting_action(unit, destination), 8000);
+        host.start_location(unit, destination);
         assert_eq!(host.owner.inspect(|w| w.units().get(key).unwrap().complex.mTargetSearchTimer), 0);
     }
 
