@@ -149,11 +149,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_world::release_conversion_effect(self, unit);
     }
     fn relink_inactive_part(&mut self, unit: u64, part: u64) {
-        crate::units::cu_misc::unlink_previous(self, unit);
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
-            crate::units::cu_misc::attach_part(&mut step, part);
-            crate::app::active_ffi::queue_unit_in(step.world, unit, false);
-        });
+        crate::units::cu_misc::relink_part(self.world_owner(), unit, part, true);
     }
     fn add_build_target_unit(&mut self, unit: u64, target: u64) {
         crate::units::cu_cargo::add_build_target(self, unit, target);
