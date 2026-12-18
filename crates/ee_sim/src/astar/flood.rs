@@ -11,7 +11,9 @@ use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::path_search::capture_storage;
 use crate::astar::search_note::*;
 use crate::astar::storage::{AStarRect, GridKind, List, Storage, StorageKind};
-use crate::astar::world_view::{EeAStarWorldView, SearchView};
+#[cfg(test)]
+use crate::astar::world_view::EeAStarWorldView;
+use crate::astar::world_view::SearchView;
 
 /// Which goal a fill has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,8 +248,7 @@ impl EeAStarFlood {
         &mut self,
         start: (i32, i32),
         goal: (i32, i32),
-        view: &EeAStarWorldView,
-        sim: &crate::World,
+        view: SearchView<'_>,
         sector: Option<u64>,
     ) -> CaptureRun {
         self.start = start;
@@ -283,7 +284,7 @@ impl EeAStarFlood {
         {
             // Sector bounds and terrain must describe the same fill.
             if let Some(handle) = sector {
-                self.state.sector.sector_bounds = super::cm_passes::sector_rect_in(sim, handle);
+                self.state.sector.sector_bounds = super::cm_passes::sector_rect_in(view.world, handle);
             }
             let mut host = FloodHost {
                 kind: self.kind,
@@ -293,7 +294,7 @@ impl EeAStarFlood {
                 state: &mut self.state,
                 serials: &mut self.serials,
                 stale: &mut self.stale,
-                view: view.bind(sim),
+                view,
             };
             if fresh {
                 machine::start(&mut self.st, &mut host);
@@ -690,7 +691,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run_in((x, y), (n, n), view, &world, None).commit(TAG_TILE_RUN, &view.notes);
+                f.run_in((x, y), (n, n), view.bind(&world), None).commit(TAG_TILE_RUN, &view.notes);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();

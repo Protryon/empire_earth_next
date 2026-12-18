@@ -1423,13 +1423,13 @@ pub(super) mod tests {
 
     fn install_row(world: &mut crate::World, n: usize) -> Vec<Obj> {
         let handles = row_sectors(world, n);
-        crate::astar::world_view::install_manager(world, |mut record| {
+        {
+            let record = crate::astar::world_view::install_manager(world);
             let table = &mut record.tables_mut().tables[crate::astar::cm::EeAStarCmTable::PathSubSectors as usize];
             table.clear();
             table.push(0);
             table.extend(handles.iter().map(|&h| h as u64));
-            Box::into_raw(Box::new(record))
-        });
+        }
         handles
     }
 

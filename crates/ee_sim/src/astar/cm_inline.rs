@@ -14,8 +14,10 @@ use crate::astar::continent_grid::TilePoint;
 /// Area effects and calamities use the non-space path region.
 pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
     const AI_PATH_NON_SPACE: i32 = 4;
-    let manager = super::world_view::RegisteredManager::in_world(world);
-    manager.record().map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, AI_PATH_NON_SPACE)))
+    world
+        .continent_record
+        .as_deref()
+        .map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, AI_PATH_NON_SPACE)))
 }
 
 pub fn unit_non_space_region(world: &crate::World, unit: u64) -> i32 {
@@ -290,9 +292,7 @@ impl AreaRead {
         let mut record = None;
         let draw = match self {
             Self::Choose(region) => {
-                let cm = terrain
-                    .or_else(|| super::world_view::RegisteredManager::in_world(world).record())
-                    .expect("registered continent manager");
+                let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
                 let (candidates, query) = match region {
                     TerrainRegion::MapEdge => cm.random_continent_in(world, 5),
                     TerrainRegion::Cliff => cm.random_continent_in(world, 3),
@@ -637,7 +637,7 @@ mod tests {
         use crate::app::capture::{record_bytes, tests::recorded_on};
         use crate::astar::cm_capture::{Kind, CNTQ};
         let mut world = crate::World::new();
-        super::super::world_view::install_manager(&mut world, |r| Box::into_raw(Box::new(r)));
+        super::super::world_view::install_manager(&mut world);
         let random = &world.shared.random;
         let seed = random.seed();
         let unrecorded = AreaSample::terrain(TerrainRegion::Hill).read(&world);
@@ -797,12 +797,12 @@ mod tests {
                 let a = w.areas_mut().insert_continent_for_test(H1, make_continent(1, t1));
                 let b = w.areas_mut().insert_continent_for_test(H2, make_continent(2, t2));
                 assert_eq!((a.index(), b.index()), (0, 1));
-                crate::astar::world_view::install_manager(w, |mut rec| {
+                {
+                    let rec = crate::astar::world_view::install_manager(w);
                     rec.width = 16;
                     rec.height = 16;
                     rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, H1, H2];
-                    Box::into_raw(Box::new(rec))
-                });
+                }
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
                 cls.fields.mDomains = 1;

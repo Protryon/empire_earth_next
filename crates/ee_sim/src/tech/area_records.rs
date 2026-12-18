@@ -1148,7 +1148,7 @@ mod tests {
         use ee_base::math::types::Ge2DPoint;
 
         let mut world = crate::World::new();
-        crate::astar::world_view::install_manager(&mut world, |record| Box::leak(Box::new(record)));
+        crate::astar::world_view::install_manager(&mut world);
         let handle = AreaEffectHandle::from_raw(1).unwrap();
         let candidate = |x| Candidate {
             handle,

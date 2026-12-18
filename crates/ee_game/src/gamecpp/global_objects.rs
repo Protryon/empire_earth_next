@@ -6,11 +6,8 @@
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::mem::offset_of;
-#[cfg(not(test))]
-use core::ptr::addr_of_mut;
 
 use ee_base::ustring::{UString, UWideString};
-use ee_sim::astar::cm::EeAStarCmRecord;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::app::settings::EeAppSettingsFields;
@@ -29,7 +26,6 @@ pub const EE_GAME_SIZE_gGamePreferences: usize = 2096;
 pub const EE_GAME_SIZE_gWorld: usize = 3712;
 pub const EE_GAME_SIZE_gTechTree: usize = 88;
 pub const EE_GAME_SIZE_gPathManager: usize = 16;
-pub const EE_GAME_SIZE_gContinentManager: usize = 136;
 pub const EE_GAME_SIZE_gGameState: usize = 1680;
 pub const EE_GAME_SIZE_gAmbientSoundManager: usize = 128;
 pub const EE_GAME_SIZE_gCampaignAOCRoman: usize = 8;
@@ -86,7 +82,6 @@ ee_objects! {
     gTechTree: EE_GAME_SIZE_gTechTree;
     #[cfg(test)]
     gPathManager: EE_GAME_SIZE_gPathManager;
-    gContinentManager: EE_GAME_SIZE_gContinentManager;
     gGameState: EE_GAME_SIZE_gGameState;
     gAmbientSoundManager: EE_GAME_SIZE_gAmbientSoundManager;
     gCampaignAOCRoman: EE_GAME_SIZE_gCampaignAOCRoman;
@@ -254,12 +249,6 @@ struct PathManagerM {
     mLC8: i32,
 }
 
-/// `EEAIContinentManager`: the Rust record (no vtable since player/tech round 9).
-#[repr(C)]
-struct ContinentManagerM {
-    mRecord: EeAStarCmRecord,
-}
-
 /// `EEGameState`'s first members: its record (`EeGameStateFields`), the options.
 #[repr(C)]
 struct GameStateM {
@@ -297,7 +286,7 @@ macro_rules! ee_refs {
     };
 }
 
-// data the original placed inside gGamePreferences, gPathManager, gContinentManager and gGameState (it addressed
+// data the original placed inside gGamePreferences, gPathManager and gGameState (it addressed
 // them as globals); the original's offsets are in the C++ headers' comments
 #[cfg(test)]
 ee_refs! {
@@ -320,8 +309,6 @@ ee_refs! {
     gOrthographicView = gGamePreferences + pref!(base.mB5D6), "mSettings.mB5D6";
     gUnitLighting = gGamePreferences + pref!(base.mUnitLighting), "mSettings.mUnitLighting";
     gEEAIRegionSize = gPathManager + offset_of!(PathManagerM, mLC8), "mLC8";
-    gContinentManagerChecksum = gContinentManager + offset_of!(ContinentManagerM, mRecord.checksum),
-        "mRecord.checksum";
     gGameStateLoadType = gGameState + offset_of!(GameStateM, mGameOptions.base.mLoadType), "mGameOptions.mLoadType";
 }
 
@@ -885,7 +872,6 @@ pub(crate) unsafe fn init_globals(
         assert!(size_of::<GamePreferencesM>() <= EE_GAME_SIZE_gGamePreferences * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<WorldM>() <= EE_GAME_SIZE_gWorld * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<GameStateM>() <= EE_GAME_SIZE_gGameState * EE_GAME_STORAGE_FACTOR);
-        assert!(size_of::<ContinentManagerM>() <= EE_GAME_SIZE_gContinentManager * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<UString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<UWideString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
         assert!(align_of::<GamePreferencesM>() <= 16 && align_of::<WorldM>() <= 16);
@@ -917,12 +903,7 @@ pub(crate) unsafe fn init_globals(
 
     owner.update(std::panic::Location::caller(), |world| {
         ee_sim::astar::pm::install(world);
-        let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();
-        ee_sim::astar::world_view::install_manager(world, |record| {
-            let destination = addr_of_mut!((*cm).mRecord);
-            destination.write(record);
-            destination
-        });
+        ee_sim::astar::world_view::install_manager(world);
     });
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
@@ -953,7 +934,6 @@ fn class_of(object: &str) -> &'static str {
     match object {
         "gGamePreferences" => "EEGamePreferences",
         "gPathManager" => "EEPathManager",
-        "gContinentManager" => "EEAIContinentManager",
         "gGameState" => "EEGameState",
         "gWorld" => "EEWorld",
         "gTechTree" => "EETechTree",
@@ -1117,9 +1097,9 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 21);
+        assert_eq!(OBJECTS.len(), 20);
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 20);
+        assert_eq!(REFS.len(), 19);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();

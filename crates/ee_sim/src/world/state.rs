@@ -180,8 +180,8 @@ pub struct World {
     pub(crate) tile_searches: crate::astar::path_search::Searches,
     pub(crate) reported_missing_path_unit: bool,
     pub(crate) path_manager: Option<crate::astar::pm::Installed>,
-    /// Non-owning registration. The engine owns the record for its entire lifetime.
-    pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
+    /// Live continent tables belong to this world, including during map changes.
+    pub(crate) continent_record: Option<std::sync::Arc<crate::astar::cm::EeAStarCmRecord>>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
@@ -408,6 +408,7 @@ impl World {
         // with their route requests. No callbacks into the retired manager.
         self.storms = Default::default();
         self.path_manager = None;
+        self.continent_record = None;
         self.path_waits = Default::default();
         self.graph_searches = Default::default();
         self.tile_searches = Default::default();

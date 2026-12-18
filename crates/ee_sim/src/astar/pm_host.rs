@@ -730,15 +730,15 @@ mod tests {
         entry.rec.id = 1;
         entry.rec.sector = sector;
         entry.tiles.set.create(&[TilePoint { x: 2, y: 3 }]);
-        crate::astar::world_view::install_manager(&mut world, |mut r| {
+        {
+            let r = crate::astar::world_view::install_manager(&mut world);
             r.width = 8;
             r.height = 8;
             r.sector_size = 8;
             r.sectors_x = 1;
             r.tables_mut().tables[EeAStarCmTable::PathSectors as usize] = vec![0, sector];
             r.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize] = vec![0, sub];
-            Box::into_raw(Box::new(r))
-        });
+        }
         let tiles = [(2, 3), (4, 5)];
         let ends = graph_ends(&world, tiles);
         assert_eq!(ends.map(|e| e.tile), tiles);

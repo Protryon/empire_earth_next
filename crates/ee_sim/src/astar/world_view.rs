@@ -13,7 +13,6 @@ use crate::astar::modifiers::{ModView, Skip, Unit};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
 use crate::world::{Map, TileView, UnitView, WorldView};
-use std::sync::atomic::Ordering;
 
 // ---- the C++ facts
 
@@ -23,11 +22,17 @@ use crate::units::unit_calls::game::is_passable_by_in as passable_by;
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
 pub(crate) fn view_hill_at(world: &crate::World, x: i32, y: i32) -> u64 {
-    view_area_at(world, crate::astar::cm_queries::CmArea::Hill, x, y)
+    view_area_at(world, search_terrain(world), crate::astar::cm_queries::CmArea::Hill, x, y)
 }
 
-fn view_area_at(world: &crate::World, kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
-    search_terrain(world).map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
+fn view_area_at(
+    world: &crate::World,
+    terrain: Option<&EeAStarCmRecord>,
+    kind: crate::astar::cm_queries::CmArea,
+    x: i32,
+    y: i32,
+) -> u64 {
+    terrain.map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
 }
 
 #[cfg(test)]
@@ -63,38 +68,17 @@ impl Default for EeAStarWorldView {
     }
 }
 
-/// Install a fresh manager in the host's permanent storage. The placement
-/// operation only writes the supplied record and returns its stable address.
-pub fn install_manager(world: &mut crate::World, place: impl FnOnce(EeAStarCmRecord) -> *mut EeAStarCmRecord) {
+/// Install the live map's continent tables. No game storage or lifetime
+/// extension is needed, even when the World later moves into a session.
+pub fn install_manager(world: &mut crate::World) -> &mut EeAStarCmRecord {
     let mut record = EeAStarCmRecord::new();
     record.tables_mut().recording = Some(world.shared.recording.clone());
-    *world.continent_record.get_mut() = place(record);
+    std::sync::Arc::get_mut(world.continent_record.insert(std::sync::Arc::new(record))).unwrap()
 }
 
-/// Read the registered manager and its owning tables together. The raw
-/// registration can also be used by exclusive construction passes.
-pub(crate) struct RegisteredManager(*mut EeAStarCmRecord);
-
-impl RegisteredManager {
-    pub(crate) fn in_world(world: &crate::World) -> Self {
-        Self(world.continent_record.load(Ordering::Relaxed))
-    }
-
-    pub(crate) fn record(self) -> Option<&'static EeAStarCmRecord> {
-        // SAFETY: the host registers a live record for the program lifetime
-        // (host contract, unverified: census-laundering.md).
-        (!self.0.is_null()).then(|| unsafe { &*self.0 })
-    }
-}
-
-/// The standalone tables are owned by this session. Never promote the
-/// borrow to the legacy registration's program lifetime.
+/// A staged standalone map can supply its own tables before publication.
 pub(crate) fn search_terrain(world: &crate::World) -> Option<&EeAStarCmRecord> {
-    world
-        .path_manager
-        .as_ref()
-        .and_then(|manager| manager.terrain.as_deref())
-        .or_else(|| RegisteredManager::in_world(world).record())
+    world.path_manager.as_ref().and_then(|manager| manager.terrain.as_deref()).or(world.continent_record.as_deref())
 }
 
 /// The physics checksum is zero before this world has a continent manager.
@@ -341,12 +325,19 @@ impl EeAStarWorldView {
 /// The same borrowed world is used for the search and all its modifiers.
 pub(super) struct SearchView<'a> {
     view: &'a EeAStarWorldView,
-    world: &'a crate::World,
+    pub(super) world: &'a crate::World,
+    terrain: Option<&'a EeAStarCmRecord>,
 }
 
 impl EeAStarWorldView {
     pub(super) fn bind<'a>(&'a self, world: &'a crate::World) -> SearchView<'a> {
-        SearchView { view: self, world }
+        SearchView { view: self, world, terrain: search_terrain(world) }
+    }
+
+    /// During a region build the pass owns the evolving grid. Flood queries
+    /// borrow it directly for just this run.
+    pub(super) fn bind_grid<'a>(&'a self, world: &'a crate::World, grid: &'a EeAStarCmRecord) -> SearchView<'a> {
+        SearchView { view: self, world, terrain: Some(grid) }
     }
     #[cfg(test)]
     pub(super) fn grid(terrain_rows: Vec<Vec<u8>>) -> Self {
@@ -504,7 +495,7 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
 /// The manager's inline `GetContinentID(x, y)`.
 fn continent_id(v: &SearchView<'_>, x: i32, y: i32) -> u16 {
     let world = v.world;
-    search_terrain(world).map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
+    v.terrain.map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
 }
 
 /// The continent manager's tile flag is independent of the search's map flag.
@@ -695,7 +686,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn has_hill(&mut self, x: i32, y: i32) -> bool {
-        view_hill_at(self.world, x, y) != 0
+        view_area_at(self.world, self.terrain, crate::astar::cm_queries::CmArea::Hill, x, y) != 0
     }
 
     fn random_at_most(&mut self, chance: f32) -> bool {
@@ -776,7 +767,8 @@ impl AreaView for SearchView<'_> {
 
     fn continent_at(&mut self, x: i32, y: i32) -> EeAStarContinentInfo {
         let world = self.world;
-        let info = search_terrain(world)
+        let info = self
+            .terrain
             .and_then(|r| {
                 let c = r.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                 world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
@@ -788,7 +780,7 @@ impl AreaView for SearchView<'_> {
 
     fn tile_value(&mut self, x: i32, y: i32) -> i32 {
         let w = self.world;
-        let a = match search_terrain(w) {
+        let a = match self.terrain {
             Some(r) if r.tile_values.is_some() => {
                 let at = (r.width as i32).wrapping_mul(x).wrapping_add(y);
                 // the manager's value grid, as the C++ indexed it
@@ -801,7 +793,7 @@ impl AreaView for SearchView<'_> {
 
     fn path_area_at(&mut self, x: i32, y: i32) -> EeAStarPathAreaInfo {
         let world = self.world;
-        let h = view_area_at(world, crate::astar::cm_queries::CmArea::PathArea, x, y);
+        let h = view_area_at(world, self.terrain, crate::astar::cm_queries::CmArea::PathArea, x, y);
         let info = path_area_info_in(world, h);
         note(self, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
         note(self, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
@@ -811,7 +803,8 @@ impl AreaView for SearchView<'_> {
     fn path_area(&mut self, id: u16) -> EeAStarPathAreaInfo {
         let world = self.world;
         let info = {
-            let h = search_terrain(world)
+            let h = self
+                .terrain
                 .and_then(|r| {
                     r.tables().tables[crate::astar::cm::EeAStarCmTable::PathAreas as usize]
                         .get(usize::from(id))
