@@ -8,8 +8,6 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 
-pub(crate) type FakeStats = UnitClassUpgrade;
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakePlayer {

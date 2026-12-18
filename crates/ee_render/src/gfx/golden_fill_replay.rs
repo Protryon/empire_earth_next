@@ -1,6 +1,5 @@
 //! `fill.rs` replayed against the unmodified C++ (`golden_fill.txt`, see golden_fill.rs): every frame's world is
-//! rebuilt as fake objects laid out like the game's classes (the records the views read, at offsets this test
-//! registers as the world's layout), and `fill_unit_fields` / `fill_object_fields` run for every render unit and
+//! rebuilt from records in a simulation world. The replay runs `fill_unit_fields` and `fill_object_fields` for every render unit and
 //! object the C++'s `FillUnit` / `FillObject` filled, over a host answering what the driver's stand-in world
 //! answered. Each entry starts from its pool slot's previous dump (the fill keeps the stale members the original kept)
 //! and must end equal to the C++'s, member for member, with its health bars, name, selected and pointed-at lists and
@@ -11,7 +10,6 @@ use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::ids::UnitId;
-use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
@@ -34,22 +32,10 @@ where
     s.strip_prefix(prefix).unwrap_or(s).trim_end_matches(']').parse().expect("a number")
 }
 
-// ---- the fake objects (any layout: the test registers it)
-
-pub(crate) use ee_sim::units::script::Action as FCommand;
+// ---- registered class and upgrade records
 
 pub(crate) type FClass = ee_sim::world::unit_class::UnitClass;
 pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
-
-#[derive(Default)]
-pub(crate) struct FPlayer {
-    /// the vtable pointer and the four record bases, as every `EEPlayer` starts
-    pub(crate) head: EePlayerHead,
-}
-
-fn addr<T>(b: &T) -> usize {
-    std::ptr::from_ref(b) as usize
-}
 
 // ---- the golden's tables and frames
 
@@ -367,9 +353,8 @@ struct World {
     unit_ids: Vec<UnitId>,
     unit_handles: Vec<u64>,
     classes: Vec<u64>,
-    stats: Vec<Box<FStats>>,
+    stats: Vec<u64>,
     players: Vec<u64>,
-    commands: Vec<Box<FCommand>>,
     map: u64,
     by_id: BTreeMap<u32, usize>,
 }
@@ -382,7 +367,6 @@ fn build(g: &Golden, f: &KFrame) -> World {
         classes: vec![],
         stats: vec![],
         players: vec![],
-        commands: vec![],
         map: 0,
         by_id: BTreeMap::new(),
     };
@@ -410,7 +394,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         s.fields.mRange = k.range;
         s.fields.mMaxHitPoints = k.max;
         s.fields.mPower = k.power;
-        w.stats.push(s);
+        w.stats.push(w.sim_world.register_upgrade(s));
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = Box::new(ee_sim::world::Player::new());
@@ -455,7 +439,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             .map(|_| ee_sim::ids::TilePos::new(k.tile.0 as u16, k.tile.1 as u16));
         u.rts.mPlayer = ee_sim::ids::PlayerId::new(k.player as u8);
         u.unit.mUnitClass = Some(ee_sim::ids::ClassId::new(k.class as u16));
-        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*w.stats[k.stats]));
+        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
         if let Some(c) = &k.complex {
             u.rts.mObjectKind.mValue = 2;
             u.physical_model.location.m = c.transform;
@@ -474,8 +458,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
                 u.complex.mActiveGoal = ee_sim::ids::GoalId::from_raw(goal);
             }
             if c.command >= 0 {
-                w.commands.push(Box::new(FCommand::new(c.command as u32)));
-                u.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&**w.commands.last().unwrap()));
+                u.complex.mCommand = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));
             }
         }
         w.by_id.insert(k.id, w.unit_ids.len());
