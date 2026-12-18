@@ -592,13 +592,17 @@ impl EffectUpdate {
     /// No store borrow spans world access. A surviving icon is projected
     /// only after the simulation has advanced the cursor.
     pub fn step_icon(&mut self, owner: &dyn super::game_hooks::GameWorld) -> EffectTick {
-        let (icon, pending) = owner.inspect(|world| match self.resolve_icon(world) {
-            IconResolution::Survives(id) => (IconFrame::project(world, id), None),
-            IconResolution::Retires(pending) => (IconFrame::Retire, pending),
+        use std::ops::ControlFlow::{Break, Continue};
+        // Only consuming a live counter is a publication boundary. A
+        // projection or a dead attachment must leave queued outputs alone.
+        let icon = owner.prepare_update(|world| match self.resolve_icon(world) {
+            IconResolution::Survives(id) => Break(IconFrame::project(world, id)),
+            IconResolution::Retires(None) => Break(IconFrame::Retire),
+            IconResolution::Retires(Some(pending)) => Continue(move |world: &mut crate::World| {
+                pending.consume(world);
+                IconFrame::Retire
+            }),
         });
-        if let Some(pending) = pending {
-            owner.update(|world| pending.consume(world));
-        }
         EffectTick { icon, ..self.tick }
     }
 
