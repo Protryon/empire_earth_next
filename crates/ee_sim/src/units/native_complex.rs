@@ -287,6 +287,10 @@ impl NativeComplex {
             version,
         };
         let mut unit = Unit::new(true);
+        // The archive stores formation rank but leaves the slot at the
+        // constructor default until group repair. The stream supplies the
+        // heading and class-dependent reset inputs, so no draw is needed.
+        crate::units::unit_bulk::reset(&mut unit.complex, &Default::default());
         unit.waypoints = Some(Box::default());
         let input = EeUnitsUnitSaveIn { major: version.0, minor: version.1, live_state: 1, running_state: 1 };
         let status = unit_load::complex_load_rest(&mut reader, &mut unit.complex, &input, 0, None);
