@@ -227,6 +227,18 @@ struct CreatedUnit {
     owner: Option<u32>,
 }
 
+#[cfg(not(test))]
+struct GroundCreated(crate::ids::ScenarioElementId);
+
+#[cfg(not(test))]
+impl UnitMutation for GroundCreated {
+    type Output = Result<CreatedUnit, PendingChange>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        crate::units::cu_more::game::place_unit_on_ground(world, unit);
+        CreationView::new(world).placed_unit(unit, Some(self.0))
+    }
+}
+
 struct PendingChange {
     target: super::unit_change::UnitIdentity,
     change: super::effect_types::AttributeChange,
@@ -295,11 +307,16 @@ impl<'a> CreationView<'a> {
                 random: o.mHasAttributeCheck == 2,
             });
         }
-        let Some(u) = world.units().get_by_handle(unit) else { return Ok(CreatedUnit::default()) };
+        Ok(self.created_unit(unit))
+    }
+
+    fn created_unit(&self, unit: u64) -> CreatedUnit {
+        let world = self.0;
+        let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
         let sound =
             u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
         let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
-        Ok(CreatedUnit { id: u.rts.mUnitID, sound, owner })
+        CreatedUnit { id: u.rts.mUnitID, sound, owner }
     }
 }
 
@@ -810,14 +827,19 @@ mod live {
         };
         units::player_units::add_pending_units(scene.owner(), recipient, false, true);
         units::placement::flush_in(scene.owner());
-        units::cu_more::game::place_unit_on_ground(scene.owner(), unit);
-        let mut source = Some(object);
-        let CreatedUnit { id, sound, owner } = loop {
-            let pending = match scene.records(|records| records.creation().placed_unit(unit, source.take())) {
-                Ok(unit) => break unit,
-                Err(pending) => pending,
-            };
-            entry::ee_scenario_en_change_unit(scene, pending.target, pending.change, pending.maximum, pending.random);
+        let CreatedUnit { id, sound, owner } = match scene.edit_unit(unit, GroundCreated(object)) {
+            Ok(unit) => unit,
+            Err(pending) => {
+                entry::ee_scenario_en_change_unit(
+                    scene,
+                    pending.target,
+                    pending.change,
+                    pending.maximum,
+                    pending.random,
+                );
+                // An attribute change can replace the unit. Re-read its creation sound afterwards.
+                scene.records(|records| records.creation().created_unit(unit))
+            }
         };
         if copy_from.is_none() {
             run.state.lists().created.push(id);

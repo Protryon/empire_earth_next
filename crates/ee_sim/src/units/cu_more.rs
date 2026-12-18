@@ -151,12 +151,8 @@ pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame
 /// `PlaceOnGround(point)`: on the ground at the point, yawed as it was and pitched and rolled with the terrain when
 /// its class does.
 #[cfg(not(test))]
-pub(crate) fn place_on_ground<H: CuMoreHost + ?Sized>(
-    h: &mut H,
-    unit: impl Into<super::step::StepUnit>,
-    point: [f32; 3],
-) {
-    super::step::UnitStep::with_world(h.world_owner(), unit, |step| step.settle_on_ground(Some(point)));
+pub(crate) fn place_on_ground(world: &mut crate::World, unit: impl Into<super::step::StepUnit>, point: [f32; 3]) {
+    super::step::UnitStep::with_world(world, unit, |step| step.settle_on_ground(Some(point)));
 }
 
 #[cfg(test)]
@@ -333,8 +329,8 @@ pub mod game {
     }
 
     /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
-    pub fn place_unit_on_ground(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        crate::units::step::UnitStep::with_world(owner, unit, |step| step.settle_on_ground(None));
+    pub fn place_unit_on_ground(world: &mut crate::World, unit: u64) {
+        crate::units::step::UnitStep::for_tick(world, unit).settle_on_ground(None);
     }
 
     /// Safe internal entry for `AddCenterOffset`.
