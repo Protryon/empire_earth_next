@@ -142,12 +142,49 @@ pub trait RasterizerHost: Sync {
 
 /// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
 /// (`startup::tnl_rasterizer`) and finds it again by its address (`startup::game_rasterizer`).
-#[derive(Debug)]
+///
+/// The record owns both for the program (the start-up leaks it); they are reached from the threads that drive the
+/// rasterizer one call at a time, so their pointers are published in atomics.
+#[derive(Debug, Default)]
 pub struct RasterizerRecord {
     /// `mRust`.
-    pub rust: *mut EeGeRasterizer,
+    rust: std::sync::atomic::AtomicPtr<EeGeRasterizer>,
     /// `mDX7`.
-    pub dx7: *mut RecordDx7,
+    dx7: std::sync::atomic::AtomicPtr<RecordDx7>,
+}
+
+impl RasterizerRecord {
+    /// The record's two objects, set once by the start-up after the record has its address (their owner name).
+    pub fn set(&self, rust: Box<EeGeRasterizer>, dx7: Box<RecordDx7>) {
+        self.rust.store(Box::into_raw(rust), Ordering::Release);
+        self.dx7.store(Box::into_raw(dx7), Ordering::Release);
+    }
+
+    /// `mRust` (null before the start-up set it).
+    pub fn rust(&self) -> *mut EeGeRasterizer {
+        self.rust.load(Ordering::Acquire)
+    }
+
+    /// `mDX7` (null without a plug-in).
+    pub fn dx7(&self) -> *mut RecordDx7 {
+        self.dx7.load(Ordering::Acquire)
+    }
+
+    /// The GE rasterizer, borrowed for `f`.
+    pub fn with_base<R>(&self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {
+        let base = self.rust();
+        assert!(!base.is_null(), "a rasterizer the start-up made");
+        // SAFETY: the record's live rasterizer (leaked for the program), driven one call at a time; the borrow ends
+        // with `f`
+        f(unsafe { &mut *base })
+    }
+
+    /// The DX7 plug-in, borrowed for `f` (None without one).
+    pub fn with_dx7<R>(&self, f: impl FnOnce(&mut RecordDx7) -> R) -> Option<R> {
+        // SAFETY: the record's live plug-in (leaked for the program), driven one call at a time, a distinct object
+        // from the GE rasterizer; the borrow ends with `f`
+        std::ptr::NonNull::new(self.dx7()).map(|mut dx7| f(unsafe { dx7.as_mut() }))
+    }
 }
 
 /// The record's plug-in (the DX7 plug-in is not in the unit tests' build).
@@ -163,11 +200,9 @@ pub struct GameRasterizerHost;
 #[cfg(not(test))]
 impl RasterizerHost for GameRasterizerHost {
     fn activate(&self, mut gx: &mut dyn Gx, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
-        let Some(game) = crate::ge::startup::game_rasterizer(owner).filter(|g| !g.dx7.is_null()) else {
-            return (0, Vec::new());
-        };
-        // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
-        let (status, screens) = unsafe { (*game.dx7).activate_rasterizer(&mut gx) };
+        let activated = crate::ge::startup::game_rasterizer(owner)
+            .and_then(|game| game.with_dx7(|dx7| dx7.activate_rasterizer(&mut gx)));
+        let Some((status, screens)) = activated else { return (0, Vec::new()) };
         (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
     fn surface_release(&self, gx: &mut dyn Gx, surface: SurfaceShell) {

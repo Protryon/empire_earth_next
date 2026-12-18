@@ -68,7 +68,7 @@ fn objects_of(rasterizer: Option<RasterizerId>) -> (*mut EeGeRasterizer, *mut Ee
         return (std::ptr::null_mut(), std::ptr::null_mut());
     };
     let game = rasterizer.record().expect("a rasterizer of the start-up's");
-    (game.rust, game.dx7)
+    (game.rust(), game.dx7())
 }
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).

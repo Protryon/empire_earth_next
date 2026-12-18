@@ -136,12 +136,8 @@ mod objects {
 
 impl EeDx7Rasterizer {
     /// `DX7Rasterizer(inName)` (after the base's constructor); `tnl` makes it the `DX7TnLRasterizer`.
-    pub fn create(owner: usize, tnl: bool) -> *mut Self {
-        Box::into_raw(Box::new(EeDx7Rasterizer {
-            owner,
-            flavor: if tnl { Flavor::Tnl } else { Flavor::Hal },
-            screens: Vec::new(),
-        }))
+    pub fn create(owner: usize, tnl: bool) -> Box<Self> {
+        Box::new(EeDx7Rasterizer { owner, flavor: if tnl { Flavor::Tnl } else { Flavor::Hal }, screens: Vec::new() })
     }
 
     fn device_of(&self, screen: u32) -> GxDevice {
