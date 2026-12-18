@@ -1851,3 +1851,59 @@ fn worker_restores_ordered_detour_tiles_and_ignored_target_history_without_live_
     archive.restore(&mut dest).unwrap();
     assert_eq!(read(&dest), (tiles.to_vec(), ignored.to_vec()));
 }
+
+#[test]
+fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
+    use ee_sim::{
+        geom::{
+            graphic::TurretLayout,
+            graphic_store::{GraphicAllocation, GraphicTable},
+            model_info::ModelInfo,
+        },
+        ids::StatsHandle,
+        world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade},
+    };
+    fn equip(world: &mut World, mounts: usize) -> StatsHandle {
+        worker_content(world, true);
+        let mut model = ModelInfo::default();
+        for _ in 0..mounts {
+            let mut part = ModelInfo::default();
+            part.name.extend_from_slice(b"turret_base");
+            model.sub_models.push(Some(part.into()));
+        }
+        let mut table = GraphicTable::default();
+        let graphic =
+            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
+        let handle = table.push_with_layout(graphic, world.collision(), TurretLayout::from_model(&model));
+        drop(world.shared.graphics.replace(table, |_| {}));
+        let mut stats = UnitClassUpgrade::new(Some(ClassId::new(18)));
+        stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        stats.fields.mMaxHitPoints = 100;
+        let stats = world.register_upgrade(stats);
+        let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;
+        upgrades.resize(19, 0);
+        upgrades[18] = stats;
+        StatsHandle::from_u64(stats).unwrap()
+    }
+    let (mut source, key) = actor();
+    let stats = equip(&mut source, 2);
+    let unit = source.units_mut().get_mut(key).unwrap();
+    unit.unit.mStats = Some(stats);
+    unit.complex.mNumTurretAngles = 1;
+    unit.complex.mTurretAngles = vec![0.125, -0.0];
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    equip(&mut dest, 1);
+    assert_eq!(archive.install(&mut dest).unwrap_err(), "turret mount mismatch");
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    let mut dest = prepared();
+    equip(&mut dest, 2);
+    archive.install(&mut dest).unwrap();
+    let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+    assert_eq!(cx.mNumTurretAngles, 1);
+    assert_eq!(cx.mTurretAngles, [0.125, -0.0]);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    source.units_mut().get_mut(key).unwrap().complex.mTurretAngles[0] = f32::NAN;
+    assert!(UnitArchive::capture(&source).is_err());
+}

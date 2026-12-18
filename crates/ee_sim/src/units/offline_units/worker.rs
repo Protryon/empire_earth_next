@@ -34,6 +34,7 @@ const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
 const SHIP_MOTION: u8 = 0x80;
 const BOUNDED_TILES: u8 = 0x40;
 const IGNORED_TARGETS: u8 = 0x20;
+const TURRETS: u8 = 0x10;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Worker {
@@ -75,6 +76,9 @@ pub(super) struct Worker {
     // Ignore records are observations, not holders. IDs may be stale, and
     // looking up an expired entry discards its entire suffix in this order.
     ignored: Vec<EeUnitsIgnoredTarget>,
+    // Native model repair resizes the live array without rewriting the file count.
+    saved_turrets: i32,
+    angles: Vec<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -210,6 +214,8 @@ impl Worker {
             variables: cx.mUnitVariables.clone(),
             bounded_tiles: cx.mBoundedPathTiles.clone(),
             ignored: cx.mIgnoredTargets.clone(),
+            saved_turrets: cx.mNumTurretAngles,
+            angles: cx.mTurretAngles.clone(),
             ship: None,
         };
         let ship = matches!(class.fields.mCategory, SHIP | FISHER);
@@ -221,6 +227,9 @@ impl Worker {
         }
         if ship {
             value.ship = Some(ShipMotion { water_state: cx.mWaterState, bob_phase: cx.mF220 });
+        }
+        if !value.angles.is_empty() {
+            value.check_turrets(world, u.unit.mStats)?;
         }
         value.validate().map_err(|_| "invalid worker movement")?;
         Ok(Some(Box::new(value)))
@@ -426,6 +435,10 @@ impl Worker {
                     || !s.bob_phase.is_finite()
                     || s.bob_phase.abs() > std::f32::consts::TAU
             })
+            || self.saved_turrets < 0
+            || (self.angles.is_empty() && self.saved_turrets != 0)
+            || i32::try_from(self.angles.len()).is_err()
+            || self.angles.iter().any(|a| !a.is_finite())
             || self.variables.len() > 3
             || u32::try_from(self.bounded_tiles.len()).is_err()
             || u32::try_from(self.ignored.len()).is_err()
@@ -453,6 +466,22 @@ impl Worker {
             .all(f32::is_finite)
         {
             return Err(Error::Failed);
+        }
+        Ok(())
+    }
+
+    pub(super) fn has_turrets(&self) -> bool {
+        !self.angles.is_empty()
+    }
+
+    pub(super) fn check_turrets(
+        &self,
+        world: &World,
+        stats: Option<crate::ids::StatsHandle>,
+    ) -> std::result::Result<(), &'static str> {
+        let model = stats.and_then(|s| world.upgrade(s.raw_u64())).ok_or("missing turret stats")?.model_handle();
+        if world.shared.graphics.turret_count(model) != self.angles.len() {
+            return Err("turret mount mismatch");
         }
         Ok(())
     }
@@ -521,6 +550,8 @@ impl Worker {
         cx.mUnitVariables.clone_from(&self.variables);
         cx.mBoundedPathTiles.clone_from(&self.bounded_tiles);
         cx.mIgnoredTargets.clone_from(&self.ignored);
+        cx.mNumTurretAngles = self.saved_turrets;
+        cx.mTurretAngles.clone_from(&self.angles);
     }
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> Result<()> {
@@ -583,6 +614,9 @@ impl Worker {
         if !self.ignored.is_empty() {
             tail |= IGNORED_TARGETS;
         }
+        if self.has_turrets() {
+            tail |= TURRETS;
+        }
         f.write_u8(tail)?;
         for &v in &self.variables {
             f.write_i32(v)?;
@@ -612,6 +646,13 @@ impl Worker {
                 f.write_i32(target.mFromY)?;
                 f.write_u32(target.mUnitID)?;
                 f.write_u32(target.mTime)?;
+            }
+        }
+        if self.has_turrets() {
+            f.write_i32(self.saved_turrets)?;
+            f.write_u32(self.angles.len() as u32)?;
+            for &angle in &self.angles {
+                f.write_f32(angle)?;
             }
         }
         Ok(())
@@ -679,10 +720,12 @@ impl Worker {
             variables: Vec::new(),
             bounded_tiles: Vec::new(),
             ignored: Vec::new(),
+            saved_turrets: 0,
+            angles: Vec::new(),
             ship: None,
         };
         let flags = f.read_u8()?;
-        let count = flags & !(SHIP_MOTION | BOUNDED_TILES | IGNORED_TARGETS);
+        let count = flags & !(SHIP_MOTION | BOUNDED_TILES | IGNORED_TARGETS | TURRETS);
         if count > 3 {
             return Err(Error::Failed);
         }
@@ -708,6 +751,12 @@ impl Worker {
                     mUnitID: f.read_u32()?,
                     mTime: f.read_u32()?,
                 });
+            }
+        }
+        if flags & TURRETS != 0 {
+            worker.saved_turrets = f.read_i32()?;
+            for _ in 0..list_count(f, 4)? {
+                worker.angles.push(f.read_f32()?);
             }
         }
         if worker == Self::default() {

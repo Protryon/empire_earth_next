@@ -111,6 +111,9 @@ impl super::Row {
         idle.check_behavior(world)?;
         if let Some(worker) = &idle.worker {
             let class = self.binding.class.as_ref().and_then(|c| world.class(c.id)).ok_or("missing worker class")?;
+            if worker.has_turrets() {
+                worker.check_turrets(world, self.stats(world)?)?;
+            }
             return worker.resolve(world, class);
         }
         let Some(command) = &idle.ambient else {
