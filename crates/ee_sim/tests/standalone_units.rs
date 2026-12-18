@@ -525,21 +525,30 @@ fn complex_status_follows_saved_ids_and_rejects_corrupt_values() {
 }
 
 #[test]
-fn signed_morale_and_calamity_bits_require_canonical_nonempty_extensions() {
+fn morale_calamity_and_concealment_require_canonical_nonempty_extensions() {
     let (mut source, [_, old]) = roster(false, true);
     let cx = &mut source.units_mut().get_mut(old).unwrap().complex;
     cx.mPositiveMorale = i32::MIN;
     cx.mNegativeMorale = i32::MAX;
     cx.mCalamityFlags = 0x8000_0080;
+    cx.mCloaked = u32::MAX;
+    cx.mCamouflageTimer = 13;
+    cx.mU32C = 23;
+    cx.mIsCloaked = true;
+    cx.mCanBeHidden = true;
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let (mut target, [_, new]) = roster(true, true);
     UnitArchive::decode(&bytes).unwrap().restore(&mut target).unwrap();
     assert_eq!(source.units().get(old).unwrap().complex, target.units().get(new).unwrap().complex);
-    let start = bytes.len() - 12;
+    let concealment = bytes.len() - 13;
+    let start = concealment - 12;
     for end in start..bytes.len() {
         assert!(UnitArchive::decode(&bytes[..end]).is_err());
     }
-    for empty in [start..start + 8, start + 8..bytes.len()] {
+    let mut unknown_flag = bytes.clone();
+    *unknown_flag.last_mut().unwrap() |= 8;
+    assert!(UnitArchive::decode(&unknown_flag).is_err());
+    for empty in [start..start + 8, start + 8..concealment, concealment..bytes.len()] {
         let mut malformed = bytes.clone();
         malformed[empty].fill(0);
         assert!(UnitArchive::decode(&malformed).is_err());
