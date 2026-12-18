@@ -9,7 +9,7 @@ use crate::world::{
 use ee_base::math::types::Ge3DPoint;
 
 #[cfg(not(test))]
-use crate::units::{cu_body, step::UnitStep, uck_dispatch};
+use crate::units::{cu_body, uck_dispatch};
 
 pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint) {
     MediaRequest::effect(EffectRequest {
@@ -44,6 +44,28 @@ pub(super) enum Target {
     Failed,
 }
 
+/// The old target stays visible until its final release finishes. Ordinary
+/// holder decrements and the new retain share a single edit.
+fn replace_target(
+    world: &mut crate::World,
+    step: &mut DisasterStep<'_>,
+    previous: &mut Option<u64>,
+    target: u64,
+) -> Option<crate::units::FinalRelease> {
+    if let Some(unit) = previous.take() {
+        if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+            return Some(last);
+        }
+    }
+    let mut actor = crate::units::step::UnitStep::for_tick(world, target);
+    actor.retain().expect("created disaster unit");
+    step.fields.mTargetUnitID = actor.id;
+    step.links.mTargetUnit = target as usize;
+    step.fields.mHasTargetUnit = true;
+    step.commit_in(world);
+    None
+}
+
 #[cfg(not(test))]
 pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32 {
     use super::{calamity_record::OrderObservation, calamity_update::kind, calamity_volcano as volcano};
@@ -51,12 +73,14 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32
         Resume,
         Spawn,
         Move(volcano::Move),
-        Release,
+        Release(crate::units::FinalRelease),
+        Idle(u64),
         Bound(i32),
         Skip,
     }
     let previous = step.links.mTargetUnit as u64;
-    let mut release = previous != 0;
+    let mut release = (previous != 0).then_some(previous);
+    let mut reset = None;
     let mut publish_timer = matches!(state, Target::CheckVolcano);
     let mut clearance: Option<volcano::Clearance> = None;
     loop {
@@ -64,39 +88,38 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32
             Target::Created(unit) => unit,
             _ => previous,
         };
-        let pause = UnitStep::with_world(step.owner, target, |mut actor| {
+        let pause = step.owner.update(|world| {
+            if let Some(unit) = reset.take() {
+                crate::units::waypoints::drop_path(world, unit);
+                return Pause::Idle(unit);
+            }
             if publish_timer {
-                step.commit_in(actor.world);
+                step.commit_in(world);
                 publish_timer = false;
-                if actor.world.has_outputs() {
+                if world.has_outputs() {
                     return Pause::Resume;
                 }
             }
             if matches!(state, Target::CheckVolcano) {
-                return if needs_volcano(step, actor.world) { Pause::Spawn } else { Pause::Skip };
+                return if needs_volcano(step, world) { Pause::Spawn } else { Pause::Skip };
             }
             if let Some(scan) = &mut clearance {
-                if let Some(action) = scan.advance(actor.world, step.links.mTargetLocation) {
+                if let Some(action) = scan.advance(world, step.links.mTargetLocation) {
                     return Pause::Move(action);
                 }
                 clearance = None;
-                if actor.world.has_outputs() {
+                if world.has_outputs() {
                     return Pause::Resume;
                 }
             }
             if matches!(state, Target::Created(_)) {
-                if release {
-                    return Pause::Release;
+                if let Some(last) = replace_target(world, step, &mut release, target) {
+                    return Pause::Release(last);
                 }
-                actor.retain().expect("created disaster unit");
-                step.fields.mTargetUnitID = actor.id;
-                step.links.mTargetUnit = target as usize;
-                step.fields.mHasTargetUnit = true;
-                step.commit_in(actor.world);
             }
             // Failed placement still attempts both effects on the old link.
             Pause::Bound(if step.class.kind == kind::VOLCANO {
-                volcano::erupt(actor.world, target, step.class.effects)
+                volcano::erupt(world, target, step.class.effects)
             } else {
                 0
             })
@@ -114,11 +137,9 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32
                     None => Target::Failed,
                 };
             }
-            Pause::Move(action) => action.deliver(step.owner),
-            Pause::Release => {
-                crate::units::cu_fwd_view::release_unit_ref_in(step.owner, previous);
-                release = false;
-            }
+            Pause::Move(action) => reset = action.deliver(step.owner),
+            Pause::Idle(unit) => volcano::Move::idle(step.owner, unit),
+            Pause::Release(last) => last.finish(step.owner),
             Pause::Bound(result) => {
                 if step.capture && step.class.kind == kind::VOLCANO {
                     OrderObservation::CreateVolcano(result).emit(step.owner);
@@ -170,6 +191,40 @@ mod tests {
         let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         step.links.mTargetUnit = target as usize;
         assert!(!needs_volcano(&step, &world));
+    }
+
+    #[test]
+    fn binding_waits_for_last_release_and_charges_the_new_target_once() {
+        use crate::{
+            tech::calamity_class::ClassSnapshot,
+            world::{game_hooks::TestOwner, heads::CalamityHead, Unit},
+        };
+        for last in [false, true] {
+            let owner = TestOwner::default();
+            let mut world = crate::World::new();
+            let class = ClassSnapshot::default();
+            let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
+            let (key, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+            if !last {
+                world.units_mut().add_holder(key).unwrap();
+            }
+            let (new, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+            step.links.mTargetUnit = old as usize;
+            let mut release = Some(old);
+            let pending = replace_target(&mut world, &mut step, &mut release, target);
+            assert_eq!(pending.is_some(), last);
+            assert_eq!(release, None);
+            if last {
+                assert_eq!(step.links.mTargetUnit, old as usize);
+                assert_eq!(world.units().holders(new), Some(1));
+                world.units_mut().remove(key);
+                assert!(replace_target(&mut world, &mut step, &mut release, target).is_none());
+            } else {
+                assert_eq!(world.units().holders(key), Some(1));
+            }
+            assert_eq!(step.links.mTargetUnit, target as usize);
+            assert_eq!(world.units().holders(new), Some(2));
+        }
     }
 
     #[test]
