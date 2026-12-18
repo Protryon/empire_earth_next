@@ -69,22 +69,35 @@ pub enum Error {
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
-    let setup = crate::app::active::TurnSetup::Direct(input.round.as_ref().map(|r| r.victory));
-    let admitted = TickDriver::admit(store.as_ref(), 0, input.local, setup);
-    advance_started(store, input, admitted)
+    advance_started(store, input, false)
 }
 
 fn advance_started(
     store: &Arc<WorldStore>,
-    input: Inputs<'_>,
-    admitted: Option<(TickDriver<'_>, bool)>,
+    mut input: Inputs<'_>,
+    server_turn: bool,
 ) -> Result<Option<Outcome>, Error> {
+    use crate::app::active::TurnSetup;
+    let setup = if server_turn {
+        TurnSetup::Server(input.round.as_mut().map(|round| &mut round.speed))
+    } else {
+        TurnSetup::Direct(input.round.as_ref().map(|r| r.victory))
+    };
+    let timers = super::StandaloneTimers {
+        server: input.authority,
+        scenario_game: input.scenario_game,
+        local: input.local,
+        time_of_day: input.time_of_day,
+        weather: input.weather,
+    };
     // Profiling is disabled during deterministic replay.
-    let Some((tick, pending)) = admitted else { return Ok(None) };
-    let (resources, civilization) = tick.civilization_timer(input.authority, !input.scenario_game, pending);
-    let step = resources.after_civilization();
-    let resources_due = step.resources_due;
-    let (step, weather) = step.weather(input.time_of_day, input.yaw, input.weather);
+    let Some((tick, super::TimerSample { civilization, resources_due, weather })) =
+        TickDriver::admit(store.as_ref(), 0, Some(timers), setup)
+    else {
+        return Ok(None);
+    };
+    let step = super::WeatherStep { tick, resources_due };
+    let (step, weather) = step.finish_weather(input.yaw, input.weather, weather);
     let (paths, storms) = step.advance_storms();
     let area = paths.after_weather_in(input.round.as_ref().is_some_and(|round| round.victory.cinematic));
     let area_due = area.area_due;
