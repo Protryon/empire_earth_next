@@ -103,6 +103,7 @@ impl NativeSetup {
         use crate::units::{player_body, sight_host::PreparedSight};
         use crate::world::game_hooks::WorldStore;
 
+        let reveal = crate::units::tile_sight_host::NativeReveal::prepare(&self.world);
         let mut sights = Vec::new();
         for entry in super::super::placed_units(&self.world) {
             let unit = entry.ok_or("missing native sight source")?;
@@ -113,6 +114,9 @@ impl NativeSetup {
         let mut candidate = std::mem::take(&mut self.world);
         candidate.native_restore = true;
         let store = WorldStore::new(candidate);
+        if let Some(reveal) = reveal {
+            reveal.run(&store);
+        }
         for (sight, location) in sights {
             sight.run(&store, location, true);
         }
