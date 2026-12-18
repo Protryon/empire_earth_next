@@ -452,7 +452,7 @@ pub use live::clear_orders;
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, rec, uck_kinds};
+    use crate::units::{cu_body, cu_misc, cu_world, eu_hit, rec, uck_kinds};
     use crate::world::game_hooks::GameWorld;
     use crate::world::outputs::ContagionEvent;
 
@@ -463,8 +463,7 @@ mod live {
             &mut game,
             crate::units::goals::QueueActor::Listed { unit, complex_only: true },
         );
-        cu_life::clear_goals(&mut game, unit, 0);
-        cu_misc::set_disabled(&mut game, unit, false, 0);
+        cu_misc::cancel_goals(owner, unit.into(), 0, true);
     }
 
     enum Visit {

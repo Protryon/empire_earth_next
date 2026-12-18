@@ -842,6 +842,28 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
     edit_claim(h.world_owner(), source, Some(resource), admit, |step| step.handle).map(Option::unwrap_or_default)
 }
 
+/// Keep the gathered-resource release and the first cancellation in one
+/// edit. Resource searches and last holders can still replace the actor.
+#[cfg(not(test))]
+pub(crate) fn cancel_goals(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    source: super::step::StepUnit,
+    index: usize,
+    enable: bool,
+) {
+    if let Some((unit, pass, callback)) = edit_claim(
+        owner,
+        source,
+        Some(0),
+        |_| Ok::<_, std::convert::Infallible>(()),
+        |step| super::goals::QueuePass::begin_cancel(step, index, enable),
+    )
+    .unwrap()
+    {
+        pass.resume(owner, unit, callback);
+    }
+}
+
 /// A trigger only checks capacity. An arriving worker must first stop counting
 /// against the resource's limit and finish any wake or destructor callbacks.
 pub(super) fn gather_room(
@@ -1050,6 +1072,22 @@ pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     finish_halt(h, unit);
 }
 
+/// A disabling airport can replace a spell target's root. Resolve it
+/// in the same edit that starts releasing that root's build targets.
+#[cfg(not(test))]
+pub(crate) fn halt_complex(h: &mut (impl CuHost + ?Sized), target: u64) -> bool {
+    let unit = super::cu_world::drain_build_targets(
+        h.world_owner(),
+        super::step::StepUnit::ComplexOf(target),
+        super::cu_world::BuildQueueStep::Start,
+    );
+    if unit == 0 {
+        return false;
+    }
+    finish_halt(h, unit);
+    true
+}
+
 pub(super) fn finish_halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_goal_queue(unit, 0);
     h.clear_goals(unit);
@@ -1199,6 +1237,37 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     finish_queue_clear(h, unit, index);
 }
 
+impl super::step::UnitStep<'_> {
+    /// An airport must finish clearing traffic before refreshing links.
+    /// A class slot may still be present even when the class is missing.
+    fn refresh_after_claim(self) -> bool {
+        let Some(class) = self.key.and_then(|id| self.world.units().get(id)?.unit.mUnitClass) else { return false };
+        if self.world.class(class).is_some_and(|c| c.fields.is_air_base()) {
+            return true;
+        }
+        super::goals::refresh_both_in(self.world, self.handle);
+        false
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: u32) {
+    let airport = edit_claim(
+        h.world_owner(),
+        unit.into(),
+        Some(0),
+        |_| Ok::<_, std::convert::Infallible>(()),
+        |step| step.refresh_after_claim(),
+    )
+    .unwrap()
+    .unwrap_or_default();
+    if airport {
+        h.atc_clear_airport_queue(unit, i64::from(index));
+        h.refresh_goals(unit);
+    }
+}
+
+#[cfg(test)]
 pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: u32) {
     h.clear_gathered_resource(unit);
     if h.read_record(unit, Query::HasClass) != 0 {
