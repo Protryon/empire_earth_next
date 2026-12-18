@@ -33,8 +33,9 @@ for the lock chains.
 
 1. **Preserve split tick admission.** `units/tick_driver.rs::TickDriver::admit`
    uses `app/active.rs::activate_for_turn`. It advances and publishes game
-   time in one World edit, releases it for the random draw, then consumes
-   debt on the same session using the current fields. A draw observer can reenter.
+   time before the random draw, then consumes debt using current fields.
+   Quiet draws run in the same edit. Pending outputs, draw observers and
+   file tracing require release before the draw and a session check on return.
    Idle ticks draw nothing. An owed terminal tick consumes one draw and
    skips active units. The five timer checks in the driver now borrow
    World and verify the receiving clock on every continuation. Count all
