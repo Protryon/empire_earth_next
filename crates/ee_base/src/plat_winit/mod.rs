@@ -292,17 +292,17 @@ mod tests {
         assert!(!minimized);
     }
 
-    fn moved(x: i32, dx: i32, dy: i32) -> Event {
+    fn moved(x: i32, (dx, dy): (i32, i32)) -> Event {
         Event::MouseMove { x, y: 0, dx, dy, modifiers: Modifiers::default() }
     }
 
     #[test]
     fn waiting_pointer_moves_merge_into_the_newest_with_their_deltas_added() {
         let mut queue = InputQueue::default();
-        queue.push(moved(10, 1, 0));
-        queue.push(moved(12, 2, -1));
-        queue.push(moved(15, 3, 0));
-        assert_eq!(queue.poll().unwrap(), moved(15, 6, -1));
+        queue.push(moved(10, (1, 0)));
+        queue.push(moved(12, (2, -1)));
+        queue.push(moved(15, (3, 0)));
+        assert_eq!(queue.poll().unwrap(), moved(15, (6, -1)));
         assert!(queue.poll().is_none());
     }
 
@@ -316,11 +316,11 @@ mod tests {
             clicks: 1,
             modifiers: Modifiers::default(),
         });
-        queue.push(moved(1, 1, 1));
+        queue.push(moved(1, (1, 1)));
         queue.push(down.clone());
-        queue.push(moved(2, 1, 1));
-        queue.push(moved(4, 2, 0));
-        for expected in [moved(1, 1, 1), down, moved(4, 3, 1)] {
+        queue.push(moved(2, (1, 1)));
+        queue.push(moved(4, (2, 0)));
+        for expected in [moved(1, (1, 1)), down, moved(4, (3, 1))] {
             assert_eq!(queue.poll().unwrap(), expected);
         }
         assert!(queue.poll().is_none());
