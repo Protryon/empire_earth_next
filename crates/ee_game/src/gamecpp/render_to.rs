@@ -377,7 +377,7 @@ pub(crate) fn render_to(
                     destination.right = description.mWidth as f32;
                 }
                 #[cfg(not(test))]
-                crate::rts::graphics::with_lent_gx(|gx| {
+                crate::graphics_owner::with_gx(|gx| {
                     crate::rts::ge_direct::surf_copy(
                         gx,
                         super::rast::rast_on(screen as u32).render_target().expect("a render target"),

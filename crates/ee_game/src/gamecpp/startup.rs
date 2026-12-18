@@ -719,7 +719,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
-    crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
+    crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = ee_render::model_cache::cache().remove_all();
@@ -796,9 +796,9 @@ pub fn ee_gamecpp_startup_change_screen(
         super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
         super::app_direct_ops::screen_release_window();
         ee_render::gfx::effect_batch::release_vertices();
-        crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
+        crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     }
-    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
+    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 2978);
     let r = super::app_direct_ops::screen_capture();
     verify(r == KESE_OK, 2987);
@@ -879,7 +879,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         select_rasterizer(0);
         super::app_direct_ops::pref_set_rasterizer_name();
     }
-    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
+    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 3402);
     let screens = super::rast::rast().screen_count() as i64;
     let screen_id = crate::gamecpp::records::with_settings_mut(|s| {

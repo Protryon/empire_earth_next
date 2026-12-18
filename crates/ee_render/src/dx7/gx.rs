@@ -40,11 +40,6 @@ fn gx_device_of(d: DeviceId) -> GxDevice {
     GxDevice::new(d.get()).expect("a device id is not zero")
 }
 
-/// A locked surface's bytes, read while the lock lasts.
-pub fn with_surface_bytes<R>(s: GxSurface, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
-    gxffi::with(|system| read(system.display.surface_bytes(id(s))?))
-}
-
 /// `PlatSleep(0)`.
 pub fn yield_now() {
     sleep(0);
@@ -61,18 +56,8 @@ impl Host for RawHost {
     }
 }
 
-/// The plug-in's calls on GX, locking the graphics system for each call: for the callers not yet handed the
-/// system (design note "the graphics system without a global", step (b); deleted in (d)).
-pub struct RawGx;
-
 /// The plug-in's calls on GX over the graphics system a caller holds: nothing locks.
 pub struct SystemGx<'a>(pub(crate) &'a mut System);
-
-/// `f` with the graphics system locked once and lent as a [`SystemGx`]: a top-level caller's way in until the frame
-/// driver hands the system down. Nothing `f` calls may lock again (no [`RawGx`] inside).
-pub fn with_gx<R>(f: impl FnOnce(&mut SystemGx<'_>) -> R) -> R {
-    gxffi::with(|system| f(&mut SystemGx(system)))
-}
 
 impl System {
     /// The plug-in's calls on GX over this system.
@@ -88,18 +73,7 @@ impl SystemGx<'_> {
     }
 }
 
-/// How a [`Gx`] reaches the graphics system: locking it for the call, or through the caller's borrow.
-trait SystemAccess {
-    fn system<R>(&mut self, f: impl FnOnce(&mut System) -> R) -> R;
-}
-
-impl SystemAccess for RawGx {
-    fn system<R>(&mut self, f: impl FnOnce(&mut System) -> R) -> R {
-        gxffi::with(f)
-    }
-}
-
-impl SystemAccess for SystemGx<'_> {
+impl SystemGx<'_> {
     fn system<R>(&mut self, f: impl FnOnce(&mut System) -> R) -> R {
         f(self.0)
     }
@@ -164,7 +138,7 @@ fn surface_desc(desc: &GxSurfaceDesc) -> SurfaceDesc {
     }
 }
 
-impl<A: SystemAccess> Gx for A {
+impl Gx for SystemGx<'_> {
     // ---- the displays and devices, by typed id
     fn create_display(&mut self) -> Result<GxDisplay, GxError> {
         self.system(|g| g.display.dd_create()).map(gx_display).map_err(GxError)
