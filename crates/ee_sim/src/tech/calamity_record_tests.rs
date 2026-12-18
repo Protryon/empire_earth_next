@@ -745,13 +745,42 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
 }
 
 #[test]
+fn disaster_commit_publishes_geometry_but_keeps_camera_and_sound_changes() {
+    let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+    let db = Calamities::default();
+    let class = ClassSnapshot { kind: crate::tech::calamity_update::kind::EARTHQUAKE, handle: 8, ..Default::default() };
+    let snapshot = owner.update(|world| {
+        activate_fixture(&mut world.active_casts, class.kind, class.handle);
+        world.active_casts.order(0).unwrap()
+    });
+    let handle = snapshot.0;
+    let mut step = db.disaster_step(owner, &class, 0, snapshot);
+    step.fields.mTimeAlive = 12.;
+    step.links.mRectangle.left = 4.;
+    step.links.mTargetLocation.x = 7.;
+    step.links.mEffectHandle.mValue = 31;
+    owner.update(|world| {
+        world.active_casts.edit_order(0, handle, |live| {
+            live.fields.mEpicenterFactor = 0.75;
+            live.links.mShakeLocation.x = 3.;
+            live.links.mSound = 5;
+        })
+    });
+    step.commit();
+    let (_, _, fields, links) = owner.inspect(|world| world.active_casts.order(0).unwrap());
+    assert_eq!((fields.mTimeAlive, fields.mEpicenterFactor), (12., 0.75));
+    assert_eq!((links.mRectangle.left, links.mTargetLocation.x), (4., 7.));
+    assert_eq!((links.mEffectHandle.mValue, links.mShakeLocation.x, links.mSound), (31, 3., 5));
+}
+
+#[test]
 fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
     use crate::world::game_hooks::TestOwner;
     let owner = TestOwner(std::sync::Mutex::new(crate::World::new()));
     let class = ClassSnapshot { kind: crate::tech::calamity_update::kind::TIME_WARP, ..Default::default() };
     let mut head = CalamityHead::empty();
     head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 2, mY: 9 };
-    let mut step = UnitSpell::read(&owner, &class, 1, &head, true);
+    let mut step = UnitSpell::read(&owner, class, 1, &head, true);
     assert_eq!(step.tile, head.tail.mTilePlaceHolder1);
     assert_eq!(step.handle, 1);
     assert!(step.capture);
