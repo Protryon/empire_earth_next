@@ -27,6 +27,7 @@ use crate::gfx::raster::{
     EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
     EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
+#[cfg(test)]
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::ModelCounts;
@@ -76,9 +77,13 @@ pub struct SceneReads {
 /// How a list builds models and loads textures, and reads models' geometry.
 #[derive(Clone, Debug)]
 pub enum Resources {
-    /// The renderer's: the built models in its tables (`raster_direct::with_live`), textures loaded by
+    /// The renderer's: the built models in its tables, textures loaded by
     /// `load_texture`, the screen's 32-bit texture support.
-    Live { load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture, texture_32bit: fn() -> bool },
+    Live {
+        graphics: fn() -> std::sync::Arc<crate::gfx::raster::Graphics>,
+        load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture,
+        texture_32bit: fn() -> bool,
+    },
     /// The tests' rasterizer's: models built in its `tables`, but neither referenced nor bounded (only logged); a
     /// loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity. A loaded model's
     /// vertices are the log's `vertices`.
@@ -401,26 +406,10 @@ impl<'s> DrawList<'s> {
         DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
-    /// A held list's items replayed into the table in its system (a list not made held: in the system locked once,
-    /// when it has items).
-    pub fn replay_held(self, table: &EeGfxRaster) {
-        match self.held {
-            Some(Held(system)) => {
-                let system = system.into_inner();
-                for item in self.items {
-                    replay_item(table, system, item);
-                }
-            }
-            None if !self.items.is_empty() => {
-                let items = self.items;
-                crate::gfx::raster::with_system(|system| {
-                    for item in items {
-                        replay_item(table, system, item);
-                    }
-                })
-            }
-            None => {}
-        }
+    /// Consume the same borrow used for the list's reads and builds.
+    pub(crate) fn replay_held(mut self, table: &EeGfxRaster) {
+        let Held(system) = self.held.take().expect("held list");
+        self.replay(table, system.into_inner());
     }
 }
 
@@ -571,9 +560,9 @@ impl DrawList<'_> {
     /// log's (tests).
     fn tables<R>(&self, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
         match &self.resources {
-            Resources::Live { .. } => match &self.held {
+            Resources::Live { graphics, .. } => match &self.held {
                 Some(Held(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
-                None => raster_direct::with_live(f),
+                None => graphics().access(|g| f(&mut g.renderer().raster_tables())),
             },
             #[cfg(test)]
             Resources::Log { tables, .. } => f(&mut tables.borrow_mut().tables()),

@@ -179,8 +179,8 @@ pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrain
 
 /// `ReleaseSkyModels` (0x5138d2): the textures forgotten (the renderer's, kept by it: the original's texture
 /// dereferences have nothing to drop).
-pub fn release_sky_models() {
-    ro_media::live(forget_sky_textures);
+pub fn release_sky_models(x: &DrawList) {
+    x.media(forget_sky_textures);
 }
 
 fn forget_sky_textures(media: &mut ro_media::RoMedia) {

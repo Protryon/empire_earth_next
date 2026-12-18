@@ -407,8 +407,7 @@ fn shutdown_persistents(_: bool) {
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::create_planes);
+    super::ro_raster::media(ee_render::gfx::effect_batch::create_planes);
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -416,11 +415,10 @@ pub(super) fn create_plane_models() {
 pub fn ee_gamecpp_startup_load_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::load();
-    create_plane_models();
-    super::ro_units::ee_gamecpp_ru_load_media();
-    super::ro_views::create_sky_model();
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, |l| {
+    super::ro_raster::media(|l| {
+        ee_render::gfx::effect_batch::create_planes(l);
+        super::ro_units::ee_gamecpp_ru_load_media(l);
+        super::ro_views::create_sky_model(l);
         ee_render::gfx::shadows::create_shadow_model(l);
     });
 }
@@ -429,12 +427,12 @@ pub fn ee_gamecpp_startup_load_media() {
 pub fn ee_gamecpp_startup_unload_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::release_planes);
-    super::ro_units::ee_gamecpp_ru_release_media();
-    super::ro_views::release_sky_models();
-    // SAFETY: the same
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::shadows::release_shadow_model);
+    super::ro_raster::media(|l| {
+        ee_render::gfx::effect_batch::release_planes(l);
+        ee_render::gfx::ro_units::release_media(l);
+        super::ro_views::release_sky_models(l);
+        ee_render::gfx::shadows::release_shadow_model(l);
+    });
 }
 
 /// The game's data search path (`gDataPath`). The managers it is handed to keep their own references; searches and

@@ -566,15 +566,15 @@ pub fn te_place_sky(g: &mut System) {
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
 /// ro_terrain.rs).
-pub fn create_sky_model() {
+pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) {
     let media = te_media();
-    let textures = raster().drawn(false, |l| ro_terrain::create_sky_model(l, &media));
+    let textures = ro_terrain::create_sky_model(l, &media);
     *area_textures() = Some(textures);
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
-pub fn release_sky_models() {
-    ro_terrain::release_sky_models();
+pub fn release_sky_models(l: &mut ee_render::gfx::draw_list::DrawList) {
+    ro_terrain::release_sky_models(l);
     *area_textures() = None;
 }
 

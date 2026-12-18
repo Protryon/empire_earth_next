@@ -137,16 +137,9 @@ pub fn ee_gamecpp_ru_frame_done(g: &mut System, session: &ee_sim::world::game_ho
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
-pub fn ee_gamecpp_ru_load_media() {
-    // SAFETY: the raster table
+pub fn ee_gamecpp_ru_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
     let detail = super::global_objects::with_settings(|p| p.mModelDetail);
-    raster().drawn(false, |l| ro_units::load_media(l, detail));
-}
-
-/// EEROUnits::ReleaseMedia: ee_gfx's textures, ring and selection models.
-pub fn ee_gamecpp_ru_release_media() {
-    // SAFETY: the raster table
-    raster().drawn(false, ro_units::release_media);
+    ro_units::load_media(l, detail);
 }
 
 #[cfg(test)]

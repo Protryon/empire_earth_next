@@ -451,7 +451,7 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
     let model = crate::gfx::effect_batch::plane_model(!ground);
     fx.head.model = model;
     if !model.is_null() {
-        crate::gfx::raster_direct::reference(model);
+        (world().raster.graphics)().access(|g| g.renderer().raster_tables().reference(model));
     }
     if kind == kind::PARTICLE_2D {
         effect_state::particle_clear(&mut fx.record);
@@ -464,7 +464,9 @@ fn release_model(m: EeGfxModel, system: Option<&mut System>) {
     match (m, system) {
         (EeGfxModel::Loaded(h), _) => crate::model_cache::cache().dereference(h),
         (EeGfxModel::Built(id), Some(g)) => g.renderer().raster_tables().dereference_built(id),
-        (EeGfxModel::Built(id), None) => crate::gfx::raster_direct::dereference_built(id),
+        (EeGfxModel::Built(id), None) => {
+            (world().raster.graphics)().access(|g| g.renderer().raster_tables().dereference_built(id))
+        }
         (EeGfxModel::None, _) => {}
     }
 }
@@ -1863,7 +1865,7 @@ pub(crate) fn with_ask<R>(
 }
 
 /// One operation at `tick`; its draw list in the held graphics system (`system`: the queue pass's), else made
-/// outside it and replayed under one lock ([`EeGfxRaster::drawn`]).
+/// outside it and replayed under one lock ([`EeGfxRaster::effect`]).
 fn call_at(
     token: EffectScope<'_>,
     e: EffectId,
@@ -1909,7 +1911,7 @@ fn call_at(
 }
 
 /// `f`'s list in the held graphics system ([`EeGfxRaster::drawn_in`]), else in the table's locking way
-/// ([`EeGfxRaster::drawn`]).
+/// ([`EeGfxRaster::effect`]).
 fn drawn_by<T>(
     raster: &EeGfxRaster,
     system: Option<&mut System>,
@@ -1918,7 +1920,7 @@ fn drawn_by<T>(
 ) -> T {
     match system {
         Some(g) => raster.drawn_in(g, draws, f),
-        None => raster.drawn(draws, f),
+        None => raster.effect(draws, f),
     }
 }
 
