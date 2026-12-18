@@ -55,8 +55,10 @@ fn a_complete_trace_cannot_leave_paused_commands_or_future_markers() {
     assert!(resume().finish(1).is_err());
     let mut recorded = resume();
     recorded.next_batch(1).unwrap();
+    assert!(recorded.next_batch_or_end(1).unwrap().is_none());
     recorded.finish(1).unwrap();
     let future = tape(&[(1, &[]), (2, &[])]);
+    assert!(InputTape::at_save(&future, 1).unwrap().next_batch_or_end(1).is_err());
     assert!(InputTape::at_save(&future, 1).unwrap().finish(1).is_err());
 }
 

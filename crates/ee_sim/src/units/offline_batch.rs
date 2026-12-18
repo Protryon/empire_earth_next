@@ -221,7 +221,7 @@ impl<'a> InputTape<'a> {
 
     /// After a complete run only save markers at the final tick may remain.
     /// Even a zero-tick packet can carry orders and needs to be replayed.
-    pub fn finish(&self, pt: u32) -> Result<(), &'static str> {
+    pub fn finish(self, pt: u32) -> Result<(), &'static str> {
         let mut input = Reader(self.remaining);
         while !input.0.is_empty() {
             if u32::from_le_bytes(input.read()?) != pt || !input.bytes()?.is_empty() {
@@ -235,20 +235,27 @@ impl<'a> InputTape<'a> {
     /// A later save is observational. A clock mismatch leaves the cursor
     /// unchanged so it cannot silently skip input.
     pub fn next_batch(&mut self, pt: u32) -> Result<RestoredBatch<'a>, &'static str> {
+        self.next_batch_or_end(pt)?.ok_or("input tape exhausted")
+    }
+
+    /// A runner without a reference trace stops only at the end of the tape.
+    /// Save markers alone cannot advance the clock.
+    pub fn next_batch_or_end(&mut self, pt: u32) -> Result<Option<RestoredBatch<'a>>, &'static str> {
         let mut input = Reader(self.remaining);
         while !input.0.is_empty() {
             let tick = u32::from_le_bytes(input.read()?);
             let section = input.bytes()?;
-            if section.is_empty() {
-                continue;
-            }
             if tick != pt {
                 return Err("input tape physics tick mismatch");
             }
+            if section.is_empty() {
+                continue;
+            }
             let batch = RestoredBatch::restore(section)?;
             self.remaining = input.0;
-            return Ok(batch);
+            return Ok(Some(batch));
         }
-        Err("input tape exhausted")
+        self.remaining = input.0;
+        Ok(None)
     }
 }

@@ -24,8 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = setup.into_session(Default::default())?;
     let mut replies = ReplyReplay::default();
     println!("LOADED {:?}", session.sample());
-    while tape.finish(pt).is_err() {
-        let mut batch = tape.next_batch(pt)?;
+    while let Some(mut batch) = tape.next_batch_or_end(pt)? {
         let (ticks, steps) =
             session.replay_batch(&mut batch, db.ai.scripts(&db.engines, &mut replies), Default::default())?;
         for step in steps {
