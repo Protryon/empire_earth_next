@@ -903,3 +903,64 @@ fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
     source.units_mut().release_holder(b);
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn growth_links_rebind_stale_parent_lists_and_charge_each_slot() {
+    let (mut source, [young, old, parent]) = complex_roster(false);
+    let units = source.units_mut();
+    // Reparenting leaves the old parent's list intact. Repeated holds also
+    // append slots, while the child retains only its current parent.
+    units.get_mut(young).unwrap().complex.mHolder = Some(parent);
+    units.get_mut(old).unwrap().complex.mHeldUnits = vec![Some(young)];
+    units.get_mut(parent).unwrap().complex.mHeldUnits = vec![Some(young), Some(old), Some(young)];
+    for id in [parent, young, young, old, young] {
+        units.add_holder(id).unwrap();
+    }
+    assert!(UnitArchive::capture_player(&source, seat()).is_err());
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUR");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut fresh, owner, _, _) = content(true);
+    fresh.set_player(seat(), owner);
+    archive.install(&mut fresh).unwrap();
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+
+    let (mut target, [child, former, current]) = complex_roster(true);
+    assert_ne!(child, young);
+    let clear = UnitArchive::capture(&target).unwrap();
+    let units = target.units_mut();
+    units.get_mut(child).unwrap().complex.mHolder = Some(former);
+    units.get_mut(former).unwrap().complex.mHeldUnits = vec![Some(child)];
+    units.add_holder(former).unwrap();
+    units.add_holder(child).unwrap();
+    let before = UnitArchive::capture(&target).unwrap();
+    for _ in 0..2 {
+        archive.restore(&mut target).unwrap();
+        let units = target.units();
+        assert_eq!(units.get(child).unwrap().complex.mHolder, Some(current));
+        assert_eq!(units.get(former).unwrap().complex.mHeldUnits, [Some(child)]);
+        assert_eq!(units.get(current).unwrap().complex.mHeldUnits, [Some(child), Some(former), Some(child)]);
+        assert_eq!([child, former, current].map(|id| units.holders(id)), [Some(4), Some(2), Some(2)]);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    }
+    before.restore(&mut target).unwrap();
+    assert_eq!(UnitArchive::capture(&target).unwrap(), before);
+    clear.restore(&mut target).unwrap();
+    assert_eq!(UnitArchive::capture(&target).unwrap(), clear);
+    assert_eq!([child, former, current].map(|id| target.units().holders(id)), [Some(1); 3]);
+
+    // Count, parent, second owner, child, parent cycle, and final slot count.
+    let start = bytes.len() - 56;
+    let raw = |seq| SavedUnitId::from_parts(seat(), seq).raw();
+    for (offset, value) in [(0, 4), (8, raw(99)), (16, raw(1)), (28, raw(2)), (36, raw(1)), (40, u32::MAX)] {
+        let mut bad = bytes.clone();
+        bad[start + offset..start + offset + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(UnitArchive::decode(&bad).is_err());
+    }
+    assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+    source.units_mut().release_holder(young);
+    assert!(UnitArchive::capture(&source).is_err());
+    source.units_mut().add_holder(young).unwrap();
+    source.units_mut().get_mut(old).unwrap().complex.mHeldUnits[0] = None;
+    assert!(UnitArchive::capture(&source).is_err());
+}
