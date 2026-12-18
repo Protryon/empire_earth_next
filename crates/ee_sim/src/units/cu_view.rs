@@ -128,9 +128,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn update_jit(&mut self, unit: u64) {
         crate::units::cu_cargo::update_jit(self, unit);
     }
-    fn kill_cargo(&mut self, unit: u64) {
-        crate::units::cu_cargo::kill_cargo(self, unit);
-    }
     fn cancel_queued_production(&mut self, unit: u64) {
         crate::units::cu_cargo::cancel_queued_production(self, unit);
     }

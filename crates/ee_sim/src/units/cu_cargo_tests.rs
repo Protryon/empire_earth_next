@@ -197,6 +197,45 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
 }
 
 #[test]
+fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison() {
+    use crate::units::cu_world::{ReleasePause, UnitRelease};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (key, unit) = add();
+    let (_, peer) = add();
+    let (passenger, cargo) = add();
+    let u = world.units_mut().get_mut(key).unwrap();
+    u.complex.mGarrisonCount = 3;
+    u.add_contact_head(peer);
+    let mut pass = UnitRelease::Death;
+    let Continue(ReleasePause::Last(_, last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
+        panic!("the last contact must be released before inspecting cargo");
+    };
+    assert_eq!(last.unit, peer);
+    // The contact destructor loads a passenger and leaves a pending output.
+    world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(passenger));
+    world.request_replant(7);
+    assert!(matches!(pass.advance(UnitStep::for_tick(&mut world, unit), &[]), Continue(ReleasePause::Commit)));
+    world.take_outputs().unwrap();
+    let Continue(ReleasePause::Kill(target)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
+        panic!("new passenger was skipped");
+    };
+    assert_eq!(target, cargo);
+    let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
+    assert_eq!(cx.mGarrisonCount, 3);
+    cx.mCargo.clear();
+    assert!(matches!(pass.advance(UnitStep::for_tick(&mut world, unit), &[]), Break(false)));
+    assert_eq!(world.units().get(key).unwrap().complex.mGarrisonCount, 0);
+
+    // A combat shot can instead request cargo loss on a surviving carrier.
+    world.units_mut().get_mut(key).unwrap().complex.mGarrisonCount = 2;
+    let mut loss = UnitRelease::Cargo { loss: CargoLoss::Passengers { killed: None }, dying: false };
+    assert!(matches!(loss.advance(UnitStep::for_tick(&mut world, unit), &[]), Break(false)));
+    assert_eq!(world.units().get(key).unwrap().complex.mGarrisonCount, 2);
+}
+
+#[test]
 fn release_and_replace_cargo() {
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 2).sequence(
         Trace::Read(Query::Cargo(0)),

@@ -5,7 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 #[cfg(not(test))]
-use super::cu_world::{HolderCleanup, HolderPhase, UnitRelease};
+use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
@@ -173,6 +173,7 @@ pub trait UnitProperties {
     fn play_effect(&mut self, unit: u64, technology: i64);
     fn clear_goals(&mut self, unit: u64);
     fn update_jit(&mut self, unit: u64);
+    #[cfg(test)]
     fn kill_cargo(&mut self, unit: u64);
     fn cancel_queued_production(&mut self, unit: u64);
     #[cfg(test)]
@@ -1011,12 +1012,12 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         release_links(h, unit, &attackers);
     }
     h.update_jit(unit);
-    crate::units::cu_world::clear_contacts(h, unit);
-    h.kill_cargo(unit);
     #[cfg(not(test))]
-    UnitRelease::Holders(HolderCleanup::Death, HolderPhase::Start).run_holders(h, unit.into());
+    UnitRelease::Death.run_release(h, unit.into());
     #[cfg(test)]
     {
+        crate::units::cu_world::clear_contacts(h, unit);
+        h.kill_cargo(unit);
         h.write_record(unit, Change::Field(Field::ClearGarrison));
         if h.read_record(unit, Query::Holder) != 0 {
             h.holder_release(unit);
@@ -1195,7 +1196,7 @@ enum BeforeDrain {
 
 #[cfg(not(test))]
 impl UnitRelease {
-    pub(super) fn run_holders(self, h: &mut (impl CuHost + ?Sized), source: super::step::StepUnit) {
+    pub(super) fn run_release(self, h: &mut (impl CuHost + ?Sized), source: super::step::StepUnit) {
         self.run(h, source, &[], BeforeDrain::Ready);
     }
 
@@ -1212,7 +1213,7 @@ impl UnitRelease {
             Commit,
             Effect(super::uu_cases::Attachment),
             Notice(RefundNotice),
-            Release(super::step::StepUnit, super::cu_records::FinalRelease),
+            Release(ReleasePause),
             Done(bool),
         }
         let mut source = source.into();
@@ -1253,7 +1254,7 @@ impl UnitRelease {
                             unit,
                             match self.advance(step, slots) {
                                 ControlFlow::Break(sound) => Pause::Done(sound),
-                                ControlFlow::Continue((source, last)) => Pause::Release(source, last),
+                                ControlFlow::Continue(pause) => Pause::Release(pause),
                             },
                         )
                     }
@@ -1263,14 +1264,15 @@ impl UnitRelease {
             match call {
                 Pause::Done(sound) => return sound,
                 Pause::Enemy(enemy) => h.update_free_unit_power(unit, enemy),
-                Pause::Commit => {}
+                Pause::Commit | Pause::Release(ReleasePause::Commit) => {}
                 Pause::Effect(target) => target.emit(
                     h.world_owner(),
                     crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter,
                     true,
                 ),
                 Pause::Notice(notice) => notice.deliver(h.world_owner()),
-                Pause::Release(next, last) => {
+                Pause::Release(ReleasePause::Kill(cargo)) => h.kill_unit(cargo),
+                Pause::Release(ReleasePause::Last(next, last)) => {
                     last.finish(h.world_owner());
                     source = next;
                 }

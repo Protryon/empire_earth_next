@@ -1169,7 +1169,7 @@ impl HeldRelease {
         let (owner, phase, release) = self.into_parts();
         release.finish(session);
         UnitRelease::Holders(HolderCleanup::Reset, phase)
-            .run_holders(&mut super::cu_body::game::Game::for_owner(session), super::step::StepUnit::Retained(owner));
+            .run_release(&mut super::cu_body::game::Game::for_owner(session), super::step::StepUnit::Retained(owner));
     }
 
     fn into_parts(self) -> (crate::ids::UnitId, HolderPhase, FinalRelease) {
@@ -1244,12 +1244,21 @@ impl HolderCleanup {
 /// Invalidation clears the ordinary links, detached contacts and both
 /// sides of the holder relationship in order. Resume detached contacts
 /// even if the owner disappears. Once holder cleanup starts, only the
-/// retained generation may receive subsequent writes.
+/// retained generation may receive subsequent writes. Death clears contacts
+/// before killing passengers and leaves the garrison visible during kills.
 pub(super) enum UnitRelease {
     Links(LinkDrain),
     Invalidate(LinkDrain),
-    Contacts(ContactDrain),
+    Death,
+    Contacts(Option<ContactDrain>, HolderCleanup),
+    Cargo { loss: super::cu_cargo::CargoLoss, dying: bool },
     Holders(HolderCleanup, HolderPhase),
+}
+
+pub(super) enum ReleasePause {
+    Last(super::step::StepUnit, FinalRelease),
+    Kill(u64),
+    Commit,
 }
 
 impl UnitRelease {
@@ -1257,7 +1266,8 @@ impl UnitRelease {
         &mut self,
         mut step: super::step::UnitStep<'_>,
         slots: &[LinkSlot],
-    ) -> std::ops::ControlFlow<bool, (super::step::StepUnit, FinalRelease)> {
+    ) -> std::ops::ControlFlow<bool, ReleasePause> {
+        use super::cu_cargo::CargoLoss;
         use super::step::{StepUnit, UnitStep};
         use std::ops::ControlFlow::{Break, Continue};
         let unit = step.handle;
@@ -1265,31 +1275,54 @@ impl UnitRelease {
             match self {
                 Self::Links(links) => {
                     return match links.advance(step, slots) {
-                        Some(last) => Continue((StepUnit::Handle(unit), last)),
+                        Some(last) => Continue(ReleasePause::Last(StepUnit::Handle(unit), last)),
                         None => Break(false),
                     }
                 }
                 Self::Invalidate(links) => {
                     if let Some(last) = links.advance(UnitStep::for_tick(step.world, unit), slots) {
-                        return Continue((StepUnit::Handle(unit), last));
+                        return Continue(ReleasePause::Last(StepUnit::Handle(unit), last));
                     }
-                    *self = match step.detach_contacts() {
-                        Some(contacts) => Self::Contacts(contacts),
-                        None => Self::Holders(HolderCleanup::Invalidate, HolderPhase::Start),
-                    };
+                    *self = Self::Contacts(step.detach_contacts(), HolderCleanup::Invalidate);
                 }
-                Self::Contacts(contacts) => {
-                    if let Some(last) = contacts.advance(step.world, unit) {
-                        return Continue((StepUnit::Handle(unit), last));
+                Self::Death => {
+                    *self = Self::Contacts(step.detach_contacts(), HolderCleanup::Death);
+                }
+                Self::Contacts(contacts, kind) => {
+                    if let Some(last) = contacts.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
+                        return Continue(ReleasePause::Last(StepUnit::Handle(unit), last));
                     }
-                    *self = Self::Holders(HolderCleanup::Invalidate, HolderPhase::Start);
+                    if matches!(kind, HolderCleanup::Death) {
+                        *self = Self::Cargo { loss: CargoLoss::Passengers { killed: None }, dying: true };
+                        if step.world.has_outputs() {
+                            return Continue(ReleasePause::Commit);
+                        }
+                    } else {
+                        *self = Self::Holders(*kind, HolderPhase::Start);
+                    }
+                }
+                Self::Cargo { loss, dying } => {
+                    // Count the previous death and consult the live tail only
+                    // after its kill callback. A surviving carrier keeps its
+                    // garrison and held links, even if it just lost all cargo.
+                    if let Some(cargo) = loss.advance(UnitStep::for_tick(step.world, unit)) {
+                        *loss = CargoLoss::Passengers { killed: Some(cargo) };
+                        return Continue(ReleasePause::Kill(cargo));
+                    }
+                    if !*dying {
+                        return Break(false);
+                    }
+                    *self = Self::Holders(HolderCleanup::Death, HolderPhase::Start);
+                    if step.world.has_outputs() {
+                        return Continue(ReleasePause::Commit);
+                    }
                 }
                 Self::Holders(kind, phase) => {
                     return match kind.advance(step, std::mem::replace(phase, HolderPhase::Start)) {
                         Break(sound) => Break(sound),
                         Continue((key, next, last)) => {
                             *phase = next;
-                            Continue((StepUnit::Retained(key), last))
+                            Continue(ReleasePause::Last(StepUnit::Retained(key), last))
                         }
                     };
                 }
@@ -1312,7 +1345,9 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     assert!(matches!(plain.advance(UnitStep::for_tick(&mut world, unit), &[LinkSlot::Owner]), Break(false)));
     assert_eq!(world.units().get(key).unwrap().contacts(), &[peer]);
     let mut pass = UnitRelease::Invalidate(LinkDrain::default());
-    let Continue((StepUnit::Handle(original), last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
+    let Continue(ReleasePause::Last(StepUnit::Handle(original), last)) =
+        pass.advance(UnitStep::for_tick(&mut world, unit), &[])
+    else {
         panic!("expected contact destruction");
     };
     assert_eq!((original, last.unit), (unit, peer));
@@ -1322,7 +1357,9 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     world.units_mut().get_mut(key).unwrap().complex.mHolder = Some(holder);
     world.units_mut().get_mut(holder).unwrap().complex.mHeldUnits.push(Some(key));
     world.units_mut().set_holders(key, 2);
-    let Continue((StepUnit::Retained(original), last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
+    let Continue(ReleasePause::Last(StepUnit::Retained(original), last)) =
+        pass.advance(UnitStep::for_tick(&mut world, unit), &[])
+    else {
         panic!("expected parent destruction");
     };
     assert_eq!((original, last.unit), (key, parent));
