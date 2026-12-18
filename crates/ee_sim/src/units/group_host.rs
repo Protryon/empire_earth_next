@@ -415,34 +415,7 @@ mod live {
             speaker: crate::units::selection::Speaker,
             cue: crate::units::selection::Sound,
         ) {
-            use ee_data::world_constants::EEWorldConstant;
-            self.update_world(|world| {
-                if cue == crate::units::selection::Sound::Acknowledgement {
-                    let (active, last) = crate::units::player::with_player_in(world, player, |p| {
-                        (
-                            p.objects.mActiveGroup.raw() as u64,
-                            (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
-                        )
-                    })
-                    .unwrap_or_default();
-                    let change = go::change_time_of(world, active);
-                    let now = world.shared.clock.presentation_ms();
-                    let delay = if change == last.0 {
-                        world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
-                    } else {
-                        0
-                    };
-                    if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
-                        return;
-                    }
-                    crate::units::player::with_player_mut_in(world, player, |p| {
-                        p.fields.mLastAcknowledgedGroup = change;
-                        p.fields.mLastAcknowledgementTime = now as i32;
-                    });
-                }
-                let unit = speaker.resolve(world);
-                crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
-            })
+            self.update_world(|world| speaker.queue(world, player, cue))
         }
     }
 

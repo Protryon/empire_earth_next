@@ -1346,7 +1346,7 @@ fn a_resource_can_still_be_viewed_after_its_hit_points_run_out() {
 fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     fn acknowledge(w: &mut World, group: u64) {
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(*w.arena.take()));
-        let speaker = sel::acknowledgement_member(&owner, group);
+        let speaker = sel::acknowledgement_member(&owner, group, |_, speaker| speaker);
         w.arena.replace(Box::new(owner.0.into_inner().unwrap()));
         if let Some(speaker) = speaker {
             speaker.play(w, PLAYER);
@@ -1373,6 +1373,24 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     expected.generate();
     assert_eq!(random.seed(), expected.seed);
     assert_eq!(w.log, ["sound Acknowledgement 0x10"]);
+}
+
+#[test]
+fn group_acknowledgement_cancels_when_a_draw_observer_replaces_the_world() {
+    use crate::world::game_hooks::TestOwner;
+    use std::sync::{Arc, Mutex};
+    let mut w = World::default();
+    let unit = w.unit(0x10, 1, 7, 0);
+    let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    add(&mut w, group, unit);
+    let owner = Arc::new(TestOwner(Mutex::new(*w.arena.take())));
+    let session = owner.0.lock().unwrap().shared.clone();
+    let observer = owner.clone();
+    session.random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        *observer.0.try_lock().expect("observer runs after release") = crate::World::new();
+    })));
+    assert!(crate::units::selection::acknowledgement_member(owner.as_ref(), group as u64, |_, _| ()).is_none());
 }
 
 #[test]
