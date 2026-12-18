@@ -422,15 +422,28 @@ impl crate::units::step::UnitStep<'_> {
 
 // ---- the carrier planes' deck walk (EEPMAirplane's; the carrier model's tag points through the host)
 
+impl AirRoute {
+    pub(super) fn may_dock(&self) -> bool {
+        matches!(self.traffic, 2 | 4)
+            && self.carrier != 0
+            && matches!(self.command, ACTION_TAXI | ACTION_BRAKE)
+            && self.clearance
+    }
+}
+
+pub(super) fn follow_route(c: &mut Ctx, u: EeUnitsPmUnit) -> AircraftStart {
+    let route = c.h.air_route(u.obj);
+    if let Some(tags) = docked(c, &route) {
+        follow_carrier(c, u, &route, tags);
+    }
+    AircraftStart::from_route(&route)
+}
+
 /// `EEPMAirplane::IsDocked` (0x5581a0): a carrier plane (air traffic 2 or 4) with a carrier, taxiing or braking with
 /// clearance, whose path does not start at the deck tag point (2) yet; without a tag list the deck point is the
 /// carrier's position at height 1.
 pub(crate) fn docked(c: &mut Ctx, route: &AirRoute) -> Option<CarrierDeck> {
-    if !matches!(route.traffic, 2 | 4)
-        || route.carrier == 0
-        || !matches!(route.command, ACTION_TAXI | ACTION_BRAKE)
-        || !route.clearance
-    {
+    if !route.may_dock() {
         return None;
     }
     let t = route.carrier_pose;
@@ -473,13 +486,8 @@ fn orient_on_carrier(c: &mut Ctx, u: EeUnitsPmUnit, carrier: &GeTransformation, 
 /// `EEPMAirplane::Step0` (`EEPMAirAnimal::Step0` with `animal`: no descent floor, no roll kept): toward its next
 /// waypoint at its height (straight on without one), following its carrier while docked; arrived when close.
 fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
-    let route = c.h.air_route(u.obj);
-    let command = route.command;
+    let AircraftStart { command, pose: mut t, .. } = c.h.aircraft_start(u.obj, true);
     let step = c.t.tick_seconds;
-    if let Some(tags) = docked(c, &route) {
-        follow_carrier(c, u, &route, tags);
-    }
-    let mut t = c.h.carrier_pose(u.obj, animal);
     let mut l = position(&t);
     let o = rd!(c, u, mOrientation);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
@@ -540,7 +548,7 @@ pub(crate) fn air_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `EEPMAirplane::Step1` (the air animal's too): toward the unit it attacks (or five tiles straight on without one),
 /// turning with its facing offset.
 pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut t = c.h.carrier_pose(u.obj, false);
+    let mut t = c.h.aircraft_start(u.obj, false).pose;
     let mut l = position(&t);
     let step = c.t.tick_seconds;
     let attack = c.h.motion_goal(u.obj).attack;
@@ -614,7 +622,7 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let yaw_rate = rate.yaw;
     let landing = c.h.command_type(u.obj) == ACTION_FADING_OUT_IN_SPACE;
     let class = c.h.class(u.obj);
-    let mut t = c.h.carrier_pose(u.obj, false);
+    let mut t = c.h.aircraft_start(u.obj, false).pose;
     let l = position(&t);
     let airborne = l.z > 0.0;
     let mut splash = false;
@@ -687,13 +695,8 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMAirplane::Step4` (the air animal's too): speed and turn slowed to a stop, moved and turned by what is left.
 pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let route = c.h.air_route(u.obj);
+    let AircraftStart { mut yaw_rate, pose: t, .. } = c.h.aircraft_start(u.obj, true);
     let step = c.t.tick_seconds;
-    let mut yaw_rate = route.yaw_rate;
-    if let Some(tags) = docked(c, &route) {
-        follow_carrier(c, u, &route, tags);
-    }
-    let t = c.h.carrier_pose(u.obj, false);
     let mut l = position(&t);
     let current = heading(&t);
     let angular = c.h.stats(u.obj).angular_acceleration;
