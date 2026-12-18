@@ -310,7 +310,6 @@ mod imp {
                     i64::from(eq)
                 }
                 AppCmd::RastActivateScreen(graphics, full, format) => {
-                    let (base, dx7) = crate::gamecpp::rast::rasterizer_objects();
                     let window = made_game_window();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
@@ -318,18 +317,20 @@ mod imp {
                     };
                     let manager = manager.shell();
                     graphics.with_gx(|gx| {
-                        (*dx7).activate_screen(
-                            gx,
-                            &mut *base,
-                            sid,
-                            manager,
-                            window,
-                            window.get().width(),
-                            window.get().height(),
-                            mode,
-                            full,
-                            format,
-                        )
+                        rast_on(sid).with_pair(|base, dx7| {
+                            dx7.activate_screen(
+                                gx,
+                                base,
+                                sid,
+                                manager,
+                                window,
+                                window.get().width(),
+                                window.get().height(),
+                                mode,
+                                full,
+                                format,
+                            )
+                        })
                     }) as i64
                 }
                 AppCmd::ScreenCapture(graphics) => {

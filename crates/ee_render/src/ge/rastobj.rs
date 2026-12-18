@@ -9,8 +9,11 @@
 //! reference.
 
 use ee_base::ustring::UString;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use parking_lot::ReentrantMutex;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::OnceLock;
 
 use crate::dx7::api::Gx;
 use crate::ge::cppobj::{ScreenShell, SurfaceShell};
@@ -140,50 +143,59 @@ pub trait RasterizerHost: Sync {
     fn surface_release(&self, gx: &mut dyn Gx, surface: SurfaceShell);
 }
 
-/// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
-/// (`startup::tnl_rasterizer`) and finds it again by its address (`startup::game_rasterizer`).
-///
-/// The record owns both for the program (the start-up leaks it); they are reached from the threads that drive the
-/// rasterizer one call at a time, so their pointers are published in atomics.
+/// A process-lifetime rasterizer. Publish both halves together. One lock keeps
+/// the GE and DX7 paths in the same order, including activation (GE calls DX7).
+/// Separate cells permit that callback while rejecting a second edit of either
+/// half. Callers doing GX work enter the graphics system before this record.
 #[derive(Debug, Default)]
 pub struct RasterizerRecord {
-    /// `mRust`.
-    rust: std::sync::atomic::AtomicPtr<EeGeRasterizer>,
-    /// `mDX7`.
-    dx7: std::sync::atomic::AtomicPtr<RecordDx7>,
+    parts: OnceLock<ReentrantMutex<AtomicPtr<RasterizerParts>>>,
+}
+
+struct RasterizerParts {
+    base: RefCell<Box<EeGeRasterizer>>,
+    dx7: RefCell<Box<RecordDx7>>,
 }
 
 impl RasterizerRecord {
-    /// The record's two objects, set once by the start-up after the record has its address (their owner name).
-    pub fn set(&self, rust: Box<EeGeRasterizer>, dx7: Box<RecordDx7>) {
-        self.rust.store(Box::into_raw(rust), Ordering::Release);
-        self.dx7.store(Box::into_raw(dx7), Ordering::Release);
+    pub(super) const fn empty() -> Self {
+        Self { parts: OnceLock::new() }
     }
 
-    /// `mRust` (null before the start-up set it).
-    pub fn rust(&self) -> *mut EeGeRasterizer {
-        self.rust.load(Ordering::Acquire)
+    pub(super) fn initialize(&'static self, make: impl FnOnce() -> (Box<EeGeRasterizer>, Box<RecordDx7>)) {
+        self.parts.get_or_init(|| {
+            let (base, dx7) = make();
+            let parts = RasterizerParts { base: RefCell::new(base), dx7: RefCell::new(dx7) };
+            ReentrantMutex::new(AtomicPtr::new(Box::leak(Box::new(parts))))
+        });
     }
 
-    /// `mDX7` (null without a plug-in).
-    pub fn dx7(&self) -> *mut RecordDx7 {
-        self.dx7.load(Ordering::Acquire)
+    pub(super) fn initialized(&self) -> bool {
+        self.parts.get().is_some()
     }
 
-    /// The GE rasterizer, borrowed for `f`.
+    fn with_parts<R>(&self, f: impl FnOnce(&RasterizerParts) -> R) -> R {
+        let guard = self.parts.get().expect("rasterizer not initialized").lock();
+        // SAFETY: initialize publishes one permanent allocation owned by the static
+        // record. No other path accesses its pointer. The guard excludes other
+        // threads for the whole callback, and RefCell checks same-thread reentry.
+        // The legacy screen/window/surface shells are non-owning pointers. They
+        // remain subject to the game's GX serialization and activation lifetime.
+        // Only the rasterizer state is guarded here, not independent shell users.
+        let parts = unsafe { &*guard.load(Ordering::Relaxed) };
+        f(parts)
+    }
+
     pub fn with_base<R>(&self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {
-        let base = self.rust();
-        assert!(!base.is_null(), "a rasterizer the start-up made");
-        // SAFETY: the record's live rasterizer (leaked for the program), driven one call at a time; the borrow ends
-        // with `f`
-        f(unsafe { &mut *base })
+        self.with_parts(|parts| f(&mut parts.base.borrow_mut()))
     }
 
-    /// The DX7 plug-in, borrowed for `f` (None without one).
-    pub fn with_dx7<R>(&self, f: impl FnOnce(&mut RecordDx7) -> R) -> Option<R> {
-        // SAFETY: the record's live plug-in (leaked for the program), driven one call at a time, a distinct object
-        // from the GE rasterizer; the borrow ends with `f`
-        std::ptr::NonNull::new(self.dx7()).map(|mut dx7| f(unsafe { dx7.as_mut() }))
+    pub fn with_dx7<R>(&self, f: impl FnOnce(&mut RecordDx7) -> R) -> R {
+        self.with_parts(|parts| f(&mut parts.dx7.borrow_mut()))
+    }
+
+    pub fn with_pair<R>(&self, f: impl FnOnce(&mut EeGeRasterizer, &mut RecordDx7) -> R) -> R {
+        self.with_parts(|parts| f(&mut parts.base.borrow_mut(), &mut parts.dx7.borrow_mut()))
     }
 }
 
@@ -191,7 +203,7 @@ impl RasterizerRecord {
 #[cfg(not(test))]
 pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
 #[cfg(test)]
-pub type RecordDx7 = std::ffi::c_void;
+pub type RecordDx7 = u32;
 
 /// The game's objects: the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
 #[cfg(not(test))]
@@ -201,7 +213,7 @@ pub struct GameRasterizerHost;
 impl RasterizerHost for GameRasterizerHost {
     fn activate(&self, mut gx: &mut dyn Gx, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
         let activated = crate::ge::startup::game_rasterizer(owner)
-            .and_then(|game| game.with_dx7(|dx7| dx7.activate_rasterizer(&mut gx)));
+            .map(|game| game.with_dx7(|dx7| dx7.activate_rasterizer(&mut gx)));
         let Some((status, screens)) = activated else { return (0, Vec::new()) };
         (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
