@@ -340,7 +340,10 @@ pub fn run(h: &mut impl UiQueue, owner: &crate::sim_world::WorldCell) -> i64 {
         }
         h.queue_op(QueueOp::Fpu, 1);
         if h.queue_op(QueueOp::Updating, 0) != 0 && h.queue_op(QueueOp::Quitting, 0) == 0 {
-            owner.command(|sim_world| h.update_interface(sim_world));
+            // Menu actions can also run while processing the interface update.
+            crate::gamecpp::net::before_local_delivery(|| {
+                owner.command(|sim_world| h.update_interface(sim_world));
+            });
         }
         if !h.free_camera() {
             last = h.queue_op(QueueOp::Time, 0) as u32;
