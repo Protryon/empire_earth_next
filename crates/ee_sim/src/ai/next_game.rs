@@ -382,10 +382,6 @@ impl<'t> Seat<'t> {
         (x != NO_TILE).then_some((x, y))
     }
 
-    fn town_distance(&self, x: i32, y: i32) -> i32 {
-        self.town_tile().map_or(-1, |(tx, ty)| isqrt(d2(x, y, tx, ty)))
-    }
-
     fn in_danger(&self, x: i32, y: i32) -> bool {
         self.me
             .player()
@@ -466,13 +462,6 @@ impl<'t> Seat<'t> {
             Some(view) => view.map(),
             None => crate::world::MapView::from_world(world),
         }
-    }
-    /// `gWorld.mPlayers[p]` for p below `mNumPlayers` (and 64)
-    fn player(&self, p: u64) -> Option<PlayerView<'t>> {
-        if p >= self.players() {
-            return None;
-        }
-        self.t.view()?.player(p as usize)
     }
 }
 impl<'t> G<'t> {
@@ -1809,103 +1798,109 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
 }
 
 /// `EECPNextAround`: the foes round a tile, the own soldiers, the nearest own built tower and drop site
-fn around(g: &G<'_>, citizen: &UnitView<'_>, x: i32, y: i32, death: bool) -> LossFacts {
-    g.me_ptr
-        .read_for(g.world_owner(), |world, (player, _)| {
-            let me = PlayerView::from_player(player);
-            let killer = if death { killer_in(world, citizen, x, y) } else { (-1, -1, -1, '-') };
-            const RANGE: i64 = 10;
-            let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
-            let (mut tower, mut drop) = (-1 as i32, -1 as i32);
-            let r2 = RANGE * RANGE;
-            for p in 0..g.players().min(64) {
-                let Some(o) = g.player(p) else { continue };
-                let is_own = me.handle() == o.handle();
-                if !is_own && p > 0 && me.enemy(o.id() as usize) == 0 {
-                    continue;
-                }
-                for (u, c) in living(world, o) {
-                    if u.stats().is_none()
-                        || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
-                        || xy(&u).0 == NO_TILE
-                    {
-                        continue;
-                    }
-                    let (ux, uy) = xy(&u);
-                    let dd = d2(ux, uy, x, y);
-                    let Some(k) = u.class_in(world) else { continue };
-                    if is_own {
-                        if is_building(&k) && c.is_built() {
-                            let distance = isqrt(dd);
-                            if is_tower(&k) && armed(&u) && (tower < 0 || distance < tower) {
-                                tower = distance;
-                            }
-                            if is_drop_site(&k) && (drop < 0 || distance < drop) {
-                                drop = distance;
-                            }
-                        } else if soldier_class(&u, &k) && dd <= r2 {
-                            own += 1;
-                        }
-                        continue;
-                    }
-                    if p == 0 {
-                        if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
-                            animals += 1;
-                        }
-                        continue;
-                    }
-                    if dd > r2 {
-                        continue;
-                    }
-                    if soldier_class(&u, &k)
-                        || (is_building(&k) && is_tower(&k) && armed(&u))
-                        || (domains(&k) & MOVEMENT_SEA != 0
-                            && armed(&u)
-                            && !is_building(&k)
-                            && k.category() != CAT_NAVAL_CITIZEN)
-                    {
-                        foes += 1;
-                        st = st.wrapping_add(strength(&u));
-                    }
-                }
+fn around(
+    world: &crate::World,
+    roster: WorldView<'_>,
+    me: PlayerView<'_>,
+    citizen: &UnitView<'_>,
+    x: i32,
+    y: i32,
+    death: bool,
+) -> LossFacts {
+    let killer = if death { killer_in(world, citizen, x, y) } else { (-1, -1, -1, '-') };
+    const RANGE: i64 = 10;
+    let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
+    let (mut tower, mut drop) = (-1 as i32, -1 as i32);
+    let r2 = RANGE * RANGE;
+    for p in 0..roster.num_players().min(64) {
+        let Some(o) = roster.player(p as usize) else { continue };
+        let is_own = me.handle() == o.handle();
+        if !is_own && p > 0 && me.enemy(o.id() as usize) == 0 {
+            continue;
+        }
+        for (u, c) in living(world, o) {
+            if u.stats().is_none()
+                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || xy(&u).0 == NO_TILE
+            {
+                continue;
             }
-            LossFacts { foes, st, animals, own, tower, drop, doing: doing(world, citizen), killer }
-        })
-        .expect("published loss trace")
+            let (ux, uy) = xy(&u);
+            let dd = d2(ux, uy, x, y);
+            let Some(k) = u.class_in(world) else { continue };
+            if is_own {
+                if is_building(&k) && c.is_built() {
+                    let distance = isqrt(dd);
+                    if is_tower(&k) && armed(&u) && (tower < 0 || distance < tower) {
+                        tower = distance;
+                    }
+                    if is_drop_site(&k) && (drop < 0 || distance < drop) {
+                        drop = distance;
+                    }
+                } else if soldier_class(&u, &k) && dd <= r2 {
+                    own += 1;
+                }
+                continue;
+            }
+            if p == 0 {
+                if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
+                    animals += 1;
+                }
+                continue;
+            }
+            if dd > r2 {
+                continue;
+            }
+            if soldier_class(&u, &k)
+                || (is_building(&k) && is_tower(&k) && armed(&u))
+                || (domains(&k) & MOVEMENT_SEA != 0
+                    && armed(&u)
+                    && !is_building(&k)
+                    && k.category() != CAT_NAVAL_CITIZEN)
+            {
+                foes += 1;
+                st = st.wrapping_add(strength(&u));
+            }
+        }
+    }
+    LossFacts { foes, st, animals, own, tower, drop, doing: doing(world, citizen), killer }
 }
 
-/// Only players with a live script state have citizen hit histories.
-pub(crate) fn trace_publication(player: &crate::world::Player) -> Option<crate::world::view::WorldPublication> {
-    LiveNext::existing(&player.computer()?.objects)?;
-    Some(crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(player))))
+fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
+    let Some(town) = player.player().computer().and_then(|c| c.objects.placement.as_ref()) else { return -1 };
+    let [tx, ty] = town.town_tile();
+    if tx == NO_TILE {
+        -1
+    } else {
+        isqrt(d2(x, y, tx, ty))
+    }
 }
 
-/// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
-pub(crate) fn trace_hit_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    t: &WorldRead<'_>,
-    me: CpHandle,
-    attacker: i32,
-    unit: u64,
-) {
-    let Some(g) = G::new(owner, t, me) else { return };
-    let id = g.id();
-    if !trace_on(&g.session) || id >= 64 {
+/// Hit bookkeeping never enters a callback. Read the live roster and unit
+/// links while the damage notification still owns this world.
+pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, unit: u64) {
+    let Some((player, objects)) = me.select_in(world) else { return };
+    let id = player.raw_id();
+    let session = player.ai_session();
+    if id >= 64 || !trace_on(session) || LiveNext::existing(objects).is_none() {
         return;
     }
-    let Some(u) = g.unit(unit) else { return };
-    let Some(c) = u.complex_unit() else { return };
-    if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
+    let me = PlayerView::from_player(player);
+    let published = crate::world::view::WorldPublication::for_player(Some(me)).read();
+    let Some(roster) = published.view() else { return };
+    let Some(u) = UnitView::from_world_handle(world, unit) else { return };
+    let Some(c) = u.complex_unit_in(world) else { return };
+    if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
         return;
     }
-    let now = t.view().expect("published trace").game_time() as i32;
+    let now = roster.game_time() as i32;
     let (x, y) = xy(&u);
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
-    trace::with_losses(&g.session, id as usize, now, |_| ());
-    let LossFacts { foes, st, own, tower, doing: what, .. } = around(&g, &c, x, y, false);
-    let distance = g.town_distance(x, y);
-    trace::with_losses(&g.session, id as usize, now, |l| {
+    trace::with_losses(session, id as usize, now, |_| ());
+    let LossFacts { foes, st, own, tower, doing: what, .. } = around(world, roster, me, &c, x, y, false);
+    let distance = town_distance(me, x, y);
+    trace::with_losses(session, id as usize, now, |l| {
         let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
             Some(k) => k,
             None => {
@@ -1942,34 +1937,26 @@ pub(crate) fn trace_hit_in(
     });
 }
 
-/// `EECPNextTraceDeath`: a citizen or fishing boat lost.
-fn trace_death_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    t: &WorldRead<'_>,
-    me: CpHandle,
-    unit: u64,
+/// The accompanying trace sample is written after the owner's edit.
+fn citizen_death(
+    world: &crate::World,
+    roster: WorldView<'_>,
+    me: PlayerView<'_>,
+    u: &UnitView<'_>,
+    c: &UnitView<'_>,
+    boat: bool,
     epoch: i32,
-) {
-    let Some(g) = G::new(owner, t, me) else { return };
-    let id = g.id();
-    if !trace_on(&g.session) || id >= 64 {
-        return;
-    }
-    let Some(u) = g.unit(unit) else { return };
-    let Some(c) = u.complex_unit() else { return };
-    let category = u.class().map_or(u64::MAX, |k| k.category());
-    if category != CAT_LAND_CITIZEN && category != CAT_NAVAL_CITIZEN {
-        return;
-    }
-    let boat = category == CAT_NAVAL_CITIZEN;
-    let now = t.view().expect("published trace").game_time() as i32;
-    trace::with_losses(&g.session, id as usize, now, |_| ());
-    let (x, y) = xy(&u);
+) -> String {
+    let id = me.id();
+    let session = me.player().ai_session();
+    let now = roster.game_time() as i32;
+    trace::with_losses(session, id as usize, now, |_| ());
+    let (x, y) = xy(u);
     let LossFacts { foes, st, animals, own, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
-        around(&g, &c, x, y, true);
-    let distance = g.town_distance(x, y);
+        around(world, roster, me, c, x, y, true);
+    let distance = town_distance(me, x, y);
     let unit_id = u.id() as i32;
-    let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
+    let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(session, id as usize, now, |l| {
         let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
         if let Some(h) = l.hits.remove(&unit_id) {
             what = h.what;
@@ -1984,22 +1971,15 @@ fn trace_death_in(
         }
         (what, hit_ms, inc_id, inc_ms)
     });
-    let kname =
-        if kc >= 0 { String::from_utf8_lossy(&class_name(&g.session, kc)).into_owned() } else { "-".to_string() };
-    g.trace_line(
-        now as u32,
-        NEXT,
-        "next.death",
-        format!(
-            "unit={} x={x} y={y} d={distance} epoch={epoch} killer={kp}:{kname}:{kind} kd={kd} doing={} now={} \
+    let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(session, kc)).into_owned() } else { "-".to_string() };
+    format!(
+        "unit={} x={x} y={y} d={distance} epoch={epoch} killer={kp}:{kname}:{kind} kd={kd} doing={} now={} \
              hit={hit_ms} inc={inc_id} inc_ms={inc_ms} foes={foes}/{st} animals={animals} own={own} guard=-1:-:0 \
              tower={tower} drop={drop}",
-            if boat { "boat" } else { "citizen" },
-            DOING.get(what as usize).unwrap_or(&"?"),
-            DOING.get(now_doing as usize).unwrap_or(&"?"),
-        )
-        .as_bytes(),
-    );
+        if boat { "boat" } else { "citizen" },
+        DOING.get(what as usize).unwrap_or(&"?"),
+        DOING.get(now_doing as usize).unwrap_or(&"?"),
+    )
 }
 
 /// `EECPNextTraceIncidents`: each step (trace on), an incident with no hit for 30 s is closed

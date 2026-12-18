@@ -445,14 +445,13 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>) {
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
 pub(crate) fn ee_ai_next_note_danger(
     cp: &Cp<'_>,
-    owner: &dyn crate::world::game_hooks::GameWorld,
     t: &WorldRead<'_>,
     me: CpHandle,
     citizen: u64,
     attacker: u32,
     militia_enabled: bool,
 ) {
-    let Some(g) = G::for_seat(owner, t, me) else { return };
+    let Some(g) = G::for_seat(cp.owner, t, me) else { return };
     if attacker == 0 || attacker as u64 >= g.players() {
         return;
     }
@@ -567,14 +566,8 @@ impl<'t> PlayerMutation for NavalRetreat<'_, 't> {
 
 /// Emit the dock search even when it found no refuge. Once movement
 /// starts, resume each roster scan after the preceding order's callbacks.
-pub(crate) fn ee_ai_next_naval_flee(
-    cp: &Cp<'_>,
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    t: &WorldRead<'_>,
-    me: CpHandle,
-    flight: NavalFlight,
-) {
-    let Some(g) = G::for_seat(owner, t, me) else { return };
+pub(crate) fn ee_ai_next_naval_flee(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, flight: NavalFlight) {
+    let Some(g) = G::for_seat(cp.owner, t, me) else { return };
     let NavalFlight { origin: (x, y), docks } = flight;
     let boat = docks.is_some();
     let refuge = if let Some(search) = docks {
