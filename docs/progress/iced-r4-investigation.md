@@ -1,4 +1,41 @@
-# Iced capture investigation, render batch 16
+# Iced capture investigation
+
+## Batch 25
+
+The same 12 of 102 views exceeded the frozen limits as in batch 21.
+Tour passed 8/8, game and editor passed 68/70 and multiplayer passed 14/24.
+Both glyph modes ran to completion, and the region checks passed.
+Drift is the percentage of compared pixels above tolerance.
+
+| View | Batch 21 | Batch 25 |
+|---|---:|---:|
+| diplomacy | 0.4988% | 0.4988% |
+| editor-terrain-tab | 0.6897% | 0.6897% |
+| host-dialog-lan-name | 0.4940% | 0.4940% |
+| host-dialog-lan-port | 0.5202% | 0.5222% |
+| host-internet-create-account | 1.9648% | 2.2519% |
+| host-internet-login | 1.4779% | 1.7639% |
+| host-lobby-open | 1.4282% | 1.7142% |
+| host-lobby-options | 0.4940% | 0.4940% |
+| host-staging-host | 0.4637% | 0.4601% |
+| host-staging-ready | 0.5656% | 0.5619% |
+| joiner-lobby-open | 1.4282% | 1.7142% |
+| joiner-staging-joiner | 0.4435% | 0.4398% |
+
+The service screen pointed to a missing Help action. It now names the actual
+Other Multiplayer button. Username and password hints use the service limits
+of three and eight characters, including in translations that spelled out the
+old numbers. The live English create-account capture shows both hints and
+the matching button. These corrections increased drift on the two lobby
+opening views, login and account creation by about 0.29 percentage points.
+The original WON resources, frozen captures, masks and thresholds are unchanged.
+
+Local evidence lives in `build/batch25final-live/iced_compare/{iced,won}/review`.
+The offline `build/batch25final-review.html` compares the live and frozen PNGs
+and includes the batch 21 live PNG where the file changed. Use the slider to
+inspect the label changes separately from the earlier control differences.
+
+## Batch 16
 
 The initial failures also occur on the batch 10 control. The reference manifest, masks, frozen captures and thresholds are unchanged. The controls are the sharp-canyon worktree's `build/iced_r4base_{tour,iced,won}` reports. The batch 13 captures are in the main checkout's `build/r17-prior`.
 

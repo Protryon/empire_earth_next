@@ -1,3 +1,47 @@
+# Render R4 handoff after batches 22 through 25
+
+The integrated code is `7d16e07964` on `rust`. The pushed starting point was
+`24e0368695`. Earlier handoffs below describe the state at each previous run.
+
+- **22**. Queued effects and group colors retain graphic rows through catalog
+  retirement. A missing nonzero graphic rejects a new draw before queue
+  accounting. An effect can still intentionally have no model.
+- **23**. GE and DX7 share one rasterizer lock. Each half checks its own
+  mutable borrow, including on nested calls during activation.
+- **24**. GX now lends pixels during locked operations. See the
+  [unsafe audit](render-r4-unsafe-audit.md) for the remaining nine production
+  blocks and one test block in the renderer.
+- **25**. The service lobby directs players to the current multiplayer button
+  and describes the account limits using the service constants. The
+  [capture investigation](iced-r4-investigation.md) tracks the remaining differences.
+
+## Validation
+
+Logs use the `build/batch25final` prefix. Both builds passed. The workspace
+gate passed 10,262 tests, standalone replays, Clippy and rustfmt. The unsafe
+ratchet, 34 harness tests and 50 comparison tests passed. The tour, AI game,
+LAN game and two-game restart passed. All 27 core captures matched batch 21
+within tolerance on the first run. Seed 2 reproduced all 7,879 normalized
+simulation lines. All 7,104 model digests matched.
+
+The frozen UI gate still fails. Tour passed 8/8, game and editor passed
+68/70 and multiplayer passed 14/24. The same 12 views exceeded the limits
+as in batch 21. Four drifted further with the corrected wording. All normal
+and blank-glyph runs completed. Region checks passed. References, masks
+and thresholds are unchanged.
+
+## Ownership follow-up
+
+The [workspace scan](../idiomatic.md) including tests counted 104 explicit
+unsafe blocks, 840 raw pointer matches and 30 potentially unconstrained mutable
+return lifetimes, previously 108, 851 and 30. Four of the eight lifetime matches
+in the renderer are in `ge/cppobj.rs`. Scope the window and screen getters to
+their owners first. For textures and the manager, separate host callbacks
+from mutable edits before introducing borrow checks. Leave frame-rate testing
+for real hardware.
+
+---
+
 # Render R4 handoff after batches 18 through 21
 
 The integrated code on `rust` is `3eff5059cf`, based on the pushed merge `23b19171a9`.
