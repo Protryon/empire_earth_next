@@ -604,6 +604,15 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let mut end = pt;
         let portable = std::env::var_os("EE_SIM_NATIVE_CHECK_PORTABLE").is_some();
         let resume = std::env::var_os("EE_SIM_NATIVE_RESUME_PORTABLE").is_some();
+        let checkpoint = if portable || resume {
+            let at = std::env::var("EE_SIM_NATIVE_CHECKPOINT_AT")
+                .map_or(1, |value| value.parse::<usize>().expect("native checkpoint position"));
+            assert!(at > 0 && at <= batches, "checkpoint outside trace for {}", path.display());
+            assert!(!resume || at < batches, "no batch after portable resume for {}", path.display());
+            at
+        } else {
+            0
+        };
         for (index, expected) in trace.into_iter().enumerate() {
             assert_eq!(
                 session.sample(),
@@ -653,7 +662,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(result.tick.unwrap().is_some());
                 }
             }
-            if resume && index == 0 {
+            if resume && index + 1 == checkpoint {
                 let bytes = session.portable_checkpoint().unwrap_or_else(|error| {
                     panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
                 });
@@ -672,7 +681,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     panic!("portable resave differs in {} at CT {}, byte {offset}", path.display(), expected.ct);
                 }
                 eprintln!("Resumed portable session for {}", path.display());
-            } else if portable && index == 0 {
+            } else if portable && index + 1 == checkpoint {
                 let size = session.check_portable_checkpoint().unwrap_or_else(|error| {
                     panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
                 });
