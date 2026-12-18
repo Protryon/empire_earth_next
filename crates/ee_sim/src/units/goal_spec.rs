@@ -189,37 +189,66 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
     (seed, plan.arg, None)
 }
 
-pub(super) enum Order<'a> {
+/// Keep the address unresolved until the goal can retain the corresponding
+/// unit. Heal specs require a patient. Direct heal orders allow an empty target.
+pub(super) enum Construction<'a, U> {
     Spec(&'a EeGoalSpec),
     Plan(&'a GoalPlan),
+    Seed(GoalSeed, bool),
+    Heal { patient: U, arg: bool },
+    Unload(super::goal_obj::UnloadOrder<U>),
 }
-impl GoalMutation for Order<'_> {
+
+pub(super) type Order<'a> = Construction<'a, u64>;
+
+impl<U: super::unit_queries::UnitAddress> GoalMutation for Construction<'_, U> {
     type Pending = Option<PendingGoal>;
+
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use super::goal_obj::UnloadOrder;
         let plan = match self {
             Self::Spec(spec) => plan_in(world, spec)?,
             Self::Plan(plan) => plan.clone(),
+            Self::Seed(seed, arg) => return insert_seed(world, (seed, arg, None)),
+            Self::Heal { patient, arg } => {
+                let seed = GoalSeed::Heal(patient.handle(world));
+                return insert_seed(world, (seed, arg, None));
+            }
+            Self::Unload(order) => return Some(prepare_unload(world, order)),
         };
         #[cfg(test)]
         if !world.goals().executes_orders() {
-            let goal = GoalSeed::Bare(plan.kind).insert_in(world, plan.arg)?;
-            return Some((goal, Some(Constructor::Plan(plan))));
+            return insert_seed(world, (GoalSeed::Bare(plan.kind), plan.arg, Some(plan)));
         }
         if matches!((plan.kind, plan.op, plan.group_movement), (GOAL_UNLOAD_TRANSPORT, GoalAction::NewUnload, None)) {
-            let (goal, pending) = super::goal_obj::UnloadOrder {
-                transport: plan.a,
-                arg: plan.arg,
-                tile: [plan.i[0] as i32, plan.i[1] as i32],
-            }
-            .prepare_in(world);
-            return Some((goal, pending.map(Constructor::Unload)));
+            return Some(prepare_unload(
+                world,
+                UnloadOrder { transport: plan.a, arg: plan.arg, tile: [plan.i[0] as i32, plan.i[1] as i32] },
+            ));
         }
-        let (seed, arg, deferred) = prepare(plan);
-        Some((seed.insert_in(world, arg)?, deferred.map(Constructor::Plan)))
+        insert_seed(world, prepare(plan))
     }
 }
 
-fn make_from(owner: &dyn crate::world::game_hooks::GameWorld, order: Order<'_>) -> Option<u64> {
+fn insert_seed(
+    world: &mut crate::World,
+    (seed, arg, deferred): (GoalSeed, bool, Option<GoalPlan>),
+) -> Option<PendingGoal> {
+    Some((seed.insert_in(world, arg)?, deferred.map(Constructor::Plan)))
+}
+
+fn prepare_unload(
+    world: &mut crate::World,
+    order: super::goal_obj::UnloadOrder<impl super::unit_queries::UnitAddress>,
+) -> PendingGoal {
+    let (goal, pending) = order.prepare_in(world);
+    (goal, pending.map(Constructor::Unload))
+}
+
+pub(super) fn make_from(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    order: Construction<'_, impl super::unit_queries::UnitAddress>,
+) -> Option<u64> {
     Some(finish(owner, order.commit_for(owner)?))
 }
 

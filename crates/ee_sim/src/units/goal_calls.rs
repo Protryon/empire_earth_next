@@ -1,4 +1,5 @@
 //! Operations on generational goal keys. Zero represents an absent goal.
+use super::goal_spec::{make_from, Construction};
 use crate::units::goal_obj::{GoalMutation, GoalSeed, UnloadOrder};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::EeUnitsGoalIo;
@@ -84,11 +85,8 @@ pub fn unload_in(
     transport: impl super::unit_queries::UnitAddress,
     tile: [i32; 2],
 ) -> u64 {
-    let (goal, placement) = UnloadOrder { transport, arg, tile }.commit_for(owner);
-    if let Some(search) = placement {
-        search.finish_placement(owner, goal);
-    }
-    goal
+    make_from(owner, Construction::Unload(UnloadOrder { transport, arg, tile }))
+        .expect("an unload goal accepts an absent carrier")
 }
 pub fn gather_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, resource: u64, storage: u64) -> u64 {
     GoalSeed::Gather { resource, storage }.allocate_for(owner, arg).expect("a gather goal accepts absent targets")
@@ -107,20 +105,7 @@ pub fn heal_in(
     arg: bool,
     healee: impl super::unit_queries::UnitAddress,
 ) -> u64 {
-    HealOrder { healee, arg }.commit_for(owner)
-}
-
-struct HealOrder<U> {
-    healee: U,
-    arg: bool,
-}
-
-impl<U: super::unit_queries::UnitAddress> GoalMutation for HealOrder<U> {
-    type Pending = u64;
-
-    fn prepare_in(self, world: &mut crate::World) -> u64 {
-        GoalSeed::Heal(self.healee.handle(world)).insert_in(world, self.arg).expect("heal accepts absent targets")
-    }
+    make_from(owner, Construction::Heal { patient: healee, arg }).expect("heal accepts absent targets")
 }
 
 pub fn patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, group: u64, target: u64) -> u64 {
