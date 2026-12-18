@@ -684,9 +684,7 @@ pub mod game {
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         // Caller-facing health changes can refresh the currently selected
         // unit. The icon listener may read health and activation immediately.
-        if let Some(ui) = owner.update(|world| set_points_in(world, unit, points)) {
-            ui.deliver();
-        }
+        crate::units::cu_body::CommandChange::Health { unit, points }.run(owner);
     }
     pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
         super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)
