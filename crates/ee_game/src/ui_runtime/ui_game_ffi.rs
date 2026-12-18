@@ -85,14 +85,14 @@ impl ui_game::UiQueue for GameHost<'_> {
         let lost = !editor && c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading();
         crate::ui_host::ui_calls::pause_graphics(c);
         if editor {
-            crate::gamecpp::startup::ee_gamecpp_startup_unload_media(&self.0.owner.graphics());
+            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
         }
-        c.ug_physics_post(ui_game::PHYSICS_STOP as u64);
-        while c.ug_timer_running() {
+        c.ug_physics_post(ui_game::PHYSICS_STOP as u64, owner);
+        while c.ug_timer_running(owner) {
             c.sleep(1);
         }
         if !editor {
-            crate::gamecpp::startup::ee_gamecpp_startup_unload_media(&self.0.owner.graphics());
+            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
         }
         if c.communications() != 0 {
             c.delete_communications();
