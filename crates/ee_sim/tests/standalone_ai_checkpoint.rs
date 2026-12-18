@@ -179,6 +179,55 @@ fn fresh_roster_opens_the_due_engine_without_advancing_a_later_seat() {
 }
 
 #[test]
+fn inactive_seat_keeps_unit_state_absent_until_activation() {
+    use ee_sim::{cp::player_ops::set_active_in, units::player_econ::PopulationRules};
+    let dormant = || {
+        let seats = [2, 3].map(|slot| Seat::computer(id(slot), ComputerSeat::default()));
+        let store = install_roster(Roster { seats: seats.into(), teams: vec![] });
+        store.update(|world| {
+            world.standalone_options = Some(Default::default());
+            world.population_rules =
+                Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
+        });
+        store
+    };
+    let live = dormant();
+    live.update(schedule::start_installed_players).unwrap();
+    for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
+        let player = live.inspect(|world| world.player_handle(id(slot)));
+        next_game::next_state_set_ai(live.as_ref(), CpHandle::from(player), &entry.id);
+    }
+    assert!(tick(&live, ReplyReplay::default()).is_empty());
+    let bytes = AiCheckpoint::save(&live).unwrap();
+    assert!(bytes.starts_with(b"EEAI\x06"));
+    let mut legacy = bytes.clone();
+    legacy[4] = 5;
+    assert!(AiCheckpoint::decode(&legacy).is_err());
+    let active = install(&[2, 3]);
+    assert!(AiCheckpoint::decode(&bytes).unwrap().restore(&active, None).is_err());
+
+    let restored = dormant();
+    AiCheckpoint::decode(&bytes).unwrap().restore(&restored, None).unwrap();
+    assert_eq!(AiCheckpoint::save(&restored).unwrap(), bytes);
+    restored.update(|world| {
+        let player = world.player_handle(id(3));
+        assert!(world.computer_player(id(3)).unwrap().objects.mUnitsState.is_none());
+        set_active_in(world, player, true);
+    });
+    assert!(AiCheckpoint::save(&restored).is_err());
+    // The first tick is before the restored deadline. A micro callback
+    // would send an LLM request from player 3 if it had a unit layer.
+    assert!(tick(&restored, ReplyReplay::default()).is_empty());
+    assert!(tick(&restored, ReplyReplay::default()).is_empty());
+    restored.inspect(|world| {
+        assert!(world.computer_player(id(3)).unwrap().fields.mIsStarted);
+        assert!(!world.computer_player(id(2)).unwrap().fields.mIsStarted);
+    });
+    retire(&live);
+    retire(&restored);
+}
+
+#[test]
 fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     let live = install(&[2, 3]);
     live.update(|world| world.set_ai_seed(0xf123_4567));
