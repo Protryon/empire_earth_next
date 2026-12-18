@@ -860,7 +860,7 @@ pub mod game {
             enum SavedWork {
                 Unload { player: u64, class: i32 },
                 Media(StartupStep),
-                Replay(Option<crate::scenario::effect::EffectCall>),
+                Replay(Option<Box<crate::scenario::effect::EffectCall>>),
             }
             let scene = v::ScenarioContext {
                 inputs,
@@ -920,7 +920,7 @@ pub mod game {
                             )
                             .map_err(RoundError::Effect)?;
                         if next.is_some() || world.has_outputs() {
-                            return Ok(Continue(SavedWork::Replay(next)));
+                            return Ok(Continue(SavedWork::Replay(next.map(Box::new))));
                         }
                     }
                 })?;
