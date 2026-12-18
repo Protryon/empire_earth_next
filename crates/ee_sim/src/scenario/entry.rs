@@ -161,14 +161,6 @@ pub mod game {
     pub(crate) fn elem_ptr(id: crate::ids::ScenarioElementId) -> *mut c_void {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
     }
-    pub(crate) fn area_state(scene: v::ScenarioContext<'_>, index: u32) -> Option<(bool, bool)> {
-        scene.records(|records| {
-            let lists = records.current_lists();
-            let area = &lists.area(index as usize)?.mFields;
-            Some((area.is_unset(), area.is_off_map()))
-        })
-    }
-
     use crate::scenario::{cinematic::Cinematic, manager_compose as mc, round, world_views as v};
     impl Cinematic for EeScenarioRoundHost<'_> {
         fn in_cinematic(&mut self) -> bool {
@@ -981,21 +973,15 @@ pub mod game {
         Some(center)
     }
 
-    pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {
-        let (tiles, record) = scene.edit(|edit| {
-            let Some(mut area) = edit.area(index) else { return (Vec::new(), None) };
-            let (tiles, tick) = area.refresh_tiles();
-            let record = if scene.capturing() {
-                let hash = crate::scenario::object_reads::tiles_hash(tiles.iter().copied());
-                let result = AreaResult::Tiles { time: tick as i32, count: tiles.len(), hash };
-                area.capture(scene.capture_scope, result)
-            } else {
-                None
-            };
-            (tiles, record)
-        });
+    pub(crate) fn area_tiles(
+        scene: v::ScenarioContext<'_>,
+        index: u32,
+        request: crate::scenario::host::AreaRequest,
+    ) -> Option<crate::scenario::host::AreaTarget> {
+        let scope = scene.capturing().then_some(scene.capture_scope);
+        let (target, record) = scene.edit(|edit| edit.area_target(index, request, scope))?;
         deliver_area(scene, record);
-        tiles
+        Some(target)
     }
 }
 

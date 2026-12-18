@@ -319,6 +319,36 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Some((self.world.scenario_mut(), id))
     }
 
+    pub(super) fn area_target(
+        self,
+        index: u32,
+        request: super::host::AreaRequest,
+        scope: Option<super::sm_capture::CaptureScope>,
+    ) -> Option<(super::host::AreaTarget, Option<crate::app::capture_record::Record>)> {
+        use super::host::{AreaRequest, AreaTarget};
+        if !matches!(request, AreaRequest::Placement) {
+            let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+            let lists = records.current_lists();
+            let area = &lists.area(index as usize)?.mFields;
+            if let AreaRequest::Task(source) = request {
+                lists.object(source as usize)?;
+            }
+            if area.is_unset() {
+                return Some((AreaTarget::Unset, None));
+            }
+            if area.is_off_map() {
+                return Some((AreaTarget::OffMap, None));
+            }
+        }
+        let mut area = self.area(index)?;
+        let (tiles, tick) = area.refresh_tiles();
+        let record = scope.and_then(|scope| {
+            let hash = super::object_reads::tiles_hash(tiles.iter().copied());
+            area.capture(scope, super::sm_capture::AreaResult::Tiles { time: tick as i32, count: tiles.len(), hash })
+        });
+        Some((AreaTarget::Tiles(tiles), record))
+    }
+
     pub(super) fn area(self, index: u32) -> Option<super::area::AreaCache<'a, 'view>> {
         let id = match self.offline {
             Some(input) => *self
@@ -1455,6 +1485,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | Population(_)
         | BlockTakes(..)
         | MapTileDry(..)
+        | AreaOffMap(_)
         | ObjectUnitCount(_)
         | ObjectUnitAt(..) => {}
         Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => return None,
@@ -1468,6 +1499,9 @@ impl ScenarioRecords<'_> {
     fn scalar(&self, op: ScenarioRead) -> Option<i64> {
         use ScenarioRead::*;
         Some(match op {
+            AreaOffMap(index) => {
+                i64::from(self.current_lists().area(index as usize).is_some_and(|area| area.mFields.is_off_map()))
+            }
             ObjectUnitCount(index) => {
                 self.current_lists().object(index as usize).expect("live object").mUnits.items.len() as i64
             }
