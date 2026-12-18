@@ -3169,3 +3169,35 @@ It is `Sync` (internal locks) because three parties use it:
       loads, the terrain and units views;
     - `ro_media::live`, `raster_direct::reference`/`dereference_built` (an effect's begin and release).
   - Their callers are not handed the system yet: ro_views' and ro_units' frames, and the effect manager's update.
+- Round 6 (r4-gfx): the effect queue fill and the units' passes in the held graphics system, then typed items.
+  - `render_object::queue_effects(g, ..)`: the frame's Effects/FrameStarting arm locks once around it.
+    - `effect_obj::queues_fill(system, ..)` threads the system through `call_at`, so each effect's Queue list is a
+      held list (`drawn_in`).
+    - It also goes through `clear_queues` -> `destroy_removed` -> `destroy` -> `release_model`: a retired effect's
+      built models go back to the held tables.
+    - `call_op`, `step_at` and `queues_clear` keep the locking way (`None`).
+  - `ee_gamecpp_ru_draw(g, ..)` and `ee_gamecpp_ru_frame_done(g, ..)`: the Units/RenderScene and Units/FrameDone
+    arms lock once each.
+    - `units_lists::draw_lists(raster, system, ..)` uses `drawn_in`.
+    - `ro_units::render_scene(s, system, drawn)` hands the system to every list, to the models' block
+      (`models: fn(&mut System, bool)`, r4-gx's `ro_models::held::scene_models`) and to the effects' pass
+      (`draw_effects: &dyn Fn(&mut System)`: `flush_world2d(g)`, then `effect_queues_draw_in(g, 5)`).
+  - Lock audit of the new passes:
+    - the Queue ops' hosts: sim reads, the model cache and the media rows (graphic unload goes through the
+      model cache and GOBJ_HOST, not the system);
+    - a retired effect's release, now on the held tables;
+    - `ro_lists::with_view` (the render pools' lock, now taken inside the system's: single graphics thread);
+    - the scene's settings reads.
+    - The live 2D host's `command_texture` still uses `ro_media::live`. It is reached only from DrawPass4, which
+      the queued host (with its pre-read textures) answers.
+  - Tests: the queue test and the units-scene cinematics test run inside `no_system::held`.
+  - Typed items:
+    - `EffectBatchKind` names the effect batches. The `EE_GFX_BATCH_CAMERA/GROUND` numbers,
+      `EffectBatchKind::from_batch` and `batch_kind` are gone.
+    - `TagKind` is the tag point kind, with named constants.
+    - `confirm_goal` takes its tile as `[i32; 2]`.
+    - `area_effect` takes its spot as a `Ge2DPoint`.
+    - Track decals take `TrackAnimal` and a heading pair.
+    - The effect sweep's `Case` is a struct, and `GraphicEffect::set_kind` takes a `GraphicKind`.
+  - Still locking per call: the effects' steps, set-ups and loads (`call_op`, `step_at`), the effect manager's
+    update, `ro_media::live` (the terrain views, `shadow_model`), `raster_direct::reference` (an effect's begin).

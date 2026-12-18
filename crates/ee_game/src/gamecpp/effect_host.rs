@@ -449,7 +449,7 @@ pub fn ee_gamecpp_fx_emitter_sound(
 /// The goal a state-0 confirmation shows: the last goal of the unit's goal queue as a location goal (on the tile at
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
-pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty: i32) -> EeGfxConfirmGoal {
+pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2]) -> EeGfxConfirmGoal {
     let unit = head(ask).unit.handle() as P;
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
@@ -568,9 +568,10 @@ pub fn ee_gamecpp_fx_damaged_tick(
             Some((model.raw(), complex.complex.mAnimation, owner))
         })
         .expect("live damaged unit");
-        let kind = token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind as i64;
+        let kind =
+            ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
         let list = ee_render::gfx::effect_reads::Gobj(model)
-            .tag_points(animation as usize, kind as i32)
+            .tag_points(animation as usize, kind)
             .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);
         tick.tag_count = if list != 0 {
             super::records::at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(list, 0).len() as u32

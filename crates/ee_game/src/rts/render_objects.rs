@@ -86,7 +86,9 @@ pub fn pass(
         }
     }
     match (kind, which) {
-        (Effects, FrameStarting) => render_object::queue_effects(owner, session),
+        (Effects, FrameStarting) => {
+            ee_render::renderer::system::with_system(|g| render_object::queue_effects(g, owner, session))
+        }
         (Effects, SceneStarting) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
         (Terrain, FrameStarting) => ro_views::terrain_frame_starting(owner, session),
         (Terrain, RenderScene) => ro_views::terrain_render_scene(),
@@ -96,8 +98,12 @@ pub fn pass(
         }
         (GroundShadows, RenderScene) => ro_views::ground_shadows_render_scene(),
         (Units, FrameStarting) => render_object::fill_render_lists(owner, session),
-        (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(session, false),
-        (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(session),
+        (Units, RenderScene) => {
+            ee_render::renderer::system::with_system(|g| ro_units::ee_gamecpp_ru_draw(g, session, false))
+        }
+        (Units, FrameDone) => {
+            ee_render::renderer::system::with_system(|g| ro_units::ee_gamecpp_ru_frame_done(g, session))
+        }
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock (read and written back: no lock is held across the other)
