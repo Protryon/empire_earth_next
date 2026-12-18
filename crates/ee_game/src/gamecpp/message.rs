@@ -222,11 +222,7 @@ fn civ_upgrades(m: P) -> Vec<u32> {
 }
 
 #[cfg(test)]
-fn civ_upgrades_requested(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    _m: P,
-    _random: &ee_base::random::RandomStream,
-) {
+fn civ_upgrades_requested(_owner: &dyn ee_sim::world::game_hooks::GameWorld, _m: P) {
     unreachable!("live civilization request in a message replay")
 }
 
@@ -236,16 +232,12 @@ use crate::screens::game_cpp::{Cpp, Ffi};
 #[cfg(not(test))]
 pub(crate) fn execute_local_civ_request(m: P) {
     let owner = crate::sim_world::cell();
-    civ_upgrades_requested(owner, m, &owner.shared().random);
+    civ_upgrades_requested(owner, m);
 }
 
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]
-pub(crate) fn civ_upgrades_requested(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    m: P,
-    random: &ee_base::random::RandomStream,
-) {
+pub(crate) fn civ_upgrades_requested(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     use ee_sim::tech::civ_file::{RequestRules, UpgradeRequest};
     let index = get_byte(m, 1);
     let requester = world_player(i64::from(index)) as u64;
@@ -258,10 +250,7 @@ pub(crate) fn civ_upgrades_requested(
         editor: Ffi.civf_in_scenario_editor(),
         lobby_custom: crate::civilization::allow_custom(),
     };
-    match owner.inspect(|world| {
-        debug_assert!(std::ptr::eq(random, world.shared.random.as_ref()));
-        request.validate(world, requester, local, rules)
-    }) {
+    match owner.inspect(|world| request.validate(world, requester, local, rules)) {
         Ok(name_id) => {
             use super::mrecord::{new_record, EeGamecppMrValue as V};
             let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&upgrades));
@@ -290,7 +279,7 @@ pub(crate) fn civ_upgrades_requested(
             super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
             Ffi.civf_chat_type();
             Ffi.civf_chat();
-            refusal.finish(random);
+            refusal.finish(owner);
         }
     }
 }
@@ -557,7 +546,7 @@ pub fn msg_body(
 ) {
     match index {
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m),
-        GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m, &shared.random),
+        GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),

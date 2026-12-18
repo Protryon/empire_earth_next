@@ -74,7 +74,7 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
     random.generate_int(1, 5);
     assert_eq!(refusal.requester, b"remote");
     assert_eq!(refusal.local, b"remote");
-    refusal.finish(&random);
+    refusal.finish(&session);
     let mut expected = ee_base::random::URandom::new(123);
     expected.generate_int(1, 5);
     expected.generate_int(0, 1);
