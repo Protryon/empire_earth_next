@@ -13,8 +13,8 @@ use std::ffi::c_void;
 
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
-use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupStart, GroupTransfer, Host, HostRef};
+use crate::units::host::{LoadCarrier, OrderMember, PatrolInsert, PatrolTarget, EE_UNIT_ID_NONE};
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
@@ -600,10 +600,13 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
         self.log(&[ACKNOWLEDGE_UNIT, self.game.pid(self.inputs, player), unit]);
     }
-    fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-        let point = self.game.town_patrol_point(unit);
-        self.log(&[TOWN_POINT, unit, u32::from(point.is_some()), point.unwrap_or(EE_UNIT_ID_NONE)]);
-        point
+    fn patrol_leader(&mut self, member: OrderMember, nearest: bool) -> Option<(u32, Option<u32>)> {
+        let id = member.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        let (unit, point) = self.game.patrol_leader(OrderMember::Unit(id), nearest)?;
+        if nearest {
+            self.log(&[TOWN_POINT, unit, u32::from(point.is_some()), point.unwrap_or(EE_UNIT_ID_NONE)]);
+        }
+        Some((unit, point))
     }
     fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
         let (x, y) = self.game.tile(self.inputs, target);
@@ -636,14 +639,17 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
         self.log(&[LONE_PATROL, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
-    fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-        self.log(&[INSERT_POINT, unit, self.game.pid(self.inputs, player), bits(x), bits(y)]);
+    fn patrol_target(&mut self, member: OrderMember, player: HostRef) -> Option<PatrolTarget> {
+        let unit = member.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        let target = self.game.patrol_target(OrderMember::Unit(unit), player)?;
+        if let PatrolTarget::Goal(route) = &target {
+            self.log(&[LOG_GOAL_ROUTE, unit]);
+            self.log_route(*route);
+        }
+        Some(target)
     }
-    fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-        let route = self.game.unit_goal_patrol_route(unit);
-        self.log(&[LOG_GOAL_ROUTE, unit]);
-        self.log_route(route);
-        route
+    fn patrol_insert_point_at(&mut self, at: PatrolInsert, x: f32, y: f32, player: HostRef) {
+        self.log(&[INSERT_POINT, at.unit, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
     fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
         self.log(&[ADD_POINT]);
@@ -667,10 +673,11 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[COMPLEX_OF, unit, id]);
         id
     }
-    fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
-        let (nx, ny, z) = self.game.path_to_point(first, x, y);
+    fn path_to_point(&mut self, member: OrderMember, x: f32, y: f32) -> Option<(f32, f32, f32)> {
+        let first = member.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        let (nx, ny, z) = self.game.path_to_point(OrderMember::Unit(first), x, y)?;
         self.log(&[PATH_POINT, first, bits(x), bits(y), bits(nx), bits(ny), bits(z)]);
-        (nx, ny, z)
+        Some((nx, ny, z))
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
         self.keep(group, KEEP_CITIZENS, crate::units::group::MemberFilter::Citizens);
@@ -964,14 +971,16 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_load_traits(&mut self, unit: u32) -> u8 {
         self.game.unit_load_traits(unit)
     }
-    fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef {
-        // the real goal, wrapped
-        let real = self.game.unit_load_goal(unit, kind);
-        self.log(&[LOAD_GOAL, unit, u32::from(kind), u32::from(!real.0.is_null())]);
-        if real.0.is_null() {
-            return HostRef(std::ptr::null_mut());
+    fn load_carrier(&mut self, part: u32, kind: u8) -> Option<LoadCarrier> {
+        let carrier = self.game.load_carrier(part, kind);
+        self.log(&[COMPLEX_OF, part, carrier.as_ref().map_or(EE_UNIT_ID_NONE, |c| c.id)]);
+        let mut carrier = carrier?;
+        let real = carrier.goal.0;
+        self.log(&[LOAD_GOAL, carrier.id, u32::from(kind), u32::from(!real.is_null())]);
+        if !real.is_null() {
+            carrier.goal = HostRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, unit: carrier.id, real }));
         }
-        HostRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, unit, real: real.0 }))
+        Some(carrier)
     }
     fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
         self.log(&[ADD_LOAD_UNITS, self.goal_of(goal.0).ctor]);
