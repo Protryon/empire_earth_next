@@ -49,6 +49,7 @@ impl UnitArchive {
         if self.player.is_none() {
             self.herds.preflight(world, self, None)?;
         }
+        self.check_retired_tiles(world)?;
         let flight_controls = self.flight_controls(world, true)?;
         let locks = self.production_locks(world)?;
         if self.patrols.present() {
@@ -147,9 +148,11 @@ impl UnitArchive {
                 // The base reference was temporary during native load.
                 // Rebuild only the incoming references validated above.
                 units.set_holders(key, 0);
-                let unit = units.get_mut(key).unwrap();
-                unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
-                unit.tile_node = Some(Default::default());
+                if complex {
+                    let unit = units.get_mut(key).unwrap();
+                    unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+                    unit.tile_node = Some(Default::default());
+                }
                 world.unit_ids.register(id.raw(), handle as usize);
                 continue;
             }
@@ -196,6 +199,14 @@ impl UnitArchive {
         }
         for node in locks {
             world.tech_mut().fields_mut(node).mIsAllowed = false;
+        }
+        // Pool and holder restoration can reset an entry to Live.
+        // Apply saved death state only after rebuilding those links.
+        for (&id, row) in &self.rows {
+            if row.dying {
+                let key = world.units().id_by_saved(id).ok_or("missing dying unit")?;
+                world.units_mut().mark_dying(key);
+            }
         }
         self.publish_units(world);
         if !self.activity.is_empty() {

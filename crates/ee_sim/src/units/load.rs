@@ -112,6 +112,31 @@ impl Load {
     pub(super) fn unit_tile(&self) -> [i32; 2] {
         self.unit_tile.into()
     }
+    fn boarding_line(
+        &self,
+        unit: u64,
+        mut sample: impl FnMut(u64) -> Option<([f32; 3], Tile)>,
+    ) -> Option<(Tile, Tile)> {
+        let Held::Object(container) = self.container else { return None };
+        if unit == 0 || !self.units.contains(&unit) {
+            return None;
+        }
+        let (cl, to) = sample(container)?;
+        let (ul, from) = sample(unit)?;
+        if distance_squared(cl, ul) > self.distance {
+            return None;
+        }
+        Some((from, to))
+    }
+
+    fn boarding_line_in(&self, world: &crate::World, unit: u64) -> Option<(Tile, Tile)> {
+        self.boarding_line(unit, |handle| {
+            let view = crate::world::UnitView::from_world_handle(world, handle)?;
+            let rts = view.rts_fields();
+            Some((view.location_in(world), (rts.mTileX, rts.mTileY)))
+        })
+    }
+
     fn garrison(&self) -> bool {
         self.kind == GOAL_LOAD_GARRISON
     }
@@ -235,6 +260,13 @@ pub trait LoadHost: GoalHost {
     fn load_unit(&mut self, unit: u64) -> LoadUnit;
     /// `mPhysicalModel.GetLocation()`'s translation
     fn unit_location(&mut self, unit: u64) -> [f32; 3];
+    /// Resolve both endpoints from the same manifest and unit generation.
+    fn boarding_line(&mut self, goal: u64, unit: u64) -> Option<(Tile, Tile)> {
+        super::goal_obj::read_goal(self.world_owner(), goal, |record| {
+            let GoalKind::Load(load) = record.kind? else { return None };
+            load.boarding_line_in(record.world, unit)
+        })
+    }
     /// `EEIsLineBlocked(from, to, ...)`
     fn line_blocked(&mut self, from: Tile, to: Tile) -> bool;
     /// which of the transport classes the unit's class is (rust_goal's `TRANSPORT_KIND` bits)
@@ -456,18 +488,7 @@ fn remaining_load(l: &Load, host: &mut dyn LoadHost) -> i32 {
 
 /// `IsLoadable`: a listed unit within loading distance of the container with a clear line to it.
 fn is_loadable(goal: u64, unit: u64, host: &mut dyn LoadHost) -> bool {
-    let Some(l) = state(host, goal) else { return false };
-    let Held::Object(c) = l.container else { return false };
-    if !l.units.contains(&unit) || unit == 0 {
-        return false;
-    }
-    let (cl, ul) = (host.unit_location(c), host.unit_location(unit));
-    if distance_squared(cl, ul) > l.distance {
-        return false;
-    }
-    let (ux, uy) = host.unit_tile(unit);
-    let (cx, cy) = host.unit_tile(c);
-    !host.line_blocked((ux as i32, uy as i32), (cx as i32, cy as i32))
+    host.boarding_line(goal, unit).is_some_and(|(from, to)| !host.line_blocked(from, to))
 }
 
 // ---- creation
@@ -718,7 +739,7 @@ fn load_unit(goal: u64, unit: u64, host: &mut dyn LoadHost) -> bool {
 /// The command and any successor are decided from the same manifest.
 /// Replacing the building can reenter and must run after releasing it.
 pub enum LoadingAction {
-    Board,
+    Board(Tile, Tile),
     Bump(Arc<Load>),
     Unreachable(u64),
     Upgrade(super::uu_body::Replacement),
@@ -733,10 +754,14 @@ impl LoadingAction {
     fn prepare(
         load: Arc<Load>,
         command: i64,
+        line: impl FnOnce(&Load) -> Option<(Tile, Tile)>,
         resolve: impl FnOnce(u64, i32) -> Option<super::uu_body::Replacement>,
     ) -> Option<Self> {
         match command {
-            ACTION_LOAD_INTO_CONTAINER => Some(Self::Board),
+            ACTION_LOAD_INTO_CONTAINER => {
+                let (from, to) = line(&load)?;
+                Some(Self::Board(from, to))
+            }
             ACTION_BUMP_EXTRA_LOADABLE_UNITS => Some(Self::Bump(load)),
             ACTION_CANNOT_REACH_CONTAINER => Some(Self::Unreachable(load.container.object())),
             ACTION_GARRISON_UPGRADE if load.garrison() && load.upgrade != 0 => {
@@ -755,9 +780,12 @@ impl LoadingAction {
             let key = step.key?;
             let command = i64::from(crate::world::UnitView::from_world_id(world, key)?.command_type());
             if !Self::waiting(command) {
-                return Self::prepare(load, command, |container, index| {
-                    super::rust_goal::replacement_for(world, container, index)
-                })
+                return Self::prepare(
+                    load,
+                    command,
+                    |l| l.boarding_line_in(world, unit),
+                    |container, index| super::rust_goal::replacement_for(world, container, index),
+                )
                 .map(Ok);
             }
             let _ = super::uc_body::UnitEdit::PhysicsAction(3).apply_in(world, unit);
@@ -790,8 +818,8 @@ impl LoadingAction {
 pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
     let Some(action) = host.loading_action(goal, unit) else { return };
     match action {
-        LoadingAction::Board => {
-            if is_loadable(goal, unit, host) {
+        LoadingAction::Board(from, to) => {
+            if !host.line_blocked(from, to) {
                 load_unit(goal, unit, host);
             }
         }
@@ -1382,6 +1410,11 @@ mod tests {
     const U3: u64 = 0x300;
 
     impl World {
+        fn boarding_sample(&mut self, handle: u64) -> Option<([f32; 3], Tile)> {
+            let (x, y) = self.unit_tile(handle);
+            Some((self.unit_location(handle), (x as i32, y as i32)))
+        }
+
         pub(crate) fn find_unit(&mut self, id: u32, _complex: bool) -> u64 {
             if id == u32::MAX || id == 0x0200_0099 {
                 0
@@ -1511,6 +1544,9 @@ mod tests {
         fn unit_location(&mut self, u: u64) -> [f32; 3] {
             self.locations.get(&u).copied().unwrap_or([0.0; 3])
         }
+        fn boarding_line(&mut self, goal: u64, unit: u64) -> Option<(Tile, Tile)> {
+            state(self, goal)?.boarding_line(unit, |handle| self.boarding_sample(handle))
+        }
         fn line_blocked(&mut self, f: Tile, t: Tile) -> bool {
             self.log.push(format!("line {f:?} {t:?}"));
             self.blocked
@@ -1598,9 +1634,12 @@ mod tests {
                 return (!matches!(self.animation, 7 | 8))
                     .then(|| LoadingAction::Animate(waiting_animation(self.random.generate(), || false)));
             }
-            LoadingAction::prepare(load, command, |unit, index| {
-                Some(crate::units::uu_body::Replacement { unit, class: index as u64, player: 0 })
-            })
+            LoadingAction::prepare(
+                load,
+                command,
+                |l| l.boarding_line(unit, |handle| self.boarding_sample(handle)),
+                |unit, index| Some(crate::units::uu_body::Replacement { unit, class: index as u64, player: 0 }),
+            )
         }
         fn replace_class(&mut self, r: crate::units::uu_body::Replacement) {
             self.log.push(format!("replace {:x} {}", r.unit, r.class as i32));
@@ -1901,8 +1940,18 @@ mod tests {
         assert_eq!(out, [33.5, 33.5, 1.0]);
         assert_eq!(get(t).unwrap().destination, out);
         assert_eq!(w.log.last().unwrap(), "tell 300 [33.5, 33.5, 1.0]");
-        // the load: the unit leaves the container's own goal, boards, the sound
+        // Reject distant units before tracing. A blocked line keeps the passenger listed.
+        w.commands.insert(U3, ACTION_LOAD_INTO_CONTAINER);
+        w.log.clear();
+        step(t, U3, &mut w);
+        assert!(w.log.is_empty());
         w.commands.insert(U1, ACTION_LOAD_INTO_CONTAINER);
+        w.blocked = true;
+        step(t, U1, &mut w);
+        assert_eq!(w.log, ["line (10, 10) (12, 10)"]);
+        assert!(has_unit(t, U1));
+        w.blocked = false;
+        // the load: the unit leaves the container's own goal, boards, the sound
         w.log.clear();
         step(t, U1, &mut w);
         assert_eq!(w.log, ["line (10, 10) (12, 10)", "goal of c00 true", "cargo c00 100", "sound c00 0x183"]);

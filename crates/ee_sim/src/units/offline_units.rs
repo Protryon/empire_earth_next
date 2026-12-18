@@ -116,6 +116,10 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::{BTreeMap, BTreeSet};
 
+const DYING: u32 = u32::from_le_bytes(*b"EUDY");
+// Deletion has already run. These lookup-only rows retain their last
+// terrain coordinate until the final activity or gather reference releases.
+const RETIRED: u32 = u32::from_le_bytes(*b"EEUX");
 const AIRPORTS: u32 = u32::from_le_bytes(*b"EEUV");
 // Pending tile search identities only. The turn owns both walker
 // references and the complete search frontier, even under installed weather.
@@ -194,6 +198,8 @@ struct Row {
     tile: [i32; 2],
     valid: bool,
     node_freed: bool,
+    dying: bool,
+    retired: bool,
     hit_points: i32,
     resource: u32,
     amount: i32,
@@ -399,7 +405,23 @@ impl UnitArchive {
             // A retained native ghost has only the lookup registration.
             // Its detached tile node is allocated, never in the x chain.
             let ghost = !r.mIsValid && !r.mInUnitStore && live == handle as usize;
-            if ghost {
+            let retired = ghost && r.mIsQueuedForDelete;
+            if retired {
+                let detached_node = if u.is_complex_alloc() {
+                    u.tile_node == Some(Default::default()) && r.mTileNode == TileNodeHandle::from_u64(key.to_raw())
+                } else {
+                    u.tile_node.is_none() && r.mTileNode.is_none()
+                };
+                if !detached_node
+                    || r.mTile.is_none()
+                    || seat
+                        .lists
+                        .as_deref()
+                        .is_some_and(|lists| lists[crate::units::player_lists::PlayerList::Killed].contains(&handle))
+                {
+                    return Err("invalid retired unit");
+                }
+            } else if ghost {
                 if !u.is_complex_alloc()
                     || u.tile_node != Some(Default::default())
                     || r.mTileNode != TileNodeHandle::from_u64(key.to_raw())
@@ -426,11 +448,10 @@ impl UnitArchive {
             let holders = (u32::from(!ghost) + retained.get(&id).copied().unwrap_or_default())
                 .checked_add(turn_holds.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
-            if entry.life != UnitLife::Live
-                || (entry.pooled && player.is_some())
+            if entry.pooled && player.is_some()
                 || entry.holders < holders
                 || u.reference_count != entry.holders
-                || r.mIsQueuedForDelete
+                || (r.mIsQueuedForDelete && !retired)
                 || r.mIsEditorSelected
                 || u.pending_load_refs.is_some()
             {
@@ -463,7 +484,7 @@ impl UnitArchive {
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
                     let mut idle =
                         Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?, complete_turn)?;
-                    idle.status.ghost = ghost;
+                    idle.status.ghost = ghost && !retired;
                     if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
                         != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
                     {
@@ -524,6 +545,8 @@ impl UnitArchive {
                     tile: [r.mTileX, r.mTileY],
                     valid: r.mIsValid,
                     node_freed: r.mIsNodeFreed,
+                    dying: entry.life == UnitLife::Dying,
+                    retired,
                     hit_points: u.unit.mHitPoints,
                     resource: u.unit.mResourceType,
                     amount: u.unit.mResourceAmount,
@@ -622,6 +645,7 @@ impl UnitArchive {
         if let Some(order) = &archive.placement {
             order.check_footprints(world, &archive.rows)?;
         }
+        archive.check_retired_tiles(world)?;
         archive.flight_controls(world, false)?;
         Ok(archive)
     }
@@ -666,6 +690,9 @@ impl UnitArchive {
             }
             row.resources.validate(self, id)?;
             let b = &row.binding;
+            if row.dying && (!row.valid || row.idle.is_none() || !b.registered || row.is_ghost()) {
+                return Err("invalid dying unit");
+            }
             if b.stored && (!b.registered || !b.indexed) {
                 return Err("incomplete live unit registration");
             }
@@ -740,6 +767,14 @@ impl UnitArchive {
         Ok(())
     }
 
+    fn check_retired_tiles(&self, world: &World) -> Result<(), &'static str> {
+        for row in self.rows.values().filter(|row| row.retired) {
+            let [x, y] = row.tile;
+            world.map().and_then(|m| m.tile(x.into(), y.into())).ok_or("missing retired unit tile")?;
+        }
+        Ok(())
+    }
+
     fn validate_ghosts(&self) -> Result<(), &'static str> {
         let mut ghosts = std::collections::BTreeSet::new();
         for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
@@ -758,6 +793,26 @@ impl UnitArchive {
             {
                 return Err("invalid retained ghost");
             }
+            if row.retired {
+                use crate::unit_ids::EEUnitCategory::{kUnitCategoryProjectile, kUnitCategoryResource};
+                let category = b.class.as_ref().ok_or("classless retired unit")?.category;
+                if row.tile.iter().any(|&v| u16::try_from(v).is_err()) {
+                    return Err("invalid retired coordinates");
+                }
+                if let Some(idle) = &row.idle {
+                    if idle.status.ghost
+                        || category != kUnitCategoryProjectile as u32
+                        || !self.activity.deactivating(id)
+                    {
+                        return Err("invalid retired projectile");
+                    }
+                    // Deactivation owns a reference until the next list transfer.
+                    continue;
+                }
+                if category != kUnitCategoryResource as u32 {
+                    return Err("invalid retired resource");
+                }
+            }
             ghosts.insert(id);
         }
         if ghosts.is_empty() {
@@ -770,6 +825,11 @@ impl UnitArchive {
         for (owner, target) in self.queued.gather_targets() {
             if !self.rows[&owner].is_ghost() {
                 ghosts.remove(&target);
+            }
+        }
+        for owner in self.rows.values().filter(|r| !r.is_ghost()) {
+            for id in [owner.resources.current, owner.resources.last].into_iter().flatten() {
+                ghosts.remove(&id);
             }
         }
         for target in self.launches.targets() {
@@ -834,7 +894,11 @@ impl UnitArchive {
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
-                    row.is_ghost() != other.is_ghost()
+                    row.dying != other.dying
+                        || row.is_ghost() != other.is_ghost()
+                        || row.retired != other.retired
+                        || (row.retired
+                            && (row.tile != other.tile || (row.idle.is_some() && self.activity != current.activity)))
                         || !row.resources.accepts(other.resources)
                         || other.binding != row.binding
                         || match (&row.idle, &other.idle) {
@@ -919,7 +983,7 @@ impl UnitArchive {
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
     fn is_ghost(&self) -> bool {
-        self.idle.as_ref().is_some_and(|idle| idle.status.ghost)
+        self.retired || self.idle.as_ref().is_some_and(|idle| idle.status.ghost)
     }
 
     fn last_attacker(&self) -> Option<SavedUnitId> {
@@ -930,6 +994,10 @@ impl Row {
         [u.rts.mTileX, u.rts.mTileY] = self.tile;
         u.rts.mIsValid = self.valid;
         u.rts.mIsNodeFreed = self.node_freed;
+        u.rts.mIsQueuedForDelete = self.retired;
+        if self.retired {
+            u.rts.mTile = Some(crate::ids::TilePos::new(self.tile[0] as u16, self.tile[1] as u16));
+        }
         u.unit.mHitPoints = self.hit_points;
         u.unit.mResourceType = self.resource;
         u.unit.mResourceAmount = self.amount;
@@ -1023,6 +1091,8 @@ impl Row {
                 tile: [file.read_i32()?, file.read_i32()?],
                 valid: bits & 16 != 0,
                 node_freed: bits & 32 != 0,
+                dying: false,
+                retired: false,
                 hit_points: file.read_i32()?,
                 resource: file.read_u32()?,
                 amount: file.read_i32()?,
@@ -1044,6 +1114,16 @@ impl UnitArchive {
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
         let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
+        let dying = self.rows.iter().filter_map(|(id, row)| row.dying.then_some(id));
+        let dying_count = dying.clone().count() as u32;
+        if dying_count != 0 {
+            file.write_u32(DYING).map_err(|_| "cannot write dying header")?;
+        }
+        let retired = self.rows.iter().filter_map(|(id, row)| row.retired.then_some(id));
+        let retired_count = retired.clone().count() as u32;
+        if retired_count != 0 {
+            file.write_u32(RETIRED).map_err(|_| "cannot write retired unit header")?;
+        }
         if self.airports.present() {
             file.write_u32(AIRPORTS).map_err(|_| "cannot write airport header")?;
         }
@@ -1193,12 +1273,28 @@ impl UnitArchive {
         if self.airports.present() {
             self.airports.write(&mut file).map_err(|_| "cannot write airports")?;
         }
+        if retired_count != 0 {
+            file.write_u32(retired_count).map_err(|_| "cannot write retired count")?;
+            for id in retired {
+                file.write_u32(id.raw()).map_err(|_| "cannot write retired unit")?;
+            }
+        }
+        if dying_count != 0 {
+            file.write_u32(dying_count).map_err(|_| "cannot write dying count")?;
+            for id in dying {
+                file.write_u32(id.raw()).map_err(|_| "cannot write dying unit")?;
+            }
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_dying = first == DYING;
+        let first = if has_dying { file.read_u32().map_err(|_| "missing dying payload")? } else { first };
+        let has_retired = first == RETIRED;
+        let first = if has_retired { file.read_u32().map_err(|_| "missing retired unit payload")? } else { first };
         let has_airports = first == AIRPORTS;
         let first = if has_airports { file.read_u32().map_err(|_| "missing airport payload")? } else { first };
         let has_walkers = first == WALKERS;
@@ -1374,6 +1470,36 @@ impl UnitArchive {
         } else {
             Airports::default()
         };
+        if has_retired {
+            let count = file.read_u32().map_err(|_| "missing retired count")? as usize;
+            if count == 0 || count > rows.len() {
+                return Err("invalid retired count");
+            }
+            let mut last = None;
+            for _ in 0..count {
+                let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing retired ID")?);
+                if last.is_some_and(|prev| prev >= id) {
+                    return Err("invalid retired order");
+                }
+                rows.get_mut(&id).ok_or("unknown retired unit")?.retired = true;
+                last = Some(id);
+            }
+        }
+        if has_dying {
+            let count = file.read_u32().map_err(|_| "missing dying count")? as usize;
+            if count == 0 || count > rows.len() {
+                return Err("invalid dying count");
+            }
+            let mut last = None;
+            for _ in 0..count {
+                let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing dying unit")?);
+                if last.is_some_and(|prior| prior >= id) {
+                    return Err("unordered dying units");
+                }
+                rows.get_mut(&id).ok_or("unknown dying unit")?.dying = true;
+                last = Some(id);
+            }
+        }
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }

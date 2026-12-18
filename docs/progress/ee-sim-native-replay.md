@@ -99,7 +99,10 @@ To check continuation from a fresh world, run
 python3 -I tools/sim_oracle.py native native-probe --resume-portable --batches 2
 ```
 
-The test saves after the first advancing batch, drops the old session,
+By default the test saves after the first advancing batch. Move that
+boundary with `--checkpoint-at 16 --batches 19` to resume for three more
+batches. The position counts advancing batches from the native load.
+The test drops the old session,
 recreates the catalogs and installs the saved match. The transport counters
 and input tape position stay with the runner. It compares the installed
 state and every subsequent batch against the original trace. Require a

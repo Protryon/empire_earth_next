@@ -547,9 +547,14 @@ def native(a):
     saves = native_saves(build, a.name, a.setting, a.at)
     if not saves:
         sys.exit("native: no saves selected")
+    if a.checkpoint_at is not None and not (a.check_portable or a.resume_portable):
+        sys.exit("native: --checkpoint-at needs --check-portable or --resume-portable")
+    checkpoint_at = 1 if a.checkpoint_at is None else a.checkpoint_at
+    if checkpoint_at < 1 or (not a.through_end and checkpoint_at > a.batches and a.batches >= 1):
+        sys.exit("native: checkpoint must be within the requested batches")
     if a.resume_portable:
         a.check_portable = True
-        if not a.through_end and a.batches < 2:
+        if not a.through_end and a.batches <= checkpoint_at:
             sys.exit("native: portable resume requires a subsequent batch")
     if a.through_end or a.check_portable:
         a.require_tape = True
@@ -563,6 +568,7 @@ def native(a):
         sys.exit("native: missing required input tapes: " + ", ".join(map(str, missing)))
     env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
                EE_SIM_NATIVE_BATCHES="end" if a.through_end else str(a.batches))
+    env["EE_SIM_NATIVE_CHECKPOINT_AT"] = str(checkpoint_at)
     if a.resume_portable:
         env["EE_SIM_NATIVE_RESUME_PORTABLE"] = "1"
     else:
@@ -634,10 +640,12 @@ def main():
     length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")
     length.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
     n.add_argument("--release", action="store_true", help="build an optimized standalone runner for long replays")
+    n.add_argument("--checkpoint-at", type=int,
+                   help="save after this many advancing batches since the native load (default 1)")
     n.add_argument("--resume-portable", action="store_true",
-                   help="replace the session after the first advancing batch and compare the remaining tape")
+                   help="replace the session after the selected advancing batch and compare the remaining tape")
     n.add_argument("--check-portable", action="store_true",
-                   help="capture and decode a portable checkpoint after the first recorded batch, then continue replay")
+                   help="capture and decode a portable checkpoint after the selected batch, then continue replay")
     n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")

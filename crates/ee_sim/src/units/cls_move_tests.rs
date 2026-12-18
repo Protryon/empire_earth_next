@@ -275,8 +275,9 @@ impl MoveHost for Mock {
         });
         (index, obstacle, Default::default())
     }
-    fn last_attacker(&mut self, unit: u64) -> u64 {
-        self.u(unit).last_attacker
+    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
+        let u = self.u(unit);
+        (u.goal, u.last_attacker)
     }
     fn clear_last_attacker(&mut self, unit: u64) {
         self.u(unit).last_attacker = 0;
@@ -310,9 +311,12 @@ impl MoveHost for Mock {
         let target = self.g(attack).target;
         (self.unit_class_fields(target).mIsWall || !self.g(goal).b1c).then_some(target)
     }
-    fn stop_and_check_wood(&mut self, unit: u64, _goal: u64) -> bool {
-        self.motion(unit, |m| m.stop_for_collision());
-        false
+    fn failed_detour(&mut self, unit: u64, _goal: u64) {
+        if self.motion(unit, |m| m.repeated_collision()).unwrap_or(false) {
+            self.set_blocking_unit(unit, 0);
+            self.motion(unit, |m| m.stop_for_collision());
+            collision_action(self, unit, MV_ACTION_IDLE);
+        }
     }
     fn ignore_target(&mut self, _unit: u64, target: u64) {
         self.say(format!("ignore {target}"));
@@ -1013,4 +1017,30 @@ fn bounded_path_prefers_water_to_space_when_both_domains_are_set() {
     assert_eq!(bounded_kind(MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE), 2);
     assert_eq!(bounded_kind(MV_MOVEMENT_SPACE), 16);
     assert_eq!(bounded_kind(MV_MOVEMENT_LAND), 1);
+}
+
+#[test]
+fn repeated_detour_waits_for_blocker_release_before_stopping() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (source, unit) = add();
+    let (blocker, handle) = add();
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    cx.mBlockingUnit = Some(blocker);
+    cx.mVelocity = 4.;
+    assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(0, None), Ok(None)));
+    let (drain, last) = UnitStep::for_tick(&mut world, unit).failed_detour(0, None).unwrap_err();
+    assert_eq!(last.unit, handle);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    assert_eq!(cx.mBlockingUnit, Some(blocker));
+    assert_eq!(cx.mVelocity, 4.);
+    cx.mCollisionState = 0;
+    cx.mCollisionResolutionCount = 9.;
+    assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(0, Some(drain)), Ok(Some(MV_ACTION_IDLE))));
+    let cx = &world.units().get(source).unwrap().complex;
+    assert_eq!(cx.mBlockingUnit, None);
+    assert_eq!(cx.mVelocity, 0.);
+    assert_eq!(cx.mCollisionResolutionCount, 0.);
+    assert_eq!(cx.mCurrentPhysicsAction, 6);
 }

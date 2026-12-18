@@ -1192,3 +1192,113 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     source.units_mut().release_holder(base);
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn retained_dying_units_remain_readable_after_install() {
+    let (mut source, [_, key]) = placed();
+    let id = SavedUnitId::new(source.units().get(key).unwrap().rts.mUnitID);
+    assert!(source.units_mut().mark_dying(key));
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert!(bytes.starts_with(b"EUDY"));
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut live, _) = placed();
+    assert!(archive.restore(&mut live).is_err());
+    let (mut fresh, mut owner, _, stats) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = stats.unwrap().raw_u64();
+    fresh.set_player(seat(), owner);
+    terrain(&mut fresh);
+    archive.install(&mut fresh).unwrap();
+    let restored = fresh.units().id_by_saved(id).unwrap();
+    assert_eq!(fresh.units().life(restored), Some(ee_sim::world::UnitLife::Dying));
+    assert_eq!(fresh.units().holders(restored), source.units().holders(key));
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+    let mut invalid = bytes;
+    let end = invalid.len();
+    invalid[end - 4..].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(UnitArchive::decode(&invalid).err(), Some("unknown dying unit"));
+}
+
+#[test]
+fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
+    use ee_sim::{
+        app::active::update_active_units, ids::TilePos, unit_ids::EEUnitCategory, units::ffi::UnitLookup,
+        world::game_hooks::WorldStore,
+    };
+    const TREE: ClassId = ClassId::new(342);
+    const SHOT: ClassId = ClassId::new(289);
+    fn classes(w: &mut World) {
+        for (id, category, complex) in [
+            (TREE, EEUnitCategory::kUnitCategoryResource, false),
+            (SHOT, EEUnitCategory::kUnitCategoryProjectile, true),
+        ] {
+            let mut class = UnitClass::new();
+            class.fields.mCategory = category as u32;
+            class.fields.mUnitType = id.raw() as u32;
+            class.fields.mIsComplex = i32::from(complex);
+            w.unit_classes_mut().insert(id, class);
+        }
+    }
+    let (mut source, [_, worker]) = roster(false, true);
+    classes(&mut source);
+    let tree = SavedUnitId::from_parts(seat(), 7);
+    let shot = SavedUnitId::from_parts(seat(), 8);
+    for (saved, class, complex) in [(tree, TREE, false), (shot, SHOT, true)] {
+        let mut unit = Box::new(Unit::new(complex));
+        unit.rts.mUnitID = saved.raw();
+        unit.rts.mPlayer = Some(seat());
+        unit.rts.mObjectKind.mValue = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
+        unit.rts.mTileX = 2;
+        unit.rts.mTileY = 1;
+        unit.unit.mUnitClass = Some(class);
+        let (key, _) = source.units_mut().insert(unit, false);
+        if complex {
+            source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        } else {
+            source.units_mut().get_mut(worker).unwrap().complex.mLastResource = Some(key);
+            source.units_mut().add_holder(key);
+        }
+    }
+    // Only a load can register a lookup-only ID. Both IDs were removed
+    // from the player list, with the shot still awaiting deactivation.
+    let mut bytes = b"EEUXEEU5".to_vec();
+    let body = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&body[..4], b"EEU2");
+    bytes.extend(body);
+    for word in [1, shot.raw(), 0, 1, shot.raw(), 2, tree.raw(), shot.raw()] {
+        bytes.extend(word.to_le_bytes());
+    }
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut bad = bytes.clone();
+    let last = bad.len() - 4;
+    bad[last..].copy_from_slice(&tree.raw().to_le_bytes());
+    assert!(UnitArchive::decode(&bad).is_err());
+    let (mut target, mut owner, _, upgrade) = content(true);
+    classes(&mut target);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    target.set_player(seat(), owner);
+    assert!(archive.install(&mut target).is_err());
+    assert!(target.units().is_empty());
+    terrain(&mut target);
+    archive.install(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    for (id, count, complex) in [(tree, 1, false), (shot, 3, true)] {
+        let handle = UnitLookup::Live.resolve_in(&target, id.raw());
+        let unit = target.units().get_by_handle(handle as u64).unwrap();
+        assert_eq!(unit.reference_count, count);
+        assert_eq!(unit.rts.mTile, Some(TilePos::new(2, 1)));
+        assert!(unit.rts.mIsQueuedForDelete && !unit.rts.mIsValid);
+        assert_eq!(unit.tile_node.is_some(), complex);
+        assert!(target.units().id_by_saved(id).is_none());
+    }
+    assert!(target.units().first_placed().is_none());
+    assert!(target.map().unwrap().tile(2, 1).unwrap().is_units_empty());
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let store = WorldStore::new(target);
+    update_active_units(&store);
+    store.inspect(|world| {
+        assert_eq!(UnitLookup::Live.resolve_in(world, shot.raw()), 0);
+        assert_ne!(UnitLookup::Live.resolve_in(world, tree.raw()), 0);
+    });
+}

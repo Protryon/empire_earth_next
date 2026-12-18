@@ -18,9 +18,10 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
 
-/// A deck correction and its new route belong to the same aircraft generation.
+/// Apply route edits and collision responses until a callback needs the world.
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
+    FailedDetour(u64, Option<super::cu_body::LinkDrain>),
     Circle,
     Height(u64, super::cls_carrier::RouteHeight),
     SpaceshipHolding(u64, Ge3DPoint),
@@ -35,6 +36,8 @@ impl RoutePlan {
     pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         enum FollowUp {
             Dock(super::ucbd_note::Note),
+            Blocker(u64, super::cu_body::LinkDrain, super::step::FinalRelease),
+            Collision(i32),
             Holding(u64, super::cls_carrier_host::HoldingPause),
             CircleDraw(crate::world::game_hooks::PendingDraw),
             NewGoal(Ge3DPoint),
@@ -46,6 +49,12 @@ impl RoutePlan {
                 let class = match plan {
                     Self::Holding(class, phase) => {
                         return phase.advance(step, class).map(|pause| FollowUp::Holding(class, pause))
+                    }
+                    Self::FailedDetour(goal, resume) => {
+                        return match step.failed_detour(goal, resume) {
+                            Ok(action) => action.map(FollowUp::Collision),
+                            Err((drain, last)) => Some(FollowUp::Blocker(goal, drain, last)),
+                        };
                     }
                     Self::Edit(route) => {
                         route.install(&mut step);
@@ -99,6 +108,12 @@ impl RoutePlan {
                     plan = next;
                     continue;
                 }
+                Some(FollowUp::Blocker(goal, drain, last)) => {
+                    last.finish(owner);
+                    plan = Self::FailedDetour(goal, Some(drain));
+                    continue;
+                }
+                Some(FollowUp::Collision(action)) => mv::collision_action(&mut ClsGame::new(owner), unit, action),
                 Some(FollowUp::CircleDraw(wait)) => {
                     let Some(draw) = wait.finish(owner) else { return };
                     let side = super::cls_carrier::CircleSide::from_draw(draw);
@@ -147,10 +162,7 @@ impl MoveHost for ClsGame<'_> {
         if obj == 0 {
             return None;
         }
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
-            let u = step.world.units_mut().get_mut(step.key?)?;
-            Some(f(mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }))
-        })
+        crate::units::step::UnitStep::for_owner(self.owner, obj, |mut step| step.motion().map(f))
     }
     fn path_input(&mut self, unit: u64) -> mv::PathInput {
         rec::with_unit_and_class_in(self.owner, unit, |world, u, class| mv::PathInput {
@@ -235,16 +247,16 @@ impl MoveHost for ClsGame<'_> {
             (index, obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording))
         })
     }
-    fn last_attacker(&mut self, unit: u64) -> u64 {
-        crate::units::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |w, u| w.units().handle_of_opt(u.and_then(|u| u.complex.mLastAttacker)))
+    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
+            let Some(u) = u else { return (0, 0) };
+            let goal = u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw);
+            (goal, world.units().handle_of_opt(u.complex.mLastAttacker))
+        })
     }
     fn clear_last_attacker(&mut self, unit: u64) {
-        let attacker = self.last_attacker(unit);
-        if attacker != 0 {
-            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, attacker);
-        }
-        self.edit_cx(unit, |cx| cx.mLastAttacker = None);
+        use super::cu_body::{game::Game, release_links, LinkSlot};
+        release_links(&mut Game::for_owner(self.owner), unit, &[LinkSlot::LastAttacker]);
     }
     fn begin_route(&mut self, (class, unit): (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| step.begin_route(class, attack))
@@ -280,23 +292,8 @@ impl MoveHost for ClsGame<'_> {
     fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64> {
         super::uu_cases::read_records_in(self.owner, |view| mv::retarget_candidate(view.0, attack, goal))
     }
-    fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool {
-        // The blocker callback may have changed the unit. The movement
-        // decision still uses the original goal generation.
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
-            if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }
-                    .stop_for_collision();
-            }
-            const RESOURCE_WOOD: u32 = 3;
-            let link = goal_obj::GoalLink::read(step.world, crate::ids::GoalId::from_raw(goal));
-            link.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather)
-                && step
-                    .world
-                    .units()
-                    .get_by_handle(link.gather_resource())
-                    .is_some_and(|u| u.unit.mResourceType == RESOURCE_WOOD)
-        })
+    fn failed_detour(&mut self, unit: u64, goal: u64) {
+        RoutePlan::FailedDetour(goal, None).apply(self.owner, unit);
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         crate::units::cu_small::ignore_target(
