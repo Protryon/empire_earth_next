@@ -173,20 +173,26 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DP
 }
 
 /// `EEPlaceTrackDecal` (0xde4a9) after its tests (ambient effects and blood on, the class's blood stain effect
-/// `effect`): a picked variant that passed its roll at `position`, moved forward along the heading (`m00`, `m10`: the
+/// `effect`): a picked variant that passed its roll at `position`, moved forward along the heading (`[m00, m10]`: the
 /// unit's location's first column) for a giraffe (0.4) or a horse (0.3, turned back an eighth), raised 0.005.
-pub fn track<H: DecalHost>(h: &mut H, effect: GraphicEffectId, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
+pub fn track<H: DecalHost>(
+    h: &mut H,
+    effect: GraphicEffectId,
+    position: &Ge3DPoint,
+    animal: TrackAnimal,
+    [m00, m10]: [f32; 2],
+) {
     let variant = pick_variant(h, effect);
     let v = h.effect(variant);
     if !roll_chance(h.rng(), &v) {
         return;
     }
     let mut at = *position;
-    if kind == EE_GFX_TRACK_GIRAFFE || kind == EE_GFX_TRACK_HORSE {
+    if animal != TrackAnimal::Other {
         // the game's lookup-table trigonometry (UMArcTan2, UMCos), never std's: std's differ by ulps
         let mut angle = um_arctan2(m10, m00);
         let mut distance = 0.4f32;
-        if kind == EE_GFX_TRACK_HORSE {
+        if animal == TrackAnimal::Horse {
             distance = 0.3;
             angle -= 0.785_398_2;
         }
@@ -197,10 +203,27 @@ pub fn track<H: DecalHost>(h: &mut H, effect: GraphicEffectId, position: &Ge3DPo
     h.place(variant, &at);
 }
 
-/// The track's unit kinds: `track`'s `kind` 1 a giraffe (`kUnitTypeResGiraffe`), 2 a horse (`kUnitTypeResHorse`),
-/// 0 any other.
-pub const EE_GFX_TRACK_GIRAFFE: u32 = 1;
-pub const EE_GFX_TRACK_HORSE: u32 = 2;
+/// The animal leaving a track: the giraffe's and the horse's are placed ahead of the unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackAnimal {
+    /// any other unit
+    Other,
+    /// `kUnitTypeResGiraffe` (0x124)
+    Giraffe,
+    /// `kUnitTypeResHorse` (0x175)
+    Horse,
+}
+
+impl TrackAnimal {
+    /// The animal of a unit type.
+    pub fn of(unit_type: u32) -> Self {
+        match unit_type {
+            0x124 => Self::Giraffe,
+            0x175 => Self::Horse,
+            _ => Self::Other,
+        }
+    }
+}
 
 impl EeGfxDecalHost<'_> {
     /// `impact` over a host table.
@@ -209,8 +232,8 @@ impl EeGfxDecalHost<'_> {
     }
 
     /// `track` over a host table.
-    pub fn track(&self, effect: GraphicEffectId, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
-        track(&mut &*self, effect, position, kind, m00, m10)
+    pub fn track(&self, effect: GraphicEffectId, position: &Ge3DPoint, animal: TrackAnimal, heading: [f32; 2]) {
+        track(&mut &*self, effect, position, animal, heading)
     }
 }
 
@@ -326,11 +349,11 @@ mod tests {
     fn a_failed_roll_places_nothing_and_variants_are_picked() {
         let mut h = log(vec![fx(-1.0, 2, 0)]);
         impact(&mut h, id(1), &Ge3DPoint::default());
-        track(&mut h, id(1), &Ge3DPoint::default(), 0, 1.0, 0.0);
+        track(&mut h, id(1), &Ge3DPoint::default(), TrackAnimal::Other, [1.0, 0.0]);
         assert!(h.placed.is_empty());
         let mut h = log(vec![fx(1.0, 1, 3), fx(1.0, 1, 0), fx(1.0, 1, 0), fx(1.0, 1, 0)]);
         for _ in 0..40 {
-            track(&mut h, id(1), &Ge3DPoint::default(), EE_GFX_TRACK_GIRAFFE, 1.0, 0.0);
+            track(&mut h, id(1), &Ge3DPoint::default(), TrackAnimal::Giraffe, [1.0, 0.0]);
         }
         let mut seen: Vec<usize> = h.placed.iter().map(|(e, _)| *e).collect();
         seen.sort_unstable();
