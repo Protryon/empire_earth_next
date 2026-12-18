@@ -10,6 +10,8 @@ buffers for those uploads. Memory counters are wgpu HAL snapshots after presenti
 including other passes. Only shown frames contribute to the presentation breakdown.
 The hook includes readback when the fixture requests a screenshot. The wait covers
 the oldest in-flight submission. Phase times exclude the outer lobby lock.
+render_fps is the reciprocal of mean render duration for the sample. Gaps between
+render calls are excluded, so it estimates throughput rather than display cadence.
 """
 import argparse
 import json
@@ -31,6 +33,11 @@ def distribution(rows, key):
     return {f"p{p}": values[math.ceil(p * len(values) / 100) - 1] for p in (50, 95, 99)}
 
 
+def render_fps(rows):
+    elapsed = sum(row["total"] for row in rows)
+    return round(len(rows) * 1_000_000 / elapsed, 3) if elapsed else None
+
+
 def summarize(lines):
     frames = []
     for line in lines:
@@ -46,6 +53,7 @@ def summarize(lines):
 
     result = {
         "model_frames": len(frames),
+        "render_fps": render_fps(frames),
         "time_us": {key: distribution(frames, key) for key in INTERVALS},
         "model_bytes_per_frame": distribution(frames, "model_bytes"),
         "staging_growths": sum(row["staging_growths"] for row in frames),
@@ -69,6 +77,7 @@ def summarize(lines):
                 if rows:
                     result[name] = {
                         "frames": len(rows),
+                        "render_fps": render_fps(rows),
                         "time_us": {key: distribution(rows, key) for key in PHASES + ("present", "total")},
                     }
     return result
