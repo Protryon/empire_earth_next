@@ -1311,7 +1311,8 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn adopt_resource(&mut self, unit: u64, resource: u64, work: super::world::AdoptResource) {
         self.gather(unit, resource, super::world::GatherStep::Adopt(work));
     }
-    fn find_fish(&mut self, unit: u64, fish: u64, kind: u32, range: i32) -> u64 {
+    fn find_fish(&mut self, unit: u64, search: super::world::FishSearch) -> u64 {
+        let super::world::FishSearch { fish, kind, range } = search;
         #[cfg(not(test))]
         {
             ResourceSearch { unit, resource: fish, kind, taken: &[], farms: true }.around(self.owner, fish, range).0
@@ -2836,7 +2837,7 @@ mod work_site_tests {
         assert!(matches!(host.naval_start(worker, goal), NavalAction::Idle));
         gather::Edit::Resource(Held::Object(target)).apply_in(session.0.lock().unwrap().goals_mut(), goal);
         assert!(
-            matches!(host.naval_start(worker, goal), NavalAction::FindFish { fish, kind: 3, range: 35 } if fish == target)
+            matches!(host.naval_start(worker, goal), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target)
         );
         assert_eq!(session.0.lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 6);
     }

@@ -402,9 +402,17 @@ pub struct Harvest {
     pub(super) unit_type: i32,
 }
 
+/// Resource and range sampled together before beginning a fish search.
+#[derive(Clone, Copy)]
+pub struct FishSearch {
+    pub(super) fish: u64,
+    pub(super) kind: u32,
+    pub(super) range: i32,
+}
+
 pub enum NavalAction {
     Idle,
-    FindFish { fish: u64, kind: u32, range: i32 },
+    FindFish(FishSearch),
     Wait(f32),
 }
 
@@ -419,7 +427,7 @@ impl NavalAction {
             UNIT_TYPE_FARM if computer => Some(Self::Idle),
             UNIT_TYPE_RES_FISH => {
                 let (kind, range) = fish_search();
-                Some(Self::FindFish { fish: resource, kind, range })
+                Some(Self::FindFish(FishSearch { fish: resource, kind, range }))
             }
             _ => None,
         }
@@ -438,7 +446,7 @@ pub trait GatheringHost: WorldHost + GatherHost {
     /// Set the gathered type, then face the resource for a land citizen.
     fn adopt_resource(&mut self, unit: u64, resource: u64, work: AdoptResource);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
-    fn find_fish(&mut self, unit: u64, fish: u64, kind: u32, range: i32) -> u64;
+    fn find_fish(&mut self, unit: u64, search: FishSearch) -> u64;
     /// A waiting worker starts physics and faces the resource before the animation draw.
     fn naval_start(&mut self, unit: u64, goal: u64) -> NavalAction;
     fn can_fire_over_walls(&mut self, unit: u64) -> bool;
@@ -663,9 +671,9 @@ pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
 pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, goal: u64) -> (i64, u64) {
     match h.naval_start(unit, goal) {
         NavalAction::Idle => (0, 0),
-        NavalAction::FindFish { fish, kind, range } => {
-            let found = h.find_fish(unit, fish, kind, range);
-            if found == 0 || found == fish {
+        NavalAction::FindFish(search) => {
+            let found = h.find_fish(unit, search);
+            if found == 0 || found == search.fish {
                 (2, 0)
             } else {
                 (1, found)
@@ -732,7 +740,7 @@ mod gathering_tests {
             self.reset_active_path(unit, None);
             self.log.push(format!("halt {unit:x} 6"));
         }
-        fn find_fish(&mut self, _unit: u64, _fish: u64, _kind: u32, _range: i32) -> u64 {
+        fn find_fish(&mut self, _unit: u64, _search: FishSearch) -> u64 {
             self.knobs.get("fish").copied().unwrap_or(0) as u64
         }
         fn naval_start(&mut self, unit: u64, goal: u64) -> NavalAction {
