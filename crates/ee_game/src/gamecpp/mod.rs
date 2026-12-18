@@ -222,7 +222,6 @@ pub enum EeGameCpp {
     CommDeleteDetached,
     EntryClientStartThreads = 6,
     EntryDeleteCommunicationsKeep,
-    EntryDereferenceEvent,
     EntryNewClient,
     EntryNewServer,
     EntryOptionsWriteLock,
@@ -253,10 +252,9 @@ pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld,
 }
 
 enum HostCmd<'a> {
-    ReleaseCounted(P),
     FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
-    RastClear(usize, ee_base::math::types::GeRectangle),
+    RastClear(Option<ee_render::ge::cppobj::SurfaceShell>, ee_base::math::types::GeRectangle),
     #[cfg(not(test))]
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
@@ -266,17 +264,11 @@ enum HostCmd<'a> {
 
 fn exec_host(cmd: HostCmd<'_>) -> isize {
     match cmd {
-        HostCmd::ReleaseCounted(p) => {
-            crate::rts::graphics::release(crate::rts::graphics::Release::Counted(p));
-            0
-        }
         HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
         #[cfg(not(test))]
         HostCmd::RastClear(surf, rect) => {
             use ee_render::dx7::gx::RawHost;
-            // SAFETY: a live surface of the game's, held by the caller
-            let surface =
-                unsafe { ee_render::ge::cppobj::SurfaceShell::from_handle(surf) }.expect("a surface").surface();
+            let surface = surf.expect("a surface").surface();
             crate::rts::graphics::with_lent_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
             0
         }
@@ -317,9 +309,9 @@ pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
-/// Releases a `UReferenceCounter`-backed object (`Dereference()`).
-pub(crate) fn release_counted(p: P) {
-    exec_host(HostCmd::ReleaseCounted(p));
+/// A held surface's reference given back (`surface->Dereference()`), on the graphics thread's terms.
+pub(crate) fn release_surface(surface: ee_render::ge::cppobj::HeldSurface) {
+    crate::rts::graphics::release(crate::rts::graphics::Release::Surface(surface));
 }
 
 /// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
@@ -425,10 +417,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::EntryClientStartThreads => {
             entry_client_start_threads();
-            0
-        }
-        O::EntryDereferenceEvent => {
-            release_counted(p);
             0
         }
         O::EntryNewClient => {
@@ -759,7 +747,6 @@ pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::typ
     {
         let r = rast::rast_on(screen);
         let surf = if secondary { r.secondary_surface() } else { r.primary_surface() };
-        let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         exec_host(HostCmd::RastClear(surf, *rect));
     }
     #[cfg(test)]
@@ -992,7 +979,7 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.
-pub(crate) fn surface_pixels(surface: P) -> Option<Vec<u32>> {
+pub(crate) fn surface_pixels(surface: ee_render::ge::cppobj::SurfaceShell) -> Option<Vec<u32>> {
     #[cfg(not(test))]
     {
         crate::rts::ge_direct::surf_pixels(surface)
@@ -1008,8 +995,7 @@ pub(crate) fn surface_pixels(surface: P) -> Option<Vec<u32>> {
 pub(crate) fn target_pixel_format(screen: u32) -> ee_render::gestate::PixelFormatId {
     #[cfg(not(test))]
     {
-        let rt = rast::rast_on(screen).render_target();
-        let rt = rt.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
+        let rt = rast::rast_on(screen).render_target().expect("a render target");
         crate::rts::ge_direct::desc(rt).mPixelFormat
     }
     #[cfg(test)]
@@ -1023,8 +1009,7 @@ pub(crate) fn target_pixel_format(screen: u32) -> ee_render::gestate::PixelForma
 pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
     #[cfg(not(test))]
     {
-        let rt = rast::rast_on(screen).render_target();
-        let rt = rt.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
+        let rt = rast::rast_on(screen).render_target().expect("a render target");
         crate::rts::ge_direct::desc(rt).mPixelDepth as i64
     }
     #[cfg(test)]

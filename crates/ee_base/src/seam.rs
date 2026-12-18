@@ -21,6 +21,7 @@ macro_rules! plain_args {
 plain_args!(u8, u16, u32, i8, i16, i32, u64, i64, usize, isize, f32, f64, bool);
 
 impl FakeArg for &core::ffi::CStr {}
+impl<T: FakeArg> FakeArg for Option<T> {}
 impl FakeArg for crate::math::types::GeRectangle {}
 
 /// An out argument (`T*` / `T&` of the original call): the fake writes the call's next out value into it.

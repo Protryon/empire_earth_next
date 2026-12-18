@@ -15,6 +15,9 @@ use std::sync::{Arc, Mutex};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
+use ee_render::ge::cppobj::HeldSurface;
+#[cfg(not(test))]
+use ee_render::ge::cppobj::SurfaceShell;
 
 use super::rast::rast;
 
@@ -58,27 +61,45 @@ fn world_line() -> Ge3DLine {
 /// A viewport belongs to the rasterizer. A tiled capture instead receives one
 /// new GE reference, shared by the request and any outstanding render snapshots.
 #[derive(Clone, Default)]
+#[cfg_attr(test, allow(dead_code))]
 enum CaptureSurface {
     #[default]
     Empty,
-    Viewport(usize),
-    Created(Arc<super::OwnedPtr>),
+    /// The render target of this screen.
+    Viewport(u32),
+    Created(Arc<CreatedSurface>),
+}
+
+/// A tiled capture's own surface: its one reference, given back when its last holder drops it.
+struct CreatedSurface {
+    held: Option<HeldSurface>,
+    give_back: fn(Option<HeldSurface>),
+}
+
+impl CreatedSurface {
+    fn new(held: HeldSurface) -> Self {
+        Self { held: Some(held), give_back: |held| held.map_or((), super::release_surface) }
+    }
+}
+
+impl Drop for CreatedSurface {
+    fn drop(&mut self) {
+        (self.give_back)(self.held.take());
+    }
 }
 
 impl CaptureSurface {
-    fn created(address: usize) -> Self {
-        if address == 0 {
-            Self::Empty
-        } else {
-            Self::Created(Arc::new(super::OwnedPtr::new(address, super::release_counted)))
-        }
+    fn created(held: Option<HeldSurface>) -> Self {
+        held.map_or(Self::Empty, |held| Self::Created(Arc::new(CreatedSurface::new(held))))
     }
 
-    fn address(&self) -> usize {
+    /// The surface the capture reads.
+    #[cfg(not(test))]
+    fn surface(&self) -> Option<SurfaceShell> {
         match self {
-            Self::Empty => 0,
-            Self::Viewport(address) => *address,
-            Self::Created(owner) => owner.0,
+            Self::Empty => None,
+            Self::Viewport(screen) => super::rast::rast_on(*screen).render_target(),
+            Self::Created(created) => created.held.as_ref().map(HeldSurface::shell),
         }
     }
 }
@@ -146,8 +167,8 @@ impl ScreenCapture {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn surface(&self) -> usize {
-        self.surface.address()
+    pub(crate) fn surface(&self) -> Option<SurfaceShell> {
+        self.surface.surface()
     }
 
     pub(crate) fn release_surface(id: usize) {
@@ -231,8 +252,7 @@ pub(crate) fn render_to(
     super::globals::set!(gB529065, true);
     if capture.width == -1 {
         render_frame(g);
-        let target = super::rast::rast_on(screen as u32).render_target();
-        capture.surface = CaptureSurface::Viewport(target.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle));
+        capture.surface = CaptureSurface::Viewport(screen as u32);
     } else {
         let saved_location = camera.location();
         let saved_view = super::rast::game_viewport().view_rectangle;
@@ -301,9 +321,9 @@ pub(crate) fn render_to(
             mIsTransparencyEnabled: false,
             mNoAlpha: false,
         };
-        let mut surface = std::ptr::null_mut();
-        let result = super::gfxops_direct::create_surface(Some(screen as u32), &mut description, &mut surface) as i64;
-        capture.surface = CaptureSurface::created(surface as usize);
+        let (result, held) = super::gfxops_direct::create_surface(Some(screen as u32), &mut description);
+        let result = result as i64;
+        capture.surface = CaptureSurface::created(held);
         crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
         let fraction_x =
@@ -360,10 +380,8 @@ pub(crate) fn render_to(
                 crate::rts::graphics::with_lent_gx(|gx| {
                     crate::rts::ge_direct::surf_copy(
                         gx,
-                        super::rast::rast_on(screen as u32)
-                            .render_target()
-                            .map_or(0, ee_render::ge::cppobj::SurfaceShell::handle),
-                        capture.surface.address(),
+                        super::rast::rast_on(screen as u32).render_target().expect("a render target"),
+                        capture.surface.surface().expect("the capture's surface"),
                         source,
                         destination,
                     )
@@ -442,13 +460,14 @@ mod tests {
         let event = Arc::downgrade(render.done.as_ref().unwrap());
         let worker = std::thread::spawn(move || {
             render.width = 512;
-            render.surface = CaptureSurface::Created(Arc::new(super::super::OwnedPtr::new(123, |_| {})));
+            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface { held: None, give_back: |_| {} }));
             render.complete(id);
         });
         ScreenCapture::wait(id);
         ScreenCapture::release_event(id);
         let result = ScreenCapture::get(id).unwrap();
-        assert_eq!((result.width, result.surface.address()), (512, 123));
+        assert_eq!(result.width, 512);
+        assert!(matches!(result.surface, CaptureSurface::Created(_)));
         ScreenCapture::remove(id);
         worker.join().unwrap();
         assert!(ScreenCapture::get(id).is_none());
@@ -458,14 +477,13 @@ mod tests {
     #[test]
     fn capture_releases_a_created_surface_once_after_the_last_reader() {
         static FREES: AtomicUsize = AtomicUsize::new(0);
-        fn release(address: usize) {
-            assert_eq!(address, 321);
+        fn release(_: Option<HeldSurface>) {
             FREES.fetch_add(1, Ordering::Relaxed);
         }
         for cancel in [false, true] {
             let id = ScreenCapture::request(512);
             let mut render = ScreenCapture::get(id).unwrap();
-            render.surface = CaptureSurface::Created(Arc::new(super::super::OwnedPtr::new(321, release)));
+            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface { held: None, give_back: release }));
             if cancel {
                 ScreenCapture::remove(id);
             }
