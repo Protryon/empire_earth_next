@@ -117,6 +117,8 @@ impl UnitArchive {
             return Err("missing owner list head");
         }
 
+        let models = super::models::Plan::resolve(world, &self.rows)?;
+
         // All recoverable errors precede publication. Each new node links
         // directly to the previous allocation, even if IDs are unordered.
         let mut previous = None;
@@ -131,6 +133,7 @@ impl UnitArchive {
             u.unit.mUnitClass = b.class.as_ref().map(|c| c.id);
             u.unit.mStats = stats;
             row.apply(&mut u, command);
+            models.apply(id, &mut u);
             let units = world.units_mut();
             let (key, handle) = units.insert(u, false);
             if complex {

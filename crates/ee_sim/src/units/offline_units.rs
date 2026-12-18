@@ -52,6 +52,8 @@ use resources::Resources;
 mod active;
 #[path = "offline_units/contacts.rs"]
 mod contacts;
+#[path = "offline_units/models.rs"]
+mod models;
 use active::Activity;
 use contacts::Contacts;
 
@@ -96,6 +98,7 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::BTreeMap;
 
+const MODELS: u32 = u32::from_le_bytes(*b"EEUG");
 const CONTACTS: u32 = u32::from_le_bytes(*b"EEUF");
 const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
 const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
@@ -155,6 +158,7 @@ struct Binding {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
+    model: Option<models::Key>,
     resources: Resources,
     idle: Option<Idle>,
     binding: Binding,
@@ -277,6 +281,7 @@ impl UnitArchive {
         let mut extra = BTreeMap::new();
         let mut rows = BTreeMap::new();
         let mut contacts = Contacts::default();
+        let mut models = models::Catalog::default();
         let mut placed = std::collections::BTreeSet::new();
         let mut tile_only = Vec::new();
         for (key, entry) in world.units().entries() {
@@ -372,9 +377,6 @@ impl UnitArchive {
                 _ => return Err("unsupported unit allocation or links"),
             };
             let model = &u.physical_model;
-            if model.model.is_some() || !model.collision_model.is_null() || model.built_volumes.is_some() {
-                return Err("unsupported unit model");
-            }
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
@@ -415,6 +417,7 @@ impl UnitArchive {
             rows.insert(
                 id,
                 Row {
+                    model: models.capture(world, model)?,
                     idle,
                     resources: Resources {
                         current: u.complex.mGatheredResource.map(linked).transpose()?,
@@ -656,10 +659,12 @@ impl UnitArchive {
         let locks = self.production_locks(world)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
+        let models = models::Plan::resolve(world, &self.rows)?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
             let key = ids.resolve(id).expect("validated unit identity");
             let u = world.units_mut().get_mut(key).expect("validated unit");
             row.apply(u, command);
+            models.apply(id, u);
         }
         if let Some(order) = placement {
             order.attach(world, &ids);
@@ -802,6 +807,7 @@ impl Row {
         Ok((
             id,
             Self {
+                model: None,
                 binding,
                 idle: None,
                 resources: Resources::default(),
@@ -828,6 +834,10 @@ impl UnitArchive {
             (status != idle::Status::default()).then_some((id, status))
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
+        let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
+        if model_count != 0 {
+            file.write_u32(MODELS).map_err(|_| "cannot write model header")?;
+        }
         if self.contacts.present() {
             file.write_u32(CONTACTS).map_err(|_| "cannot write contacts header")?;
         }
@@ -924,12 +934,17 @@ impl UnitArchive {
         if self.contacts.present() {
             self.contacts.write(&mut file)?;
         }
+        if model_count != 0 {
+            models::write(&self.rows, model_count, &mut file).map_err(|_| "cannot write unit models")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_models = first == MODELS;
+        let first = if has_models { file.read_u32().map_err(|_| "missing model payload")? } else { first };
         let has_contacts = first == CONTACTS;
         let first = if has_contacts { file.read_u32().map_err(|_| "missing contact payload")? } else { first };
         let has_status = first == STATUS;
@@ -1042,6 +1057,9 @@ impl UnitArchive {
             }
         }
         let contacts = if has_contacts { Contacts::read(&mut file, rows.len())? } else { Contacts::default() };
+        if has_models {
+            models::read(&mut rows, &mut file).map_err(|_| "invalid unit models")?;
+        }
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }

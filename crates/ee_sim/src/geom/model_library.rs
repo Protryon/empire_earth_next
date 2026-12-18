@@ -195,6 +195,24 @@ impl ModelReader {
         }
     }
 
+    /// Only standalone roots stay registered across changes of placement.
+    /// Check store identity before treating a registry-local collision ID as ours.
+    pub(crate) fn standalone_root(
+        &self,
+        handle: ModelHandle,
+        store: &CollisionStore,
+    ) -> Option<(Arc<ModelInfo>, CollisionModelId)> {
+        let table = self.0.table.read().unwrap();
+        let node = table.get(handle)?;
+        if node.parent.is_some()
+            || table.by_name.values().any(|&named| named == handle)
+            || node.collision.as_ref().is_some_and(|c| !c.store.shares_storage(store))
+        {
+            return None;
+        }
+        Some((node.info.clone(), node.collision_id()))
+    }
+
     pub fn info(&self, handle: ModelHandle) -> Option<Arc<ModelInfo>> {
         self.0.table.read().unwrap().get(handle).map(|n| Arc::clone(&n.info))
     }
