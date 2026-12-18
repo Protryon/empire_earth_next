@@ -61,7 +61,9 @@ impl RecordUpdate for &mut Retirement<'_> {
         loop {
             match std::mem::replace(&mut self.stage, Stage::Retire(RetireImage::AfterUnload)) {
                 Stage::Start(footprint) => {
-                    if let Some(footprint) = footprint {
+                    let restored = crate::ids::DoppelgangerId::from_raw(target)
+                        .is_some_and(|id| world.map_mut().is_some_and(|map| map.unlink_restored_image(id)));
+                    if let Some(footprint) = footprint.filter(|_| !restored) {
                         footprint.apply(world, target);
                     }
                     if let Some(media) = self.begin_pass(world, target, Pass::Detach) {

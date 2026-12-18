@@ -192,9 +192,8 @@ impl Images {
         }
         let map = world.map_mut().expect("installed image terrain");
         for (index, keys) in self.tiles {
-            let tile = map.tile_by_array_index_mut(index as usize).expect("validated image tile");
             for key in keys {
-                tile.add_doppelganger(handles[key as usize]);
+                map.link_restored_image(index, handles[key as usize]);
             }
         }
         Ok(())

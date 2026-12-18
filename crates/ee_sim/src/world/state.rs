@@ -979,7 +979,11 @@ impl World {
 
     /// Removes a live [`DoppelgangerObj`] from this world and returns it.
     pub fn remove_doppelganger(&mut self, id: DoppelgangerId) -> Option<DoppelgangerObj> {
-        self.doppelgangers.remove(id)
+        let image = self.doppelgangers.remove(id)?;
+        if let Some(map) = self.map_mut() {
+            map.unlink_restored_image(id);
+        }
+        Some(image)
     }
 
     /// Registers an owned [`GhostObj`] in this world and returns its id.
