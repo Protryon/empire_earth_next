@@ -175,6 +175,25 @@ impl OrderMember {
     }
 }
 
+/// A live order checks the current first worker and production limits.
+/// The dry command log supplies its own worker and must not sample costs.
+#[derive(Clone, Copy)]
+pub enum BuildingRequest {
+    Group(HostRef),
+    Preview(u32),
+}
+impl BuildingRequest {
+    pub(super) fn first(self, group_first: impl FnOnce(HostRef) -> Option<u32>) -> Option<u32> {
+        match self {
+            Self::Group(group) => group_first(group),
+            Self::Preview(worker) => Some(worker),
+        }
+    }
+    pub(super) fn blocked(class: i32, capitols: i32) -> bool {
+        class == super::commands::EE_UNIT_TYPE_CAPITOL && capitols != 0
+    }
+}
+
 /// Membership is frozen before a command or its random draw may reenter.
 pub enum GroupRead<'a> {
     Ids,
@@ -340,15 +359,13 @@ pub trait Host {
     fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool;
     /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, 0x7c3b, false)`: "cannot unload there"
     fn unload_warning(&mut self, player: HostRef, x: i64, y: i64);
-    /// First worker, technology class and capitol count. Absent if either the worker or the node is missing.
+    /// First worker, technology class and capitol count, subject to production approval for a live group.
     fn building_technology(
         &mut self,
         player: HostRef,
         technology: i32,
-        builder: OrderMember,
+        builder: BuildingRequest,
     ) -> Option<(u32, i32, i32)>;
-    /// `player->CanProduce(technology, 0x20, 1, true, 3, NULL)`
-    fn can_produce(&mut self, player: HostRef, technology: i32) -> bool;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
     fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool;
     /// the farms `EEFindFreeFarm(unit, true, &ring)` finds from ring 1 on until it finds none, in order (unit: a
@@ -886,27 +903,30 @@ pub mod game {
             &mut self,
             player: HostRef,
             technology: i32,
-            builder: OrderMember,
+            builder: BuildingRequest,
         ) -> Option<(u32, i32, i32)> {
-            self.owner.inspect(|world| {
-                let unit = builder.resolve(|group, index| member_in(world, group, index))?;
-                let (class, capitols) =
-                    crate::units::commands::BuildingTechnology(technology).read(world, player.0 as u64)?;
-                Some((unit, class, capitols))
+            use std::ops::ControlFlow::{Break, Continue};
+            let player = player.0 as u64;
+            self.owner.prepare_update(|world| {
+                let Some(unit) = builder.first(|group| member_in(world, group, 0)) else { return Break(None) };
+                let Some((class, capitols)) =
+                    crate::units::commands::BuildingTechnology(technology).read(world, player)
+                else {
+                    return Break(None);
+                };
+                let choice = (unit, class, capitols);
+                if matches!(builder, BuildingRequest::Preview(_)) {
+                    return Break(Some(choice));
+                }
+                if BuildingRequest::blocked(class, capitols) {
+                    return Break(None);
+                }
+                // CanProduce may initialize a computer player's population cap.
+                Continue(move |world: &mut crate::World| {
+                    crate::units::player_kind::can_produce_in(world, player, (technology, 0x20, 1), true, 3, None)
+                        .then_some(choice)
+                })
             })
-        }
-        // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
-        #[allow(clippy::unnecessary_cast)]
-        fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
-            // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
-            crate::units::player_kind::can_produce(
-                self.owner,
-                player.0 as usize as u64,
-                (technology as i32, 0x20, 1),
-                true,
-                3,
-                None,
-            )
         }
         fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
@@ -1783,19 +1803,24 @@ pub(crate) mod tests {
             &mut self,
             _player: HostRef,
             technology: i32,
-            builder: OrderMember,
+            builder: BuildingRequest,
         ) -> Option<(u32, i32, i32)> {
-            let first = builder.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            let first = builder.first(|group| self.groups.get(&(group.0 as usize))?.first().copied())?;
             self.calls.push(Call::TechClass(technology));
             let class = self.tech_classes.get(&technology).copied()?;
             if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
                 self.calls.push(Call::Capitols);
             }
+            if matches!(builder, BuildingRequest::Group(_)) {
+                if BuildingRequest::blocked(class, self.capitols) {
+                    return None;
+                }
+                self.calls.push(Call::CanProduce(technology));
+                if !self.produce {
+                    return None;
+                }
+            }
             Some((first, class, self.capitols))
-        }
-        fn can_produce(&mut self, _player: HostRef, technology: i32) -> bool {
-            self.calls.push(Call::CanProduce(technology));
-            self.produce
         }
         fn can_place_on_tile(&mut self, _player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
             self.calls.push(Call::CanPlace(unit_type, x, y));

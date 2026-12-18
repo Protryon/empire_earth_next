@@ -297,14 +297,12 @@ pub fn build_unit(
     }
     let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
     host.group_keep_citizens(group);
-    let Some((first, class, capitols)) = host.building_technology(player, technology, OrderMember::Slot(group, 0))
+    let Some((first, class, _)) =
+        host.building_technology(player, technology, super::host::BuildingRequest::Group(group))
     else {
         return;
     };
-    if class == EE_UNIT_TYPE_CAPITOL && capitols != 0 {
-        return;
-    }
-    if !host.can_produce(player, technology) || !host.can_place_on_tile(player, class, x, y) {
+    if !host.can_place_on_tile(player, class, x, y) {
         return;
     }
     let building = host.make_building(player, class, x, y);
