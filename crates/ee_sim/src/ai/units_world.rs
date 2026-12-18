@@ -101,10 +101,11 @@ pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortificatio
 
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
 pub(super) fn place(
-    owner: &dyn GameWorld,
+    command: &CommandState<'_>,
     me: CpHandle,
     request: crate::cp::placement::SiteRequest<'_>,
 ) -> crate::cp::placement::EeCpPlaceResult {
+    let owner = command.state().owner;
     let (cp, (scope, search)) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |world, p| {
         let scope = crate::cp::place_capture::placement_in(
             world,
@@ -128,7 +129,13 @@ pub(super) fn place(
         scope.i(i64::from(u));
     }
     scope.i(request.site as i64);
-    let found = search.map_or(crate::cp::placement::EeCpPlaceResult::MISSING, |s| s.run(&cp, request));
+    let found = search.map_or(crate::cp::placement::EeCpPlaceResult::MISSING, |s| {
+        let random = match &command.script {
+            Some(script) => &script.resources().random,
+            None => &cp.session().shared.random,
+        };
+        s.run(&cp, request, random)
+    });
     scope.i(i64::from(found.found)).i(found.x as i64).i(found.y as i64).i(found.gap as i64);
     scope.centers(me.0);
     found

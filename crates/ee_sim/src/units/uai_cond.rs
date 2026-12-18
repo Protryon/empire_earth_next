@@ -109,13 +109,11 @@ impl NearbySearch {
     #[cfg(not(test))]
     pub(super) fn prepare(
         self,
-        world: &crate::World,
-        unit: u64,
+        step: super::step::UnitStep<'_>,
     ) -> (u8, Option<super::uu_search::game::PreparedSearch>) {
-        use super::cu_records::RecordQuery;
         use super::uu_body::game::Search;
         let search = self.contact_tile().map_or(Search::Nearby, |tile| Search::Near(tile, 1.));
-        (self.kind, search.resolve(world, unit))
+        (self.kind, search.prepare(step))
     }
 }
 
@@ -311,14 +309,19 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
 /// but reread its kind and the current motion after the observer returns.
 pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     let query = super::unit_queries::UnitQueries { unit, class: 0 };
+    let installed = owner.gameplay_random();
     let pending = query.inspect_target_for(owner, |target| {
         let record = target.unit();
         if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
             return None;
         }
-        Some((record.and_then(|u| u.complex.mActiveGoal), target.world.shared.random.clone()))
+        Some((
+            record.and_then(|u| u.complex.mActiveGoal),
+            installed.is_none().then(|| target.world.shared.random.clone()),
+        ))
     });
-    let Some((goal, stream)) = pending else { return true };
+    let Some((goal, pinned)) = pending else { return true };
+    let stream = installed.or(pinned.as_deref()).expect("obstacle stream");
     let random = stream.generate() * (1.25 - 0.75) + 0.75;
     super::step::UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(goal, random))
 }

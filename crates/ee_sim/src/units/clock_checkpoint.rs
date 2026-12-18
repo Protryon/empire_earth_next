@@ -35,7 +35,7 @@ impl World {
     pub fn checkpoint_clock(&self) -> Result<Vec<u8>, &'static str> {
         self.check_pending_load()?;
         let clock = &self.shared.clock;
-        let timing = clock.read_state(|state| state.checkpoint_timing(clock.published_time.game_ms().is_some()))?;
+        let timing = self.sampled_timing().checkpoint_timing(clock.published_time.game_ms().is_some())?;
         let image = ClockImage {
             timing,
             seed: self.shared.random.seed(),
@@ -48,10 +48,18 @@ impl World {
     /// Restore after session setup, before any new draws or queued repairs.
     /// Reject the entire image before changing either timing or randomness.
     pub fn restore_clock(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        self.restore_turn_clock(bytes, None)
+    }
+
+    /// A turn carries the area timer twice. Compare both saved words before
+    /// installing seeds, creating holders or delivering any template loads.
+    pub(crate) fn restore_turn_clock(&mut self, bytes: &[u8], area_ms: Option<f32>) -> Result<(), &'static str> {
         let image = ClockImage::decode(bytes)?;
+        if area_ms.is_some_and(|phase| phase.to_bits() != image.timing.saved.mAreaEffectsClock.to_bits()) {
+            return Err("inconsistent area clock");
+        }
         self.check_pending_load()?;
-        let clock = &self.shared.clock;
-        clock.try_update_state(|state| state.restore_timing(clock.published_time.game_ms().is_some(), image.timing))?;
+        self.try_update_timing(|state, published| state.restore_timing(published, image.timing))?;
         self.shared.random.set_seed(image.seed);
         self.shared.effect_random.set_random_seed(image.effects);
         self.shared.effect_random.jitter().seed = image.jitter;
@@ -199,6 +207,60 @@ impl ClockImage {
     }
 }
 
+/// Modern EE-SIM multiplayer chunks start with RTSPhysics. Only the
+/// simulation seed belongs in a standalone clock. The host timer's interval,
+/// flags and counters never start or modify a worker here.
+struct Multiplayer<'a> {
+    fields: crate::units::save_prim::NativeFields<'a>,
+    seed: u32,
+}
+
+impl super::SaveIo for Multiplayer<'_> {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        self.fields.transfer(field)
+    }
+}
+
+impl super::PhysicsSave for Multiplayer<'_> {
+    fn load_rts(&mut self) -> i32 {
+        // Seed, L28, running, seconds/tick, interval, ticks/sec,
+        // ticks run, default ticks/sec, stop, slow playback.
+        let Some(base) = self.fields.take::<31>() else { return 1 };
+        self.seed = u32::from_le_bytes(base[..4].try_into().unwrap());
+        i32::from(base[8] > 1 || base[29] > 1 || base[30] > 1)
+    }
+    fn save_rts(&mut self) -> i32 {
+        1
+    }
+}
+
+impl World {
+    /// Restore a current (0.250+) chunk 8 payload. Supply the game speed
+    /// from the world settings, not the host timer's seconds per tick.
+    /// Return all eight transport counters for the caller's role. As in a
+    /// game load, fields absent from the legacy record retain their setup
+    /// values. The entire chunk is checked before applying the new clock.
+    pub fn restore_native_clock(&mut self, multiplayer: &[u8], speed: f32) -> Result<[u32; 8], &'static str> {
+        self.check_pending_load()?;
+        let mut input = Multiplayer { fields: crate::units::save_prim::NativeFields(multiplayer), seed: 0 };
+        let mut saved = self.saved_physics();
+        if super::load(&mut input, &mut saved, 0, 250) != 0 {
+            return Err("invalid native physics record");
+        }
+        let mut counters = [0; 8];
+        for value in &mut counters {
+            *value = u32::from_le_bytes(input.fields.take().ok_or("truncated native network counters")?);
+        }
+        if !input.fields.0.is_empty() {
+            return Err("trailing native multiplayer bytes");
+        }
+        let timing = StandaloneTiming::checked(saved, speed)?;
+        self.try_update_timing(|state, published| state.restore_timing(published, timing))?;
+        self.shared.random.set_seed(input.seed);
+        Ok(counters)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,14 +285,14 @@ mod tests {
     #[test]
     fn only_a_successful_clock_install_updates_the_capture_step() {
         let mut world = World::new();
-        world.shared.clock.set_standalone_rate(16, 1.5);
-        world.shared.clock.update(|saved| saved.mNumTicksDone = 37);
+        world.set_standalone_rate(16, 1.5);
+        world.update_physics(|saved| saved.mNumTicksDone = 37);
         let step = world.shared.clock.capture_step.clone();
         // A distinct sentinel detects even republication of the unchanged record.
         step.store(91, Ordering::Release);
         let image = world.checkpoint_clock().unwrap();
         assert_eq!(step.load(Ordering::Acquire), 91);
-        world.shared.clock.update(|saved| saved.mNumTicksDone = 10);
+        world.update_physics(|saved| saved.mNumTicksDone = 10);
         world.shared.clock.publish();
         step.store(91, Ordering::Release);
         let mut invalid = image.clone();

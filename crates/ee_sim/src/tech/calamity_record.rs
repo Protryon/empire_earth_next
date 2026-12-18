@@ -332,13 +332,13 @@ impl CastAdmission {
         let links = &prepared.head.links;
         let started = match (class.kind, prepared.launch.take()) {
             (_, Some(CastLaunch::Quake(from))) => {
-                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, &shared.random);
+                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture);
                 let started = super::calamity_quake::start(&mut step, from);
                 step.write(&mut prepared.head);
                 started
             }
             (kind, None) if DISASTERS.contains(&kind) => {
-                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, &shared.random);
+                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture);
                 let started = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::start(&mut step, None),
                     kind::HURRICANE => super::calamity_hurricane::start(&mut step),
@@ -408,8 +408,10 @@ impl CastAdmission {
                 }
                 true
             }
-            (kind::LINE_OF_SIGHT, None) => {
-                super::calamity_orders::change_sight(owner, links.mCasterUnit as u64, prepared.class.sight_bonus, true);
+            (_, Some(CastLaunch::Sight(change))) => {
+                if let Some(change) = change {
+                    change.apply(owner, class.sight_bonus);
+                }
                 true
             }
             (_, Some(CastLaunch::Conscript(order))) => {
@@ -526,7 +528,19 @@ impl ClassSnapshot {
         if assets.peek().is_none() {
             return;
         }
-        let shared = owner.tick_session();
+        // A Lua callback can also release a cast. Pin only its media
+        // catalogs across delivery, even when the VM outlives the tick.
+        use crate::world::game_hooks::Access;
+        let catalogs = |s: &crate::world::game_hooks::SharedWorld| {
+            (s.graphic_effects.clone(), s.graphics.clone(), s.sounds.clone())
+        };
+        let (effects, graphics, sounds) = match owner.access(std::panic::Location::caller()) {
+            Access::Standalone(store) | Access::Connected { store, .. } => catalogs(&store.shared()),
+            Access::ScriptCommand(command) => catalogs(command.resources()),
+            Access::StandaloneVm(weak) => catalogs(&weak.upgrade().expect("closed Lua session").shared()),
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => owner.inspect(|world| catalogs(&world.shared)),
+        };
         let needs_player = self.assets().any(|asset| matches!(asset, ClassAsset::Unit(_)));
         let mut player = None;
         // A missing row cannot call back. Sample the player only when the
@@ -540,12 +554,12 @@ impl ClassSnapshot {
         while let Some(asset) = assets.next() {
             match asset {
                 ClassAsset::Effect(effect) => {
-                    for row in shared.graphic_effects.media_rows(&shared.graphics, effect as usize, false, false) {
+                    for row in effects.media_rows(&graphics, effect as usize, false, false) {
                         deliver(MediaRequest::graphic(GraphicRequest { row, load: false }), &mut player);
                     }
                 }
                 ClassAsset::Sound(sound) => {
-                    if shared.sounds.record(sound as usize).is_some() {
+                    if sounds.record(sound as usize).is_some() {
                         deliver(MediaRequest::sound(sound as usize, false), &mut player);
                     }
                 }
@@ -781,6 +795,7 @@ enum CastLaunch {
     Bomb(Option<super::calamity_bomb_fx::Launch>),
     Teleport(Option<super::calamity_teleport::Launch>),
     Morale(u32),
+    Sight(Option<super::calamity_orders::SightChange>),
     Conscript(super::calamity_orders::PreparedOrder),
 }
 
@@ -934,6 +949,7 @@ impl<'a> CastBinding<'a> {
                             | kind::TELEPORT
                             | kind::VOLCANO
                             | kind::CLOAKING
+                            | kind::LINE_OF_SIGHT
                             | kind::EARTHQUAKE
                             | kind::TIME_WARP
                     )
@@ -966,7 +982,7 @@ impl<'a> CastBinding<'a> {
                     if let Some(CastLaunch::Infection(super::calamity_disease_fx::Launch::Scatter(scatter))) =
                         &mut ready.launch
                     {
-                        if let Some(beam) = scatter.next() {
+                        if let Some(beam) = scatter.next_beam(&shared.random) {
                             phase = Bind::Beam(ready, beam, shared);
                             continue;
                         }
@@ -1100,6 +1116,9 @@ impl PreparedCast<'_> {
                 links.mCasterUnit as u64,
                 self.class,
             )),
+            kind::LINE_OF_SIGHT => {
+                CastLaunch::Sight(orders::SightChange::prepare(world, links.mCasterUnit as u64, true))
+            }
             kind::MORALE => CastLaunch::Morale(orders::start_morale(
                 world,
                 links.mCasterUnit as u64,
@@ -1150,7 +1169,6 @@ pub struct ActiveCasts {
 }
 
 pub(super) struct DisasterStep<'a> {
-    pub(super) random: &'a ee_base::random::RandomStream,
     pub(super) owner: &'a dyn GameWorld,
     pub(super) class: &'a ClassSnapshot,
     pub(super) handle: usize,
@@ -1167,21 +1185,15 @@ impl<'a> DisasterStep<'a> {
         handle: usize,
         head: &CalamityHead,
         capture: bool,
-        random: &'a ee_base::random::RandomStream,
     ) -> Self {
-        Self { random, owner, class, handle, capture, fields: head.fields, links: head.links, active: None }
+        Self { owner, class, handle, capture, fields: head.fields, links: head.links, active: None }
     }
 
     #[cfg(test)]
-    pub(super) fn fixture(
-        owner: &'a dyn GameWorld,
-        class: &'a ClassSnapshot,
-        links: EeCalamityLinks,
-        random: &'a ee_base::random::RandomStream,
-    ) -> Self {
+    pub(super) fn fixture(owner: &'a dyn GameWorld, class: &'a ClassSnapshot, links: EeCalamityLinks) -> Self {
         let mut head = CalamityHead::empty();
         head.links = links;
-        Self::read(owner, class, 1, &head, false, random)
+        Self::read(owner, class, 1, &head, false)
     }
 
     fn write(&self, head: &mut CalamityHead) {
@@ -1365,11 +1377,9 @@ impl Calamities {
         class: &'a ClassSnapshot,
         slot: usize,
         snapshot: OrderSnapshot,
-        random: &'a ee_base::random::RandomStream,
     ) -> DisasterStep<'a> {
         let (handle, _, fields, links) = snapshot;
         DisasterStep {
-            random,
             owner,
             class,
             handle,
@@ -1393,51 +1403,20 @@ impl Calamities {
         step
     }
 
-    /// Teardown first stops the entire list, then releases each cast in
-    /// insertion order. Sight removal runs while the caster is still retained.
     #[cfg(not(test))]
-    pub fn stop_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
-        self.stop_at(owner, slot).is_some()
-    }
-
-    /// Return the list length before Stop so callbacks that append casts
-    /// cannot extend the set selected for teardown.
-    #[cfg(not(test))]
-    fn stop_at(&self, owner: &dyn GameWorld, slot: usize) -> Option<usize> {
+    fn dispatch_stop(
+        &self,
+        owner: &dyn GameWorld,
+        slot: usize,
+        snapshot: OrderSnapshot,
+        unit_spell: Option<UnitSpell<'_>>,
+        sight: Option<super::calamity_orders::SightChange>,
+    ) {
         use super::calamity_update::kind;
-        // Only warp and infection resample the live record after Stopping.
-        // Without a capture observer the initial read already has that record.
-        let mut observed = None;
-        let (count, snapshot, disaster_rng, unit_spell) = loop {
-            let (count, snapshot, random, spell, observation) = owner.inspect(|world| {
-                let casts = &world.active_casts;
-                let (count, snapshot) = match observed {
-                    Some(original) => original,
-                    None => (casts.active_count(), casts.order(slot)?),
-                };
-                let (_, kind, _, links) = snapshot;
-                let random = DISASTERS.contains(&kind).then(|| world.shared.random.clone());
-                let observe = observed.is_none() && self.recording.active();
-                let resample = kind == kind::TIME_WARP || INFECTIONS.contains(&kind);
-                let spell = (resample && !observe).then(|| {
-                    let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live unit spell class");
-                    self.unit_spell_in(world, owner, &class, slot)
-                });
-                Some((count, snapshot, random, spell, observe.then_some(resample)))
-            })?;
-            if let Some(resample) = observation {
-                OrderObservation::Stopping { handle: snapshot.0 }.emit(owner);
-                if resample {
-                    observed = Some((count, snapshot));
-                    continue;
-                }
-            }
-            break (count, snapshot, random, spell);
-        };
         let (handle, kind, fields, links) = snapshot;
-        if let Some(random) = disaster_rng {
+        if DISASTERS.contains(&kind) {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live disaster class");
-            let mut step = self.disaster_step(owner, &class, slot, snapshot, &random);
+            let mut step = self.disaster_step(owner, &class, slot, snapshot);
             match kind {
                 kind::EARTHQUAKE => super::calamity_quake::stop(&mut step),
                 kind::HURRICANE | kind::VOLCANO => super::calamity_hurricane::stop(&mut step),
@@ -1487,12 +1466,13 @@ impl Calamities {
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::LINE_OF_SIGHT {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live sight class");
-            super::calamity_orders::change_sight(owner, links.mCasterUnit as u64, class.sight_bonus, false);
+            if let Some(change) = sight {
+                change.apply(owner, class.sight_bonus);
+            }
         }
         if self.recording.active() {
             OrderObservation::Stopped { handle }.emit(owner);
         }
-        Some(count)
     }
 
     /// Release links while retaining the caller's slot.
@@ -1506,10 +1486,12 @@ impl Calamities {
     fn release(&self, owner: &dyn GameWorld, mut scope: ReleaseScope<'_>) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
         enum Pause {
+            #[cfg(not(test))]
+            Stop(StopEvent),
             Final(crate::units::FinalRelease),
             Media(usize, Release),
         }
-        let Some(mut slots) = scope.slots() else { return false };
+        let mut pass = None;
         let mut destruction = Destruction::default();
         let mut pending = None;
         loop {
@@ -1528,8 +1510,32 @@ impl Calamities {
                     }
                 }
             }
+            #[cfg(not(test))]
+            let mut spell = None;
+            #[cfg(not(test))]
+            let mut sight = None;
             let next = owner.update(|world| {
-                while !slots.is_empty() {
+                if pass.is_none() {
+                    pass = scope.begin(&world.active_casts);
+                }
+                let Some(pass) = &mut pass else { return Break(false) };
+                #[cfg(not(test))]
+                if let Some(stop) = pass.next_stop(&world.active_casts, self.recording.active()) {
+                    if let StopEvent::Dispatch { slot, snapshot: (_, kind, _, links), .. } = stop {
+                        use super::calamity_update::kind;
+                        if kind == kind::TIME_WARP || INFECTIONS.contains(&kind) {
+                            let class =
+                                self.class(ClassKey::Handle(links.mClass as u64)).expect("live unit spell class");
+                            spell = Some(self.unit_spell_in(world, owner, &class, slot));
+                        } else if kind == kind::LINE_OF_SIGHT {
+                            sight =
+                                super::calamity_orders::SightChange::prepare(world, links.mCasterUnit as u64, false);
+                        }
+                    }
+                    return Continue(Pause::Stop(stop));
+                }
+                let slots = &mut pass.links;
+                while slots.start < slots.end {
                     let (head, handle, media) = match &mut scope {
                         ReleaseScope::Pending { handle, head } => (&mut **head, *handle, true),
                         _ => {
@@ -1558,6 +1564,15 @@ impl Calamities {
             });
             match next {
                 Break(found) => return found,
+                #[cfg(not(test))]
+                Continue(Pause::Stop(StopEvent::Observe(handle))) => OrderObservation::Stopping { handle }.emit(owner),
+                #[cfg(not(test))]
+                Continue(Pause::Stop(StopEvent::Dispatch { slot, snapshot, observe })) => {
+                    if observe {
+                        OrderObservation::Stopping { handle: snapshot.0 }.emit(owner);
+                    }
+                    self.dispatch_stop(owner, slot, snapshot, spell, sight);
+                }
                 Continue(Pause::Final(last)) => {
                     #[cfg(not(test))]
                     last.finish(owner);
@@ -1573,13 +1588,7 @@ impl Calamities {
     /// cast appended during teardown stays ahead of the repaired file records.
     #[cfg(not(test))]
     fn replace_orders(&self, owner: &dyn GameWorld, restored: Option<&mut RepairedCasts>) {
-        let count = self.stop_at(owner, 0).unwrap_or(0);
-        for slot in 1..count {
-            self.stop_order(owner, slot);
-        }
-        if count != 0 || restored.is_some() {
-            self.release(owner, ReleaseScope::Replace { count, restored });
-        }
+        self.release(owner, ReleaseScope::Replace { count: 0, restored });
     }
 
     /// Standalone sessions must also release orders that never reached an update.
@@ -1596,13 +1605,61 @@ enum ReleaseScope<'a> {
     Replace { count: usize, restored: Option<&'a mut RepairedCasts> },
 }
 
+/// Both passes own the original range. An observer may append orders,
+/// but the first reference cannot be released until the last Stop returns.
+struct ReleasePass {
+    stops: std::ops::Range<usize>,
+    links: std::ops::Range<usize>,
+    observed: Option<OrderSnapshot>,
+}
+
+#[derive(Clone, Copy)]
+enum StopEvent {
+    Observe(usize),
+    Dispatch { slot: usize, snapshot: OrderSnapshot, observe: bool },
+}
+
+impl ReleasePass {
+    fn next_stop(&mut self, casts: &ActiveCasts, capture: bool) -> Option<StopEvent> {
+        use super::calamity_update::kind;
+        while !self.stops.is_empty() {
+            let slot = self.stops.start;
+            let observed = self.observed.take();
+            let snapshot = observed.or_else(|| casts.order(slot))?;
+            let (handle, kind, _, _) = snapshot;
+            let observe = capture && observed.is_none();
+            // These spells resample live data after Stopping. Retain the
+            // original snapshot for the handle and class through reentry.
+            if observe && (matches!(kind, kind::TIME_WARP | kind::LINE_OF_SIGHT) || INFECTIONS.contains(&kind)) {
+                self.observed = Some(snapshot);
+                return Some(StopEvent::Observe(handle));
+            }
+            self.stops.start += 1;
+            // Special orders have no Stop action outside capture.
+            if !observe && matches!(kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION) {
+                continue;
+            }
+            return Some(StopEvent::Dispatch { slot, snapshot, observe });
+        }
+        None
+    }
+}
+
 impl ReleaseScope<'_> {
-    fn slots(&self) -> Option<std::ops::Range<usize>> {
-        Some(match *self {
+    fn begin(&mut self, casts: &ActiveCasts) -> Option<ReleasePass> {
+        let links = match self {
             Self::Pending { .. } => 0..1,
-            Self::Keep(slot) | Self::Retire { slot, .. } => slot..slot.checked_add(1)?,
-            Self::Replace { count, .. } => 0..count,
-        })
+            Self::Keep(slot) | Self::Retire { slot, .. } => *slot..slot.checked_add(1)?,
+            Self::Replace { count, .. } => {
+                *count = casts.active_count();
+                0..*count
+            }
+        };
+        let stops = match self {
+            Self::Pending { .. } | Self::Keep(_) => 0..0,
+            Self::Retire { .. } | Self::Replace { .. } => links.clone(),
+        };
+        Some(ReleasePass { stops, links, observed: None })
     }
 
     fn finish(&mut self, db: &Calamities, casts: &mut ActiveCasts) {
@@ -1666,6 +1723,7 @@ mod unit_tick;
 /// Walk the live list in insertion order. A class update can add another
 /// instance and retiring one shifts the next instance into the same slot.
 pub struct CalamityTick {
+    started: bool,
     db: Arc<Calamities>,
     slot: usize,
     elapsed: f32,
@@ -1685,20 +1743,22 @@ struct Retirement<'a> {
 
 impl CalamityTick {
     pub fn begin(db: &Arc<Calamities>, elapsed: f32) -> Self {
-        Self { db: db.clone(), slot: 0, elapsed }
+        Self { db: db.clone(), slot: 0, elapsed, started: false }
     }
 
     /// Consume the entire list, including casts appended during this tick.
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_update::kind;
-        while let Some(next) = self.sweep(owner) {
-            let (snapshot, disaster_rng) = match next {
+        let session = owner.tick_session().expect("cast tick requires an installed session");
+        let random = session.random.as_ref();
+        while let Some(next) = self.sweep(owner, random) {
+            let snapshot = match next {
                 unit_tick::Next::Unit(completed) => {
                     self.finish_order(owner, completed);
                     continue;
                 }
-                unit_tick::Next::Outside(snapshot, random) => (snapshot, random),
+                unit_tick::Next::Outside(snapshot) => snapshot,
             };
             let (handle, kind, mut fields, links) = snapshot;
             let slot = self.slot;
@@ -1708,16 +1768,16 @@ impl CalamityTick {
             if capture {
                 OrderObservation::Updating { handle, elapsed }.emit(owner);
             }
-            let class = (capture || disaster_rng.is_some())
+            let disaster = DISASTERS.contains(&kind);
+            let class = (capture || disaster)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
-            let result = if let Some(random) = disaster_rng {
-                let mut step =
-                    self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot, &random);
+            let result = if disaster {
+                let mut step = self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot);
                 let result = match kind {
-                    kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed),
+                    kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed, random),
                     kind::HURRICANE => super::calamity_hurricane::update(&mut step, elapsed),
-                    _ => super::calamity_disaster::update(&mut step, elapsed),
+                    _ => super::calamity_disaster::update(&mut step, elapsed, random),
                 };
                 step.commit();
                 fields = step.fields;
@@ -1746,8 +1806,6 @@ impl CalamityTick {
             OrderObservation::Aged { handle, slot: slot as u32, before }.emit(owner);
         }
         let Some(retire) = retire else { return };
-        let db = &retire.tick.db;
-        assert!(db.stop_order(owner, slot));
         retire.release(owner);
     }
 

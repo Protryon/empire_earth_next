@@ -532,7 +532,7 @@ mod tests {
             step::UnitStep,
         };
         let mut world = crate::World::new();
-        world.shared.clock.set_standalone_rate(10, 1.);
+        world.set_standalone_rate(10, 1.);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mAcceleration = 20.;
         stats.fields.mMaxVelocity = 50.;

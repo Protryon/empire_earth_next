@@ -5,7 +5,10 @@
 
 #[cfg(test)]
 use super::game_hooks::GameWorld;
-use super::outputs::{MediaRequest, Output};
+use super::graphic_effects::GraphicKind;
+#[cfg(test)]
+use super::outputs::MediaRequest;
+use super::outputs::Output;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::random::URandom;
 use std::sync::{Mutex, MutexGuard};
@@ -115,10 +118,31 @@ pub struct EffectCreated {
 /// The manager's result when the requested effect was not made.
 pub const EFFECT_NOT_MADE: i32 = 10;
 
+/// An icon was admitted by the issuing session. The visual adapter may
+/// discard a stale generation, but never re-evaluates its gameplay policy.
+/// Unreserved effects keep their original allocation point after setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AreaIcon {
+    pub source: crate::ids::UnitId,
+    pub unit: u64,
+    pub kind: GraphicKind,
+    pub graphic_effect: usize,
+    pub reserved: Option<EffectHandle>,
+}
+
 impl EffectRequest<'_> {
     pub fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
+        self.prepare(world, false).map(|(plan, _)| plan)
+    }
+
+    // Only the unit icons require authoritative admission for unreserved
+    // requests. Keep the legacy registration point for visual effects.
+    fn prepare(
+        &self,
+        world: &crate::World,
+        one_shot: bool,
+    ) -> Option<(super::effect_store::EffectPlan, Option<AreaIcon>)> {
         use super::effect_store::{unit_plan, EffectEntry};
-        use super::graphic_effects::GraphicKind;
         let (entry, from, to) = match self.place {
             EffectPlace::Unit { unit, .. } => (EffectEntry::Unit, unit, 0),
             EffectPlace::BetweenUnits { from, to } => (EffectEntry::BetweenUnits, from, to),
@@ -130,15 +154,34 @@ impl EffectRequest<'_> {
             EffectPlace::Weather { .. } => (EffectEntry::Weather, 0, 0),
             EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
         };
+        if one_shot && entry != EffectEntry::Unit {
+            return None;
+        }
         let table = &world.shared.graphic_effects;
-        let fields = table.read(self.graphic_effect as usize, |row| row.fields).unwrap_or_default();
-        Some(unit_plan(
+        let (kind, level) = table
+            .read(self.graphic_effect as usize, |row| (row.fields.mKind, row.fields.mDetailLevel as u32))
+            .unwrap_or_default();
+        let kind = GraphicKind(kind);
+        let icon = entry == EffectEntry::Unit && kind.is_area_icon();
+        if one_shot && !icon {
+            return None;
+        }
+        let source = super::UnitView::from_world_handle(world, from);
+        let plan = unit_plan(
             entry,
-            GraphicKind(fields.mKind),
-            fields.mDetailLevel as u32 <= table.detail(),
-            super::UnitView::from_world_handle(world, from).as_ref(),
+            kind,
+            icon || level <= table.detail(),
+            source.as_ref(),
             super::UnitView::from_world_handle(world, to).as_ref(),
-        ))
+        );
+        let icon = (icon && plan.create).then(|| AreaIcon {
+            source: source.and_then(|view| view.unit_id()).expect("admitted icon source"),
+            unit: from,
+            kind,
+            graphic_effect: self.graphic_effect as usize,
+            reserved: None,
+        });
+        Some((plan, icon))
     }
 }
 
@@ -146,18 +189,30 @@ impl crate::World {
     /// Reserve the logical handle under the same borrow as the gameplay
     /// change that requested it. Presentation receives it after commit.
     pub fn create_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
-        let Some(plan) = request.admission(self) else {
-            self.emit_effect(request);
-            return EffectCreated::default();
-        };
-        if !plan.create {
-            return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
+        self.request_effect(request, true)
+    }
+
+    fn request_effect(&mut self, request: EffectRequest<'static>, retained: bool) -> EffectCreated {
+        let mut reserved = None;
+        if let Some((plan, icon)) = request.prepare(self, !retained) {
+            if !plan.create {
+                return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
+            }
+            if retained {
+                reserved = Some(EffectHandle(self.shared.effect_handles.reserve()));
+            }
+            if let Some(mut icon) = icon {
+                icon.reserved = reserved;
+                #[cfg(not(test))]
+                self.attach_offline_icon(icon);
+                self.outputs.push(Output::AreaIcon(icon));
+                return EffectCreated { result: 0, handle: reserved.unwrap_or_default() };
+            }
         }
-        let handle = EffectHandle(self.shared.effect_handles.reserve());
         #[cfg(not(test))]
-        self.launch_offline(request, Some(handle));
-        self.outputs.push(Output::Effect { request, reserved: Some(handle) });
-        EffectCreated { result: plan.result, handle }
+        self.launch_offline(request, reserved);
+        self.outputs.push(Output::Effect { request, reserved });
+        EffectCreated { result: 0, handle: reserved.unwrap_or_default() }
     }
 
     pub fn destroy_effect(&mut self, handle: EffectHandle) {
@@ -169,7 +224,7 @@ impl crate::World {
     /// Queue a presentation event while resolving the effect in this world.
     /// Delivery waits until the current arena borrow ends.
     pub(crate) fn emit_effect(&mut self, request: EffectRequest<'static>) {
-        MediaRequest::effect(request).queue(self);
+        self.request_effect(request, false);
     }
 }
 
@@ -226,6 +281,38 @@ mod tests {
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect { request, reserved: Some(id) }, Output::DestroyEffect(id)]
+        );
+    }
+
+    #[test]
+    fn area_icon_admission_freezes_the_generation_before_delivery_and_reserves_only_retained_handles() {
+        let mut world = crate::World::new();
+        let mut source = Box::new(crate::world::Unit::new(true));
+        source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, unit) = world.units_mut().insert(source, false);
+        let table = world.shared.graphic_effects.clone();
+        table.set_detail(0);
+        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
+        let graphic_effect = table.fixture(fields, 0);
+        let request = EffectRequest {
+            graphic_effect: graphic_effect as u64,
+            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        assert_eq!(world.create_effect(request).result, EFFECT_NOT_MADE);
+        world.emit_effect(request);
+        assert_eq!(world.take_outputs(), None);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        MediaRequest::effect(request).queue(&mut world);
+        let retained = world.create_effect(request).handle;
+        assert_eq!(retained, EffectHandle(1));
+        let source = world.units_mut().remove(id).unwrap().unit;
+        let (replacement, reused) = world.units_mut().insert(source, false);
+        assert_eq!(unit, reused);
+        assert_ne!(id, replacement);
+        let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [Output::AreaIcon(icon), Output::AreaIcon(AreaIcon { reserved: Some(retained), ..icon })]
         );
     }
 

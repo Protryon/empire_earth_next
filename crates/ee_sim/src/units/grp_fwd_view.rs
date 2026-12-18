@@ -65,12 +65,11 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             .unwrap_or(0) as u64
     }
     fn add_build_target(&mut self, id: u32, target: u32) {
-        use crate::units::step::{StepUnit, UnitStep};
-        UnitStep::for_owner(self.0, StepUnit::Live(id), |mut step| step.queue_build(target));
+        super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
-        super::cu_cargo::RepairOrder::Linked { part: id, target }
-            .issue(&mut super::cu_body::game::Game::for_owner(self.0));
+        super::cu_cargo::BuildOrder::Linked { part: id, target }
+            .repair(&mut super::cu_body::game::Game::for_owner(self.0));
     }
     fn set_goal(&mut self, id: u32, goal: u64) {
         crate::units::goals::set_order_goal(self.0, id, goal);

@@ -10,6 +10,7 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
@@ -212,30 +213,16 @@ pub fn marching<H: Effect2DHost>(
         }
         // 0xe3e92: an opaque fog-lit icon on the ground at each shown offset on a map tile
         EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
-        // 0xe41ef: 7 when the unit is dead or an area effect is pending (counted down); else shown and turned while
-        // its built unit is the current player's and its type is selected (or ghost units are placed)
+        // 0xe41ef: the simulation settles death and pending effects
+        // before asking us to hide a retiring icon or lay out a survivor.
         EeGfxEffect3DOp::Step => {
-            let selected = h.icons_selected();
-            let end = if g.unit_hit_points <= 0 {
-                true
-            } else {
-                let pending = h.area_effects();
-                if pending > 0 {
-                    h.set_area_effects(pending - 1);
-                    true
-                } else {
-                    false
-                }
-            };
-            if end {
+            if g.icon == IconFrame::Retire {
                 r.marching.visible = false;
                 return 7;
             }
-            if h.icons_visible(selected) {
-                {
-                    lay_out(r, g, h);
-                    r.marching.visible = true;
-                }
+            if g.icon == IconFrame::Visible {
+                lay_out(r, g, h);
+                r.marching.visible = true;
             } else {
                 r.marching.visible = false;
             }

@@ -281,28 +281,17 @@ impl MoveHost for ClsGame<'_> {
     fn melee_retarget(&mut self, unit: u64, target: u64, attack: u64) -> bool {
         // units round 19 (was the C++ case over EEFOFindNewTargetInMeleeRange): `EEFindNewTarget(the melee screen of
         // (unit, target), attack, unit, its tile, 1, target && target's class mIsWall, 1)`
-        use crate::units::uu_search::{game::find_new_target_screened, TargetScreen};
+        use crate::units::uu_search::{game::ScreenedSearch, TargetScreen};
         let range = crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0));
-        let (publication, (x, y), wall) = super::uu_cases::read_records_in(self.owner, |view| {
+        let (search, wall) = super::uu_cases::read_records_in(self.owner, |view| {
             let world = view.0;
             let tile = rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
             let wall = rec::unit_in(world, target)
                 .and_then(|u| world.class(u.unit.mUnitClass?))
                 .is_some_and(|c| c.fields.mIsWall);
-            (crate::units::uu_search::game::SearchSource::read(world), tile, wall)
+            (ScreenedSearch::around(world, tile, 1), wall)
         });
-        find_new_target_screened(
-            self.owner,
-            Some(publication),
-            &TargetScreen::Melee { unit, range },
-            attack,
-            unit,
-            x,
-            y,
-            1,
-            u8::from(wall),
-            1,
-        ) != 0
+        search.run(self.owner, TargetScreen::Melee { unit, range }, attack, unit, wall)
     }
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64) {
         crate::units::cu_world::set_blocking_unit(

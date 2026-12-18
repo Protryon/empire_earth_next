@@ -122,10 +122,10 @@ impl Records for crate::World {
         }
     }
     fn player_at(&self, index: i64) -> u64 {
-        WorldView::from_world(self).and_then(|w| w.player(index as usize)).map_or(0, |p| p.handle())
+        rec::order_player(self, index as usize).map_or(0, |p| p.handle())
     }
     fn map_size(&self) -> i64 {
-        WorldView::from_world(self).and_then(|w| w.map()).map_or(0, |m| m.size())
+        rec::order_map(self).map_or(0, |m| m.size())
     }
     fn slot(&self, t: u64, index: usize) -> Option<u64> {
         Some(tile(self, t)?.doppelgangers().get(index)?.to_raw())

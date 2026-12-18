@@ -179,23 +179,16 @@ pub trait CalamityHost: GoalHost {
     fn repair_cast(&mut self, goal: u64) -> i32 {
         super::goal_obj::GoalLinks::SavedCast.run(self.world_owner(), goal)
     }
-    /// The node index and the class registered at that index, if both exist.
-    fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<CastClass>;
+    fn next_step(&mut self, goal: u64, unit: u64) -> Option<CastStep>;
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
-    /// Stop, resolve the class and cast, then record the attempt and charge successful casts.
-    fn cast(&mut self, unit: u64, order: Cast);
-    /// the class's `EECalamityClass::CanCastAt(unit, location, x, y, true, NULL) == 0`
-    fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool;
-    /// the unit class's `FacesTarget(unit, target, false)`, `FacesPoint(unit, point, false)`
-    fn faces_target(&mut self, unit: u64, target: u64) -> bool;
-    fn faces_point(&mut self, unit: u64, point: [f32; 3]) -> bool;
+    /// Always drop the path after animation. Only the cast animation issues an order.
+    fn after_animation(&mut self, unit: u64, order: Option<Cast>);
+    fn can_cast_at(&mut self, goal: u64, unit: u64) -> bool;
+    fn facing(&mut self, goal: u64, unit: u64) -> bool;
     /// Resolve the class, range, target and any contact record together.
     fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool;
-    /// `mHeight`, `mHitPoints`
     fn unit_height(&mut self, unit: u64) -> f32;
-    fn hit_points(&mut self, unit: u64) -> i32;
-    /// the target cloaked from the unit's player: cloakable and cloaked, another player, an enemy, no cloak radius
-    fn undetectable(&mut self, unit: u64, target: u64) -> bool;
+    fn enemy_gone(&mut self, goal: u64, unit: u64, check_death: bool) -> bool;
     /// the unit's `mComplexUnit`
     fn complex_unit(&mut self, unit: u64) -> u64;
 }
@@ -294,60 +287,73 @@ fn target_location_of(c: Cast, host: &mut dyn CalamityHost) -> [f32; 3] {
     p
 }
 
-/// The pre-cast: the calamity's class places it at the tile.
-fn prepare(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
-    if let Some(index) = host.calamity_class(unit, c.technology).and_then(|class| class.volcano_unit) {
-        host.place_volcano(index, unit, c.x, c.y);
+/// The order is copied before animation. The class, player and power are resolved again afterwards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastStep {
+    Place { index: i32, at: [i32; 2] },
+    Cast(Cast),
+    Face,
+}
+
+impl Cast {
+    pub(super) fn next_step(self, command: i64, class: impl FnOnce(i32) -> Option<CastClass>) -> Option<CastStep> {
+        match command {
+            ACTION_CALAMITY_PRE_CAST => {
+                Some(CastStep::Place { index: class(self.technology)?.volcano_unit?, at: [self.x, self.y] })
+            }
+            ACTION_CAST_CALAMITY => Some(CastStep::Cast(self)),
+            ACTION_FACE_ENEMY_UNIT => Some(CastStep::Face),
+            _ => None,
+        }
+    }
+    pub(super) fn from_record(record: &super::goal_obj::GoalRecord<'_>) -> Self {
+        match record.kind {
+            Some(GoalKind::Calamity(c)) => *c,
+            _ => EMPTY,
+        }
+    }
+    pub(super) fn enemy_gone(self, world: &crate::World, unit: u64, check_death: bool) -> bool {
+        let Held::Object(target) = self.target else { return false };
+        let v = crate::world::UnitView::from_world_handle(world, target);
+        if check_death {
+            let target = v.as_ref().expect("a unit handle");
+            if target.hit_points() as i32 == 0 || target.tile_xy().0 as i32 as i64 == TILE_NONE {
+                return true;
+            }
+        }
+        let u = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+        let Some(v) = v else { return false };
+        let Some(c) = v.complex_unit_in(world) else { return false };
+        let (Some(mine), Some(theirs)) = (u.player_in(world), v.player_in(world)) else { return false };
+        c.cloakable()
+            && c.cloaked()
+            && theirs.handle() != mine.handle()
+            && mine.enemy(theirs.id() as usize) != 0
+            && v.class_in(world).is_some_and(|k| k.unit_class().fields.mCloakRadius == 0)
     }
 }
 
 /// `Step`: the pre-cast placement, the cast (animation 0xb) or facing the target (animation 0xd).
 pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
-    let c = state(host, goal);
-    match host.unit_command(unit) {
-        ACTION_CALAMITY_PRE_CAST => prepare(&c, unit, host),
-        ACTION_CAST_CALAMITY => {
-            host.set_physics_action(unit, 1);
-            host.set_animation(unit, 0xb);
-            host.cast(unit, c);
-        }
-        ACTION_FACE_ENEMY_UNIT => {
-            host.set_physics_action(unit, 1);
-            host.set_animation(unit, 0xd);
-            host.drop_path(unit);
-        }
-        _ => {}
-    }
-}
-
-/// Whether the unit can cast the calamity at the tile now.
-fn can_cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) -> bool {
-    host.can_cast_at(unit, c.technology, [c.x, c.y])
+    let order = match host.next_step(goal, unit) {
+        None => return,
+        Some(CastStep::Place { index, at: [x, y] }) => return host.place_volcano(index, unit, x, y),
+        Some(CastStep::Cast(order)) => Some(order),
+        Some(CastStep::Face) => None,
+    };
+    host.set_physics_action(unit, 1);
+    host.set_animation(unit, if order.is_some() { 0xb } else { 0xd });
+    host.after_animation(unit, order);
 }
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -> bool {
-    if event == TRIGGER_UNIT_IN_WEAPON_RANGE {
-        return host.in_cast_range(goal, unit);
-    }
-    let c = state(host, goal);
     match event {
-        TRIGGER_CALAMITY_TARGET_STILL_VALID => can_cast(&c, unit, host),
-        TRIGGER_FACING_ENEMY_UNIT => match c.target {
-            Held::Object(t) => host.faces_target(unit, t),
-            _ => {
-                let p = goal_location(goal, host);
-                host.faces_point(unit, p)
-            }
-        },
+        TRIGGER_UNIT_IN_WEAPON_RANGE => host.in_cast_range(goal, unit),
+        TRIGGER_CALAMITY_TARGET_STILL_VALID => host.can_cast_at(goal, unit),
+        TRIGGER_FACING_ENEMY_UNIT => host.facing(goal, unit),
         TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
-            let Held::Object(t) = c.target else { return false };
-            if event == TRIGGER_ENEMY_UNIT_DESTROYED
-                && (host.hit_points(t) == 0 || host.unit_tile(t).0 as i32 as i64 == TILE_NONE)
-            {
-                return true;
-            }
-            host.undetectable(unit, t)
+            host.enemy_gone(goal, unit, event == TRIGGER_ENEMY_UNIT_DESTROYED)
         }
         TRIGGER_UNIT_FACING_NOT_REQUIRED => true,
         _ => base_condition(event),
@@ -589,6 +595,23 @@ mod tests {
     }
 
     #[test]
+    fn dead_and_off_map_targets_do_not_need_a_live_caster_for_the_death_trigger() {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.unit.mHitPoints = 0;
+        unit.rts.mTileX = 1;
+        let (id, target) = world.units_mut().insert(unit, false);
+        let order = Cast::new((0, target), [1, 2], 3);
+        assert!(order.enemy_gone(&world, 0, true));
+        let unit = world.units_mut().get_mut(id).unwrap();
+        unit.unit.mHitPoints = 10;
+        unit.rts.mTileX = TILE_NONE as _;
+        assert!(order.enemy_gone(&world, 0, true));
+        assert!(!EMPTY.enemy_gone(&world, 0, true));
+    }
+
+    #[test]
     fn only_a_live_special_cast_keeps_its_action_off_map() {
         use crate::units::cu_records::Query;
         let mut world = crate::World::new();
@@ -718,6 +741,19 @@ mod tests {
         }
     }
 
+    impl World {
+        fn calamity_class(&mut self, _u: u64, t: i32) -> Option<CastClass> {
+            self.log.push(format!("class {t}"));
+            (self.class.0 != 0).then_some(CastClass {
+                index: self.class.1,
+                calamity: self.class.2,
+                target: self.info.0,
+                cost: self.info.1,
+                range: self.info.2,
+                volcano_unit: self.volcano_unit,
+            })
+        }
+    }
     impl CalamityHost for World {
         fn install_cast(&mut self, goal: u64, cast: Cast) {
             for link in [cast.source, cast.target] {
@@ -741,21 +777,14 @@ mod tests {
             put(self, goal, c);
             result
         }
-        fn calamity_class(&mut self, _u: u64, t: i32) -> Option<CastClass> {
-            self.log.push(format!("class {t}"));
-            (self.class.0 != 0).then_some(CastClass {
-                index: self.class.1,
-                calamity: self.class.2,
-                target: self.info.0,
-                cost: self.info.1,
-                range: self.info.2,
-                volcano_unit: self.volcano_unit,
-            })
+        fn next_step(&mut self, goal: u64, unit: u64) -> Option<CastStep> {
+            state(self, goal).next_step(self.unit_command(unit), |t| self.calamity_class(unit, t))
         }
         fn place_volcano(&mut self, c: i32, u: u64, x: i32, y: i32) {
             self.log.push(format!("place {c:x} {u:x} {x} {y}"));
         }
-        fn cast(&mut self, unit: u64, order: Cast) {
+        fn after_animation(&mut self, unit: u64, order: Option<Cast>) {
+            let Some(order) = order else { return self.drop_path(unit) };
             self.set_physics_action(unit, 6);
             self.drop_path(unit);
             let Some(class) = self.calamity_class(unit, order.technology) else { return };
@@ -776,16 +805,22 @@ mod tests {
                 self.log.push(format!("power {unit:x} -{}", class.cost));
             }
         }
-        fn can_cast_at(&mut self, unit: u64, technology: i32, [x, _]: [i32; 2]) -> bool {
-            self.calamity_class(unit, technology).is_some() && x > 0
+        fn can_cast_at(&mut self, goal: u64, unit: u64) -> bool {
+            let c = state(self, goal);
+            self.calamity_class(unit, c.technology).is_some() && c.x > 0
         }
-        fn faces_target(&mut self, _u: u64, t: u64) -> bool {
-            self.log.push(format!("faces {t:x}"));
-            true
-        }
-        fn faces_point(&mut self, _u: u64, p: [f32; 3]) -> bool {
-            self.log.push(format!("faces {p:?}"));
-            false
+        fn facing(&mut self, goal: u64, _unit: u64) -> bool {
+            match state(self, goal).target {
+                Held::Object(t) => {
+                    self.log.push(format!("faces {t:x}"));
+                    true
+                }
+                _ => {
+                    let p = goal_location(goal, self);
+                    self.log.push(format!("faces {p:?}"));
+                    false
+                }
+            }
         }
         fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool {
             let c = state(self, goal);
@@ -804,10 +839,11 @@ mod tests {
         fn unit_height(&mut self, _u: u64) -> f32 {
             self.height
         }
-        fn hit_points(&mut self, _u: u64) -> i32 {
-            self.hp
-        }
-        fn undetectable(&mut self, _u: u64, _t: u64) -> bool {
+        fn enemy_gone(&mut self, goal: u64, _unit: u64, check_death: bool) -> bool {
+            let Held::Object(t) = state(self, goal).target else { return false };
+            if check_death && (self.hp == 0 || self.unit_tile(t).0 as i32 as i64 == TILE_NONE) {
+                return true;
+            }
             self.log.push("undetectable".into());
             false
         }

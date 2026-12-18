@@ -121,9 +121,3 @@ pub fn has_complex(world: &World, unit: Option<UnitView<'_>>) -> bool {
 pub fn max_hit_points(unit: Option<UnitView<'_>>) -> i32 {
     the(unit).stats().expect("a unit's stats").max_hit_points() as i32
 }
-
-/// The marching icons' owner: the complex unit's player is the current player and it is built.
-pub fn icons_owner(world: &World, unit: Option<UnitView<'_>>, player: Option<PlayerView<'_>>) -> bool {
-    let c = complex(world, unit);
-    c.player_in(world).map(|o| o.handle()) == player.map(|p| p.handle()) && c.is_built()
-}

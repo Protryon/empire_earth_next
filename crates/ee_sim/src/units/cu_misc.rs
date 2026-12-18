@@ -133,11 +133,7 @@ enum OffMap {
 }
 
 impl OffMap {
-    fn finish(
-        self,
-        world: &mut crate::World,
-        unit: u64,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    fn finish(self, world: &mut crate::World, unit: u64) -> Option<crate::world::ui_posts::IconRefresh> {
         match self {
             Self::Detached => {}
             Self::Spell(reason) => {
@@ -146,7 +142,7 @@ impl OffMap {
             Self::Cargo { carrier, method } => {
                 method.apply(world, carrier, unit);
                 if matches!(method, super::cu_cargo::Stow::Load { .. }) {
-                    return super::player_units::selected_panel_in(world, carrier, unit);
+                    return super::player_units::selected_panel_in(world, carrier, unit).map(|ui| ui.icon_refresh());
                 }
             }
         }
@@ -174,7 +170,7 @@ enum DepartureCall {
     Idle,
     Commit,
     Cloak,
-    Done(Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>),
+    Done(Option<crate::world::ui_posts::IconRefresh>),
 }
 
 impl Departure {
@@ -266,7 +262,7 @@ impl Departure {
                 DepartureCall::Cloak => h.remove_cloak_effect(unit),
                 DepartureCall::Done(panel) => {
                     if let Some(panel) = panel {
-                        super::host_fwd::post_424(&panel);
+                        panel.deliver();
                     }
                     return;
                 }
@@ -700,7 +696,9 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
     }
     let mut stage = Stage::Begin(admit);
     loop {
-        let (unit, pause) = UnitStep::for_owner(h.world_owner(), source, |mut step| {
+        let owner = h.world_owner();
+        let installed = owner.gameplay_random();
+        let (unit, pause) = UnitStep::for_owner(owner, source, |mut step| {
             let unit = step.handle;
             let search = match stage {
                 Stage::Begin(admit) => {
@@ -712,7 +710,12 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
                             }
                             return Ok((unit, Break(None)));
                         }
-                        Some(Some(search)) => return Ok((unit, Continue((search, step.world.shared.random.clone())))),
+                        Some(Some(search)) => {
+                            return Ok((
+                                unit,
+                                Continue((search, installed.is_none().then(|| step.world.shared.random.clone()))),
+                            ))
+                        }
                         Some(None) => None,
                     }
                 }
@@ -726,7 +729,8 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
         })?;
         source = StepUnit::Handle(unit);
         stage = match pause {
-            Continue((search, random)) => {
+            Continue((search, pinned)) => {
+                let random = installed.or(pinned.as_deref()).expect("waiting worker stream");
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record();
                 let sample = random.generate();

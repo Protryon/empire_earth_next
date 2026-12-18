@@ -124,7 +124,10 @@ pub trait GoalHost {
     /// the unit's `SetCurrentPhysicsAction(a)`, `SetAnimation(a, -1, 0)`, `DropPath()`
     fn set_physics_action(&mut self, unit: u64, action: i64);
     fn set_animation(&mut self, unit: u64, animation: i64);
-    fn drop_path(&mut self, unit: u64);
+    #[cfg(test)]
+    fn drop_path(&mut self, _unit: u64) {
+        unreachable!("fixture-only path observer")
+    }
     /// a new `EEUGRust` of the kind (`new EEUGRust(kind, arg)`, its state not made yet)
     fn new_goal(&mut self, kind: u8, arg: bool) -> u64;
     /// the file's `GetIsOpen()` and its typed calls (`unsigned long`, `long`, `bool`); a read takes the value the
@@ -727,9 +730,6 @@ impl GoalHost for OpHost<'_> {
     fn set_animation(&mut self, unit: u64, animation: i64) {
         crate::units::uu_direct::with_game(self.owner, |g| g.set_animation(unit, animation as i32));
     }
-    fn drop_path(&mut self, unit: u64) {
-        super::step::UnitStep::for_owner(self.owner, unit, |mut step| step.drop_path());
-    }
     fn new_goal(&mut self, kind: u8, arg: bool) -> u64 {
         goal_obj::goal_new_for(self.owner, kind, arg)
     }
@@ -907,9 +907,13 @@ impl super::step::UnitStep<'_> {
 }
 
 impl CalamityHost for OpHost<'_> {
-    fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<CastClass> {
-        super::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |world, _| CastClass::read_in(world, unit, technology))
+    fn next_step(&mut self, goal: u64, unit: u64) -> Option<super::calamity::CastStep> {
+        goal_obj::read_goal(self.owner, goal, |record| {
+            let cast = super::calamity::Cast::from_record(&record);
+            let command =
+                crate::world::UnitView::from_world_handle(record.world, unit).expect("a unit handle").command_type();
+            cast.next_step(i64::from(command), |technology| CastClass::read_in(record.world, unit, technology))
+        })
     }
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32) {
         #[cfg(not(test))]
@@ -922,17 +926,28 @@ impl CalamityHost for OpHost<'_> {
             let _ = (unit_class, unit, x, y);
         }
     }
-    fn cast(&mut self, unit: u64, order: super::calamity::Cast) {
-        let admission = super::step::UnitStep::for_owner(self.owner, unit, |step| step.cast_after_animation(order));
+    fn after_animation(&mut self, unit: u64, order: Option<super::calamity::Cast>) {
+        let admission = super::step::UnitStep::for_owner(self.owner, unit, |mut step| {
+            if let Some(order) = order {
+                step.cast_after_animation(order)
+            } else {
+                step.drop_path();
+                None
+            }
+        });
         if let Some(cast) = admission {
             cast.finish(self.owner);
         }
     }
-    fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool {
+    fn can_cast_at(&mut self, goal: u64, unit: u64) -> bool {
         #[cfg(not(test))]
         {
             use crate::tech::calamity_cast_world::Cast;
-            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, _| {
+            goal_obj::read_goal(self.owner, goal, |record| {
+                let order = super::calamity::Cast::from_record(&record);
+                let technology = order.technology();
+                let tile = [order.x, order.y];
+                let world = record.world;
                 let Some(class) =
                     super::tech_cases::Caster::read_in(world, unit, technology).and_then(|caster| caster.class)
                 else {
@@ -945,60 +960,47 @@ impl CalamityHost for OpHost<'_> {
         }
         #[cfg(test)]
         {
-            let _ = (unit, technology, tile);
+            let _ = (goal, unit);
             false
         }
     }
-    fn faces_target(&mut self, unit: u64, target: u64) -> bool {
+    fn facing(&mut self, goal: u64, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            let class = super::cu_fwd_view::class_for(self.owner, unit);
-            super::ucn_noted::ee_units_ucn_faces_target(self.owner, class, unit, target, false)
+            use crate::combat::cg_query::{Aim, AimAt};
+            let aim = goal_obj::read_goal(self.owner, goal, |record| {
+                let cast = super::calamity::Cast::from_record(&record);
+                let (caster, class) = super::rec::unit_and_class_in(record.world, unit).expect("a live unit");
+                let class = class.expect("a unit's class").as_handle();
+                let at = match cast.target {
+                    Held::Object(t) => AimAt::Target(t),
+                    _ => {
+                        let [x, y, _] = cast.goal_location_in(record.world);
+                        AimAt::Point([x, y])
+                    }
+                };
+                Aim::read(record.world, (class, unit), caster, at)
+            });
+            // Finish the capture after releasing the world borrow.
+            aim.faces(false)
         }
         #[cfg(test)]
         {
-            let _ = (unit, target);
-            false
-        }
-    }
-    fn faces_point(&mut self, unit: u64, point: [f32; 3]) -> bool {
-        #[cfg(not(test))]
-        {
-            let class = super::cu_fwd_view::class_for(self.owner, unit);
-            super::ucn_noted::ee_units_ucn_faces_point(self.owner, class, unit, point[0], point[1], false)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, point);
+            let _ = (goal, unit);
             false
         }
     }
     fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool {
-        super::goal_obj::read_goal(self.owner, goal, |record| {
-            let cast = match record.kind {
-                Some(crate::world::GoalKind::Calamity(c)) => *c,
-                _ => super::calamity::EMPTY,
-            };
-            cast.in_range(record.world, unit)
+        goal_obj::read_goal(self.owner, goal, |record| {
+            super::calamity::Cast::from_record(&record).in_range(record.world, unit)
         })
     }
     fn unit_height(&mut self, unit: u64) -> f32 {
         read_unit_for(self.owner, unit, |_, u| u.height())
     }
-    fn hit_points(&mut self, unit: u64) -> i32 {
-        read_unit_for(self.owner, unit, |_, u| u.hit_points() as i32)
-    }
-    fn undetectable(&mut self, unit: u64, target: u64) -> bool {
-        // the target cloaked, an enemy's, and not a cloak detector itself
-        read_unit_for(self.owner, unit, |world, u| {
-            let Some(v) = crate::world::UnitView::from_world_handle(world, target) else { return false };
-            let Some(c) = v.complex_unit_in(world) else { return false };
-            let (Some(mine), Some(theirs)) = (u.player_in(world), v.player_in(world)) else { return false };
-            c.cloakable()
-                && c.cloaked()
-                && theirs.handle() != mine.handle()
-                && mine.enemy(theirs.id() as usize) != 0
-                && v.class_in(world).is_some_and(|k| k.unit_class().fields.mCloakRadius == 0)
+    fn enemy_gone(&mut self, goal: u64, unit: u64, check_death: bool) -> bool {
+        goal_obj::read_goal(self.owner, goal, |record| {
+            super::calamity::Cast::from_record(&record).enemy_gone(record.world, unit, check_death)
         })
     }
     fn complex_unit(&mut self, unit: u64) -> u64 {
@@ -1020,11 +1022,14 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn scan_rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::RingOutcome {
-        let Some((rings, recording, random)) = read_unit_for(self.owner, unit, |w, u| {
-            Some((search.rings_in(w, u)?, w.shared.recording.clone(), w.shared.random.clone()))
+        let installed = self.owner.gameplay_random();
+        let Some((rings, recording, pinned)) = read_unit_for(self.owner, unit, |w, u| {
+            let rings = search.rings_in(w, u)?;
+            Some((rings, w.shared.recording.clone(), installed.is_none().then(|| w.shared.random.clone())))
         }) else {
             return super::explore::RingOutcome::Fallback;
         };
+        let random = installed.or(pinned.as_deref()).expect("ring search stream");
         rings.scan(self, unit, search, |_, (x, y), ring| {
             // Capture the ring before shuffling. Later rings retain the initial
             // session even if a path check or draw observer reenters.
@@ -1038,17 +1043,25 @@ impl ExploreHost for OpHost<'_> {
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        let (plan, random) =
-            read_unit_for(self.owner, unit, |w, u| (search.fallback_in(w, u), w.shared.random.clone()));
+        let installed = self.owner.gameplay_random();
+        let (plan, pinned) = read_unit_for(self.owner, unit, |w, u| {
+            (search.fallback_in(w, u), installed.is_none().then(|| w.shared.random.clone()))
+        });
+        let random = installed.or(pinned.as_deref()).expect("exploration stream");
         match plan {
             Fallback::OnMap(choice) => {
                 use crate::cp::Selection;
                 match choice?.choose(|| random.generate()) {
                     std::ops::ControlFlow::Break(result) => result,
                     std::ops::ControlFlow::Continue(area) => {
-                        let (sample, random) =
-                            area.read_for(self.owner, |w, sample| (sample, w.shared.random.clone()))?;
-                        let point = sample.draw(|| random.generate());
+                        // Re-read the area after the choice draw. Its point can
+                        // belong to a replacement session.
+                        let (sample, changed) = area.read_for(self.owner, |w, sample| {
+                            let changed =
+                                (!std::ptr::eq(random, w.shared.random.as_ref())).then(|| w.shared.random.clone());
+                            (sample, changed)
+                        })?;
+                        let point = sample.draw(|| changed.as_deref().unwrap_or(random).generate());
                         Some((point.mX, point.mY))
                     }
                 }
@@ -1271,6 +1284,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
         use super::world::NavalAction;
         use std::ops::ControlFlow::{Break, Continue};
+        let installed = self.owner.gameplay_random();
         let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let kind = crate::world::UnitView::from_world_handle(step.world, resource)
                 .expect("a unit handle")
@@ -1284,15 +1298,16 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             if let Some(action) = NavalAction::immediate(kind, computer) {
                 return Break(action);
             }
-            let random = step.world.shared.random.clone();
+            let pinned = installed.is_none().then(|| step.world.shared.random.clone());
             if let Some(worker) = step.goal_unit() {
                 worker.complex.mCurrentPhysicsAction = 4;
             }
-            Continue(random)
+            Continue(pinned)
         });
         match action {
             Break(done) => done,
-            Continue(random) => {
+            Continue(pinned) => {
+                let random = installed.or(pinned.as_deref()).expect("gathering stream");
                 self.face_target(unit, resource);
                 NavalAction::Wait(random.generate())
             }
@@ -1970,10 +1985,9 @@ impl GatherHost for OpHost<'_> {
     fn next_farm(&mut self, unit: u64, resource: u64) {
         crate::units::gather_world::next_farm(self, unit, resource);
     }
-    fn storage_search(&mut self, unit: u64) -> Option<u64> {
+    fn storage_search(&mut self, unit: u64, command: u32) -> Option<u64> {
         // ReleaseFireEffect may change the command. Only its pre-release
         // value determines whether the AI selection is cleared.
-        let command = self.unit_command(unit) as u32;
         #[cfg(not(test))]
         super::cu_misc::release_fire_effect(&mut super::cu_body::game::Game::for_owner(self.owner), unit);
         let next = read_unit_for(self.owner, unit, |w, u| StorageAction::after_release(w, u, command));
@@ -2058,23 +2072,28 @@ impl GatherHost for OpHost<'_> {
             Some(arrival) => arrival.approach(step.world, unit, resource),
         })
     }
-    fn last_waypoint(&mut self, unit: u64) -> [f32; 3] {
-        super::rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref()?.back().map(|wp| wp.location))
-            .flatten()
-            .expect("the unit's path has a last waypoint")
-    }
-    fn resource_reach(&mut self, unit: u64, resource: u64, point: [f32; 3]) -> bool {
-        crate::units::uu_direct::within_reach_of(self.owner, point, unit, resource)
-    }
-    fn storage_reach(&mut self, storage: u64, point: [f32; 3]) -> bool {
-        // IsStorageInReach: within the storage's inner radius times sqrt 2, squared
-        read_unit_for(self.owner, storage, |world, s| {
-            let c = s.complex_unit_in(world).expect("a storage's complex unit");
-            let range = inner_sphere(world, s) * std::f32::consts::SQRT_2;
-            distance_squared_2d(world, &c, point[0], point[1]) <= range * range
+    fn path_taken(&mut self, goal: u64, unit: u64) {
+        use super::gather::PathEnd;
+        let (end, point) = super::rec::with_world_unit_in(self.owner, unit, |world, _, worker| {
+            let point = worker
+                .waypoints
+                .as_deref()
+                .and_then(|path| path.back())
+                .expect("the unit's path has a last waypoint")
+                .location;
+            let end = super::gather::state_in(world, goal).path_end(point, |storage| {
+                let s = crate::world::UnitView::from_world_handle(world, storage).expect("a unit handle");
+                let c = s.complex_unit_in(world).expect("a storage's complex unit");
+                let range = inner_sphere(world, &s) * std::f32::consts::SQRT_2;
+                distance_squared_2d(world, &c, point[0], point[1]) <= range * range
+            });
+            (end, point)
         })
-    }
-    fn set_active(&mut self, goal: u64, active: bool) {
+        .expect("a live worker");
+        let active = match end {
+            PathEnd::Active(flag) => flag,
+            PathEnd::Resource(resource) => super::uu_direct::within_reach_of(self.owner, point, unit, resource),
+        };
         GoalUpdate::Active(active).apply_for(self.owner, goal);
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
@@ -2606,6 +2625,35 @@ mod work_site_tests {
     }
 
     #[test]
+    fn installed_exploration_borrows_the_stream_through_both_draws() {
+        use std::sync::Arc;
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
+        let session = store.shared();
+        let before = Arc::strong_count(&session.random);
+        let weak = Arc::downgrade(&store);
+        session.random.set_seed(27);
+        session.random.set_trace(Some(Arc::new(move |_, _| {
+            let owner = weak.upgrade().unwrap();
+            owner.inspect(|w| {
+                assert!(w.units().get(key).is_some());
+                assert_eq!(Arc::strong_count(&w.shared.random), before);
+            });
+        })));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, store.as_ref());
+        assert_eq!(host.fallback(handle, &mut Default::default()), Some((-2, 0)));
+        session.random.set_trace(None);
+        let mut expected = ee_base::random::URandom::new(27);
+        expected.generate();
+        expected.generate();
+        assert_eq!(session.random.seed(), expected.seed);
+    }
+
+    #[test]
     fn installed_exploration_and_farm_goals_use_order_tiles_only_after_admission() {
         use crate::{
             ids::ClassId,
@@ -2641,7 +2689,7 @@ mod work_site_tests {
         // During loading the map alone cannot supply gameplay records.
         assert!(host.tile_screen(worker, (3, 4), false));
         assert!(!host.at_resource(worker, farm));
-        host.owner.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        host.owner.update(|w| w.set_standalone_rate(10, 1.));
         assert!(!host.tile_screen(worker, (3, 4), false));
         assert!(host.tile_screen(worker, (3, 4), true));
         assert!(host.tile_screen(worker, (3, 3), false));

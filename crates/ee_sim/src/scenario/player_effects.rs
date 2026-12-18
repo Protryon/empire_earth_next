@@ -85,16 +85,43 @@ fn daylight_keeps_opposite_directions_across_the_full_day() {
 }
 
 #[test]
+fn daylight_requires_the_original_scene_and_the_published_clock() {
+    use super::world_views::ScenarioEdit;
+    use crate::world::view::{PublishedWorld, WorldRead};
+    let mut world = crate::World::new();
+    let other = crate::World::new();
+    let session = world.shared.clone();
+    let header = crate::world::view_tests::FakeWorld::default();
+    let records = WorldView::fixture(&header).fixture_records().records;
+    let retained = WorldRead::records_only(&PublishedWorld::new(records, &session));
+    let replacement = WorldRead::records_only(&PublishedWorld::new(records, &other.shared));
+    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, true);
+    assert!(!session.clock.saved().mTimeOfDayRuns);
+    session.clock.publish();
+    other.shared.clock.publish();
+    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&other.shared, true);
+    ScenarioEdit::new(&mut world, replacement.view()).set_daylight_running(&session, true);
+    assert!(!session.clock.saved().mTimeOfDayRuns);
+    assert!(!other.shared.clock.saved().mTimeOfDayRuns);
+    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, true);
+    assert!(session.clock.saved().mTimeOfDayRuns);
+    session.clock.retire();
+    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, false);
+    assert!(session.clock.saved().mTimeOfDayRuns);
+}
+
+#[test]
 fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs() {
-    let clock = crate::units::physics_save::SessionClock::default();
+    let mut world = crate::World::new();
+    let clock = world.shared.clock.clone();
     let mut header = crate::records::EeRtsWorldFields { mGameSpeed: 1.5, ..Default::default() };
-    clock.set_rate(16, 1.5);
-    clock.set_scenario_speed(&mut header, None, 0.5);
+    world.set_physics_rate(16, 1.5);
+    world.set_scenario_speed(&mut header, None, 0.5);
     assert_eq!((header.mGameSpeed, clock.saved().mTicksPerGameSecond), (0.5, 32.));
-    clock.set_scenario_speed(&mut header, Some(20), 1.25);
+    world.set_scenario_speed(&mut header, Some(20), 1.25);
     assert_eq!((header.mGameSpeed, clock.saved().mTicksPerGameSecond), (1.25, 16.));
     let previous = clock.saved();
-    clock.set_scenario_speed(&mut header, Some(0), 1.);
+    world.set_scenario_speed(&mut header, Some(0), 1.);
     assert_eq!(header.mGameSpeed, 1.);
     assert_eq!(clock.saved(), previous);
 }
@@ -102,9 +129,8 @@ fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs
 #[cfg(not(test))]
 impl super::world_views::ScenarioContext<'_> {
     pub(super) fn change_speed(self, speed: f32) {
-        let view = self.view.expect("active scenario");
         let rate = self.physics.map(|p| p.ticks_per_second);
-        super::world_views::put_rec(view.rts(), |rts| self.session().shared.clock.set_scenario_speed(rts, rate, speed));
+        self.edit(|edit| edit.set_speed(self.session().shared, rate, speed));
     }
 }
 
@@ -210,11 +236,8 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool) {
-        if let Some(view) = self.scene.view {
-            let clock = &self.scene.session().shared.clock;
-            if view.observes_clock(clock) {
-                clock.set_time_of_day_running(enabled);
-            }
+        if self.scene.view.is_some() {
+            self.scene.edit(|edit| edit.set_daylight_running(self.scene.session().shared, enabled));
         }
     }
 

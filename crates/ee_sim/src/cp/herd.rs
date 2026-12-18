@@ -112,6 +112,158 @@ pub struct EeHerdFields {
 }
 
 impl EeHerdFields {
+    /// Restore saved IDs without requiring the player, its units or an AI
+    /// driver. RepairPointers binds these links once all seats exist.
+    pub(crate) fn load_saved(&mut self, major: u32, minor: u32, file: &mut SaveFile) -> i32 {
+        let (mut r, v) = file.read_ulong(0);
+        self.mAnimal = u64::from(v);
+        if r == 0 {
+            let (r2, v) = file.read_ulong(0);
+            r = r2;
+            self.mPlayer = u64::from(v);
+        }
+        if r == 0 {
+            let (r2, v) = file.read_ulong(NO_UNIT);
+            r = r2;
+            self.mLeader = v;
+        }
+        if r == 0 {
+            let (r2, v) = file.read_ulong(NO_UNIT);
+            r = r2;
+            self.mTarget = v;
+            if r == 0 {
+                let b = self.mBounds2;
+                let (r2, v) = file.read_long(b.mLeft as i32);
+                r = r2;
+                self.mBounds2.mLeft = v as i32;
+                if r == 0 {
+                    let (r2, v) = file.read_long(b.mTop as i32);
+                    r = r2;
+                    self.mBounds2.mTop = v as i32;
+                    if r == 0 {
+                        let (r2, v) = file.read_long(b.mRight as i32);
+                        r = r2;
+                        self.mBounds2.mRight = v as i32;
+                        if r == 0 {
+                            let (r2, v) = file.read_long(b.mBottom as i32);
+                            r = r2;
+                            self.mBounds2.mBottom = v as i32;
+                        }
+                    }
+                }
+            }
+            macro_rules! rd {
+                ($f:ident, ulong) => {
+                    if r == 0 {
+                        let (r2, v) = file.read_ulong(self.$f as u32);
+                        r = r2;
+                        self.$f = v as u32;
+                    }
+                };
+                ($f:ident, long) => {
+                    if r == 0 {
+                        let (r2, v) = file.read_long(self.$f as i32);
+                        r = r2;
+                        self.$f = v as i32;
+                    }
+                };
+            }
+            if r == 0 {
+                let (r2, v) = file.read_ushort(self.mID);
+                r = r2;
+                self.mID = v;
+            }
+            if r == 0 {
+                let (r2, v) = file.read_float(self.mFB8);
+                r = r2;
+                self.mFB8 = v;
+            }
+            if r == 0 {
+                let (r2, v) = file.read_bool(self.mBreeds);
+                r = r2;
+                self.mBreeds = v;
+            }
+            rd!(mAnimalID, ulong);
+            rd!(mGrazeAreaID, ulong);
+            rd!(mState, ulong);
+            rd!(mBirthTimer, ulong);
+            rd!(mLE4, ulong);
+            rd!(mNextUpdateTime, ulong);
+            rd!(mLD8, ulong);
+            rd!(mRadiusSquared, long);
+            rd!(mMaxUnits, long);
+            if r == 0 {
+                let (r2, v) = file.read_ushort(self.mContinent);
+                r = r2;
+                self.mContinent = v;
+            }
+            rd!(mFollowTime, ulong);
+            if r == 0 {
+                r = read_point(file, &mut self.mCenter);
+            }
+            if r == 0 {
+                r = read_point(file, &mut self.mP94);
+            }
+        }
+        let mut count = 0u32;
+        // an earlier read error is kept
+        if r == 0 {
+            let (r2, v) = file.read_ulong(0);
+            r = r2;
+            count = v;
+        }
+        if r != 0 {
+            return r;
+        }
+        if file.remaining_bytes().is_some_and(|n| count as usize > n / 4) {
+            return 1;
+        }
+        self.mLists.units.resize(count as usize, NO_UNIT);
+        for i in 0..count as usize {
+            if r == 0 {
+                let (r2, v) = file.read_ulong(0);
+                r = r2;
+                self.mLists.units[i] = v;
+            }
+        }
+        macro_rules! rdu {
+            ($f:ident) => {
+                if r == 0 {
+                    let (r2, v) = file.read_ulong(self.$f as u32);
+                    r = r2;
+                    self.$f = v as u32;
+                }
+            };
+        }
+        rdu!(mHuntTime);
+        rdu!(mChaseTime);
+        rdu!(mLC8);
+        // port (0.254): the area's tiles (RepairPointers)
+        if r == 0 && crate::save_versions::EESaveHasLiveState(major, minor) {
+            let (r2, n) = file.read_ulong(0);
+            r = r2;
+            let mut tiles = Vec::new();
+            let mut i = 0;
+            while i < n && r == 0 {
+                let mut tile = EeHerdPoint::default();
+                let (r2, x) = file.read_long(tile.mX as i32);
+                r = r2;
+                tile.mX = x as i32;
+                if r == 0 {
+                    let (r2, y) = file.read_long(tile.mY as i32);
+                    r = r2;
+                    tile.mY = y as i32;
+                }
+                tiles.push(tile);
+                i += 1;
+            }
+            if r == 0 {
+                self.mLists.loaded_tiles = Some(tiles);
+            }
+        }
+        r
+    }
+
     /// Shared by the mutable herd and the read-only candidate scan.
     pub(super) fn has_room_for(&self, u: &EeHerdUnit) -> bool {
         self.mPlayer == u.player
@@ -433,6 +585,18 @@ pub struct Member {
     pub growth: f32,
     pub has_goal: bool,
     pub waypoints: usize,
+}
+
+/// PickLeader keeps the first member on an HP tie. Handle zero is
+/// the legacy sentinel for an unresolved member.
+pub(super) fn leader_candidate(members: impl Iterator<Item = Member>) -> u64 {
+    let mut best = Member::default();
+    for member in members {
+        if best.handle == 0 || member.hit_points > best.hit_points {
+            best = member;
+        }
+    }
+    best.handle
 }
 
 impl Member {
@@ -879,15 +1043,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `PickLeader`: the unit with the most hit points leads, with the leader's look (the old one's back).
     pub fn pick_leader(&mut self) {
-        let mut best = 0u64;
-        let mut best_hp = 0;
-        for i in 0..self.unit_count() {
-            let member = self.unit_at(i);
-            if best == 0 || member.hit_points > best_hp {
-                best = member.handle;
-                best_hp = member.hit_points;
-            }
-        }
+        let best = leader_candidate((0..self.unit_count()).map(|i| self.unit_at(i)));
         let leader = self.f().mLeader;
         let leader = self.h.member(leader).handle;
         if best == 0 || best == leader {
@@ -1373,150 +1529,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `Load`: the herd from a saved game (ids for its animal, player, leader, target and units until
     /// RepairPointers); the first read error.
     pub fn load(&mut self, major: u32, minor: u32, file: &mut SaveFile) -> i32 {
-        let (mut r, v) = file.read_ulong(0);
-        self.f().mAnimal = u64::from(v);
-        if r == 0 {
-            let (r2, v) = file.read_ulong(0);
-            r = r2;
-            self.f().mPlayer = u64::from(v);
-        }
-        if r == 0 {
-            let (r2, v) = file.read_ulong(NO_UNIT);
-            r = r2;
-            self.f().mLeader = v;
-        }
-        if r == 0 {
-            let (r2, v) = file.read_ulong(NO_UNIT);
-            r = r2;
-            self.f().mTarget = v;
-            if r == 0 {
-                let b = self.f().mBounds2;
-                let (r2, v) = file.read_long(b.mLeft as i32);
-                r = r2;
-                self.f().mBounds2.mLeft = v as i32;
-                if r == 0 {
-                    let (r2, v) = file.read_long(b.mTop as i32);
-                    r = r2;
-                    self.f().mBounds2.mTop = v as i32;
-                    if r == 0 {
-                        let (r2, v) = file.read_long(b.mRight as i32);
-                        r = r2;
-                        self.f().mBounds2.mRight = v as i32;
-                        if r == 0 {
-                            let (r2, v) = file.read_long(b.mBottom as i32);
-                            r = r2;
-                            self.f().mBounds2.mBottom = v as i32;
-                        }
-                    }
-                }
-            }
-            macro_rules! rd {
-                ($f:ident, ulong) => {
-                    if r == 0 {
-                        let (r2, v) = file.read_ulong(self.f().$f as u32);
-                        r = r2;
-                        self.f().$f = v as u32;
-                    }
-                };
-                ($f:ident, long) => {
-                    if r == 0 {
-                        let (r2, v) = file.read_long(self.f().$f as i32);
-                        r = r2;
-                        self.f().$f = v as i32;
-                    }
-                };
-            }
-            if r == 0 {
-                let (r2, v) = file.read_ushort(self.f().mID);
-                r = r2;
-                self.f().mID = v;
-            }
-            if r == 0 {
-                let (r2, v) = file.read_float(self.f().mFB8);
-                r = r2;
-                self.f().mFB8 = v;
-            }
-            if r == 0 {
-                let (r2, v) = file.read_bool(self.f().mBreeds);
-                r = r2;
-                self.f().mBreeds = v;
-            }
-            rd!(mAnimalID, ulong);
-            rd!(mGrazeAreaID, ulong);
-            rd!(mState, ulong);
-            rd!(mBirthTimer, ulong);
-            rd!(mLE4, ulong);
-            rd!(mNextUpdateTime, ulong);
-            rd!(mLD8, ulong);
-            rd!(mRadiusSquared, long);
-            rd!(mMaxUnits, long);
-            if r == 0 {
-                let (r2, v) = file.read_ushort(self.f().mContinent);
-                r = r2;
-                self.f().mContinent = v;
-            }
-            rd!(mFollowTime, ulong);
-            if r == 0 {
-                r = read_point(file, &mut self.f().mCenter);
-            }
-            if r == 0 {
-                r = read_point(file, &mut self.f().mP94);
-            }
-        }
-        let mut count = 0u32;
-        // an earlier read error is kept
-        if r == 0 {
-            let (r2, v) = file.read_ulong(0);
-            r = r2;
-            count = v;
-        }
-        if r != 0 {
-            return r;
-        }
-        self.lists().units.resize(count as usize, NO_UNIT);
-        for i in 0..count as usize {
-            if r == 0 {
-                let (r2, v) = file.read_ulong(0);
-                r = r2;
-                self.lists().units[i] = v;
-            }
-        }
-        macro_rules! rdu {
-            ($f:ident) => {
-                if r == 0 {
-                    let (r2, v) = file.read_ulong(self.f().$f as u32);
-                    r = r2;
-                    self.f().$f = v as u32;
-                }
-            };
-        }
-        rdu!(mHuntTime);
-        rdu!(mChaseTime);
-        rdu!(mLC8);
-        // port (0.254): the area's tiles (RepairPointers)
-        if r == 0 && crate::save_versions::EESaveHasLiveState(major, minor) {
-            let (r2, n) = file.read_ulong(0);
-            r = r2;
-            let mut tiles = Vec::new();
-            let mut i = 0;
-            while i < n && r == 0 {
-                let mut tile = EeHerdPoint::default();
-                let (r2, x) = file.read_long(tile.mX as i32);
-                r = r2;
-                tile.mX = x as i32;
-                if r == 0 {
-                    let (r2, y) = file.read_long(tile.mY as i32);
-                    r = r2;
-                    tile.mY = y as i32;
-                }
-                tiles.push(tile);
-                i += 1;
-            }
-            if r == 0 {
-                self.lists().loaded_tiles = Some(tiles);
-            }
-        }
-        r
+        self.f().load_saved(major, minor, file)
     }
 
     /// Rebuild looks after restoring the roster. Media callbacks can change

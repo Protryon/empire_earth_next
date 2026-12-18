@@ -252,17 +252,20 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     #[cfg(not(test))]
-    let (i, stream) = {
-        // Keep only the original session for the idle draw. Retries refresh
-        // graphics and timing without reacquiring another stream.
-        let mut stream = None;
+    let (i, pinned) = {
+        // Installed stores keep the same session across animation edits.
+        // A weak owner must retain the first sample's stream through retries.
+        let needs_pin = h.action_owner().gameplay_random().is_none();
+        let mut pinned = None;
         let i = AnimationSnapshot::for_tick(|| {
             h.map_records(|w| {
-                stream.get_or_insert_with(|| w.shared.random.clone());
+                if needs_pin && pinned.is_none() {
+                    pinned = Some(w.shared.random.clone());
+                }
                 AnimationSnapshot::sample(w, class, unit)
             })
         });
-        (i, stream.expect("at least one animation sample"))
+        (i, pinned)
     };
     #[cfg(test)]
     let i = animation_fields(h, class, unit);
@@ -284,7 +287,10 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     }
     if o.idle_pick {
         #[cfg(not(test))]
-        let random = stream.generate();
+        let random = pinned
+            .as_deref()
+            .unwrap_or_else(|| h.action_owner().gameplay_random().expect("animation session"))
+            .generate();
         #[cfg(test)]
         let random = h.idle_draw();
         if random < 0.5 || random.is_nan() || h.fires_over_walls(unit) {
@@ -365,7 +371,7 @@ impl super::step::UnitStep<'_> {
             input.scale = stats.fields.mScale;
             input.turn_rate = stats.fields.mTurretMaxAngularVelocity;
         }
-        input.tick_seconds = self.world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds);
+        input.tick_seconds = self.world.simulation_clock().map_or(0., |p| p.mTickSeconds);
         input.location = unit.physical_model.location.m;
         let mut parts: Vec<_> = mounts
             .iter()
@@ -493,7 +499,7 @@ impl RippleStep {
                 return None;
             }
             let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
-            let tick = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mTickTimeMs);
+            let tick = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
             let effect =
                 target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
             let model = super::host_fwd::UnitModel::linked(world, Some(unit));

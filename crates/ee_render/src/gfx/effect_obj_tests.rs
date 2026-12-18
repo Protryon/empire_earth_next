@@ -181,9 +181,6 @@ fn world_once() {
                 animation_sound: unused(),
                 effect_visibility: unused(),
                 tile_blocked: unused(),
-                area_effects: unused(),
-                set_area_effects: unused(),
-                icons_selected: unused(),
                 ground_point: unused(),
                 glow_area: unused(),
                 glow_rows: unused(),
@@ -938,6 +935,31 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
 }
 
 #[test]
+fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
+    use ee_sim::world::effect_store::IconFrame;
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let graphic = TestEffect::new(
+        &session.graphic_effects,
+        ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() },
+        0,
+    );
+    let projection = |icon| {
+        let unit = EffectUnit { token, handle: 0, id: None };
+        let tick = EeGfxEffectTick { icon, ..Default::default() };
+        facts_at(token, graphic.id(), unit, crate::gfx::effect_kinds::EffectKind(0xf), EeGfxEffect3DOp::Step, tick).icon
+    };
+    session.graphic_effects.set_detail(0);
+    assert_eq!(projection(IconFrame::Visible), IconFrame::Hidden);
+    assert_eq!(projection(IconFrame::Retire), IconFrame::Retire);
+    session.graphic_effects.set_detail(2);
+    assert_eq!(projection(IconFrame::Visible), IconFrame::Visible);
+    assert_eq!(projection(IconFrame::Hidden), IconFrame::Hidden);
+}
+
+#[test]
 fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     use crate::gfx::effect_2d_mock::{Host, Mem};
     use crate::gfx::raster::LogRaster;
@@ -946,11 +968,13 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
         let e = EffectId::new(&MockUnits);
         fx(e, |fx| fx.record.kind = effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
         e.set_position(Ge3DPoint { x: 11.0, y: 12.0, z: 0.0 });
-        let mut h = Host { owner: true, selected, ..Default::default() };
+        let mut h = Host::default();
         h.location.m[0][3] = 25.0;
         h.location.m[1][3] = 35.0;
         let mut x = LogRaster::default();
-        let g = EeGfxGraphicFacts { unit_hit_points: 1, int_param2: 90, tick_time: 125.0, ..Default::default() };
+        use ee_sim::world::effect_store::IconFrame;
+        let icon = if selected { IconFrame::Visible } else { IconFrame::Hidden };
+        let g = EeGfxGraphicFacts { icon, int_param2: 90, tick_time: 125.0, ..Default::default() };
         fx(e, |fx| {
             let r = &mut fx.record;
             let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {

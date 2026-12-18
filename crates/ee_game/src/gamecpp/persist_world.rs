@@ -16,7 +16,7 @@ use ee_base::fs::FileHandle;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
-use ee_sim::astar::pm::{save_part, LoadedPaths, SavedPart};
+use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
@@ -386,7 +386,9 @@ fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart
                 LoadedPaths::read(part, file).map_or_else(|code| code, |paths| WorldBlock::Paths(paths).transfer(ctx)),
             )
         } else {
-            save_part(ctx.owner(), part, file);
+            if let Some(snapshot) = ctx.owner().update(std::panic::Location::caller(), |world| part.capture(world)) {
+                snapshot.write(&mut CFile(file));
+            }
             0
         }
     };

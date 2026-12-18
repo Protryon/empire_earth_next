@@ -546,7 +546,6 @@ impl GameResult {
 }
 
 /// `kUnitTypeRoboticFarm`, the unit set of buildings whose footprint is never cleared
-#[cfg(not(test))]
 const TYPE_ROBOTIC_FARM: i32 = 0x33a;
 const SET_NO_FOOTPRINT: i64 = 0x4c;
 
@@ -1060,43 +1059,17 @@ pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
         .map_or(0, |u| u.complex.mCloaked as i32)
 }
 
-#[cfg(not(test))]
-pub mod game {
+mod clearance {
     use super::*;
-
     use crate::units::rec;
-
-    pub(super) struct Reload<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
-
-    impl ReloadHost for Reload<'_> {
-        fn copy_database(&mut self, tree: crate::ids::TechTreeId) {
-            crate::tech::tree_objects::copy_database_in(self.0, tree);
-        }
-        fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool) {
-            tree.walk_in(self.0).apply_saved_state(true, research);
-        }
-        fn unload_player_class(&mut self, player: u64, class: i32) {
-            crate::units::host_fwd::player_class_media(
-                self.0,
-                player,
-                class,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            );
-        }
-        fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction) {
-            action.deliver(self.0);
-        }
-    }
-
-    pub struct Game<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
     impl FootprintRecords for crate::World {
         fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]> {
             crate::units::waypoints::advance_outside(rec::unit_mut_in(self, unit)?, bounds)
         }
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
-            // Occupancy uses the published map. Movement additionally requires it to be active.
-            let map = crate::world::WorldView::from_world(self)?.map()?;
+            // The order map can be staged separately from the active movement grid.
+            let map = rec::order_map(self)?;
             let tile = map.tile(x.into(), y.into())?;
             if !tile.as_tile().is_units_empty() {
                 return None;
@@ -1104,7 +1077,7 @@ pub mod game {
             let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
             let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
             let tile = if active { tile.handle() } else { 0 };
-            crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile)
+            crate::units::uu_note::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile)
                 .then_some(valid)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
@@ -1133,7 +1106,7 @@ pub mod game {
             .then_some(handle)
         }
         fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
-            crate::units::uu_ffi::units_in_rectangle_in(
+            crate::units::uu_note::units_in_rectangle_in(
                 &mut crate::units::uu_cases::View(self),
                 &self.shared.recording,
                 bounds,
@@ -1142,7 +1115,7 @@ pub mod game {
         }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
             let Footprint { x, y, size } = *footprint;
-            crate::units::uu_ffi::block_ring_in(self, 0, [x, y, size, size], tiles, false, true);
+            crate::units::uu_note::block_ring_in(self, 0, [x, y, size, size], tiles, false, true);
         }
     }
 
@@ -1167,7 +1140,7 @@ pub mod game {
             let matrix = rec::unit_in(step.world, unit).map(|u| {
                 let mut matrix = u.physical_model.location.m;
                 let point = target.point(matrix[2][3], |x, y| {
-                    rec::MapSource::Published.select(step.world).expect("terrain map").terrain.mesh_z(x, y)
+                    rec::MapSource::Order.select(step.world).expect("terrain map").terrain.mesh_z(x, y)
                 });
                 for (row, value) in matrix.iter_mut().zip(point) {
                     row[3] = value;
@@ -1178,6 +1151,7 @@ pub mod game {
         }
     }
 
+    #[cfg(not(test))]
     impl Displacement {
         pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
             use crate::units::cu_body::{CommandChange, MovementCommand};
@@ -1191,6 +1165,91 @@ pub mod game {
             }
         }
     }
+
+    #[test]
+    fn installed_building_moves_the_occupant_to_the_free_ring_tile_at_mesh_height() {
+        use crate::ids::ClassId;
+        use crate::world::{Map, Unit, UnitClass};
+
+        let mut world = crate::World::new();
+        let mut building_class = UnitClass::new();
+        building_class.fields.mTileSize = 1;
+        world.unit_classes_mut().insert(ClassId::new(1), building_class);
+        let mut mobile_class = UnitClass::new();
+        mobile_class.fields.mCategory = 6;
+        mobile_class.fields.mDomains = 1;
+        world.unit_classes_mut().insert(ClassId::new(2), mobile_class);
+        let mut building = Box::new(Unit::new(true));
+        building.unit.mUnitClass = Some(ClassId::new(1));
+        building.rts.mTileX = 3;
+        building.rts.mTileY = 3;
+        let (_, building) = world.units_mut().insert(building, true);
+        let mut mobile = Box::new(Unit::new(true));
+        mobile.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mobile.unit.mUnitClass = Some(ClassId::new(2));
+        mobile.unit.mHitPoints = 1;
+        mobile.physical_model.location.m[2][3] = 9.;
+        let (id, occupant) = world.units_mut().insert(mobile, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(3);
+        map.reset_grid(64);
+        map.terrain.create_flat_mesh(4, 4);
+        for x in 2..=4 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, 3, Some(index));
+        }
+        map.tile_mut(3, 3).unwrap().add_unit_raw(occupant);
+        map.tile_mut(2, 3).unwrap().add_unit_raw(building);
+        for x in 4..=5 {
+            for y in 3..=4 {
+                map.terrain.set_z(x, y, 2.);
+            }
+        }
+        world.install_map(map);
+        world.set_standalone_rate(2, 1.);
+        let step = &mut crate::units::step::UnitStep::new(&mut world, building, false);
+        let mut pass = BuildingClearance::default();
+        let movement = pass.advance(step).unwrap();
+        assert_eq!(movement.unit, occupant);
+        assert!(movement.idle);
+        let matrix = movement.matrix.unwrap();
+        assert_eq!([matrix[0][3], matrix[1][3], matrix[2][3]], [4.5, 3.5, 2.]);
+        assert!(pass.advance(step).is_none());
+    }
+}
+
+#[cfg(not(test))]
+pub mod game {
+    use super::*;
+
+    pub(in crate::units) use super::clearance::{BuildingClearance, Displacement};
+
+    pub(super) struct Reload<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl ReloadHost for Reload<'_> {
+        fn copy_database(&mut self, tree: crate::ids::TechTreeId) {
+            crate::tech::tree_objects::copy_database_in(self.0, tree);
+        }
+        fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool) {
+            tree.walk_in(self.0).apply_saved_state(true, research);
+        }
+        fn unload_player_class(&mut self, player: u64, class: i32) {
+            crate::units::host_fwd::player_class_media(
+                self.0,
+                player,
+                class,
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+            );
+        }
+        fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction) {
+            action.deliver(self.0);
+        }
+    }
+
+    pub struct Game<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
     impl MediaCheck for crate::World {
         fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {

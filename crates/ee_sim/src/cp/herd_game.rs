@@ -5,7 +5,7 @@
 
 use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};
-use super::herd_world::Game;
+use super::herd_world::{Game, AREA_KIND_HERD};
 use crate::astar::objects::{AreaEdit, HerdSnapshot};
 use crate::units::player_save::SaveCtx;
 use crate::world::game_hooks::GameWorld;
@@ -31,9 +31,6 @@ fn edit_herd_in<'a, R>(
 fn with_herd_in<'a, R>(owner: &'a dyn GameWorld, h: u64, body: impl FnOnce(&mut Herd<'_, Game<'a>>) -> R) -> R {
     edit_herd_in(owner, |_| AreaEdit::Update(h), body).1
 }
-
-/// `kAIAreaHerd` (ee/EEAIKindIDs.h)
-const AREA_KIND_HERD: i32 = 9;
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub fn new_default(owner: &dyn GameWorld) -> u64 {

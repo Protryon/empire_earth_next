@@ -5,10 +5,9 @@ use crate::ids::{PlayerId, StatsHandle};
 use crate::units::player::ImprovementOrder;
 use crate::units::player_units;
 use crate::units::player_upgrades::{next_research_class, ResearchClass};
-use crate::world::game_hooks::{GameWorld, SharedWorld};
+use crate::world::game_hooks::GameWorld;
 use crate::world::WorldView;
 use crate::World;
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheatOutput {
@@ -53,7 +52,7 @@ impl CheatAction {
                 Pending::Unit { unit, local, pause } => {
                     let simple = matches!(pause, Pause::KillSimple);
                     match pause {
-                        Pause::Heal(ui) => crate::units::host_fwd::post_424(&ui),
+                        Pause::Heal(ui) => ui.deliver(),
                         Pause::KillSimple => crate::units::unit_calls::game::kill_for(owner, unit, false, false, false),
                         Pause::KillComplex(target) => {
                             crate::units::unit_calls::game::kill_for(owner, target, false, false, false)
@@ -138,7 +137,7 @@ impl CheatAction {
 }
 
 enum Pause {
-    Heal(Arc<SharedWorld>),
+    Heal(crate::world::ui_posts::IconRefresh),
     KillComplex(u64),
     KillSimple,
 }

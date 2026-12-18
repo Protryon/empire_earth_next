@@ -91,17 +91,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game<'_> {
-    fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
-        goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
-    }
-
-    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64 {
-        goals::queue_position(self.world_owner(), unit, slot).and_then(|p| p.goal).unwrap_or(0)
-    }
-
-    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool {
-        goals::queue_position(self.world_owner(), unit, slot).is_some_and(|p| p.goal != Some(goal))
-    }
     fn model_sound1_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
         graphic.fields().map(|g| g.mSound1Frames[part as usize]).unwrap_or(0)
     }
@@ -129,9 +118,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
     }
 
-    fn goal_queue_count(&mut self, unit: u64) -> usize {
-        goals::queue_count(self.world_owner(), unit)
-    }
     fn try_spawn_on_death(&mut self, unit: u64) {
         let owner = self.world_owner();
         if let Some(spawn) = rec::with_unit_and_class_in(owner, unit, super::uc_create::death_spawn).flatten() {
@@ -201,14 +187,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
-    }
-    fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64) {
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let Some(record) = step.world.units().get_by_handle(unit) else { return };
-            if let Some(control) = atc::controller(step.world, record, traffic_type) {
-                atc::remove_cargo_weight(step.world, control, p(unit));
-            }
-        });
     }
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
         crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {

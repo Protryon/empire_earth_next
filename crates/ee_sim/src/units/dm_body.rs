@@ -463,14 +463,35 @@ impl ShownTile {
     pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H) {
         let _ = self.remove(h);
     }
+    fn footprint(&self) -> Footprint {
+        Footprint { origin: Origin::At(self.at.0, self.at.1), runways: self.wall, add: false }
+    }
+
+    /// Native images hold a source but no loaded model or media. Only
+    /// retirement of a source still held by the roster is valid here.
+    pub(super) fn retire_native(mut self, world: &mut crate::World) -> Result<(), &'static str> {
+        use super::dop_records::RecordUpdate;
+        use retirement::{Delivery, Retirement};
+        while self.image != 0 {
+            let image = self.image;
+            let mut removal = Retirement::new(Some(self.footprint()), Some(Removal::Tile(&mut self)));
+            while let Some(delivery) = (&mut removal).apply(world, image) {
+                match delivery {
+                    Delivery::Media(_) => {} // Simple images never acquired presentation media.
+                    Delivery::Final(_) | Delivery::Model(..) => return Err("unexpected native image release"),
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn remove<H: ImageManager + ?Sized>(mut self, h: &mut H) -> Option<(bool, bool)> {
         while self.image != 0 {
             let (tx, ty) = self.at;
             if self.current {
                 minimap_remove(h, self.image, tx, ty, self.wall);
             }
-            let footprint = Footprint { origin: Origin::At(tx, ty), runways: self.wall, add: false };
-            h.remove_image(self.image, footprint, Removal::Tile(&mut self));
+            h.remove_image(self.image, self.footprint(), Removal::Tile(&mut self));
         }
         self.after
     }

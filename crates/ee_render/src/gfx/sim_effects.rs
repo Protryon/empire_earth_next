@@ -108,6 +108,12 @@ impl RenderEffects {
         }
     }
 
+    pub fn create_icon(token: EffectScope<'_>, icon: ee_sim::world::effects::AreaIcon) {
+        if let Some(manager) = fm::current() {
+            manager.create_icon(token, icon);
+        }
+    }
+
     pub fn destroy(handle: EffectHandle) {
         if let Some(m) = fm::current() {
             m.destroy(handle.0)

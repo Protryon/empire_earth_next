@@ -87,32 +87,65 @@ pub trait SightHost {
     /// `gWorld.mNumPlayers`; `gWorld.mPlayers[i]`
     fn num_players(&mut self) -> u32;
     fn player_at(&mut self, i: u32) -> u64;
-}
-
-/// The tiles of a unit `size` tiles wide from (x, y): `for (long x = inX; x < (long)(inX + size); x++)`, y inside.
-fn footprint(x: u32, y: u32, size: i32) -> impl Iterator<Item = (i32, i32)> {
-    let end_x = x.wrapping_add(size as u32) as i32;
-    let end_y = y.wrapping_add(size as u32) as i32;
-    (x as i32..end_x).flat_map(move |tx| (y as i32..end_y).map(move |ty| (tx, ty)))
-}
-
-/// One tile's sight for `player` by `apply` (the tile sight or the shared sight); SightOn skips a missing tile and
-/// shows only a found one, SightOff neither tests nor skips.
-fn at<H: SightHost + ?Sized>(
-    h: &mut H,
-    on: bool,
-    x: i32,
-    y: i32,
-    visible: bool,
-    apply: &mut impl FnMut(&mut H, u64, i32, i32),
-) {
-    let tile = h.tile(x, y);
-    if on && tile == 0 {
-        return;
+    fn footprint(&mut self, area: Footprint, recipients: Recipients) {
+        area.published(self, recipients);
     }
-    apply(h, tile, x, y);
-    if visible {
-        h.show(on, x, y);
+}
+
+/// The same footprint is visited for each recipient, x first and y inside.
+#[derive(Clone, Copy)]
+pub struct Footprint {
+    pub origin: [u32; 2],
+    pub size: i32,
+    pub on: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Recipients {
+    Sharer { player: u64, visible: bool },
+    Owner { player: u64, visible: bool },
+    Everyone,
+}
+
+impl Footprint {
+    pub(super) fn tiles(self) -> impl Iterator<Item = [i32; 2]> {
+        let [x, y] = self.origin;
+        let end_x = x.wrapping_add(self.size as u32) as i32;
+        let end_y = y.wrapping_add(self.size as u32) as i32;
+        (x as i32..end_x).flat_map(move |tx| (y as i32..end_y).map(move |ty| [tx, ty]))
+    }
+
+    pub(super) fn published<H: SightHost + ?Sized>(self, h: &mut H, recipients: Recipients) {
+        let apply = |h: &mut H, player: u64, visible: bool, count_only: bool| {
+            for [x, y] in self.tiles() {
+                let tile = h.tile(x, y);
+                // SightOff also records the removal of a missing tile.
+                if self.on && tile == 0 {
+                    continue;
+                }
+                if count_only {
+                    h.tile_sight(self.on, tile, player);
+                } else {
+                    h.shared_sight(self.on, player, tile, x, y);
+                }
+                if visible {
+                    h.show(self.on, x, y);
+                }
+            }
+        };
+        match recipients {
+            Recipients::Sharer { player, visible } => apply(h, player, visible, true),
+            Recipients::Owner { player, visible } => apply(h, player, visible, false),
+            Recipients::Everyone => {
+                for slot in 1..h.num_players() {
+                    let player = h.player_at(slot);
+                    if player != 0 {
+                        let visible = player == h.current_player();
+                        apply(h, player, visible, false);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -127,6 +160,7 @@ pub fn sight<H: SightHost + ?Sized>(s: EeUnitsSightUnit, h: &mut H, x: u32, y: u
         return;
     }
     let size = s.tile_size;
+    let area = Footprint { origin: [x, y], size: size.max(1), on };
     if s.hit_points > 0 && s.is_built != 0 {
         let offset = size.max(1) as f32 * 0.5;
         let (fx, fy) = (x as i32 as f32 + offset, y as i32 as f32 + offset);
@@ -135,43 +169,17 @@ pub fn sight<H: SightHost + ?Sized>(s: EeUnitsSightUnit, h: &mut H, x: u32, y: u
             let mut building = BuildingSight::new(player, s.wonder_bonus == 3);
             while building.source.is_some() || !building.pending.as_slice().is_empty() {
                 let Some((sharer, visible)) = h.next_sharer(&mut building) else { break };
-                let mut apply = |h: &mut H, tile: u64, _: i32, _: i32| h.tile_sight(on, tile, sharer);
-                if size <= 1 {
-                    at(h, on, x as i32, y as i32, visible, &mut apply);
-                } else {
-                    for (tx, ty) in footprint(x, y, size) {
-                        at(h, on, tx, ty, visible, &mut apply);
-                    }
-                }
+                h.footprint(area, Recipients::Sharer { player: sharer, visible });
             }
             if let Some(radius) = building.radius {
                 h.wonder_sight(on, player, [fx, fy], radius);
             }
         }
     } else {
-        let visible = s.footprint_visible;
-        let mut apply = |h: &mut H, tile: u64, tx: i32, ty: i32| h.shared_sight(on, player, tile, tx, ty);
-        if size <= 1 {
-            at(h, on, x as i32, y as i32, visible, &mut apply);
-        } else {
-            for (tx, ty) in footprint(x, y, size) {
-                at(h, on, tx, ty, visible, &mut apply);
-            }
-        }
+        h.footprint(area, Recipients::Owner { player, visible: s.footprint_visible });
     }
-    if s.node_kind != 4 {
-        return;
-    }
-    for i in 1..h.num_players() {
-        let other = h.player_at(i);
-        if other == 0 {
-            continue;
-        }
-        let visible = other == h.current_player();
-        let mut apply = |h: &mut H, tile: u64, tx: i32, ty: i32| h.shared_sight(on, other, tile, tx, ty);
-        for (tx, ty) in footprint(x, y, size) {
-            at(h, on, tx, ty, visible, &mut apply);
-        }
+    if s.node_kind == 4 {
+        h.footprint(Footprint { size, ..area }, Recipients::Everyone);
     }
 }
 

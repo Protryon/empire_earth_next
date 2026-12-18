@@ -625,7 +625,7 @@ mod tests {
             attack_factor(&attack_factor_in(w, source, row, ammo).unwrap().0)
         };
         assert_eq!(factor(&world, Some(0)), 0.);
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         assert_eq!(factor(&world, Some(0)), 0.75);
         assert_eq!(factor(&world, None), 0.75);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());

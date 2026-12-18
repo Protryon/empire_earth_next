@@ -1353,7 +1353,7 @@ mod tests {
         garrison_ok: bool,
         cargo_result: i64,
         upgrade: (bool, i32, bool),
-        random: std::sync::Arc<ee_base::random::RandomStream>,
+        random: ee_base::random::RandomStream,
         animation: i64,
         same_player: bool,
         queued_kind: i64,

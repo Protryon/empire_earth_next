@@ -248,7 +248,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         let id = self.id;
         let tick = match crate::world::WorldView::from_world(world) {
             Some(view) => view.physics().map_or(0, |p| p.mCurrentTick),
-            None => world.shared.clock.saved().mCurrentTick,
+            None => world.saved_physics().mCurrentTick,
         };
         let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
         let count = area.mTiles.len();

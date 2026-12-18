@@ -158,6 +158,11 @@ impl Rast {
     pub(crate) fn show_scene(self) -> i32 {
         self.with_dx7_base(|d, base, gx| d.show_scene(gx, base, self.screen))
     }
+    /// `ShowScene` on the GX of a caller that holds the graphics system.
+    #[cfg(not(test))]
+    pub(crate) fn show_scene_on(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
+        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| d.show_scene(gx, base, self.screen)))
+    }
     /// `BeginScene(secondary)`: the scene on the screen's secondary surface.
     #[cfg(not(test))]
     pub(crate) fn begin_scene(self) -> i32 {
@@ -226,6 +231,11 @@ impl Rast {
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
         self.with_dx7(|d, gx| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
     }
+    /// `Clear(GEColor(0, 0, 0), rectangle)` on the GX of a caller that holds the graphics system.
+    #[cfg(not(test))]
+    pub(crate) fn clear_black_on(self, gx: &mut impl ee_render::dx7::api::Gx, rectangle: &GeRectangle) {
+        borrow_for_call(self.dx7, |d| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
+    }
     /// `GetCanModulateTextureAlpha` (the card flags' first).
     pub(crate) fn can_modulate_alpha(self) -> bool {
         self.with_dx7(|d, _| d.can_modulate_texture_alpha(self.screen))
@@ -233,6 +243,12 @@ impl Rast {
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: &GeViewport) {
         self.with_dx7_base(|d, base, gx| d.set_viewport(gx, base, viewport, self.screen));
+    }
+    /// `SetViewport(viewport)` in the graphics system the caller holds (the raster table's replay).
+    pub(crate) fn set_viewport_in(self, g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
+        borrow_for_call(self.dx7, |d| {
+            borrow_for_call(self.ge, |base| d.set_viewport(&mut g.gx(), base, viewport, self.screen))
+        });
     }
     /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]

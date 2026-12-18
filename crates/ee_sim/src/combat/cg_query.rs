@@ -361,7 +361,7 @@ impl Aim {
         aim.faces(tolerance)
     }
 
-    pub(super) fn read(w: &crate::World, source: (u64, u64), u: &crate::world::Unit, at: AimAt) -> Self {
+    pub(crate) fn read(w: &crate::World, source: (u64, u64), u: &crate::world::Unit, at: AimAt) -> Self {
         use crate::combat::capture_units::game::{ReadCapture, ReadSample};
         let (class, _) = source;
         let unit_type = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields.mUnitType;
@@ -416,7 +416,7 @@ pub(crate) mod rust_calls {}
 
 #[cfg(not(test))]
 impl Aim {
-    pub(super) fn faces(mut self, tolerance: bool) -> bool {
+    pub(crate) fn faces(mut self, tolerance: bool) -> bool {
         let (class, unit) = self.source;
         let [x, y] = self.xy;
         let faces = faces_point(&mut self, class, unit, x, y, tolerance);

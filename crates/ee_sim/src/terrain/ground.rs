@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(slopes(&terrain, &t, true, true), (p, r));
 
         let mut world = crate::World::new();
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
         map.terrain = terrain;
         world.install_map(map);

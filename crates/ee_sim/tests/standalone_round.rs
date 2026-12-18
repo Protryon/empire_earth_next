@@ -119,7 +119,7 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
     let store = Arc::new(WorldStore::new(world));
     let mut server = Server::default();
     let batch = Batch {
-        header: TickHeader { inputs: 0, ticks: 0, speed_divisor: 1 },
+        header: TickHeader { inputs: 0, ticks: 0, speed_divisor: 2 },
         messages: &mut [],
         ticks_per_second: 10,
         cheats_enabled: false,
@@ -140,6 +140,7 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
         let (batch, turn) = saved.resume(Turn { round: Some(&mut copy), ..Default::default() });
         let step = server.step(&store, Some(batch), turn);
         assert!(step.tick.unwrap().is_none());
+        assert_eq!(copy.speed, 0.5);
         if repeated {
             assert!(step.outputs.is_empty());
         } else {
@@ -175,7 +176,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         player.kind.mKind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, player);
         world.initialize_player_groups(seat);
-        world.shared.clock.set_standalone_rate(2, speed);
+        world.set_standalone_rate(2, speed);
         world
     };
     let mut world = roster(1.);
@@ -301,7 +302,7 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         p.rts.mPlayerID = 1;
         p.kind.mKind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, p);
-        world.shared.clock.set_standalone_rate(2, speed);
+        world.set_standalone_rate(2, speed);
         world
     };
     let mut source = roster(1.);

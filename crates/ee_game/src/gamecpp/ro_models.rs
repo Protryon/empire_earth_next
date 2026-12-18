@@ -78,7 +78,7 @@ pub fn load_animated(
 /// load.
 pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId) {
     #[cfg(not(test))]
-    ee_render::renderer::system::texture_library().animated().release_loaded(texture);
+    ee_render::media::current().textures.animated().release_loaded(texture);
     #[cfg(test)]
     let _ = texture;
 }
@@ -475,7 +475,7 @@ mod live {
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
-        let library = ee_render::renderer::system::texture_library();
+        let library = &ee_render::media::current().textures;
         let used = library.animated().use_loaded(cache_name);
         if let Some(id) = used {
             library.animated().set_stage(id, stage);

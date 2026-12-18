@@ -161,10 +161,27 @@ pub trait GameWorld: Sync {
     }
 }
 
+/// Owns the original store for one Lua-free command. Its access descriptor
+/// never exposes the driver or admits another physics tick.
+pub struct ScriptCommand(pub(super) Arc<WorldStore>);
+
+impl ScriptCommand {
+    pub(crate) fn resources(&self) -> &SharedWorld {
+        &self.0.session
+    }
+}
+
+impl GameWorld for ScriptCommand {
+    fn access(&self, _: &'static Location<'static>) -> Access<'_> {
+        Access::ScriptCommand(self)
+    }
+}
+
 pub enum Access<'a> {
     Standalone(&'a WorldStore),
     /// Lua callbacks may outlive a tick, but cannot keep their arena alive.
     StandaloneVm(&'a std::sync::Weak<WorldStore>),
+    ScriptCommand(&'a ScriptCommand),
     Connected {
         store: &'a WorldStore,
         sink: &'a dyn OutputSink,
@@ -245,14 +262,28 @@ impl dyn GameWorld + '_ {
         }
     }
 
-    /// Only the session, never a borrow of the arena, survives into a tick.
+    /// Only a driver holding the store can admit a tick. A script's
+    /// weak link can service commands but cannot recursively start physics.
     #[track_caller]
-    pub(crate) fn tick_session(&self) -> Arc<SharedWorld> {
+    pub(crate) fn tick_session(&self) -> Option<&SharedWorld> {
         match self.access(Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => store.shared(),
-            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").shared(),
+            Access::Standalone(store) | Access::Connected { store, .. } => Some(&store.session),
+            Access::StandaloneVm(_) | Access::ScriptCommand(_) => None,
             #[cfg(any(test, feature = "test-world"))]
-            Access::Fixture => self.inspect(|world| world.shared.clone()),
+            Access::Fixture => None,
+        }
+    }
+
+    /// Unit and combat orders may draw after the selection borrow ends. Only an
+    /// active command or driver can lend the stream across that boundary.
+    #[track_caller]
+    pub(crate) fn gameplay_random(&self) -> Option<&ee_base::random::RandomStream> {
+        match self.access(Location::caller()) {
+            Access::Standalone(store) | Access::Connected { store, .. } => Some(&store.session.random),
+            Access::ScriptCommand(command) => Some(&command.resources().random),
+            Access::StandaloneVm(_) => None,
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => None,
         }
     }
 
@@ -261,6 +292,7 @@ impl dyn GameWorld + '_ {
         let caller = Location::caller();
         match self.access(caller) {
             Access::Standalone(store) | Access::Connected { store, .. } => store.read_at(caller, f),
+            Access::ScriptCommand(command) => command.0.read_at(caller, f),
             Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").read_at(caller, f),
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => {
@@ -277,7 +309,8 @@ impl dyn GameWorld + '_ {
         let caller = Location::caller();
         match self.access(caller) {
             Access::Standalone(store) => store.write_at(caller, f),
-            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").write_at(caller, f),
+            Access::ScriptCommand(command) => command.0.write_at(caller, f),
+            Access::StandaloneVm(_) => panic!("Lua writes require an active script command"),
             Access::Connected { store, sink } => {
                 let (result, batch) = store.commit_at(caller, f);
                 if let Some(batch) = batch {
@@ -639,12 +672,12 @@ fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
     std::thread::scope(|scope| {
         let (send, receive) = mpsc::channel();
         let guard = store.arena.lock();
-        scope.spawn(move || send.send(owner.tick_session()).unwrap());
+        scope.spawn(move || send.send(owner.tick_session().unwrap()).unwrap());
         let session = receive.recv_timeout(Duration::from_secs(5));
         drop(guard);
         let session = session.expect("session lookup blocked on the world");
         assert!(Arc::ptr_eq(&data, &session.data()));
-        assert!(!Arc::ptr_eq(&session, &other.shared()));
+        assert!(!std::ptr::eq(session, other.session.as_ref()));
     });
 }
 

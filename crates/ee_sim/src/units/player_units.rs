@@ -297,7 +297,7 @@ pub(crate) fn selected_panel_in(
     world: &crate::World,
     unit: u64,
     passenger: u64,
-) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+) -> Option<&crate::world::ui_posts::UiRegistration> {
     let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
     let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
     if world.player_handle(owner) != local {
@@ -305,7 +305,7 @@ pub(crate) fn selected_panel_in(
     }
     let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
     let members = &world.groups().get_raw(group as u64)?.units;
-    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then(|| world.shared.clone())
+    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then_some(&world.shared.ui)
 }
 
 pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {
@@ -1869,15 +1869,19 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
     if player == 0 {
         return;
     }
+    let installed = owner.gameplay_random();
     let mut phase = FreeUnitPower::Tick;
     use std::ops::ControlFlow::{Break, Continue};
     while let Some(action) = super::player::PlayerEdit::run(owner, player, |edit| {
-        phase
-            .advance(edit.world, edit.player)
-            .map(|result| result.map_continue(|cursor| (cursor, edit.world.shared.random.clone())))
+        phase.advance(edit.world, edit.player).map(|result| {
+            result.map_continue(|cursor| (cursor, installed.is_none().then(|| edit.world.shared.random.clone())))
+        })
     }) {
         phase = match action {
-            Continue((cursor, random)) => FreeUnitPower::Drawn(cursor, random.generate()),
+            Continue((cursor, pinned)) => {
+                let random = installed.or(pinned.as_deref()).expect("free unit stream");
+                FreeUnitPower::Drawn(cursor, random.generate())
+            }
             Break(FreeUnitAction::Produce(cursor, order)) => {
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),

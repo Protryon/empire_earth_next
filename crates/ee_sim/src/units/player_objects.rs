@@ -196,24 +196,23 @@ pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount
     false
 }
 
-/// The denial chat and the synchronization draw belong to the same game.
-/// Keep owned names and the stream across both reentrant sends.
+/// Snapshot both names before either reentrant chat send can replace the roster.
 #[must_use = "finish the refusal after chat delivery, including when no chat sink is installed"]
 pub struct CivRefusal {
     pub requester: Vec<u8>,
     pub local: Vec<u8>,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 impl CivRefusal {
-    /// Consume the synchronization draw only after both chat messages.
-    pub fn finish(self) {
-        self.random.generate_int(0, 1);
+    /// Use the requesting session after both chat messages, even if chat
+    /// delivery replaced the currently published world.
+    pub fn finish(self, random: &ee_base::random::RandomStream) {
+        random.generate_int(0, 1);
     }
 
     pub(crate) fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
         let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
-        Self { requester: name(requester), local: name(local), random: world.shared.random.clone() }
+        Self { requester: name(requester), local: name(local) }
     }
 }
 
@@ -338,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn refusal_keeps_the_names_and_stream_across_chat_callbacks() {
+    fn refusal_draws_from_the_requesting_session_after_chat_callbacks() {
         let mut game = crate::World::new();
         let mut requester = Box::<crate::world::Player>::default();
         requester.names.mName = WideText::new();
@@ -348,12 +347,22 @@ mod tests {
         local.names.mName = WideText::new();
         local.names.mName.assign_bytes(b"local");
         let current = game.register_unplaced_player(local);
+        let session = game.shared.clone();
+        session.random.set_seed(43);
         let snapshot = CivRefusal::snapshot(&game, remote, current);
-        let random = game.shared.random.clone();
         drop(game);
+        let replacement = crate::World::new();
+        replacement.shared.random.set_seed(72);
         assert_eq!(snapshot.requester, b"requester");
         assert_eq!(snapshot.local, b"local");
-        assert!(std::sync::Arc::ptr_eq(&snapshot.random, &random));
+        assert_eq!(session.random.seed(), 43);
+        // A chat callback may itself draw before the synchronization draw.
+        session.random.generate();
+        snapshot.finish(&session.random);
+        let mut expected = ee_base::random::URandom::new(43);
+        expected.next_in_series();
+        assert_eq!(session.random.seed(), expected.next_in_series());
+        assert_eq!(replacement.shared.random.seed(), 72);
     }
 
     #[test]

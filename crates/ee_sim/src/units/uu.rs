@@ -500,7 +500,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
         false
     }
     fn path_area(&mut self, [x, y]: Tile) -> u16 {
-        let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(self.0).record() else { return 0 };
+        let Some(manager) = super::rec::order_terrain(self.0) else { return 0 };
         let area = manager.area_at_in(
             self.0,
             crate::astar::cm_queries::CmArea::PathArea,

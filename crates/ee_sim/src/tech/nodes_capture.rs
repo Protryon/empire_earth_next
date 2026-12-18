@@ -16,8 +16,8 @@ use crate::tech::store::TechStore;
 use crate::app::capture;
 use crate::tech::capture_rec::{self, node_bytes, tag, tree_bytes, Bytes};
 use crate::tech::nodes::{
-    epoch_add_sol, epoch_research, epoch_update_availability, node_research, node_set_prerequisite, tree_research,
-    EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, TechHost, Tree,
+    apply_prerequisite, apply_research, research_with_trace, update_counter, EeTechNodeDataFields, EeTechNodeFields,
+    EeTechTreeFields, ResearchTarget, TechHost, Tree,
 };
 
 /// `EETechCaptureNode`: the node's state with its tree's.
@@ -34,34 +34,53 @@ fn epoch_state(store: &TechStore, r: &mut Bytes, t: Tree, e: TechNodeId) {
     r.i32(f.mRequiredSOL as i64).i32(f.mCurrentSOL as i64).u32(f.mIsCountingSOL as u32);
 }
 
-fn epoch_id<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId) -> Option<i32> {
-    h.read_store(|s, _| {
-        let id = s.node_data(n).expect("loaded technology").fields.mID;
-        s.is_epoch_id(id).then_some(id)
-    })
+#[derive(Default)]
+pub(super) struct TargetTrace {
+    epoch: bool,
+    bytes: Bytes,
 }
 
-/// The virtual `ResearchNode`: a node's (TNRS 0) or an epoch's, which researches its own id (TNRS 1).
-pub fn research_node<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
-    if let Some(id) = epoch_id(h, n) {
-        return research_epoch(h, t, n, id, unit);
+impl TargetTrace {
+    pub(super) fn begin(&mut self, s: &TechStore, t: Tree, n: TechNodeId, epoch: Option<i32>) {
+        self.epoch = epoch.is_some();
+        self.bytes.u32(u32::from(self.epoch)).i32(s.tree_fields(t.0).mPlayerIndex.into());
+        if let Some(id) = epoch {
+            self.bytes.i32(id.into());
+        }
+        self.state(s, t, n);
     }
-    let Some(owner) = h.active_recording() else {
-        return node_research(h, n, unit);
-    };
-    let mut r = Bytes::default();
-    h.read_store(|s, _| {
-        r.u32(0).i32(s.tree_fields(t.0).mPlayerIndex as i64);
-        node_state(s, &mut r, t, n);
-    });
-    let result = node_research(h, n, unit);
-    r.i32(result as i64);
-    h.read_store(|s, _| node_state(s, &mut r, t, n));
-    owner.commit(tag(b"TNRS"), &r.0);
+
+    fn state(&mut self, s: &TechStore, t: Tree, n: TechNodeId) {
+        if self.epoch {
+            epoch_state(s, &mut self.bytes, t, n);
+        } else {
+            node_state(s, &mut self.bytes, t, n);
+        }
+    }
+}
+
+fn research_target<H: TechHost + ?Sized>(
+    h: &mut H,
+    t: Tree,
+    n: TechNodeId,
+    target: ResearchTarget,
+    unit: Option<crate::ids::UnitId>,
+) -> i32 {
+    let recording = h.active_recording();
+    let mut trace = recording.as_ref().map(|_| TargetTrace::default());
+    let result = apply_research(h, t, n, target, unit, trace.as_mut());
+    if let Some((owner, mut trace)) = recording.zip(trace) {
+        trace.bytes.i32(result.into());
+        h.read_store(|s, _| trace.state(s, t, n));
+        owner.commit(tag(b"TNRS"), &trace.bytes.0);
+    }
     result
 }
 
-/// `EETechTreeEpoch::Research(id, unit)` (TNRS 1).
+pub fn research_node<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
+    research_target(h, t, n, ResearchTarget::Virtual, unit)
+}
+
 pub fn research_epoch<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
@@ -69,68 +88,57 @@ pub fn research_epoch<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let Some(owner) = h.active_recording() else {
-        return epoch_research(h, t, e, id, unit);
-    };
-    let mut r = Bytes::default();
-    h.read_store(|s, _| {
-        r.u32(1).i32(s.tree_fields(t.0).mPlayerIndex as i64).i32(id as i64);
-        epoch_state(s, &mut r, t, e);
-    });
-    let result = epoch_research(h, t, e, id, unit);
-    r.i32(result as i64);
-    h.read_store(|s, _| epoch_state(s, &mut r, t, e));
-    owner.commit(tag(b"TNRS"), &r.0);
-    result
+    research_target(h, t, e, ResearchTarget::Epoch(id), unit)
+}
+
+/// The prefix is sampled under the edit that changes the node. The
+/// suffix must observe any event, interface refresh and nested research.
+pub(super) struct NodeTrace {
+    tree: Tree,
+    bytes: Bytes,
+}
+
+impl NodeTrace {
+    pub(super) fn prerequisite(&mut self, store: &TechStore, node: TechNodeId, id: i32) {
+        self.bytes.i32(store.tree_fields(self.tree.0).mPlayerIndex.into());
+        node_state(store, &mut self.bytes, self.tree, node);
+        self.bytes.i32(id.into());
+    }
+    pub(super) fn counter(&mut self, store: &TechStore, epoch: TechNodeId, add: bool) {
+        self.bytes.u32(u32::from(!add)).i32(store.tree_fields(self.tree.0).mPlayerIndex.into());
+        epoch_state(store, &mut self.bytes, self.tree, epoch);
+    }
 }
 
 /// `EETechTreeNode::SetPrerequisite(id)` (TNPR).
 pub fn set_prerequisite<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, id: i32) {
-    let Some(owner) = h.active_recording() else {
-        node_set_prerequisite(h, n, id);
-        return;
-    };
-    let mut r = Bytes::default();
-    h.read_store(|s, _| {
-        r.i32(s.tree_fields(t.0).mPlayerIndex as i64);
-        node_state(s, &mut r, t, n);
-    });
-    r.i32(id as i64);
-    node_set_prerequisite(h, n, id);
-    h.read_store(|s, _| node_state(s, &mut r, t, n));
-    owner.commit(tag(b"TNPR"), &r.0);
+    let owner = h.active_recording();
+    let mut trace = owner.as_ref().map(|_| NodeTrace { tree: t, bytes: Bytes::default() });
+    apply_prerequisite(h, n, id, trace.as_mut());
+    if let Some((owner, mut trace)) = owner.zip(trace) {
+        h.read_store(|s, _| node_state(s, &mut trace.bytes, t, n));
+        owner.commit(tag(b"TNPR"), &trace.bytes.0);
+    }
 }
 
-fn counter_step<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, kind: u32) {
-    let body = |h: &mut H| {
-        if kind == 0 {
-            epoch_add_sol(h, t, e)
-        } else {
-            epoch_update_availability(h, t, e)
-        }
-    };
-    let Some(owner) = h.active_recording() else {
-        body(h);
-        return;
-    };
-    let mut r = Bytes::default();
-    h.read_store(|s, _| {
-        r.u32(kind).i32(s.tree_fields(t.0).mPlayerIndex as i64);
-        epoch_state(s, &mut r, t, e);
-    });
-    body(h);
-    h.read_store(|s, _| epoch_state(s, &mut r, t, e));
-    owner.commit(tag(b"TSOL"), &r.0);
+fn counter_step<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, add: bool) {
+    let owner = h.active_recording();
+    let mut trace = owner.as_ref().map(|_| NodeTrace { tree: t, bytes: Bytes::default() });
+    update_counter(h, t, e, add, trace.as_mut());
+    if let Some((owner, mut trace)) = owner.zip(trace) {
+        h.read_store(|s, _| epoch_state(s, &mut trace.bytes, t, e));
+        owner.commit(tag(b"TSOL"), &trace.bytes.0);
+    }
 }
 
 /// `EETechTreeEpoch::AddSOL` (TSOL 0).
 pub fn add_sol<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
-    counter_step(h, t, e, 0);
+    counter_step(h, t, e, true);
 }
 
 /// `EETechTreeEpoch::UpdateAvailability` (TSOL 1).
 pub fn update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
-    counter_step(h, t, e, 1);
+    counter_step(h, t, e, false);
 }
 
 // The capture distinguishes the absence of a unit from a stale arena key.
@@ -138,32 +146,47 @@ fn research_unit(world: &crate::World, unit: Option<crate::ids::UnitId>) -> i32 
     unit.map_or(-1, |id| world.units().get(id).map_or(0, |u| u.rts.mUnitID as i32))
 }
 
-/// `EETechTree::Research(id, unit)` (TTRS): the next epoch's counter before and after.
+/// The player and next epoch stay fixed across research. Their counters
+/// come from the live tree on either side of the callbacks.
+pub(super) struct ResearchTrace {
+    tree: Tree,
+    bytes: Bytes,
+    player: i32,
+    next: i32,
+}
+
+impl ResearchTrace {
+    pub(super) fn begin(
+        tree: Tree,
+        store: &TechStore,
+        world: &crate::World,
+        id: i32,
+        unit: Option<crate::ids::UnitId>,
+        next: i32,
+    ) -> Self {
+        let player = store.tree_fields(tree.0).mPlayerIndex;
+        let mut bytes = Bytes::default();
+        bytes.i32(id.into()).i32(research_unit(world, unit).into());
+        let mut trace = Self { tree, player, bytes, next };
+        trace.append(store);
+        trace
+    }
+
+    fn append(&mut self, store: &TechStore) {
+        let fields = store.tree_fields(self.tree.0);
+        self.bytes.0.extend_from_slice(&tree_bytes(fields, self.player).0);
+        let sol = fields.epoch(self.next.into()).map_or(-1, |epoch| store.fields(epoch).mCurrentSOL);
+        self.bytes.i32(sol.into());
+    }
+}
+
 pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<crate::ids::UnitId>) {
-    let Some(owner) = h.active_recording() else {
-        tree_research(h, t, id, unit);
-        return;
-    };
-    // The player index and next epoch are fixed before research. Capture
-    // their counters from the same borrow as each corresponding tree state.
-    let mut r = Bytes::default();
-    let append = |r: &mut Bytes, store: &crate::tech::store::TechStore, player: i32, next: i32| {
-        let fields = store.tree_fields(t.0);
-        r.0.extend_from_slice(&tree_bytes(fields, player).0);
-        let sol = fields.epoch(next.into()).map_or(-1, |epoch| store.fields(epoch).mCurrentSOL);
-        r.i32(sol.into());
-    };
-    let (player, next) = h.read_store(|store, world| {
-        let fields = store.tree_fields(t.0);
-        let player = fields.mPlayerIndex;
-        let next = fields.mCurrentEpoch + 1;
-        r.i32(id.into()).i32(research_unit(world, unit).into());
-        append(&mut r, store, player, next);
-        (player, next)
-    });
-    tree_research(h, t, id, unit);
-    h.read_store(|store, _| append(&mut r, store, player, next));
-    owner.commit(tag(b"TTRS"), &r.0);
+    let owner = h.active_recording();
+    let trace = research_with_trace(h, id, unit, owner.as_ref().map(|_| t));
+    if let Some((owner, mut trace)) = owner.zip(trace) {
+        h.read_store(|store, _| trace.append(store));
+        owner.commit(tag(b"TTRS"), &trace.bytes.0);
+    }
 }
 
 /// TEPO: `SetEpoch` (`what` 0), `ResearchToEpoch` (1), `SetEpochRange` (2, with `end`), before their walk.
@@ -345,14 +368,141 @@ mod tests {
     }
 
     #[test]
+    fn recording_a_missing_technology_uses_the_same_wrapped_epoch_as_gameplay() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        use crate::tech::nodes::BoundTree;
+        use crate::world::game_hooks::WorldStore;
+        let mut world = crate::World::new();
+        let tree = world.tech_mut().new_tree();
+        let fields = world.tech_mut().tree_fields_mut(tree);
+        fields.mPlayerIndex = 3;
+        fields.mCurrentEpoch = i32::MAX;
+        let mut expected = Bytes::default();
+        expected.i32(9876).i32(-1);
+        for _ in 0..2 {
+            expected.0.extend_from_slice(&tree_bytes(fields, 3).0);
+            expected.i32(-1);
+        }
+        let recording = world.shared.recording.clone();
+        let bound = BoundTree::resolve(&world, tree).unwrap();
+        let owner = WorldStore::new(world);
+        bound.walk_in(&owner).research(9876, None);
+        let bytes = recorded_on("missing technology", recording, |_| bound.walk_in(&owner).research(9876, None));
+        assert_eq!(bytes, record_bytes(tag(b"TTRS"), &expected.0));
+        assert_eq!(owner.inspect(|w| w.tech().tree_fields(tree).mCurrentEpoch), i32::MAX);
+    }
+
+    #[test]
+    fn counter_prefix_precedes_mutation_and_the_nested_prerequisite_record_commits_first() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        use crate::tech::nodes::BoundTree;
+        use crate::world::game_hooks::WorldStore;
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let tree = Tree(store.new_tree());
+        store.tree_fields_mut(tree.0).mPlayerIndex = 6;
+        let epoch = store.prepare_epoch(tree.0, 0);
+        store.node_data_mut(epoch).unwrap().fields.mID = 0;
+        store.fields_mut(epoch).mRequiredSOL = 1;
+        store.fields_mut(epoch).mIsCountingSOL = true;
+        let node = store.prepare_node(epoch);
+        store.node_data_mut(node).unwrap().fields.mID = 1000;
+        store.lists_mut(epoch).unwrap().nodes.insert(1000, node);
+        let mut add = Bytes::default();
+        add.u32(0).i32(6);
+        epoch_state(store, &mut add, tree, epoch);
+        let mut prereq = Bytes::default();
+        prereq.i32(6);
+        node_state(store, &mut prereq, tree, node);
+        prereq.i32(0);
+        let recording = world.shared.recording.clone();
+        let bound = BoundTree::resolve(&world, tree.0).unwrap();
+        let owner = WorldStore::new(world);
+        let bytes = recorded_on("counter", recording, |_| {
+            let mut walk = bound.walk_in(&owner);
+            add_sol(&mut walk, tree, epoch);
+            update_availability(&mut walk, tree, epoch);
+        });
+        let mut available = Bytes::default();
+        available.u32(1).i32(6);
+        owner.inspect(|w| {
+            let store = w.tech();
+            assert_eq!(store.fields(epoch).mCurrentSOL, 1);
+            assert!(store.fields(epoch).mIsAvailable);
+            assert_eq!(store.fields(node).mPrerequisiteFlags, tree::PREREQUISITE_EPOCH);
+            epoch_state(store, &mut add, tree, epoch);
+            node_state(store, &mut prereq, tree, node);
+            epoch_state(store, &mut available, tree, epoch);
+            epoch_state(store, &mut available, tree, epoch);
+        });
+        assert_eq!(
+            bytes,
+            [
+                record_bytes(tag(b"TSOL"), &add.0),
+                record_bytes(tag(b"TNPR"), &prereq.0),
+                record_bytes(tag(b"TSOL"), &available.0),
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn virtual_research_records_the_selected_node_or_epoch_in_original_order() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        use crate::tech::nodes::BoundTree;
+        use crate::world::game_hooks::WorldStore;
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        store.tree_fields_mut(tree).mPlayerIndex = 2;
+        let epoch = store.prepare_epoch(tree, 0);
+        store.node_data_mut(epoch).unwrap().fields.mID = 0;
+        let node = store.prepare_node(epoch);
+        store.node_data_mut(node).unwrap().fields.mID = 1000;
+        store.lists_mut(epoch).unwrap().nodes.insert(1000, node);
+        let mut expected = Vec::new();
+        // Directing the epoch to research its member nests the member
+        // record inside an epoch request carrying the member's ID.
+        for (n, request) in [(node, None), (epoch, Some(0)), (node, None), (epoch, Some(1000))] {
+            let fields = store.fields(n);
+            let data = &store.node_data(n).unwrap().fields;
+            let mut state = node_bytes(fields, Some(data), Some(store.tree_fields(tree)), store.epoch_count());
+            let mut row = Bytes::default();
+            row.u32(u32::from(request.is_some())).i32(2);
+            if let Some(id) = request {
+                row.i32(id.into());
+                state
+                    .i32(fields.mRequiredSOL.into())
+                    .i32(fields.mCurrentSOL.into())
+                    .u32(u32::from(fields.mIsCountingSOL));
+            }
+            row.0.extend_from_slice(&state.0);
+            row.i32(tree::RESULT_REFUSED.into());
+            row.0.extend_from_slice(&state.0);
+            expected.extend_from_slice(&record_bytes(tag(b"TNRS"), &row.0));
+        }
+        let recording = world.shared.recording.clone();
+        let bound = BoundTree::resolve(&world, tree).unwrap();
+        let owner = WorldStore::new(world);
+        let bytes = recorded_on("virtual research", recording, |_| {
+            for n in [node, epoch] {
+                assert_eq!(bound.walk_in(&owner).research_node_now(n), tree::RESULT_REFUSED);
+            }
+            let mut walk = bound.walk_in(&owner);
+            assert_eq!(research_epoch(&mut walk, Tree(tree), epoch, 1000, None), tree::RESULT_REFUSED);
+        });
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
     fn epoch_ids_research_as_epochs() {
         let node = crate::tech::nodes::node_fields_new();
-        let mut h = World::new(&[]);
+        let h = World::new(&[]);
         let data = EeTechNodeDataFields { mID: 1, ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
-        assert!(epoch_id(&mut h, n).is_some());
+        assert_eq!(h.read_store(|s, _| ResearchTarget::Virtual.epoch_id(s, n)), Some(1));
         let data = EeTechNodeDataFields { mID: 1001, ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
-        assert!(epoch_id(&mut h, n).is_none());
+        assert!(h.read_store(|s, _| ResearchTarget::Virtual.epoch_id(s, n)).is_none());
     }
 }

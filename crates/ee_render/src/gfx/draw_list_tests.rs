@@ -104,3 +104,10 @@ fn raster_text_stops_at_the_first_nul() {
     assert_eq!(visible_text("café".as_bytes()), "café".as_bytes());
     assert_eq!(visible_text(b"label\0padding"), b"label");
 }
+
+#[test]
+fn replayed_texts_end_at_their_first_nul() {
+    assert_eq!(visible_text(b"goal\0tail"), b"goal");
+    assert_eq!(visible_text(b"unit"), b"unit");
+    assert_eq!(visible_text(b""), b"");
+}
