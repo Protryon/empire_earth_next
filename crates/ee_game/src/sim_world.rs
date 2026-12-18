@@ -133,6 +133,9 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
+    // The library entry has no window loop or sim driver to retain the run for its callbacks.
+    #[cfg(not(test))]
+    embedded_graphics: Option<std::sync::Arc<ee_render::renderer::system::Graphics>>,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
@@ -225,6 +228,8 @@ impl WorldCell {
             gate: RwGate::new(),
             #[cfg(not(test))]
             llm: Default::default(),
+            #[cfg(not(test))]
+            embedded_graphics: None,
             voices: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
@@ -269,6 +274,17 @@ impl WorldCell {
 }
 
 static WORLD: OnceLock<WorldCell> = OnceLock::new();
+
+/// The library entry owns its graphics resources for the same lifetime as its published world.
+#[cfg(not(test))]
+pub(super) fn init_embedded() {
+    WORLD.get_or_init(|| {
+        let graphics = crate::graphics_owner::start();
+        let mut owner = WorldCell::new();
+        owner.embedded_graphics = Some(graphics);
+        owner
+    });
+}
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct LockCounts {

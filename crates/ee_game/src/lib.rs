@@ -106,6 +106,8 @@ pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world
 pub fn init_with_owner(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
+    #[cfg(not(test))]
+    sim_world::init_embedded();
     let (owner, session) = init_game(log);
     session.ai.configure_modules(cp_engine::lua_modules());
     (owner, session)
