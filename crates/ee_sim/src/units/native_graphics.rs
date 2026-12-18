@@ -148,11 +148,8 @@ impl World {
         let mut table = GraphicTable::default();
         let mut handles = Vec::with_capacity(graphics.rows.len());
         for row in &graphics.rows {
-            let mut allocation = GraphicAllocation {
-                record: Default::default(),
-                names: Box::default(),
-                parts: Default::default(),
-            };
+            let mut allocation =
+                GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
             let geometry = if let Some(row) = row {
                 allocation.names = row.names.clone();
                 let record = &mut allocation.record;
