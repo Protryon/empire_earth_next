@@ -289,7 +289,7 @@ pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
 /// only after the previous load has returned and its handle has been
 /// appended to the current list. Media entries do not retain unit references.
 struct PlayerEffects {
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    assets: std::sync::Arc<crate::tech::area_records::AreaRecords>,
     remaining: std::array::IntoIter<i64, 3>,
     loaded: Option<u64>,
 }
@@ -299,7 +299,7 @@ impl PlayerEffects {
         if let Some(pl) = world.player_by_handle_mut(player) {
             super::player_tick::reset_trade_and_buildings(&mut pl.saved);
         }
-        Self { assets: world.shared.clone(), remaining: PLAYER_EFFECTS.into_iter(), loaded: None }
+        Self { assets: world.shared.areas.clone(), remaining: PLAYER_EFFECTS.into_iter(), loaded: None }
     }
 
     fn advance(&mut self, world: &mut crate::World, player: u64) -> Option<u64> {
@@ -1646,7 +1646,7 @@ impl RetireAssets {
 fn retire_effect(
     world: &mut crate::World,
     player: u64,
-    assets: &crate::world::game_hooks::SharedWorld,
+    assets: &crate::tech::area_records::AreaRecords,
     remaining: &mut std::array::IntoIter<i64, 3>,
 ) -> Option<u64> {
     for id in remaining {
@@ -1937,8 +1937,8 @@ pub mod game {
     enum Phase {
         Scripts(Scripts),
         BeginResources,
-        Resources(RetireAssets, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
-        Effects(std::array::IntoIter<i64, 3>, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+        Resources(RetireAssets, std::sync::Arc<crate::tech::area_records::AreaRecords>),
+        Effects(std::array::IntoIter<i64, 3>, std::sync::Arc<crate::tech::area_records::AreaRecords>),
     }
 
     enum Callback {
@@ -1975,7 +1975,7 @@ pub mod game {
             let callback = match &mut self.phase {
                 Phase::BeginResources => {
                     let mut cursor = RetireAssets::Media(ListWalk::Backward(None));
-                    let assets = world.shared.clone();
+                    let assets = world.shared.areas.clone();
                     let next = cursor.advance(world, self.player);
                     self.phase = Phase::Resources(cursor, assets);
                     next.map_or(Callback::Areas, Callback::Asset)

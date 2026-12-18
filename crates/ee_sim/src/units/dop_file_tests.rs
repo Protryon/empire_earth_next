@@ -142,7 +142,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let (assets, Some(model)) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
         panic!("missing complex image")
     };
-    assert!(std::sync::Arc::ptr_eq(&assets, &w.shared));
+    assert!(std::sync::Arc::ptr_eq(&assets, &w.shared.areas));
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));

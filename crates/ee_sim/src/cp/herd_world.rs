@@ -1175,7 +1175,7 @@ pub mod game {
             Self::stand(self, u, EeHerdPoint { mX: x, mY: y }, members)
         }
         fn media(&mut self, media: u64, load: bool) {
-            self.ctx.assets.object_media(self.owner, media as usize, load);
+            self.ctx.assets.areas.object_media(self.owner, media as usize, load);
         }
         fn animal(&mut self, index: i32) -> u64 {
             self.ctx.data.animal_handle(index)
