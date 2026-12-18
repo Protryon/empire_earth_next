@@ -21,6 +21,7 @@ impl dyn GameWorld + '_ {
     pub fn inspect<R>(&self, value: R) -> R { value }
     pub fn update<R>(&self, value: R) -> R { self.edit_phase(value) }
     pub(crate) fn prepare_update<R>(&self, value: R) -> R { self.edit_phase(value) }
+    pub(crate) fn draw_phase<R>(&self, value: R) -> R { self.edit_phase(value) }
     fn edit_phase<R>(&self, value: R) -> R { value }
 }
 struct Other;
@@ -31,6 +32,7 @@ fn play(a: &dyn GameWorld) {
     a
         .update(1);
     alias.prepare_update(42);
+    a.draw_phase(9);
 }
 #[cfg(test)]
 fn fixture(a: &dyn GameWorld) { a.update(3); }
@@ -47,8 +49,9 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
         sites = scan["checked_sites"](messages + messages, marked, marked[-1])
         with self.assertRaisesRegex(ValueError, "control diagnostic"):
             scan["checked_sites"](messages, marked, "different_run")
-        self.assertEqual(sites, [("lib.rs", 12, 11, "inspect"), ("lib.rs", 12, 25, "inspect"),
-                                 ("lib.rs", 14, 10, "update"), ("lib.rs", 15, 11, "prepare_update")])
+        self.assertEqual(sites, [("lib.rs", 13, 11, "inspect"), ("lib.rs", 13, 25, "inspect"),
+                                 ("lib.rs", 15, 10, "update"), ("lib.rs", 16, 11, "prepare_update"),
+                                 ("lib.rs", 17, 7, "draw_phase")])
 
     def test_scoped_private_boundary(self):
         with tempfile.TemporaryDirectory(dir=".") as folder:
