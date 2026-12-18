@@ -944,21 +944,21 @@ fn bounded_readers_skip_a_replacement_after_asrn() {
         let recording = owner.inspect(|world| world.shared.recording.clone());
         recording.attach(TileWriter { owner: Arc::downgrade(&cell), replace: true }, &[]).unwrap();
         let mut host = test_services(owner);
-        let route = owner.inspect(|world| pm_bounded::BoundedRoute::read(world, map, [(1, 3), (6, 3)]));
+        let search = crate::astar::pm_entry::WindowSearch {
+            unit: 0,
+            from: (1, 3),
+            to: (6, 3),
+            window: Default::default(),
+            kind: 1,
+            revs: 6,
+            modifier: None,
+            visited: false,
+        };
+        let route = owner.inspect(|world| pm_bounded::BoundedRoute::read(world, map, [search.from, search.to]));
         if with_margin {
             let result = pm_bounded::find_bounded_path(&mut host, 0, route, 1, 6);
             assert_eq!(result, (false, Vec::new()));
         } else {
-            let search = crate::astar::pm_entry::WindowSearch {
-                unit: 0,
-                from: (1, 3),
-                to: (6, 3),
-                window: Default::default(),
-                kind: 1,
-                revs: 6,
-                modifier: None,
-                visited: false,
-            };
             let (path, seen) = pm_bounded::find_path(&mut host, route, search);
             assert!(seen.is_empty());
             assert!(path.is_empty());
@@ -2805,7 +2805,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
             PathOrigin::Explicit { from, to, graph } => (from, to, graph),
         };
         let (endpoints, attempt) =
-            resumed.unwrap_or_else(|| (Endpoints { map: 0x77, tiles: [from, to] }, GraphAttempt::Skipped));
+            resumed.unwrap_or((Endpoints { map: 0x77, tiles: [from, to] }, GraphAttempt::Skipped));
         let search = if graph {
             UnitSearch::Graph { player: 1, count: 10 }
         } else {
