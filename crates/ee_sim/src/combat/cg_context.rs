@@ -12,15 +12,8 @@ use crate::combat::reads::*;
 use crate::combat::world::*;
 
 use crate::world::game_hooks::GameWorld;
-use crate::world::view::UnitView;
 
 use crate::units::rec;
-
-pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    rec::with_world_unit_in(owner, object, |w, id, _| side_part_in(w, &UnitView::from_world_id(w, id)?))?
-}
-
-pub(crate) use crate::combat::reads::side_part_in;
 
 pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];

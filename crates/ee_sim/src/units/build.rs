@@ -337,7 +337,7 @@ pub trait BuildHost: GoalHost {
     }
     fn check_site(&mut self, check: SiteCheck) -> bool {
         use super::goal_obj::GoalMutation;
-        check.commit_for(self.world_owner())
+        check.commit_for(self.world_owner()).finish(self)
     }
     fn advance_work(&mut self, phase: WorkPhase) -> Option<WorkPause> {
         use super::goal_obj::GoalMutation;
@@ -376,17 +376,10 @@ pub trait BuildHost: GoalHost {
     fn help_build_nearby(&mut self, unit: u64, target: u64);
     fn tend_next_farm(&mut self, unit: u64, target: u64);
     fn gather_near(&mut self, unit: u64, target: u64);
-    /// the gate class's `IsSidePart(target)`
-    fn gate_side_part(&mut self, target: u64) -> bool;
     /// the player's event at the building's tile (the repair's text or the build's)
     fn build_event(&mut self, goal: u64);
     /// the computer player's build manager: `BuildingAbandoned(target)`
     fn abandon_building(&mut self, unit: u64, target: u64);
-    /// the footprint tests of the goal's building (its player and type): `IsBuildSiteTaken`, `IsFootprintClear`,
-    /// `IsSiteFreeOfUnits`
-    fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool;
-    fn footprint_clear(&mut self, target: u64, player: u64, target_type: i32) -> bool;
-    fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool;
     fn prepare_step(&mut self, step: BuildStep) -> Option<BuildAction> {
         use super::goal_obj::GoalMutation;
         step.commit_for(self.world_owner())
@@ -720,6 +713,9 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
 /// Reads and writes within one construction phase. Production uses the
 /// borrowed World. The test fixture logs the same timer writes in order.
 trait Construction {
+    fn gate_side_part(&self, target: u64) -> bool;
+    fn footprint_clear(&self, site: &Build) -> bool;
+    fn site_free(&self, site: &Build) -> bool;
     fn command(&mut self, worker: u64) -> i64;
     fn reset_physics(&mut self, worker: u64);
     fn build(&self, goal: u64) -> Build;
@@ -744,6 +740,22 @@ trait Construction {
 }
 
 impl Construction for crate::World {
+    fn gate_side_part(&self, target: u64) -> bool {
+        crate::world::UnitView::from_world_handle(self, target)
+            .and_then(|view| crate::combat::reads::side_part_in(self, &view))
+            .unwrap_or(false)
+    }
+    fn footprint_clear(&self, site: &Build) -> bool {
+        super::world::footprint_clear(
+            &mut super::uu_cases::View(self),
+            site.target.object(),
+            site.player,
+            site.target_type,
+        )
+    }
+    fn site_free(&self, site: &Build) -> bool {
+        super::world::site_free(&mut super::uu_cases::View(self), site.target.object(), site.player, site.target_type)
+    }
     fn command(&mut self, worker: u64) -> i64 {
         i64::from(crate::world::UnitView::from_world_handle(self, worker).expect("a unit handle").command_type())
     }
@@ -951,15 +963,6 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn BuildHost) {
     put_for(host, goal, b);
 }
 
-/// `IsGateClosed`: the target is a gate's middle part whose gate is not closed (despite the name).
-fn gate_open(b: &Build, host: &mut dyn BuildHost) -> bool {
-    let u = host.build_unit(b.target.object());
-    if u.category != CATEGORY_GATE {
-        return false;
-    }
-    !host.gate_side_part(u.complex) && host.build_unit(u.complex).command != ACTION_CLOSED
-}
-
 /// The citizen's own order and automatic waypoints do not block the next job.
 pub(super) fn other_goal_queued(world: &crate::World, worker: u64, goal: u64) -> bool {
     super::rec::unit_in(world, worker).and_then(|u| u.owned_goal_queue(0)).is_some_and(|queue| {
@@ -1158,6 +1161,9 @@ pub struct SiteCheck {
     condition: SiteCondition,
 }
 enum SiteCondition {
+    GateOpen,
+    Clear,
+    Valid,
     Destroyed,
     NotPaid,
     IsBuild,
@@ -1165,12 +1171,31 @@ enum SiteCondition {
     Visible,
 }
 enum SiteAnswer {
+    Clear(u64),
     Ready(bool),
     Repair { outer: u64, amount: i32 },
 }
 
+/// Orders issued to obstructing units can change goals. Release the World
+/// before dispatching them, retaining the result of the original check.
+pub(crate) enum SiteResult {
+    Ready(bool),
+    Clear(u64),
+}
+impl SiteResult {
+    fn finish(self, host: &mut (impl BuildHost + ?Sized)) -> bool {
+        match self {
+            Self::Ready(value) => value,
+            Self::Clear(target) => {
+                host.clear_site(target);
+                false
+            }
+        }
+    }
+}
+
 impl super::goal_obj::GoalMutation for SiteCheck {
-    type Pending = bool;
+    type Pending = SiteResult;
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let mut b = state_in(world, self.goal);
         let answer = self.test(&mut b, world);
@@ -1182,10 +1207,11 @@ impl super::goal_obj::GoalMutation for SiteCheck {
 }
 
 impl SiteAnswer {
-    fn resolve(self, worker: u64, records: &mut impl Construction) -> bool {
+    fn resolve(self, worker: u64, records: &mut impl Construction) -> SiteResult {
         match self {
-            Self::Ready(value) => value,
-            Self::Repair { outer, amount } => !records.can_afford_repair((outer, worker), amount),
+            Self::Ready(value) => SiteResult::Ready(value),
+            Self::Clear(target) => SiteResult::Clear(target),
+            Self::Repair { outer, amount } => SiteResult::Ready(!records.can_afford_repair((outer, worker), amount)),
         }
     }
 }
@@ -1195,6 +1221,20 @@ impl SiteCheck {
         let t = b.target.object();
         let unit = self.worker;
         SiteAnswer::Ready(match self.condition {
+            SiteCondition::GateOpen => {
+                let u = records.fields(t);
+                u.category == CATEGORY_GATE
+                    && !records.gate_side_part(u.complex)
+                    && records.fields(u.complex).command != ACTION_CLOSED
+            }
+            SiteCondition::Clear => {
+                let clear = records.footprint_clear(b);
+                if !clear && t != 0 && !matches!(records.fields(t).unit_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) {
+                    return SiteAnswer::Clear(t);
+                }
+                clear
+            }
+            SiteCondition::Valid => records.site_free(b),
             SiteCondition::Destroyed => t == 0 || records.fields(t).hit_points == 0,
             SiteCondition::NotPaid => {
                 if t == 0 {
@@ -1236,6 +1276,9 @@ impl SiteCheck {
 /// `EvaluateCondition`: the build/repair triggers; others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> bool {
     let condition = match event {
+        TRIGGER_REPAIR_IS_SPECIAL_UNIT => Some(SiteCondition::GateOpen),
+        TRIGGER_BUILD_SITE_CLEAR => Some(SiteCondition::Clear),
+        TRIGGER_BUILD_SITE_VALID => Some(SiteCondition::Valid),
         TRIGGER_BUILDING_DESTROYED => Some(SiteCondition::Destroyed),
         TRIGGER_BUILDING_NOT_PAID_FOR => Some(SiteCondition::NotPaid),
         TRIGGER_GOAL_IS_BUILD => Some(SiteCondition::IsBuild),
@@ -1249,20 +1292,8 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> b
     let b = state(host, goal);
     let t = b.target.object();
     match event {
-        TRIGGER_REPAIR_IS_SPECIAL_UNIT => gate_open(&b, host),
         TRIGGER_BUILDING_REPAIRED => t == 0 || finish_building(goal, unit, host),
         TRIGGER_REPAIR_SITE_IN_RANGE => at_build_site(&b, unit, host),
-        TRIGGER_BUILD_SITE_CLEAR => {
-            let clear = host.footprint_clear(t, b.player, b.target_type);
-            if !clear && t != 0 {
-                let u = host.build_unit(t);
-                if u.unit_type != UNIT_TYPE_FARM && u.unit_type != UNIT_TYPE_ROBOTIC_FARM {
-                    host.clear_site(t);
-                }
-            }
-            clear
-        }
-        TRIGGER_BUILD_SITE_VALID => host.site_free(t, b.player, b.target_type),
         _ => base_condition(event),
     }
 }
@@ -1624,7 +1655,6 @@ pub(super) enum BuildRead {
     Location,
     Destination,
     BuildFields,
-    BuildSiteTaken,
 }
 impl BuildRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -1633,7 +1663,6 @@ impl BuildRead {
             GoalAction::Location => Self::Location,
             GoalAction::Destination => Self::Destination,
             GoalAction::BuildFields => Self::BuildFields,
-            GoalAction::BuildSiteTaken => Self::BuildSiteTaken,
             _ => return None,
         })
     }
@@ -1664,9 +1693,6 @@ impl BuildRead {
                 io.i[2] = s.node as i64;
                 io.i[3] = s.class as i64;
                 return s.target.object() as i64;
-            }
-            Self::BuildSiteTaken => {
-                return i64::from(host.site_taken(s.target.object(), s.player, s.target_type));
             }
         }
         0
@@ -1874,6 +1900,15 @@ pub(crate) mod tests {
     }
 
     impl Construction for World {
+        fn gate_side_part(&self, _target: u64) -> bool {
+            false
+        }
+        fn footprint_clear(&self, _site: &Build) -> bool {
+            self.clear
+        }
+        fn site_free(&self, _site: &Build) -> bool {
+            self.clear
+        }
         fn command(&mut self, worker: u64) -> i64 {
             self.unit_command(worker)
         }
@@ -1997,7 +2032,7 @@ pub(crate) mod tests {
             if matches!(answer, SiteAnswer::Repair { .. }) {
                 put(check.goal, b);
             }
-            answer.resolve(check.worker, self)
+            answer.resolve(check.worker, self).finish(self)
         }
         fn advance_work(&mut self, phase: WorkPhase) -> Option<WorkPause> {
             phase.advance(self)
@@ -2066,9 +2101,6 @@ pub(crate) mod tests {
         fn gather_near(&mut self, u: u64, t: u64) {
             self.log.push(format!("gather near {u:x} {t:x}"));
         }
-        fn gate_side_part(&mut self, _t: u64) -> bool {
-            false
-        }
         fn build_event(&mut self, goal: u64) {
             let b = state(self, goal);
             let (p, t, r) = (b.player, b.target.object(), b.repair);
@@ -2076,15 +2108,6 @@ pub(crate) mod tests {
         }
         fn abandon_building(&mut self, u: u64, t: u64) {
             self.log.push(format!("abandoned {u:x} {t:x}"));
-        }
-        fn site_taken(&mut self, _t: u64, _p: u64, _k: i32) -> bool {
-            true
-        }
-        fn footprint_clear(&mut self, _t: u64, _p: u64, _k: i32) -> bool {
-            self.clear
-        }
-        fn site_free(&mut self, _t: u64, _p: u64, _k: i32) -> bool {
-            self.clear
         }
         fn prepare_step(&mut self, step: BuildStep) -> Option<BuildAction> {
             step.advance(self)
@@ -2677,6 +2700,30 @@ pub(crate) mod tests {
         w.log.clear();
         assert!(evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w));
         assert_eq!(w.log, ["complete 200 100 11", "effect 200 100000", "production 200 0", "fill 100"]);
+        destroy(g, &mut w);
+    }
+
+    #[test]
+    fn gate_checks_follow_the_complex_and_blocked_farms_do_not_send_clear_orders() {
+        let mut w = world();
+        let g = goal(&mut w);
+        let gate = 0x300;
+        w.unit(B).category = CATEGORY_GATE;
+        w.unit(B).complex = gate;
+        w.unit(gate).command = ACTION_CLOSED;
+        assert!(!evaluate(g, W, TRIGGER_REPAIR_IS_SPECIAL_UNIT, &mut w));
+        w.unit(gate).command = 0;
+        assert!(evaluate(g, W, TRIGGER_REPAIR_IS_SPECIAL_UNIT, &mut w));
+        w.log.clear();
+        for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+            w.unit(B).unit_type = kind;
+            assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w));
+        }
+        assert!(w.log.is_empty());
+        assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_VALID, &mut w));
+        w.clear = true;
+        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_VALID, &mut w));
+        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w));
         destroy(g, &mut w);
     }
 
