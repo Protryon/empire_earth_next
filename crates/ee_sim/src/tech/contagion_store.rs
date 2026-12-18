@@ -624,25 +624,14 @@ impl EeContagionHelper {
         // Apply can kill another held unit. Recheck each one after the last
         // operation and revisit the same index after erasing a dead unit.
         let mut index = 0;
-        while let Some(&unit) = self.units.get(index) {
+        while index < self.units.len() {
             let functor = w.io.functor(self.functor);
             #[cfg(not(test))]
             let cast = w.io.cast(self.calamity);
-            let (alive, tick) = crate::units::step::UnitStep::with_world(owner, unit, |step| {
-                let row = step.key.and_then(|key| step.world.units().get(key));
-                let alive = row.is_some_and(|unit| unit.unit.mHitPoints > 0);
-                let complex = row.and_then(|unit| unit.unit.mComplexUnit);
-                let tag = if alive { EE_CONTAGION_EVENT_APPLY } else { EE_CONTAGION_EVENT_REMOVE };
-                w.capture_in(step.world, ContagionEvent { tag, unit: step.id as i32, ..Default::default() });
-                if alive {
-                    (true, functor.apply_step(step))
-                } else {
-                    if let Some(cx) = complex {
-                        mark_complex(step.world.units_mut(), cx, self.class_flags, false);
-                    }
-                    (false, None)
-                }
-            });
+            let Some((_unit, alive, tick)) = owner.update(|world| self.advance_held(world, w, functor, &mut index))
+            else {
+                break;
+            };
             if !alive {
                 self.release_at(w, index, 0);
                 continue;
@@ -654,12 +643,44 @@ impl EeContagionHelper {
             #[cfg(test)]
             {
                 let _ = tick;
-                w.apply(self.functor, unit, self.calamity, elapsed);
+                w.apply(self.functor, _unit, self.calamity, elapsed);
             }
             index += 1;
         }
         self.fields.mTimeSinceLastSpread = since_spread;
         self.fields.mTimeSinceLastUpdate = since_update;
+    }
+
+    /// The held list stays borrowed through quiet ticks. A delivery, cure
+    /// or combat call can change any later victim and the spell parameters.
+    fn advance_held<W: ContagionRuntime>(
+        &self,
+        world: &mut crate::World,
+        w: &mut ContagionSession<'_, W>,
+        functor: super::contagion_functor::ContagionFunctor,
+        index: &mut usize,
+    ) -> Option<(u64, bool, Option<super::contagion_functor::Pending>)> {
+        while let Some(&unit) = self.units.get(*index) {
+            let step = crate::units::step::UnitStep::for_tick(world, unit);
+            let row = step.key.and_then(|key| step.world.units().get(key));
+            let alive = row.is_some_and(|unit| unit.unit.mHitPoints > 0);
+            let complex = row.and_then(|unit| unit.unit.mComplexUnit);
+            let tag = if alive { EE_CONTAGION_EVENT_APPLY } else { EE_CONTAGION_EVENT_REMOVE };
+            w.capture_in(step.world, ContagionEvent { tag, unit: step.id as i32, ..Default::default() });
+            if !alive {
+                if let Some(cx) = complex {
+                    mark_complex(step.world.units_mut(), cx, self.class_flags, false);
+                }
+                return Some((unit, false, None));
+            }
+            let tick = functor.apply_step(step);
+            // Fixtures record an Apply callback even on a silent tick.
+            if cfg!(test) || tick.is_some() || world.has_outputs() {
+                return Some((unit, true, tick));
+            }
+            *index += 1;
+        }
+        None
     }
 
     /// A previous infection can change the next candidate's immunity or

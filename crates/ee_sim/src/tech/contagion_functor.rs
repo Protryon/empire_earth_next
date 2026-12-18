@@ -235,11 +235,16 @@ impl Victim {
 #[derive(Debug, PartialEq)]
 enum AfterEffect {
     Done,
-    Fire { damage: i32, reserved: Option<EffectHandle> },
+    Fire {
+        damage: i32,
+        reserved: Option<EffectHandle>,
+    },
     TickDamage(i32),
     Plague,
     Morale,
     MindControl,
+    #[cfg(not(test))]
+    Enable(u64),
 }
 
 struct Tick {
@@ -396,12 +401,12 @@ enum FollowUp {
         unit: u64,
         damage: i32,
     },
-    Disable(u64),
-    #[cfg(not(test))]
-    Free {
+    Halt {
         cx: u64,
-        alive: bool,
+        change: Option<(u64, i64)>,
     },
+    #[cfg(not(test))]
+    Free(u64),
 }
 
 impl Victim {
@@ -440,7 +445,13 @@ impl Victim {
                 let cx = &mut complex?.complex;
                 cx.mNegativeMorale = cx.mNegativeMorale.wrapping_add(1);
             }
-            AfterEffect::MindControl => return Some(FollowUp::Disable(complex?.as_handle())),
+            AfterEffect::MindControl => {
+                let cx = complex?.as_handle();
+                let change = UnitStep::for_tick(step.world, cx).disable(0x1a);
+                return Some(FollowUp::Halt { cx, change });
+            }
+            #[cfg(not(test))]
+            AfterEffect::Enable(cx) => UnitStep::for_tick(step.world, cx).enable(0),
         }
         None
     }
@@ -472,6 +483,11 @@ mod live {
         Cure(u32),
     }
 
+    enum Work {
+        Begin(u64, Visit),
+        Resume(Pending),
+    }
+
     impl ContagionFunctor {
         fn visit_in(self, step: UnitStep<'_>, cast: Cast, visit: Visit) -> Option<Pending> {
             match visit {
@@ -492,19 +508,16 @@ mod live {
                     }
                     step.world.contagion_event(ContagionEvent::Cure { id: step.id });
                     let (cx, alive) = self.cure_in(step.world, victim)?;
-                    Some(Pending { victim, pause: Pause::Command(FollowUp::Free { cx, alive }) })
+                    if !alive {
+                        return Tick { victim, after: AfterEffect::Enable(cx) }.advance(step, false);
+                    }
+                    Some(Pending { victim, pause: Pause::Command(FollowUp::Free(cx)) })
                 }
             }
         }
 
-        fn visit(self, owner: &dyn GameWorld, unit: u64, cast: Cast, visit: Visit) {
-            if let Some(pending) = UnitStep::with_world(owner, unit, |step| self.visit_in(step, cast, visit)) {
-                self.finish_tick(owner, cast, pending);
-            }
-        }
-
         pub fn infect(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
-            self.visit(owner, unit, cast, Visit::Infect);
+            self.run(owner, cast, Work::Begin(unit, Visit::Infect));
         }
 
         /// Return the freed unit only for mind control. All other cures are
@@ -541,62 +554,80 @@ mod live {
         }
 
         pub(in crate::tech) fn cure_marked(self, owner: &dyn GameWorld, unit: u64, flags: u32) {
-            self.visit(owner, unit, Cast::default(), Visit::Cure(flags));
+            self.run(owner, Cast::default(), Work::Begin(unit, Visit::Cure(flags)));
         }
 
-        fn free(owner: &dyn GameWorld, victim: Victim, cx: u64, alive: bool) {
-            let mut game = cu_body::game::Game::for_owner(owner);
-            if alive {
-                clear_orders(owner, cx);
-                cu_body::start_action(&mut game, cx, 5000);
-                // Recheck the original generation after the action callbacks.
-                let class = rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()));
-                if let Some(Some(class)) = class {
-                    uck_kinds::game::action_changed_in(owner, class, cx);
-                }
-            } else {
-                cu_misc::set_disabled(&mut game, cx, false, 0);
+        fn free(owner: &dyn GameWorld, victim: Victim, cx: u64) {
+            clear_orders(owner, cx);
+            cu_body::start_action(&mut cu_body::game::Game::for_owner(owner), cx, 5000);
+            let class = rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()));
+            if let Some(Some(class)) = class {
+                uck_kinds::game::action_changed_in(owner, class, cx);
             }
         }
 
         /// Apply one standalone tick. The manager already holds the World
         /// when selecting a victim and calls the two phases directly.
         pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
-            self.visit(owner, unit, cast, Visit::Apply);
+            self.run(owner, cast, Work::Begin(unit, Visit::Apply));
         }
 
         pub(in crate::tech) fn finish_tick(self, owner: &dyn GameWorld, cast: Cast, pending: Pending) {
-            let Pending { victim, pause } = pending;
-            let resume = |after| {
-                let original = crate::units::step::StepUnit::Retained(victim.key);
-                UnitStep::with_world(owner, original, |step| victim.finish_in(step, after))
-            };
-            // Plague must mark the complex part after a hit even if delivery
-            // removed the original recipient before combat could run.
-            let plague = self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE
-                && matches!(pause, Pause::Delivery(AfterEffect::TickDamage(_)) | Pause::Command(FollowUp::Hit { .. }));
-            let command = match pause {
-                Pause::Delivery(after) => resume(after),
-                Pause::Command(command) => Some(command),
-            };
-            match command {
-                Some(FollowUp::Hit { unit, damage }) => eu_hit::game::run_take_hit(
-                    owner,
-                    (unit, cast.caster),
-                    i64::from(damage),
-                    cast.player,
-                    i64::from(self.fields.mMode),
-                ),
-                Some(FollowUp::Disable(cx)) => {
-                    let mut game = cu_body::game::Game::for_owner(owner);
-                    cu_misc::set_disabled(&mut game, cx, true, 0x1a);
-                    cu_misc::halt(&mut game, cx);
+            self.run(owner, cast, Work::Resume(pending));
+        }
+
+        fn advance(self, world: &mut World, cast: Cast, work: Work) -> Option<Pending> {
+            match work {
+                Work::Begin(unit, visit) => self.visit_in(UnitStep::for_tick(world, unit), cast, visit),
+                Work::Resume(Pending { victim, pause: Pause::Delivery(after) }) => {
+                    let mark =
+                        self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE && matches!(after, AfterEffect::TickDamage(_));
+                    let command = victim.finish_in(UnitStep::retained(world, victim.key), after);
+                    if command.is_none() && mark {
+                        // Delivery removed the part but its complex unit can survive.
+                        victim.finish_in(UnitStep::retained(world, victim.key), AfterEffect::Plague);
+                    }
+                    Some(Pending { victim, pause: Pause::Command(command?) })
                 }
-                Some(FollowUp::Free { cx, alive }) => Self::free(owner, victim, cx, alive),
-                None => {}
+                Work::Resume(Pending { pause: Pause::Command(_), .. }) => unreachable!("commands run after delivery"),
             }
-            if plague {
-                resume(AfterEffect::Plague);
+        }
+
+        fn run(self, owner: &dyn GameWorld, cast: Cast, mut work: Work) {
+            loop {
+                match work {
+                    Work::Resume(Pending { victim, pause: Pause::Command(command) }) => {
+                        match command {
+                            FollowUp::Hit { unit, damage } => {
+                                eu_hit::game::run_take_hit(
+                                    owner,
+                                    (unit, cast.caster),
+                                    i64::from(damage),
+                                    cast.player,
+                                    i64::from(self.fields.mMode),
+                                );
+                                if self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE {
+                                    work =
+                                        Work::Resume(Pending { victim, pause: Pause::Delivery(AfterEffect::Plague) });
+                                    continue;
+                                }
+                            }
+                            FollowUp::Halt { cx, change } => {
+                                let mut game = cu_body::game::Game::for_owner(owner);
+                                if let Some(airport) = change {
+                                    cu_misc::finish_disabled(&mut game, airport, 0x1a);
+                                }
+                                cu_misc::halt(&mut game, cx);
+                            }
+                            FollowUp::Free(cx) => Self::free(owner, victim, cx),
+                        }
+                        return;
+                    }
+                    phase => {
+                        let Some(next) = owner.update(|world| self.advance(world, cast, phase)) else { return };
+                        work = Work::Resume(next);
+                    }
+                }
             }
         }
     }
