@@ -2143,6 +2143,8 @@ pub struct ClusterBatch {
     next: Option<ClusterRequest>,
 }
 
+type PathStart = std::ops::ControlFlow<([f32; 3], ClusterBatch), (PathTarget, Option<Vec<u64>>)>;
+
 impl ClusterBatch {
     /// Keep the original member order across a goal callback, then sample
     /// the first cluster from the same records as the refreshed tiles.
@@ -2152,7 +2154,7 @@ impl ClusterBatch {
         g: G,
         subset: Option<&[u64]>,
         resolved: Option<&([f32; 3], Option<Vec<u64>>)>,
-    ) -> std::ops::ControlFlow<([f32; 3], Self), (PathTarget, Option<Vec<u64>>)> {
+    ) -> PathStart {
         use std::ops::ControlFlow::{Break, Continue};
         let (location, members) = if let Some((location, all)) = resolved {
             (*location, subset.or(all.as_deref()).expect("path request members"))

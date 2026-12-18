@@ -946,8 +946,9 @@ fn live_group_finishes_requests_even_without_a_path_manager() {
     use crate::units::group_host::OwnedGroups;
     use crate::world::game_hooks::TestOwner;
     let owner = TestOwner::default();
-    let mut host = OwnedGroups::for_owner(&owner);
-    let (group, request, path) = host.update_world(|world| {
+    let arena: &dyn crate::world::game_hooks::GameWorld = &owner;
+    let mut host = OwnedGroups::for_owner(arena);
+    let (group, request, path) = arena.update(|world| {
         let mut member = Box::new(crate::world::Unit::new(true));
         member.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, unit) = world.units_mut().insert(member, true);
@@ -960,12 +961,12 @@ fn live_group_finishes_requests_even_without_a_path_manager() {
     let crate::astar::pm::PathCall::RequestPath { flags, .. } = request.call((2, 1)) else { unreachable!() };
     assert_eq!(flags.flags, [true; 17]);
     assert!(host.request_cluster(group, request, (2, 1), &mut ClusterBatch::default()).is_none());
-    host.inspect(|world, _| {
+    arena.inspect(|world| {
         assert!(requests(world, group).is_empty());
         assert_eq!(request::get_in(world, path).unwrap().references(), 1);
     });
     host.cancel_and_release(path);
-    assert!(host.inspect(|world, _| request::get_in(world, path).is_none()));
+    assert!(arena.inspect(|world| request::get_in(world, path).is_none()));
 }
 
 #[test]
