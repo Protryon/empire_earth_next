@@ -171,10 +171,13 @@ fn a_mismatched_last_class_or_alias_rejects_all_upgrades_before_installing() {
 fn upgrade_sections_reject_truncation_bad_flags_and_unbound_records() {
     let mut bytes = save(fixture().0).unwrap();
     assert!(MatchArchive::decode(&bytes[..bytes.len() - 1]).is_err());
-    *bytes.last_mut().unwrap() = 2;
-    assert_eq!(MatchArchive::decode(&bytes).err(), Some("invalid upgrade flag"));
-    *bytes.last_mut().unwrap() = 0;
     let start = bytes.windows(5).position(|b| b == b"EEUP\x01").unwrap();
+    let size = u32::from_le_bytes(bytes[start - 4..start].try_into().unwrap()) as usize;
+    let flag = start + size - 1;
+    let original = bytes[flag];
+    bytes[flag] = 2;
+    assert_eq!(MatchArchive::decode(&bytes).err(), Some("invalid upgrade flag"));
+    bytes[flag] = original;
     // First table entry cannot refer to an as-yet unnumbered record.
     bytes[start + 11..start + 15].copy_from_slice(&2u32.to_le_bytes());
     assert_eq!(MatchArchive::decode(&bytes).err(), Some("invalid upgrade record reference"));
