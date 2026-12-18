@@ -219,7 +219,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
 
     /// The Internet screen's model, its texts the lobby's (`texts`).
     pub fn internet_snapshot(&mut self, mut texts: wi::Texts) -> wi::Snapshot {
-        texts.password_desc = problem::password_rule(&texts.password_desc);
+        problem::service_hints(&self.language, &mut texts);
         let view = self.view;
         let state = self.backend.state().clone();
         let me = state.me().cloned();
