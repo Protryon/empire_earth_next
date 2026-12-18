@@ -4046,7 +4046,6 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         let mut world = World::new();
         roster.install(&mut world).unwrap();
         world.set_standalone_rate(1, 1.);
-        world.publish_clock();
         world.start_offline_projectiles();
         let mut definition = UnitClass::new();
         definition.fields.mIsComplex = 1;
