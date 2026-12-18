@@ -1498,7 +1498,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
             *v = s.h.fanaticism_param(k as i64 + 1);
         }
         let left = (s.h.read_record(s.unit, Query::CloakTime) as u32).wrapping_sub(s.h.game_time(s.unit));
-        c = FanaticismColors::sample(now, left, period, p);
+        c = FanaticismColors::sample(now, left, period, p)?;
     }
     s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::Color(c.tint()));
     changed.then_some(c)
@@ -1571,17 +1571,23 @@ pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::U
 }
 
 impl FanaticismColors {
-    fn sample(now: u32, left: u32, period: i32, p: [f32; 6]) -> Self {
+    fn sample(now: u32, left: u32, period: i32, p: [f32; 6]) -> Option<Self> {
+        // Headless sessions can lack this visual effect. Leave the unit's
+        // color and the last valid palette untouched until a row is loaded.
+        if period <= 0 {
+            return None;
+        }
+        let period = period as u32;
         let cloaked = [p[0], p[1], p[2]];
         let base = [p[3], p[4], p[5]];
-        let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
+        let mut phase = left % (period * 2);
         if phase > period {
             phase = period * 2 - phase;
         }
         let fraction = phase as f32 / period as f32;
         let rest = 1.0 - fraction;
         let color = std::array::from_fn(|k| base[k] * rest + cloaked[k] * fraction);
-        Self { cloaked, base, color, time: now }
+        Some(Self { cloaked, base, color, time: now })
     }
 
     fn tint(self) -> ee_base::math::types::GeColor {
@@ -1652,7 +1658,7 @@ impl PulseSample {
         if Some(self.key) != step.key {
             return;
         }
-        let colors = FanaticismColors::sample(self.now, self.left, period, params);
+        let Some(colors) = FanaticismColors::sample(self.now, self.left, period, params) else { return };
         crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
         step.world.fanaticism_colors = colors;
     }
