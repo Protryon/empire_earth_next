@@ -53,9 +53,7 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
         start_action(owner, clone) as i64,
     );
     // The goal or action may have changed the helper's class.
-    if let Some(class) = rec::with_unit_class_in(owner, helper, |_, class| class.as_handle()) {
-        crate::units::uck_kinds::game::action_for_owner(owner, class, helper);
-    }
+    crate::units::uck_kinds::game::current_action(owner, helper, true);
 }
 
 /// `mHelpGoal->GetStartAction()`
