@@ -130,7 +130,7 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
     set(17);
     let handle = f.soldier_addr as u64;
     assert!(
-        crate::world::game_hooks::with_world_mut(|world| InfluenceChange::Place.prepare_in(world, handle)).is_none(),
+        !crate::world::game_hooks::with_world_mut(|world| InfluenceChange::Place.apply_in(world, handle)),
         "no published influence table"
     );
     let place = read(InfluenceChange::Place).unwrap();
@@ -197,14 +197,14 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     };
     assert_eq!(snapshot(&mut world), (0, 0));
     world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(1);
-    assert!(InfluenceChange::Place.prepare_in(&mut world, handle).is_none());
+    assert!(InfluenceChange::Place.apply_in(&mut world, handle));
     assert_eq!(snapshot(&mut world), (7, 0));
     let matches_placement =
         |w: &crate::World| w.map().unwrap().standalone_influence.as_ref().unwrap().matches_placement(w);
     assert!(matches_placement(&world));
-    assert!(InfluenceChange::Leave.prepare_in(&mut world, handle).is_none());
+    assert!(InfluenceChange::Leave.apply_in(&mut world, handle));
     assert!(!matches_placement(&world));
-    assert!(InfluenceChange::Enter(11, 2).prepare_in(&mut world, handle).is_none());
+    assert!(InfluenceChange::Enter(11, 2).apply_in(&mut world, handle));
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.rts.mTileX = 11;
     unit.rts.mTile = Some(TilePos::new(11, 2));
@@ -213,7 +213,7 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     world.map_mut().unwrap().init_unit_regions(6, 3);
     assert!(world.map().unwrap().standalone_influence.is_none());
     assert_eq!(snapshot(&mut world), (0, 7));
-    assert!(InfluenceChange::Remove.prepare_in(&mut world, handle).is_none());
+    assert!(InfluenceChange::Remove.apply_in(&mut world, handle));
     assert_eq!(snapshot(&mut world), (0, 0));
     let map = world.remove_map(map_handle).unwrap();
     world.install_map(map);

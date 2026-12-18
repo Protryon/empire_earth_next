@@ -371,8 +371,8 @@ mod game {
     use std::sync::atomic::{AtomicI32, Ordering};
 
     use super::{lobby_lock, lobby_unlock, prefs, reset, shell, take_end, Dialog, End, Run, OPEN, SHOWN};
+    use crate::commands::queue::LobbyTransition;
     use crate::gamecpp::globals::{get, have};
-    use crate::screens::actions::LobbyTransition;
     use ee_base::input::system as input;
     use ee_base::plat_winit::{self as plat, GameWindow};
 
@@ -396,7 +396,7 @@ mod game {
     }
 
     fn game_window() -> usize {
-        crate::screens::obj_direct::game_window_os(get!(gGameWindow) as usize)
+        crate::ui_host::obj_direct::game_window_os(get!(gGameWindow) as usize)
     }
 
     fn client_size() -> [i32; 2] {
@@ -524,7 +524,7 @@ mod game {
             Some(End::Leave) => close(),
             Some(End::Launched { hosted }) => {
                 if hosted {
-                    crate::screens::actions_ffi::post_lobby(LobbyTransition::StartHostedGame);
+                    crate::commands::runtime::post_lobby(LobbyTransition::StartHostedGame);
                 }
                 lobby_music(false);
                 hide();
@@ -550,7 +550,7 @@ mod game {
 
     /// The game's form closed after a launched game: the lobby's return queued after the summary's swap.
     pub fn post_return_from_game() {
-        crate::screens::actions_ffi::post_lobby(LobbyTransition::ReturnFromGame);
+        crate::commands::runtime::post_lobby(LobbyTransition::ReturnFromGame);
     }
 
     /// A lobby transition the user interface thread runs.

@@ -1,5 +1,5 @@
 //! Scenario localization and text stream ownership at the editor boundary.
-use crate::screens::panel_groups::{c_printf, PrintArg};
+use crate::hud::panel_groups::{c_printf, PrintArg};
 use ee_sim::scenario::text_file::{Action, ErrorArgs, Transfer};
 
 pub(crate) fn transfer_text(

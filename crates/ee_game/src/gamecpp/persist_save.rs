@@ -346,7 +346,7 @@ pub fn ee_gamecpp_ps_load_from_directory(
         r = PF_FAILED;
     }
     if resume {
-        crate::screens::ui_objects::ui_resume_graphics();
+        crate::ui_runtime::ui_objects::ui_resume_graphics();
     }
     r as i32
 }
@@ -582,7 +582,7 @@ fn reload_saved_game(
     super::state::ee_gamecpp_state_clear(owner, st as *mut c_void, sim_world);
     let Some((owner, source)) = loader_load(st, file, sim_world, world_cell) else { return PS_NOT_LOADED };
     if crate::gamecpp::records::state_record(st).mIsLoadedGame {
-        if !crate::screens::ui_objects::editor_form().is_null() {
+        if !crate::ui_runtime::ui_objects::editor_form().is_null() {
             super::ui_editor_clear_selection(sim_world);
         }
         let queue = owner.shared().preload.clone();
@@ -626,7 +626,7 @@ pub(crate) fn ll_missing_count() -> u32 {
 pub(crate) fn lobby_missing_add(index: u32) {
     let mut line = missing()[index as usize].clone();
     line.push(b'\n');
-    let target = crate::screens::str_direct::scratch(crate::screens::scratch::WideSlot::kScratchLobbyMissing);
+    let target = crate::ui_host::str_direct::scratch(crate::ui_host::scratch::WideSlot::kScratchLobbyMissing);
     super::wstr::append(target as P, &line);
 }
 
@@ -646,8 +646,8 @@ pub fn ee_gamecpp_ps_check_saved_options(
     mut all_found: bool,
     count: i32,
 ) -> bool {
-    use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
-    let string = |id: i64| crate::screens::game_calls::string(id as u32);
+    use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
+    let string = |id: i64| crate::ui_host::game_calls::string(id as u32);
     let (saved, current) = (saved as P, current as P);
     let (mut humans, mut computers, mut lobby) = (Vec::new(), Vec::new(), Vec::new());
     let mut out: Vec<Vec<u8>> = Vec::new();
@@ -843,7 +843,7 @@ fn load_game(
     let mut result = None;
     super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).write_lock();
     super::state::ee_gamecpp_state_init(st as *mut c_void);
-    if crate::screens::ui_objects::in_scenario_editor() {
+    if crate::ui_runtime::ui_objects::in_scenario_editor() {
         crate::gamecpp::records::edit_state(st, |r| r.mInScenarioEditor = true);
     }
     if super::persist_parts::load_save_header(header.0, memory, sim_world) == PF_OK {
@@ -933,7 +933,7 @@ fn restore_persistents(
     let n = tags.len();
     let mut i = 0;
     while i < n && r == PF_OK {
-        crate::screens::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
+        crate::ui_runtime::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
         let mut item: P = 0;
         r = read_persistent(file, &mut item, destination, sim_world);
         if r != PF_OK {

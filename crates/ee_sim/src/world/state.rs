@@ -34,6 +34,8 @@ use std::collections::HashMap;
 pub struct World {
     /// Stable RTS record bound at game registration. Standalone worlds have no game record.
     pub(super) published_rts: Option<super::view::PublishedWorld>,
+    /// The live game's region totals. Standalone maps keep their lazy placement cache separately.
+    pub(crate) live_influence: Option<crate::cp::influence::EeCpInfluence>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
     /// Shared across all upgrades and game resets, like the database they protect.
@@ -312,6 +314,7 @@ impl World {
             clock_spare: None,
             shared,
             published_rts: None,
+            live_influence: None,
             ai_session,
             llm: Default::default(),
             ai_inbox: Default::default(),
@@ -380,6 +383,7 @@ impl World {
     /// Resets all world state between games.
     pub fn clear(&mut self) {
         self.abandon_load();
+        self.clear_influence_table();
         self.outputs.clear();
         for id in self.voices.drain() {
             use crate::units::audio::{Audio, VoiceAction};

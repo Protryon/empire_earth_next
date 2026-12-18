@@ -1,0 +1,49 @@
+//! The campaign editor's model over its host (`campaign_model.rs`; `campaign_model_calls.rs` over
+//! `UI Events/EEScreens.cpp`'s shims: the edited `EECampaign` and the files). The editor's events reach the model through
+//! [`call`], [`text`] and [`put`] (their host answers the model's ops here, before C++).
+
+use std::sync::Mutex;
+
+use crate::menu::campaign_model::{CampaignModel, CampaignModelHost};
+
+/// The model (the original's `gCampaignEditor` but its campaign). No host op re-enters the editor's events, so the
+/// lock is held across the model's host calls.
+static MODEL: Mutex<CampaignModel> = Mutex::new(CampaignModel {
+    campaigns: Vec::new(),
+    available: Vec::new(),
+    password: Vec::new(),
+    is_new: false,
+    password_entered: false,
+    error: Vec::new(),
+    list_ok: false,
+});
+
+struct Cpp;
+
+impl CampaignModelHost for Cpp {
+    fn call(&mut self, op: u32, a: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+        crate::menu::campaign_model_calls::call(&mut crate::ui_host::game_cpp::Ffi, op, a, text, sim_world)
+    }
+    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+        crate::menu::campaign_model_calls::text(&mut crate::ui_host::game_cpp::Ffi, which, arg)
+    }
+}
+
+fn model() -> std::sync::MutexGuard<'static, CampaignModel> {
+    MODEL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The model's answer to an editor call (`EE_SCREENS_GAME_CE_*`); `None` for the toolkit's and the other calls.
+pub(crate) fn call(op: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+    model().op(&mut Cpp, op, sim_world)
+}
+
+/// The model's text (`EE_SCREENS_TEXT_CE_FIELD`, `_LIST`, `_ERROR`); `None` for another.
+pub(crate) fn text(which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+    model().text(&mut Cpp, which, arg, sim_world)
+}
+
+/// The model's put (`EE_SCREENS_TEXT_CE_SET_FIELD` .. `_LOAD`); `None` for another.
+pub(crate) fn put(which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> Option<u32> {
+    model().put(&mut Cpp, which, arg, text, sim_world)
+}

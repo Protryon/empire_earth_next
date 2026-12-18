@@ -64,7 +64,7 @@ impl RealAuditHost {
     }
 }
 
-impl crate::screens::menus::MenuHost for RealAuditHost {
+impl crate::menu::menus::MenuHost for RealAuditHost {
     fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
     fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
@@ -82,18 +82,18 @@ impl crate::screens::menus::MenuHost for RealAuditHost {
         Some(self.real_str(id).into_bytes())
     }
     fn message(&mut self, _text: &[u8], _last: bool, _sim_world: &mut ee_sim::World) {}
-    fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    fn text(&mut self, _: crate::menu::menus::MenuText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         b"v2.00".to_vec()
     }
-    fn set_campaign(&mut self, _which: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn set_campaign(&mut self, _: crate::menu::menus::CampaignField, _text: &[u8], _sim_world: &mut ee_sim::World) {}
     fn campaign_info(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
         Some((b"Greek Campaign".to_vec(), b"Rise of Hellas".to_vec()))
     }
     fn set_player_name(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) {}
-    fn call_with(&mut self, _op: u32, _arg: u32, _sim_world: &mut ee_sim::World) {}
+    fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
     fn lobby_fill(
         &mut self,
-        _slots: &[crate::screens::single_player::EeScreensSinglePlayerSlot; 16],
+        _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
         _h: &[u8],
         _c: &[u8],
         _sim_world: &ee_sim::World,
@@ -102,13 +102,13 @@ impl crate::screens::menus::MenuHost for RealAuditHost {
     fn start_local_server(&mut self, _human: &[u8], _sim_world: &mut ee_sim::World) {}
 }
 
-impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
+impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![30145, 30145], 30145)
     }
 
     fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        use crate::screens::lobby_form::*;
+        use crate::lobby::lobby_form::*;
         if op == EE_SCREENS_GAME_LE_RULE {
             match a {
                 EE_SCREENS_LE_RULE_ENGINES => 2,
@@ -154,8 +154,8 @@ impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
         _source: u32,
         index: u32,
         _sim_world: &ee_sim::World,
-    ) -> crate::screens::lobby_form::LobbyPlayer {
-        let mut p = crate::screens::lobby_form::LobbyPlayer::default();
+    ) -> crate::lobby::lobby_form::LobbyPlayer {
+        let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
         p.r.kind = if index == 0 { 1 } else { 0 };
         p.r.is_local = index == 0;
         p.r.citizens = 5;
@@ -166,7 +166,7 @@ impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
         &mut self,
         _source: u32,
         _index: u32,
-        _player: &crate::screens::lobby_form::LobbyPlayer,
+        _player: &crate::lobby::lobby_form::LobbyPlayer,
         _sim_world: &ee_sim::World,
     ) {
     }
@@ -174,12 +174,12 @@ impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
         &mut self,
         _source: u32,
         _sim_world: &ee_sim::World,
-    ) -> crate::screens::lobby_form::EeScreensLobbyOptionsRecord {
-        crate::screens::lobby_form::EeScreensLobbyOptionsRecord::default()
+    ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
+        crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()
     }
 }
 
-impl crate::screens::settings_form::SettingsHost for RealAuditHost {
+impl crate::menu::settings_form::SettingsHost for RealAuditHost {
     fn group(&mut self, _form: Option<u32>, _group: u32, _enable: bool) {}
     fn background(&mut self, _form: Option<u32>, _id: u32, _visible: bool) {}
     fn checkbox(&mut self, _control: u32) -> bool {
@@ -240,26 +240,26 @@ impl crate::screens::settings_form::SettingsHost for RealAuditHost {
     fn call_with(&mut self, _op: u32, _a: u32, _b: u32, _sim_world: &mut ee_sim::World) -> u32 {
         1
     }
-    fn settings(&mut self, _defaults: bool) -> crate::screens::settings_form::EeScreensSettingsRecord {
-        crate::screens::settings_form::EeScreensSettingsRecord::default()
+    fn settings(&mut self, _defaults: bool) -> crate::menu::settings_form::EeScreensSettingsRecord {
+        crate::menu::settings_form::EeScreensSettingsRecord::default()
     }
-    fn put_settings(&mut self, _settings: &crate::screens::settings_form::EeScreensSettingsRecord) {}
+    fn put_settings(&mut self, _settings: &crate::menu::settings_form::EeScreensSettingsRecord) {}
     fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         b"Default Audio\0".to_vec()
     }
     fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
-    fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::screens::settings::EeScreensVideoMode> {
+    fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
         Vec::new()
     }
-    fn current_mode(&mut self, _screen: u32) -> crate::screens::settings::EeScreensVideoMode {
-        crate::screens::settings::EeScreensVideoMode::default()
+    fn current_mode(&mut self, _screen: u32) -> crate::menu::settings::EeScreensVideoMode {
+        crate::menu::settings::EeScreensVideoMode::default()
     }
     fn game_size(&mut self, _percent: u32, _windowed: bool) -> (u32, u32) {
         (1024, 768)
     }
 }
 
-impl crate::screens::main_game_options::OptionsHost for RealAuditHost {
+impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
@@ -269,16 +269,16 @@ impl crate::screens::main_game_options::OptionsHost for RealAuditHost {
     }
 }
 
-impl crate::screens::chat::ChatHost for RealAuditHost {
+impl crate::menu::chat::ChatHost for RealAuditHost {
     fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        if op == crate::screens::chat::EE_SCREENS_GAME_CL_COUNT {
+        if op == crate::menu::chat::EE_SCREENS_GAME_CL_COUNT {
             2
         } else {
             0
         }
     }
     fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        if which == crate::screens::chat::EE_SCREENS_TEXT_CL_NAME {
+        if which == crate::menu::chat::EE_SCREENS_TEXT_CL_NAME {
             format!("Player {}", arg + 1).into_bytes()
         } else {
             format!("Attack at dawn ({})!", arg + 1).into_bytes()
@@ -290,12 +290,12 @@ impl crate::screens::chat::ChatHost for RealAuditHost {
     }
 }
 
-impl crate::screens::post_game::PostGameHost for RealAuditHost {
+impl crate::menu::post_game::PostGameHost for RealAuditHost {
     fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
     fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        if which == crate::screens::menus::EE_SCREENS_TEXT_STRING {
+        if which == crate::menu::menus::EE_SCREENS_TEXT_STRING {
             Some(self.real_str(arg).into_bytes())
         } else {
             Some(format!("Player {}", arg + 1).into_bytes())
@@ -304,8 +304,8 @@ impl crate::screens::post_game::PostGameHost for RealAuditHost {
     fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
-    fn history(&mut self, _sim_world: &ee_sim::World) -> crate::screens::post_game::EeScreensPgsHistory {
-        crate::screens::post_game::EeScreensPgsHistory {
+    fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {
+        crate::menu::post_game::EeScreensPgsHistory {
             records: 0,
             start_time: 0,
             end_time: 600,
@@ -321,7 +321,7 @@ impl crate::screens::post_game::PostGameHost for RealAuditHost {
     fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
         unreachable!("records == 0")
     }
-    fn record(&mut self, _index: u32) -> crate::screens::post_game::EeScreensPgsRecord {
+    fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
         unreachable!("records == 0")
     }
 }

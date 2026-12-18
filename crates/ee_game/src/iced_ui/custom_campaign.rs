@@ -1,7 +1,7 @@
 //! The Custom Campaign Picker dialog (form 34, `choose_custom_campaign_form`) in iced: the ornate silver panel
 //! (`EEGenericBack`), centered title, custom campaign list with blue selection highlight, scrollable campaign
 //! description pane, and OK / Cancel buttons. All selections and button presses dispatch through
-//! `screens::custom_campaign`.
+//! `menu::custom_campaign`.
 
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
@@ -10,7 +10,7 @@ use iced_widget::{button, column, container, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::custom_campaign::{CC_DESCRIPTION, EE_SCREENS_CC_CANCEL, EE_SCREENS_CC_OK, EE_SCREENS_CC_SELECT};
+use crate::menu::custom_campaign::{CC_DESCRIPTION, EE_SCREENS_CC_CANCEL, EE_SCREENS_CC_OK, EE_SCREENS_CC_SELECT};
 
 /// Form ID (`dbuiforms.csv`, `choose_custom_campaign_form`).
 pub const FORM_CUSTOM_CAMPAIGN: u32 = 34;
@@ -63,7 +63,7 @@ pub enum Message {
 pub enum Action {
     /// Select a campaign in the model and fire its selection event when the row changes.
     SelectCampaign(u32),
-    /// Dispatch a `screens::custom_campaign` event (`EE_SCREENS_CC_OK` / `EE_SCREENS_CC_CANCEL`).
+    /// Dispatch a `menu::custom_campaign` event (`EE_SCREENS_CC_OK` / `EE_SCREENS_CC_CANCEL`).
     Event(u32),
 }
 

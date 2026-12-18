@@ -2,7 +2,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
-use crate::screens::game_actions::EeScreensGaFields;
+use crate::commands::game_actions::{ActionKind, EeScreensGaFields};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::addr_of;
@@ -106,7 +106,7 @@ impl Drop for ActionBorrow {
 
 fn free(fields: &mut EeScreensGaFields, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::screens::game_actions_ffi::ee_screens_ga_free(fields, sim_world);
+    crate::commands::game_actions_ffi::free(fields, sim_world);
     #[cfg(test)]
     let _ = fields;
 }
@@ -179,11 +179,11 @@ fn remove_reference(id: usize) -> Option<Box<EeScreensGaFields>> {
 }
 
 /// Allocate a game action with one reference owned by the caller.
-pub(crate) fn ga_new(kind: u32) -> usize {
+pub(crate) fn ga_new(kind: ActionKind) -> usize {
     ga_new_with(kind, |_| {})
 }
 
-pub(crate) fn ga_new_with(kind: u32, configure: impl FnOnce(&mut EeScreensGaFields)) -> usize {
+pub(crate) fn ga_new_with(kind: ActionKind, configure: impl FnOnce(&mut EeScreensGaFields)) -> usize {
     GameAction::new_with(kind, configure).into_handle()
 }
 
@@ -192,11 +192,11 @@ pub(crate) fn ga_new_with(kind: u32, configure: impl FnOnce(&mut EeScreensGaFiel
 pub(crate) struct GameAction(usize);
 
 impl GameAction {
-    pub(crate) fn new(kind: u32) -> Self {
+    pub(crate) fn new(kind: ActionKind) -> Self {
         Self::new_with(kind, |_| {})
     }
 
-    pub(crate) fn new_with(kind: u32, configure: impl FnOnce(&mut EeScreensGaFields)) -> Self {
+    pub(crate) fn new_with(kind: ActionKind, configure: impl FnOnce(&mut EeScreensGaFields)) -> Self {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         // Never recycle an ID. A stale delayed command cannot reach a new object.
@@ -213,7 +213,7 @@ impl GameAction {
             false,
         );
         #[cfg(not(test))]
-        crate::screens::game_actions_ffi::ee_screens_ga_init(&mut payload, kind);
+        crate::commands::game_actions_ffi::init(&mut payload, kind);
         let entry = Entry { references: 1, payload: Some(payload), thread: None };
         ACTIONS.lock().unwrap().insert(id, entry);
         let initial = Self(id);
@@ -241,9 +241,9 @@ impl Drop for GameAction {
     }
 }
 
-/// Allocates an `EEAResetAllPlayerInfo` (`EEARust(EE_SCREENS_GA_RESET_PLAYERS)` with `players`).
+/// Allocates an `EEAResetAllPlayerInfo` (`EEARust(ActionKind::ResetPlayers)` with `players`).
 pub(crate) fn reset_players_new(players: &[u32]) -> usize {
-    ga_new_with(crate::screens::game_actions::EE_SCREENS_GA_RESET_PLAYERS, |action| {
+    ga_new_with(crate::commands::game_actions::ActionKind::ResetPlayers, |action| {
         action.data.players.extend_from_slice(players);
     }) as usize
 }
@@ -251,9 +251,9 @@ pub(crate) fn reset_players_new(players: &[u32]) -> usize {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    pub(crate) use crate::screens::actions_ffi::ee_screens_actions_post;
-    pub(crate) use crate::screens::civ_whole_ffi::apply_player_civilization;
-    pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
+    pub(crate) use crate::civilization::civ_whole_ffi::apply_player_civilization;
+    pub(crate) use crate::commands::runtime::post;
+    pub(crate) use crate::menu::single_player_ffi::ee_screens_valid_name;
 
     pub(crate) use ee_sim::combat::cg_query::is_seen_by_for;
     pub(crate) use ee_sim::units::player_events::ee_units_events_next;
@@ -303,7 +303,7 @@ pub(crate) fn ga_file(
     other: ee_base::fs::FileHandle,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
-    use crate::screens::game_actions_host::*;
+    use crate::commands::game_actions_host::*;
     match key {
         EE_SCREENS_GAH_E_SPEC_QUICK | EE_SCREENS_GAH_E_SPEC_FILE_NAME => {
             // The editor allocated this spec for the current save/load request.
@@ -354,14 +354,14 @@ pub(crate) fn ga_file(
 pub(crate) fn ga(
     owner: Option<&'static crate::sim_world::WorldCell>,
     op: u32,
-    r: &mut crate::screens::game_actions::EeScreensGaFields,
+    r: &mut crate::commands::game_actions::EeScreensGaFields,
     p: usize,
     i: &mut [i64; 8],
     f: &mut [f32; 8],
     sim_world: &mut ee_sim::World,
 ) -> i64 {
-    use crate::screens::game_actions::*;
-    use crate::screens::game_actions_host::*;
+    use crate::commands::game_actions::*;
+    use crate::commands::game_actions_host::*;
     let cur_pl = || {
         rec::player_at(
             &sim_world.shared,
@@ -567,7 +567,7 @@ pub(crate) fn ga(
             #[cfg(not(test))]
             {
                 assert_ne!(r.data.owner, 0, "cannot post a standalone action");
-                sys::ee_screens_actions_post(r.data.owner, sim_world);
+                sys::post(r.data.owner);
             }
             0
         }
@@ -692,7 +692,7 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_N_STRING => {
-            let mut s = crate::screens::hud_direct::resource_string(i[1]).unwrap_or(b"").to_vec();
+            let mut s = crate::hud::hud_direct::resource_string(i[1]).unwrap_or(b"").to_vec();
             s.push(0);
             GA_SCRATCH.with(|sc| sc.borrow_mut().msg = s);
             0
@@ -700,7 +700,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_N_SHOW => {
             #[cfg(not(test))]
             {
-                use crate::screens::dialog::{
+                use crate::menu::dialog::{
                     request::{Answer, Request},
                     EE_SCREENS_DIALOG_MESSAGE,
                 };
@@ -709,11 +709,7 @@ pub(crate) fn ga(
                 if text.last() == Some(&0) {
                     text.pop();
                 }
-                crate::screens::dialog_inputs_ffi::show(
-                    EE_SCREENS_DIALOG_MESSAGE,
-                    Request::new(text, [cb, None]),
-                    true,
-                );
+                crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, Request::new(text, [cb, None]), true);
             }
             0
         }
@@ -750,7 +746,7 @@ pub(crate) fn ga(
             )
         }
         EE_SCREENS_GAH_N_FORMAT => {
-            let s = crate::screens::hud_direct::resource_string(i[1]).unwrap_or(b"").to_vec();
+            let s = crate::hud::hud_direct::resource_string(i[1]).unwrap_or(b"").to_vec();
             GA_SCRATCH.with(|sc| sc.borrow_mut().fmt = s);
             0
         }
@@ -887,11 +883,11 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_E_SHOW_UNIT => {
             #[cfg(not(test))]
             {
-                let group = crate::screens::editor_form_ffi::active_handle(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
-                        + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
+                let group = crate::editor::editor_form_ffi::active_handle(
+                    crate::editor::editor_form::EE_SCREENS_SEFM_GROUP
+                        + crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
                 );
-                use crate::screens::editor_unit_ffi::{send_unit_event, UnitEvent};
+                use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
                 send_unit_event(group, UnitEvent::ShowUnit(p), sim_world);
             }
             0
@@ -912,18 +908,15 @@ pub(crate) fn ga(
                     let epoch = with_tree(tree, |t| t.mStartEpoch as isize as usize, sim_world);
                     (if key == EE_SCREENS_GAH_E_POST406 { 0x406 } else { 0x407 }, epoch)
                 };
-                crate::screens::editor_selt_direct::post_editor(message, pl_idx, epoch, sim_world);
+                crate::editor::editor_selt_direct::post_editor(message, pl_idx, epoch, sim_world);
             }
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_RESUME_GROUP) => {
             #[cfg(not(test))]
             {
-                crate::screens::editor_form_ffi::sefm_call(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_RESUME_GROUP,
-                    0,
-                    0,
-                    None,
+                crate::editor::editor_form_ffi::run_form_command(
+                    crate::editor::editor_form::FormCommand::ResumeGroup,
                     sim_world,
                 );
             }
@@ -932,14 +925,14 @@ pub(crate) fn ga(
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_OBJECT_SELECTION) => {
             #[cfg(not(test))]
             {
-                let grp = crate::screens::editor_form_ffi::active_handle(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
-                        + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as u32,
+                let grp = crate::editor::editor_form_ffi::active_handle(
+                    crate::editor::editor_form::EE_SCREENS_SEFM_GROUP
+                        + crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as u32,
                 );
-                if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(grp) {
+                if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(grp) {
                     tab.sub_op(
-                        crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
+                        crate::editor::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
+                        crate::editor::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
                         0,
                         0,
                         sim_world,
@@ -951,7 +944,7 @@ pub(crate) fn ga(
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_LOAD_TEXT) => {
             #[cfg(not(test))]
             {
-                crate::screens::editor_form_ffi::set_load_text(r.data.text.as_slice());
+                crate::editor::editor_form_ffi::set_load_text(r.data.text.as_slice());
             }
             0
         }
@@ -989,14 +982,14 @@ pub(crate) fn ga(
 #[cfg(test)]
 mod hud_action_tests {
     use super::GameAction;
-    use crate::screens::game_actions::{EE_SCREENS_GA_BUILD, EE_SCREENS_GA_SCROLL};
+    use crate::commands::game_actions::ActionKind;
 
     #[test]
     fn quick_save_sets_the_destination_for_named_and_toolbar_actions() {
         let sim_world = &mut ee_sim::World::new();
-        use crate::screens::game_actions::{EeScreensGaFields, EE_SCREENS_GA_EDITOR_QUICK};
-        use crate::screens::game_actions_host::EE_SCREENS_GAH_E_TEXT_NAME;
-        let mut fields = EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_QUICK);
+        use crate::commands::game_actions::{ActionKind, EeScreensGaFields};
+        use crate::commands::game_actions_host::EE_SCREENS_GAH_E_TEXT_NAME;
+        let mut fields = EeScreensGaFields::zeroed(ActionKind::EditorQuick);
         for (name, expected) in [("gate", "EEQuickSavegate"), (".scn", "EEQuickSave.scn")] {
             fields.data.name = name.as_bytes().to_vec();
             super::ga(None, EE_SCREENS_GAH_E_TEXT_NAME, &mut fields, 0, &mut [0; 8], &mut [0.; 8], sim_world);
@@ -1007,13 +1000,13 @@ mod hud_action_tests {
     #[test]
     fn dispatch_reads_the_queued_payload_and_never_invents_a_parent_for_standalone_fields() {
         let sim_world = &mut ee_sim::World::new();
-        use crate::screens::game_actions::*;
-        let slot = GameAction::new(EE_SCREENS_GA_SCROLL);
+        use crate::commands::game_actions::*;
+        let slot = GameAction::new(ActionKind::Scroll);
         let address = slot.handle();
         let mut f = [0.; 8];
         let mut query = |op, r: &mut EeScreensGaFields| super::ga(None, op, r, 0, &mut [0; 8], &mut f, sim_world);
         assert_eq!(query(EE_SCREENS_GA_OP_ACTION, &mut slot.fields()) as usize, address);
-        let mut standalone = EeScreensGaFields::zeroed(EE_SCREENS_GA_MINI_MAP);
+        let mut standalone = EeScreensGaFields::zeroed(ActionKind::MiniMap);
         assert_eq!(query(EE_SCREENS_GA_OP_ACTION, &mut standalone), 0);
         slot.fields().data.edges = super::GeRectangle { left: 4., top: 7., right: 9., bottom: 11. };
         query(super::ga_k(EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_EDGES), &mut slot.fields());
@@ -1023,7 +1016,7 @@ mod hud_action_tests {
     #[test]
     fn nested_release_keeps_active_fields_live_and_never_recycles_the_handle() {
         let sim_world = &mut ee_sim::World::new();
-        let id = super::ga_new(EE_SCREENS_GA_BUILD);
+        let id = super::ga_new(ActionKind::Build);
         super::with_fields(id, |fields| {
             assert!(super::with_fields(id, |_| ()).is_none());
             super::release(id, sim_world);
@@ -1032,7 +1025,7 @@ mod hud_action_tests {
             assert_eq!(fields.mTechnology, 99);
         })
         .unwrap();
-        let replacement = GameAction::new(EE_SCREENS_GA_BUILD);
+        let replacement = GameAction::new(ActionKind::Build);
         assert_ne!(replacement.handle(), id);
         assert!(super::with_fields(id, |_| ()).is_none());
     }
@@ -1040,7 +1033,7 @@ mod hud_action_tests {
     #[test]
     fn pending_command_observes_the_completed_payload_even_after_its_producer_releases_it() {
         let sim_world = &mut ee_sim::World::new();
-        let owner = GameAction::new(EE_SCREENS_GA_BUILD);
+        let owner = GameAction::new(ActionKind::Build);
         let mut fields = owner.fields();
         let id = owner.handle();
         super::retain(id);
@@ -1062,7 +1055,7 @@ mod hud_action_tests {
 
     #[test]
     fn unwinding_restores_the_payload_without_poisoning_the_registry() {
-        let slot = GameAction::new(EE_SCREENS_GA_BUILD);
+        let slot = GameAction::new(ActionKind::Build);
         let result = std::panic::catch_unwind(|| {
             super::with_fields(slot.handle(), |r| {
                 r.mTechnology = 73;
@@ -1075,14 +1068,14 @@ mod hud_action_tests {
 
     #[test]
     fn replacing_and_releasing_a_slot_preserves_a_queued_action() {
-        let mut slot = GameAction::new(EE_SCREENS_GA_BUILD);
+        let mut slot = GameAction::new(ActionKind::Build);
         slot.fields().mTechnology = 47;
         super::retain(slot.handle());
         let queued = GameAction(slot.0);
-        slot = GameAction::new(EE_SCREENS_GA_SCROLL);
+        slot = GameAction::new(ActionKind::Scroll);
         assert_ne!(slot.handle(), queued.handle());
-        assert_eq!(slot.fields().mKind, EE_SCREENS_GA_SCROLL);
-        assert_eq!(queued.fields().mKind, EE_SCREENS_GA_BUILD);
+        assert_eq!(slot.fields().mKind, ActionKind::Scroll);
+        assert_eq!(queued.fields().mKind, ActionKind::Build);
         drop(core::mem::take(&mut slot));
         assert_eq!(slot.handle(), 0);
         assert_eq!(queued.fields().mTechnology, 47);

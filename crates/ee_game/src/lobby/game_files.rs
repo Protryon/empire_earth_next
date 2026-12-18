@@ -69,7 +69,7 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
     use crate::gamecpp::{global_objects as gobj, persist_parts, records, wstr};
     let (folder, _) = folder(mode)?;
     let directory = format!("{folder}\\");
-    let file = crate::screens::ui15a_direct::find_save_game_file(name.as_bytes(), directory.as_bytes()).ok()?;
+    let file = crate::ui_host::ui15a_direct::find_save_game_file(name.as_bytes(), directory.as_bytes()).ok()?;
     let header = persist_parts::Header::new(sim_world);
     let loaded = persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut std::ffi::c_void, file, sim_world) == 0;
     let seats = loaded.then(|| {
@@ -108,8 +108,8 @@ pub fn file_seats(_mode: GameMode, _name: &str) -> Option<FileSeats> {
 /// `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY` with the scenario's `count`.
 #[cfg(not(test))]
 pub fn too_many_players_text(count: usize) -> String {
-    use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
-    let format = crate::screens::game_calls::string(ee_base::string_ids::IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY);
+    use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
+    let format = crate::ui_host::game_calls::string(ee_base::string_ids::IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY);
     String::from_utf8_lossy(&c_format(&format, &[Arg::Number(count as i64)])).into_owned()
 }
 

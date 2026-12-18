@@ -51,18 +51,15 @@ impl Snapshot {
         record.id = u.rts.mUnitID;
         record.object_kind = u.rts.mObjectKind.mValue;
         record.on_map = u8::from(tile_link(world.units(), u).is_some_and(|l| l.prev != 0));
-        // These are the existing read-only store mirrors of pinned arena records.
-        record.rts_fields = std::ptr::addr_of!(u.rts) as u64;
+        record.source = world.units().id_of_handle(record.object);
         if record.object_kind >= EE_OBJECT_UNIT {
             if list.is_none() {
                 record.player = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
                 record.owner = world.player_by_handle(record.player).map_or(0, |p| p.rts.mPlayerID);
             }
-            record.unit_fields = std::ptr::addr_of!(u.unit) as u64;
         }
         if record.object_kind == EE_OBJECT_COMPLEX_UNIT {
             record.location = std::array::from_fn(|i| u.physical_model.location.m[i][3].to_bits());
-            record.complex_fields = std::ptr::addr_of!(u.complex) as u64;
         }
         crate::units::store::refresh_in(world, &mut record);
         Self { record, next: world.units().handle_of_opt(u.rts.mNext) }
@@ -158,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn a_complex_units_record_has_its_stats_location_and_three_subobjects() {
+    fn a_complex_units_record_has_its_stats_location_and_arena_generation() {
         let mut w = crate::World::new();
         let (id, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         let u = w.units_mut().get_mut(id).unwrap();
@@ -175,28 +172,23 @@ mod tests {
         let rec = data.record;
         assert_eq!((rec.id, rec.owner, rec.object, rec.player, rec.on_map, rec.stats), (42, 1, object, 0x80, 1, 0x700));
         assert_eq!(rec.location, [0x4000_0000, 0x4000_0001, 0x4000_0002]);
-        assert_eq!(
-            [rec.rts_fields, rec.unit_fields, rec.complex_fields],
-            [std::ptr::addr_of!(u.rts) as u64, std::ptr::addr_of!(u.unit) as u64, std::ptr::addr_of!(u.complex) as u64]
-        );
+        assert_eq!(rec.source, Some(id));
         assert_eq!(data.next, 0);
         assert_eq!(rec.on_map, 1);
         assert_eq!(tile_link(w.units(), u).unwrap().next, 30);
     }
 
     #[test]
-    fn a_plain_objects_record_has_no_stats_location_or_unit_subobjects() {
-        let w = crate::World::new();
+    fn a_plain_object_has_no_stats_or_location() {
+        let mut w = crate::World::new();
         let mut unit = Unit::new(false);
         unit.rts.mObjectKind.mValue = 0;
         unit.unit.mStats = crate::ids::StatsHandle::from_raw(0x700);
         unit.physical_model.location.m[0][3] = 10.;
-        let snap = Snapshot::read(&w, &unit, None);
+        let (id, object) = w.units_mut().insert(Box::new(unit), false);
+        let snap = Snapshot::from_handle(&w, object, None);
         assert_eq!((snap.record.stats, snap.record.location), (0, [0; 3]));
-        assert_eq!(
-            [snap.record.rts_fields, snap.record.unit_fields, snap.record.complex_fields],
-            [std::ptr::addr_of!(unit.rts) as u64, 0, 0]
-        );
+        assert_eq!(snap.record.source, Some(id));
     }
 
     #[test]

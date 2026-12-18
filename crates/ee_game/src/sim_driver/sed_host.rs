@@ -106,10 +106,10 @@ pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
 // the editor's Rust objects (ee_screens; their declarations with plain pointers)
 pub use screens_sys::*;
 
-/// Direct Rust wrappers into `crate::screens::*` and `crate::rts::world` (replaces the old `extern "C"` block).
+/// Direct Rust wrappers into the game controllers and `crate::rts::world` (replaces the old `extern "C"` block).
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 mod screens_sys {
-    use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
+    use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
 
     macro_rules! fwd {
         ($body:expr) => {{
@@ -126,15 +126,15 @@ mod screens_sys {
 
     pub fn ee_screens_segr_tab(g: usize) -> usize {
         let _ = g;
-        fwd!(crate::screens::editor_groups_ffi::initialized(g))
+        fwd!(crate::editor::editor_groups_ffi::initialized(g))
     }
     pub fn ee_screens_segr_parts(g: usize) -> usize {
         let _ = g;
-        fwd!(crate::screens::editor_groups_ffi::unit_parts(g))
+        fwd!(crate::editor::editor_groups_ffi::unit_parts(g))
     }
     pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let _ = (g, slot, x, y);
-        fwd!(crate::screens::editor_groups_ffi::dispatch(g, slot, x, y, sim_world))
+        fwd!(crate::editor::editor_groups_ffi::dispatch(g, slot, x, y, sim_world))
     }
     pub fn ee_screens_sets_call(
         tab: usize,
@@ -147,7 +147,7 @@ mod screens_sys {
     ) {
         let _ = (tab, what, a, x, y, p);
         fwd!({
-            if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) {
+            if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(tab) {
                 tab.call(what, a, x, y, sim_world);
             }
         })
@@ -155,19 +155,19 @@ mod screens_sys {
     pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: &mut i32, has: &mut bool) {
         let _ = (tab, k, &selection, &has);
         fwd!({
-            if let Some(state) = crate::screens::editor_groups_ffi::trigger_tab(tab).and_then(|tab| tab.sub(k)) {
+            if let Some(state) = crate::editor::editor_groups_ffi::trigger_tab(tab).and_then(|tab| tab.sub(k)) {
                 (*selection, *has) = state;
             }
         })
     }
     pub fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
         let _ = (tab, k, what, a, b);
-        fwd!(crate::screens::editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b, sim_world)))
+        fwd!(crate::editor::editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b, sim_world)))
     }
     pub fn ee_screens_sets_sub_call(tab: usize, k: u32, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let _ = (tab, k, slot, x, y);
         fwd!({
-            if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) {
+            if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(tab) {
                 tab.sub_call(k, slot, x, y, sim_world);
             }
         })
@@ -183,7 +183,7 @@ mod screens_sys {
     ) {
         let _ = (tab, what, a, x, y, p);
         fwd!({
-            use crate::screens::editor_unit_ffi::{send_unit_event, UnitEvent};
+            use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
             if let Some(event) = UnitEvent::decode(what, a != 0, [x, y], p) {
                 send_unit_event(tab, event, sim_world);
             }
@@ -191,28 +191,28 @@ mod screens_sys {
     }
     pub fn ee_screens_seun_get(tab: usize, what: u32) -> i32 {
         let _ = (tab, what);
-        fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_get(tab, what))
+        fwd!(crate::editor::editor_unit_ffi::ee_screens_seun_get(tab, what))
     }
     pub fn ee_screens_seun_angle(tab: usize) -> f32 {
         let _ = tab;
-        fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_angle(tab))
+        fwd!(crate::editor::editor_unit_ffi::ee_screens_seun_angle(tab))
     }
     pub fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32) {
         let _ = (tab, unit);
-        fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab, unit))
+        fwd!(crate::editor::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab, unit))
     }
-    pub fn terrain_paint() -> crate::screens::editor_terrain::PaintAction {
-        fwd!(crate::screens::editor_terrain_ffi::active_tab()
-            .map_or(crate::screens::editor_terrain::PaintAction::None, |t| t.begin_paint()))
+    pub fn terrain_paint() -> crate::editor::editor_terrain::PaintAction {
+        fwd!(crate::editor::editor_terrain_ffi::active_tab()
+            .map_or(crate::editor::editor_terrain::PaintAction::None, |t| t.begin_paint()))
     }
 
     pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
         let _ = (tab, what, k);
-        fwd!(crate::screens::editor_groups_ffi::terrain_tab(tab)
-            .map_or(0, |t| crate::screens::editor_terrain_ffi::ee_screens_setn_get(&t, what, k)))
+        fwd!(crate::editor::editor_groups_ffi::terrain_tab(tab)
+            .map_or(0, |t| crate::editor::editor_terrain_ffi::ee_screens_setn_get(&t, what, k)))
     }
     #[cfg(not(test))]
-    fn sew_ref(action: usize) -> Option<crate::screens::editor_whole::SewActionRef> {
+    fn sew_ref(action: usize) -> Option<crate::editor::editor_whole::SewActionRef> {
         if action == 0 {
             return None;
         }
@@ -221,19 +221,19 @@ mod screens_sys {
     pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32, sim_world: &mut ee_sim::World) {
         let _ = (action, x, y);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(&a, x, y, sim_world);
+            crate::editor::editor_whole_ffi::ee_screens_sew_area_corner(&a, x, y, sim_world);
         })
     }
     pub fn ee_screens_sew_place_push(action: usize, player: i32, unit_type: i32, t: &[[f32; 4]; 4], animation: i32) {
         let _ = (action, player, unit_type, t, animation);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_place_push(&a, player, unit_type, t, animation);
+            crate::editor::editor_whole_ffi::ee_screens_sew_place_push(&a, player, unit_type, t, animation);
         })
     }
     pub fn ee_screens_sew_rotate(action: usize, yaw: f32, sim_world: &mut ee_sim::World) {
         let _ = (action, yaw);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw, sim_world);
+            crate::editor::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw, sim_world);
         })
     }
     pub(crate) fn ee_screens_sew_pick_up(
@@ -244,7 +244,7 @@ mod screens_sys {
     ) {
         let _ = (action, id, &session);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session, sim_world);
+            crate::editor::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session, sim_world);
         })
     }
     pub(crate) fn ee_screens_sew_put_down(
@@ -255,7 +255,7 @@ mod screens_sys {
         let _ = session;
         let _ = action;
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_put_down(&a, session, sim_world);
+            crate::editor::editor_whole_ffi::ee_screens_sew_put_down(&a, session, sim_world);
         })
     }
     pub fn ee_screens_sew_wall(
@@ -270,7 +270,7 @@ mod screens_sys {
     ) {
         let _ = (action, x0, y0, x1, y1, player, technology);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology, sim_world);
+            crate::editor::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology, sim_world);
         })
     }
     pub(crate) fn ee_screens_sew_gate(
@@ -286,7 +286,7 @@ mod screens_sys {
         let _ = session;
         let _ = (action, x, y, player, technology, direction);
         fwd!(sew_ref(action).map_or(0, |a| {
-            crate::screens::editor_whole_ffi::ee_screens_sew_gate(
+            crate::editor::editor_whole_ffi::ee_screens_sew_gate(
                 &a, x, y, player, technology, direction, session, sim_world,
             )
         }))
@@ -300,125 +300,122 @@ mod screens_sys {
         let _ = session;
         let _ = (action, player);
         fwd!(sew_ref(action)
-            .map_or(0, |a| crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(&a, player, session, sim_world)))
+            .map_or(0, |a| crate::editor::editor_whole_ffi::ee_screens_sew_place_unit(&a, player, session, sim_world)))
     }
     pub fn ee_screens_sew_cancel(action: usize, sim_world: &mut ee_sim::World) {
         let _ = action;
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_cancel(&a, sim_world);
+            crate::editor::editor_whole_ffi::ee_screens_sew_cancel(&a, sim_world);
         })
     }
     pub fn ee_screens_cb_civilization_query(what: u32, index: u32, sim_world: &mut ee_sim::World) -> i64 {
         let _ = (what, index);
-        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_civilization_query(what, index, sim_world))
+        fwd!(crate::civilization::civ_whole_ffi::ee_screens_cb_civilization_query(what, index, sim_world))
     }
     pub fn ee_screens_cb_civilization_name(out: &mut [u8]) -> usize {
         let _ = &out;
-        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_civilization_name(out))
+        fwd!(crate::civilization::civ_whole_ffi::ee_screens_cb_civilization_name(out))
     }
     pub fn ee_screens_cb_last_file(out: &mut [u8]) -> usize {
         let _ = &out;
-        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_last_file(out))
+        fwd!(crate::civilization::civ_whole_ffi::ee_screens_cb_last_file(out))
     }
-    pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::screens::editor_terrain::TerrainTab>> {
-        fwd!(crate::screens::editor_terrain_ffi::active_tab())
+    pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::editor::editor_terrain::TerrainTab>> {
+        fwd!(crate::editor::editor_terrain_ffi::active_tab())
     }
     pub(crate) fn pick_terrain(row: u32, colour: bool, sim_world: &mut ee_sim::World) {
         let _ = (row, colour);
-        fwd!(crate::screens::editor_terrain_ffi::pick_terrain(row, colour, sim_world))
+        fwd!(crate::editor::editor_terrain_ffi::pick_terrain(row, colour, sim_world))
     }
-    pub(crate) fn terrain_mode(mode: crate::screens::editor_terrain::TerrainPaintMode) {
+    pub(crate) fn terrain_mode(mode: crate::editor::editor_terrain::TerrainPaintMode) {
         let _ = mode;
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.terrain.mode = mode))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.terrain.mode = mode))
     }
     pub(crate) fn edit_map(id: u32, value: String) {
         let _ = &(id, &value);
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(id, value)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(id, value)))
     }
     pub(crate) fn pick_map(id: u32, row: usize) {
         let _ = (id, row);
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(id, row)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(id, row)))
     }
-    pub(crate) fn select_map_mode(mode: crate::screens::editor_map::MapMode) {
+    pub(crate) fn select_map_mode(mode: crate::editor::editor_map::MapMode) {
         let _ = mode;
-        fwd!(crate::screens::editor_form_ffi::select_map_mode(super::editor(), mode))
+        fwd!(crate::editor::editor_form_ffi::select_map_mode(super::editor(), mode))
     }
     pub(crate) fn select_elevation_file(name: &str) -> bool {
         let _ = name;
-        fwd!(crate::screens::editor_map_ffi::select_elevation_file(name))
+        fwd!(crate::editor::editor_map_ffi::select_elevation_file(name))
     }
     pub(crate) fn create_map(sim_world: &mut ee_sim::World) {
-        fwd!(crate::screens::editor_map_ffi::create_from_model(sim_world))
+        fwd!(crate::editor::editor_map_ffi::create_from_model(sim_world))
     }
-    pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
+    pub(crate) fn select_elevation_tool(tool: crate::editor::editor_elevation::ElevationTool) {
         let _ = tool;
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.select(tool)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.elevation.select(tool)))
     }
-    pub(crate) fn set_elevation(tool: crate::screens::editor_elevation::ElevationTool, value: i32) {
+    pub(crate) fn set_elevation(tool: crate::editor::editor_elevation::ElevationTool, value: i32) {
         let _ = (tool, value);
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
-    pub(crate) fn select_object_mode(mode: crate::screens::editor_object::ObjectMode, sim_world: &mut ee_sim::World) {
+    pub(crate) fn select_object_mode(mode: crate::editor::editor_object::ObjectMode, sim_world: &mut ee_sim::World) {
         let _ = mode;
-        fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode, sim_world))
+        fwd!(crate::editor::scenario_editor_ffi::select_object_mode(super::editor(), mode, sim_world))
     }
-    pub(crate) fn select_tech_filter(
-        filter: crate::screens::editor_players::TechFilter,
-        sim_world: &mut ee_sim::World,
-    ) {
+    pub(crate) fn select_tech_filter(filter: crate::editor::editor_players::TechFilter, sim_world: &mut ee_sim::World) {
         let _ = filter;
-        fwd!(crate::screens::editor_form_ffi::select_tech_filter(super::editor(), filter, sim_world))
+        fwd!(crate::editor::editor_form_ffi::select_tech_filter(super::editor(), filter, sim_world))
     }
     pub(crate) fn copy_first_player_to_all(sim_world: &mut ee_sim::World) {
-        fwd!(crate::screens::ui15a_direct::copy_first_player_to_all(sim_world))
+        fwd!(crate::ui_host::ui15a_direct::copy_first_player_to_all(sim_world))
     }
-    pub(crate) fn move_technology(arrow: crate::screens::editor_players::TechArrow, sim_world: &mut ee_sim::World) {
+    pub(crate) fn move_technology(arrow: crate::editor::editor_players::TechArrow, sim_world: &mut ee_sim::World) {
         let _ = arrow;
-        fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow, sim_world))
+        fwd!(crate::ui_host::ui15a_direct::move_technology(super::editor(), arrow, sim_world))
     }
     pub(crate) fn pick_civ(row: usize, index: u32) {
         let _ = (row, index);
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.player_civs[row].select(index)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_civs[row].select(index)))
     }
     pub(crate) fn pick_engine(row: usize, index: u32) {
         let _ = (row, index);
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row].select(index)))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row].select(index)))
     }
-    pub(crate) fn pick_epoch(field: crate::screens::editor_players::epochs::EpochField, index: u32) {
+    pub(crate) fn pick_epoch(field: crate::editor::editor_players::epochs::EpochField, index: u32) {
         let _ = (field, index);
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| field
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| field
             .select(&mut m.player_epochs, index)))
     }
 
     pub(crate) fn choose_player(line: usize, sim_world: &mut ee_sim::World) {
         let _ = line;
-        fwd!(crate::screens::editor_form_ffi::choose_player(line, sim_world))
+        fwd!(crate::editor::editor_form_ffi::choose_player(line, sim_world))
     }
 
     pub(crate) fn toggle_diplomacy(control: u32) {
         let _ = control;
-        fwd!(crate::screens::editor_form_ffi::toggle_diplomacy(super::editor(), control))
+        fwd!(crate::editor::editor_form_ffi::toggle_diplomacy(super::editor(), control))
     }
 
     pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
         let _ = line;
-        fwd!(crate::screens::ui15a_direct::choose_player_count(line, sim_world))
+        fwd!(crate::ui_host::ui15a_direct::choose_player_count(line, sim_world))
     }
-    pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage, sim_world: &mut ee_sim::World) {
+    pub(crate) fn select_player_page(page: crate::editor::editor_players::PlayerPage, sim_world: &mut ee_sim::World) {
         let _ = page;
-        fwd!(crate::screens::ui15a_direct::select_player_page(page, sim_world))
+        fwd!(crate::ui_host::ui15a_direct::select_player_page(page, sim_world))
     }
-    pub(crate) fn select_unit_filter(filter: crate::screens::editor_unit::UnitFilter, sim_world: &mut ee_sim::World) {
+    pub(crate) fn select_unit_filter(filter: crate::editor::editor_unit::UnitFilter, sim_world: &mut ee_sim::World) {
         let _ = filter;
-        fwd!(crate::screens::editor_form_ffi::select_unit_filter(super::editor(), filter, sim_world))
+        fwd!(crate::editor::editor_form_ffi::select_unit_filter(super::editor(), filter, sim_world))
     }
     // The script can check a palette radio and fire its refresh event in separate steps.
-    pub(crate) fn check_palette(palette: crate::screens::editor_unit::UnitPalette) {
+    pub(crate) fn check_palette(palette: crate::editor::editor_unit::UnitPalette) {
         let _ = palette;
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.unit_palette = palette))
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.unit_palette = palette))
     }
     pub(crate) fn fire_palette(sim_world: &mut ee_sim::World) {
-        fwd!(crate::screens::editor_form_ffi::select_unit_palette(
+        fwd!(crate::editor::editor_form_ffi::select_unit_palette(
             super::editor(),
             editor_snapshot().unit_palette,
             sim_world
@@ -427,29 +424,29 @@ mod screens_sys {
 
     pub(crate) fn select_brush(size: u32) {
         let _ = size;
-        fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.size = size))
+        fwd!(crate::editor::editor_form_ffi::update_brush(|brush| brush.size = size))
     }
     pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
         let _ = (at, centered);
-        fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.highlight(at[0], at[1], centered)))
+        fwd!(crate::editor::editor_form_ffi::update_brush(|brush| brush.highlight(at[0], at[1], centered)))
     }
-    pub(crate) fn editor_snapshot() -> crate::screens::editor_form::EditorModel {
-        fwd!(crate::screens::editor_form_ffi::editor_snapshot())
+    pub(crate) fn editor_snapshot() -> crate::editor::editor_form::EditorModel {
+        fwd!(crate::editor::editor_form_ffi::editor_snapshot())
     }
 
     pub fn tab_group(group: u32) -> usize {
         let _ = group;
-        fwd!(crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP + group))
+        fwd!(crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + group))
     }
 
     pub fn view_rect() -> [f32; 4] {
-        fwd!(super::rect(crate::screens::obj_direct::view_rect()))
+        fwd!(super::rect(crate::ui_host::obj_direct::view_rect()))
     }
 
     pub fn selected_units(sim_world: &ee_sim::World) -> impl Iterator<Item = usize> + '_ {
         #[cfg(not(test))]
         {
-            use crate::screens::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
+            use crate::ui_host::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
             (0..sh_editor_selected_count()).map(move |i| sh_editor_selected(i, sim_world))
         }
         #[cfg(test)]
@@ -457,16 +454,25 @@ mod screens_sys {
     }
 
     pub fn scroll_edges() -> [f32; 4] {
-        fwd!(crate::screens::ui15a_direct::editor_scroll_edges())
+        fwd!(crate::ui_host::ui15a_direct::editor_scroll_edges())
     }
 
     pub fn sync_load_thread() {
-        fwd!(crate::screens::editor_selt_direct::drain_editor_queue())
+        fwd!(crate::editor::editor_selt_direct::drain_editor_queue())
     }
 
-    pub fn form_call(what: u32, a: i32, p: usize, r: Option<&[f32; 4]>, sim_world: &mut ee_sim::World) -> i32 {
-        let _ = (what, a, p, r);
-        fwd!(crate::screens::editor_form_ffi::sefm_call(what, a, p, r, sim_world))
+    pub(crate) fn form_call(command: crate::editor::editor_form::FormCommand, sim_world: &mut ee_sim::World) {
+        #[cfg(test)]
+        let _ = (command, sim_world);
+        fwd!(crate::editor::editor_form_ffi::run_form_command(command, sim_world))
+    }
+    pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> i32 {
+        #[cfg(test)]
+        let _ = sim_world;
+        fwd!(crate::editor::editor_form_ffi::deliver(
+            crate::editor::editor_events::EditorEvent::SaveTriggers,
+            sim_world
+        ))
     }
     pub fn ee_screens_wall_build(
         owner: &'static crate::sim_world::WorldCell,
@@ -474,11 +480,11 @@ mod screens_sys {
         sim_world: &mut ee_sim::World,
     ) {
         let _ = wall;
-        fwd!(crate::screens::placement_ffi::ee_screens_wall_build(owner, wall, sim_world))
+        fwd!(crate::input::placement_ffi::ee_screens_wall_build(owner, wall, sim_world))
     }
     pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_world: &mut ee_sim::World) {
         let _ = wall;
-        fwd!(crate::screens::placement_ffi::ee_screens_wall_cancel(wall, sim_world))
+        fwd!(crate::input::placement_ffi::ee_screens_wall_cancel(wall, sim_world))
     }
     pub fn ee_screens_gate_build(
         owner: &'static crate::sim_world::WorldCell,
@@ -489,11 +495,11 @@ mod screens_sys {
         sim_world: &mut ee_sim::World,
     ) {
         let _ = (gate, x, y, direction);
-        fwd!(crate::screens::placement_ffi::ee_screens_gate_build(owner, gate, x, y, direction, sim_world))
+        fwd!(crate::input::placement_ffi::ee_screens_gate_build(owner, gate, x, y, direction, sim_world))
     }
     pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_world: &mut ee_sim::World) {
         let _ = gate;
-        fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate, sim_world))
+        fwd!(crate::input::placement_ffi::ee_screens_gate_cancel(gate, sim_world))
     }
 }
 
@@ -602,7 +608,7 @@ fn scenario(
     s: Option<&CStr>,
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
-    use crate::screens::editor_records::{Edit, Fields, RecordText};
+    use crate::editor::editor_records::{Edit, Fields, RecordText};
     use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::lists::{self, ScenarioElementKind};
     let index = a[0] as usize;
@@ -716,7 +722,7 @@ fn scenario_text(
     a: i64,
     sim_world: &ee_sim::World,
 ) -> Option<Vec<u8>> {
-    use crate::screens::editor_records::RecordText;
+    use crate::editor::editor_records::RecordText;
     use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
     let text = match op {
         O::SmImportError | O::SmExportFileName => {
@@ -851,8 +857,8 @@ pub fn trigger_tab() -> usize {
 pub fn unit_tab() -> usize {
     tab(3)
 }
-pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::TechFilter> {
-    use crate::screens::editor_players::TechFilter;
+pub(crate) fn tech_filter(word: &str) -> Option<crate::editor::editor_players::TechFilter> {
+    use crate::editor::editor_players::TechFilter;
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_filter_at(strtoul_0(n)),
@@ -860,11 +866,11 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
-pub(crate) fn tech_side(word: &str) -> Option<crate::screens::editor_players::tech::Side> {
+pub(crate) fn tech_side(word: &str) -> Option<crate::editor::editor_players::tech::Side> {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_side_at(strtoul_0(n)),
-        None => crate::screens::editor_players::tech::Side::from_id(strtoul_0(word)),
+        None => crate::editor::editor_players::tech::Side::from_id(strtoul_0(word)),
     }
 }
 
@@ -885,7 +891,7 @@ pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
         Some(n) => editor_snapshot().diplomacy.control_at(strtoul_0(n)),
         None => {
             let id = strtoul_0(word);
-            crate::screens::editor_players::DiplomacyGrid::position(id).map(|_| id)
+            crate::editor::editor_players::DiplomacyGrid::position(id).map(|_| id)
         }
     }
 }
@@ -899,7 +905,7 @@ pub(crate) fn display_epochs(word: &str) -> bool {
 }
 
 pub(crate) fn player_selector(word: &str) -> bool {
-    use crate::screens::editor_form::{PLAYER_ID, PLAYER_INDEX};
+    use crate::editor::editor_form::{PLAYER_ID, PLAYER_INDEX};
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => strtoul_0(n) == PLAYER_INDEX,
@@ -915,8 +921,8 @@ pub(crate) fn player_row_id(word: &str) -> Option<u32> {
     }
 }
 
-pub(crate) fn player_check(word: &str) -> Option<crate::screens::editor_players::PlayerCheck> {
-    crate::screens::editor_players::PlayerCheck::by_id(player_row_id(word)?)
+pub(crate) fn player_check(word: &str) -> Option<crate::editor::editor_players::PlayerCheck> {
+    crate::editor::editor_players::PlayerCheck::by_id(player_row_id(word)?)
 }
 
 pub(crate) fn max_players(word: &str) -> bool {
@@ -935,8 +941,8 @@ pub(crate) fn set_all_players(word: &str) -> bool {
     }
 }
 
-pub(crate) fn tech_arrow(word: &str) -> Option<crate::screens::editor_players::TechArrow> {
-    use crate::screens::editor_players::TechArrow;
+pub(crate) fn tech_arrow(word: &str) -> Option<crate::editor::editor_players::TechArrow> {
+    use crate::editor::editor_players::TechArrow;
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_arrow_at(strtoul_0(n)),
@@ -944,8 +950,8 @@ pub(crate) fn tech_arrow(word: &str) -> Option<crate::screens::editor_players::T
     }
 }
 
-pub(crate) fn player_page(word: &str) -> Option<crate::screens::editor_players::PlayerPage> {
-    use crate::screens::editor_players::PlayerPage;
+pub(crate) fn player_page(word: &str) -> Option<crate::editor::editor_players::PlayerPage> {
+    use crate::editor::editor_players::PlayerPage;
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tab_at(strtoul_0(n)),
@@ -953,8 +959,8 @@ pub(crate) fn player_page(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
-pub(crate) fn toolbar_row(word: &str) -> Option<crate::screens::editor_form::ToolbarRow> {
-    use crate::screens::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+pub(crate) fn toolbar_row(word: &str) -> Option<crate::editor::editor_form::ToolbarRow> {
+    use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
     use ee_render::gx::cformat::strtoul_0;
     let first = editor_snapshot().toolbar_start?;
     match word.strip_prefix('%') {
@@ -982,8 +988,8 @@ pub(crate) fn unit_list_control(word: &str) -> Option<u32> {
     (0x3f1..=0x3f4).contains(&id).then_some(id)
 }
 
-pub(crate) fn unit_filter(word: &str) -> Option<crate::screens::editor_unit::UnitFilter> {
-    use crate::screens::editor_unit::UnitFilter;
+pub(crate) fn unit_filter(word: &str) -> Option<crate::editor::editor_unit::UnitFilter> {
+    use crate::editor::editor_unit::UnitFilter;
     use ee_render::gx::cformat::strtoul_0;
     let first = editor_snapshot().unit_start?;
     match word.strip_prefix('%') {
@@ -992,8 +998,8 @@ pub(crate) fn unit_filter(word: &str) -> Option<crate::screens::editor_unit::Uni
     }
 }
 
-pub(crate) fn unit_palette(word: &str) -> Option<crate::screens::editor_unit::UnitPalette> {
-    use crate::screens::editor_unit::UnitPalette;
+pub(crate) fn unit_palette(word: &str) -> Option<crate::editor::editor_unit::UnitPalette> {
+    use crate::editor::editor_unit::UnitPalette;
     use ee_render::gx::cformat::strtoul_0;
     let first = editor_snapshot().unit_start?;
     match word.strip_prefix('%') {
@@ -1002,8 +1008,8 @@ pub(crate) fn unit_palette(word: &str) -> Option<crate::screens::editor_unit::Un
     }
 }
 
-pub(crate) fn terrain_row(word: &str) -> Option<crate::screens::editor_terrain::TerrainRow> {
-    use crate::screens::editor_terrain::TerrainRow;
+pub(crate) fn terrain_row(word: &str) -> Option<crate::editor::editor_terrain::TerrainRow> {
+    use crate::editor::editor_terrain::TerrainRow;
     use ee_render::gx::cformat::strtoul_0;
     let first = editor_snapshot().terrain_start?;
     match word.strip_prefix('%') {
@@ -1011,8 +1017,8 @@ pub(crate) fn terrain_row(word: &str) -> Option<crate::screens::editor_terrain::
         None => TerrainRow::from_id(strtoul_0(word)),
     }
 }
-pub(crate) fn map_row(word: &str) -> Option<crate::screens::editor_map::MapRow> {
-    use crate::screens::editor_map::MapRow;
+pub(crate) fn map_row(word: &str) -> Option<crate::editor::editor_map::MapRow> {
+    use crate::editor::editor_map::MapRow;
     use ee_render::gx::cformat::strtoul_0;
     let first = editor_snapshot().map_start?;
     match word.strip_prefix('%') {
@@ -1021,8 +1027,8 @@ pub(crate) fn map_row(word: &str) -> Option<crate::screens::editor_map::MapRow> 
     }
 }
 
-pub(crate) fn elevation_row(word: &str) -> Option<crate::screens::editor_elevation::ElevationRow> {
-    use crate::screens::editor_elevation::ElevationRow;
+pub(crate) fn elevation_row(word: &str) -> Option<crate::editor::editor_elevation::ElevationRow> {
+    use crate::editor::editor_elevation::ElevationRow;
     use ee_render::gx::cformat::strtoul_0;
     let first = editor_snapshot().elevation_start?;
     match word.strip_prefix('%') {
@@ -1032,8 +1038,8 @@ pub(crate) fn elevation_row(word: &str) -> Option<crate::screens::editor_elevati
 }
 
 /// Resolve script references to the logical brush rows without a toolkit handle.
-pub(crate) fn brush_row(word: &str) -> Option<crate::screens::editor_brush::BrushRow> {
-    use crate::screens::editor_brush::BrushRow;
+pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::BrushRow> {
+    use crate::editor::editor_brush::BrushRow;
     use ee_render::gx::cformat::strtoul_0;
     let first = editor_snapshot().brush_start?;
     match word.strip_prefix('%') {

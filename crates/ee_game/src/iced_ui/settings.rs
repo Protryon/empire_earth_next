@@ -1,7 +1,7 @@
 //! The game settings screen (form 5, `game_settings_screen`) in iced: the collage background, the framed silver
 //! panels (`EEGenericBack`), the three tabs (Video, Audio, Interface), and all original and port-added controls.
 //!
-//! State changes are synced to the settings model and dispatched through `screens::settings_form`
+//! State changes are synced to the settings model and dispatched through `menu::settings_form`
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
@@ -11,9 +11,9 @@ use iced_widget::{container, Space, Stack};
 use super::theme::{self, ControlSkins, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
-use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_NOT_KOREAN};
-use crate::screens::settings_model::SettingsAct;
+use crate::menu::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
+use crate::menu::settings_form::{SettingsHost, EE_SCREENS_GAME_NOT_KOREAN};
+use crate::menu::settings_model::SettingsAct;
 
 // Control indices on form 5 (dbuicontrols and the port's settings controls).
 const CTL_VIDEO_TAB: u32 = 1;
@@ -42,7 +42,7 @@ pub const CTL_SHADOWS: u32 = 86;
 pub const CTL_CLOUDS: u32 = 87;
 pub const CTL_AUTOSAVE_MINUTES: u32 = 91;
 pub const CTL_AUTOSAVE_COUNT: u32 = 94;
-pub const CTL_BATTLEFIELD_AMBIENTS: u32 = crate::screens::settings::BATTLEFIELD_AMBIENTS;
+pub const CTL_BATTLEFIELD_AMBIENTS: u32 = crate::menu::settings::BATTLEFIELD_AMBIENTS;
 pub const CTL_TEXTURE_RESOLUTION: u32 = 111;
 pub const CTL_WINDOW_MODE: u32 = 112;
 pub const CTL_UI_SCALE: u32 = 113;
@@ -65,7 +65,7 @@ pub enum Tab {
     Interface,
 }
 
-/// Which detail level radio is selected (2 = High, 1 = Medium, 0 = Low, matching `screens::settings`).
+/// Which detail level radio is selected (2 = High, 1 = Medium, 0 = Low, matching `menu::settings`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailLevel {
     High = 2,
@@ -166,12 +166,12 @@ impl Action {
     /// Only queue operations supported by an existing control. In particular a fixture command
     /// must never create a new control through the model's setters.
     pub(super) fn from_fixture(
-        model: &crate::screens::settings_model::SettingsControls,
+        model: &crate::menu::settings_model::SettingsControls,
         control: u32,
         input: super::FixtureAct,
     ) -> Option<Self> {
         use super::FixtureAct;
-        use crate::screens::settings_model::{Kind, TRIGGER_BUTTON_UP};
+        use crate::menu::settings_model::{Kind, TRIGGER_BUTTON_UP};
         let row = model.controls.get(&control)?;
         let act = match (row.kind, input) {
             (Kind::Combo | Kind::List, FixtureAct::Pick(line)) if (line as usize) < row.lines.len() => {
@@ -639,13 +639,13 @@ pub struct SettingsScreen {
     fonts: FontCache,
 }
 
-// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `screens::ui_manager::PORT_CONTROLS`),
+// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `ui_runtime::ui_manager::PORT_CONTROLS`),
 // converted with inclusive `ee_base::plat_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
 /// The form (`dbuiforms`).
 pub const FORM_SETTINGS: u32 = 5;
 
 /// The form's controls that draw text (`dbuicontrols` form 5 by `mFormIndex`; 111..=123 are the port's, added past
-/// the database as copies of a template control: `screens::ui_manager`).
+/// the database as copies of a template control: `ui_runtime::ui_manager`).
 const TEXT_CONTROLS: [u32; 69] = [
     0, 1, 2, 3, 11, 13, 18, 19, 23, 24, 26, 27, 28, 29, 31, 32, 33, 34, 36, 37, 38, 40, 41, 42, 43, 47, 48, 50, 51, 52,
     53, 54, 55, 57, 58, 60, 61, 63, 64, 65, 66, 74, 75, 76, 77, 78, 79, 80, 81, 86, 87, 89, 90, 92, 93, 95, 110, 111,
@@ -655,10 +655,10 @@ const TEXT_CONTROLS: [u32; 69] = [
 /// The fonts of the form's text controls, from their `dbuicontrols` records (a port control's from its template's).
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let (own, added): (Vec<u32>, Vec<u32>) =
-        TEXT_CONTROLS.iter().partition(|&&c| crate::screens::ui_manager::settings_control_template(c).is_none());
+        TEXT_CONTROLS.iter().partition(|&&c| crate::ui_runtime::ui_manager::settings_control_template(c).is_none());
     let mut fonts = db.screen_fonts(&[(FORM_SETTINGS, &own)])?;
     for index in added {
-        let template = crate::screens::ui_manager::settings_control_template(index).expect("an added control");
+        let template = crate::ui_runtime::ui_manager::settings_control_template(index).expect("an added control");
         fonts.insert(FORM_SETTINGS, index, db.row_font(template)?);
     }
     Ok(fonts)

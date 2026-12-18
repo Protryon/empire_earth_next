@@ -146,7 +146,7 @@ pub fn ee_gamecpp_minimap_set_map(map: P, sim_world: &ee_sim::World) {
         layers.pixel_height = t.pixel_height as i32;
     });
     #[cfg(not(test))]
-    crate::screens::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
+    crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
 }
 
 #[cfg(not(test))]

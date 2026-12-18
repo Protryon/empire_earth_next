@@ -56,7 +56,7 @@ fn form_slots_keep_independent_lines_and_explicit_clears() {
 
 #[test]
 fn status_box_name_slots_translate_only_for_the_main_form() {
-    use crate::screens::status_box::{
+    use crate::hud::status_box::{
         EE_SCREENS_BOX_CTL_ARMOR_TITLE, EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME, EE_SCREENS_BOX_CTL_PORTRAIT,
     };
 
@@ -70,8 +70,8 @@ fn status_box_name_slots_translate_only_for_the_main_form() {
 
 #[test]
 fn the_status_box_writes_by_slot_even_when_the_last_two_bars_are_reversed() {
-    use crate::screens::status_box::*;
-    use crate::screens::status_box_calls::written_bar;
+    use crate::hud::status_box::*;
+    use crate::hud::status_box_calls::written_bar;
     for op in [
         EE_SCREENS_BOX_OP_BAR_RANGE,
         EE_SCREENS_BOX_OP_BAR_VALUE,
@@ -165,7 +165,7 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
 
 #[test]
 fn bar_writes_preserve_lines_and_independent_upgrade_state() {
-    use crate::screens::status_box::*;
+    use crate::hud::status_box::*;
     let mut hud = HudModel::default();
     for (slot, control) in [
         (EE_SCREENS_BOX_CTL_LEFT_BAR, 30),
@@ -213,7 +213,7 @@ fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() 
 
 #[test]
 fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selection() {
-    use crate::screens::status_button::Research;
+    use crate::hud::status_button::Research;
     let mut model = HudModel::default();
     let citizen = CommandTarget::Research(Research { technology: 12, unit_type: 41, unit_id: 7 });
     model.bind_command(111, citizen);
@@ -368,8 +368,8 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
 
 #[test]
 fn upgrade_costs_follow_bindings_and_do_not_leak_to_a_new_selection() {
+    use crate::hud::status_box::EE_SCREENS_BOX_CTL_LABEL;
     use crate::iced_ui::hud::*;
-    use crate::screens::status_box::EE_SCREENS_BOX_CTL_LABEL;
     let mut model = HudModel::default();
     for i in 0..CTL_STAT_COUNT as i64 {
         model.write_box(FORM_MAIN_GAME, i, BoxWrite::CostLabel(EE_SCREENS_BOX_CTL_LABEL + i));
@@ -463,7 +463,7 @@ fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
 
 #[test]
 fn command_counts_and_keyboard_releases_follow_the_current_selection() {
-    use crate::screens::{main_group::*, status_button::Research};
+    use crate::hud::{main_group::*, status_button::Research};
     let mut panel = HudModel::default();
     let unit = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
     for slot in (78..=86).chain(110..=205) {
@@ -491,7 +491,7 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
 
 #[test]
 fn world_gestures_keep_capture_across_panel_edges_until_release_or_cancel() {
-    use crate::screens::editor_object::selection::{Button, Gesture, Pointer};
+    use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
     use ee_base::math::types::{Ge2DPoint, GeRectangle};
     let mut model = HudModel::default();
     let mut pointer =

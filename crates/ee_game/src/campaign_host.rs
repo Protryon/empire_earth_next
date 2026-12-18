@@ -79,17 +79,17 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut 
             0
         }
         O::CivBuilderEdit => {
-            crate::screens::civ_whole_ffi::ee_screens_cb_edit_current(sim_world);
+            crate::civilization::civ_whole_ffi::ee_screens_cb_edit_current(sim_world);
             0
         }
         O::CivBuilderSave(value) => {
             let bytes = value.to_bytes();
-            crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true, sim_world) as i64
+            crate::civilization::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true, sim_world) as i64
         }
         O::ApplyCivilization(owner, value) => {
             let text = value.to_bytes();
             let pl = crate::gamecpp::map::local_player(sim_world);
-            crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl, sim_world) as i64
+            crate::civilization::civ_whole_ffi::apply_civilization_file(owner, text, pl, sim_world) as i64
         }
         O::DataPathFindFile(name, out) => {
             match with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(ee_base::fs::Error::NotFound)) {

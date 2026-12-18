@@ -1,7 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Diplomacy & Tribute dialog (form 27, `diplomacy_screen`).
 
 use super::*;
-use crate::screens::diplomacy::{is_diplomacy_event, EeScreensDiplomacyPlayer};
+use crate::menu::diplomacy::{is_diplomacy_event, EeScreensDiplomacyPlayer};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 use std::collections::BTreeMap;
@@ -189,7 +189,7 @@ fn update_actions_dispatch_valid_diplomacy_events() {
 
     let chat_act = d.update(Message::ToggleChat(1, true)).unwrap();
     assert_eq!(chat_act, Action::ToggleCheckbox { control: 31, checked: true });
-    assert!(is_diplomacy_event(crate::screens::diplomacy::EE_SCREENS_DS_CUSTOM_CHAT));
+    assert!(is_diplomacy_event(crate::menu::diplomacy::EE_SCREENS_DS_CUSTOM_CHAT));
 
     let ally_act = d.update(Message::ToggleAlly(1, true)).unwrap();
     assert_eq!(ally_act, Action::ToggleCheckbox { control: 35, checked: true });
@@ -395,15 +395,15 @@ struct ModelDiplomacyHost {
 impl DiplomacyHost for ModelDiplomacyHost {
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::Trigger;
-        use crate::screens::diplomacy::*;
-        use crate::screens::settings_form::*;
+        use crate::menu::diplomacy::*;
+        use crate::menu::settings_form::*;
         let m = &mut self.model;
         match op {
-            EE_SCREENS_GAME_DS_CURRENT | crate::screens::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER => return 1,
+            EE_SCREENS_GAME_DS_CURRENT | crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER => return 1,
             EE_SCREENS_GAME_DS_PLAYERS => return self.players.len() as u32,
             EE_SCREENS_OP_SET_CHECKBOX => self.fired.extend(m.set_checked(a, b != 0)),
             EE_SCREENS_OP_CHECKBOX => return m.checked(a) as u32,
-            crate::screens::menus::EE_SCREENS_OP_ENTITY_INDEX => return m.entity(),
+            crate::menu::menus::EE_SCREENS_OP_ENTITY_INDEX => return m.entity(),
             EE_SCREENS_OP_TRIGGER_HERE => m.set_trigger(a, Trigger::of(b).expect("a trigger"), c),
             EE_SCREENS_GAME_DS_RESOURCES => self.resources_posted.push((a, b, c, d)),
             _ => {}
@@ -441,7 +441,7 @@ impl DiplomacyHost for ModelDiplomacyHost {
 #[test]
 fn the_pending_tributes_are_the_models_numbers() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::screens::diplomacy::*;
+    use crate::menu::diplomacy::*;
     let mut local = EeScreensDiplomacyPlayer { player_id: 1, human: true, slot: 0, ..Default::default() };
     local.resources = [1000, 1000, 1000, 1000, 1000];
     local.enemies[2] = 1;
@@ -469,7 +469,7 @@ fn the_pending_tributes_are_the_models_numbers() {
     assert_eq!(host.model.tribute(25), 0);
     assert_eq!(Snapshot::read(&mut host, sim_world).rows[0].tributes, [0; 5]);
     // the allied box set by a click fires the event its open hung on the check
-    host.call(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, 24, 1, 0, 0, sim_world);
+    host.call(crate::menu::settings_form::EE_SCREENS_OP_SET_CHECKBOX, 24, 1, 0, 0, sim_world);
     assert!(host.model.checked(24));
     assert_eq!(host.fired, vec![EE_SCREENS_DS_ALLIED]);
 }

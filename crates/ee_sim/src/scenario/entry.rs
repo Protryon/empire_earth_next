@@ -171,7 +171,7 @@ pub mod game {
             self.world().in_cinematic()
         }
         fn set_in_cinematic(&mut self, enabled: bool) {
-            v::set_in_cinematic(self.world(), enabled)
+            self.scene.project_header(crate::world::game_hooks::ScenarioHeader::Cinematic(enabled));
         }
         fn transition<R>(
             &mut self,
@@ -194,9 +194,7 @@ pub mod game {
             self.scene.change_speed(speed, sim_world);
         }
         fn save_game_speed(&mut self) {
-            let view = self.world();
-            let speed = view.game_speed();
-            v::put_rec(view.fields(), |fields| fields.mSavedGameSpeed = speed);
+            self.scene.project_header(crate::world::game_hooks::ScenarioHeader::SavedSpeed(self.world().game_speed()));
         }
         fn save_camera(&mut self, sim_world: &mut crate::World) {
             use crate::world::outputs::{Output, ScenarioCamera};

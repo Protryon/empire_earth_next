@@ -37,7 +37,7 @@ pub(crate) fn record_context(sim_world: &ee_sim::World) -> RecordContext {
     RecordContext {
         shutdown: ee_base::util::system::shutdown_in_progress(),
         loading: world.mLoadingSavedGame,
-        editor: crate::screens::ui_objects::in_scenario_editor(),
+        editor: crate::ui_runtime::ui_objects::in_scenario_editor(),
         game_screen_active: world.mGameScreenActive,
     }
 }

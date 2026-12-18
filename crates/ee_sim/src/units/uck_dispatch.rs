@@ -608,8 +608,7 @@ pub mod game {
             Release(crate::units::cu_records::FinalRelease),
             Kill(u64),
         }
-        let mut influence = None;
-        let result = {
+        {
             let mut resume = None;
             let mut capture = None;
             let mut state = None;
@@ -633,7 +632,7 @@ pub mod game {
                             .and_then(|(_, c)| c)
                             .is_some_and(|c| c.fields.mInfluence != 0)
                     {
-                        influence = change.prepare_in(world, unit);
+                        change.apply_in(world, unit);
                     }
                     return Boundary::Done(None);
                 }
@@ -664,9 +663,7 @@ pub mod game {
                     Boundary::Kill(ambient) => kill_ambient(&mut OwnedOps(owner), ambient, sim_world),
                 }
             }
-        };
-        crate::units::host_fwd::apply_influence(influence);
-        result
+        }
     }
     pub(crate) fn call_paratroop_plane(
         owner: &dyn crate::world::game_hooks::GameWorld,

@@ -33,12 +33,7 @@ fn sep_unit(owner: Option<&crate::sim_world::WorldCell>, id: i32, sim_world: &ee
     })
 }
 
-/// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
-pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> usize {
-    crate::screens::game_event::event_new(4, 0, crate::screens::cpp_events::ScenarioEvent(event))
-}
-
-/// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
+/// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`ActionKind::EditorWhole`) and begins its `SewAction`.
 /// cbindgen:ignore
 #[allow(unused_variables)]
 pub(crate) fn sea_new(kind: u32, obj: usize, args: [i32; 4], sim_world: &mut ee_sim::World) -> usize {
@@ -57,27 +52,19 @@ pub(crate) fn sea_new_with_payload(
     obj: usize,
     args: [i32; 4],
     sim_world: &mut ee_sim::World,
-) -> (crate::gamecpp::game_actions_cpp_host::GameAction, Option<crate::screens::editor_whole::SewActionRef>) {
+) -> (crate::gamecpp::game_actions_cpp_host::GameAction, Option<crate::editor::editor_whole::SewActionRef>) {
     let mut sew = None;
     let action = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
-        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
+        crate::commands::game_actions::ActionKind::EditorWhole,
         |owner| {
             let [a, b, c, d] = args;
-            sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
-                owner.data.owner,
-                kind,
-                obj,
-                a,
-                b,
-                c,
-                d,
-                sim_world,
-            );
+            sew =
+                crate::editor::editor_whole_ffi::ee_screens_sew_new(owner.data.owner, kind, obj, a, b, c, d, sim_world);
             owner.mAction = sew.clone();
         },
     );
     if let Some(s) = &sew {
-        crate::screens::editor_whole_ffi::ee_screens_sew_begin(s, sim_world);
+        crate::editor::editor_whole_ffi::ee_screens_sew_begin(s, sim_world);
     }
     (action, sew)
 }
@@ -95,19 +82,16 @@ pub(crate) fn seax(
     f: &[f32],
     sim_world: &mut ee_sim::World,
 ) -> isize {
-    use crate::screens::editor_actions::*;
-    use crate::screens::editor_place::*;
-    use crate::screens::editor_seax::*;
-    use crate::screens::editor_whole::*;
+    use crate::editor::editor_actions::*;
+    use crate::editor::editor_place::*;
+    use crate::editor::editor_seax::*;
+    use crate::editor::editor_whole::*;
     let iv = |idx: usize| i[idx];
     let fv = |idx: usize| f[idx];
 
     match op {
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE => {
-            crate::gamecpp::app_direct_ops::w_create_influence_table(
-                rec::world_rts(&sim_world.shared).mMap as usize,
-                sim_world,
-            );
+            sim_world.create_influence_table();
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOAD_MEDIA => {
@@ -517,10 +501,10 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_MINIMAP_UPDATE => {
             #[cfg(not(test))]
-            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
+            crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
             0
         }
-        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::screens::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,
+        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::ui_runtime::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,
         EE_SCREENS_SEAX_MAP_NEW => {
             let Some(map_owner) = owner else { return 0 };
             crate::gamecpp::map_more::map_new(
@@ -539,14 +523,14 @@ pub(crate) fn seax(
                 let terrain = crate::gamecpp::db_media::terrain_slot(iv(0) as usize);
                 let color_type = terrain.map_or(0, |terrain| rec::terrain_record(terrain).mColorType);
                 crate::gamecpp::game_actions_cpp_host::ga_new_with(
-                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
+                    crate::commands::game_actions::ActionKind::EditorPaint,
                     |action| {
-                        action.mPaint = Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
+                        action.mPaint = Some(crate::editor::editor_actions_ffi::ee_screens_sea_paint_new(
                             EE_SCREENS_SEA_PAINT_TERRAIN,
                             iv(0),
                             color_type,
                         ));
-                        crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area(
+                        crate::commands::game_actions_ffi::paint_set_area(
                             action,
                             iv(1),
                             iv(2),

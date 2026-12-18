@@ -1,6 +1,6 @@
 //! The map panel in design pixels. The blank and random controls share the same two columns.
 use super::{DetailControl, MapMode, MAP_TAB_CONTROLS};
-use crate::screens::editor_map::{MapDraft, MapRow};
+use crate::editor::editor_map::{MapDraft, MapRow};
 
 pub(crate) fn controls(draft: &MapDraft, mode: MapMode, mut tr: impl FnMut(u32) -> String) -> Vec<DetailControl> {
     MAP_TAB_CONTROLS

@@ -186,7 +186,7 @@ pub(crate) mod narrow {
     }
 }
 
-use crate::screens::chat_log_ffi::ChatDuration;
+use crate::menu::chat_log_ffi::ChatDuration;
 
 /// `gUserInterface->AddChatLogEntry(colour, name, text, time, kind)` (a 0x418 post of a new chat entry; nothing
 /// without the UI object).
@@ -194,7 +194,7 @@ pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: Ch
     #[cfg(test)]
     let _ = (colour, name, text, time, kind);
     #[cfg(not(test))]
-    crate::screens::chat_log_ffi::post(colour, name, text, time, kind);
+    crate::menu::chat_log_ffi::post(colour, name, text, time, kind);
 }
 
 /// `gUserInterface->AddChatLogEntry(text, kind)`: a white " > " line shown three times the usual time (the kind is

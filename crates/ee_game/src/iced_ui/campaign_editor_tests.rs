@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::screens::campaign_editor::event_for_control;
+use crate::menu::campaign_editor::event_for_control;
 use ee_iced::Rgba;
 use iced_core::{Font, Pixels, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -517,8 +517,8 @@ fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_b
 
 #[test]
 fn the_buttons_events_are_their_triggers() {
-    assert_eq!(control_event(4), Some(crate::screens::campaign_editor::EE_SCREENS_CE_SAVE));
-    assert_eq!(control_event(21), Some(crate::screens::campaign_editor::EE_SCREENS_CE_MAIN_SCREEN));
-    assert_eq!(control_event(39), Some(crate::screens::campaign_editor::EE_SCREENS_CE_PASSWORD));
+    assert_eq!(control_event(4), Some(crate::menu::campaign_editor::EE_SCREENS_CE_SAVE));
+    assert_eq!(control_event(21), Some(crate::menu::campaign_editor::EE_SCREENS_CE_MAIN_SCREEN));
+    assert_eq!(control_event(39), Some(crate::menu::campaign_editor::EE_SCREENS_CE_PASSWORD));
     assert_eq!(control_event(10), None, "the campaign list's event is its selection's");
 }

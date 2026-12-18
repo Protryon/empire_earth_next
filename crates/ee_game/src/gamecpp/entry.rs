@@ -306,7 +306,7 @@ pub fn entry_commands(line: &[u8]) -> Vec<EntryCommand> {
 
 /// The main menu, the screen stack's root (it is model-backed: iced_ui::nav; its open runs at the push).
 fn push_main_menu(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::nav_push(crate::screens::ui_ids::EEFormID::kFormMainMenu as u32, sim_world);
+    crate::iced_ui::nav_push(crate::ui_runtime::ui_ids::EEFormID::kFormMainMenu as u32, sim_world);
 }
 
 /// A new client as the communications, its threads started (the command line's client).
@@ -342,16 +342,16 @@ fn host_or_join(
     push_main_menu(sim_world);
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
     #[cfg(not(test))]
-    crate::screens::menus::dispatch(
-        &mut crate::screens::menus_ffi::Form(core::ptr::null_mut(), core::ptr::null_mut()),
-        &crate::screens::menus_ffi::MENUS,
-        crate::screens::menus::EE_SCREENS_MAIN_MULTI_PLAYER,
+    crate::menu::menus::execute(
+        &mut crate::menu::menus_ffi::Form::model(),
+        &crate::menu::menus_ffi::MENUS,
+        crate::menu::menus::MenuCommand::Multiplayer,
         sim_world,
     );
     let action = {
         #[cfg(not(test))]
         {
-            super::game_actions_cpp_host::ga_new_with(crate::screens::game_actions::EE_SCREENS_GA_JOIN, |obj| {
+            super::game_actions_cpp_host::ga_new_with(crate::commands::game_actions::ActionKind::Join, |obj| {
                 obj.mJoinMode = kind as i32;
                 obj.data.player_name = player_c.to_bytes().to_vec();
                 obj.data.game_name = other_c.to_bytes().to_vec();
@@ -401,7 +401,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = 2);
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mLoadState = 1);
-        if let Some(manager) = crate::screens::ui_objects::manager() {
+        if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
             manager.set_in_editor(false);
         }
         // kMessageStartLoading {1, TMGetTime()} to the local input
@@ -641,7 +641,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     #[cfg(not(test))]
                     {
                         initialized =
-                            crate::screens::ui_game_ffi::ee_screens_ui_run(super::globals::get!(gUserInterface)) as i64
+                            crate::ui_runtime::ui_game_ffi::ee_screens_ui_run(super::globals::get!(gUserInterface))
+                                as i64
                                 == ENTRY_OK;
                     }
                     #[cfg(test)]

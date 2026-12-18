@@ -1,4 +1,4 @@
-//! The Campaign Editor screen (form 24, `campaign_editor_form`, `screens/campaign_editor.rs`) in iced:
+//! The Campaign Editor screen (form 24, `campaign_editor_form`, `menu/campaign_editor.rs`) in iced:
 //!
 //! - Campaign metadata fields: Name, Civilization, Author, Email, Background Image, Password (+ OK/Unlock), and
 //!   Description.
@@ -19,7 +19,7 @@ use super::editor_subscreens::scroll::{self as edit_scroll, BarArt, EditScroll, 
 use super::theme;
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::campaign_editor::{
+use crate::menu::campaign_editor::{
     AUTHOR_LABEL, BACKGROUND_LABEL, CIVILIZATION_LABEL, DESCRIPTION_LABEL, EE_SCREENS_CE_ADD_SCENARIO,
     EE_SCREENS_CE_DELETE, EE_SCREENS_CE_EDITOR, EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_MOVE_DOWN,
     EE_SCREENS_CE_MOVE_UP, EE_SCREENS_CE_NAME_CHANGED, EE_SCREENS_CE_NEW, EE_SCREENS_CE_PASSWORD,
@@ -29,7 +29,7 @@ use crate::screens::campaign_editor::{
 /// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = 24;
 
-// Control IDs on `campaign_editor_form` (`screens/campaign_editor.rs`, `dbuicontrols.csv`).
+// Control IDs on `campaign_editor_form` (`menu/campaign_editor.rs`, `dbuicontrols.csv`).
 pub const CTL_NAME_EDIT: u32 = 2;
 pub const CTL_AUTHOR_EDIT: u32 = 3;
 pub const CTL_EMAIL_EDIT: u32 = 7;
@@ -282,7 +282,7 @@ pub enum Action {
     SelectListLine { control: u32, line: u32 },
     /// Select a line in a combo box on form 24.
     SelectComboLine { control: u32, line: u32 },
-    /// Dispatch a campaign editor screen event through `screens::campaign_editor::dispatch`.
+    /// Dispatch a campaign editor screen event through `menu::campaign_editor::dispatch`.
     Event(u32),
     /// The description box's bar moved: its new value (the first line shown).
     DescriptionTop(u32),

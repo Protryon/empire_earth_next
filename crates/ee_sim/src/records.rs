@@ -130,7 +130,8 @@ pub struct EeWorldFields {
     pub mReservedGhostLock: usize,
     /// what ee/EEEffectManager.h calls gEffectManager
     pub mEffectManager: *mut x::EeCxxEffectManager,
-    pub mInfluenceTable: *mut x::EeCxxInfluenceTable,
+    /// Preserve record offsets. World owns the live influence table.
+    pub mReservedInfluenceTable: usize,
     /// "The Scenario Manager"
     pub mScenarioManager: *mut x::EeCxxScenarioManager,
     pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
@@ -378,7 +379,7 @@ impl Default for EeWorldFields {
         Self {
             mReservedGhostLock: 0,
             mEffectManager: core::ptr::null_mut(),
-            mInfluenceTable: core::ptr::null_mut(),
+            mReservedInfluenceTable: 0,
             mScenarioManager: core::ptr::null_mut(),
             mEnvironmentManager: core::ptr::null_mut(),
             mCalamityHelper: core::ptr::null_mut(),

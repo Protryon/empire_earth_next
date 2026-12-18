@@ -149,7 +149,7 @@ fn pixels_player_and_observer_modes() {
 
 #[test]
 fn emitted_events_are_valid_toolkit_chat_events() {
-    use crate::screens::chat::is_chat_event;
+    use crate::menu::chat::is_chat_event;
     let mut s = ChatInputDialog::new(Assets::synthetic(), sample_snapshot("hello", Recipient::All, false));
     assert!(s.update(Message::Send).iter().any(|a| matches!(a, Action::Event(ev) if is_chat_event(*ev))));
     assert!(s.update(Message::Cancel).iter().any(|a| matches!(a, Action::Event(ev) if is_chat_event(*ev))));
@@ -167,7 +167,7 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
 }
 
 /// The game as the chat's events ask it, and the screen's model its toolkit ops write, as the formless host
-/// (`screens::menus_ffi::Form::op`) writes the top screen's: the events a radio's check fires are collected.
+/// (`menu::menus_ffi::Form::op`) writes the top screen's: the events a radio's check fires are collected.
 #[derive(Default)]
 struct ModelChatHost {
     observer: bool,
@@ -180,10 +180,10 @@ struct ModelChatHost {
 impl ChatHost for ModelChatHost {
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::HotKey;
-        use crate::screens::chat::*;
+        use crate::menu::chat::*;
         let m = &mut self.model;
         match op {
-            crate::screens::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER => 1,
+            crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER => 1,
             EE_SCREENS_GAME_CH_OBSERVER => u32::from(self.observer),
             EE_SCREENS_GAME_CH_PLAYER_TYPE => self.player_type,
             EE_SCREENS_GAME_CH_CHAT_TYPE => {
@@ -198,16 +198,16 @@ impl ChatHost for ModelChatHost {
                 m.add_hot_key(HotKey { key: a, modifier: b, event: c });
                 0
             }
-            crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO => {
+            crate::menu::settings_form::EE_SCREENS_OP_CHECK_RADIO => {
                 self.fired.extend(m.check_radio(a));
                 0
             }
             EE_SCREENS_OP_RADIO => u32::from(m.radio_checked(a)),
-            crate::screens::menus::EE_SCREENS_OP_SHOW => {
+            crate::menu::menus::EE_SCREENS_OP_SHOW => {
                 m.set_display_mode(a, b);
                 0
             }
-            crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
+            crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
                 m.set_trigger(a, crate::iced_ui::nav::Trigger::of(b).expect("a trigger"), c);
                 0
             }
@@ -234,7 +234,7 @@ impl ChatHost for ModelChatHost {
 fn the_open_writes_the_model_and_tab_cycles_its_radios() {
     let sim_world = &mut ee_sim::World::new();
     use crate::iced_ui::nav::HotKey;
-    use crate::screens::chat::*;
+    use crate::menu::chat::*;
     let mut host = ModelChatHost { player_type: 1, ..Default::default() };
     assert_eq!(dispatch(&mut host, EE_SCREENS_CH_OPEN, sim_world), Some(0));
     // the player's chat type (allies) checked before the radios' events were hung: nothing fired
@@ -256,7 +256,7 @@ fn the_open_writes_the_model_and_tab_cycles_its_radios() {
     assert!(host.model.radio_checked(CTL_ALLY));
     assert_eq!(host.fired, vec![EE_SCREENS_CH_SEND_TYPE_ALL, EE_SCREENS_CH_SEND_TYPE_ALLIES]);
     // a radio checked again fires nothing
-    host.call(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, CTL_ALLY, 0, 0, sim_world);
+    host.call(crate::menu::settings_form::EE_SCREENS_OP_CHECK_RADIO, CTL_ALLY, 0, 0, sim_world);
     assert_eq!(host.fired.len(), 2);
 }
 
@@ -264,7 +264,7 @@ fn the_open_writes_the_model_and_tab_cycles_its_radios() {
 fn an_observers_open_hides_the_radios_on_the_model() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = ModelChatHost { observer: true, ..Default::default() };
-    crate::screens::chat::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CH_OPEN, sim_world);
+    crate::menu::chat::dispatch(&mut host, crate::menu::chat::EE_SCREENS_CH_OPEN, sim_world);
     for radio in [CTL_ALLY, CTL_ALL, CTL_ENEMY, CTL_CUSTOM] {
         assert_eq!(host.model.shown(radio), Some(false), "{radio}");
     }

@@ -1,7 +1,7 @@
 //! The Scenario Intro / Briefing / Objectives / Hints dialog (form 19, `scenario_intro_screen_briefing_screen`) in
 //! iced: the cyber-ninja background, upper and lower ornate silver panels (`EEGenericBack`), page title, scrollable
 //! briefing/hints/history text, hover help banner, and up to seven action buttons (Map, Briefing, History, Hints,
-//! Movie/Audio, Start Game, Back). All button presses dispatch through `screens::scenario_screens`.
+//! Movie/Audio, Start Game, Back). All button presses dispatch through `menu::scenario_screens`.
 
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::layout::{self, Layout};
@@ -14,7 +14,7 @@ use iced_widget::{container, image, mouse_area, text, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::scenario_screens::{
+use crate::menu::scenario_screens::{
     ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND,
     EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME, EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY,
     EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START, EE_SCREENS_TEXT_SI_BRIEFING, EE_SCREENS_TEXT_SI_HINTS,
@@ -34,7 +34,7 @@ pub enum Page {
     Map,
 }
 
-/// String IDs (`dbuicontrols.csv` & `screens::scenario_screens`).
+/// String IDs (`dbuicontrols.csv` & `menu::scenario_screens`).
 const IDS_MAP: u32 = 7074;
 const IDS_BRIEFING: u32 = 7075;
 const IDS_HISTORY: u32 = 7076;
@@ -325,7 +325,7 @@ impl ScenarioIntroDialog {
         }
     }
 
-    /// Active page title (or empty on Map view, matching `screens::scenario_screens::dispatch`).
+    /// Active page title (or empty on Map view, matching `menu::scenario_screens::dispatch`).
     pub fn active_title(&self) -> &str {
         match self.page {
             Page::Briefing => self.snapshot.button_labels.get(1).map_or("", String::as_str),

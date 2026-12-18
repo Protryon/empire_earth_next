@@ -217,7 +217,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGameCpp {
-    // External-caller variants retained only for screens/ (and shared screens/ call sites).
+    // Compatibility calls shared by game controllers.
     CommDelete = 3,
     CommDeleteDetached,
     EntryClientStartThreads = 6,
@@ -275,16 +275,13 @@ fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
         }
         #[cfg(not(test))]
         HostCmd::DeleteUiManager(mgr) => {
-            crate::screens::ui_make::ui_manager_delete(mgr, sim_world);
+            crate::ui_runtime::ui_make::ui_manager_delete(mgr, sim_world);
             0
         }
         #[cfg(not(test))]
         HostCmd::UiEditorClearSelection => {
-            crate::screens::editor_form_ffi::sefm_call(
-                crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
-                0,
-                0,
-                None,
+            crate::editor::editor_form_ffi::run_form_command(
+                crate::editor::editor_form::FormCommand::ClearSelection,
                 sim_world,
             );
             0
@@ -356,7 +353,7 @@ pub(crate) fn cpp_file_write_bytes(mut p: FileHandle, buf: &[u8]) -> i32 {
 pub(crate) fn brush_highlight_shown() -> bool {
     #[cfg(not(test))]
     {
-        crate::screens::editor_form_ffi::editor_snapshot().brush.shown
+        crate::editor::editor_form_ffi::editor_snapshot().brush.shown
     }
     #[cfg(test)]
     false
@@ -413,7 +410,7 @@ pub fn h(op: O, p: P, a: &[i64]) -> i64 {
     hf(op, p, a, &[])
 }
 
-/// An operation with integer and float arguments (retained for external `screens/` callers).
+/// An operation with integer and float arguments (retained for external game controllers).
 pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let a0 = a.first().copied().unwrap_or(0);
     match op {
@@ -521,7 +518,7 @@ pub(crate) fn entry_options_write_lock(lock: bool, shared: &ee_sim::world::game_
 pub(crate) fn archive_new() -> P {
     #[cfg(not(test))]
     {
-        crate::screens::fs_direct::archive_new()
+        crate::ui_host::fs_direct::archive_new()
     }
     #[cfg(test)]
     0
@@ -530,7 +527,7 @@ pub(crate) fn archive_new() -> P {
 /// Frees an `FSArchive` handle.
 pub(crate) fn archive_delete(p: P) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::archive_delete(p);
+    crate::ui_host::fs_direct::archive_delete(p);
     #[cfg(test)]
     let _ = p;
 }
@@ -548,7 +545,7 @@ pub(crate) fn file_spec_delete(p: FileHandle) {
 /// Sets a file spec's volume to the startup volume.
 pub(crate) fn set_volume_startup(spec: FileHandle) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::set_volume_startup(spec);
+    crate::ui_host::fs_direct::set_volume_startup(spec);
     #[cfg(test)]
     let _ = spec;
 }
@@ -1061,7 +1058,7 @@ pub(crate) fn opt_player_assign(dst: P, src: P) {
 /// Posts an action to the event/screen dispatcher (`es_direct::post_action`).
 pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::screens::es_direct::post_action(action, sim_world);
+    crate::editor::es_direct::post_action(action, sim_world);
     #[cfg(test)]
     let _ = action;
 }
@@ -1069,7 +1066,7 @@ pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
 /// Binds an archive to a file spec (`fs_direct::archive_set`).
 pub(crate) fn archive_set(archive: P, file: FileHandle) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::archive_set_file(archive, file);
+    crate::ui_host::fs_direct::archive_set_file(archive, file);
     #[cfg(test)]
     let _ = (archive, file);
 }
@@ -1077,7 +1074,7 @@ pub(crate) fn archive_set(archive: P, file: FileHandle) {
 /// Sets a file spec's directory to `<startup> + tail` (`fs_direct::set_directory_startup`).
 pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::set_directory_startup(spec, tail);
+    crate::ui_host::fs_direct::set_directory_startup(spec, tail);
     #[cfg(test)]
     let _ = (spec, tail);
 }
@@ -1086,7 +1083,7 @@ pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
 pub(crate) fn editor_form() -> P {
     #[cfg(not(test))]
     {
-        crate::screens::ui_objects::editor_form() as usize
+        crate::ui_runtime::ui_objects::editor_form() as usize
     }
     #[cfg(test)]
     0
@@ -1114,7 +1111,7 @@ pub(crate) fn new_ui_manager(
     let _ = (owner, session);
     #[cfg(not(test))]
     {
-        let mgr = crate::screens::ui_make::ui_manager_new(owner, session, sim_world);
+        let mgr = crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world);
         globals::set!(gUIManager, mgr);
     }
 }

@@ -15,13 +15,13 @@ use ee_base::ustring::startup_path;
 use super::globals::get;
 use super::wstr;
 use super::P;
-use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
-use crate::screens::world_stack;
+use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
+use crate::ui_runtime::world_stack;
 
 /// `gGameVersion`'s text.
 pub(crate) fn game_version() -> Vec<u8> {
     let mut out = Vec::new();
-    crate::screens::str_direct::gt_game_version(crate::screens::game_cpp::EeScreensShimOut::of(&mut out));
+    crate::ui_host::str_direct::gt_game_version(crate::ui_host::game_cpp::EeScreensShimOut::of(&mut out));
     out
 }
 
@@ -136,7 +136,7 @@ pub(crate) fn local_address(protocol: P) -> P {
 // ---- the user interface
 
 fn post(message: u32, p1: usize, p2: usize) {
-    crate::screens::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void);
+    crate::ui_runtime::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void);
 }
 
 /// `gUserInterface->PostCancelGame()` (0x412).
@@ -163,8 +163,8 @@ pub(crate) fn ui_transfer(x: i64, y: i64) {
 pub(crate) fn ui_open_form(id: i64, sim_world: &mut ee_sim::World) {
     // the lobby's form is model-backed: it has no form object; its own posted event opens it
     #[cfg(not(test))]
-    if id == i64::from(crate::screens::lobby_form::LE_FORM_LOBBY) {
-        crate::screens::lobby_form_ffi::post_open(sim_world);
+    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
+        crate::lobby::lobby_form_ffi::post_open(sim_world);
         return;
     }
     post(0x40d, form_by_id(id) as usize, 0);
@@ -172,7 +172,7 @@ pub(crate) fn ui_open_form(id: i64, sim_world: &mut ee_sim::World) {
 
 /// `gUserInterface->OpenForm(gUIManager->GetMainGameForm())` (0x40d).
 pub(crate) fn ui_open_main_game_form() {
-    post(0x40d, crate::screens::ui_objects::main_game_form() as usize, 0);
+    post(0x40d, crate::ui_runtime::ui_objects::main_game_form() as usize, 0);
 }
 
 pub(crate) fn display_message(text: &[u8], cancel: bool, flag: bool) {
@@ -184,12 +184,12 @@ pub(crate) fn display_message(text: &[u8], cancel: bool, flag: bool) {
 pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool) {
     #[cfg(not(test))]
     {
-        use crate::screens::dialog::{
+        use crate::menu::dialog::{
             request::{Answer, Request},
             EE_SCREENS_DIALOG_MESSAGE,
         };
         let req = Request::new(text.to_vec(), [handler.map(|f| Answer::Handler(f, Vec::new())), None]);
-        crate::screens::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, req, flag);
+        crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, req, flag);
     }
     #[cfg(test)]
     let _ = (text, handler, flag);
@@ -218,8 +218,8 @@ pub(crate) fn form_is_current(id: i64) -> bool {
 pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
     // the lobby's form is model-backed: it has no form object; its screen is pushed at once
     #[cfg(not(test))]
-    if id == i64::from(crate::screens::lobby_form::LE_FORM_LOBBY) {
-        crate::screens::lobby_form_ffi::push(sim_world);
+    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
+        crate::lobby::lobby_form_ffi::push(sim_world);
         return;
     }
     let form = world_stack::form_by_id(id as u32);
@@ -247,7 +247,7 @@ pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
 /// `EECreateScreenEvent(code)`.
 pub(crate) fn new_screen_event(code: u32) -> P {
     #[cfg(not(test))]
-    return crate::screens::ui_make::ee_screenscpp_event_new(code);
+    return crate::ui_runtime::ui_make::ee_screenscpp_event_new(code);
     #[cfg(test)]
     {
         let _ = code;
@@ -390,7 +390,7 @@ pub(crate) fn open_lobby_game_file(saved: bool, sim_world: &ee_sim::World) -> Op
         let name =
             wstr::bytes(super::records::lobby_options_ptr(&sim_world.shared) + super::global_objects::OPT_MAP_TYPE);
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
-        crate::screens::ui15a_direct::find_save_game_file(&name, directory).ok()
+        crate::ui_host::ui15a_direct::find_save_game_file(&name, directory).ok()
     }
     #[cfg(test)]
     {

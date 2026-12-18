@@ -131,7 +131,7 @@ fn pixels_first_and_second_selected() {
 
 #[test]
 fn emitted_events_are_valid_toolkit_custom_campaign_events() {
-    use crate::screens::custom_campaign::is_custom_campaign_event;
+    use crate::menu::custom_campaign::is_custom_campaign_event;
     let mut s = CustomCampaignDialog::new(Assets::synthetic(), sample_snapshot(Some(0)));
     assert!(is_custom_campaign_event(EVENT_SELECT));
     assert!(matches!(s.update(Message::Ok), Some(Action::Event(ev)) if is_custom_campaign_event(ev)));

@@ -326,12 +326,11 @@ impl TargetProfile {
             let table = if world.standalone_match() {
                 crate::cp::influence::EeCpInfluence::ensure_installed(world)
                     .and_then(|()| world.map()?.standalone_influence.as_deref())
-                    .map(|table| (table, table.region_size()))
             } else {
-                crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
+                world.live_influence.as_ref()
             };
-            table.is_some_and(|(table, size)| {
-                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
+            table.is_some_and(|table| {
+                influence_rect(area, table.region_size()).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
             })
         })
     }

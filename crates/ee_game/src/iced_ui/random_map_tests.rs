@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
-use crate::screens::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -287,16 +287,10 @@ impl LobbyHost for FakeLobbyHost {
 // ---- Level 1: logic
 
 #[test]
-fn start_game_and_cancel_dispatch_lobby_events() {
+fn start_game_and_cancel_emit_setup_commands() {
     let mut s = screen();
-    assert_eq!(
-        s.update(Message::StartGame),
-        Some(Action::LobbyEvent { control: CTL_START_GAME, event: EE_SCREENS_LE_START })
-    );
-    assert_eq!(
-        s.update(Message::Cancel),
-        Some(Action::LobbyEvent { control: CTL_CANCEL, event: EE_SCREENS_LE_CANCEL })
-    );
+    assert_eq!(s.update(Message::StartGame), Some(Action::Start));
+    assert_eq!(s.update(Message::Cancel), Some(Action::Cancel));
 }
 
 #[test]
@@ -304,7 +298,7 @@ fn cycle_color_dispatches_color_up_for_slot() {
     let mut s = screen();
     assert_eq!(
         s.update(Message::CycleColor { slot: 0, back: false }),
-        Some(Action::LobbyEvent { control: CTL_COLOR_BASE, event: EE_SCREENS_LE_COLOR_UP })
+        Some(Action::CycleColor { seat: Seat::new(0).unwrap(), back: false })
     );
 }
 
@@ -320,14 +314,14 @@ fn combo_toggle_and_select_updates_state_and_emits_lobby_combo() {
     s.update(Message::ToggleCombo(ComboId::Option(0)));
     assert_eq!(
         s.update(Message::SelectCombo(ComboId::Option(0), 2)),
-        Some(Action::LobbyCombo { control: CTL_MAP_SIZE, selection: 2, event: EE_SCREENS_LE_MAP_SIZE })
+        Some(Action::Select { choice: Choice::MapSize, line: 2 })
     );
     assert_eq!(s.open_combo(), None);
     assert_eq!(s.snapshot.combos[0].selected, 2);
 
     assert_eq!(
         s.update(Message::SelectCombo(ComboId::Engine(1), 2)),
-        Some(Action::LobbyCombo { control: CTL_ENGINE_BASE + 1, selection: 2, event: EE_SCREENS_LE_ENGINE })
+        Some(Action::Select { choice: Choice::Engine(Seat::new(1).unwrap()), line: 2 })
     );
     assert_eq!(s.snapshot.slots[1].engine, 2);
 }
@@ -336,15 +330,9 @@ fn combo_toggle_and_select_updates_state_and_emits_lobby_combo() {
 fn checkbox_toggle_flips_state_and_emits_lobby_checkbox() {
     let mut s = screen();
     assert!(!s.snapshot.checks[0].checked);
-    assert_eq!(
-        s.update(Message::ToggleCheck(0)),
-        Some(Action::LobbyCheckbox { control: CTL_CHECK_REVEAL, checked: true, event: EE_SCREENS_LE_REVEAL_MAP })
-    );
+    assert_eq!(s.update(Message::ToggleCheck(0)), Some(Action::Set { flag: Flag::RevealMap, checked: true }));
     assert!(s.snapshot.checks[0].checked);
-    assert_eq!(
-        s.update(Message::ToggleCheck(0)),
-        Some(Action::LobbyCheckbox { control: CTL_CHECK_REVEAL, checked: false, event: EE_SCREENS_LE_REVEAL_MAP })
-    );
+    assert_eq!(s.update(Message::ToggleCheck(0)), Some(Action::Set { flag: Flag::RevealMap, checked: false }));
     assert!(!s.snapshot.checks[0].checked);
 }
 
@@ -423,7 +411,7 @@ fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
     assert_eq!(messages, [Message::SelectCombo(id, 0)]);
     assert_eq!(
         s.update(messages.into_iter().next().unwrap()),
-        Some(Action::LobbyCombo { control: CTL_EPOCH_END, selection: 0, event: EE_SCREENS_LE_EPOCH_END })
+        Some(Action::Select { choice: Choice::EpochEnd, line: 0 })
     );
 
     host.random_start = true;
@@ -513,7 +501,7 @@ fn scrolling_citizens_reaches_twenty_and_preserves_the_lobby_index() {
     assert_eq!(messages, [Message::SelectCombo(id, 19)]);
     assert_eq!(
         s.update(messages.into_iter().next().unwrap()),
-        Some(Action::LobbyCombo { control: CTL_CITIZENS_BASE + 1, selection: 19, event: EE_SCREENS_LE_CITIZENS })
+        Some(Action::Select { choice: Choice::Citizens(Seat::new(1).unwrap()), line: 19 })
     );
     assert_eq!(s.snapshot.slots[1].citizens, 19);
     assert_eq!(s.open_combo(), None);
@@ -545,7 +533,7 @@ fn right_clicking_color_swatch_steps_back_on_release() {
     assert_eq!(messages, [Message::CycleColor { slot: 0, back: true }]);
     assert_eq!(
         s.update(messages.into_iter().next().unwrap()),
-        Some(Action::LobbyEvent { control: CTL_COLOR_BASE, event: EE_SCREENS_LE_COLOR_DOWN })
+        Some(Action::CycleColor { seat: Seat::new(0).unwrap(), back: true })
     );
 }
 
@@ -616,16 +604,36 @@ fn pixels_plain_and_combo_open() {
 }
 
 #[test]
-fn emitted_events_are_valid_toolkit_lobby_events() {
-    use crate::screens::lobby_form::is_lobby_event;
+fn named_setup_actions_match_their_layout_and_sound() {
     let mut s = screen();
-    for msg in [Message::StartGame, Message::Cancel, Message::ToggleCheck(0), Message::ToggleCheck(1)] {
-        let action = s.update(msg).expect("lobby action");
-        match action {
-            Action::LobbyEvent { event, .. }
-            | Action::LobbyCombo { event, .. }
-            | Action::LobbyCheckbox { event, .. } => assert!(is_lobby_event(event), "invalid lobby event {event:#x}"),
-        }
+    for (index, spec) in OPTION_COMBOS.iter().enumerate() {
+        let command = s.update(Message::SelectCombo(ComboId::Option(index), 0)).unwrap();
+        assert_eq!(command, Action::Select { choice: spec.choice, line: 0 });
+        assert_eq!(spec.choice.control(), spec.control);
+        assert!(!command.plays_click_sound());
+    }
+    for (index, spec) in OPTION_CHECKS.iter().enumerate() {
+        let checked = !s.snapshot.checks[index].checked;
+        let command = s.update(Message::ToggleCheck(index)).unwrap();
+        assert_eq!(command, Action::Set { flag: spec.flag, checked });
+        assert_eq!(spec.flag.control(), spec.control);
+        assert!(!command.plays_click_sound());
+    }
+    for msg in [Message::StartGame, Message::Cancel, Message::CycleColor { slot: 1, back: true }] {
+        assert!(s.update(msg).unwrap().plays_click_sound());
+    }
+}
+
+#[test]
+fn invalid_rows_cannot_address_another_setup_control() {
+    let mut s = screen();
+    for msg in [
+        Message::CycleColor { slot: VISIBLE_SLOTS, back: false },
+        Message::SelectCombo(ComboId::PlayerType(VISIBLE_SLOTS), 0),
+        Message::SelectCombo(ComboId::Option(OPTION_COMBOS.len()), 0),
+        Message::ToggleCheck(OPTION_CHECKS.len()),
+    ] {
+        assert_eq!(s.update(msg), None);
     }
 }
 

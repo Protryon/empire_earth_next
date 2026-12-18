@@ -1495,7 +1495,7 @@ pub fn fill_render_lists(
         }
     } else {
         #[cfg(not(test))]
-        let editor = crate::screens::editor_form_ffi::editor_selection_box();
+        let editor = crate::editor::editor_form_ffi::editor_selection_box();
         #[cfg(test)]
         let editor = None::<ee_base::math::types::GeRectangle>;
         if let Some(rect) = editor {

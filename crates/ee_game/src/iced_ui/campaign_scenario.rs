@@ -1,7 +1,7 @@
 //! The Campaign Scenario Select screen (form 33, `campaign_scenario_select_form`) in iced: the tiled
 //! `bkg_boats_planes` background, campaign title, scenario list box, scenario intro/description panel, difficulty
 //! combo box, optional campaign progress line, and gold Start Game / Back buttons. All interactions dispatch
-//! through `screens::scenario_screens`.
+//! through `menu::scenario_screens`.
 
 use ee_iced::{ButtonSkin, ComboSkin, Element, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
@@ -10,7 +10,7 @@ use iced_widget::{button, column, container, image, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::scenario_screens::{
+use crate::menu::scenario_screens::{
     ScenarioHost, EE_SCREENS_CS_BACK, EE_SCREENS_CS_DIFFICULTY, EE_SCREENS_CS_SELECT_SCENARIO, EE_SCREENS_CS_START,
     EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, EE_SCREENS_GAME_DIFFICULTY, EE_SCREENS_TEXT_CS_COMPLETED,
     EE_SCREENS_TEXT_CS_DESCRIPTION, EE_SCREENS_TEXT_CS_PROGRESS, EE_SCREENS_TEXT_CS_SCENARIOS, SC_FORM_SELECT,
@@ -35,7 +35,7 @@ pub(crate) fn control_event(control: u32) -> Option<u32> {
     }
 }
 
-/// String IDs (`dbuicontrols.csv` & `screens::scenario_screens`).
+/// String IDs (`dbuicontrols.csv` & `menu::scenario_screens`).
 const IDS_TITLE_FALLBACK: u32 = 7056;
 const IDS_SELECT_SCENARIO: u32 = 7090;
 const IDS_SCENARIO_INTRO: u32 = 7098;
@@ -83,7 +83,7 @@ pub enum Action {
     SelectScenario(u32),
     /// Select difficulty `level` on form 33 control 6 and dispatch `EE_SCREENS_CS_DIFFICULTY`.
     SelectDifficulty(u32),
-    /// Dispatch a `screens::scenario_screens` event (`EE_SCREENS_CS_START` / `EE_SCREENS_CS_BACK`).
+    /// Dispatch a `menu::scenario_screens` event (`EE_SCREENS_CS_START` / `EE_SCREENS_CS_BACK`).
     Event(u32),
 }
 
@@ -571,7 +571,7 @@ impl CampaignScenarioScreen {
     }
 }
 
-/// Scenario select and difficulty change events (`screens::scenario_screens`).
+/// Scenario select and difficulty change events (`menu::scenario_screens`).
 pub const EVENT_SELECT_SCENARIO: u32 = EE_SCREENS_CS_SELECT_SCENARIO;
 pub const EVENT_DIFFICULTY: u32 = EE_SCREENS_CS_DIFFICULTY;
 

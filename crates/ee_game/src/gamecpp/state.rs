@@ -158,7 +158,7 @@ fn campaign_load(l: &Locals, err: P, sim_world: &mut ee_sim::World) -> bool {
 fn add_archive(archive: P, file: FileHandle, sim_world: &mut ee_sim::World) {
     super::archive_set(archive, file);
     #[cfg(not(test))]
-    crate::screens::fs_direct::data_add_archive(archive, sim_world);
+    crate::ui_host::fs_direct::data_add_archive(archive, sim_world);
     super::startup::ee_gamecpp_startup_set_data_paths();
 }
 
@@ -344,8 +344,8 @@ fn create_loaded(
     l: &Locals,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::save_versions::LoadSource> {
-    crate::screens::ui_objects::ui_set_load_progress(0.1);
-    crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
+    crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
     super::set_volume_startup(*file);
     let map_type = opt + gobj::OPT_MAP_TYPE;
     if crate::gamecpp::records::options(opt).mLoadType == 2 {
@@ -498,8 +498,8 @@ fn scenario_seats(people: usize, kept: impl Fn(u32) -> bool, present: impl Fn(u3
 
 /// A new game's players, teams, managers and (for a random map) map made from the options (`mLoadType` 0, 3).
 fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Locals, sim_world: &mut ee_sim::World) {
-    crate::screens::ui_objects::ui_set_load_progress(0.1);
-    crate::screens::ui_objects::ui_set_loading_text(IDS_CREATING_WORLD as i32);
+    crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_CREATING_WORLD as i32);
     let mut used = [false; 16];
     for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
@@ -792,26 +792,21 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     if crate::gamecpp::records::options(opt).mRevealMap {
         crate::gamecpp::records::edit_state(st, |r| r.mRevealMap = true);
     }
-    if crate::gamecpp::records::options(opt).mLoadType == 3 {
-        let (reads, writes) = crate::sim_world::held_depths();
-        let suspend_write = writes > 0 && reads == 0;
-        if suspend_write {
-            crate::sim_world::write_unlock();
-        }
-        super::entry_options_write_lock(true, &sim_world.shared);
-        // SAFETY: the lobby's options
-        super::records::edit_lobby_options(&sim_world.shared, |lobby| lobby.mLoadType = 1);
-        let mut full = b"ScenDefault".to_vec();
-        full.extend_from_slice(&wstr::narrow::bytes(core::ptr::addr_of!(gobj::gScenarioExtension) as usize));
-        let map_type = super::records::world_handle(&sim_world.shared)
-            + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)
-            + gobj::OPT_MAP_TYPE;
-        wstr::assign(map_type, &full);
-        super::entry_options_write_lock(false, &sim_world.shared);
-        if suspend_write {
-            crate::sim_world::write_lock();
-        }
-    }
+}
+
+/// The lobby has its own lock. Finish the world edit before acquiring it.
+/// Dropping only the writer here used to let a UI command take the gate
+/// while the loader still held the store, blocking both on reacquisition.
+pub(crate) fn set_default_scenario(shared: &ee_sim::world::game_hooks::SharedWorld) {
+    super::entry_options_write_lock(true, shared);
+    // SAFETY: the lobby's options
+    super::records::edit_lobby_options(shared, |lobby| lobby.mLoadType = 1);
+    let mut full = b"ScenDefault".to_vec();
+    full.extend_from_slice(&wstr::narrow::bytes(core::ptr::addr_of!(gobj::gScenarioExtension) as usize));
+    let map_type =
+        super::records::world_handle(shared) + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
+    wstr::assign(map_type, &full);
+    super::entry_options_write_lock(false, shared);
 }
 
 /// Create's C++ locals (made before the first call, as the C++'s were).

@@ -12,7 +12,7 @@ use super::server_direct as sd;
 use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::wstr::{self, WStr};
 use super::{net, session_objs, P};
-use crate::screens::editor_selt::EeScreensSeltArg as Arg;
+use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{self as sv, EeNetSvGet, EeNetSvSet};
@@ -645,9 +645,9 @@ impl SessHost for session_objs::Frame {
         post(super::app_direct::server_migration_action(), sim_world);
     }
     fn post_pause(&mut self) {
-        let event = sd::new_screen_event(crate::screens::main_game::EE_SCREENS_MG_PAUSE);
+        let event = sd::new_screen_event(crate::hud::main_game::EE_SCREENS_MG_PAUSE);
         super::msg_direct::ui_post_event(event);
-        crate::screens::game_event::release(event);
+        crate::ui_runtime::game_event::release(event);
     }
     fn display(&mut self, text: i64, cancel: bool, flag: bool) {
         display(text, cancel, flag);

@@ -8,7 +8,7 @@ use super::theme::{self, place, scale_frac_rect};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use super::FORM_DEBUG_SOUND as FORM;
-use crate::screens::{debug_sound::event_for_control, menus::MenuHost};
+use crate::menu::{debug_sound::event_for_control, menus::MenuHost};
 
 /// Form 22's controls in form-index order. Control 0 closes the panel, then each
 /// sound has a vertical slider, a name and a numeric label (dbuicontrols).
@@ -103,7 +103,7 @@ pub struct Panel {
     fonts: ScreenFonts,
     cache: FontCache,
     ranges: [i32; 10],
-    values: crate::screens::debug_sound::Values,
+    values: crate::menu::debug_sound::Values,
 }
 
 impl Panel {
@@ -129,7 +129,7 @@ impl Panel {
         Some(message)
     }
 
-    pub fn show_values(&mut self, values: crate::screens::debug_sound::Values) {
+    pub fn show_values(&mut self, values: crate::menu::debug_sound::Values) {
         self.values = values;
     }
 

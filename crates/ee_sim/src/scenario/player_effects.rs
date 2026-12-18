@@ -151,15 +151,13 @@ fn daylight_requires_the_original_scene_and_the_published_clock() {
 fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs() {
     let mut world = crate::World::new();
     let clock = world.shared.clock.clone();
-    let mut header = crate::records::EeRtsWorldFields { mGameSpeed: 1.5, ..Default::default() };
     world.set_physics_rate(16, 1.5);
-    world.set_scenario_speed(&mut header, None, 0.5);
-    assert_eq!((header.mGameSpeed, clock.saved().mTicksPerGameSecond), (0.5, 32.));
-    world.set_scenario_speed(&mut header, Some(20), 1.25);
-    assert_eq!((header.mGameSpeed, clock.saved().mTicksPerGameSecond), (1.25, 16.));
+    world.set_scenario_speed(1.5, None, 0.5);
+    assert_eq!(clock.saved().mTicksPerGameSecond, 32.);
+    world.set_scenario_speed(0.5, Some(20), 1.25);
+    assert_eq!(clock.saved().mTicksPerGameSecond, 16.);
     let previous = clock.saved();
-    world.set_scenario_speed(&mut header, Some(0), 1.);
-    assert_eq!(header.mGameSpeed, 1.);
+    world.set_scenario_speed(1.25, Some(0), 1.);
     assert_eq!(clock.saved(), previous);
 }
 
@@ -167,7 +165,7 @@ fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs
 impl super::world_views::ScenarioContext<'_> {
     pub(super) fn change_speed(self, speed: f32, sim_world: &mut crate::World) {
         let rate = self.physics.map(|p| p.ticks_per_second);
-        self.edit(|edit| edit.set_speed(self.session().shared, rate, speed), sim_world);
+        self.edit(|edit| edit.set_speed(self, rate, speed), sim_world);
     }
 }
 
@@ -270,13 +268,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     }
 
     fn set_time_of_day(&mut self, hour: f32) {
-        let view = self.scene.view.expect("active scenario");
-        let (sun, moon) = daylight(hour);
-        super::world_views::put_rec(view.fields(), |fields| {
-            fields.mTimeOfDay = hour;
-            fields.mSunDirection = sun;
-            fields.mMoonDirection = moon;
-        });
+        self.scene.project_header(crate::world::game_hooks::ScenarioHeader::Daylight(hour));
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool, sim_world: &mut crate::World) {

@@ -1,7 +1,7 @@
 //! Timed gameplay chat. The main form decides which rows scroll and whether another
 //! line is needed. Each physical row owns its text, sender colour and expiry.
+use crate::hud::main_form::*;
 use crate::iced_ui::hud::{CTL_CHAT_LINE_COUNT, CTL_CHAT_LINE_FIRST};
-use crate::screens::main_form::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
@@ -111,8 +111,8 @@ pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32
     use crate::iced_ui::{mailbox::mailbox, toolkit_text::FontCache};
     let now = ee_base::plat_core::time::milliseconds64();
     let line = Line { name, text, color, expires: now.saturating_add(duration_ms.max(1) as u64) };
-    let w = crate::screens::obj_direct::window_size(false) as f32;
-    let h = crate::screens::obj_direct::window_size(true) as f32;
+    let w = crate::ui_host::obj_direct::window_size(false) as f32;
+    let h = crate::ui_host::obj_direct::window_size(true) as f32;
     let def = mailbox(|m| {
         m.hud_db.as_ref().and_then(|db| db.controls.iter().find(|d| d.index == CTL_CHAT_LINE_FIRST)).cloned()
     });

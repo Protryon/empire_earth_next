@@ -135,8 +135,10 @@ impl LiveNext {
     }
 
     fn record(&mut self) -> &mut NextState {
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        unsafe { crate::world::unit_arrays::mut_at(self.0.cast::<NextState>() as usize) }
+        // SAFETY: ensure_in or existing resolved the player's boxed NextState
+        // for this operation. The caller must finish this exclusive borrow
+        // before any callback can detach the VM or reenter it.
+        unsafe { self.0.cast::<NextState>().as_mut() }.expect("live AI state")
     }
 
     fn apply<R>(mut self, f: impl FnOnce(&mut NextState) -> R) -> R {

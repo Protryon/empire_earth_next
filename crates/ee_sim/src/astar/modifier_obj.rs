@@ -366,12 +366,11 @@ impl GraphPlanner {
         let step = || SectorStep::read(world.areas(), from, to);
         match *self {
             GraphPlanner::EnemyAvoidance(i) => {
-                // The influence table and diplomacy records are plain layout
-                // reads. Evaluate them against the step's own sector snapshot.
+                // Evaluate this world's influence against the step's own sector snapshot.
                 let route = step();
                 if let Some(view) = WorldView::from_world(world) {
-                    let Some((table, size)) = view.influence_table() else { return route.cost() };
-                    route.avoidance_cost(size, |rect| {
+                    let Some(table) = world.live_influence.as_ref() else { return route.cost() };
+                    route.avoidance_cost(table.region_size(), |rect| {
                         crate::cp::ffi::influence_enemies(table, &view, i.player, rect, true, true)
                     })
                 } else if world.standalone_match() {

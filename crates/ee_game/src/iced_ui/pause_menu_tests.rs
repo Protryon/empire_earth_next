@@ -23,7 +23,7 @@ const LABELS: [&str; 11] = [
 ];
 
 /// The game as the menu's open asks it, and the screen's model its toolkit ops write, as the formless host
-/// (`screens::menus_ffi::Form::op` / `put`) writes the top screen's.
+/// (`menu::menus_ffi::Form::op` / `put`) writes the top screen's.
 #[derive(Default)]
 struct FakeOptionsHost {
     user_paused: bool,
@@ -37,9 +37,9 @@ struct FakeOptionsHost {
 impl FakeOptionsHost {
     /// The menu's open run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
-        let state = std::sync::Mutex::new(crate::screens::main_game_options::MainGameOptions::new());
-        let open = crate::screens::main_game_options::EE_SCREENS_GO_OPEN;
-        assert_eq!(crate::screens::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
+        let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
+        let open = crate::menu::main_game_options::EE_SCREENS_GO_OPEN;
+        assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
         let model = self.model.clone();
         (Texts::read(&mut self, &model, sim_world), model)
     }
@@ -48,11 +48,11 @@ impl FakeOptionsHost {
 impl OptionsHost for FakeOptionsHost {
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::HotKey;
-        use crate::screens::main_game_options::*;
+        use crate::menu::main_game_options::*;
         let m = &mut self.model;
         match op {
-            crate::screens::menus::EE_SCREENS_OP_SHOW => m.set_display_mode(a, b),
-            crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
+            crate::menu::menus::EE_SCREENS_OP_SHOW => m.set_display_mode(a, b),
+            crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
                 m.set_trigger(a, crate::iced_ui::nav::Trigger::of(b).expect("a trigger"), c)
             }
             EE_SCREENS_OP_GO_STRING_ID => m.set_string_id(a, b),
@@ -62,16 +62,16 @@ impl OptionsHost for FakeOptionsHost {
         }
         match op {
             EE_SCREENS_GAME_GO_USER_PAUSED => self.user_paused as u32,
-            crate::screens::settings_form::EE_SCREENS_GAME_IS_SERVER => self.is_server as u32,
-            crate::screens::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION => self.multiplayer as u32,
-            crate::screens::save_load::EE_SCREENS_GAME_IN_EDITOR => self.in_editor as u32,
+            crate::menu::settings_form::EE_SCREENS_GAME_IS_SERVER => self.is_server as u32,
+            crate::menu::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION => self.multiplayer as u32,
+            crate::menu::save_load::EE_SCREENS_GAME_IN_EDITOR => self.in_editor as u32,
             EE_SCREENS_GAME_GO_HIDE_RESIGN => self.hide_resign as u32,
             _ => 0,
         }
     }
 
     fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
-        if which == crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
+        if which == crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
             self.model.set_label(arg, text);
         }
     }
@@ -300,7 +300,7 @@ fn pixels_plain_hovered_and_multiplayer() {
 
 #[test]
 fn every_button_event_is_a_valid_toolkit_options_event() {
-    use crate::screens::main_game_options::is_options_event;
+    use crate::menu::main_game_options::is_options_event;
     let s = screen_sp();
     for (i, button) in BUTTONS.iter().enumerate() {
         let ev = s.event_for_button(i);

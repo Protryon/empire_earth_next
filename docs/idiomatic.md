@@ -1,5 +1,7 @@
 # Idiomatic Rust across the workspace
 
+For the December 18 controller split, current paths, measurements and remaining work, see [Game controllers after the iced migration](progress/screens.md).
+
 Reviewed on 2026-12-16 on `rust`. The original review covered `359fa00cd0`. The figures below
 were refreshed at `57eba22f6a` across 14 crates, 2,371 tracked Rust files and 1,013,036 lines.
 

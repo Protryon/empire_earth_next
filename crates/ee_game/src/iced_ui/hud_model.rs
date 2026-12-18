@@ -15,7 +15,7 @@ pub(crate) mod dialog;
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
-use crate::screens::status_button::CommandTarget;
+use crate::hud::status_button::CommandTarget;
 
 /// The status box's bars, icons and colours, cleared on a selection change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,8 +37,8 @@ pub(crate) struct BoxVisuals {
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
-    pub(crate) command_drag: crate::screens::command_units::gesture::Gesture,
-    pub(crate) selection: crate::screens::editor_object::selection::Selection,
+    pub(crate) command_drag: crate::input::command_units::gesture::Gesture,
+    pub(crate) selection: crate::editor::editor_object::selection::Selection,
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     /// F11 cycles through no clock, game time and FPS.
@@ -58,7 +58,7 @@ pub(crate) struct HudModel {
     pressed_commands: std::collections::BTreeSet<u32>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
-    pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
+    pub(crate) saved_groups: [crate::menu::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) chat: chat::Chat,
     pub(crate) portrait: SelectedPortrait,
     /// The scenario narrator is independent of selection changes.
@@ -70,7 +70,7 @@ pub(crate) struct HudModel {
     pub(crate) icon_bar: UnitIconBarSnapshot,
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
-    pub(crate) icon_selection: crate::screens::icon_bar::IconSelection,
+    pub(crate) icon_selection: crate::hud::icon_bar::IconSelection,
 }
 
 /// The game can temporarily leave the drawn stack while behind a toolkit dialog.
@@ -106,7 +106,7 @@ pub(crate) fn record_background(id: u32, shown: bool) {
 /// Status box slots differ from both the form indices and the order in which the panel binds them.
 pub(crate) fn box_index(slot: i64) -> Option<u32> {
     use super::hud::*;
-    use crate::screens::status_box::*;
+    use crate::hud::status_box::*;
     match slot {
         0..=8 => Some(CTL_UPGRADE_FIRST + slot as u32),
         9..=17 => Some(CTL_STAT_FIRST + (slot - EE_SCREENS_BOX_CTL_LABEL) as u32),
@@ -114,12 +114,12 @@ pub(crate) fn box_index(slot: i64) -> Option<u32> {
         EE_SCREENS_BOX_CTL_NAME => Some(CTL_UNIT_NAME),
         EE_SCREENS_BOX_CTL_CIV => Some(CTL_CIV_NAME),
         EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(CTL_ARMOR_TITLE),
-        _ => crate::screens::status_box_calls::bar_control_index(slot),
+        _ => crate::hud::status_box_calls::bar_control_index(slot),
     }
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
-pub(crate) fn record_saved_group(group: u32, value: crate::screens::shells_saved::SavedGroup) {
+pub(crate) fn record_saved_group(group: u32, value: crate::menu::shells_saved::SavedGroup) {
     super::mailbox::mailbox(|m| {
         if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
             *slot = value;
@@ -216,7 +216,7 @@ pub(crate) fn record_dialog_portrait(id: i64) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn with_selection<R>(f: impl FnOnce(&mut crate::screens::editor_object::selection::Selection) -> R) -> R {
+pub(crate) fn with_selection<R>(f: impl FnOnce(&mut crate::editor::editor_object::selection::Selection) -> R) -> R {
     super::mailbox::mailbox(|m| f(&mut m.hud.selection))
 }
 
@@ -225,16 +225,16 @@ pub(crate) fn world_capture() -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn command_drag() -> crate::screens::command_units::gesture::Gesture {
+pub(crate) fn command_drag() -> crate::input::command_units::gesture::Gesture {
     super::mailbox::mailbox(|m| m.hud.command_drag.clone())
 }
 
 #[cfg(not(test))]
-pub(crate) fn publish_drag(drag: crate::screens::command_units::gesture::Gesture) {
+pub(crate) fn publish_drag(drag: crate::input::command_units::gesture::Gesture) {
     drop(super::mailbox::mailbox(|m| std::mem::replace(&mut m.hud.command_drag, drag)));
 }
 
-pub(crate) fn world_selection() -> crate::screens::editor_object::selection::Selection {
+pub(crate) fn world_selection() -> crate::editor::editor_object::selection::Selection {
     super::mailbox::mailbox(|m| m.hud.selection)
 }
 
@@ -358,8 +358,8 @@ pub(crate) fn command_hot_key(slot: u32, down: bool) -> bool {
 pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool, sim_world: &mut ee_sim::World) {
     let Some((target, mut last)) = super::mailbox::mailbox(|m| m.hud.command_input(control)) else { return };
     let previous = last;
-    crate::screens::status_button::dispatch_live_click(
-        crate::screens::ui_objects::main_game_form(),
+    crate::hud::status_button::dispatch_live_click(
+        crate::ui_runtime::ui_objects::main_game_form(),
         target,
         &mut last,
         right_button,
@@ -387,8 +387,8 @@ pub(super) fn layout(m: &mut super::mailbox::Mailbox) -> &std::sync::Arc<super::
 /// Form 11 fills the window and uses inclusive right and bottom edges.
 pub(super) fn form_size() -> (f32, f32) {
     (
-        crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
-        crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
+        crate::ui_host::obj_direct::window_size(false).saturating_sub(1) as f32,
+        crate::ui_host::obj_direct::window_size(true).saturating_sub(1) as f32,
     )
 }
 
@@ -397,7 +397,7 @@ pub(super) fn form_size() -> (f32, f32) {
 #[cfg(not(test))]
 pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
     use super::mailbox::mailbox;
-    use crate::screens::icon_bar::{Bar, IconBar};
+    use crate::hud::icon_bar::{Bar, IconBar};
     let size = form_size();
     let Some([left, top, right, bottom]) = mailbox(|m| {
         layout(m)
@@ -410,7 +410,7 @@ pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
     };
     let mut bar = IconBar::new(right - left, bottom - top);
     bar.update(&mut Bar::Refresh(right - left), sim_world);
-    let snapshot = bar.snapshot(|button| crate::screens::uit_direct::mg_object_id(button as usize) as i32);
+    let snapshot = bar.snapshot(|button| crate::ui_runtime::uit_direct::mg_object_id(button as usize) as i32);
     mailbox(|m| {
         m.hud.icon_count = bar.buttons.len();
         m.hud.icon_selection = bar.selection;
@@ -536,7 +536,7 @@ impl HudModel {
     }
 
     fn queue_op(&mut self, slot: u32, op: u32, amount: i32) -> i64 {
-        use crate::screens::main_group::*;
+        use crate::hud::main_group::*;
         let Some(CommandTarget::Research(research)) = self.targets.get(&slot) else {
             return EE_SCREENS_MGR_COMMAND;
         };
@@ -600,7 +600,7 @@ impl HudModel {
         match write {
             BoxWrite::Reset => self.box_visuals = BoxVisuals::default(),
             BoxWrite::CostLabel(target) => {
-                use crate::screens::status_box::{EE_SCREENS_BOX_CTL_LABEL, EE_SCREENS_BOX_CTL_LEFT_BAR};
+                use crate::hud::status_box::{EE_SCREENS_BOX_CTL_LABEL, EE_SCREENS_BOX_CTL_LEFT_BAR};
                 if (EE_SCREENS_BOX_CTL_LABEL..EE_SCREENS_BOX_CTL_LEFT_BAR).contains(&target) {
                     if let Some(label) = box_label_index(form, target) {
                         self.box_visuals.cost_labels.insert(index, label);

@@ -11,7 +11,7 @@ use crate::gamecpp as gc;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
-use crate::screens::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
+use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
 use super::sim_ops::{h, hd, EeSimDriverSim as O, UiLock};
@@ -52,7 +52,7 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
     if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
-        crate::screens::lobby_form_ffi::act(index, crate::screens::lobby_model::LobbyAct::Click, sim_world);
+        crate::lobby::lobby_form_ffi::act(index, crate::lobby::setup_model::LobbyAct::Click, sim_world);
         return 0;
     }
     match crate::iced_ui::nav_click(form, index, sim_world) {
@@ -63,7 +63,7 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
 }
 
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
-/// model-backed (`screens::lobby_model`): its combos are the model's while its screen tops the screen stack.
+/// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     let _lock = UiLock::hold();
     if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
@@ -86,7 +86,7 @@ pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> boo
         return false;
     }
     #[cfg(not(test))]
-    crate::screens::lobby_form_ffi::act(control, crate::screens::lobby_model::LobbyAct::Pick(line), sim_world);
+    crate::lobby::lobby_form_ffi::act(control, crate::lobby::setup_model::LobbyAct::Pick(line), sim_world);
     #[cfg(test)]
     let _ = (control, line);
     true
@@ -370,7 +370,7 @@ pub fn extension(which: i32) -> &'static str {
 /// `gUserInterface->PostCancelGame()` (0x412).
 pub fn cancel_game() {
     #[cfg(not(test))]
-    crate::screens::post_if_ui(0x412);
+    crate::ui_runtime::ui_objects_ffi::post_if_ui(0x412);
 }
 
 /// The AI manifest's ids.

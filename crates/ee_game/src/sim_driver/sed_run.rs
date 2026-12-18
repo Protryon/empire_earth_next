@@ -29,7 +29,7 @@ static CLOCK: AtomicI64 = AtomicI64::new(1000);
 
 fn post(act: Act) {
     #[cfg(not(test))]
-    crate::screens::actions_ffi::post_sim(act);
+    crate::commands::runtime::post_sim(act);
     #[cfg(test)]
     drop(act);
 }
@@ -79,9 +79,9 @@ impl Act {
                     return;
                 }
                 let done = StepDone { rounds, outcome: Mutex::new(Some((reply, result))) };
-                let event = crate::screens::game_event::event_new(7, 0, done);
+                let event = crate::ui_runtime::game_event::event_new(7, 0, done);
                 crate::gamecpp::msg_direct::ui_post_event(event);
-                crate::screens::game_event::release(event);
+                crate::ui_runtime::game_event::release(event);
             }
             Self::Call { code, arg } => code(arg),
         }
@@ -100,7 +100,7 @@ struct StepDone {
     outcome: Mutex<Option<(mpsc::Sender<Step>, Step)>>,
 }
 
-impl crate::screens::game_event::Event for StepDone {
+impl crate::ui_runtime::game_event::Event for StepDone {
     fn process(&self, _: usize, _: usize, _sim_world: &mut ee_sim::World) -> i32 {
         let outcome = self.outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some((reply, result)) = outcome else { return 0 };
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn a_late_completion_cannot_finish_the_next_request() {
         let sim_world = &mut ee_sim::World::new();
-        use crate::screens::game_event::Event;
+        use crate::ui_runtime::game_event::Event;
         let mut old = None;
         assert_eq!(run_with(&["first".into()], Duration::ZERO, |a| old = Some(a)), Step::Unfinished);
         let Act::Step { reply: late, .. } = old.unwrap() else { unreachable!() };

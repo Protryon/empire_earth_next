@@ -149,7 +149,7 @@ fn the_editor_sub_dialogs_cover_only_the_tabs_that_cover_the_game_view() {
     assert_eq!(editor_screen(false, true), ScreenId::EditorSubscreens);
     assert_eq!(editor_screen(false, false), ScreenId::ScenarioEditor);
     // the tabs that cover the game view (`editor_form.rs`: only Players and Instructions have `full_view: true`)
-    use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
+    use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
     for tab in [TAB_PLAYERS, TAB_INSTRUCTIONS] {
         assert!(editor_subscreens::is_subscreen_tab(tab as usize));
     }
@@ -432,7 +432,7 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
     // the main menu's media dump on the key's release, Ctrl+D the loaded media, Ctrl+Shift+D all of it
     assert_eq!(
         hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL), false),
-        dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA)
+        dump(crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA)
     );
     assert_eq!(
         hot_key_action(
@@ -440,7 +440,7 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
             &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT),
             false
         ),
-        dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
+        dump(crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
     );
     // D alone, another key, a press, another screen: none
     assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty()), false), None);
@@ -509,8 +509,8 @@ fn every_screen_with_a_full_screen_background_preloads_it() {
 #[test]
 fn screen_action_click_sound_classification() {
     use super::actions::{InGameAction, LobbyAction, MenuAction};
-    assert!(ScreenAction::Menu(MenuAction::Event(1)).plays_click_sound());
-    use crate::screens::settings_model::SettingsAct;
+    assert!(ScreenAction::Menu(MenuAction::Command(crate::menu::menus::MenuCommand::SinglePlayer)).plays_click_sound());
+    use crate::menu::settings_model::SettingsAct;
     let settings_action = |control, act| ScreenAction::Menu(MenuAction::Settings(settings::Action::new(control, act)));
     assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
     assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(1)).plays_click_sound());
@@ -968,12 +968,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::post_game::PostGameHost for RealStringHost {
+    impl crate::menu::post_game::PostGameHost for RealStringHost {
         fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
         fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-            if which == crate::screens::menus::EE_SCREENS_TEXT_STRING {
+            if which == crate::menu::menus::EE_SCREENS_TEXT_STRING {
                 Some(self.resolve(arg).into_bytes())
             } else {
                 None
@@ -982,8 +982,8 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn history(&mut self, _sim_world: &ee_sim::World) -> crate::screens::post_game::EeScreensPgsHistory {
-            crate::screens::post_game::EeScreensPgsHistory {
+        fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {
+            crate::menu::post_game::EeScreensPgsHistory {
                 records: 0,
                 start_time: 0,
                 end_time: 0,
@@ -999,12 +999,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
             unreachable!("records == 0")
         }
-        fn record(&mut self, _index: u32) -> crate::screens::post_game::EeScreensPgsRecord {
+        fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
             unreachable!("records == 0")
         }
     }
 
-    impl crate::screens::menus::MenuHost for RealStringHost {
+    impl crate::menu::menus::MenuHost for RealStringHost {
         fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
         fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
         fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
@@ -1023,18 +1023,19 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             (!s.is_empty()).then(|| s.into_bytes())
         }
         fn message(&mut self, _text: &[u8], _last: bool, _sim_world: &mut ee_sim::World) {}
-        fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        fn text(&mut self, _: crate::menu::menus::MenuText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn set_campaign(&mut self, _which: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn set_campaign(&mut self, _: crate::menu::menus::CampaignField, _text: &[u8], _sim_world: &mut ee_sim::World) {
+        }
         fn campaign_info(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
             None
         }
         fn set_player_name(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) {}
-        fn call_with(&mut self, _op: u32, _arg: u32, _sim_world: &mut ee_sim::World) {}
+        fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
         fn lobby_fill(
             &mut self,
-            _slots: &[crate::screens::single_player::EeScreensSinglePlayerSlot; 16],
+            _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
             _h: &[u8],
             _c: &[u8],
             _sim_world: &ee_sim::World,
@@ -1043,7 +1044,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn start_local_server(&mut self, _human: &[u8], _sim_world: &mut ee_sim::World) {}
     }
 
-    impl crate::screens::scenario_screens::ScenarioHost for RealStringHost {
+    impl crate::menu::scenario_screens::ScenarioHost for RealStringHost {
         fn call(
             &mut self,
             _form: u32,
@@ -1077,7 +1078,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::chat::ChatHost for RealStringHost {
+    impl crate::menu::chat::ChatHost for RealStringHost {
         fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
@@ -1090,7 +1091,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::diplomacy::DiplomacyHost for RealStringHost {
+    impl crate::menu::diplomacy::DiplomacyHost for RealStringHost {
         fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
@@ -1098,7 +1099,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             &mut self,
             _index: u32,
             _sim_world: &ee_sim::World,
-        ) -> Option<crate::screens::diplomacy::EeScreensDiplomacyPlayer> {
+        ) -> Option<crate::menu::diplomacy::EeScreensDiplomacyPlayer> {
             None
         }
         fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
@@ -1118,11 +1119,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
     }
 
-    impl crate::screens::main_game_options::OptionsHost for RealStringHost {
+    impl crate::menu::main_game_options::OptionsHost for RealStringHost {
         fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
             // Return 1 for paused/editor-test queries so pause_menu resolves IDS_UNPAUSE / IDS_RETURN_TO_EDITOR.
-            if op == crate::screens::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSED
-                || op == crate::screens::save_load::EE_SCREENS_GAME_IN_EDITOR
+            if op == crate::menu::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSED
+                || op == crate::menu::save_load::EE_SCREENS_GAME_IN_EDITOR
             {
                 1
             } else {
@@ -1135,7 +1136,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::lobby_form::LobbyHost for RealStringHost {
+    impl crate::lobby::lobby_form::LobbyHost for RealStringHost {
         fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
             ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![], 30145)
         }
@@ -1185,14 +1186,14 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             _source: u32,
             _index: u32,
             _sim_world: &ee_sim::World,
-        ) -> crate::screens::lobby_form::LobbyPlayer {
-            crate::screens::lobby_form::LobbyPlayer::default()
+        ) -> crate::lobby::lobby_form::LobbyPlayer {
+            crate::lobby::lobby_form::LobbyPlayer::default()
         }
         fn put_player(
             &mut self,
             _source: u32,
             _index: u32,
-            _player: &crate::screens::lobby_form::LobbyPlayer,
+            _player: &crate::lobby::lobby_form::LobbyPlayer,
             _sim_world: &ee_sim::World,
         ) {
         }
@@ -1200,12 +1201,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             &mut self,
             _source: u32,
             _sim_world: &ee_sim::World,
-        ) -> crate::screens::lobby_form::EeScreensLobbyOptionsRecord {
-            crate::screens::lobby_form::EeScreensLobbyOptionsRecord::default()
+        ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
+            crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()
         }
     }
 
-    impl crate::screens::settings_form::SettingsHost for RealStringHost {
+    impl crate::menu::settings_form::SettingsHost for RealStringHost {
         fn group(&mut self, _form: Option<u32>, _group: u32, _enable: bool) {}
         fn background(&mut self, _form: Option<u32>, _id: u32, _visible: bool) {}
         fn checkbox(&mut self, _control: u32) -> bool {
@@ -1266,19 +1267,19 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn call_with(&mut self, _op: u32, _a: u32, _b: u32, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn settings(&mut self, _defaults: bool) -> crate::screens::settings_form::EeScreensSettingsRecord {
-            crate::screens::settings_form::EeScreensSettingsRecord::default()
+        fn settings(&mut self, _defaults: bool) -> crate::menu::settings_form::EeScreensSettingsRecord {
+            crate::menu::settings_form::EeScreensSettingsRecord::default()
         }
-        fn put_settings(&mut self, _settings: &crate::screens::settings_form::EeScreensSettingsRecord) {}
+        fn put_settings(&mut self, _settings: &crate::menu::settings_form::EeScreensSettingsRecord) {}
         fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
         fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
-        fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::screens::settings::EeScreensVideoMode> {
+        fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
             Vec::new()
         }
-        fn current_mode(&mut self, _screen: u32) -> crate::screens::settings::EeScreensVideoMode {
-            crate::screens::settings::EeScreensVideoMode::default()
+        fn current_mode(&mut self, _screen: u32) -> crate::menu::settings::EeScreensVideoMode {
+            crate::menu::settings::EeScreensVideoMode::default()
         }
         fn game_size(&mut self, _percent: u32, _windowed: bool) -> (u32, u32) {
             (1024, 768)
@@ -1308,10 +1309,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         host.active_tab = tab;
         let _ = scenario_editor::Snapshot::read(&mut host);
     }
-    for spec in crate::screens::editor_form::EDITOR_TABS {
+    for spec in crate::editor::editor_form::EDITOR_TABS {
         host.resolve(spec.help);
     }
-    for spec in crate::screens::editor_form::TOOLBAR_BUTTONS {
+    for spec in crate::editor::editor_form::TOOLBAR_BUTTONS {
         host.resolve(spec.help);
     }
 
@@ -1363,11 +1364,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = chat_log::Texts::read(&mut host, b"", true, sim_world);
     let _ = diplomacy::Snapshot::read(&mut host, sim_world);
     // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
-    let state = std::sync::Mutex::new(crate::screens::main_game_options::MainGameOptions::new());
-    crate::screens::main_game_options::dispatch(
+    let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
+    crate::menu::main_game_options::dispatch(
         &mut host,
         &state,
-        crate::screens::main_game_options::EE_SCREENS_GO_OPEN,
+        crate::menu::main_game_options::EE_SCREENS_GO_OPEN,
         sim_world,
     );
     let _ = pause_menu::Texts::read(&mut host, &Default::default(), sim_world);
@@ -2072,9 +2073,9 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 
 #[test]
 fn fixture_world_events_use_the_action_for_their_screen() {
-    use crate::screens::main_game::EE_SCREENS_MG_CANCEL_UI_MODE as cancel;
-    use crate::screens::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
-    use crate::screens::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
+    use crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
+    use crate::hud::main_game::EE_SCREENS_MG_CANCEL_UI_MODE as cancel;
+    use crate::menu::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
     use actions::{EditorAction, InGameAction};
     assert_eq!(
         fixture_world_action(FORM_MAIN_GAME, cancel),

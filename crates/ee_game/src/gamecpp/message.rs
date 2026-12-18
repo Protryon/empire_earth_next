@@ -175,7 +175,7 @@ fn chat(text: P, _kind: i64) {
 
 /// `sprintf(out, format, args...)` over `%s` texts.
 fn format_into(out: P, format: &[u8], args: &[&[u8]]) {
-    use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+    use crate::editor::editor_selt::{c_format, EeScreensSeltArg};
     let args: Vec<EeScreensSeltArg> = args.iter().map(|a| EeScreensSeltArg::Text(a)).collect();
     wstr::assign(out, &c_format(format, &args));
 }
@@ -229,7 +229,7 @@ fn civ_upgrades_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P
     let Some(application) = choice.accept(owner, slot, rules, sim_world) else { return };
     #[cfg(not(test))]
     if let Some(files) = application.capture() {
-        crate::screens::civ_capture::manager(&mut Ffi, files);
+        crate::civilization::civ_capture::manager(&mut Ffi, files);
     }
     application.finish(sim_world);
 }
@@ -245,7 +245,7 @@ fn civ_upgrades_requested(_owner: &dyn ee_sim::world::game_hooks::GameWorld, _m:
 }
 
 #[cfg(not(test))]
-use crate::screens::game_cpp::{Cpp, Ffi};
+use crate::ui_host::game_cpp::{Cpp, Ffi};
 
 #[cfg(not(test))]
 pub(crate) fn execute_local_civ_request(m: P, sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
@@ -268,7 +268,7 @@ pub(crate) fn civ_upgrades_requested(
     let upgrades = civ_upgrades(m);
     let request = UpgradeRequest { name: &name, upgrades: &upgrades };
     let rules = RequestRules {
-        game: crate::screens::civ_direct::request_options(sim_world),
+        game: crate::civilization::civ_direct::request_options(sim_world),
         editor: Ffi.civf_in_scenario_editor(),
         lobby_custom: crate::civilization::allow_custom(sim_world),
     };
@@ -288,14 +288,14 @@ pub(crate) fn civ_upgrades_requested(
             }
         }
         Err(refusal) => {
-            use crate::screens::scratch::WideSlot as S;
-            use crate::screens::str_direct::scratch;
+            use crate::ui_host::scratch::WideSlot as S;
+            use crate::ui_host::str_direct::scratch;
             Ffi.civf_strings_clear();
             Ffi.civf_text_clear();
             Ffi.civf_refuse_format();
             let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
             let names = [refusal.requester.as_slice(), name.as_ref(), refusal.local.as_slice()];
-            use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+            use crate::editor::editor_selt::{c_format, EeScreensSeltArg};
             let args: Vec<EeScreensSeltArg> = names.into_iter().map(EeScreensSeltArg::Text).collect();
             let text = c_format(&format, &args);
             super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
@@ -479,8 +479,8 @@ pub(super) fn apply_selection(
 ) {
     let local = input.recall().and_then(|recall| {
         let pl = player_by_slot(i64::from(recall.slot), sim_world);
-        let form = crate::screens::ui_objects::main_game_form() as usize;
-        let panel = crate::screens::main_form_fields::main_group_key(form);
+        let form = crate::ui_runtime::ui_objects::main_game_form() as usize;
+        let panel = crate::hud::main_form_fields::main_group_key(form);
         (pl != 0 && recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
             pl,
             panel,
@@ -549,7 +549,7 @@ pub(super) fn announce_stance(pl: P, m: P, sim_world: &ee_sim::World) {
 fn apply_start_seed(
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
-    ui: Option<&crate::screens::ui_objects::EeScreensUserInterfaceFields>,
+    ui: Option<&crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields>,
     seed: u32,
     sim_world: &mut ee_sim::World,
 ) -> bool {
@@ -647,14 +647,15 @@ pub fn msg_start_loading(
     }
     md::lobby_read_lock(sim_world);
     md::lobby_read_unlock(sim_world);
-    if !apply_start_seed(owner, shared, crate::screens::ui_objects::ui().as_deref(), get_i32(m, 2) as u32, sim_world) {
+    if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui().as_deref(), get_i32(m, 2) as u32, sim_world)
+    {
         return;
     }
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
     if !crate::lobby::launch::defer_join_loading() {
-        crate::screens::ui_objects::ui_post_start_loading();
+        crate::ui_runtime::ui_objects::ui_post_start_loading();
     }
 }
 
@@ -809,9 +810,10 @@ pub fn msg_world_act(
             md::ui_lobby_update_player(slot_index, field);
         }
         WorldCommand::TimerExpired => {
-            let event = super::server_direct::new_screen_event(crate::screens::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);
+            let event =
+                super::server_direct::new_screen_event(crate::ui_runtime::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);
             md::ui_post_event(event);
-            crate::screens::game_event::release(event);
+            crate::ui_runtime::game_event::release(event);
         }
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time
@@ -1019,7 +1021,7 @@ mod tests {
     fn loading_seeds_only_the_receiving_game_and_its_interface() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
-        let ui = crate::screens::ui_objects::construct(owner, None, 5, Default::default(), shared.clone());
+        let ui = crate::ui_runtime::ui_objects::construct(owner, None, 5, Default::default(), shared.clone());
         let other = crate::sim_world::WorldCell::isolated();
         assert!(owner.update(std::panic::Location::caller(), |w| apply_start_seed(owner, &shared, Some(&ui), 0, w)));
         assert_eq!((shared.random.seed(), ui.seed()), (0, 0));

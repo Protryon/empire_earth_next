@@ -2,7 +2,7 @@
 //! scenarios, their civilization keys and civ points, read from and written to the player's progress archive
 //! (`Users\<player>\<campaign><checksum>.ssa`), and the civilization a campaign scenario starts with.
 
-use crate::screens::file_archive;
+use crate::menu::file_archive;
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, FileHandle};
@@ -148,7 +148,7 @@ pub struct EeCampaignProgress {
 /// GetTag leaves a previous value intact if the key is missing. The archive
 /// owns the source, so copy its first string before releasing the borrow.
 fn get_tag(archive: P, name: &[u8], value: &mut Vec<u8>) -> i32 {
-    crate::screens::file_archive::with(archive, |file| {
+    crate::menu::file_archive::with(archive, |file| {
         let Some(text) = file.get_tag(list_name(name)) else {
             return ee_base::fs::Error::NotFound.code();
         };
@@ -482,7 +482,7 @@ impl EeCampaignProgress {
             spec.free();
         }
         // the edited civilization deleted (ee_screens civ_whole.rs)
-        crate::screens::civ_whole::free_editable();
+        crate::civilization::civ_whole::free_editable();
         result
     }
 }
@@ -578,7 +578,7 @@ fn campaign_info(id: usize) -> CampaignInfo {
 }
 
 fn save_tags(archive: P, info: &CampaignInfo) {
-    crate::screens::file_archive::with(archive, |file| {
+    crate::menu::file_archive::with(archive, |file| {
         file.set_tag(TAG_REQUIRED_CIV, if info.required_civ.is_empty() { b" " } else { &info.required_civ });
         file.set_tag(TAG_BACKGROUND_IMAGE, &info.background);
         file.set_tag(TAG_CAMPAIGN_NAME, &info.name);
@@ -1234,7 +1234,7 @@ mod tests {
 
     #[test]
     fn campaign_tags_preserve_partial_load_and_optional_field_rules() {
-        use crate::screens::file_archive;
+        use crate::menu::file_archive;
         let id = register_campaign(b"");
         set_field(id, Field::Background, b"previous.jpg");
         set_field(id, Field::RequiredCiv, b"old.civ");
@@ -1279,7 +1279,7 @@ mod tests {
 
     #[test]
     fn campaign_metadata_round_trips_with_encrypted_password_and_blank_civilization() {
-        use crate::screens::file_archive;
+        use crate::menu::file_archive;
         let source = register_campaign(b"source");
         let destination = register_campaign(b"destination");
         let fields = [
@@ -1313,7 +1313,7 @@ mod tests {
 
     #[test]
     fn civilization_member_is_case_insensitive_and_outlives_its_archive() {
-        use crate::screens::file_archive;
+        use crate::menu::file_archive;
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("ee_campaign_{}_{id}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
