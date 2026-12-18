@@ -11,7 +11,7 @@ use super::fields::EeCpFields;
 use super::file::SaveFile;
 use super::lists;
 use super::place_capture as pc;
-use super::place_host::{AreaSite, Building, CandidateAreas, Layout, SiteAccess};
+use super::place_host::{AreaSite, Block, Building, CandidateAreas, Layout, SiteAccess};
 use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
@@ -350,9 +350,6 @@ impl PlaceHost for Game<'_> {
             })
             .unwrap_or(false)
     }
-    fn can_stand(&mut self, class: i32, tile: Tile) -> bool {
-        self.cp.select(pw::Grid, |_, grid| grid.walkable(class)(tile)).unwrap_or_default()
-    }
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         self.cp.select(pw::Grid, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
     }
@@ -453,16 +450,39 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
-        crate::units::uu_ffi::block_takes_in(self.cp.owner, self.cp.me(), unit_type, [x, y], [w, h])
-    }
-    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32> {
+    fn next_open_block(
+        &mut self,
+        class: i32,
+        size: i32,
+        block: Block,
+        tiles: &mut std::slice::Iter<'_, Tile>,
+    ) -> Option<Tile> {
+        if tiles.as_slice().is_empty() {
+            return None;
+        }
         self.cp
             .select(pw::Grid, |world, grid| {
-                grid.terrain(t)?;
-                let manager = search_terrain(world).expect("live continent manager");
-                pw::citizen_connected(world, manager, self.cp.me(), center, super::place_host::CitizenTarget::Tile(t))
-                    .then(|| crate::units::ucn_noted::facing_quarter_in(world, t[0], t[1]))
+                let player = self.cp.me();
+                tiles.find_map(|&tile| {
+                    let (at, dimensions) = block.footprint(
+                        tile,
+                        size,
+                        || grid.walkable(class)(tile),
+                        |center| {
+                            grid.terrain(tile)?;
+                            let manager = search_terrain(world).expect("live continent manager");
+                            pw::citizen_connected(
+                                world,
+                                manager,
+                                player,
+                                center,
+                                super::place_host::CitizenTarget::Tile(tile),
+                            )
+                            .then(|| crate::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]))
+                        },
+                    )?;
+                    crate::units::uu_ffi::block_takes_at(world, player, class, at, dimensions).then_some(tile)
+                })
             })
             .flatten()
     }

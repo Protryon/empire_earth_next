@@ -95,6 +95,40 @@ pub enum CitizenTarget {
     Unit(u64),
 }
 
+/// Preflight checks for an ordered list of building footprints.
+#[derive(Clone, Copy)]
+pub enum Block {
+    Square,
+    Walkable,
+    Runway { center: Tile, length: i32 },
+}
+
+impl Block {
+    pub(super) fn footprint(
+        self,
+        tile: Tile,
+        size: i32,
+        walkable: impl FnOnce() -> bool,
+        facing: impl FnOnce(Tile) -> Option<i32>,
+    ) -> Option<(Tile, [i32; 2])> {
+        match self {
+            Self::Square => Some((tile, [size; 2])),
+            Self::Walkable => walkable().then_some((tile, [size; 2])),
+            Self::Runway { center, length } => {
+                let [x, y] = tile;
+                let offset = -2 - size;
+                match facing(center)? {
+                    0 => Some(([x - 1, y - 1], [size + 2, length])),
+                    1 => Some(([x - 1, y - offset - length - 1], [size + 2, length])),
+                    2 => Some(([x - 1, y - 1], [length, size + 2])),
+                    3 => Some(([x - offset - length - 1, y - 1], [length, size + 2])),
+                    _ => None,
+                }
+            }
+        }
+    }
+}
+
 /// Check reachability before initializing threat memory. Anti-air and
 /// direct threat queries need no land connection.
 #[derive(Clone, Copy)]
@@ -386,7 +420,6 @@ pub trait PlaceHost {
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
-    fn can_stand(&mut self, class: i32, tile: Tile) -> bool;
     /// No placement callbacks can intervene during this footprint scan.
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
 
@@ -411,10 +444,15 @@ pub trait PlaceHost {
     ) -> Option<Vec<Tile>>;
 
     // ---- the rest of the world
-    /// `EEPlayerBlockTakes(player, type, x, y, w, h, 0)`
-    fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
-    /// `EEGetFacingQuarter(x, y)`
-    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
+    /// Stop at the first open block so that threats are evaluated before
+    /// recording placement checks for any later candidate.
+    fn next_open_block(
+        &mut self,
+        class: i32,
+        size: i32,
+        block: Block,
+        tiles: &mut std::slice::Iter<'_, Tile>,
+    ) -> Option<Tile>;
     /// A strict class also checks terrain and the farm's forage restriction.
     fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety;
     /// `gPhysics->GetRandom(0, max)`

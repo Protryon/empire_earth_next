@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 
 use super::place_host::{
-    corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Building,
-    CandidateAreas, CitizenTarget, DockInputs, EeCpUnitInfo, Layout, OwnedPlacement, PlaceHost, Rect, SiteAccess,
-    SiteSafety, SiteShore, Tile, CP_NO_TILE,
+    corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Block,
+    Building, CandidateAreas, CitizenTarget, DockInputs, EeCpUnitInfo, Layout, OwnedPlacement, PlaceHost, Rect,
+    SiteAccess, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -215,11 +215,8 @@ impl PlaceHost for Fake {
             (distance_squared(a, self.unit(b).tile) as f32) < area
         })
     }
-    fn can_stand(&mut self, _class: i32, tile: Tile) -> bool {
-        self.tile_terrain(tile) == Some(0)
-    }
-    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
-        border_passes(tiles, site, |t| self.can_stand(builder, t))
+    fn border_open(&mut self, _builder: i32, tiles: &[Tile], site: bool) -> bool {
+        border_passes(tiles, site, |t| self.tile_terrain(t) == Some(0))
     }
     fn center_tile(&mut self, center: u64) -> Option<Tile> {
         let (units, main, _) = &self.centers[(center - 0x1000) as usize];
@@ -288,19 +285,33 @@ impl PlaceHost for Fake {
     ) -> Option<Vec<Tile>> {
         None
     }
-    fn block_takes(&mut self, _unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
-        for tx in x..x + w {
-            for ty in y..y + h {
-                if self.tile_terrain([tx, ty]) != Some(0) || self.occupied([tx, ty]) {
-                    return false;
+    fn next_open_block(
+        &mut self,
+        _class: i32,
+        size: i32,
+        block: Block,
+        tiles: &mut std::slice::Iter<'_, Tile>,
+    ) -> Option<Tile> {
+        tiles.find_map(|&t| {
+            let land = self.tile_terrain(t) == Some(0);
+            let ([x, y], [w, h]) = block.footprint(
+                t,
+                size,
+                || land,
+                |center| {
+                    self.tile_terrain(t)?;
+                    self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
+                },
+            )?;
+            for tx in x..x + w {
+                for ty in y..y + h {
+                    if self.tile_terrain([tx, ty]) != Some(0) || self.occupied([tx, ty]) {
+                        return None;
+                    }
                 }
             }
-        }
-        true
-    }
-    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32> {
-        self.tile_terrain(t)?;
-        self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
+            Some(t)
+        })
     }
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         self.corner_queries += 1;
@@ -593,6 +604,41 @@ fn next_place_adjacent_prefers_the_touching_tile() {
     // the nearest gap the margin allows, and of those the one nearest the town
     assert_eq!(r.gap, 1);
     assert!(distance_squared([r.x, r.y], [5, 5]) <= distance_squared([22, 22], [5, 5]));
+}
+
+#[test]
+fn runway_footprints_follow_all_four_facing_quarters() {
+    let block = Block::Runway { center: [2, 3], length: 10 };
+    for (direction, origin, dimensions) in
+        [(0, [10, 19], [4, 10]), (1, [10, 13], [4, 10]), (2, [10, 19], [10, 4]), (3, [4, 19], [10, 4])]
+    {
+        let footprint = block.footprint(
+            [11, 20],
+            2,
+            || panic!("unexpected walkability check"),
+            |center| {
+                assert_eq!(center, [2, 3]);
+                Some(direction)
+            },
+        );
+        assert_eq!(footprint, Some((origin, dimensions)));
+    }
+}
+
+#[test]
+fn runway_search_resumes_after_threat_and_rechecks_the_remaining_tiles() {
+    let mut h = Fake::default();
+    let block = Block::Runway { center: [2, 3], length: 10 };
+    let candidates = [[4, 4], [12, 4], [20, 4], [28, 4]];
+    let mut tiles = candidates.iter();
+    h.set(candidates[0], WATER);
+    h.threats.insert(candidates[1]);
+    let first = h.next_open_block(CP_TYPE_AIRPORT, 2, block, &mut tiles).unwrap();
+    assert_eq!(first, candidates[1]);
+    assert!(has_enemy_near(&mut h, first));
+    assert_eq!(tiles.as_slice(), &candidates[2..]);
+    h.add(CP_TYPE_HOUSE, candidates[2], true);
+    assert_eq!(h.next_open_block(CP_TYPE_AIRPORT, 2, block, &mut tiles), Some(candidates[3]));
 }
 
 #[test]
