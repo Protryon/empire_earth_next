@@ -7,7 +7,8 @@
 use crate::units::uu::k::UU_CATEGORY_NAVAL_CITIZEN;
 use crate::units::uu::k::UU_MOVEMENT_SEA;
 use crate::units::uu::{
-    pick_tile_near, stand_with_reservation, tiles_around, units_on_tiles, PlacementRead, SearchHost, UuHost, UuView,
+    can_stand_at, pick_tile_near, tiles_around, units_on_tiles_in, PlacementRead, PlacementReader, SearchHost, UuHost,
+    UuView,
 };
 use crate::units::uu_tiles::{tiles_near_point, Tile};
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint};
@@ -15,19 +16,19 @@ use ee_base::math::um::floor;
 
 /// `EEGetUnitsNearTile` (0x24c003): the units on the tiles within `radius` of the point whose position (a complex
 /// unit's location, else its tile's centre) lies within it too.
-pub fn units_near_tile<H: UuHost + ?Sized>(h: &mut H, center: [f32; 3], radius: f32) -> Vec<u64> {
+pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f32) -> Vec<u64> {
     let squared = radius * radius;
     let mut tiles = Vec::new();
     tiles_near_point(center[0], center[1], radius, &mut tiles);
     let mut units = Vec::new();
-    units_on_tiles(h, &tiles, &mut units);
+    units_on_tiles_in(h, &tiles, &mut units);
     let c = Ge2DPoint { x: center[0], y: center[1] };
     units.retain(|&u| {
-        let unit = UuView(h.unit(u));
+        let unit = h.record(u);
         let p = if unit.0.complex == 0 {
             Ge2DPoint { x: unit.tile_x() as f32 + 0.5, y: unit.tile_y() as f32 + 0.5 }
         } else {
-            let at = UuView(h.unit(unit.0.complex)).0.location;
+            let at = h.record(unit.0.complex).0.location;
             Ge2DPoint { x: at[0], y: at[1] }
         };
         p.distance_to_squared(c) <= squared
@@ -96,65 +97,71 @@ fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, t
 /// on clear of the trees on its tile and of the living blockers near the target; the target's own point when none is.
 /// `out` gets the spot's x and y (the target's point, all three).
 pub fn find_open_spot<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
-    let me = UuView(h.unit(unit));
-    let other = UuView(h.unit(target));
-    let target_radius = other.class().inner();
-    let radius = me.class().inner();
-    let at = h.drop_point(target);
-    let (x, y) = (at[0], at[1]);
-    let half = radius * 0.5;
-    let target_half = target_radius * 0.5;
-    let distance = target_half + half;
-    let mut points =
-        vec![[x, distance + y], [distance + x, y], [x, y - target_half - half], [x - target_half - half, y]];
-    let right = distance + x;
-    let top = distance + y;
-    points.push([right, top]);
-    let bottom = y - distance;
-    points.push([right, bottom]);
-    let left = x - distance;
-    points.push([left, bottom]);
-    points.push([left, top]);
-    let location = UuView(h.unit(me.0.complex)).0.location;
-    let near = |p: &[f32; 2]| (location[0] - p[0]) * (location[0] - p[0]) + (location[1] - p[1]) * (location[1] - p[1]);
-    crate::units::msvc_sort::sort_by(&mut points, |a, b| near(a) < near(b));
-    let units = units_near_tile(h, at, distance + 2.0);
-    let mut i = 0;
-    let mut free;
-    loop {
-        let p = points[i];
-        let reservation = (me.0.active_group != 0).then_some((me.0.active_group, [p[0], p[1], 0.]));
-        let tile: Tile = [crate::units::uu_tiles::trunc_long(p[0]), crate::units::uu_tiles::trunc_long(p[1])];
-        free = stand_with_reservation(h, tile, unit, reservation);
-        for &u in &units {
+    h.search_terrain(|h| {
+        let me = h.record(unit);
+        let other = h.record(target);
+        let target_radius = other.class().inner();
+        let radius = me.class().inner();
+        let at = h.drop_point(target);
+        let (x, y) = (at[0], at[1]);
+        let half = radius * 0.5;
+        let target_half = target_radius * 0.5;
+        let distance = target_half + half;
+        let mut points =
+            vec![[x, distance + y], [distance + x, y], [x, y - target_half - half], [x - target_half - half, y]];
+        let right = distance + x;
+        let top = distance + y;
+        points.push([right, top]);
+        let bottom = y - distance;
+        points.push([right, bottom]);
+        let left = x - distance;
+        points.push([left, bottom]);
+        points.push([left, top]);
+        let location = h.record(me.0.complex).0.location;
+        let near =
+            |p: &[f32; 2]| (location[0] - p[0]) * (location[0] - p[0]) + (location[1] - p[1]) * (location[1] - p[1]);
+        crate::units::msvc_sort::sort_by(&mut points, |a, b| near(a) < near(b));
+        let units = units_near_tile(h, at, distance + 2.0);
+        let mut i = 0;
+        let mut free;
+        loop {
+            let p = points[i];
+            // The original samples the reservation first, but ignores the answer.
+            if me.0.active_group != 0 {
+                h.reservation(me.0.active_group, [p[0], p[1], 0.]);
+            }
+            let tile: Tile = [crate::units::uu_tiles::trunc_long(p[0]), crate::units::uu_tiles::trunc_long(p[1])];
+            free = can_stand_at(h, tile, unit);
+            for &u in &units {
+                if !free {
+                    break;
+                }
+                let o = h.record(u);
+                let oc = o.class();
+                if oc.is_tree() && o.tile_x() == floor(p[0]) && o.tile_y() == floor(p[1]) {
+                    free = false;
+                } else if o.hit_points() > 0 && (oc.blocks_tile() || oc.is_collidable()) {
+                    let q = h.unit_point(u);
+                    let squared = Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: q[0], y: q[1] });
+                    let reach = (oc.inner() + radius) * 0.5;
+                    free = !(squared + 0.1 * radius < reach * reach);
+                }
+            }
             if !free {
+                i += 1;
+            }
+            if !(i < points.len() && !free) {
                 break;
             }
-            let o = UuView(h.unit(u));
-            let oc = o.class();
-            if oc.is_tree() && o.tile_x() == floor(p[0]) && o.tile_y() == floor(p[1]) {
-                free = false;
-            } else if o.hit_points() > 0 && (oc.blocks_tile() || oc.is_collidable()) {
-                let q = h.position(u);
-                let squared = Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: q[0], y: q[1] });
-                let reach = (oc.inner() + radius) * 0.5;
-                free = !(squared + 0.1 * radius < reach * reach);
-            }
         }
-        if !free {
-            i += 1;
+        if free {
+            out[0] = points[i][0];
+            out[1] = points[i][1];
+        } else {
+            *out = at;
         }
-        if !(i < points.len() && !free) {
-            break;
-        }
-    }
-    if free {
-        out[0] = points[i][0];
-        out[1] = points[i][1];
-    } else {
-        *out = at;
-    }
-    free
+        free
+    })
 }
 
 /// `EEFindResourceSpot` (0x248709): a moving target's open spot; else of the tiles around it (its own first), those in

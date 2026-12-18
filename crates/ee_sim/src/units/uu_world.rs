@@ -87,11 +87,6 @@ pub struct EeUnitsUuSoundView {
     pub zoom: f32,
 }
 
-pub trait InteractionHost: UuHost {
-    /// `EEIsInGatherReach(distance, unit, target)` (ee_combat's reach over the classes)
-    fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool;
-}
-
 /// A borrowed view for wall assignments, escape routes and editor spacing.
 pub trait WorldSearch: PlacementReader {
     fn valid_ground(&mut self, at: Tile) -> bool;
@@ -383,26 +378,16 @@ pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
 /// `EEIsWithinReach` (0x24745d, `at` None: from the unit's position) and `EEIsWithinReachOf` (0x2475a0, from `at`):
 /// the 2D distance to the target's point (a dead complex unit's model top, else its position; an unplaced target's
 /// tile centre) against `EEIsInGatherReach`.
-pub fn within_reach<H: InteractionHost + SearchHost + ?Sized>(
-    h: &mut H,
+pub(super) fn gather_distance_squared(
+    reader: &mut dyn super::uu::SearchTerrain,
     unit: u64,
     target: u64,
     at: Option<[f32; 3]>,
-) -> bool {
-    let unit_position = if at.is_none() { Some(h.position(unit)) } else { None };
-    within_reach_from(h, unit, target, at, unit_position)
-}
-
-pub(super) fn within_reach_from<H: InteractionHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    target: u64,
-    at: Option<[f32; 3]>,
-    unit_position: Option<[f32; 3]>,
-) -> bool {
-    let t = view(h, target);
-    let distance = if t.on_map() {
-        let p = h.drop_point(target);
+) -> f32 {
+    let unit_position = at.is_none().then(|| reader.unit_point(unit));
+    let t = reader.record(target);
+    if t.on_map() {
+        let p = reader.drop_point(target);
         let from = at.or(unit_position).unwrap_or_default();
         Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: from[0], y: from[1] })
     } else {
@@ -410,12 +395,11 @@ pub(super) fn within_reach_from<H: InteractionHost + ?Sized>(
         match at {
             Some(l) => Ge2DPoint { x: l[0], y: l[1] }.distance_to_squared(tile),
             None => {
-                let l = h.unit(unit).location;
+                let l = reader.record(unit).0.location;
                 (l[0] - tile.x) * (l[0] - tile.x) + (l[1] - tile.y) * (l[1] - tile.y)
             }
         }
-    };
-    h.gather_reach(distance, unit, target)
+    }
 }
 
 /// `EEIsFootprintVisibleTo` (0x24793c): whether the player sees a tile of the unit's footprint (its own tile for a

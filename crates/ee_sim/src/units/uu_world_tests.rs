@@ -34,6 +34,7 @@ struct World {
     near: Vec<u64>,
     group: Vec<u64>,
     replacement_builder: Option<u64>,
+    off_map: Option<u64>,
     path: Option<Tile>,
     map_reads: u32,
     placement_reads: u32,
@@ -161,6 +162,10 @@ impl SearchTerrain for World {
     fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
         a == b
     }
+    fn drop_point(&mut self, target: u64) -> [f32; 3] {
+        let l = self.u(target).location;
+        [l[0], l[1] + 1.0, l[2]]
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3] {
         self.position(obj)
     }
@@ -222,7 +227,7 @@ impl UuHost for World {
             player: u.player,
             tile: tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32),
             player_id: u.player as i32,
-            on_map: 1,
+            on_map: u8::from(self.off_map != Some(obj)),
             location: u.location,
             has_stats: 1,
             command: u.command,
@@ -323,10 +328,7 @@ impl UuHost for World {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
     }
-    fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        let l = self.u(target).location;
-        [l[0], l[1] + 1.0, l[2]]
-    }
+
     fn part_left_out(&mut self, _piece: u64) -> bool {
         false
     }
@@ -335,13 +337,6 @@ impl UuHost for World {
     }
     fn gate_ends(&mut self, _gate: u64) -> [[f32; 3]; 2] {
         [[0.0; 3]; 2]
-    }
-}
-
-impl InteractionHost for World {
-    fn gather_reach(&mut self, distance: f32, _unit: u64, _target: u64) -> bool {
-        self.acts.push(format!("reach {distance}"));
-        distance <= 2.0
     }
 }
 
@@ -517,9 +512,13 @@ fn the_gather_reach_measures_to_the_targets_point() {
     let unit = w.add(2, 2, 1, 1, |_| {});
     let tree = w.add(2, 3, 2, 0, |_| {});
     // the target's point is a tile above its location (the mock's drop point): 2 tiles away, squared 4
-    assert!(!within_reach(&mut w, unit, tree, None));
-    assert!(within_reach(&mut w, unit, tree, Some([2.5, 4.0, 0.0])));
-    assert_eq!(w.acts, vec!["reach 4", "reach 0.25"]);
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, None), 4.0);
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, Some([2.5, 4.0, 0.0])), 0.25);
+    // Unplaced targets use the tile centre, even if their model has moved.
+    w.off_map = Some(tree);
+    w.units[h_of(tree)].location = [5.0, 5.0, 0.0];
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, None), 1.0);
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, Some([2.5, 3.5, 0.0])), 0.0);
     let map = w.map();
     let actor = UuView(w.unit(unit));
     assert!(!footprint_visible(&mut w, actor, map, 1));
