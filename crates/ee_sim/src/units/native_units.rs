@@ -76,6 +76,9 @@ impl NativeSetup {
         if self.phase != Phase::Linked {
             return Err("native unit finish requires linked units");
         }
+        if self.terrain.is_some() {
+            self.restore_unit_sight()?;
+        }
         self.retry_pending_paths()?;
         for (state, _) in &self.pending.players {
             let owner = state.staged.player.player;
@@ -91,6 +94,33 @@ impl NativeSetup {
         }
         self.phase = Phase::Finished;
         Ok(self)
+    }
+
+    /// StartGame restarts sight in global placement order, after technology
+    /// bonuses and before FinishLoad. Sight can remove remembered images
+    /// but cannot alter the placed units supplying these footprints.
+    fn restore_unit_sight(&mut self) -> Result<(), &'static str> {
+        use crate::units::{player_body, sight_host::PreparedSight};
+        use crate::world::game_hooks::WorldStore;
+
+        let mut sights = Vec::new();
+        for entry in super::super::placed_units(&self.world) {
+            let unit = entry.ok_or("missing native sight source")?;
+            if let Some(sight) = PreparedSight::complex(&self.world, unit.as_handle(), None) {
+                sights.push(sight);
+            }
+        }
+        let mut candidate = std::mem::take(&mut self.world);
+        candidate.native_restore = true;
+        let store = WorldStore::new(candidate);
+        for (sight, location) in sights {
+            sight.run(&store, location, true);
+        }
+        self.world = store.into_world();
+        self.world.native_restore = false;
+        let map = self.world.map_mut().ok_or("missing native sight map")?;
+        player_body::copy_visibility(map, self.pending.seats.local.index());
+        Ok(())
     }
 
     /// Like StartGame, finish every player's town and patrol work before

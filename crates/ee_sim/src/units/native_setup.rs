@@ -100,6 +100,9 @@ impl NativeSetup {
         if self.phase != Phase::Units {
             return Err("native links require fresh installed units");
         }
+        // StartGame suspends automatic unit sight while it reapplies
+        // technologies and repairs links. Active alerts add sight explicitly.
+        self.world.sight_updates_enabled = false;
         self.apply_technologies()?;
         for (state, _) in &self.pending.players {
             let player = self.world.player_handle(state.staged.player.player);
@@ -158,6 +161,7 @@ impl NativeSetup {
         }
         self.apply_deferred()?;
         self.bind_unit_models()?;
+        self.world.sight_updates_enabled = true;
         self.phase = Phase::Linked;
         Ok(self)
     }
