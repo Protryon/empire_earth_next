@@ -655,3 +655,83 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
         }
     }
 }
+
+#[test]
+fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Server, UnitArchive},
+        world::{UnitClass, UnitClassUpgrade},
+    };
+
+    fn fixture() -> Match {
+        let mut game = Match::new(0., None);
+        game.round.victory.cinematic = false;
+        game.store.update(|world| {
+            // The global effect needs no synthetic region entry. Both units
+            // are off-map and use the same installed class in each session.
+            world.map_mut().unwrap().init_unit_regions(1, 1);
+            let id = ClassId::new(5);
+            let mut class = UnitClass::new();
+            class.fields.mIsComplex = 1;
+            world.unit_classes_mut().insert(id, class);
+            let mut stats = UnitClassUpgrade::new(Some(id));
+            stats.fields.mMaxHitPoints = 100;
+            stats.fields.mAreaEffectScale = 1.;
+            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            for key in [game.generator, game.target] {
+                let unit = world.units_mut().get_mut(key).unwrap();
+                unit.unit.mUnitClass = Some(id);
+                unit.unit.mStats = stats;
+            }
+            world.start_offline_projectiles();
+        });
+        game
+    }
+
+    fn save(game: &Match, server: &Server, units: MatchUnits) -> Result<Vec<u8>, &'static str> {
+        game.store.update(World::take_outputs);
+        let sections = MatchSections { units, round: Some(&game.round), ai: false, terrain: false };
+        MatchArchive::save(&game.store, server, sections)
+    }
+
+    fn resume(bytes: &[u8]) -> (Match, Server) {
+        let mut game = fixture();
+        game.retire();
+        let archive = MatchArchive::decode(bytes).unwrap();
+        game.store.update(|world| archive.units.as_ref().unwrap().restore(world)).unwrap();
+        assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
+        let (server, round) = archive.resume(&game.store, None, None).unwrap();
+        game.round = round.unwrap();
+        assert_eq!(save(&game, &server, MatchUnits::All).unwrap(), bytes);
+        (game, server)
+    }
+
+    let mut live = fixture();
+    let server = Server::default();
+    live.interval(16);
+    assert!(live.store.inspect(UnitArchive::capture).is_err());
+    assert!(save(&live, &server, MatchUnits::Player(PlayerId::new(2).unwrap())).is_err());
+    let bytes = save(&live, &server, MatchUnits::All).unwrap();
+    let (mut replay, replay_server) = resume(&bytes);
+    replay.store.inspect(|world| {
+        let own = world.units().get(replay.generator).unwrap().complex.mAreaEffects.items();
+        assert_eq!(own.len(), 3);
+        assert_eq!(own[1], own[2]);
+        assert_eq!(world.units().get(replay.target).unwrap().complex.mAffectingAreaEffects.items(), &[own[1]]);
+        assert_eq!(world.units().holders(replay.generator), Some(3));
+    });
+    assert_eq!(live.interval(22), replay.interval(22));
+    live.retire();
+    replay.retire();
+    let retiring = save(&live, &server, MatchUnits::All).unwrap();
+    assert_eq!(save(&replay, &replay_server, MatchUnits::All).unwrap(), retiring);
+    let (mut late, _) = resume(&retiring);
+    for game in [&mut live, &mut replay, &mut late] {
+        assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(3));
+        assert!(game.store.inspect(UnitArchive::capture).is_err());
+        assert_eq!(game.interval(22), EeAreaEffectRunning::default());
+        assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
+        game.store.inspect(UnitArchive::capture).unwrap();
+    }
+}
