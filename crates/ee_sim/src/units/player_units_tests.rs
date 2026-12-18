@@ -1339,6 +1339,26 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
 }
 
 #[test]
+fn newborn_placement_requires_an_active_map_and_an_installed_roster() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mComplexUnit = Some(id);
+    let placement = |w: &mut crate::World| note_placement(UnitStep::for_tick(w, unit), player);
+    world.install_map(Box::new(crate::world::Map::new(1.)));
+    world.set_standalone_rate(2, 1.);
+    assert_eq!(placement(&mut world), None);
+    world.player_by_handle_mut(player).unwrap().lists = Some(Box::default());
+    world.native_restore = true;
+    assert_eq!(placement(&mut world), None);
+    world.native_restore = false;
+    assert_eq!(placement(&mut world), Some((unit, false)));
+}
+
+#[test]
 fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callbacks() {
     use crate::units::step::UnitStep;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};

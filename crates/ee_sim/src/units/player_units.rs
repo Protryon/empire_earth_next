@@ -1164,9 +1164,12 @@ fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, 
     if state.loading {
         return None;
     }
-    if !state.game_screen {
-        // No town, herd or UI work on a headerless map. The installed
-        // graph still needs the placement callback for blocking units.
+    // The live game waits for its screen. In a running standalone match
+    // the owner's lists admit town and herd membership, including births.
+    // Terrain-only fixtures can still register a blocking footprint.
+    let installed = super::rec::standalone_orders(step.world)
+        && step.world.player_by_handle(player).is_some_and(|p| p.lists.is_some());
+    if !state.game_screen && !installed {
         return crate::astar::cm_unit::installed_sectors(step.world).then_some((0, false));
     }
     let u = step.roster_info();
