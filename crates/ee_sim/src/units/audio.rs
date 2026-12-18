@@ -541,12 +541,15 @@ mod tests {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
         let next = world.voices.start(2, false);
-        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.waypoints = Some(Box::default());
+        let (key, handle) = world.units_mut().insert(unit, false);
         let mut step = UnitStep::for_tick(&mut world, handle);
         step.append_waypoint([1., 2., 0.], true);
+        assert_eq!(step.world.units().get(key).unwrap().waypoints.as_ref().unwrap().len(), 1);
         step.world.announce_result(false, Vec::new());
         let stop = VoicePhase::Start(VoiceChange::Invalidate).advance(step).unwrap();
-        assert!(world.units().get(key).unwrap().waypoints.as_deref().is_none_or(|path| path.is_empty()));
+        assert!(world.units().get(key).unwrap().waypoints.as_ref().unwrap().is_empty());
         assert_eq!(world.take_outputs().unwrap().len(), 1);
         world.units_mut().get_mut(key).unwrap().complex.mSound = Some(next);
         assert!(stop.advance(UnitStep::for_tick(&mut world, handle)).is_some());
