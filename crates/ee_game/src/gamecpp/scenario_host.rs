@@ -187,8 +187,16 @@ pub(crate) fn show_dialog(
     id: ee_sim::scenario::round::DialogId,
 ) {
     if owner.update(std::panic::Location::caller(), |world| id.complete(world, manager)) {
+        if let Some(tape) = crate::sim_driver::input_tape::current() {
+            tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
+        }
         present_dialog(owner, &owner.shared(), view, manager);
     }
+}
+
+fn dialog_paused() -> bool {
+    !g::have!(gCommunications)
+        || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
 }
 
 fn present_dialog(
@@ -198,9 +206,7 @@ fn present_dialog(
     manager: ee_sim::ids::ScenarioManagerId,
 ) {
     use ee_sim::scenario::round::{Dialog, DialogAction::*};
-    if !g::have!(gCommunications)
-        || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
-    {
+    if dialog_paused() {
         return;
     }
     let mut dialog = Dialog::Choose;

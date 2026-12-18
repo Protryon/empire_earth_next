@@ -1290,7 +1290,16 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
         net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
         let divisor = ne_get(message, 4, 1) as u8;
         set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor));
-        let batch = advance.batch(divisor, ne_get(message, 0, 4) as u32);
+        let inputs = ne_get(message, 0, 4) as u32;
+        let batch = advance.batch(divisor, inputs);
+        let mut capture = crate::sim_driver::input_tape::current().map(|tape| {
+            tape.begin(
+                get!(p, mNumTicksDone),
+                TickHeader { inputs, ticks, speed_divisor: divisor },
+                object(p).rts.mTicksPerSecond,
+                frame.world,
+            )
+        });
         crate::lle::nemsg::release(message);
         for position in batch {
             let input = crate::rts::physics::server_queue_front(p);
@@ -1306,6 +1315,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 hook(input, 0);
             }
             let kind = crate::lle::nemsg::message_type(input);
+            if let Some(capture) = &mut capture {
+                capture.push(input, destination, kind);
+            }
             let game_time = get!(p, mGameTime);
             for step in position.steps(kind) {
                 match step {
@@ -1333,6 +1345,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 hook(input, 1);
             }
             crate::lle::nemsg::release(input);
+        }
+        if let Some(capture) = capture {
+            capture.finish();
         }
     }
 }

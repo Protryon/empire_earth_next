@@ -1,11 +1,11 @@
 """TEST ONLY: the simulation oracle for the Rust port (docs/RUST_PLAN.md 2.1, 3): seeded EE-SIM games and their AI traces.
 
-  python -I tools/sim_oracle.py run NAME [--exe EXE] [--seeds 2-7] [--jobs 3] [--data open] [--checksums]
+  python -I tools/sim_oracle.py run NAME [--exe EXE] [--seeds 2-7] [--jobs 3] [--data open] [--checksums] [--input-tape]
                                        [--autosave-ms N]                              -> build/rust_oracle/NAME/
   python -I tools/sim_oracle.py compare BASE NAME [--root DIR]
   python -I tools/sim_oracle.py ticks BASE NAME [--root DIR]
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
-                                        [--compare-only] [--settings oracle,islands,...|all] [--clean]
+                                        [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE]
   python -I tools/sim_oracle.py selftest
 
@@ -14,6 +14,7 @@ decision lines (EE-AI, not EE-AIPROF's timings) of two runs seed by seed and nam
 leave every seed identical; a deliberate change is a rebaseline in its own commit. --root reads BASE from another
 checkout's build/rust_oracle (e.g. the main checkout's reference run `ref`).
 
+--input-tape records the continued game's ordered batches and save markers in inputs-SEED.eeib.
 --checksums also writes EE-SIM's per-communications-tick checksum lines (--checksum-trace, ct-SEED.txt: the tick, the
 physics random seed, the out-of-synch checksum, units, AI; docs/RUST_PLAN.md R5a.1). Reading them changes nothing, so
 the EE-AI trace of such a run equals one without. `ticks` compares two runs' checksum lines and names the first
@@ -81,7 +82,7 @@ def seeds(text):
 
 
 def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix="", settings=(), unstage=False,
-        game_seconds=2700, out=None):
+        game_seconds=2700, out=None, input_tape=False):
     """One EE-SIM game -> (seed, exit code, trace size). suffix names a variant's files (e.g. "-load-600"); settings
     are EE-SIM options after the oracle's (SETTINGS); unstage deletes the game's stage slot when it ends. out (default
     OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700)."""
@@ -90,6 +91,8 @@ def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix=
     tag = f"{seed}{suffix}"
     trace, report = d / f"trace-{tag}.txt", d / f"report-{tag}.json"
     extra = (["--checksum-trace", str(d / f"ct-{tag}.txt")] if checksums else []) + list(extra)
+    if input_tape:
+        extra += ["--input-tape", str(d / f"inputs-{tag}.eeib")]
     if autosave_ms:
         extra += ["--autosave-ms", str(autosave_ms)]
     slot = f"oracle-{name}-{tag}"
@@ -363,7 +366,7 @@ def saveload(a):
             n, seed = job
             d = OUT / dirs[n]
             return n, *one(dirs[n], a.exe, seed, a.data, True, settings=SETTINGS[n], unstage=True,
-                           extra=[x for t in at for x in ("--save-at", f"{t * 1000}={d / f'save-{seed}-{t}.ees'}")])
+                           input_tape=a.input_tape, extra=[x for t in at for x in ("--save-at", f"{t * 1000}={d / f'save-{seed}-{t}.ees'}")])
 
         def load(job):
             n, seed, t = job
@@ -482,6 +485,7 @@ def main():
     r.add_argument("--seeds", default="2-7")
     r.add_argument("--jobs", type=int, default=3)
     r.add_argument("--data", default="open")
+    r.add_argument("--input-tape", action="store_true", help="record ordered batches in inputs-SEED.eeib")
     r.add_argument("--checksums", action="store_true", help="also the per-CT checksum lines (ct-SEED.txt)")
     r.add_argument("--autosave-ms", type=int, default=0, help="the game's autosave period (default 0: none)")
     for cmd in ("compare", "ticks"):
@@ -502,6 +506,7 @@ def main():
     s.add_argument("--at", default="600,1350,2100", help="the save times in game seconds (comma list)")
     s.add_argument("--jobs", type=int, default=3)
     s.add_argument("--data", default="open")
+    s.add_argument("--input-tape", action="store_true", help="record continued batches in inputs-SEED.eeib")
     s.add_argument("--compare-only", action="store_true", help="compare the files of an earlier run")
     s.add_argument("--settings", default="oracle",
                    help=f"comma list of {', '.join(SETTINGS)} or all; each but a lone oracle goes to NAME-SETTING")
@@ -520,7 +525,8 @@ def main():
     if a.cmd == "run":
         bad = 0
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-            for seed, code, size in ex.map(lambda s: one(a.name, a.exe, s, a.data, a.checksums, a.autosave_ms),
+            for seed, code, size in ex.map(lambda s: one(a.name, a.exe, s, a.data, a.checksums, a.autosave_ms,
+                                                          input_tape=a.input_tape),
                                            seeds(a.seeds)):
                 print(f"{a.name} seed {seed}: exit {code}, trace {size} bytes", flush=True)
                 bad += code != 0 or size <= 0
