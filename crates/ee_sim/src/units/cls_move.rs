@@ -293,32 +293,22 @@ impl Escape {
             (Self { direction, distance, recording }, spread, note, GameplayPair::begin(world))
         };
         let distance = |draw| ee_base::random::RandomStream::integer_from_draw(draw, 1, 2);
-        use std::ops::ControlFlow::Continue;
-        let mut resumed: Option<crate::world::game_hooks::DeliveredDraw> = None;
-        let (mut escape, spread, note, draws) = loop {
-            let result = owner.prepare_update(|world| {
-                let animal_distance = match resumed.take() {
-                    Some(draw) => Some(distance(draw.resume(world)?)),
-                    None => None,
-                };
-                Continue(move |world: &mut crate::World| {
-                    if let Some(steps) = animal_distance {
-                        return Some(Ok(turn(world, steps, false)));
-                    }
-                    let view = crate::world::UnitView::from_world_handle(world, unit)?;
-                    if view.player_in(world).is_some_and(|p| p.id() == 0) {
-                        Some(world.try_gameplay_draw().map(|draw| turn(world, distance(draw), false)))
-                    } else {
-                        let sight = super::unit_geom::line_of_sight(&view);
-                        Some(Ok(turn(world, lrintf(sight * MV_FLEE_DISTANCE_SCALE), true)))
-                    }
-                })
-            })?;
-            match result {
-                Ok(action) => break action,
-                Err(wait) => resumed = Some(wait.deliver(owner)?),
+        use crate::world::game_hooks::DrawStep::{Done, Wait};
+        let (mut escape, spread, note, draws) = owner.draw_phase(|world, resumed| {
+            if let Some(((), draw)) = resumed {
+                return Done(Some(turn(world, distance(draw), false)));
             }
-        };
+            let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return Done(None) };
+            if view.player_in(world).is_some_and(|p| p.id() == 0) {
+                match world.try_gameplay_draw() {
+                    Ok(draw) => Done(Some(turn(world, distance(draw), false))),
+                    Err(wait) => Wait((), wait),
+                }
+            } else {
+                let sight = super::unit_geom::line_of_sight(&view);
+                Done(Some(turn(world, lrintf(sight * MV_FLEE_DISTANCE_SCALE), true)))
+            }
+        })?;
         escape.direction = super::uu::turn_away(draws.finish(owner)?, escape.direction, i32::from(spread));
         note.i(escape.direction.into());
         Some(escape)

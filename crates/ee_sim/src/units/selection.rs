@@ -500,42 +500,24 @@ pub(super) fn acknowledgement_member<R>(
     group: u64,
     apply: impl Fn(&mut crate::World, Speaker) -> R,
 ) -> Option<R> {
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut observed: Option<(usize, crate::world::game_hooks::DeliveredDraw)> = None;
-    let apply = &apply;
-    loop {
-        let next = owner.prepare_update(|world| {
-            let (count, draw) = if let Some((count, draw)) = observed.take() {
-                (count, Some(draw.resume(world)?))
-            } else {
+    use crate::world::game_hooks::DrawStep::{Done, Probe, Read};
+    owner.draw_phase(|world, resumed| {
+        let (count, draw) = match resumed {
+            Some(pair) => pair,
+            None => {
                 let count = go::len(world, group as G);
                 if count == 0 {
-                    return Break(None);
+                    return Read(None);
                 }
-                // The original probe was read-only. Do not flush earlier
-                // outputs until the selected member's cue has been queued.
-                if world.has_outputs() {
-                    return Break(Some(Err((count, world.defer_gameplay_draw()))));
+                match world.try_gameplay_draw() {
+                    Ok(draw) => (count, draw),
+                    Err(wait) => return Probe(count, wait),
                 }
-                (count, None)
-            };
-            Continue(move |world: &mut crate::World| {
-                let draw = draw.map_or_else(|| world.try_gameplay_draw(), Ok);
-                Some(
-                    draw.map(|value| {
-                        let index =
-                            ee_base::random::RandomStream::integer_from_draw(value, 0, (count - 1) as i32) as usize;
-                        apply(world, Speaker::Member { group, index })
-                    })
-                    .map_err(|wait| (count, wait)),
-                )
-            })
-        })?;
-        match next {
-            Ok(result) => return Some(result),
-            Err((count, wait)) => observed = Some((count, wait.deliver(owner)?)),
-        }
-    }
+            }
+        };
+        let index = ee_base::random::RandomStream::integer_from_draw(draw, 0, (count - 1) as i32) as usize;
+        Done(Some(apply(world, Speaker::Member { group, index })))
+    })
 }
 
 #[cfg(not(test))]

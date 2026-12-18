@@ -1,9 +1,9 @@
-"""List compiler-resolved uses of dyn GameWorld.inspect/update/prepare_update in a committed ee_sim library.
+"""List compiler-resolved uses of dyn GameWorld.inspect/update/prepare_update/draw_phase in a committed ee_sim library.
 
 Run python -I tools/port/sim_owner_calls.py [REV] from the repository root.
 Builds an isolated copy with temporary deprecation markers on those methods.
 Counts source locations for the current target, including uses as function items.
-Excludes tests. By default only reports dyn GameWorld.inspect/update/prepare_update.
+Excludes tests. By default only reports dyn GameWorld.inspect/update/prepare_update/draw_phase.
 --boundaries measures selected generic helpers and concrete stores separately.
 These counts overlap across layers and must not be added to the direct total.
 """
@@ -22,7 +22,7 @@ import zipfile
 # File, optional impl header, label, methods. Mark the definition to avoid
 # counting unrelated methods of the same name or missing imported aliases.
 HOOKS = "world/game_hooks.rs"
-DIRECT = (HOOKS, "impl dyn GameWorld + '_ {", "", ("inspect", "update", "prepare_update"))
+DIRECT = (HOOKS, "impl dyn GameWorld + '_ {", "", ("inspect", "update", "prepare_update", "draw_phase"))
 BOUNDARIES = (
     ("units/tick_driver.rs", "impl<'a> TickDriver<'a> {", "tick", ("timer",)),
     ("units/physics_save.rs", "impl SessionClock {", "clock",
@@ -148,6 +148,8 @@ def main():
             probes = [(*scope, tuple("commit_at" if m == "commit_phase" else m
                                      for m in methods if m != "prepare_update"))
                       for *scope, methods in probes]
+        if "fn draw_phase" not in (src / HOOKS).read_text(encoding="utf-8"):
+            probes = [(*scope, tuple(m for m in methods if m != "draw_phase")) for *scope, methods in probes]
         labels = instrument(src, probes)
         marked = add_control(root / "crates/ee_sim/src", labels)
         env = dict(os.environ, EE_TOOLCHAIN=str(toolchain.resolve()), CARGO_TARGET_DIR=str(root / "target"))

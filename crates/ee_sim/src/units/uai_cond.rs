@@ -309,43 +309,25 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
 /// but reread its kind and the current motion after the observer returns.
 pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     use super::step::UnitStep;
-    use std::ops::ControlFlow::{Break, Continue};
+    use crate::world::game_hooks::DrawStep::{Done, Probe, Read};
     let query = super::unit_queries::UnitQueries { unit, class: 0 };
-    let interval = |draw: f32| draw * (1.25 - 0.75) + 0.75;
-    let mut resumed: Option<(_, crate::world::game_hooks::DeliveredDraw)> = None;
-    loop {
-        let result = owner.prepare_update(|world| {
-            let (goal, delivered) = if let Some((goal, draw)) = resumed.take() {
-                (goal, Some(draw.resume(world)?))
-            } else {
+    owner.draw_phase(|world, resumed| {
+        let (goal, draw) = match resumed {
+            Some(pair) => pair,
+            None => {
                 let record = query.resolve(world).unit();
                 if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-                    return Break(Some(Ok(true)));
+                    return Read(true);
                 }
                 let goal = record.and_then(|u| u.complex.mActiveGoal);
-                // Keep earlier outputs queued through the draw, until the wait check.
-                if world.has_outputs() {
-                    return Break(Some(Err((goal, world.defer_gameplay_draw()))));
+                match world.try_gameplay_draw() {
+                    Ok(draw) => (goal, draw),
+                    Err(wait) => return Probe(goal, wait),
                 }
-                (goal, None)
-            };
-            Continue(move |world: &mut crate::World| {
-                let draw = delivered.map_or_else(|| world.try_gameplay_draw(), Ok);
-                Some(
-                    draw.map(|value| UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, interval(value)))
-                        .map_err(|wait| (goal, wait)),
-                )
-            })
-        });
-        match result {
-            Some(Ok(expired)) => return expired,
-            Some(Err((goal, wait))) => {
-                let Some(draw) = wait.deliver(owner) else { return false };
-                resumed = Some((goal, draw));
             }
-            None => return false,
-        }
-    }
+        };
+        Done(UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, draw * (1.25 - 0.75) + 0.75))
+    })
 }
 
 impl super::step::UnitStep<'_> {

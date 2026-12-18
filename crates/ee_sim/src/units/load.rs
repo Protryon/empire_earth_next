@@ -774,22 +774,17 @@ impl LoadingAction {
     /// Stop movement before drawing. A traced draw may change the unit's
     /// stats, so resolve the firing flag once the observer has returned.
     pub(super) fn begin(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, unit: u64) -> Option<Self> {
-        use std::ops::ControlFlow::{Break, Continue};
-        let mut observed: Option<(_, crate::world::game_hooks::DeliveredDraw)> = None;
-        loop {
-            let action = owner.prepare_update(|world| {
-                if let Some((key, draw)) = observed.take() {
-                    // The observer may have replaced the session or the unit.
-                    // This read must not publish outputs from that callback.
-                    return Break(Self::animation(world, key, draw.resume(world)?).map(Ok));
-                }
-                Continue(|world: &mut crate::World| Self::decide(world, goal, unit))
-            })?;
-            match action {
-                Ok(action) => return Some(action),
-                Err((key, wait)) => observed = Some((key, wait.deliver(owner)?)),
+        use crate::world::game_hooks::DrawStep::{Done, Read, Wait};
+        owner.draw_phase(|world, resumed| {
+            if let Some((key, draw)) = resumed {
+                return Read(Self::animation(world, key, draw));
             }
-        }
+            match Self::decide(world, goal, unit) {
+                Some(Err((key, wait))) => Wait(key, wait),
+                Some(Ok(action)) => Done(Some(action)),
+                None => Done(None),
+            }
+        })
     }
 
     fn decide(
