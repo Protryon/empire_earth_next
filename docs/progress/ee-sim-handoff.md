@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 274, 2026-12-18. Simulation checkpoint `8610ad295b`. Fetch `origin/rust`
+Round 280, 2026-12-18. Simulation checkpoint `77dad2ec20`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -192,6 +192,8 @@ removed from the count before measuring round 65.
 | 267–268 (`2a429260ce`) | 0 | 0 | 0 | 0 | 0 |
 | 269–270 (`a5d725645c`) | 0 | 0 | 0 | 0 | 0 |
 | 271–274 (`8610ad295b`) | 0 | 0 | 0 | 0 | 0 |
+| 275–278 (`0fa7f220ba`) | 0 | 0 | 0 | 0 | 0 |
+| 279–280 (`77dad2ec20`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -682,6 +684,9 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 267–268 | 21 | 45 | 66 | 1,125 |
 | 269–270 | 17 | 45 | 62 | 1,117 |
 | 271–274 | 17 | 46 | 63 | 1,113 |
+| 275–276 | 17 | 45 | 62 | 1,107 |
+| 277–278 | 17 | 97 | 114 | 1,115 |
+| 279–280 | 44 | 115 | 159 | 1,104 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -2087,6 +2092,47 @@ a morale recount. Combat resolves firing positions after reach callbacks.
 Contagion admission uses the same borrowed implementation in fixtures and
 production. Capture boundaries still separate contact, path and hit work.
 
+## Rounds 275–278
+
+Trigger evaluation and scheduled rounds share a continuation. Aircraft
+movement, cargo, copies, sight, storage, path results and adaptation share
+edits up to the next callback. A quiet bounded search resets as its result
+is collected. Read its budget before that point.
+
+The [compiler trial](ee-sim-ownership-pivot.md) removed the owner-based
+unit step entry. Compare the two committed trees with the same scanner.
+The write column includes update, prepare_update and draw_phase.
+
+| Static sites | Before trial | After trial |
+| --- | ---: | ---: |
+| UnitStep::for_owner | 115 | 0 |
+| Direct update | 36 | 83 |
+| Prepared edit | 3 | 4 |
+| Draw phase | 6 | 10 |
+| Lifecycle driver | 0 | 7 |
+| Class map_records | 39 | 37 |
+| Complex write_record | 2 | 4 |
+| CP notify | 38 | 39 |
+| Goal commit_for | 50 | 53 |
+| Group update_world | 41 | 42 |
+| Unit and class lookup (excluding imports) | 20 | 19 |
+| Unit lookup (excluding imports) | 19 | 18 |
+| World unit lookup | 21 | 19 |
+| Record commit_in | 24 | 27 |
+| Target inspect_target_for | 43 | 40 |
+| Unit records | 60 | 65 |
+
+## Rounds 279–280
+
+See the [ten-lane trial](ee-sim-ownership-pivot.md#ten-parallel-trials-rounds-279280)
+for the per-family table. The targeted helper count fell from 256 to 126.
+Direct edits and reads increased from 114 to 159. Of these, 101 are updates,
+four prepared edits, ten draw phases and 44 inspections. The remaining
+largest targeted families are utility reads (39), class reads (30) and
+scenario reads (23). Preserve reachability progress even if the runner
+buffers outputs until the end of a tick. Include the portable next save at
+1,900 seconds when changing group orders.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2147,6 +2193,22 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 275–280 evidence.** The first unit step trial at `5852c3fccb`
+passed the ordinary gate but stalled on the portable next save at 1,900 s.
+After `0fa7f220ba` all eight initial saves and restarts at communications
+batch 16 through 19 passed. Both checks also passed on the integrated
+`77dad2ec20` tree, along with 5,772 simulation tests (one ignored), the
+114-tick Learning replay, Windows x64 cross-target Clippy, Linux release
+build, scanner tests and unsafe ratchet. Native Windows was unavailable.
+The 2,100-second save matched for all 686 remaining ticks. The continuous
+3,086-tick communications trace matched the pre-trial run byte for byte.
+The Linux gate passed 10,182 tests with eight ignored, including the
+three 4,096-tick standalone comparisons. The seven seed-2 captures
+(units, scenario, groups, effects, oracle, calamity and missile) matched
+343 C++ digests and 211 additional round 159 records. The live tour,
+two-AI game and LAN passed. The host finished at physics tick 2,745 and
+the joiner at 2,747.
 
 **Rounds 271–274 evidence.** At `8610ad295b` the Linux workspace gate
 passed 10,146 tests with eight ignored, including separate 4,096-tick
