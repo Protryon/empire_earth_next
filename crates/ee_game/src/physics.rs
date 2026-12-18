@@ -1027,14 +1027,8 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>, 
     if dump {
         dump_out_of_synch(p, flags, frame, sim_world);
     }
-    use ee_sim::units::sync_checksum::{self, ChecksumParts};
-    let caller = std::panic::Location::caller();
     let processed = crate::gamecpp::records::with_physics(p, |o| o.members.mInputMessagesProcessed.get()) as u32;
-    let sum = if flags & sync_checksum::MAP_FLAG != 0 {
-        frame.owner.update(caller, |world| sync_checksum::compute(world, flags, processed))
-    } else {
-        frame.owner.inspect(caller, |world| ChecksumParts::read(world, flags, processed).finish_in(world, 0))
-    };
+    let sum = ee_sim::units::sync_checksum::compute(sim_world, flags, processed);
     h(O::SetLastChecksum, p, &[sum as i64]);
     sum
 }

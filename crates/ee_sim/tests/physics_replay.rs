@@ -40,6 +40,39 @@ fn first_tick_consumes_only_its_own_pending_seed_before_any_random_draw() {
 }
 
 #[test]
+fn parallel_worlds_match_their_serial_replays_across_a_reload() {
+    fn replay(seed: u32, connected: bool, reload: bool) -> Vec<physics::Frame> {
+        let mut driver = Driver::new(seed);
+        let mut frames = Vec::new();
+        for tick in 1..=TICKS {
+            let frame = driver.step(connected);
+            if reload && tick == 24 {
+                driver = Driver::restore(driver.checkpoint(&frame));
+            }
+            frames.push(frame);
+        }
+        frames
+    }
+
+    // The fixtures reuse unit IDs. Reload one match while the other stays live.
+    let expected = [replay(123, false, true), replay(456, true, false)];
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for (index, seed) in [123, 456].into_iter().enumerate() {
+            let start = &start;
+            let reference = &expected[index];
+            scope.spawn(move || {
+                start.wait();
+                let frames = replay(seed, index == 1, index == 0);
+                for (tick, (actual, serial)) in frames.iter().zip(reference).enumerate() {
+                    assert_eq!(actual, serial, "seed {seed}, tick {}", tick + 1);
+                }
+            });
+        }
+    });
+}
+
+#[test]
 fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
     let mut connected = Driver::new(123);
     let mut standalone = Driver::new(123);
