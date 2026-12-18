@@ -614,20 +614,31 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) {
     if target == 0 {
         return;
     }
-    with_system(super::frame::begin);
+    // the mouse and the pointer read before the graphics system is held (the mouse's lock is not taken under it)
     c.mouse_input_enter();
     c.mouse_refresh_xy();
     c.mouse_update();
     c.mouse_input_leave();
-    let (width, height) = (c.surf_width(target) as f32, c.surf_height(target) as f32);
-    c.raster_clear_rect(rasterizer, width, height, screen);
-    crate::iced_ui::draw_frame();
     let pointer = super::frame::pointer(c.mouse(graphics));
-    with_system(|g| super::frame::draw_pointer(g, pointer));
-    if c.raster_show(rasterizer, screen) == FAILED {
+    let (width, height) = (c.surf_width(target) as f32, c.surf_height(target) as f32);
+    let rast = super::ge_direct::rs(rasterizer, screen);
+    let (shown, leftovers) = with_system(|g| {
+        super::frame::begin(g);
+        rast.clear_black_on(
+            &mut g.gx(),
+            &ee_base::math::types::GeRectangle { bottom: height, left: 0.0, right: width, top: 0.0 },
+        );
+        let leftovers = crate::iced_ui::draw_frame(g);
+        super::frame::draw_pointer(g, pointer);
+        let shown = rast.show_scene_on(&mut g.gx());
+        super::frame::end(g);
+        (shown, leftovers)
+    });
+    drop(leftovers);
+    // lost surfaces restored with the system let go (their restore takes it per call)
+    if shown == FAILED {
         c.restore_surfaces(graphics);
     }
-    with_system(super::frame::end);
 }
 
 /// `RTSGraphics::HandleMessage`: quit, vsync, pause and resume, the render objects, the rasterizer and the UI
@@ -706,7 +717,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     if result == OK {
         // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
         #[cfg(not(test))]
-        crate::iced_ui::draw_frame();
+        drop(with_system(crate::iced_ui::draw_frame));
         // the pointer as a sprite over the frame (renderer::pointer: R3.9)
         let mouse = c.mouse(graphics);
         #[cfg(not(test))]
