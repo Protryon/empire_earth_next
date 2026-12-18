@@ -1336,7 +1336,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             tape.begin(
                 get!(p, mNumTicksDone),
                 TickHeader { inputs, ticks, speed_divisor: divisor },
-                object(p).rts.mTicksPerSecond,
+                crate::gamecpp::records::with_physics(p, |o| o.rts.mTicksPerSecond.get()),
                 frame.world,
             )
         });
