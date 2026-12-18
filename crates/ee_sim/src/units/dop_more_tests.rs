@@ -84,7 +84,10 @@ fn only_a_loaded_model_is_placed_and_clamped_to_its_last_frame() {
         assert!(image(&owner, dop).complex.mModel.is_null());
         let repair = ModelRepair { dop, model: GraphicObjectHandle::from_raw(40) };
         assert_eq!(repair.handle(), 40);
-        assert_eq!(repair.place(&owner, frames), frames.map(|_| (false, 0, 5)));
+        assert_eq!(
+            (&owner as &dyn GameWorld).update(|world| repair.place(world, frames)),
+            frames.map(|_| (false, 0, 5))
+        );
         let r = image(&owner, dop).complex;
         let expected = match frames {
             None => (24, 0),
@@ -153,7 +156,8 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     assert_eq!(taken_a.model, Some(101));
     assert_eq!((&owner_b as &dyn GameWorld).inspect(|w| w.doppelganger(did_b).unwrap().complex.mModel.raw()), 202);
 
-    let placed_a = ModelRepair { dop: dop_raw, model: GraphicObjectHandle::from_raw(555) }.place(&owner_a, Some(10));
+    let placed_a = (&owner_a as &dyn GameWorld)
+        .update(|world| ModelRepair { dop: dop_raw, model: GraphicObjectHandle::from_raw(555) }.place(world, Some(10)));
     assert_eq!(placed_a, Some((false, 4, 7)));
     assert_eq!(
         (&owner_a as &dyn GameWorld).inspect(|w| {
@@ -203,11 +207,60 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let target = world.register_doppelganger(Default::default());
     Links { unit: Some(0x0100_0001), player: Some(1), tile: Some(tile) }.apply(&mut world, target.to_raw());
     let count = world.units().holders(key).unwrap();
-    let (model, restored) = RestoreImage.apply(&mut world, target.to_raw());
+    world.restorables.push(Restorable::Doppelganger(target));
+    let mut repairs = RepairWalk::default();
+    let Some(Restorable::Doppelganger(repair)) = repairs.advance(&mut world) else {
+        panic!("saved image");
+    };
+    let (model, restored) = repair.bound.expect("image bound before media");
     assert_eq!(model, None);
     assert!(restored.linked && !restored.complex);
     assert_eq!(restored.media.unit, unit);
     assert_eq!(world.image(target.to_raw()).player, viewer);
     assert_eq!(world.units().holders(key), Some(count + 1));
     assert_eq!(world.map().unwrap().tile_by_array_index(index as usize).unwrap().doppelgangers(), &[target]);
+}
+
+#[test]
+fn model_completion_places_the_last_image_and_observes_new_registrations() {
+    let mut world = crate::World::new();
+    let id = world.register_doppelganger(Default::default());
+    let mut repairs = RepairWalk::default();
+    world.restorables.push(Restorable::Environment(7));
+    assert!(matches!(repairs.advance(&mut world), Some(Restorable::Environment(7))));
+    let model = GraphicObjectHandle::from_raw(77);
+    let repair = || ModelRepair { dop: id.to_raw(), model };
+    world.doppelganger_mut(id).unwrap().complex.mFrame = 25;
+    repairs.model_loaded(repair(), Some(12));
+    world.restorables.push(Restorable::Calamities(9));
+    assert!(matches!(repairs.advance(&mut world), Some(Restorable::Calamities(9))));
+    let image = world.doppelganger(id).unwrap();
+    assert_eq!((image.complex.mModel.raw(), image.complex.mFrame), (77, 11));
+
+    repairs.model_loaded(repair(), Some(5));
+    assert!(repairs.advance(&mut world).is_none());
+    assert_eq!(world.doppelganger(id).unwrap().complex.mFrame, 4);
+}
+
+#[test]
+fn failed_model_disposes_before_the_next_registration_is_bound() {
+    let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+    let dop = view(&owner);
+    let session = &owner as &dyn GameWorld;
+    let mut repairs = RepairWalk::default();
+    repairs.model_loaded(ModelRepair { dop, model: GraphicObjectHandle::from_raw(99) }, None);
+    let Some(Restorable::Doppelganger(discard)) = session.update(|world| {
+        world.restorables.push(Restorable::Environment(3));
+        repairs.advance(world)
+    }) else {
+        panic!("missing disposal");
+    };
+    assert!(discard.deliver(session).is_none());
+    session.update(|world| {
+        assert!(world.doppelganger(doppelganger_id(dop).unwrap()).is_none());
+        world.restorables.unregister(Restorable::Environment(3));
+        world.restorables.push(Restorable::Effects(5));
+        assert!(matches!(repairs.advance(world), Some(Restorable::Effects(5))));
+        assert!(repairs.advance(world).is_none());
+    });
 }

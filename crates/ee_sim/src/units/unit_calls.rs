@@ -114,7 +114,7 @@ impl NodeRelease {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, dop_repair, eu_more};
+    use crate::units::{cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, eu_more};
 
     use crate::world::game_hooks::GameWorld;
 
@@ -152,12 +152,6 @@ pub mod game {
     }
     pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool) {
         crate::units::sight_host::complex_sight(owner, unit, None, on);
-    }
-    pub fn repair_pointers(owner: &dyn GameWorld, unit: u64, major: u32, minor: u32) {
-        use crate::units::dop_records::RecordUpdate;
-        if let Some(repair) = dop_repair::BeginRepair((major, minor)).commit_in(owner, unit) {
-            repair.finish(owner);
-        }
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64) {
         cu_life::UnitReset::clear(owner, unit);
