@@ -602,7 +602,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let trace = trace.unwrap_or_default();
         let batches = trace.len();
         let mut end = pt;
-        for expected in trace {
+        let portable = std::env::var_os("EE_SIM_NATIVE_CHECK_PORTABLE").is_some();
+        for (index, expected) in trace.into_iter().enumerate() {
             assert_eq!(
                 session.sample(),
                 expected.loaded,
@@ -650,6 +651,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(result.skipped_dumps.is_empty());
                     assert!(result.tick.unwrap().is_some());
                 }
+            }
+            if portable && index == 0 {
+                let size = session.check_portable_checkpoint().unwrap_or_else(|error| {
+                    panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                assert!(size > 0);
+                eprintln!("Verified portable capture for {}", path.display());
             }
             assert_eq!(session.processed_inputs(), expected.processed, "processed commands at CT {}", expected.ct);
             assert_eq!(

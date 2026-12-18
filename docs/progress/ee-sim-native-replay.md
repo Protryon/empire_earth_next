@@ -85,6 +85,13 @@ python3 -I tools/sim_oracle.py native native-probe --setting late --at 1900 --th
 python3 -I tools/sim_oracle.py native native-probe --through-end
 ```
 
+Add `--check-portable` to the native command to capture and decode a
+portable checkpoint after the first advancing batch in each selected
+save. The original session then continues against the recorded input.
+This also checks that capturing the archive did not change the subsequent
+replay. For a short run use `--batches 2 --check-portable`. The check
+requires tapes and verifies a separate capture marker for each save.
+
 The optional `--release` flag uses optimized code. Build it separately from
 other large Rust jobs on a memory-constrained machine. The debug runner
 checks the same fields.

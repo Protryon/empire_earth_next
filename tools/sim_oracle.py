@@ -547,7 +547,7 @@ def native(a):
     saves = native_saves(build, a.name, a.setting, a.at)
     if not saves:
         sys.exit("native: no saves selected")
-    if a.through_end:
+    if a.through_end or a.check_portable:
         a.require_tape = True
     if a.batches < 1:
         sys.exit("native: --batches must be positive")
@@ -559,6 +559,10 @@ def native(a):
         sys.exit("native: missing required input tapes: " + ", ".join(map(str, missing)))
     env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
                EE_SIM_NATIVE_BATCHES="end" if a.through_end else str(a.batches))
+    if a.check_portable:
+        env["EE_SIM_NATIVE_CHECK_PORTABLE"] = "1"
+    else:
+        env.pop("EE_SIM_NATIVE_CHECK_PORTABLE", None)
     if a.require_tape:
         env["EE_SIM_NATIVE_REQUIRE_TAPE"] = "1"
     else:
@@ -571,16 +575,22 @@ def native(a):
     # A renamed, filtered or skipped fixture must never produce a green archive check.
     with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
         seen = []
+        checked = []
+        checkpoint = b"Verified portable capture for "
         marker = b"Verified native input tape for " if a.require_tape else b"Checking native mesh and route from "
         for line in run.stdout:
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
+            if line.startswith(checkpoint):
+                checked.append(line[len(checkpoint):].rstrip(b"\r\n"))
             if line.startswith(marker):
                 seen.append(line[len(marker):].rstrip(b"\r\n"))
         if run.wait():
             return 1
     if seen != [str(path).encode() for path in saves]:
         sys.exit(f"native: expected all {len(saves)} saves in order, saw {len(seen)}")
+    if a.check_portable and checked != seen:
+        sys.exit(f"native: expected portable capture for all {len(saves)} saves in order, saw {len(checked)}")
     goal = "the reported final tick" if a.through_end else f"{a.batches} communications ticks per save"
     print(f"native: PASS ({len(saves)} saves) through {goal}")
     return 0
@@ -616,6 +626,8 @@ def main():
     length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")
     length.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
     n.add_argument("--release", action="store_true", help="build an optimized standalone runner for long replays")
+    n.add_argument("--check-portable", action="store_true",
+                   help="capture and decode a portable checkpoint after the first recorded batch, then continue replay")
     n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")
