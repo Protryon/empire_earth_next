@@ -303,11 +303,7 @@ pub fn build_unit(
     let granary = is_granary(class);
     let mut farms = Vec::new();
     if granary {
-        let complex = host.unit_complex_id(building);
-        host.free_farms(complex, &mut farms);
-        if !farms.is_empty() {
-            host.sort_farms(&mut farms, first, false);
-        }
+        host.granary_farms(building, first, &mut farms);
     }
     let mut moved = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);

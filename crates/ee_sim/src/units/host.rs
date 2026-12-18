@@ -447,6 +447,14 @@ pub trait Host {
 
 /// Construction commands can create foundations and complete buildings.
 pub trait ConstructionHost: Host {
+    /// A newly placed granary assigns its farms in the first worker's order.
+    fn granary_farms(&mut self, building: u32, first: u32, farms: &mut Vec<u32>) {
+        let complex = self.unit_complex_id(building);
+        self.free_farms(complex, farms);
+        if !farms.is_empty() {
+            self.sort_farms(farms, first, false);
+        }
+    }
     /// `EEMakeBuilding(player, unit_type, x, y)` as an id (EE_UNIT_ID_NONE: none)
     fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32;
     /// The cheat's building of the class for the player at its lower left corner, built (the creation sound for the
@@ -520,6 +528,11 @@ pub mod game {
         }
     }
     impl GameHost<&dyn GameWorld> {
+        fn collect_farms(&self, search: crate::units::grp_fwd_view::FarmSearch, out: &mut Vec<u32>) {
+            let notes = self.owner.update(|world| search.collect(world, out));
+            notes.publish();
+        }
+
         pub(in crate::units) fn sender(&self, player: HostRef) -> (u32, HostRef) {
             crate::units::player::ee_units_player_refs(self.owner, player.0).read(CommandSender)
         }
@@ -834,7 +847,7 @@ pub mod game {
             )
         }
         fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
-            uh::free_farms(&mut UhGame(self.owner), unit, out)
+            self.collect_farms(crate::units::grp_fwd_view::FarmSearch::Site(unit), out)
         }
         fn sort_farms(&mut self, farms: &mut [u32], worker: u32, greater: bool) -> (i64, i64) {
             UnitQueries::order(worker).inspect_target_for(self.owner, |order| {
@@ -1152,6 +1165,10 @@ pub mod game {
     }
 
     impl ConstructionHost for GameHost<&dyn GameWorld> {
+        fn granary_farms(&mut self, building: u32, first: u32, farms: &mut Vec<u32>) {
+            self.collect_farms(crate::units::grp_fwd_view::FarmSearch::Granary { building, first }, farms)
+        }
+
         fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
             let building = crate::units::uu_body::game::place(
                 self.owner,
