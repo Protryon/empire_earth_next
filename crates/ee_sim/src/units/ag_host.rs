@@ -658,15 +658,7 @@ fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
     o
 }
 
-/// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
-/// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
-/// EEMessage.cpp, through EEGroup.cpp's hosts).
-pub(crate) fn attack_class(world: &crate::World, unit: u64, class: u64) -> bool {
-    let Some(target) = world.unit_classes().by_handle(class) else { return false };
-    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
-    can_attack_class_in(world, u, target)
-}
-
+use super::uh_body::attack_class;
 pub use super::uh_body::can_attack_class_in;
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then

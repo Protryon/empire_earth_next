@@ -1338,7 +1338,7 @@ impl ShotPass {
                 }
                 ShotStage::Attack => {
                     let target = super::rec::unit_class_handle_in(world, self.target);
-                    if !super::ag_host::attack_class(world, unit, target) {
+                    if !super::uh_body::attack_class(world, unit, target) {
                         return ShotCall::Idle;
                     }
                     ShotStage::Clear
