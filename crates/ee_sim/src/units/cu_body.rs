@@ -4,6 +4,8 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
+#[cfg(not(test))]
+use super::cu_world::{HolderCleanup, HolderPhase, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
@@ -1000,7 +1002,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     h.unit_taken(unit, suppress);
     let attackers = [LinkSlot::LastAttacker, LinkSlot::Owner];
     #[cfg(not(test))]
-    LinkDrain::default().run(h, unit, &attackers, BeforeDrain::Death { killed, suppress });
+    UnitRelease::Links(LinkDrain::default()).run(h, unit, &attackers, BeforeDrain::Death { killed, suppress });
     #[cfg(test)]
     {
         if let Some(amount) = DeathPass::default().run(h, unit, killed, suppress) {
@@ -1012,7 +1014,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     crate::units::cu_world::clear_contacts(h, unit);
     h.kill_cargo(unit);
     #[cfg(not(test))]
-    super::cu_world::HolderCleanup::Death.start(h.world_owner(), unit);
+    UnitRelease::Holders(HolderCleanup::Death, HolderPhase::Start).run_holders(h, unit.into());
     #[cfg(test)]
     {
         h.write_record(unit, Change::Field(Field::ClearGarrison));
@@ -1192,49 +1194,74 @@ enum BeforeDrain {
 }
 
 #[cfg(not(test))]
-impl LinkDrain {
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, slots: &[LinkSlot], mut before: BeforeDrain) {
+impl UnitRelease {
+    pub(super) fn run_holders(self, h: &mut (impl CuHost + ?Sized), source: super::step::StepUnit) {
+        self.run(h, source, &[], BeforeDrain::Ready);
+    }
+
+    fn run(
+        mut self,
+        h: &mut (impl CuHost + ?Sized),
+        source: impl Into<super::step::StepUnit>,
+        slots: &[LinkSlot],
+        mut before: BeforeDrain,
+    ) -> bool {
+        use std::ops::ControlFlow;
         enum Pause {
             Enemy(u64),
             Commit,
             Effect(super::uu_cases::Attachment),
             Notice(RefundNotice),
-            Release(super::cu_records::FinalRelease),
+            Release(super::step::StepUnit, super::cu_records::FinalRelease),
+            Done(bool),
         }
+        let mut source = source.into();
         let mut pass = DeathPass::default();
-        while let Some(call) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| loop {
-            match &mut before {
-                BeforeDrain::Death { killed, suppress } => {
-                    if let Some(enemy) = pass.next_enemy_in(step.world, unit, *killed) {
-                        return Some(Pause::Enemy(enemy));
+        loop {
+            let (unit, call) = super::step::UnitStep::for_owner(h.world_owner(), source, |mut step| loop {
+                let unit = step.handle;
+                match &mut before {
+                    BeforeDrain::Death { killed, suppress } => {
+                        if let Some(enemy) = pass.next_enemy_in(step.world, unit, *killed) {
+                            return (unit, Pause::Enemy(enemy));
+                        }
+                        before = death_activity(&mut step, *killed, *suppress)
+                            .map_or(BeforeDrain::Ready, BeforeDrain::Refund);
+                        if step.world.has_outputs() {
+                            return (unit, Pause::Commit);
+                        }
                     }
-                    before =
-                        death_activity(&mut step, *killed, *suppress).map_or(BeforeDrain::Ready, BeforeDrain::Refund);
-                    if step.world.has_outputs() {
-                        return Some(Pause::Commit);
+                    BeforeDrain::Refund(fraction) => {
+                        if let Some((target, notices)) = pay_insurance_in(step.world, unit, *fraction) {
+                            before = BeforeDrain::Notices(notices);
+                            return (unit, Pause::Effect(target));
+                        }
+                        before = BeforeDrain::Ready;
+                        if step.world.has_outputs() {
+                            return (unit, Pause::Commit);
+                        }
+                    }
+                    BeforeDrain::Notices(next) => {
+                        if let Some(notice) = next.resolve(step.world, 0) {
+                            next.start = notice.index + 1;
+                            return (unit, Pause::Notice(notice));
+                        }
+                        before = BeforeDrain::Ready;
+                    }
+                    BeforeDrain::Ready => {
+                        return (
+                            unit,
+                            match self.advance(step, slots) {
+                                ControlFlow::Break(sound) => Pause::Done(sound),
+                                ControlFlow::Continue((source, last)) => Pause::Release(source, last),
+                            },
+                        )
                     }
                 }
-                BeforeDrain::Refund(fraction) => {
-                    if let Some((target, notices)) = pay_insurance_in(step.world, unit, *fraction) {
-                        before = BeforeDrain::Notices(notices);
-                        return Some(Pause::Effect(target));
-                    }
-                    before = BeforeDrain::Ready;
-                    if step.world.has_outputs() {
-                        return Some(Pause::Commit);
-                    }
-                }
-                BeforeDrain::Notices(next) => {
-                    if let Some(notice) = next.resolve(step.world, 0) {
-                        next.start = notice.index + 1;
-                        return Some(Pause::Notice(notice));
-                    }
-                    before = BeforeDrain::Ready;
-                }
-                BeforeDrain::Ready => return self.advance(step, slots).map(Pause::Release),
-            }
-        }) {
+            });
+            source = unit.into();
             match call {
+                Pause::Done(sound) => return sound,
                 Pause::Enemy(enemy) => h.update_free_unit_power(unit, enemy),
                 Pause::Commit => {}
                 Pause::Effect(target) => target.emit(
@@ -1243,7 +1270,10 @@ impl LinkDrain {
                     true,
                 ),
                 Pause::Notice(notice) => notice.deliver(h.world_owner()),
-                Pause::Release(last) => last.finish(h.world_owner()),
+                Pause::Release(next, last) => {
+                    last.finish(h.world_owner());
+                    source = next;
+                }
             }
         }
     }
@@ -1251,7 +1281,7 @@ impl LinkDrain {
 
 pub(super) fn release_links<H: CuHost + ?Sized>(h: &mut H, unit: u64, slots: &[LinkSlot]) {
     #[cfg(not(test))]
-    LinkDrain::default().run(h, unit, slots, BeforeDrain::Ready);
+    UnitRelease::Links(LinkDrain::default()).run(h, unit, slots, BeforeDrain::Ready);
     #[cfg(test)]
     for &slot in slots {
         let (get, clear) = slot.fields();
@@ -1285,7 +1315,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     clear_goal_queues(h, unit);
     let initial = [LinkSlot::Owner, LinkSlot::LastAttacker];
     #[cfg(not(test))]
-    LinkDrain { targets: Some(0), ..Default::default() }.run(h, unit, &initial, BeforeDrain::Ready);
+    UnitRelease::Links(LinkDrain { targets: Some(0), ..Default::default() }).run(h, unit, &initial, BeforeDrain::Ready);
     #[cfg(test)]
     {
         let mut j: i64 = 0;
@@ -1311,24 +1341,21 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             }
         }
     }
-    release_links(
-        h,
-        unit,
-        &[
-            LinkSlot::Previous,
-            LinkSlot::Next,
-            LinkSlot::Home,
-            LinkSlot::Container,
-            LinkSlot::Mine,
-            LinkSlot::Owner,
-            LinkSlot::LastAttacker,
-        ],
-    );
-    crate::units::cu_world::clear_contacts(h, unit);
+    let links = [
+        LinkSlot::Previous,
+        LinkSlot::Next,
+        LinkSlot::Home,
+        LinkSlot::Container,
+        LinkSlot::Mine,
+        LinkSlot::Owner,
+        LinkSlot::LastAttacker,
+    ];
     #[cfg(not(test))]
-    let sound = super::cu_world::HolderCleanup::Invalidate.start(h.world_owner(), unit);
+    let sound = UnitRelease::Invalidate(LinkDrain::default()).run(h, unit, &links, BeforeDrain::Ready);
     #[cfg(test)]
     let sound = {
+        release_links(h, unit, &links);
+        crate::units::cu_world::clear_contacts(h, unit);
         h.write_records(unit, [Change::Field(Field::ClearActiveGoal), Change::Field(Field::ClearGoal)]);
         if h.read_record(unit, Query::Holder) != 0 {
             h.holder_release(unit);
