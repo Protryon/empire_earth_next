@@ -871,9 +871,11 @@ fn kills_are_queued_once_unless_forced() {
     pl.lists = Some(Box::<EeUnitsPlayerLists>::default());
     let player = w.register_unplaced_player(pl);
     let (_, u) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
     for force in [false, false, true] {
-        assert_eq!(queue_kill_in(&mut w, player, u, force), Some(()));
+        assert_eq!(RosterEdit::Kill(force).run(&owner, player, u), None);
     }
+    let w = owner.0.lock().unwrap();
     assert!(w.units().get_by_handle(u).unwrap().rts.mIsQueuedForDelete);
     assert_eq!(w.player_by_handle(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [u, u]);
 }
@@ -1047,7 +1049,7 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 7);
     assert_eq!(w.player_by_handle(observer).unwrap().saved.mPopulationCount, 0);
 
-    assert_eq!(Removal::Population { swapped: false }.advance(&mut w, player, tail), Some(RemovalCall::Town(tail)));
+    assert_eq!(Removal::Population { swapped: false }.advance(&mut w, player, tail), Some(RosterCall::Town(tail)));
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
     RecountRoster(&[player]).apply_in(&mut w);
 
@@ -1188,7 +1190,7 @@ fn swaps_debit_population_without_logging_a_loss() {
     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     w.shared.log.writer().open(Default::default());
     for (swapped, population, lost) in [(true, 3, 0), (false, 0, 1)] {
-        assert_eq!(Removal::Population { swapped }.advance(&mut w, player, unit), Some(RemovalCall::Town(unit)));
+        assert_eq!(Removal::Population { swapped }.advance(&mut w, player, unit), Some(RosterCall::Town(unit)));
         assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, population);
         assert_eq!(w.shared.log.writer().take(1).lost, [lost, 0, 0]);
     }
@@ -1298,7 +1300,7 @@ fn tree_removal_needs_an_active_match_and_its_forest_grid() {
     grid.width = 2;
     grid.height = 2;
     crate::astar::pm::install_standalone(&mut world, grid);
-    assert_eq!(Removal::Forest.advance(&mut world, player, handle), Some(RemovalCall::Forest));
+    assert_eq!(Removal::Forest.advance(&mut world, player, handle), Some(RosterCall::Forest));
     world.class_mut(kind).unwrap().fields.mIsTree = false;
     assert_eq!(Removal::Forest.advance(&mut world, player, handle), None);
 }
@@ -1326,13 +1328,13 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         (id, handle)
     });
-    assert_eq!(Removal::Population { swapped: true }.advance(&mut world, player, unit), Some(RemovalCall::Town(unit)));
+    assert_eq!(Removal::Population { swapped: true }.advance(&mut world, player, unit), Some(RosterCall::Town(unit)));
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(replacement);
-    assert_eq!(Removal::Herd.advance(&mut world, player, unit), Some(RemovalCall::Herd(other)));
+    assert_eq!(Removal::Herd.advance(&mut world, player, unit), Some(RosterCall::Herd(other)));
     let class = &mut world.class_mut(kind).unwrap().fields;
     class.mAIKind = AI_KIND_HERO;
     class.mUnitType = TYPE_TELEPORTER;
-    assert_eq!(Removal::Counts.advance(&mut world, player, unit), Some(RemovalCall::Account { site: None }));
+    assert_eq!(Removal::Counts.advance(&mut world, player, unit), Some(RosterCall::Account { site: None }));
     let pl = world.player_by_handle(player).unwrap();
     assert_eq!(pl.saved.mPopulationCount, 6);
     assert_eq!((pl.fields.mNumHeroes, pl.fields.mNumTeleporters), (0, 0));
