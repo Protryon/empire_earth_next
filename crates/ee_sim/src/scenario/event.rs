@@ -330,6 +330,7 @@ impl ConversionWalk {
 pub trait EventRoster {
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64>;
     fn event_context(&self, player: u64, index: i32) -> EventContext;
+    fn conversion_owner(&self, index: i32, attached: u64, published: Option<u64>) -> Option<u64>;
     fn button_asset(&self, index: u32) -> Option<NonZeroUsize>;
     fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId>;
     fn research_target(&self, player: u64, technology: i32) -> Option<TreeTarget<TechNodeId>>;
@@ -373,6 +374,15 @@ impl EventRoster for crate::World {
                 .collect();
         }
         class.into_iter().collect()
+    }
+    fn conversion_owner(&self, index: i32, attached: u64, published: Option<u64>) -> Option<u64> {
+        // Even an empty slot in a retained publication is authoritative.
+        // Only a standalone match may use the tree's original attachment.
+        if published.is_some() || !self.standalone_match() {
+            return Some(published.unwrap_or_default());
+        }
+        let slot = crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?;
+        (self.player(slot)?.as_handle() == attached).then_some(attached)
     }
     fn event_context(&self, player: u64, index: i32) -> EventContext {
         let view = crate::world::WorldView::from_world(self);
@@ -572,7 +582,7 @@ impl<'a, R: EventRoster> EventTargets<'a, R> {
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
-    fn player(&mut self, index: i32) -> u64;
+    fn published_player(&self, index: i32) -> Option<u64>;
     fn current_player(&mut self) -> u64;
     fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32;
     fn make_area_effects(&mut self, complex: u64);
@@ -731,6 +741,7 @@ struct EventKey {
 }
 
 struct ConversionPlan {
+    player: u64,
     from: u32,
     in_set: bool,
     conversion: effects::EeTechConversion,
@@ -750,8 +761,16 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         actor.begin_slot(self.0, key, index)
     }
 
-    fn conversion(self, e: &EeScenarioEvEffect, p: u64, id: i32, unit: u64) -> ConversionPlan {
+    fn conversion(
+        self,
+        e: &EeScenarioEvEffect,
+        actor: &EventActor,
+        published: Option<u64>,
+        id: i32,
+    ) -> Option<ConversionPlan> {
         let records = self.0;
+        let p = records.conversion_owner(actor.player_index, actor.player, published)?;
+        let unit = actor.unit;
         let to = e.mNewUnitClass as u32;
 
         let source = if unit != 0 && p != 0 {
@@ -764,7 +783,7 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         let queued =
             (!conversion.single).then(|| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
 
-        ConversionPlan { from, in_set, conversion, queued }
+        Some(ConversionPlan { player: p, from, in_set, conversion, queued })
     }
 
     fn sight(self, upgrade: Option<StatsHandle>, base: f32, values: &EeTechEffectValues) {
@@ -1055,7 +1074,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     fn run_uncaptured(&mut self, slot: PreparedStep, id: i32, actor: &EventActor) -> i32 {
-        let EventActor { player_index, unit, .. } = *actor;
         let e = slot.step.effect.unwrap_or_default();
         let k = slot.step.key as i32;
         let p = slot.context.player;
@@ -1081,7 +1099,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             EventAction::Research(target) => self.h.research(target),
             EventAction::Button { change, asset, step } => self.button(change, asset, step),
             EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound),
-            EventAction::Convert => self.convert(k, &e, player_index, id, unit),
+            EventAction::Convert => self.convert(k, &e, id, actor),
         }
     }
 
@@ -1145,14 +1163,18 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `ConvertEventUnits`.
-    fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, id: i32, unit: u64) -> i32 {
-        let p = self.h.player(index);
+    fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, id: i32, actor: &EventActor) -> i32 {
+        let EventActor { player_index: index, unit, .. } = *actor;
+        let published = self.h.published_player(index);
         let to = e.mNewUnitClass as u32;
         let mut result = 0;
         // Source resolution and level copying form one edit. The queued
         // replacement may re-enter the event engine, so dispatch it afterwards.
-        let ConversionPlan { from, in_set, conversion, queued } =
-            self.h.edit_event(|edit| edit.conversion(e, p, id, unit));
+        let Some(ConversionPlan { player: p, from, in_set, conversion, queued }) =
+            self.h.edit_event(|edit| edit.conversion(e, actor, published, id))
+        else {
+            return 3;
+        };
         let units = if let Some((from_class, technology)) = queued {
             self.h.replace_queued(p, from_class, technology);
             self.h.units_of_type(from as i32, index)
@@ -1308,7 +1330,11 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                         }
                         UnitWork::Area => {
                             if !self.h.loading() {
-                                let player = if actor.player == 0 { self.h.player(index) } else { actor.player };
+                                let player = if actor.player == 0 {
+                                    self.h.published_player(index).unwrap_or_default()
+                                } else {
+                                    actor.player
+                                };
                                 let target = ClassTarget { player, unit_type };
                                 self.refresh_units(target, k, Refresh::Area);
                             }
