@@ -311,3 +311,47 @@ fn resume_recreates_the_scenario_after_binding_the_turn_without_a_script_control
     let sections = MatchSections { round: Some(&restored), ..sections() };
     assert_eq!(MatchArchive::save(&target, &server, sections).unwrap(), bytes);
 }
+
+#[test]
+fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
+    use ee_sim::{ids::ClassId, world::UnitClassUpgrade};
+    let bind = |world: &mut World, class| {
+        let handle = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(class))));
+        world.player_mut(human()).unwrap().objects.upgrades.push(handle);
+    };
+    let (source, server, _) = source();
+    source.update(|world| {
+        bind(world, 0);
+        bind(world, 1);
+        let queue = &mut world.player_mut(human()).unwrap().fields.mQueued;
+        queue.map.insert(0, (0., vec![]));
+        queue.map.insert(1, (12.5, vec![9, 1, 9]));
+    });
+    let sections = || MatchSections { terrain: false, units: MatchUnits::Player(human()), round: None, ai: false };
+    let bytes = MatchArchive::save(&source, &server, sections()).unwrap();
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let mut world = World::new();
+    archive.roster.install(&mut world).unwrap();
+    archive.units.as_ref().unwrap().install(&mut world).unwrap();
+    let queue = &world.player(human()).unwrap().fields.mQueued;
+    assert_eq!(queue.map[&0], (0., vec![]));
+    assert_eq!(queue.map[&1], (12.5, vec![9, 1, 9]));
+    let target = WorldStore::new(world);
+    let clock = target.shared().clock.saved();
+    let reject = || {
+        assert_eq!(archive.restore_turn(&target, None).err(), Some("missing improvement class"));
+        assert_eq!(target.shared().clock.saved(), clock);
+    };
+    reject();
+    target.update(|world| {
+        bind(world, 0);
+        bind(world, 0);
+    });
+    reject();
+    target.update(|world| {
+        world.player_mut(human()).unwrap().objects.upgrades.pop();
+        bind(world, 1);
+    });
+    let restored = archive.restore_turn(&target, None).unwrap();
+    assert_eq!(MatchArchive::save(&target, &restored, sections()).unwrap(), bytes);
+}

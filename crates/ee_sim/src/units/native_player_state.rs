@@ -4,7 +4,7 @@
 use super::{NativeCatalog, NativeResearch, NativeRoster, NativeTechnologies, StagedPlayer};
 use crate::{
     cp::{file::SaveFile, herd::EeHerdFields},
-    ids::{ClassId, PlayerId, SavedUnitId},
+    ids::{PlayerId, SavedUnitId},
     units::{
         atc::EeUnitsAtc,
         atc_save,
@@ -97,21 +97,8 @@ fn install_civilization(
         }
     }
     let player = world.player(id).ok_or("missing native civilization owner")?;
-    for (&key, (time, orders)) in &queued.map {
-        let class = ClassId::new(key.try_into().map_err(|_| "invalid native improvement class")?);
-        let upgrade = player.objects.upgrades.get(class.index()).and_then(|&link| world.upgrade(link));
-        if upgrade.and_then(|u| u.class_id()) != Some(class) {
-            return Err("missing native improvement class");
-        }
-        // Empty entries remain until the next advance. Repeated orders are
-        // distinct and must stay in purchase order. Stat 13 has no upgrade.
-        if !time.is_finite()
-            || *time < 0.0
-            || orders.iter().any(|&index| index == 13 || index as usize >= crate::units::improvement::LEVELS)
-        {
-            return Err("invalid native improvement queue");
-        }
-    }
+    queued.validate_saved()?;
+    queued.check_classes(world, player)?;
     let player = world.player_mut(id).expect("validated native civilization owner");
     player.civilization.clone_from(civilization);
     player.fields.mQueued.clone_from(queued);
@@ -292,6 +279,7 @@ mod tests {
     #[test]
     fn civilization_install_keeps_pending_order_and_rejects_missing_inputs_before_writing() {
         use crate::{
+            ids::ClassId,
             tech::civ::make_upgrade,
             world::{Player, UnitClassUpgrade},
         };
