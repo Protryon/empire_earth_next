@@ -385,7 +385,14 @@ mod live {
 
     use super::{RenameResult, RenameTarget};
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
-    use ee_base::math::types::Ge3DPoint;
+    struct FaceGround([f32; 3]);
+
+    impl super::UnitMutation for FaceGround {
+        type Output = ();
+        fn apply(self, world: &mut crate::World, part: u64) {
+            crate::units::cu_more::place_on_ground(world, crate::units::step::StepUnit::ComplexOf(part), self.0);
+        }
+    }
 
     /// Clearing the previous goal can replace the root. Allocate from the
     /// surviving unit's current pose without another lookup between the two.
@@ -493,12 +500,7 @@ mod live {
                         true,
                     );
                     let m = &state.mFace.m;
-                    let point = Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
-                    crate::units::cu_more::place_on_ground(
-                        &mut Game::for_owner(self.scene.owner()),
-                        crate::units::step::StepUnit::SavedComplex(id),
-                        [point.x, point.y, point.z],
-                    );
+                    self.scene.edit_unit(PlayerBucket(id), FaceGround([m[0][3], m[1][3], m[2][3]]));
                 } else {
                     // Clearing goals can replace the unit. Use its current location afterwards.
                     crate::units::cu_life::clear_goals(&mut Game::for_owner(self.scene.owner()), complex, 0);

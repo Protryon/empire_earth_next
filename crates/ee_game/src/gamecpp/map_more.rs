@@ -228,8 +228,13 @@ fn host_settle_tile(owner: &crate::sim_world::WorldCell, map: *mut c_void, x: u3
     let tile_ref = super::records::ref_mut(tile);
     tile_ref.set_height(height);
     let units: Vec<u64> = tile_ref.units().to_vec();
-    for unit in units {
-        ee_sim::units::cu_more::game::place_unit_on_ground(owner, unit);
+    if !units.is_empty() {
+        let owner: &dyn ee_sim::world::game_hooks::GameWorld = owner;
+        owner.update(|world| {
+            for unit in units {
+                ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
+            }
+        });
     }
 }
 
