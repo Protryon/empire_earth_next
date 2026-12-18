@@ -21,28 +21,26 @@ pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
     });
 }
 
-pub(super) fn complete_building(owner: &dyn GameWorld, (player, building): (u64, u64), target_type: i32) {
-    super::cu_body::game::complete_researched(owner, (player, building), target_type);
-    // Wall creation can change the player and class. Audio can run the
-    // output sink, so refresh only after playback has returned.
-    #[derive(Clone, Copy)]
-    enum Phase {
-        Start,
-        AfterWall,
-        AfterAudio,
-    }
-    let mut phase = Phase::Start;
-    while let Some(next) = UnitStep::for_owner(owner, building, |step| {
-        let world = step.world;
-        if matches!(phase, Phase::Start)
+/// The original building remains the sound source after the last part
+/// has been paid. Wall creation and audio delivery can change the world.
+#[derive(Clone, Copy)]
+pub(super) enum SitePhase {
+    Start,
+    AfterWall,
+    AfterAudio,
+}
+
+impl SitePhase {
+    pub(super) fn advance(self, world: &mut crate::World, (player, building): (u64, u64)) -> Option<Self> {
+        if matches!(self, Self::Start)
             && crate::world::UnitView::from_world_handle(world, building)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
             && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
         {
-            return Some(Phase::AfterWall);
+            return Some(Self::AfterWall);
         }
-        if !matches!(phase, Phase::AfterAudio) {
+        if !matches!(self, Self::AfterAudio) {
             let current = crate::world::WorldView::from_world(world)
                 .and_then(|view| view.current_player())
                 .map_or(0, |p| p.handle());
@@ -50,17 +48,12 @@ pub(super) fn complete_building(owner: &dyn GameWorld, (player, building): (u64,
                 let cue = super::audio::UnitCue::Creation.resolve(world, building);
                 if cue.handle != 0 {
                     cue.queue(world, super::audio::Playback::DefaultVolume);
-                    return Some(Phase::AfterAudio);
+                    return Some(Self::AfterAudio);
                 }
             }
         }
         world.refresh_group();
         None
-    }) {
-        if matches!(next, Phase::AfterWall) {
-            super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
-        }
-        phase = next;
     }
 }
 

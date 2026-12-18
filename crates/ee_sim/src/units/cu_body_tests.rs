@@ -466,8 +466,29 @@ fn start_production_refunds_unavailable_entries() {
 
 impl Completion {
     fn resume(&mut self, world: &mut crate::World) -> PartAction {
-        self.advance(crate::units::step::UnitStep::for_tick(world, self.part))
+        self.advance(crate::units::step::UnitStep::for_tick(world, self.part), |_| PartAction::Done)
     }
+}
+
+#[test]
+fn site_completion_runs_after_payment_and_resumes_without_repaying() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut building = Box::new(crate::world::Unit::new(true));
+    building.complex.mIsBuilt = true;
+    let (key, unit) = world.units_mut().insert(building, false);
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: true, load_buttons: true };
+    let first = walk.advance(UnitStep::for_tick(&mut world, unit), |w| {
+        assert!(w.units().get(key).unwrap().complex.mIsPaidFor);
+        PartAction::Refresh
+    });
+    assert_eq!(first, PartAction::Refresh);
+    world.units_mut().get_mut(key).unwrap().complex.mIsPaidFor = false;
+    let resumed = walk.advance(UnitStep::for_tick(&mut world, unit), |w| {
+        assert!(!w.units().get(key).unwrap().complex.mIsPaidFor);
+        PartAction::Done
+    });
+    assert_eq!(resumed, PartAction::Done);
 }
 
 #[test]

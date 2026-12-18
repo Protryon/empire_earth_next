@@ -1705,6 +1705,7 @@ enum PartPhase {
     Notify(u64),
     Completed,
     Pay,
+    Finished,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -1720,6 +1721,8 @@ enum PartAction {
         computer: Option<crate::cp::place_game::EeCpPlaceCtx>,
     },
     Refresh,
+    #[cfg(not(test))]
+    Site(super::goal_view::SitePhase),
     Done,
 }
 
@@ -1733,7 +1736,11 @@ struct Completion {
 impl Completion {
     /// Sight changes can alter the building. Keep the original player, but
     /// resolve the airport type and controller only after sight is restored.
-    fn advance(&mut self, mut step: super::step::UnitStep<'_>) -> PartAction {
+    fn advance(
+        &mut self,
+        mut step: super::step::UnitStep<'_>,
+        finish: impl FnOnce(&mut crate::World) -> PartAction,
+    ) -> PartAction {
         loop {
             match self.phase {
                 PartPhase::ResolveComplex => {
@@ -1751,7 +1758,8 @@ impl Completion {
                 }
                 PartPhase::Inspect => {
                     let Some(part) = step.key.and_then(|id| step.world.units().get(id)) else {
-                        return PartAction::Done;
+                        self.phase = PartPhase::Finished;
+                        continue;
                     };
                     if !part.complex.mIsBuilt {
                         self.phase = PartPhase::Build(super::rec::player_handle_in(step.world, part.rts.mPlayer));
@@ -1817,9 +1825,11 @@ impl Completion {
                     continue;
                 }
                 PartPhase::Pay => {}
+                PartPhase::Finished => return finish(step.world),
             }
             let Some(next) = step.pay_part() else {
-                return PartAction::Done;
+                self.phase = PartPhase::Finished;
+                continue;
             };
             let world = step.world;
             step = super::step::UnitStep::retained(world, next);
@@ -1842,14 +1852,33 @@ impl Completion {
 
     #[cfg(not(test))]
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, mut media: Option<(u64, i32)>) {
+        use super::goal_view::SitePhase;
+        let building = self.part;
+        let site = media.map(|(player, _)| (player, building));
+        let mut phase = SitePhase::Start;
         loop {
             let action = super::step::UnitStep::for_owner(owner, self.part, |step| {
                 if let Some((player, target_type)) = media.take() {
                     super::player_rest::media_check(step.world, player, target_type, true);
                 }
-                self.advance(step)
+                // The last payment and site inspection share a borrow.
+                // A wall callback or queued cue returns to Finished without
+                // repaying parts or repeating the class notifications.
+                self.advance(step, |world| {
+                    site.and_then(|site| phase.advance(world, site)).map_or(PartAction::Done, PartAction::Site)
+                })
             });
             match action {
+                PartAction::Site(next) => {
+                    if matches!(next, SitePhase::AfterWall) {
+                        super::uu_body::space_energy_wall(
+                            &mut super::uu_body::game::Game::for_owner(owner),
+                            building,
+                            false,
+                        );
+                    }
+                    phase = next;
+                }
                 PartAction::Sight { on, source: (prepared, at) } => prepared.run(owner, at, on),
                 PartAction::Notify { player, computer } => match computer {
                     Some(ctx) => crate::cp::player_game::unit_completed_in(owner, ctx, self.part),
