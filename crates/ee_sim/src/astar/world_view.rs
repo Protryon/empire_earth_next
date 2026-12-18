@@ -312,11 +312,11 @@ impl TileFacts {
 }
 
 impl EeAStarWorldView {
-    fn map_in<'w>(&self, world: &'w crate::World) -> Option<&'w Map> {
+    fn map_in<'w>(&self, world: &'w crate::World, standalone: bool) -> Option<&'w Map> {
         if self.map == 0 {
             return None;
         }
-        if WorldView::from_world(world).is_none() && world.path_manager.as_ref().is_some_and(|m| m.terrain.is_some()) {
+        if standalone && WorldView::from_world(world).is_none() {
             return world.map_by_handle(self.map);
         }
         published_map(world)
@@ -327,17 +327,22 @@ pub(super) struct SearchView<'a> {
     view: &'a EeAStarWorldView,
     pub(super) world: &'a crate::World,
     terrain: Option<&'a EeAStarCmRecord>,
+    selected_map: Option<&'a Map>,
 }
 
 impl EeAStarWorldView {
     pub(super) fn bind<'a>(&'a self, world: &'a crate::World) -> SearchView<'a> {
-        SearchView { view: self, world, terrain: search_terrain(world) }
+        let standalone = world.path_manager.as_ref().is_some_and(|m| m.terrain.is_some());
+        SearchView { view: self, world, terrain: search_terrain(world), selected_map: self.map_in(world, standalone) }
     }
 
     /// During a region build the pass owns the evolving grid. Flood queries
     /// borrow it directly for just this run.
     pub(super) fn bind_grid<'a>(&'a self, world: &'a crate::World, grid: &'a EeAStarCmRecord) -> SearchView<'a> {
-        SearchView { view: self, world, terrain: Some(grid) }
+        // A standalone pass has temporarily removed its grid from the
+        // installation. Select its map from the session, not the slot.
+        let selected_map = self.map_in(world, crate::units::rec::standalone_orders(world));
+        SearchView { view: self, world, terrain: Some(grid), selected_map }
     }
     #[cfg(test)]
     pub(super) fn grid(terrain_rows: Vec<Vec<u8>>) -> Self {
@@ -355,7 +360,7 @@ impl std::ops::Deref for SearchView<'_> {
 
 impl SearchView<'_> {
     fn tile_facts(&self, x: i32, y: i32) -> Option<TileFacts> {
-        TileFacts::at(self.map_in(self.world)?, x, y)
+        TileFacts::at(self.selected_map?, x, y)
     }
 }
 
@@ -541,8 +546,7 @@ impl View for SearchView<'_> {
         if !self.terrain_rows.is_empty() {
             return false;
         }
-        let world = self.world;
-        let a = self.map_in(world).is_some_and(|m| {
+        let a = self.selected_map.is_some_and(|m| {
             let r = &m.rts;
             let (a, b, c): (i32, i32, i32) = (r.mL195608, r.mL19560C, r.mL195610);
             x.wrapping_add(y) == a || y.wrapping_sub(x) == c || x.wrapping_add(y) == b || x.wrapping_sub(y) == c
@@ -598,7 +602,7 @@ impl ModView for SearchView<'_> {
             return true;
         }
         let world = self.world;
-        let a = self.map_in(world).and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
+        let a = self.selected_map.and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
             let tile = TileView::from_tile(tile);
             let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
                 let skipped = match skip {
@@ -639,8 +643,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn unit_region_state(&mut self, x: i32, y: i32) -> i32 {
-        let world = self.world;
-        let Some(m) = self.map_in(world) else { return -1 };
+        let Some(m) = self.selected_map else { return -1 };
         let Some(regions) = m.unit_regions_ref() else { return -1 };
         let size = regions.size();
         let n = regions.region((x / size) as u32, (y / size) as u32).map_or(-1, |r| r.len() as i32);

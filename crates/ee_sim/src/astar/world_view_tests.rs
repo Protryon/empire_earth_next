@@ -196,8 +196,11 @@ fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     terrain.height = 2;
     terrain.continent_ids = Some(Box::new([0, 4, 7, 0]));
     terrain.tile_values = Some(Box::new([0, 14, 21, 0]));
-    crate::astar::pm::install_standalone(&mut world, terrain);
     let view = EeAStarWorldView { map: handle, ..Default::default() };
+    // The installed grid slot is empty while a region pass owns it.
+    assert!(!view.bind(&world).has_tile(1, 0));
+    assert!(view.bind_grid(&world, &terrain).has_tile(1, 0));
+    crate::astar::pm::install_standalone(&mut world, terrain);
     let mut search = view.bind(&world);
     assert_eq!(search.continent_id(1, 0), 7);
     assert_eq!(search.tile_value(1, 0), 21);
