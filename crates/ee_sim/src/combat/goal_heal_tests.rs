@@ -6,6 +6,7 @@ use crate::units::goal_obj::GoalFile;
 
 use crate::combat::goal_dispatch::body;
 use crate::units::rust_goal::GoalAction;
+use crate::units::FinalRelease;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
