@@ -468,6 +468,62 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
 }
 
 #[test]
+fn buffered_launches_never_retry_tile_selection_or_clear_a_new_special_attack() {
+    use crate::world::{Map, Unit};
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (id, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(1, 1, Some(id));
+    world.install_map(map);
+    let mut source = Box::new(Unit::new(true));
+    source.complex.mIsSpecialAttack = true;
+    let (key, unit) = world.units_mut().insert(source, true);
+    let mut pass = ShotPass {
+        source: UnitQueries { unit, class: 0 },
+        target: 0,
+        cargo: 0,
+        launch: GeTransformation::IDENTITY,
+        tile: [1, 1],
+        created: 0,
+        carried: None,
+    };
+    world.announce_result(false, vec![]);
+    let ShotCall::Publish(next) = pass.advance(&mut world, ShotStage::Tile(false)) else {
+        panic!("expected the launch site to be settled")
+    };
+    assert!(matches!(pass.advance(&mut world, next), ShotCall::Idle));
+    let ShotCall::Publish(next) = pass.advance(&mut world, ShotStage::Clear) else {
+        panic!("expected a completed special attack")
+    };
+    assert!(!world.units().get(key).unwrap().complex.mIsSpecialAttack);
+    world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = true;
+    assert!(matches!(pass.advance(&mut world, next), ShotCall::Spawn(0, 0)));
+    assert!(world.units().get(key).unwrap().complex.mIsSpecialAttack);
+    assert!(world.has_outputs());
+}
+
+#[test]
+fn a_death_effect_can_replace_the_sound_without_restarting_the_effect() {
+    use crate::world::{unit_class_fields::GraphicEffectHandle, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut class = UnitClass::new();
+    class.links.mDeathEffect = GraphicEffectHandle::from_raw(41);
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
+    let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    assert!(matches!(DeathMedia::read(&world, class, unit, false), DeathMedia::Effect(41)));
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
+    let handle = world.register_upgrade(stats);
+    world.units_mut().get_mut(key).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(handle);
+    assert!(matches!(DeathMedia::read(&world,class,unit,true),DeathMedia::Sound(cue,_) if cue.handle==55));
+    world.units_mut().get_mut(key).unwrap().unit.mStats = Default::default();
+    assert!(matches!(DeathMedia::read(&world, class, unit, true), DeathMedia::Done));
+}
+
+#[test]
 fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
     use crate::ids::{ClassId, PlayerId, TilePos};
     use crate::world::{Map, Player, Unit, UnitClass};

@@ -699,7 +699,7 @@ pub(super) fn placement_tile(
 
 /// Check the computed launch tile before consulting the order terrain.
 /// A valid tile from the installed map works even before publication.
-fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+pub(super) fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
     if placement_tile(world, tile).is_some() {
         return tile;
     }
@@ -951,14 +951,6 @@ pub trait UcHost {
     fn initialize_loadout(&mut self, class: u64, unit: u64) {
         panic!("unexpected loadout for {class} {unit}");
     }
-    #[cfg(not(test))]
-    fn launch_site(
-        &mut self,
-        unit: u64,
-        tile: [i32; 2],
-        point: [f32; 3],
-        flaming: bool,
-    ) -> ([i32; 2], super::uc_create::SpecialShot);
     #[cfg(test)]
     fn launch_site(
         &mut self,
@@ -968,18 +960,6 @@ pub trait UcHost {
         _flaming: bool,
     ) -> ([i32; 2], super::uc_create::SpecialShot) {
         panic!("unexpected launch site check for {unit}")
-    }
-    fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                crate::units::ag_host::attack_class(world, unit, crate::units::rec::unit_class_handle_in(world, target))
-            })
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected can_attack_target {unit:?} {target:?}")
-        }
     }
     #[cfg(test)]
     fn tick_ms(&mut self) -> i32 {
@@ -1050,13 +1030,8 @@ pub trait UcHost {
     fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3]) {
         crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot);
     }
+    #[cfg(test)]
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            crate::units::audio::UnitCue::Death.live_in(self.action_owner(), unit)
-        }
-        #[cfg(test)]
         panic!("unexpected death sound for {unit}")
     }
     fn play_death_sound(&mut self, sound: crate::units::audio::Cue, parameters: [f32; 3]) {
@@ -2093,19 +2068,6 @@ pub(crate) mod game {
         }
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
-        }
-        fn launch_site(
-            &mut self,
-            unit: u64,
-            tile: [i32; 2],
-            point: [f32; 3],
-            flaming: bool,
-        ) -> ([i32; 2], crate::units::uc_create::SpecialShot) {
-            self.records.records(|world| {
-                let tile = launch_tile_in(world, tile, point);
-                let special = crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming);
-                (tile, special)
-            })
         }
         fn heal(&mut self, unit: u64, kind: crate::units::uc_anim::Healing) {
             use crate::units::uc_anim::{HealingPass, HealingPause};
