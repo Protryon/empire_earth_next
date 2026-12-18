@@ -278,6 +278,49 @@ def compare_loads(d, seed_list, at, out=sys.stdout, results=None):
     return bad
 
 
+def native_trace(trace, continued, reload):
+    """Check the standalone post-repair sample and every subsequent batch against both game traces."""
+    def parse(path, loaded):
+        rows = []
+        for i, line in enumerate(path.read_text().splitlines(), 0 if loaded else 1):
+            label = f"CT {i}" if i else "LOADED"
+            if not line.startswith(label + " "):
+                raise ValueError(f"{path}: expected {label}")
+            fields = line[len(label) + 1:].split()
+            data = dict(field.split("=", 1) for field in fields)
+            if len(data) != len(fields) or data.keys() != {"pt", "tick", "ms", "rng", "oos", "units", "ai", "inputs"}:
+                raise ValueError(f"{path}: incomplete or duplicate fields at {label}")
+            rows.append(data)
+        if not rows or (loaded and len(rows) == 1):
+            raise ValueError(f"{path}: missing tick data")
+        return rows
+
+    run = parse(trace, True)
+    game = parse(reload, True)
+    original = parse(continued, False)
+    pt = game[0]["pt"]
+    matches = [i for i, row in enumerate(original) if row["pt"] == pt]
+    if len(matches) != 1:
+        raise ValueError(f"{continued}: expected a unique save tick at PT {pt}")
+    start = matches[0]
+    if len(run) != len(game) or len(run) != len(original) - start:
+        raise ValueError(f"trace lengths differ from PT {pt}: {len(run)}, {len(game)}, {len(original) - start}")
+    base = int(original[start]["inputs"])
+    for i, row in enumerate(run):
+        # The standalone load includes repairs. EE-SIM emits its header before them.
+        expected = original[start + i].copy()
+        expected["inputs"] = str(int(expected["inputs"]) - base)
+        expected["oos"] = f"{(int(expected['oos'], 16) - base) & 0xffffffff:08x}"
+        references = [(continued, expected)]
+        if i:
+            references.append((reload, game[i]))
+        for path, reference in references:
+            if row != reference:
+                key = next(k for k in row if row[k] != reference[k])
+                raise ValueError(f"{path} at CT {i}: expected {key}={reference[key]}, got {row[key]}")
+    return len(run) - 1
+
+
 def selftest():
     """The tick comparison on made-up traces: equal, a field change, an early end, a missing file, the parse."""
     line = "CT {} pt={} tick={} ms={} rng=0000abcd oos={} units=10/00000001 ai=00000002 inputs=3\n"
@@ -287,6 +330,23 @@ def selftest():
         a.mkdir()
         b.mkdir()
         rows = [line.format(k, 14 * k, 14 * k, 350 * k, "00000000") for k in range(1, 6)]
+        trace, full_run, reload = (a / name for name in ("native", "full", "reload"))
+        full_run.write_text("".join(rows))
+        after = "LOADED " + rows[3].split(" ", 2)[2] + rows[4].replace("CT 5 ", "CT 1 ")
+        after = after.replace("inputs=3", "inputs=0").replace("oos=00000000", "oos=fffffffd")
+        trace.write_text(after)
+        reload.write_text(after.replace("rng=0000abcd", "rng=00000000", 1))
+        checks.append(("native repair", native_trace(trace, full_run, reload) == 1))
+        for case, text in [("header", after.replace("inputs=0", "inputs=1", 1)),
+                           ("gap", after.replace("CT 1", "CT 2")),
+                           ("short", after.splitlines()[0]),
+                           ("drift", after.replace("pt=70", "pt=71"))]:
+            trace.write_text(text)
+            try:
+                native_trace(trace, full_run, reload)
+            except ValueError:
+                continue
+            checks.append((f"native {case}", False))
         for seed in (1, 2, 3, 4):
             (a / f"ct-{seed}.txt").write_text("".join(rows))
         (b / "ct-1.txt").write_text("".join(rows))
@@ -544,6 +604,9 @@ def main():
         c.add_argument("name")
         c.add_argument("--root", help="the checkout holding BASE (default: this one)")
         c.add_argument("--seeds", default="2-7")
+    t = sub.add_parser("native-trace", help="compare native_match output with continued and reloaded EE-SIM traces")
+    for path in ("trace", "continued", "reload"):
+        t.add_argument(path, type=pathlib.Path)
     n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
     n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
@@ -574,6 +637,13 @@ def main():
     a = ap.parse_args()
     if a.cmd == "selftest":
         return selftest()
+    if a.cmd == "native-trace":
+        try:
+            count = native_trace(a.trace, a.continued, a.reload)
+        except (OSError, ValueError) as error:
+            sys.exit(f"native trace: {error}")
+        print(f"native trace: PASS ({count} communications ticks)")
+        return 0
     if a.cmd == "native":
         return native(a)
     if a.cmd == "saveload":
