@@ -5,7 +5,7 @@ use super::{ActionNote, ActionReads};
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
 use crate::units::{
-    audio::{self, Playback},
+    audio,
     uai_fwd_view::{self as live, p},
     ucn_noted,
 };
@@ -48,9 +48,9 @@ fn start_doors(select: impl Fn(bool) -> u64, mut start: impl FnMut(u64)) {
 /// Enqueueing sets the delete flag and appends a handle. Destructors run
 /// later, during roster cleanup. Use the original owner's queue for every
 /// part, even if a linked part has a different player.
-fn kill_chain(step: crate::units::step::UnitStep<'_>) {
+pub(super) fn kill_chain(step: &mut crate::units::step::UnitStep<'_>) {
     use crate::units::player_units::{queue_kill_key, Roster};
-    let world = step.world;
+    let world = &mut *step.world;
     let player = Roster::OwnerOf(step.handle).resolve(world);
     let mut current = step.key;
     while let Some(key) = current {
@@ -191,11 +191,6 @@ impl ActionReads<'_> {
                 .deliver(self.owner);
         }
     }
-    pub(super) fn kill_unit_and_parts(&mut self) {
-        self.note(ActionNote::KillUnitAndParts, 0, 0);
-        #[cfg(not(test))]
-        crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, kill_chain);
-    }
     pub(super) fn start_idle(&mut self) {
         self.note(ActionNote::StartIdle, 0, 0);
         #[cfg(not(test))]
@@ -235,27 +230,6 @@ impl ActionReads<'_> {
                 0,
                 &mut crate::units::goals::ScopedGoals(self.owner),
             );
-        }
-    }
-    pub(super) fn death_sound(&mut self) {
-        #[cfg(test)]
-        if self.host.death_sound() {
-            self.note(ActionNote::DeathSound, 0, 0);
-        }
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |step| {
-                let world = step.world;
-                let cue = audio::UnitCue::Death.resolve(world, self.host.unit);
-                if cue.handle == 0 {
-                    return;
-                }
-                self.note(ActionNote::DeathSound, 0, 0);
-                let params = crate::units::uck_dispatch::SoundClass(Some(self.host.class), cue.handle)
-                    .resolve(world, self.host.unit);
-                cue.queue(world, Playback::Spatial(params));
-            });
         }
     }
     pub(super) fn find_storage_goal(&mut self, any: bool) {
@@ -461,8 +435,8 @@ mod tests {
         u.rts.mPlayer = Some(player);
         u.complex.mNextPart = Some(part);
         world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
-        kill_chain(UnitStep::for_tick(&mut world, a));
-        kill_chain(UnitStep::for_tick(&mut world, a));
+        kill_chain(&mut UnitStep::for_tick(&mut world, a));
+        kill_chain(&mut UnitStep::for_tick(&mut world, a));
         assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [a, b, c]);
         assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
     }
