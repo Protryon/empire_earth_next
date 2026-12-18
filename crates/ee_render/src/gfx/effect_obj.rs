@@ -37,7 +37,7 @@ use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxG
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
 use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
@@ -2118,6 +2118,8 @@ pub fn queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
 struct DrawQueuedHost<'a> {
     queued: &'a QueuedEffect,
     ground_cursor: usize,
+    /// the command confirmation textures, read from the held system before the pass
+    command_textures: &'a [EeGfxTexture; 3],
 }
 
 impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
@@ -2169,7 +2171,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         0.0
     }
     fn command_texture(&mut self, index: u32) -> EeGfxTexture {
-        crate::gfx::ro_units::command_texture(index)
+        self.command_textures[(index as usize).min(2)]
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
@@ -2279,10 +2281,16 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
     EeGfxTexture::loaded(texture)
 }
 
-fn draw_queued_effect(queued: &QueuedEffect, op: EeGfxEffect3DOp, raster: &EeGfxRaster) {
+fn draw_queued_effect(
+    system: &mut System,
+    queued: &QueuedEffect,
+    op: EeGfxEffect3DOp,
+    raster: &EeGfxRaster,
+    command_textures: &[EeGfxTexture; 3],
+) {
     let mut record = queued.record.clone();
-    let mut host = DrawQueuedHost { queued, ground_cursor: 0 };
-    raster.drawn(op.draws(), |l| {
+    let mut host = DrawQueuedHost { queued, ground_cursor: 0, command_textures };
+    raster.drawn_in(system, op.draws(), |l| {
         if queued.is_2d {
             effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
         } else {
@@ -2291,10 +2299,11 @@ fn draw_queued_effect(queued: &QueuedEffect, op: EeGfxEffect3DOp, raster: &EeGfx
     });
 }
 
-/// One pass's draws over its queue (2..6: queues 0..4), batched per texture but the units' overlays (pass 3).
+/// One pass's draws over its queue (2..6: queues 0..4), batched per texture but the units' overlays (pass 3), in the
+/// graphics system the caller holds (nothing here locks it).
 /// Draws purely from Pass 0's immutable [`QueuedEffect`] snapshots without touching `World` or live tick-mutated
 /// effect records (the queued effects' references keep their media until `queues_clear`).
-pub fn queues_draw(pass: u32) {
+pub fn queues_draw(system: &mut System, pass: u32) {
     let index = (pass - 2) as usize;
     let op = match pass {
         2 => EeGfxEffect3DOp::DrawPass2,
@@ -2306,17 +2315,19 @@ pub fn queues_draw(pass: u32) {
     let entries: Vec<(u64, Vec<Arc<QueuedEffect>>)> =
         QUEUES.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
     let raster = world().raster;
+    let command_textures = {
+        let tables = system.renderer().raster_tables();
+        [0, 1, 2].map(|i| crate::gfx::ro_units::command_texture_in(tables.media, i))
+    };
     for (texture, effects) in entries {
         if pass != 3 {
             crate::gfx::effect_batch::begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
         }
         for queued in &effects {
-            draw_queued_effect(queued, op, raster);
+            draw_queued_effect(system, queued, op, raster, &command_textures);
         }
-        if pass != 3 && crate::gfx::effect_batch::pending() {
-            crate::gfx::raster::with_system(|system| {
-                crate::gfx::effect_batch::BatchRecorder::new(raster, system).flush_all()
-            });
+        if pass != 3 {
+            crate::gfx::effect_batch::BatchRecorder::new(raster, system).flush_all();
         }
     }
 }

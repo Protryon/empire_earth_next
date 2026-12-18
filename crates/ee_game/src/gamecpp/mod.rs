@@ -282,7 +282,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             0
         }
         HostCmd::EffectQueuesDraw(kind) => {
-            ee_render::gfx::effect_obj::queues_draw(kind);
+            ee_render::renderer::system::with_system(|g| ee_render::gfx::effect_obj::queues_draw(g, kind));
             0
         }
         #[cfg(not(test))]

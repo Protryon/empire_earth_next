@@ -107,11 +107,6 @@ pub fn with_vertices<R>(kind: EffectBatchKind, count: u32, f: impl FnOnce(&[Effe
     result
 }
 
-/// Whether a batch holds quads still to draw (what [`BatchRecorder::flush_all`] would draw).
-pub fn pending() -> bool {
-    get(EE_GFX_BATCH_GROUND).count != 0 || get(EE_GFX_BATCH_CAMERA).count != 0
-}
-
 /// The batches' vertices freed (the original deleted its arrays with the graphics).
 pub fn release_vertices() {
     batches().vertices = [Vec::new(), Vec::new()];

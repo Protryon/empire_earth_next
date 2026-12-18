@@ -111,3 +111,52 @@ fn replayed_texts_end_at_their_first_nul() {
     assert_eq!(visible_text(b"unit"), b"unit");
     assert_eq!(visible_text(b""), b"");
 }
+
+/// A raster table whose replay calls do nothing and whose reads answer defaults.
+fn quiet_table() -> EeGfxRaster {
+    EeGfxRaster {
+        lighting: |_, _| {},
+        model_draw: |_, _, _| {},
+        camera: || GeTransformation::IDENTITY,
+        depth_range: |_, _, _| {},
+        camera_yaw: || 0.0,
+        frame_view: || (GeViewport::default(), false),
+        draw_text: |_, _, _, _, _| {},
+        load_texture: |_, _| EeGfxTexture::NONE,
+        screen_line: |_, _, _, _, _, _, _| 0,
+        texture_32bit: || true,
+        bar_set: |_, _, _, _| {},
+        bar_draw: |_, _| {},
+        screen_lines: |_, _, _, _| {},
+        label: |_, _| {},
+        camera_inverse: || GeTransformation::IDENTITY,
+        camera_pitch: || 0.0,
+        batch_draw: |_, _, _, _| {},
+        can_modulate_alpha: || true,
+        lighting_inputs: EeGfxLightingInputs::default,
+    }
+}
+
+#[test]
+fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
+    crate::gfx::raster::no_system::held(|system| {
+        system.renderer().scene_state_mut().culling = 3;
+        let (culling, model, count) = quiet_table().drawn_in(system, true, |l| {
+            let model = l.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "held", 1);
+            l.set_alpha_ref(0.5);
+            l.set_fog(1);
+            (l.get_culling(), model, l.vertex_count(model))
+        });
+        assert_eq!(culling, 3, "the reads are the held renderer's scene state");
+        assert!(matches!(model, EeGfxModel::Built(_)));
+        assert_eq!(count, 4);
+        let scene = system.renderer().scene_state_mut();
+        assert_eq!((scene.alpha_ref, scene.fog_state), (0.5, 1), "replayed into the held renderer");
+    });
+}
+
+#[test]
+#[should_panic(expected = "locked again")]
+fn a_lock_inside_a_held_system_fails_the_test() {
+    crate::gfx::raster::no_system::held(|_| quiet_table().drawn(true, |_| ()));
+}
