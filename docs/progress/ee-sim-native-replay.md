@@ -104,7 +104,9 @@ recreates the catalogs and installs the saved match. The transport counters
 and input tape position stay with the runner. It compares the installed
 state and every subsequent batch against the original trace. Require a
 separate resume marker for every save. Use `--through-end` for full coverage.
-This is a diagnostic until all eight saves pass through the final tick.
+All eight seed-2 saves reached PT 43,204 after a first-batch restore
+at `1bd31cc0da`. This covers one checkpoint position in each tape.
+A later save can introduce different active orders and retained units.
 
 The optional `--release` flag uses optimized code. Build it separately from
 other large Rust jobs on a memory-constrained machine. The debug runner
