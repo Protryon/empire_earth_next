@@ -62,9 +62,7 @@ pub trait CarrierHost: MoveHost {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// Keep the starting position before assigning the airport. The route
     /// uses its live tile after any home change or kill callback. Draw only after the route is installed.
-    fn start_holding(&mut self, class: u64, unit: u64) -> Option<f32>;
-    /// Disable commands and take the height of the route left by path callbacks.
-    fn finish_holding(&mut self, class: u64, unit: u64, side: CircleSide);
+    fn hold(&mut self, class: u64, unit: u64);
     /// Resolve both reachability pairs before any tie-break draw.
     fn circle(&mut self, unit: u64);
 }
@@ -354,8 +352,7 @@ pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
 /// `EEAirplaneHoldingPattern`: circles over its home airport at cruising height (a home base found first; killed
 /// when there is none), not commandable.
 pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) {
-    let Some(draw) = h.start_holding(cls, unit) else { return };
-    h.finish_holding(cls, unit, CircleSide::from_draw(draw));
+    h.hold(cls, unit);
 }
 
 impl crate::units::step::UnitStep<'_> {

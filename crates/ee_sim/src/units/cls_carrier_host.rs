@@ -67,50 +67,96 @@ impl CarrierHost for ClsGame<'_> {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
         cls_host::movement_goal(self.owner, unit).map(|(_, point)| point).unwrap_or_default()
     }
-    fn start_holding(&mut self, class: u64, unit: u64) -> Option<f32> {
-        use super::{
-            cu_records::{Link, Query},
-            cu_world,
-            step::UnitStep,
-            uu::PlacementReader,
-        };
-        let mut from = Ge3DPoint::default();
-        let mut kill = false;
-        cu_world::replace_link(self.owner, unit, |world, unit| {
-            let t = super::uu_cases::View(world).transform(unit);
-            from = Ge3DPoint::new(t.x(), t.y(), t.z());
-            let plane = super::rec::unit_in(world, unit);
-            if home_in(world, plane) != 0 {
-                return None;
-            }
-            let airport = plane.and_then(|plane| {
-                let kind = plane.unit.mUnitClass.and_then(|id| world.class(id));
-                let control = super::cls_air::air_control_in(world, plane, kind)?;
-                world.atcs().get(control).expect("live AtcId").slots.first().map(|slot| slot.airport_ptr() as u64)
-            });
-            kill = airport.is_none();
-            Some(cu_world::LinkChange {
-                previous: Query::HomeBase.get(world, unit) as u64,
-                next: airport?,
-                link: Link::HomeBase,
-            })
-        });
-        if kill {
-            let mut host = super::cu_body::game::Game::for_owner(self.owner);
-            super::cu_body::kill(&mut host, unit, true, false, false);
-        }
-        let installed = self.owner.gameplay_random();
-        let pinned = UnitStep::for_owner(self.owner, unit, |mut step| {
-            let home = home_in(step.world, super::rec::unit_in(step.world, unit));
-            step.holding_route(class, from, home).then(|| installed.is_none().then(|| step.world.shared.random.clone()))
-        })?;
-        Some(installed.or(pinned.as_deref()).expect("holding stream").generate())
-    }
-    fn finish_holding(&mut self, class: u64, unit: u64, side: cr::CircleSide) {
-        super::cls_move_host::RoutePlan::Height(class, cr::RouteHeight::Holding(side)).apply(self.owner, unit);
+    fn hold(&mut self, class: u64, unit: u64) {
+        super::cls_move_host::RoutePlan::Holding(class, Holding::Begin).apply(self.owner, unit);
     }
     fn circle(&mut self, unit: u64) {
         super::cls_move_host::RoutePlan::Circle.apply(self.owner, unit);
+    }
+}
+
+pub(super) enum Holding {
+    Begin,
+    Resume(Ge3DPoint, Option<super::cu_world::PendingLink>),
+}
+
+pub(super) enum HoldingPause {
+    Kill(Ge3DPoint),
+    Release(Ge3DPoint, super::cu_world::PendingLink, super::cu_records::FinalRelease),
+    Draw(std::sync::Arc<ee_base::random::RandomStream>),
+}
+
+impl Holding {
+    /// Keep the pre-assignment origin. Re-resolve the home and the airport
+    /// tile when a final release or a failed assignment called gameplay.
+    pub(super) fn advance(self, mut step: super::step::UnitStep<'_>, class: u64) -> Option<HoldingPause> {
+        use super::{
+            cu_records::{Link, Query},
+            cu_world::{LinkChange, PendingLink},
+            step::UnitStep,
+            uu::PlacementReader,
+        };
+        let unit = step.handle;
+        let world = &mut *step.world;
+        let from = match self {
+            Self::Begin => {
+                let t = super::uu_cases::View(world).transform(unit);
+                let from = Ge3DPoint::new(t.x(), t.y(), t.z());
+                let plane = super::rec::unit_in(world, unit);
+                if home_in(world, plane) == 0 {
+                    let airport = plane.and_then(|plane| {
+                        let kind = plane.unit.mUnitClass.and_then(|id| world.class(id));
+                        let control = super::cls_air::air_control_in(world, plane, kind)?;
+                        world
+                            .atcs()
+                            .get(control)
+                            .expect("live AtcId")
+                            .slots
+                            .first()
+                            .map(|slot| slot.airport_ptr() as u64)
+                    });
+                    let Some(next) = airport else { return Some(HoldingPause::Kill(from)) };
+                    let change =
+                        LinkChange { previous: Query::HomeBase.get(world, unit) as u64, next, link: Link::HomeBase };
+                    if let Some((pending, last)) = PendingLink::begin(UnitStep::for_tick(world, unit), change) {
+                        return Some(HoldingPause::Release(from, pending, last));
+                    }
+                }
+                from
+            }
+            Self::Resume(from, link) => {
+                if let Some(link) = link {
+                    link.finish(UnitStep::for_tick(world, unit));
+                }
+                from
+            }
+        };
+        let home = home_in(world, super::rec::unit_in(world, unit));
+        step.holding_route(class, from, home).then(|| HoldingPause::Draw(step.world.shared.random.clone()))
+    }
+
+    pub(super) fn resume(
+        class: u64,
+        pause: HoldingPause,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+    ) -> super::cls_move_host::RoutePlan {
+        use super::cls_move_host::RoutePlan;
+        match pause {
+            HoldingPause::Kill(from) => {
+                let mut host = super::cu_body::game::Game::for_owner(owner);
+                super::cu_body::kill(&mut host, unit, true, false, false);
+                RoutePlan::Holding(class, Self::Resume(from, None))
+            }
+            HoldingPause::Release(from, pending, last) => {
+                last.finish(owner);
+                RoutePlan::Holding(class, Self::Resume(from, Some(pending)))
+            }
+            HoldingPause::Draw(pinned) => {
+                let draw = owner.gameplay_random().unwrap_or(&pinned).generate();
+                RoutePlan::Height(class, cr::RouteHeight::Holding(cr::CircleSide::from_draw(draw)))
+            }
+        }
     }
 }
 
