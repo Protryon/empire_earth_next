@@ -1,7 +1,7 @@
 //! Applies direct and area hits, including target reactions, kill counts and hunting yields.
 //! Combat records and effects are produced in the order of the original simulation.
 //! Determinism (RUST_PLAN 2.1): the food share is `long x float` rounded by `lrintf` (ApplyHit) or the x86 ceiling
-//! (the splash), as the original; the formulas are lib.rs's; no random draw.
+//! (the splash). A moving space unit samples its reaction after damage delivery.
 
 #[cfg(not(test))]
 use crate::combat::reads::{QueryHost, Stored};
@@ -166,20 +166,22 @@ impl Strike {
         world: &mut crate::World,
         source: Option<crate::ids::UnitId>,
         roll: Option<crate::units::cls_status::DamageRoll>,
-    ) -> Result<(), crate::units::cls_status::Recoil> {
+    ) -> Result<bool, crate::units::cls_status::Recoil> {
         if let Some(roll) = roll {
-            roll.apply_in(world);
+            if !roll.apply_in(world) {
+                return Ok(false);
+            }
         } else if self.react {
             if let Some(recoil) = world
                 .units()
                 .get_by_handle(self.hit.target)
                 .and_then(|victim| crate::units::cls_status::Recoil::prepare(world, victim))
             {
-                return Err(recoil);
+                recoil.try_apply(world)?;
             }
         }
         self.hit.settle_in(world, source, self.hunt);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -260,27 +262,26 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         if let Some(strike) = &strike {
             strike.hit.deliver(owner);
         }
-        // Most hits settle in the first post-damage borrow. Only a live,
-        // moving space unit needs a break for the two recoil draws.
-        let installed = owner.gameplay_random();
+        // Only a pending output or observed recoil draw interrupts settlement.
         let mut roll = None;
         let (sample, idle) = loop {
-            let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-                if let Some(strike) = &strike {
-                    if let Err(recoil) = strike.settle(step.world, step.key, roll.take()) {
-                        return Err((recoil, installed.is_none().then(|| step.world.shared.random.clone())));
+            let result: Result<_, crate::units::cls_status::Recoil> =
+                crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                    if let Some(strike) = &strike {
+                        if !strike.settle(step.world, step.key, roll.take())? {
+                            return Ok((None, false));
+                        }
                     }
-                }
-                let sample = ActionSample::read(step.world, unit, target);
-                let idle = plan.kind == HitKind::CapitalSpecial
-                    && !super::retaliation::can_attack_in(step.world, unit, target);
-                Ok((sample, idle))
-            });
+                    let sample = ActionSample::read(step.world, unit, target);
+                    let idle = plan.kind == HitKind::CapitalSpecial
+                        && !super::retaliation::can_attack_in(step.world, unit, target);
+                    Ok((sample, idle))
+                });
             match result {
                 Ok(done) => break done,
-                Err((recoil, pinned)) => {
-                    let random = installed.or(pinned.as_deref()).expect("recoil stream");
-                    roll = Some(recoil.sample(random.generate(), random.generate()));
+                Err(recoil) => {
+                    let Some(drawn) = recoil.finish(owner) else { return HitResult::Complete };
+                    roll = Some(drawn);
                 }
             }
         };
