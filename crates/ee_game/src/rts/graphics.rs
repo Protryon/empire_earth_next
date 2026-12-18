@@ -739,6 +739,12 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
             let _ = draw_mouse;
             #[cfg(all(feature = "test_profile", not(test)))]
             let after_ui = std::time::Instant::now();
+            #[cfg(all(feature = "test_profile", not(test)))]
+            let profile = system.settings().stats_every() == 1;
+            #[cfg(all(feature = "test_profile", not(test)))]
+            if profile {
+                system.begin_present_profile();
+            }
             if show_scene {
                 c.lobby_lock();
                 if !c.lobby_shown() {
@@ -747,11 +753,12 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
                 c.lobby_unlock();
             }
             #[cfg(all(feature = "test_profile", not(test)))]
-            if system.settings().stats_every() == 1 {
+            if profile {
                 let done = std::time::Instant::now();
+                let p = system.end_present_profile();
                 let stats = system.renderer().model_upload_stats();
                 ee_render::renderer::system::log_line(&format!(
-                    "frame_us world={} graphics={} scene={} ui={} present={} total={} model_bytes={} staging_growths={} mesh_uploads={} resident_meshes={} mesh_bytes={}",
+                    "frame_us world={} graphics={} scene={} ui={} present={} total={} model_bytes={} staging_growths={} mesh_uploads={} resident_meshes={} mesh_bytes={} gpu_creations={} shown={} readbacks={} hook={} prepare={} acquire={} submit={} swap={} wait={} limit={} textures={} texture_bytes={} buffers={} buffer_bytes={}",
                     before_graphics.duration_since(before_world).as_micros(),
                     entered.duration_since(before_graphics).as_micros(),
                     after_scene.duration_since(entered).as_micros(),
@@ -759,6 +766,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
                     done.duration_since(after_ui).as_micros(),
                     done.duration_since(before_world).as_micros(),
                     stats.bytes, stats.staging_growths, stats.mesh_uploads, stats.resident_meshes, stats.resident_bytes,
+                    stats.gpu_buffer_creations, p.shown, p.readbacks, p.hook, p.prepare, p.acquire, p.submit,
+                    p.swap, p.wait, p.limit, p.textures, p.texture_bytes, p.buffers, p.buffer_bytes,
                 ));
             }
         }

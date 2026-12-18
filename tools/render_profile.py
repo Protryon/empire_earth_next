@@ -5,7 +5,11 @@
 
 Times are CPU wall time in microseconds. The world and graphics intervals include
 acquisition overhead. Present may block for vsync or readback. The model staging
-counts cover frame uniforms, pieces and states, not all process allocations.
+counts cover frame uniforms, pieces and states. gpu_creations counts the destination
+buffers for those uploads. Memory counters are wgpu HAL snapshots after presenting,
+including other passes. Only shown frames contribute to the presentation breakdown.
+The hook includes readback when the fixture requests a screenshot. The wait covers
+the oldest in-flight submission. Phase times exclude the outer lobby lock.
 """
 import argparse
 import json
@@ -15,6 +19,16 @@ import re
 
 INTERVALS = ("world", "graphics", "scene", "ui", "present", "total")
 COUNTS = ("model_bytes", "staging_growths", "mesh_uploads", "resident_meshes", "mesh_bytes")
+
+
+PHASES = ("hook", "prepare", "acquire", "submit", "swap", "wait", "limit")
+RESOURCES = ("textures", "texture_bytes", "buffers", "buffer_bytes")
+DETAIL = PHASES + RESOURCES + ("gpu_creations", "shown", "readbacks")
+
+
+def distribution(rows, key):
+    values = sorted(row[key] for row in rows)
+    return {f"p{p}": values[math.ceil(p * len(values) / 100) - 1] for p in (50, 95, 99)}
 
 
 def summarize(lines):
@@ -30,20 +44,34 @@ def summarize(lines):
     if not frames:
         raise ValueError("no model frames found; use a test-profile build and EE_RENDER_STATS=1")
 
-    def distribution(key):
-        values = sorted(row[key] for row in frames)
-        return {f"p{p}": values[math.ceil(p * len(values) / 100) - 1] for p in (50, 95, 99)}
-
-    return {
+    result = {
         "model_frames": len(frames),
-        "time_us": {key: distribution(key) for key in INTERVALS},
-        "model_bytes_per_frame": distribution("model_bytes"),
+        "time_us": {key: distribution(frames, key) for key in INTERVALS},
+        "model_bytes_per_frame": distribution(frames, "model_bytes"),
         "staging_growths": sum(row["staging_growths"] for row in frames),
         "frames_with_growth": sum(row["staging_growths"] > 0 for row in frames),
         "mesh_uploads": sum(row["mesh_uploads"] for row in frames),
         "peak_resident_meshes": max(row["resident_meshes"] for row in frames),
         "peak_mesh_bytes": max(row["mesh_bytes"] for row in frames),
     }
+
+    # Accept complete legacy logs, but never mix instrumented and legacy frames.
+    if any(key in row for row in frames for key in DETAIL):
+        if any(key not in row for row in frames for key in DETAIL):
+            raise ValueError("incomplete presentation profile")
+        shown = [row for row in frames if row["shown"]]
+        result["model_gpu_buffer_creations"] = sum(row["gpu_creations"] for row in frames)
+        result["frames_shown"] = len(shown)
+        if shown:
+            result["peak_hal"] = {key: max(row[key] for row in shown) for key in RESOURCES}
+            for captured, name in ((False, "regular"), (True, "readback")):
+                rows = [row for row in shown if bool(row["readbacks"]) == captured]
+                if rows:
+                    result[name] = {
+                        "frames": len(rows),
+                        "time_us": {key: distribution(rows, key) for key in PHASES + ("present", "total")},
+                    }
+    return result
 
 
 def main():
