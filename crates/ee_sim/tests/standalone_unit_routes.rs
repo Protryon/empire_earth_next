@@ -1787,6 +1787,9 @@ fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
             cx.mGrowth = growth;
             cx.mF21C = -0.;
             cx.mF24C = 2.25;
+            cx.mLaunchYaw = -0.;
+            cx.mOpacity = 0.75;
+            cx.mIsRegrowing = true;
             let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
             let mut dest = prepared();
             if initialized {
@@ -1798,6 +1801,13 @@ fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
             assert_eq!(restored.mGrowth.to_bits(), growth.to_bits());
             assert_eq!(restored.mF21C.to_bits(), (-0_f32).to_bits());
             assert_eq!(restored.mF24C, 2.25);
+            assert_eq!(restored.mLaunchYaw.to_bits(), (-0_f32).to_bits());
+            assert_eq!(restored.mOpacity, 0.75);
+            assert!(restored.mIsRegrowing);
+            let mut corrupt = bytes.clone();
+            let end = corrupt.len();
+            corrupt[end - 4..].copy_from_slice(&f32::INFINITY.to_le_bytes());
+            assert!(UnitArchive::decode(&corrupt).is_err());
             assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
         }
     }

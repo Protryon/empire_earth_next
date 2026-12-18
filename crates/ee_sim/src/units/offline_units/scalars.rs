@@ -9,11 +9,14 @@ pub(super) struct Scalars {
     growth: Option<u32>,
     velocity_floor: u32,
     collision_delay: u32,
+    launch_yaw: u32,
+    opacity: u32,
+    regrowing: bool,
 }
 
 impl Scalars {
     pub(super) fn capture(cx: &EeUnitsComplexUnitFields, base: Option<u32>) -> std::result::Result<Self, &'static str> {
-        if ![cx.mGrowth, cx.mF21C, cx.mF24C].into_iter().all(f32::is_finite) {
+        if ![cx.mGrowth, cx.mF21C, cx.mF24C, cx.mLaunchYaw, cx.mOpacity].into_iter().all(f32::is_finite) {
             return Err("invalid unit growth or motion");
         }
         let growth = cx.mGrowth.to_bits();
@@ -23,6 +26,9 @@ impl Scalars {
             growth: base.is_some_and(|bits| bits != growth).then_some(growth),
             velocity_floor: cx.mF21C.to_bits(),
             collision_delay: cx.mF24C.to_bits(),
+            launch_yaw: cx.mLaunchYaw.to_bits(),
+            opacity: cx.mOpacity.to_bits(),
+            regrowing: cx.mIsRegrowing,
         })
     }
 
@@ -34,6 +40,9 @@ impl Scalars {
         }
         fields.mF21C = f32::from_bits(self.velocity_floor);
         fields.mF24C = f32::from_bits(self.collision_delay);
+        fields.mLaunchYaw = f32::from_bits(self.launch_yaw);
+        fields.mOpacity = f32::from_bits(self.opacity);
+        fields.mIsRegrowing = self.regrowing;
     }
 
     fn mask(self) -> u8 {
@@ -42,6 +51,9 @@ impl Scalars {
             | u8::from(self.growth.is_some()) << 2
             | u8::from(self.velocity_floor != 0) << 3
             | u8::from(self.collision_delay != 0) << 4
+            | u8::from(self.launch_yaw != 0) << 5
+            | u8::from(self.opacity != 0) << 6
+            | u8::from(self.regrowing) << 7
     }
 
     pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
@@ -53,6 +65,8 @@ impl Scalars {
             self.growth.unwrap_or_default(),
             self.velocity_floor,
             self.collision_delay,
+            self.launch_yaw,
+            self.opacity,
         ];
         for (index, bits) in values.into_iter().enumerate() {
             if mask & (1 << index) != 0 {
@@ -71,6 +85,9 @@ impl Scalars {
             growth: next(4)?,
             velocity_floor: next(8)?.unwrap_or_default(),
             collision_delay: next(16)?.unwrap_or_default(),
+            launch_yaw: next(32)?.unwrap_or_default(),
+            opacity: next(64)?.unwrap_or_default(),
+            regrowing: mask & 128 != 0,
         };
         if mask == 0
             || mask != saved.mask()
@@ -79,6 +96,8 @@ impl Scalars {
                 .is_some_and(|bits| base.is_none_or(|default| default == bits) || !f32::from_bits(bits).is_finite())
             || !f32::from_bits(saved.velocity_floor).is_finite()
             || !f32::from_bits(saved.collision_delay).is_finite()
+            || !f32::from_bits(saved.launch_yaw).is_finite()
+            || !f32::from_bits(saved.opacity).is_finite()
         {
             return Err(Error::Failed);
         }
