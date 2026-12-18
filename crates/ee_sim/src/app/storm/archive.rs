@@ -2,7 +2,7 @@
 //! effect. The effect number joins these chunks independently of load order.
 //! A live path request is session-local. StormState::restore schedules a
 //! fresh request once the matching effect supplies its footprint.
-use super::{new_fields, StormState, STORM_UNKNOWN};
+use super::{new_fields, StormSchedule, StormState, STORM_UNKNOWN};
 use crate::records::EeEnvironmentFields;
 use crate::world::environment::StormRect;
 use crate::world::graphic_effects::GraphicKind;
@@ -109,33 +109,63 @@ pub fn save_storms(file: &mut impl FileIo, records: impl ExactSizeIterator<Item 
     Ok(())
 }
 
-impl EeEnvironmentFields {
-    /// The manager's enabled state, storm limit and session owner come from
-    /// setup. The legacy chunk leaves all three intact.
-    pub fn load_weather_fields(&mut self, file: &mut impl FileIo) -> Result<()> {
-        self.mState = file.read_i32()?;
-        self.mWind = file.read_f32()?;
-        self.mWindTarget = file.read_f32()?;
-        self.mWindRate = file.read_f32()?;
-        self.mNextStep = file.read_u32()?;
-        self.mInterval = file.read_i32()?;
-        for color in [&mut self.mC24, &mut self.mC18] {
+/// The legacy manager writes a schedule followed by two presentation
+/// colours and a final word. No environment, database or host is required.
+#[derive(Default)]
+pub(super) struct WeatherArchive {
+    pub schedule: StormSchedule,
+    pub colors: [ee_base::math::types::GeColor; 2],
+    pub last_word: u32,
+}
+
+impl WeatherArchive {
+    pub fn read(&mut self, file: &mut impl FileIo) -> Result<()> {
+        self.schedule.state = file.read_i32()?;
+        self.schedule.wind = file.read_f32()?;
+        self.schedule.target = file.read_f32()?;
+        self.schedule.rate = file.read_f32()?;
+        self.schedule.next_step = file.read_u32()?;
+        self.schedule.interval = file.read_i32()?;
+        for color in &mut self.colors {
             *color = ee_data::value_codecs::color_load(file)?;
         }
-        self.mL50 = file.read_u32()?;
+        self.last_word = file.read_u32()?;
         Ok(())
     }
-    pub fn save_weather_fields(&self, file: &mut impl FileIo) -> Result<()> {
-        file.write_i32(self.mState)?;
-        file.write_f32(self.mWind)?;
-        file.write_f32(self.mWindTarget)?;
-        file.write_f32(self.mWindRate)?;
-        file.write_u32(self.mNextStep)?;
-        file.write_i32(self.mInterval)?;
-        for color in [&self.mC24, &self.mC18] {
+
+    pub fn write(&self, file: &mut impl FileIo) -> Result<()> {
+        file.write_i32(self.schedule.state)?;
+        file.write_f32(self.schedule.wind)?;
+        file.write_f32(self.schedule.target)?;
+        file.write_f32(self.schedule.rate)?;
+        file.write_u32(self.schedule.next_step)?;
+        file.write_i32(self.schedule.interval)?;
+        for color in &self.colors {
             ee_data::value_codecs::color_save(color, file)?;
         }
-        file.write_u32(self.mL50)
+        file.write_u32(self.last_word)
+    }
+}
+
+impl EeEnvironmentFields {
+    fn weather_archive(&self) -> WeatherArchive {
+        WeatherArchive { schedule: StormSchedule::from(self), colors: [self.mC24, self.mC18], last_word: self.mL50 }
+    }
+
+    /// A truncated live load keeps each successful field. The enabled
+    /// state, storm limit and session owner always come from setup.
+    pub fn load_weather_fields(&mut self, file: &mut impl FileIo) -> Result<()> {
+        let mut archive = self.weather_archive();
+        let result = archive.read(file);
+        archive.schedule.publish(self);
+        self.mInterval = archive.schedule.interval;
+        [self.mC24, self.mC18] = archive.colors;
+        self.mL50 = archive.last_word;
+        result
+    }
+
+    pub fn save_weather_fields(&self, file: &mut impl FileIo) -> Result<()> {
+        self.weather_archive().write(file)
     }
 }
 
@@ -266,4 +296,30 @@ fn saved_rain_and_snow_leave_the_next_effect_aligned() {
         assert_eq!(geometry.tiles, tiles);
         assert_eq!(input, &[20, 30, 40]);
     }
+}
+
+#[test]
+fn weather_archive_preserves_manager_tail_and_partial_loads() {
+    use ee_base::fs::MemoryBuffer;
+    let mut saved = WeatherArchive {
+        schedule: StormSchedule { state: 7, interval: 153, ..Default::default() },
+        last_word: 0x12345678,
+        ..Default::default()
+    };
+    saved.colors[0].red = 0.5;
+    saved.colors[1].blue = 0.25;
+    let mut file = MemoryBuffer::new(128, true, 1);
+    saved.write(&mut file).unwrap();
+    let bytes = file.contents();
+    assert_eq!(bytes.len(), 52);
+    let mut manager = EeEnvironmentFields { mMaxStorms: 17, mL50: 22, ..Default::default() };
+    let mut partial = MemoryBuffer::over((&bytes[..48]).into(), 128, true);
+    assert!(manager.load_weather_fields(&mut partial).is_err());
+    assert_eq!((manager.mState, manager.mInterval, manager.mMaxStorms, manager.mL50), (7, 153, 17, 22));
+    assert_eq!((manager.mC24.red, manager.mC18.blue), (0.5, 0.25));
+    let mut full = MemoryBuffer::over(bytes.into(), 128, true);
+    manager.load_weather_fields(&mut full).unwrap();
+    let mut copy = MemoryBuffer::new(128, true, 1);
+    manager.save_weather_fields(&mut copy).unwrap();
+    assert_eq!(copy.contents(), bytes);
 }

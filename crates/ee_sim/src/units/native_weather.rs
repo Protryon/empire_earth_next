@@ -16,7 +16,6 @@ impl NativeSetup {
         let footprints: Vec<_> = self.footprints.iter().map(|saved| saved.geometry()).collect();
         let enabled = display_weather && !chunks.header.options.mIsMultiplayer;
         let pending = StormSchedule::read_native(
-            &self.world.shared,
             manager,
             enabled,
             StormSchedule::default().max_storms,
