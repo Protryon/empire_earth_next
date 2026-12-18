@@ -177,3 +177,61 @@ impl<'a> RestoredBatch<'a> {
         (batch, turn)
     }
 }
+
+const TAPE_MAGIC: &[u8] = b"EEIT\x01";
+
+/// An ordered recording of admitted batches and successful save markers.
+/// Each entry has a little-endian pre-step physics tick and a length-prefixed
+/// EEIB section. Only an empty section marks a save. A zero-tick batch still
+/// has a header and can carry commands.
+pub struct InputTape<'a> {
+    remaining: &'a [u8],
+}
+
+impl<'a> InputTape<'a> {
+    /// Check the complete recording before replay can mutate the candidate.
+    /// Hold only the bytes after the first matching save, without retaining
+    /// decoded commands for an entire match.
+    pub fn at_save(bytes: &'a [u8], pt: u32) -> Result<Self, &'static str> {
+        let mut input = Reader(bytes.strip_prefix(TAPE_MAGIC).ok_or("unknown input tape version")?);
+        let mut remaining = None;
+        let mut previous = 0;
+        while !input.0.is_empty() {
+            let tick = u32::from_le_bytes(input.read()?);
+            if tick < previous {
+                return Err("input tape ticks out of order");
+            }
+            previous = tick;
+            let section = input.bytes()?;
+            if section.is_empty() {
+                if tick == pt && remaining.is_none() {
+                    remaining = Some(input.0);
+                }
+            } else {
+                RestoredBatch::restore(section)?;
+            }
+        }
+        Ok(Self { remaining: remaining.ok_or("save boundary not found in input tape")? })
+    }
+
+    /// Consume exactly one batch at the caller's current physics tick.
+    /// A later save is observational. A clock mismatch leaves the cursor
+    /// unchanged so it cannot silently skip input.
+    pub fn next_batch(&mut self, pt: u32) -> Result<RestoredBatch<'a>, &'static str> {
+        let mut input = Reader(self.remaining);
+        while !input.0.is_empty() {
+            let tick = u32::from_le_bytes(input.read()?);
+            let section = input.bytes()?;
+            if section.is_empty() {
+                continue;
+            }
+            if tick != pt {
+                return Err("input tape physics tick mismatch");
+            }
+            let batch = RestoredBatch::restore(section)?;
+            self.remaining = input.0;
+            return Ok(batch);
+        }
+        Err("input tape exhausted")
+    }
+}

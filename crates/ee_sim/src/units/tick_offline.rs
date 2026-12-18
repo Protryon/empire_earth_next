@@ -117,7 +117,7 @@ pub use server::{Batch, Server, ServerError, Step, Turn};
 
 #[path = "offline_batch.rs"]
 mod batch;
-pub use batch::RestoredBatch;
+pub use batch::{InputTape, RestoredBatch};
 
 #[path = "offline_checkpoint.rs"]
 mod checkpoint;
