@@ -1,4 +1,4 @@
-//! Land, surface ship and aircraft movement. The installed class owns the
+//! Pose, collision and animation state for mobile units, gates and buildings. The installed class owns the
 //! physics model and linked script. Orders and group links are validated
 //! separately against the unit roster.
 use crate::{
@@ -18,6 +18,12 @@ use ee_base::{
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
 
 const TRANSPORT: u32 = EEUnitCategory::kUnitCategoryLandTransport as u32;
+const PROJECTILE: u32 = EEUnitCategory::kUnitCategoryProjectile as u32;
+const BUILDING: u32 = EEUnitCategory::kUnitCategoryBuilding as u32;
+const GATE: u32 = EEUnitCategory::kUnitCategoryGate as u32;
+const AIR_ANIMAL: u32 = EEUnitCategory::kUnitCategoryAirAnimal as u32;
+const PRIEST: u32 = EEUnitCategory::kUnitCategoryLandPriest as u32;
+const FISHER: u32 = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
 const SHIP: u32 = EEUnitCategory::kUnitCategoryNaval as u32;
 const LAND: u32 = EEUnitCategory::kUnitCategoryLand as u32;
 const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
@@ -96,15 +102,21 @@ fn unscripted(class: &UnitClass) -> bool {
 }
 
 fn supports(class: &UnitClass) -> bool {
-    super::flight::supports(class)
-        || class.fields.mCategory == SHIP
-            && class.fields.mIsComplex == 1
-            && class.fields.mDomains == crate::units::group::EE_MOVEMENT_SEA
-            && pm::model_kind_of_raw(class.links.mPhysicsModel.raw()) == Some(pm::Kind::Naval as i32)
-        || matches!(class.fields.mCategory, CITIZEN | TRANSPORT | LAND)
-            && class.fields.mIsComplex == 1
-            && class.fields.mDomains & EE_MOVEMENT_LAND != 0
-            && pm::model_kind_of_raw(class.links.mPhysicsModel.raw()) == Some(pm::Kind::Land as i32)
+    if class.fields.mIsComplex != 1 {
+        return false;
+    }
+    let physics = pm::model_kind_of_raw(class.links.mPhysicsModel.raw());
+    match class.fields.mCategory {
+        PROJECTILE => physics == Some(pm::Kind::Projectile as i32),
+        BUILDING | GATE => physics == Some(pm::Kind::Building as i32),
+        SHIP | FISHER => {
+            class.fields.mDomains == crate::units::group::EE_MOVEMENT_SEA && physics == Some(pm::Kind::Naval as i32)
+        }
+        CITIZEN | TRANSPORT | LAND | PRIEST => {
+            class.fields.mDomains & EE_MOVEMENT_LAND != 0 && physics == Some(pm::Kind::Land as i32)
+        }
+        _ => super::flight::supports(class),
+    }
 }
 
 impl Worker {
@@ -132,7 +144,7 @@ impl Worker {
         let cx = &u.complex;
         let command = if let Some(handle) = cx.mCommand {
             let kind = script::registered_command(world, Some(handle)).ok_or("unregistered worker command")?;
-            let (owned, hash) = script::movement_command(world, class, kind).ok_or("missing movement script")?;
+            let (owned, hash) = script::command_signature(world, class, kind).ok_or("missing movement script")?;
             if owned != handle {
                 return Err("foreign worker command");
             }
@@ -180,7 +192,7 @@ impl Worker {
             variables: cx.mUnitVariables.clone(),
             ship: None,
         };
-        let ship = class.fields.mCategory == SHIP;
+        let ship = matches!(class.fields.mCategory, SHIP | FISHER);
         // An untouched ship already fits the legacy idle row.
         if value == Self::default()
             && (!ship || (cx.mWaterState == 0 && cx.mF220.to_bits() == 0 && cx.mExitingUnitID != -1))
@@ -195,7 +207,7 @@ impl Worker {
     }
 
     pub(super) fn accepts_class(&self, unit_type: u32, category: u32) -> bool {
-        if self.ship.is_some() != (category == SHIP) {
+        if self.ship.is_some() != matches!(category, SHIP | FISHER) {
             return false;
         }
         if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
@@ -203,7 +215,27 @@ impl Worker {
         }
         use EEUnitActionID::*;
         match category {
-            CITIZEN => self.command.is_none_or(|(kind, _)| kind != kActionUnloadTransport as u32),
+            CITIZEN => self.command.is_none_or(|(kind, _)| {
+                ![kActionUnloadTransport, kActionFly, kActionCircle, kActionClosed].map(|id| id as u32).contains(&kind)
+            }),
+            PROJECTILE => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionAdvance as u32),
+            FISHER => self.command.is_none_or(|(kind, _)| {
+                [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
+                    .map(|id| id as u32)
+                    .contains(&kind)
+                    || Self::gather_action(kind)
+            }),
+            BUILDING | PRIEST => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32),
+            GATE => {
+                !self.citizen
+                    && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32 || kind == kActionClosed as u32)
+            }
+            AIR_ANIMAL => {
+                !self.citizen
+                    && self.command.is_none_or(|(kind, _)| {
+                        [kActionIdle, kActionFly, kActionCircle].map(|a| a as u32).contains(&kind)
+                    })
+            }
             LAND | TRANSPORT | SHIP => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
@@ -211,9 +243,18 @@ impl Worker {
                             .into_iter()
                             .any(|id| id as u32 == kind)
                             || (matches!(category, LAND | SHIP)
-                                && [kActionGetNextPatrolPoint, kActionResourcesRotting, kActionResourcesDepleting]
-                                    .iter()
-                                    .any(|&action| action as u32 == kind))
+                                && [
+                                    kActionGetNextPatrolPoint,
+                                    kActionResourcesRotting,
+                                    kActionResourcesDepleting,
+                                    kActionUnitRotting,
+                                    kActionWaitForReload,
+                                    kActionFaceEnemyUnit,
+                                    kActionLookForEnemies,
+                                    kActionTurnToUnitFacing,
+                                ]
+                                .iter()
+                                .any(|&action| action as u32 == kind))
                             || (category == TRANSPORT && kind == kActionUnloadTransport as u32)
                     })
             }
@@ -266,10 +307,10 @@ impl Worker {
         if kind == kActionAttackLocation as u32 {
             return goal == Some(GOAL_ATTACK_GROUND);
         }
-        if kind == kActionAttackEnemyUnit as u32 {
+        if kind == kActionAttackEnemyUnit as u32 || kind == kActionFaceEnemyUnit as u32 {
             return goal == Some(GOAL_ATTACK_UNIT);
         }
-        if kind == kActionInitialAttackState as u32 || kind == kActionCheckRange as u32 {
+        if [kActionInitialAttackState, kActionCheckRange, kActionWaitForReload].map(|id| id as u32).contains(&kind) {
             matches!(goal, Some(GOAL_ATTACK_GROUND | GOAL_ATTACK_UNIT))
         } else {
             kind != kActionTurnToFaceHealee as u32 || goal == Some(GOAL_HEAL_UNIT)
@@ -297,7 +338,9 @@ impl Worker {
         .any(|id| id as u32 == kind)
     }
     fn rotting(&self) -> bool {
-        self.command.is_some_and(|(kind, _)| kind == EEUnitActionID::kActionResourcesRotting as u32)
+        self.command.is_some_and(|(kind, _)| {
+            kind == EEUnitActionID::kActionResourcesRotting as u32 || kind == EEUnitActionID::kActionUnitRotting as u32
+        })
     }
 
     fn validate(&self) -> Result<()> {
@@ -306,6 +349,14 @@ impl Worker {
             kActionResourcesRotting,
             kActionResourcesDepleting,
             kActionIdle,
+            kActionFaceEnemyUnit,
+            kActionLookForEnemies,
+            kActionWaitForReload,
+            kActionTurnToUnitFacing,
+            kActionUnitRotting,
+            kActionClosed,
+            kActionFly,
+            kActionCircle,
             kActionAdvance,
             kActionPrepareToMove,
             kActionGetNextMoveWaypoint,
@@ -328,7 +379,10 @@ impl Worker {
         .map(|a| a as u32);
         if self.command.is_some_and(|(kind, _)| !actions.contains(&kind) && !Self::gather_action(kind))
             || self.contact.as_ref().is_some_and(|c| !c.valid())
-            || !(0..=4000).contains(&self.rot_time)
+            // Resources accumulate up to one four-second interval. Corpses
+            // count down from a class-specific lifetime that can be longer.
+            || self.rot_time < 0
+            || (self.rot_time > 4000 && self.command.is_some_and(|(kind, _)| kind == kActionResourcesRotting as u32))
             || (self.rot_time != 0 && !self.rotting())
             || self.action > 6
             || self.ship.as_ref().is_some_and(|s| {
@@ -377,7 +431,7 @@ impl Worker {
             return Err("missing worker physics");
         }
         let Some((kind, hash)) = self.command else { return Ok(None) };
-        let (handle, signature) = script::movement_command(world, class, kind).ok_or("missing worker command")?;
+        let (handle, signature) = script::command_signature(world, class, kind).ok_or("missing worker command")?;
         if hash != signature {
             return Err("worker script mismatch");
         }

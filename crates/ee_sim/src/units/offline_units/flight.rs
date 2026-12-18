@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 pub(super) fn domain(category: u32) -> Option<u8> {
     use Category::*;
-    if [kUnitCategoryHelicopter, kUnitCategoryHelicopterTransport, kUnitCategoryAirplane]
+    if [kUnitCategoryHelicopter, kUnitCategoryHelicopterTransport, kUnitCategoryAirplane, kUnitCategoryAirAnimal]
         .into_iter()
         .any(|k| k as u32 == category)
     {
@@ -28,7 +28,11 @@ pub(super) fn domain(category: u32) -> Option<u8> {
     }
 }
 pub(super) fn supports(class: &UnitClass) -> bool {
-    class.fields.mIsComplex == 1 && domain(class.fields.mCategory) == Some(class.fields.mDomains)
+    class.fields.mIsComplex == 1
+        && domain(class.fields.mCategory) == Some(class.fields.mDomains)
+        && (class.fields.mCategory != Category::kUnitCategoryAirAnimal as u32
+            || crate::units::pm::model_kind_of_raw(class.links.mPhysicsModel.raw())
+                == Some(crate::units::pm::Kind::AirAnimal as i32))
 }
 fn landable(category: u32) -> bool {
     category == Category::kUnitCategoryAirplane as u32 || category == Category::kUnitCategoryPlanetSpaceship as u32
