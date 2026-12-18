@@ -71,24 +71,92 @@ pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> i32 {
 /// `GetMoraleFill`: the main building's morale effect level plus the unfinished houses in its range, over its
 /// maximum level (1 without a main building or effect).
 pub fn morale_fill<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> f32 {
-    let mut result = 1.0f32;
     let unit = main_unit(h, c);
     if unit == 0 {
-        return result;
+        return 1.0;
     }
-    let i = h.unit(unit);
-    let half = i.tile_size / 2;
-    let x = i.tile[0] + half;
-    let y = i.tile[1] + half;
-    if let Some((level, max, radius)) = h.morale_recount(unit) {
-        let radius = float_to_long(radius);
-        let rect = Rect { top: y - radius, left: x - radius, bottom: radius + y - 1, right: radius + x - 1 };
-        let mut houses = Vec::new();
-        h.units_in_rect(rect, RectFilter::UnfinishedHouse, &mut houses);
-        result =
-            if max == 0 { 1.0 } else { ((houses.len() as u64).wrapping_add(level as i64 as u64)) as f32 / max as f32 };
+    h.housing(unit, None).fill
+}
+
+/// The placement radius is sampled before the recount. Unfinished houses
+/// contribute to the new level using the radius after the recount.
+pub struct Housing {
+    fill: f32,
+    site: Option<HouseSite>,
+}
+
+struct HouseSite {
+    continent: u16,
+    unit_tile: Tile,
+    center: Tile,
+    unit_size: i32,
+    effect_radius: i32,
+    houses: Vec<Tile>,
+}
+
+impl Housing {
+    pub fn collect(
+        main: super::place_host::EeCpUnitInfo,
+        anchor: Option<(u16, Tile)>,
+        placement_radius: f32,
+        morale: Option<(i32, i32, f32)>,
+        mut houses: impl FnMut(Rect, RectFilter) -> Vec<u64>,
+        tile: impl FnMut(u64) -> Tile,
+    ) -> Self {
+        let unit_size = main.tile_size;
+        let [x, y] = main.tile.map(|v| v + unit_size / 2);
+        let bounds = |r| Rect { top: y - r, left: x - r, bottom: y + r - 1, right: x + r - 1 };
+        let fill = morale.map_or(1.0, |(level, max, radius)| {
+            let unfinished = houses(bounds(float_to_long(radius)), RectFilter::UnfinishedHouse);
+            if max == 0 {
+                1.0
+            } else {
+                (unfinished.len() as u64).wrapping_add(level as i64 as u64) as f32 / max as f32
+            }
+        });
+        let site = anchor.map(|(continent, unit_tile)| {
+            let effect_radius = float_to_long(placement_radius);
+            let houses = if fill > 0.0 {
+                houses(bounds(effect_radius), RectFilter::LiveHouse).into_iter().map(tile).collect()
+            } else {
+                Vec::new()
+            };
+            HouseSite { continent, unit_tile, center: [x, y], unit_size, effect_radius, houses }
+        });
+        Self { fill, site }
     }
-    result
+}
+
+#[test]
+fn house_search_uses_the_original_radius_after_recounting_morale() {
+    use super::place_host::EeCpUnitInfo;
+    let main = EeCpUnitInfo { tile: [10, 20], tile_size: 4, ..Default::default() };
+    let mut scans = Vec::new();
+    let housing = Housing::collect(
+        main,
+        Some((7, [2, 3])),
+        5.,
+        Some((1, 4, 3.)),
+        |rect, filter| {
+            scans.push((filter, rect));
+            match filter {
+                RectFilter::UnfinishedHouse => vec![2],
+                RectFilter::LiveHouse => vec![3, 2],
+            }
+        },
+        |handle| [handle as i32, 1],
+    );
+    assert_eq!(
+        scans,
+        [
+            (RectFilter::UnfinishedHouse, Rect { left: 9, top: 19, right: 14, bottom: 24 }),
+            (RectFilter::LiveHouse, Rect { left: 7, top: 17, right: 16, bottom: 26 }),
+        ]
+    );
+    assert_eq!(housing.fill, 0.5);
+    let site = housing.site.unwrap();
+    assert_eq!((site.continent, site.unit_tile, site.center), (7, [2, 3], [12, 22]));
+    assert_eq!(site.houses, [[3, 1], [2, 1]]);
 }
 
 /// `GetCenter`: the free tile nearest the middle of the resource units (or round the single unit or main building),
@@ -326,33 +394,14 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
 fn find_house_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, main: u64, size: i32, out: &mut Tile) -> bool {
     let mut found = false;
     let list = units(h, c);
-    let (continent, unit) =
-        if !list.is_empty() { (h.unit_continent(list[0]), list[0]) } else { (h.unit_continent(main), main) };
-    let unit_tile = h.unit(unit).tile;
-    let main_info = h.unit(main);
-    let unit_size = main_info.tile_size;
-    let x = main_info.tile[0] + unit_size / 2;
-    let y = main_info.tile[1] + unit_size / 2;
-    let effect_radius = match h.morale_radius(main) {
-        Some(r) => float_to_long(r),
-        None => 0,
-    };
+    let anchor = list.first().copied().unwrap_or(main);
+    let HouseSite { continent, unit_tile, center: [x, y], unit_size, effect_radius, houses } =
+        h.housing(main, Some(anchor)).site.expect("house search with anchor");
     let mut tiles: Vec<Tile> = Vec::new();
-    if morale_fill(h, c) > 0.0 {
-        let rect = Rect {
-            top: y - effect_radius,
-            bottom: effect_radius + y - 1,
-            left: x - effect_radius,
-            right: effect_radius + x - 1,
-        };
-        let mut houses = Vec::new();
-        h.units_in_rect(rect, RectFilter::LiveHouse, &mut houses);
-        for b in houses {
-            let bt = h.unit(b).tile;
-            for site in [[bt[0] - size, bt[1]], [bt[0] + size, bt[1]], [bt[0], bt[1] - size], [bt[0], bt[1] + size]] {
-                if is_in_area_effect(h, site, CP_TYPE_HOUSE, CP_EFFECT_MORALE_FROM_BUILDINGS) {
-                    tiles.push(site);
-                }
+    for bt in houses {
+        for site in [[bt[0] - size, bt[1]], [bt[0] + size, bt[1]], [bt[0], bt[1] - size], [bt[0], bt[1] + size]] {
+            if is_in_area_effect(h, site, CP_TYPE_HOUSE, CP_EFFECT_MORALE_FROM_BUILDINGS) {
+                tiles.push(site);
             }
         }
     }

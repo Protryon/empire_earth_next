@@ -341,9 +341,8 @@ pub trait PlaceHost {
     fn shore_at(&mut self, t: Tile) -> Vec<Tile>;
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile>;
     fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool;
-    /// `GetContinent(tile, kAIPathLandMass)`, `GetContinent(unit, kAIPathLandMass)`
+    /// `GetContinent(tile, kAIPathLandMass)`
     fn tile_continent(&mut self, t: Tile) -> u16;
-    fn unit_continent(&mut self, unit: u64) -> u16;
     /// One uninterrupted side or corner pass, stopping at the first connected tile.
     fn touches_continent(&mut self, tiles: &[Tile], continent: u16) -> bool {
         tiles.iter().any(|&tile| self.tile_continent(tile) == continent)
@@ -362,8 +361,6 @@ pub trait PlaceHost {
     fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
     /// A strict class also checks terrain and the farm's forage restriction.
     fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety;
-    /// `EEGetUnitsInRectangle(rect, units, filter, true)` on `units` as it is
-    fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>);
     /// `gPhysics->GetRandom(0, max)`
     fn random(&mut self, max: i32) -> i32;
     /// `EEIsSpaceDockSiteOpen(x, y, player)`
@@ -374,10 +371,8 @@ pub trait PlaceHost {
     // ---- the area effects
     /// `gAEManager.HasAreaEffect(kind, x, y, player)`
     fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool;
-    /// the unit's first morale-from-buildings effect's `GetRadius()` (None: none)
-    fn morale_radius(&mut self, unit: u64) -> Option<f32>;
-    /// the same effect after `MarkDirty()`, `Recount(0)`: its `GetLevel()`, `mTemplate->mMaxLevel`, `GetRadius()`
-    fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)>;
+    /// Recount morale. With a resource anchor, also collect the house search inputs.
+    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing;
     /// the class upgrade's `mAreaEffectTemplates[0..4]`, a template's `mRadius`
     fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4];
 
