@@ -20,6 +20,10 @@ pub(super) struct Status {
     reason: u32,
     tinted: bool,
     experience: u16,
+    // Counts include both the active casts and any unrelated bonuses.
+    // Restored orders retain their applied flags and must not grant them again.
+    morale: [i32; 2],
+    calamity: u32,
 }
 
 impl Status {
@@ -28,7 +32,21 @@ impl Status {
         file.write_u32(self.direction)?;
         file.write_u32(self.reason)?;
         file.write_u16(self.experience)?;
-        file.write_u8(u8::from(self.disabled) | u8::from(self.tinted) << 1)
+        let has_morale = self.morale != [0; 2];
+        file.write_u8(
+            u8::from(self.disabled)
+                | u8::from(self.tinted) << 1
+                | u8::from(has_morale) << 2
+                | u8::from(self.calamity != 0) << 3,
+        )?;
+        if has_morale {
+            file.write_i32(self.morale[0])?;
+            file.write_i32(self.morale[1])?;
+        }
+        if self.calamity != 0 {
+            file.write_u32(self.calamity)?;
+        }
+        Ok(())
     }
 
     pub(super) fn read(file: &mut MemoryBuffer) -> Result<Self> {
@@ -37,10 +55,37 @@ impl Status {
         let reason = file.read_u32()?;
         let experience = file.read_u16()?;
         let flags = file.read_u8()?;
-        if !f32::from_bits(opening).is_finite() || flags > 3 {
+        if !f32::from_bits(opening).is_finite() || flags > 15 {
             return Err(Error::Failed);
         }
-        Ok(Self { opening, direction, reason, experience, disabled: flags & 1 != 0, tinted: flags & 2 != 0 })
+        let morale = if flags & 4 != 0 {
+            let counts = [file.read_i32()?, file.read_i32()?];
+            if counts == [0; 2] {
+                return Err(Error::Failed);
+            }
+            counts
+        } else {
+            [0; 2]
+        };
+        let calamity = if flags & 8 != 0 {
+            let mask = file.read_u32()?;
+            if mask == 0 {
+                return Err(Error::Failed);
+            }
+            mask
+        } else {
+            0
+        };
+        Ok(Self {
+            opening,
+            direction,
+            reason,
+            experience,
+            disabled: flags & 1 != 0,
+            tinted: flags & 2 != 0,
+            morale,
+            calamity,
+        })
     }
 }
 
@@ -107,6 +152,8 @@ impl Idle {
                 reason: cx.mDisabledReason,
                 tinted: cx.mIsTinted,
                 experience: cx.mExperience,
+                morale: [cx.mPositiveMorale, cx.mNegativeMorale],
+                calamity: cx.mCalamityFlags,
             },
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
@@ -185,6 +232,9 @@ impl Idle {
             mDisabledReason: self.status.reason,
             mIsTinted: self.status.tinted,
             mExperience: self.status.experience,
+            mPositiveMorale: self.status.morale[0],
+            mNegativeMorale: self.status.morale[1],
+            mCalamityFlags: self.status.calamity,
             mCommand: command,
             mAIState: self.ai_state,
             mIsAnimationPaused: self.paused,
