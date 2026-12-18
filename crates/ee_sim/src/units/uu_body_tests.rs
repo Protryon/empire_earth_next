@@ -107,10 +107,6 @@ impl ConstructionHost for Mock {
         self.spawned.get(&request.class).copied().unwrap_or_default()
     }
 
-    fn finish_conversion(&mut self, _unit: u64, _new: u64, _class: u64) {
-        panic!("unexpected wall restore")
-    }
-
     fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
         let plan = self.read_site(|site| ConversionPlan::read(site, unit, player_index));
         let needs_draw = plan.needs_draw();
@@ -356,7 +352,8 @@ impl UbHost for Mock {
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest) {
         self.log.push(Event::Media(player, unit_type, request))
     }
-    fn swap_queues(&mut self, unit: u64, _new: u64) -> (u64, bool) {
+    fn swap_queues(&mut self, unit: u64, _new: u64, building: Option<u64>) -> (u64, bool) {
+        assert!(building.is_none(), "unexpected wall restore");
         let old = self.placement(unit).complex;
         (old, self.placement(old).previous == 0)
     }

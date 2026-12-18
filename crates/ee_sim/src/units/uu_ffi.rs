@@ -654,13 +654,13 @@ pub(crate) fn block_takes_at(
 
 /// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.
 pub fn dock_ship_placement_in(
-    owner: &dyn GameWorld,
+    world: &mut crate::World,
     point: [f32; 3],
     (unit_class, unit): (u64, u64),
     (face_point, facing_only): (bool, bool),
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    super::step::UnitStep::with_world(owner, unit, |step| {
+    super::step::UnitStep::with_world(world, unit, |step| {
         let reader = &mut super::uu_cases::View(step.world);
         let site = uu_place::DockSite::read(reader, unit_class, unit);
         let session = Session::from_world(reader.0);
@@ -1132,8 +1132,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
     let mut stage = Stage::Begin;
     let mut note = None;
     loop {
-        let pause = super::step::UnitStep::with_world(owner, unit, |step| {
-            let world = step.world;
+        let pause = owner.update(|world| {
             let deposit = match stage {
                 Stage::Begin => {
                     let (load, session) = recorded_actor(world, unit);
