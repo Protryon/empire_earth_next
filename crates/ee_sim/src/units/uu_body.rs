@@ -221,6 +221,34 @@ impl AdaptationGrant {
         (crate::tech::civ_session::PreparedUpgrade::adaptation(world, self.player, upgrade), acquired)
     }
 
+    /// An accepted upgrade runs effects before settlement. A refusal can
+    /// settle immediately unless earlier outputs can change the sender.
+    fn advance(
+        &self,
+        world: &mut crate::World,
+        kind: Acquisition,
+        resumed: Option<(Acquired, bool)>,
+    ) -> Option<(Acquired, Option<crate::tech::civ_session::PreparedUpgrade>)> {
+        let (acquired, purchased) = match resumed {
+            Some(result) => result,
+            None => {
+                let (ready, acquired) = self.prepare(world, kind);
+                if ready.is_some() || world.has_outputs() {
+                    return Some((acquired, ready));
+                }
+                (acquired, false)
+            }
+        };
+        self.restore(world, purchased);
+        let viewer =
+            crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+        let step = crate::units::step::UnitStep::for_tick(world, self.source);
+        if let Some((colour, name)) = self.sender(&step, viewer) {
+            step.world.announce_adaptation(colour, name, acquired);
+        }
+        None
+    }
+
     fn restore(&self, world: &mut crate::World, purchased: bool) {
         if let Some(recipient) = world.player_by_handle_mut(self.player) {
             if purchased {
@@ -1778,22 +1806,15 @@ pub mod game {
             })
         }
         fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
-            let (ready, acquired) = self.edit_site(|world| grant.prepare(world, kind));
-            // Even a missing level counts as purchased once charged. A
-            // refused grant still restores points and announces the attempt.
-            let purchased = ready.is_some();
-            if let Some(ready) = ready {
-                ready.apply_effects(self.owner);
-            }
-            UnitStep::for_owner(self.owner, grant.source, |step| {
-                grant.restore(step.world, purchased);
-                let viewer = crate::world::WorldView::from_world(step.world)
-                    .and_then(|v| v.current_player())
-                    .map_or(0, |p| p.handle());
-                if let Some((colour, name)) = grant.sender(&step, viewer) {
-                    step.world.announce_adaptation(colour, name, acquired);
+            let mut resumed = None;
+            while let Some((acquired, ready)) = self.edit_site(|world| grant.advance(world, kind, resumed.take())) {
+                // Even a missing level counts as purchased once charged.
+                let purchased = ready.is_some();
+                if let Some(ready) = ready {
+                    ready.apply_effects(self.owner);
                 }
-            });
+                resumed = Some((acquired, purchased));
+            }
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
