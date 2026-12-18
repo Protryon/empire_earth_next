@@ -70,6 +70,48 @@ impl ui_game::UiQueue for GameHost<'_> {
         crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session, sim_world);
     }
 
+    fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: ee_base::ts::Posted) {
+        use crate::ui_host::game_cpp::{Cpp, Ffi};
+
+        // These two messages join workers. The last physics tick, incoming
+        // network messages and queued media loads all need the world writer.
+        let editor = match message.message {
+            0x410 => true,
+            0x412 => false,
+            _ => return owner.command(|world| self.dispatch(message, world)),
+        };
+        self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
+        let c = &mut Ffi;
+        let lost = !editor && c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading();
+        crate::ui_host::ui_calls::pause_graphics(c);
+        if editor {
+            crate::gamecpp::startup::ee_gamecpp_startup_unload_media(&self.0.owner.graphics());
+        }
+        c.ug_physics_post(ui_game::PHYSICS_STOP as u64);
+        while c.ug_timer_running() {
+            c.sleep(1);
+        }
+        if !editor {
+            crate::gamecpp::startup::ee_gamecpp_startup_unload_media(&self.0.owner.graphics());
+        }
+        if c.communications() != 0 {
+            c.delete_communications();
+            c.new_client(self.0.owner);
+            c.client_start_threads();
+        }
+        crate::preload::ee_preload_wait_for_queue(
+            &self.0.session.preload,
+            crate::gamecpp::globals::get!(gDataPreLoading),
+        );
+        owner.command(|world| {
+            if editor {
+                ui_game::finish_close_editor(self, world);
+            } else {
+                ui_game::finish_cancel_game(self, lost, world);
+            }
+        });
+    }
+
     fn dispatch(&mut self, message: ee_base::ts::Posted, sim_world: &mut ee_sim::World) {
         self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
         crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.0, message, sim_world);

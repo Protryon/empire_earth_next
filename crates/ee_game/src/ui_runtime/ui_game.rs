@@ -144,7 +144,7 @@ pub const EE_SCREENS_UG_PLAYER_TOWN_GROUPS: i64 = 5;
 /// The physics thread's start message (0x404) and its stop of the timer (0x402); the mouse pointer thread's surface
 /// (0x405) and start (0x404) messages.
 const PHYSICS_START: i64 = 0x404;
-const PHYSICS_STOP: i64 = 0x402;
+pub(super) const PHYSICS_STOP: i64 = 0x402;
 
 fn op(h: &mut impl UiHost, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
     h.op(op, a, 0, 0, sim_world)
@@ -303,6 +303,9 @@ pub trait UiQueue: UiHost {
     fn receive(&mut self) -> Option<Posted>;
     /// Queue lock released. Dispatch through the same owner that supplied the message.
     fn dispatch(&mut self, message: Posted, sim_world: &mut ee_sim::World);
+    fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: Posted) {
+        owner.command(|world| self.dispatch(message, world));
+    }
 }
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
@@ -335,7 +338,7 @@ pub fn run(h: &mut impl UiQueue, owner: &crate::sim_world::WorldCell) -> i64 {
             // borrow and the writer guarding it. The server can be waiting for
             // that writer while dispatching a communications tick.
             crate::gamecpp::net::before_local_delivery(|| {
-                owner.command(|sim_world| h.dispatch(message, sim_world));
+                h.dispatch_queued(owner, message);
             });
         }
         h.queue_op(QueueOp::Fpu, 1);
@@ -537,6 +540,10 @@ pub fn cancel_game(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
     stop_physics(h, sim_world);
     op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
+    finish_cancel_game(h, lost, sim_world);
+}
+
+pub(super) fn finish_cancel_game(h: &mut impl UiHost, lost: bool, sim_world: &mut ee_sim::World) {
     if lost {
         let lobby = op(h, EE_SCREENS_UG_OP_LOBBY_OPEN, 0, sim_world) != 0;
         if lobby {
@@ -560,6 +567,10 @@ pub fn close_scenario_editor(h: &mut impl UiHost, sim_world: &mut ee_sim::World)
     op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
     stop_physics(h, sim_world);
     op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
+    finish_close_editor(h, sim_world);
+}
+
+pub(super) fn finish_close_editor(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
     leave_map(h, 0, true, sim_world);
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
 }
