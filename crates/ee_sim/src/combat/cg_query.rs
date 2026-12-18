@@ -398,14 +398,14 @@ impl Facing for Aim {
         self.facts
     }
     fn model_parts(&mut self, _: u64) -> i32 {
-        self.model.assets.graphics.turret_count(self.model.handle) as i32
+        self.model.graphics.turret_count(self.model.handle) as i32
     }
     fn stats_scale(&mut self, _: u64) -> f32 {
         self.scale
     }
     fn turret(&mut self, _: u64, index: i32) -> crate::combat::reads::EeCombatTurret {
         let mut out = crate::combat::reads::EeCombatTurret::default();
-        if let Some(part) = self.model.assets.graphics.turret(self.model.handle, index as usize) {
+        if let Some(part) = self.model.graphics.turret(self.model.handle, index as usize) {
             out.position = part.position;
             out.transformation.copy_from_slice(part.transform.as_flattened());
         }

@@ -533,7 +533,7 @@ impl RippleStep {
         #[cfg(not(test))]
         {
             let Self { model, mut pose, scale, .. } = self;
-            let part = model.assets.graphics.part(
+            let part = model.graphics.part(
                 model.handle,
                 model.animation as u8 as usize,
                 crate::geom::graphic::Tags::Kind(0x22),

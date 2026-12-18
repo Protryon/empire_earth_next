@@ -1374,15 +1374,13 @@ pub mod game {
 
     impl UcCreateRust for crate::units::uc_body::game::SessionGame<'_> {
         fn prepare_launch(&mut self, class: u64, unit: u64) -> LaunchSource {
-            let (model, shot) = self.records.records(|world| {
+            let (model, shot, trace) = self.records.records(|world| {
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
                 let shot = crate::units::step::UnitStep::for_tick(world, unit).shot(class);
-                (model, shot)
+                (model, shot, FormulaTrace::for_session(&world.shared))
             });
-            let mounts = model.assets.graphics.weapons(model.handle, model.animation);
-            shot.prepare(mounts.len(), FormulaTrace::for_session(&model.assets), |index| {
-                mounts.chain(index, model.frame)
-            })
+            let mounts = model.graphics.weapons(model.handle, model.animation);
+            shot.prepare(mounts.len(), trace, |index| mounts.chain(index, model.frame))
         }
         fn position_shot(
             &mut self,
@@ -1417,11 +1415,11 @@ pub mod game {
         fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch> {
             self.map_records(|world| {
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-                let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+                let mounts = model.graphics.weapons(model.handle, model.animation);
                 let turret = mounts.turret_for(model.weapon_tag)?;
                 let (location, scale, yaw) = TurretLaunch::read(world, unit, turret as usize);
                 let chain = mounts.chain(model.weapon_tag, model.frame);
-                Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&model.assets) })
+                Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&world.shared) })
             })
         }
     }

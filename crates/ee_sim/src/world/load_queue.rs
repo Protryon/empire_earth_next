@@ -117,7 +117,7 @@ impl OutsideWorld {
             }
             #[cfg(not(test))]
             Self::Model(angles, model) => {
-                let parts = model.assets.graphics.turret_count(model.handle);
+                let parts = model.graphics.turret_count(model.handle);
                 return angles.limit(parts).map(WorldFixup::Turrets);
             }
         }

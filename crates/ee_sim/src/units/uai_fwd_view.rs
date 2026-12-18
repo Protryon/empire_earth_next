@@ -23,7 +23,7 @@ pub(crate) fn start_action(owner: &dyn crate::world::game_hooks::GameWorld, unit
 /// The model lookup can reenter graphics services. Keep only the frame and pose
 /// from the same unit read as the optional naval classification.
 pub(super) struct SinkingModel {
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    models: crate::geom::model_library::ModelReader,
     position: [f32; 3],
     model: Option<crate::geom::model_handle::ModelHandle>,
     frame: u32,
@@ -40,11 +40,11 @@ impl SinkingModel {
                 (super::uu_cases::unit_position_in(target.world, u), pm.model, pm.frame, pm.location, pm.scale)
             })
             .unwrap_or(([0.; 3], None, 0, GeTransformation { m: [[0.; 4]; 4] }, 1.));
-        Self { assets: target.world.shared.clone(), position, model, frame, location, scale }
+        Self { models: target.world.shared.models.clone(), position, model, frame, location, scale }
     }
 
     pub(super) fn top_z(self) -> f32 {
-        let snapshot = self.assets.models.frame(self.model, self.frame);
+        let snapshot = self.models.frame(self.model, self.frame);
         let transform =
             crate::units::cls_condition::sunk_transform(self.position, self.location, snapshot.internal, self.scale);
         snapshot.bounds.transform(&transform).top_right_back.z

@@ -972,7 +972,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
             let unit_type = record.unit_type.unwrap_or(u32::MAX);
             let turret = class.projectile && unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
                 let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
-                model.assets.graphics.turret_count(model.handle) != 0
+                model.graphics.turret_count(model.handle) != 0
             };
             ShotPlan { class, check_line, unit_type, special, turret }
         })

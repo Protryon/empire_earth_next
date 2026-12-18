@@ -308,8 +308,7 @@ impl BombLaunch {
     pub(in crate::units) fn with_weapon_tag(self, model: host_fwd::UnitModel) -> Self {
         let mut launch = self;
         // Resolve graphic tags after releasing the arena borrow.
-        let resources = &model.assets;
-        let mounts = resources.graphics.weapons(model.handle, model.animation);
+        let mounts = model.graphics.weapons(model.handle, model.animation);
         if !mounts.is_empty() {
             let pt = mounts.chain(model.weapon_tag, model.frame).map(|chain| chain.offset()).unwrap_or_default();
             launch.offset = [pt.x, pt.y, pt.z];
