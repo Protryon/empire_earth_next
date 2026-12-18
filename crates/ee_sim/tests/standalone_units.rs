@@ -778,3 +778,80 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     assert_eq!(target.units().get(second).unwrap().complex.mBehavior, Some(id));
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }
+
+#[test]
+fn compound_unit_chains_rebind_both_ways_and_retain_each_neighbor_once() {
+    fn fixture(reverse: bool) -> (World, [UnitId; 3]) {
+        let (mut world, mut player, class, _) = content(true);
+        let order = if reverse { [3, 2, 1] } else { [1, 2, 3] };
+        let mut keys = order.map(|seq| {
+            let mut u = Box::new(Unit::new(true));
+            let id = SavedUnitId::from_parts(seat(), seq);
+            u.rts.mUnitID = id.raw();
+            u.rts.mPlayer = Some(seat());
+            u.rts.mIsValid = true;
+            u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            u.unit.mUnitClass = Some(class);
+            let (key, h) = world.units_mut().insert(u, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().register_saved_id(id, key);
+            player.buckets[seq as usize].first = h as usize;
+            player.buckets[seq as usize].count = 1;
+            key
+        });
+        if reverse {
+            keys.reverse();
+        }
+        for pair in keys.windows(2) {
+            world.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
+            world.units_mut().get_mut(pair[1]).unwrap().rts.mPrevious = Some(pair[0]);
+        }
+        player.objects.mFirstUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[0]).unwrap() as usize);
+        player.objects.mLastUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[2]).unwrap() as usize);
+        player.rts.mUnitCount = 3;
+        world.set_player(seat(), player);
+        (world, keys)
+    }
+
+    let (mut source, [middle, head, tail]) = fixture(false);
+    for (a, b) in [(head, middle), (middle, tail)] {
+        source.units_mut().get_mut(a).unwrap().complex.mNextPart = Some(b);
+        source.units_mut().get_mut(b).unwrap().complex.mPreviousPart = Some(a);
+        source.units_mut().add_holder(a).unwrap();
+        source.units_mut().add_holder(b).unwrap();
+    }
+    assert!(UnitArchive::capture_player(&source, seat()).is_err());
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUL");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut fresh, owner, _, _) = content(true);
+    fresh.set_player(seat(), owner);
+    archive.install(&mut fresh).unwrap();
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+    let (mut target, [m, h, t]) = fixture(true);
+    assert_ne!(m, middle);
+    for _ in 0..2 {
+        archive.restore(&mut target).unwrap();
+        let units = target.units();
+        assert_eq!(units.get(m).unwrap().complex.mNextPart, Some(t));
+        assert_eq!(units.get(m).unwrap().complex.mPreviousPart, Some(h));
+        assert_eq!(
+            ee_sim::units::cu_inline::outermost_carrier(units, units.get(t).unwrap()).rts.mUnitID,
+            units.get(h).unwrap().rts.mUnitID
+        );
+        assert_eq!([h, m, t].map(|id| units.holders(id)), [Some(2), Some(3), Some(2)]);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    }
+    // Sorted edges are 1 -> 3 and 2 -> 1. Reject cycles, duplicate predecessors and missing parts.
+    for bad in [2, 1, 99] {
+        let mut corrupt = bytes.clone();
+        let pos = bytes.len() - 12;
+        corrupt[pos..pos + 4].copy_from_slice(&SavedUnitId::from_parts(seat(), bad).raw().to_le_bytes());
+        assert!(UnitArchive::decode(&corrupt).is_err());
+    }
+    source.units_mut().release_holder(middle);
+    assert!(UnitArchive::capture(&source).is_err());
+    source.units_mut().add_holder(middle).unwrap();
+    source.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = None;
+    assert!(UnitArchive::capture(&source).is_err());
+}
