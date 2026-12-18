@@ -68,7 +68,7 @@ fn objects_of(rasterizer: Option<RasterizerId>) -> (*mut EeGeRasterizer, *mut Ee
         return (std::ptr::null_mut(), std::ptr::null_mut());
     };
     let game = rasterizer.record().expect("a rasterizer of the start-up's");
-    (game.rust, game.dx7)
+    (game.rust(), game.dx7())
 }
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
@@ -212,6 +212,7 @@ impl Rast {
         self.screen_shell().get().dx7.as_deref_mut().map(visit)
     }
     /// `GetRenderTarget(screen)`: the screen's render target (none before its activation).
+    #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn render_target(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.render_target)
     }
@@ -224,8 +225,9 @@ impl Rast {
         self.with_base(|base| base.set_screen_id(id));
     }
     /// `ClearZBuffer(z, rectangle)`.
-    pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        self.with_dx7(|d, gx| d.clear_z(gx, clear_rect(rectangle), z, self.screen));
+    /// `ClearZBuffer(z, rectangle)` on the GX of a caller that holds the graphics system.
+    pub(crate) fn clear_z_on(self, gx: &mut impl ee_render::dx7::api::Gx, z: f32, rectangle: &GeRectangle) {
+        borrow_for_call(self.dx7, |d| d.clear_z(gx, clear_rect(rectangle), z, self.screen));
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {

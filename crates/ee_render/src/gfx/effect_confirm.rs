@@ -132,7 +132,7 @@ fn set_up<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: 
         }
         0 => {
             let (index, position) = (r.confirm.goal_index, r.position);
-            let goal = h.confirm_goal(index, um::floor(position.x), um::floor(position.y));
+            let goal = h.confirm_goal(index, [um::floor(position.x), um::floor(position.y)]);
             if goal != EeGfxConfirmGoal::NoUnit && index == 0 {
                 unit_sizes(&mut r.confirm, h);
             }

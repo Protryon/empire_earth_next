@@ -79,7 +79,7 @@ pub fn file_seats(mode: GameMode, name: &str) -> Option<FileSeats> {
             GameMode::Scenario => {
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count
                 // that is not kept for the computer (mB36)
-                let count = persist_parts::hdr_mut(header.0).mNumPlayers.saturating_sub(1) as usize;
+                let count = persist_parts::with_header(header.0, |f| f.mNumPlayers).saturating_sub(1) as usize;
                 let open = (0..16.min(count)).filter(|&index| player(index).mType == 0 && !player(index).mB36);
                 FileSeats::Scenario(1 + open.count())
             }

@@ -326,7 +326,7 @@ fn between_units(
     attach(token, e, 0, g, kind, false);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
         let mut t = physical.location;
-        let mouths = graphic(e, from).tag_points(animation, 0x16);
+        let mouths = graphic(e, from).tag_points(animation, effect_reads::TagKind::MOUTH);
         crate::gfx::tags::scale(&mut t, physical.scale);
         let at = match mouths {
             Some(list) => effect_reads::tag_point(list, 0, physical.frame, &t, None),

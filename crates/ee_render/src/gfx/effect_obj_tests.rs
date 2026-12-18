@@ -696,7 +696,11 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
         for i in 1..=2 {
             let tick = EeGfxEffectTick { game_clock: i as f32 * 250.0, ..Default::default() };
             for _ in 0..2 {
-                assert_eq!(call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, tick).0, 0);
+                // the queue pass's way: in the held system, which nothing may lock again
+                let queued = crate::gfx::raster::no_system::held(|g| {
+                    call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, tick, Some(g)).0
+                });
+                assert_eq!(queued, 0);
                 let snapshot = Arc::clone(&QUEUES.lock()[4].groups[0].1[0]);
                 assert_eq!(snapshot.record.particle.draw_position.x, 2.0 + 10.0 * i as f32);
                 assert_eq!(save(), hidden);

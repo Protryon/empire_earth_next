@@ -21,7 +21,7 @@ use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::map::world_terrain;
 use super::rast::{
-    frame_viewport, rast, scene, world_render_terrain_mut, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL,
+    frame_viewport, rast, scene_in, world_render_terrain_mut, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL,
     CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
@@ -29,6 +29,7 @@ use super::ro_lists::{Layer, RenderMap};
 use super::ro_raster::raster_table as raster;
 use super::ro_units::RU_UNIT_PANEL_ACTIVE;
 use super::P;
+use ee_render::renderer::system::System;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
 /// right panel's left, as fractions of the game window).
@@ -59,7 +60,7 @@ pub fn ui_frame_starting(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
-pub fn ui_scene_starting(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ui_scene_starting(g: &mut System, camera: &ee_sim::world::camera_targets::CameraTargets) {
     let zero = frame_viewport().view_rectangle;
     if camera.free() || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS {
         return;
@@ -72,7 +73,7 @@ pub fn ui_scene_starting(camera: &ee_sim::world::camera_targets::CameraTargets) 
         right: zero.right,
         bottom: zero.bottom,
     };
-    rast().clear_z(0.0, &rectangle);
+    rast().clear_z_on(&mut g.gx(), 0.0, &rectangle);
     if !RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed) {
         return;
     }
@@ -80,7 +81,7 @@ pub fn ui_scene_starting(camera: &ee_sim::world::camera_targets::CameraTargets) 
     rectangle.top = height * GU_PANEL_TOP;
     rectangle.right = width * GU_UNIT_PANEL_RIGHT;
     rectangle.bottom = zero.bottom;
-    rast().clear_z(0.0, &rectangle);
+    rast().clear_z_on(&mut g.gx(), 0.0, &rectangle);
 }
 
 // ---- EEROWater
@@ -88,8 +89,8 @@ pub fn ui_scene_starting(camera: &ee_sim::world::camera_targets::CameraTargets) 
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
 /// scene's fog; drawn by the wgpu renderer), then the effects' water pass (queue 6); the alpha
 /// reference restored.
-pub fn water_render_scene(owner: &crate::sim_world::WorldCell) {
-    let alpha_ref = scene(|s| {
+pub fn water_render_scene(g: &mut System, owner: &crate::sim_world::WorldCell) {
+    let alpha_ref = scene_in(g, |s| {
         let alpha_ref = s.alpha_ref;
         s.alpha_ref = 0.0;
         s.blending = (BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
@@ -103,36 +104,37 @@ pub fn water_render_scene(owner: &crate::sim_world::WorldCell) {
         super::render_object::lighting_ops(EeGfxLighting::Off),
         super::render_object::lighting_ops(EeGfxLighting::SceneFog),
     );
-    ee_render::renderer::system::with_renderer(|r| [off, fog].iter().for_each(|ops| apply_lighting(r, ops)));
+    let r = g.renderer();
+    [off, fog].iter().for_each(|ops| apply_lighting(r, ops));
     let map = snapshot().map;
     if map != 0 {
-        draw_water(&owner.terrain_views.read(map));
+        draw_water(g, &owner.terrain_views.read(map));
     }
-    super::effect_queues_draw(6);
-    scene(|s| s.alpha_ref = alpha_ref);
+    super::effect_queues_draw_in(g, super::EffectQueue::Water);
+    scene_in(g, |s| s.alpha_ref = alpha_ref);
 }
 
 /// Draws the water through the wgpu terrain pass, from the frame's terrain.
 #[cfg(not(test))]
-fn draw_water(render: &TerrainRender) {
-    wa_water_frame(render);
-    ee_render::renderer::system::with_system(|g| crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Water));
+fn draw_water(g: &mut System, render: &TerrainRender) {
+    wa_water_frame(g, render);
+    crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Water);
 }
 #[cfg(test)]
-fn draw_water(_: &TerrainRender) {}
+fn draw_water(_: &mut System, _: &TerrainRender) {}
 
 /// The new renderer's water this frame (docs/progress/renderer-simplification-plan.md R3.3), at
 /// the water's scene (after the water's frame start stepped its animation): the plan's water polygons over the
 /// frame's terrain window, each water material's texture (its animation frame), the water's lit colour.
 #[cfg(not(test))]
-fn wa_water_frame(mesh: &TerrainRender) {
+fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
     use ee_render::renderer::water::{water_color, water_draw};
-    let wanted = ee_render::gx::ffi::with_renderer(|r| r.frame_mut().is_some_and(|f| f.terrain.is_some()));
-    if !wanted {
+    let r = g.renderer();
+    if !r.frame_mut().is_some_and(|f| f.terrain.is_some()) {
         return;
     }
     let named: Vec<_> = mesh.water_textures().into_iter().map(te_texture_named).collect();
-    ee_render::gx::ffi::with_renderer(|r| {
+    {
         let textures: Vec<_> = named
             .iter()
             .map(|n| {
@@ -145,7 +147,7 @@ fn wa_water_frame(mesh: &TerrainRender) {
         if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
             t.water = water_draw(mesh.plan(), &textures, &t.window, color);
         }
-    });
+    }
 }
 
 // ---- EEROGroundShadows
@@ -159,10 +161,10 @@ fn gs_tile_water(x: u32, y: u32) -> i32 {
     terrain.tile(x, y).water_info as i32
 }
 
-fn gs_effects() {
+fn gs_effects(g: &mut System) {
     // flush recorded ground shadows before the effects' ground queue (queue 2)
-    super::ro_models::scene_shadows(false);
-    super::effect_queues_draw(2);
+    super::ro_models::held::scene_shadows(g, false);
+    super::effect_queues_draw_in(g, super::EffectQueue::Ground);
 }
 
 /// The frame's static shadows (`mShadows2`) and unit shadows (`mUnits2`, not the submerged units nor those without a
@@ -209,7 +211,8 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 
 /// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on), then the
 /// effects' ground pass, by ee_gfx shadows.rs over the frame's lists.
-pub fn ground_shadows_render_scene() {
+/// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
+pub fn ground_shadows_render_scene(g: &mut System, quad: ee_render::gfx::raster::EeGfxModel) {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
     let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
@@ -224,12 +227,11 @@ pub fn ground_shadows_render_scene() {
         tile_water: &gs_tile_water,
         draw_effects: &gs_effects,
     };
-    super::ro_models::scene_shadows(true);
-    let quad = ee_render::gfx::shadows::shadow_model();
-    ee_render::gfx::shadows::render_scene(quad, scene.shadows, scene.units, &scene, |draws, f| {
-        raster().drawn(draws, f)
+    super::ro_models::held::scene_shadows(g, true);
+    ee_render::gfx::shadows::render_scene(g, quad, scene.shadows, scene.units, &scene, |g, draws, f| {
+        raster().drawn_in(g, draws, f)
     });
-    super::ro_models::scene_shadows(false);
+    super::ro_models::held::scene_shadows(g, false);
 }
 
 // ---- EEROTerrain
@@ -514,13 +516,14 @@ pub(crate) fn te_terrain_ripple(ripple: (ee_render::renderer::terrain::Ripple, f
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
-pub fn te_place_terrain() {
+pub fn te_place_terrain(g: &mut System) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport();
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog();
     let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
-    ee_render::gx::ffi::with_renderer(|r| {
+    let r = g.renderer();
+    {
         // (the lines' texture at the frame it shows: the area-effect texture's one)
         let resolved: Vec<_> = lines
             .iter()
@@ -541,20 +544,18 @@ pub fn te_place_terrain() {
                 }
             }
         }
-    });
+    }
 }
 
 /// The scene's camera and lights on the frame's sky (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
-pub fn te_place_sky() {
+pub fn te_place_sky(g: &mut System) {
     let (fade, cloud) = super::render_object::sky_lights();
     let viewport = super::rast::frame_viewport();
     let orthographic = orthographic();
-    ee_render::gx::ffi::with_renderer(|r| {
-        if let Some(sky) = r.frame_mut().and_then(|f| f.sky.as_mut()) {
-            ee_render::gfx::ro_terrain::place_sky(sky, &viewport, orthographic, fade, cloud);
-        }
-    });
+    if let Some(sky) = g.renderer().frame_mut().and_then(|f| f.sky.as_mut()) {
+        ee_render::gfx::ro_terrain::place_sky(sky, &viewport, orthographic, fade, cloud);
+    }
 }
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
@@ -588,21 +589,22 @@ pub(crate) fn area_effect_texture() -> ee_render::gfx::raster::EeGfxTexture {
 #[cfg(not(test))]
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
-fn te_draw() {
+fn te_draw(g: &mut System) {
     #[cfg(not(test))]
-    ee_render::renderer::system::with_system(|g| crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Terrain));
+    crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Terrain);
+    #[cfg(test)]
+    let _ = g;
 }
 
-fn te_effects() {
-    // SAFETY: the graphics thread's frame
-    super::effect_queues_draw(4);
+fn te_effects(g: &mut System) {
+    super::effect_queues_draw_in(g, super::EffectQueue::Terrain);
 }
 
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
 /// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
-pub fn terrain_render_scene() {
+pub fn terrain_render_scene(g: &mut System) {
     let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
-    ro_terrain::render_scene(&scene, |draws, f| raster().drawn(draws, f));
+    ro_terrain::render_scene(g, &scene, |g, draws, f| raster().drawn_in(g, draws, f));
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)

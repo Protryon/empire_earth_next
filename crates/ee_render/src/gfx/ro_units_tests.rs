@@ -1,9 +1,9 @@
 use super::*;
 use crate::gfx::raster::LogRaster;
 
-fn no_models(_: bool) {}
+fn no_models(_: &mut System, _: bool) {}
 
-fn no_effects() {}
+fn no_effects(_: &mut System) {}
 
 fn unit() -> EeGfxRenderUnit<'static> {
     let mut t = GeTransformation::IDENTITY;
@@ -251,12 +251,13 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
 fn the_scene_skips_the_rings_and_bars_in_cinematics() {
     let mut f = Frame::new(vec![unit()]);
     let log = std::cell::RefCell::new(Vec::new());
-    let effects = || log.borrow_mut().push("effects");
+    let effects = |_: &mut System| log.borrow_mut().push("effects");
     let mut s = f.scene();
     s.cinematic = true;
     s.draw_effects = &effects;
     let mut x = LogRaster { alpha_ref: 0.75, ..LogRaster::default() };
-    render_scene(&s, |draws, f| x.drawn(draws, f));
+    // in a held system, which nothing in the scene may lock again
+    crate::gfx::raster::no_system::held(|g| render_scene(&s, g, |_, draws, f| x.drawn(draws, f)));
     assert!(!x.calls.iter().any(|c| c.starts_with("depth")));
     assert_eq!(x.calls.last().unwrap(), "alpharef 0.75");
     assert_eq!(*log.borrow(), ["effects"]);

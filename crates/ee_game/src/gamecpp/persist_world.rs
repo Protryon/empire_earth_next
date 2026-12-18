@@ -65,16 +65,7 @@ impl<'a> PwCtx<'a> {
     }
 }
 
-/// `EEPWorldHelper::mScenarioManager` (after the tag; EESaveLoad.cpp's static_assert).
-fn scenario_of<'a>(helper: P) -> &'a mut P {
-    super::records::at_head_mut(helper, core::mem::size_of::<P>())
-}
-
-/// `&EEPWorldHelper::mTimeOfDay`: the plain members after the tag and the scenario manager (EESaveLoad.cpp's
-/// static_assert).
-fn fields(helper: P) -> *mut EePWorldHelperFields {
-    (helper + 2 * std::mem::size_of::<P>()) as *mut EePWorldHelperFields
-}
+use super::persistent::{set_world_scenario, with_world_fields, world_scenario};
 
 fn num_players() -> u32 {
     super::message::num_players()
@@ -100,14 +91,16 @@ fn world_unit(id: u32) -> P {
 /// `EEPWorldHelper()`: no teams, improvements, team lock and cheats allowed.
 pub(super) fn ee_gamecpp_pwh_init(helper: *mut c_void) {
     let helper = helper as P;
-    *scenario_of(helper) = 0;
+    set_world_scenario(helper, 0);
     super::teams::helper_new(helper);
-    *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0) = EePWorldHelperFields {
-        mUnitImprovementsAllowed: true,
-        mTeamsLocked: true,
-        mCheatsEnabled: true,
-        ..Default::default()
-    };
+    with_world_fields(helper, |f| {
+        *f = EePWorldHelperFields {
+            mUnitImprovementsAllowed: true,
+            mTeamsLocked: true,
+            mCheatsEnabled: true,
+            ..Default::default()
+        }
+    });
 }
 
 /// `EEPWorldHelper(EEWorld&)`: the world's teams, time of day, zoom, speed, limits, victory and cheat settings and id
@@ -120,23 +113,28 @@ pub(super) fn ee_gamecpp_pwh_from_world(
 ) {
     let helper = helper as P;
     let _ = world;
-    *scenario_of(helper) = 0;
-    let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    f.mTimeOfDay = crate::gamecpp::records::world_fields().mTimeOfDay;
-    f.mZoom = camera.zoom();
-    f.mGameSpeed = crate::gamecpp::records::world_rts().mGameSpeed;
-    f.mPopulationLimit = crate::gamecpp::records::world_rts().mPopulationLimit as u32;
-    f.mNumberOfWondersToWin = crate::gamecpp::records::world_fields().mNumberOfWondersToWin;
-    f.mC36 = 0;
+    set_world_scenario(helper, 0);
+    let (world, rts, zoom) =
+        (crate::gamecpp::records::world_fields(), crate::gamecpp::records::world_rts(), camera.zoom());
+    with_world_fields(helper, |f| {
+        f.mTimeOfDay = world.mTimeOfDay;
+        f.mZoom = zoom;
+        f.mGameSpeed = rts.mGameSpeed;
+        f.mPopulationLimit = rts.mPopulationLimit as u32;
+        f.mNumberOfWondersToWin = world.mNumberOfWondersToWin;
+        f.mC36 = 0;
+    });
     let ids = super::teams::helper_from_world(owner, helper);
-    let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    f.mVictoryEnabled = crate::gamecpp::records::world_fields().mVictoryEnabled;
-    f.mUnitImprovementsAllowed = crate::gamecpp::records::world_fields().mUnitImprovementsAllowed;
-    f.mTeamsLocked = crate::gamecpp::records::world_fields().mTeamsLocked;
-    f.mCheatsEnabled = crate::gamecpp::records::world_fields().mCheatsEnabled;
-    f.mTownIDCounter = ids.town;
-    f.mHerdIDCounter = ids.herd;
-    f.mUsingCarbon = crate::gamecpp::records::world_fields().mUsingCarbon;
+    let world = crate::gamecpp::records::world_fields();
+    with_world_fields(helper, |f| {
+        f.mVictoryEnabled = world.mVictoryEnabled;
+        f.mUnitImprovementsAllowed = world.mUnitImprovementsAllowed;
+        f.mTeamsLocked = world.mTeamsLocked;
+        f.mCheatsEnabled = world.mCheatsEnabled;
+        f.mTownIDCounter = ids.town;
+        f.mHerdIDCounter = ids.herd;
+        f.mUsingCarbon = world.mUsingCarbon;
+    });
 }
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
@@ -150,7 +148,17 @@ pub(super) fn ee_gamecpp_pwh_load(
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file));
     super::teams::helper_load(helper, major, minor, file);
-    let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
+    with_world_fields(helper, |f| load_fields(f, major, minor, file));
+    if EESaveHasLiveState(major, minor) {
+        let mut ctx = PwCtx::new(file.0, major, minor, destination.owner);
+        load_live(&mut ctx);
+    }
+    chat_log_io(file, false);
+    main_form_io(file, major, minor, false)
+}
+
+/// The helper's plain members as Load reads them (the Carbon flag from 0.239 on).
+fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: Pf) {
     file.read_ulong(&mut f.mNumberOfWondersToWin);
     file.read_f32(&mut f.mTimeOfDay);
     file.read_i8(&mut f.mC36);
@@ -168,12 +176,6 @@ pub(super) fn ee_gamecpp_pwh_load(
     } else {
         file.read_bool(&mut f.mUsingCarbon);
     }
-    if EESaveHasLiveState(major, minor) {
-        let mut ctx = PwCtx::new(file.0, major, minor, destination.owner);
-        load_live(&mut ctx);
-    }
-    chat_log_io(file, false);
-    main_form_io(file, major, minor, false)
 }
 
 #[cfg(not(test))]
@@ -223,7 +225,7 @@ pub(super) fn ee_gamecpp_pwh_save(
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file));
     super::teams::helper_save(helper, file);
-    let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
+    let f = with_world_fields(helper, |f| *f);
     file.write_ulong(f.mNumberOfWondersToWin);
     file.write_f32(f.mTimeOfDay);
     file.write_i8(f.mC36);
@@ -252,12 +254,12 @@ pub(super) fn ee_gamecpp_pwh_save(
 /// manager, if any).
 pub fn ee_gamecpp_pwh_restore(owner: &crate::sim_world::WorldCell, helper: *mut c_void, state: *mut c_void) {
     let (helper, st) = (helper as P, state as P);
-    let scenario = *scenario_of(helper);
+    let scenario = world_scenario(helper);
     if scenario != 0 {
         super::persist_save::set_scenario(owner, st, scenario);
     }
     super::teams::helper_to_state(helper);
-    let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
+    let f = with_world_fields(helper, |f| *f);
     crate::gamecpp::records::edit_state_options(st, |o| {
         o.mWondersForVictory = f.mNumberOfWondersToWin;
         o.mUnitLimit = f.mPopulationLimit;

@@ -13,7 +13,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::cell::Cell;
-use std::ffi::{c_void, CString};
+use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Mutex;
 
@@ -962,22 +962,20 @@ pub fn colors_load() -> i32 {
         mPixelDepth: 32,
         ..Default::default()
     };
-    let mut surface: *mut c_void = std::ptr::null_mut();
-    let created = super::gfxops_direct::create_surface(None, &mut description, &mut surface);
-    let surface = surface as P;
+    let (created, held) = super::gfxops_direct::create_surface(None, &mut description);
     verify(created == 0, 76);
     // the original's .tga as PNG (RUST_PLAN D9)
-    let loaded = super::gfxops_direct::load_texture(surface, DB_PALETTE);
+    let loaded = super::gfxops_direct::load_texture(held.as_ref().map(|held| held.shell()), DB_PALETTE);
     verify(loaded.is_ok(), 81);
     verify(loaded.is_ok(), 82);
     let result = loaded.unwrap_or_else(|error| error) as i64;
     verify(result == DB_OK, 84);
-    super::gfxops_direct::surface_lock(surface, true);
-    let pixels = super::surface_pixels(surface);
-    super::gfxops_direct::surface_lock(surface, false);
+    let pixels = held.as_ref().and_then(|held| locked_pixels(held.shell()));
     if result == DB_OK {
         let Some(pixels) = pixels else {
-            super::release_counted(surface);
+            if let Some(held) = held {
+                super::release_surface(held);
+            }
             verify(false, 84);
             return 1;
         };
@@ -992,8 +990,18 @@ pub fn colors_load() -> i32 {
         });
         *TERRAIN_COLORS.write().unwrap_or_else(|e| e.into_inner()) = colors.collect();
     }
-    super::release_counted(surface);
+    if let Some(held) = held {
+        super::release_surface(held);
+    }
     result as i32
+}
+
+/// The pixels of `surface`, locked for the read (the loaders' palette and volcano reads).
+pub(crate) fn locked_pixels(surface: ee_render::ge::cppobj::SurfaceShell) -> Option<Vec<u32>> {
+    super::gfxops_direct::surface_lock(surface, true);
+    let pixels = super::surface_pixels(surface);
+    super::gfxops_direct::surface_lock(surface, false);
+    pixels
 }
 
 /// EETerrainColorTable::Unload: every colour destroyed, the table emptied.

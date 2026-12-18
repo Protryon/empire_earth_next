@@ -74,7 +74,7 @@ fn minor() -> i64 {
 pub fn build_chunks() -> Vec<P> {
     let mut list = Vec::new();
     let checksum = super::persistent::new_checksum(false);
-    super::utilities::world_checksum(super::records::ref_mut(super::persistent::checksum_rust(checksum)));
+    super::persistent::with_checksum(checksum, super::utilities::world_checksum);
     list.push(checksum);
     let ui = super::records::user_interface();
     list.push(super::persistent::new_seed(ui.seed()));
@@ -106,27 +106,29 @@ pub fn build_chunks() -> Vec<P> {
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
 fn fill_header(name: &[u8], header: P, list: &[P]) {
     use ee_base::ustring as us;
-    let f = super::records::ref_mut(super::persist_parts::hdr(header));
     let players = super::message::num_players();
     #[cfg(not(test))]
     let scenario = crate::gamecpp::records::world_fields().mScenarioManager as P;
-    f.mName.assign_bytes(name);
-    f.mDescription.assign_str("No game description provided.");
-    f.mMajorVersion = major() as u32;
-    f.mMinorVersion = minor() as u32;
-    if f.mPlayerNames.is_allocated() {
-        f.mPlayerNames.assign(&us::UString::new());
-    }
-    for i in 1..players {
-        f.mPlayerNames.append_bytes(&super::player_name(super::records::g_player(i as usize)));
-        if i + 1 < players {
-            f.mPlayerNames.append_str(" ");
+    let names: Vec<Vec<u8>> = (1..players).map(|i| super::player_name(super::records::g_player(i as usize))).collect();
+    let date = super::persist_text::date_text();
+    super::persist_parts::edit_header(header, |f| {
+        f.mName.assign_bytes(name);
+        f.mDescription.assign_str("No game description provided.");
+        f.mMajorVersion = major() as u32;
+        f.mMinorVersion = minor() as u32;
+        if f.mPlayerNames.is_allocated() {
+            f.mPlayerNames.assign(&us::UString::new());
         }
-    }
-    f.mDate.assign_bytes(&super::persist_text::date_text());
-    let tags = super::persist_parts::hdr_tags(header);
-    tags.clear();
-    tags.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
+        for (k, player) in names.iter().enumerate() {
+            f.mPlayerNames.append_bytes(player);
+            if k + 1 < names.len() {
+                f.mPlayerNames.append_str(" ");
+            }
+        }
+        f.mDate.assign_bytes(&date);
+        f.mChunkTypes.clear();
+        f.mChunkTypes.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
+    });
     #[cfg(not(test))]
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
@@ -145,7 +147,8 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
         super::persist_parts::hdr_options(header),
         super::records::world_options_ptr(super::records::g_world()),
     );
-    f.mNumPlayers = crate::gamecpp::records::world_fields().mMaxPlayers as u32;
+    let max_players = crate::gamecpp::records::world_fields().mMaxPlayers as u32;
+    super::persist_parts::edit_header(header, |f| f.mNumPlayers = max_players);
 }
 
 /// `&gGameState`.
@@ -257,8 +260,7 @@ fn write_chunks(list: &[P], file: FileHandle) -> i64 {
 
 /// A live header's versions (major, minor).
 fn hdr_versions(header: P) -> (u32, u32) {
-    let f = super::persist_parts::hdr_mut(header);
-    (f.mMajorVersion, f.mMinorVersion)
+    super::persist_parts::with_header(header, |f| (f.mMajorVersion, f.mMinorVersion))
 }
 
 /// WriteSaveGame: a whole saved game (the header, then every chunk); the first error.
@@ -266,7 +268,7 @@ fn write_save(name: &[u8], time: u32, file: FileHandle, other: FileHandle) -> i6
     let header = super::persist_parts::Header::new();
     let list = SaveChunks(build_chunks());
     fill_header(name, header.0, &list.0);
-    super::persist_parts::hdr_mut(header.0).mChecksum = time;
+    super::persist_parts::edit_header(header.0, |f| f.mChecksum = time);
     let mut r = super::persist_parts::ee_gamecpp_hdr_save(header.0 as *mut c_void, file) as i64;
     if r == PF_OK {
         r = write_chunks(&list.0, other);
@@ -727,7 +729,7 @@ fn check_header(header: P, message: P, mut file: FileHandle) -> bool {
 }
 
 fn header_tags(header: P) -> Vec<i32> {
-    super::persist_parts::hdr_tags(header).clone()
+    super::persist_parts::hdr_tags(header)
 }
 
 /// `WriteSaveGame`'s C++ entry.
@@ -857,15 +859,9 @@ fn restore_persistents(
         match super::persistent::tag_of(item) as i64 {
             PS_TAG_CHECKSUM => {
                 // `st->mChecksum = *chunk` (ESChecksum's operator=)
-                let dst = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(
-                    st,
-                    super::global_objects::STATE_CHECKSUM,
-                );
-                let src = super::persistent::checksum_rust(c);
-                if !std::ptr::eq(dst, src) {
-                    super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(dst as P, 0)
-                        .clone_from(super::records::at_head_mut(src as P, 0));
-                }
+                // (the chunk owns its set: never the state's)
+                let set = super::persistent::with_checksum(c, |src| src.clone());
+                super::records::edit_state_checksum(st, |dst| dst.clone_from(&set));
             }
             PS_TAG_SEED => {
                 let value = super::persistent::seed_value(c) as i32;
@@ -985,7 +981,7 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
     if r == PF_OK {
         crate::gamecpp::records::edit_state(st, |r| r.mLocalPlayer = local);
         // GetPlayers: the same test GetLocalPlayerIndex passed, so its players
-        players = super::persist_parts::players(helper).clone();
+        players = super::persist_parts::players(helper);
         if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
             super::state::players_resize(players.len());
             crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);

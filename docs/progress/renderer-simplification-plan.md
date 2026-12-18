@@ -3141,3 +3141,125 @@ It is `Sync` (internal locks) because three parties use it:
   - Still per call: a list's record-time builds and reads (`raster_direct::with_live`, `scene`, `reference`,
     `dereference_built`, `ro_media`). They go with the effect queue draw slice, which hands the system to the
     recording too.
+- Round 5, the System slice, part 2 (r4-gfx): the effect queues drawn in the held graphics system.
+  - `effect_obj::queues_draw(system, pass)`: ee_game's `EffectQueuesDraw` locks the system once around the whole
+    pass.
+  - Each queued effect draws through `EeGfxRaster::drawn_in(system, ..)`. `DrawList<'s>` made with
+    `DrawList::held` builds and reads models in the held renderer, through a `RefCell` lent per call. Its reads
+    are the held renderer's scene state, and `replay_held` replays it there.
+  - The batches flush in the same system.
+  - The queued host's command textures are read from the held renderer's media before the pass. Before, they went
+    through `ro_media::live`, which locks.
+  - Lock audit of the pass, every path from `queues_draw`:
+    - the queued host: snapshot reads, `Gobj` reads (the model cache's lock, not the system's) and the settings;
+    - the effects' draw ops: the list and the host only;
+    - the table's reads: the render snapshot, the frame viewport, the environment, the DX7 capability flag (no GX
+      call), the plane models;
+    - `load_texture` (the texture library's lock, taken after the system's, as `raster_tables` takes it);
+    - the replay (part 1).
+  - Nothing reached locks the system again.
+  - Test guard: `gfx::raster::no_system::held` lends a stand-in system (a bare `Renderer`). The test builds'
+    `with_system`, `raster_direct::with_live` and `scene` fail inside it with the game's "locked again"
+    message.
+    - `a_held_list_builds_reads_and_replays_in_its_system_without_locking` covers a held list's build, read and
+      replay.
+    - `a_lock_inside_a_held_system_fails_the_test` proves the guard fires.
+  - Still locking per call, outside the passes:
+    - lists made by `EeGfxRaster::list`/`drawn`: the effects' steps, set-ups and loads, the render objects' media
+      loads, the terrain and units views;
+    - `ro_media::live`, `raster_direct::reference`/`dereference_built` (an effect's begin and release).
+  - Their callers are not handed the system yet: ro_views' and ro_units' frames, and the effect manager's update.
+- Round 6 (r4-gfx): the effect queue fill and the units' passes in the held graphics system, then typed items.
+  - `render_object::queue_effects(g, ..)`: the frame's Effects/FrameStarting arm locks once around it.
+    - `effect_obj::queues_fill(system, ..)` threads the system through `call_at`, so each effect's Queue list is a
+      held list (`drawn_in`).
+    - It also goes through `clear_queues` -> `destroy_removed` -> `destroy` -> `release_model`: a retired effect's
+      built models go back to the held tables.
+    - `call_op`, `step_at` and `queues_clear` keep the locking way (`None`).
+  - `ee_gamecpp_ru_draw(g, ..)` and `ee_gamecpp_ru_frame_done(g, ..)`: the Units/RenderScene and Units/FrameDone
+    arms lock once each.
+    - `units_lists::draw_lists(raster, system, ..)` uses `drawn_in`.
+    - `ro_units::render_scene(s, system, drawn)` hands the system to every list, to the models' block
+      (`models: fn(&mut System, bool)`, r4-gx's `ro_models::held::scene_models`) and to the effects' pass
+      (`draw_effects: &dyn Fn(&mut System)`: `flush_world2d(g)`, then `effect_queues_draw_in(g, 5)`).
+  - Lock audit of the new passes:
+    - the Queue ops' hosts: sim reads, the model cache and the media rows (graphic unload goes through the
+      model cache and GOBJ_HOST, not the system);
+    - a retired effect's release, now on the held tables;
+    - `ro_lists::with_view` (the render pools' lock, now taken inside the system's: single graphics thread);
+    - the scene's settings reads.
+    - The live 2D host's `command_texture` still uses `ro_media::live`. It is reached only from DrawPass4, which
+      the queued host (with its pre-read textures) answers.
+  - Tests: the queue test and the units-scene cinematics test run inside `no_system::held`.
+  - Typed items:
+    - `EffectBatchKind` names the effect batches. The `EE_GFX_BATCH_CAMERA/GROUND` numbers,
+      `EffectBatchKind::from_batch` and `batch_kind` are gone.
+    - `TagKind` is the tag point kind, with named constants.
+    - `confirm_goal` takes its tile as `[i32; 2]`.
+    - `area_effect` takes its spot as a `Ge2DPoint`.
+    - Track decals take `TrackAnimal` and a heading pair.
+    - The effect sweep's `Case` is a struct, and `GraphicEffect::set_kind` takes a `GraphicKind`.
+  - Still locking per call: the effects' steps, set-ups and loads (`call_op`, `step_at`), the effect manager's
+    update, `ro_media::live` (the terrain views, `shadow_model`), `raster_direct::reference` (an effect's begin).
+
+### Step (d), state at handoff (lane r4-gx, 2026-12-17, tip after 04217c2963)
+
+**Done.** The render-object passes take the graphics system once per arm and hand `&mut System` down:
+- In `rts/render_objects.rs` `pass`:
+  - the terrain preamble (sky and terrain placement, `Pass::Sky`);
+  - Terrain, GroundShadows, Water and Units RenderScene;
+  - Effects FrameStarting (r4-gfx's `queue_effects(g, ..)`) and SceneStarting;
+  - Units FrameDone and UI SceneStarting.
+- The gfx scenes `EeGfxTerrainScene<'_, C>` and `EeGfxShadowScene<'_, C>` take a caller context. Their raster replays are `drawn_in(g, ..)`.
+- Effect queues: `effect_queues_draw_in(g, EffectQueue::..)`, with the queue kind typed.
+- Scene blocks: `ro_models::held::scene_*`. Depth clears: `Rast::clear_z_on(gx, ..)`. The units' draw: r4-gfx's `ru_draw(g, ..)`.
+- `ro_models`' locking wrappers are gone: the eight draw wrappers, the three scene-block wrappers and `effect_queues_draw`.
+- The lobby frame (`render_iced_lobby`) holds the system across the frame.
+- The TextureLibrary and the ModelCache live in `media::GameMedia` (r4-dx7). The System's renderer is built with its textures.
+
+**Left: global entry points still called.**
+- `rts/graphics.rs` `render()` (game frame) takes the system per phase: `frame::begin`, `iced_ui::draw_frame`, `draw_pointer` and `frame::end`. The render-object passes between them each take it again (the `with_system` arms in `render_objects::pass`). Next: one `with_system` around the frame, then pass `g` into `pass`.
+- Water FrameStarting keeps `rast::scene` per call, so the world-terrain lock stays outside the system.
+- `with_renderer`:
+  - `ro_views`: `te_sky_meshes` and `te_terrain_frame` (four calls; FrameStarting);
+  - `render_object`: `frame_clocks_and_camera` (two) and `terrain_setup`;
+  - `rast::scene` (via `scene_in`);
+  - `ee_render`'s `gfx/raster_direct.rs`: raster tables and scene state.
+- `with_system`:
+  - raster replays in `effect_host` (volcano build), `screens/ui15a_direct` (arrow model) and `screens/obj_direct` (reference arrow);
+  - `ee_render`'s `gfx/raster.rs` `drawn` and `gfx/draw_list.rs`;
+  - `gx::ffi` re-exports `with_renderer`, and its `lock()` user.
+- `RawGx` (the unit GX that locks per call) is lent by `rts/graphics.rs` `with_lent_gx`:
+  - `gamecpp`: `app_direct_ops` (5), `gfxops_direct` (3), `startup` (4), `utilities` (2), `graphics`, `mod`, `render_to` and `texture_manager`;
+  - `screens/input_direct`;
+  - the `Release` queue's run.
+- `RawGx` is also used directly by `rast::with_dx7` / `with_dx7_base` and by `raster_restore_all`. `restore_surfaces` runs after the system is let go.
+- r4-ge's 153d3c4f4e changes `Release` to `Surface(HeldSurface)` and the trait to `Option<RasterizerId>`.
+- r4-dx7 asks that the Renderer keep the `Arc<ModelCache>` beside the textures when it is built from GameMedia. `raster_tables()` still reads `media::current().models` (TODO in `renderer/mod.rs`).
+
+**Agreed order.**
+1. `render()` holds the system for the whole game frame, and `pass` takes `g`. The FrameStarting callers above (`te_*`, `frame_clocks_and_camera`, `terrain_setup`) take `g`. Water FrameStarting's terrain lock moves before the frame's hold, or reads the scene from `g`.
+2. The remaining replay sites take `g` from their caller, or run under one `with_system` at their entry. Then `gfx::raster::drawn` (the locking form) goes.
+3. Retire `with_lent_gx` / `RawGx`: start-up, mode change and capture take the System from the frame driver or the start-up owner. `rast::with_dx7` takes a `gx`.
+4. The frame driver (`run_aoc` / `run_sim`) owns the `System` and the `GameMedia` (the Renderer keeps both Arcs) and hands them down.
+5. Delete the `OnceLock`, `lock()`, `with_system` / `with_renderer` and `gx::ffi`'s re-exports. Also delete `media::current()` / `install()`.
+
+### R4 lane r4-ge, round 9: GE surfaces and rasterizers typed end to end (2026-12-17, gated tip 153d3c4f4e)
+
+Done:
+- `cppobj::HeldSurface` (like `HeldTexture`: one owned reference, its address in an atomic).
+- The surface maker returns `(status, Option<HeldSurface>)`. The palette and volcano loaders and the tiled screen
+  capture (`CreatedSurface`) hold one. A viewport capture names its screen.
+- `ge_direct`'s lock, size, copy, PNG, save and text-unlock calls take shells. The graphics seam takes
+  `RasterizerId` and `SurfaceShell`. `Release::Surface` replaces `Release::Counted`.
+- `Shared`, `TextureShell` and `SurfaceShell::from_handle` are deleted: no address is turned back into a GE shell.
+  cppobj's `unsafe fn`s went from 3 to 0.
+
+Left of the proposal:
+- The graphics record's `mRasterizer` and `mSurface` are still raw pointers. They are only converted at the seam,
+  and `mSurface` is used for identity only (`raster_begin`'s check). They could become an `Option<RasterizerId>`
+  and be dropped, once step (d) settles the record.
+- The 0x407 message and `post_set_rasterizer` carry the rasterizer as a message integer. That is the thread
+  message's boundary.
+- ee_render's remaining untyped and int-dispatch functions outside gfx (dx7, renderer, gx, openformats) were the
+  fallback area, not started.

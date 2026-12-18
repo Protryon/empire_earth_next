@@ -410,6 +410,7 @@ thread_local! {
     static CALAMITIES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static STATES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static ENVIRONMENTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static STATE_CHECKSUMS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
 /// gGamePreferences.mSettings' plain members.
@@ -428,6 +429,8 @@ static CALAMITIES: RecordLock = RecordLock::new("the calamity records", &CALAMIT
 static STATES: RecordLock = RecordLock::new("the game state records", &STATES_HELD);
 /// Every environment manager's record (`EeEnvironmentFields`).
 static ENVIRONMENTS: RecordLock = RecordLock::new("the environment manager records", &ENVIRONMENTS_HELD);
+/// Every game state's checksum set (`EEGameState::mChecksum`, its `ESChecksum::mRust`) and the pointer to it.
+static STATE_CHECKSUMS: RecordLock = RecordLock::new("the game states' checksum sets", &STATE_CHECKSUMS_HELD);
 
 /// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
 /// object at PREFS_SETTINGS, so as aligned as the storage).
@@ -576,6 +579,23 @@ pub fn with_state<R>(st: usize, f: impl FnOnce(&ee_sim::records::EeGameStateFiel
 /// Change the plain members of the game state at `st`.
 pub fn edit_state<R>(st: usize, f: impl FnOnce(&mut ee_sim::records::EeGameStateFields) -> R) -> R {
     edit_record(&STATES, st, offset_of!(ee_sim::world::heads::GameStateHead, fields), f)
+}
+
+/// The checksum set of the game state at `st` (its address; made with the state, never replaced).
+fn state_checksum_set(st: usize) -> usize {
+    read_record(&STATE_CHECKSUMS, st, STATE_CHECKSUM, |set: &*mut ee_base::error::checksum::ErrorChecksum| {
+        set.expose_provenance()
+    })
+}
+
+/// Read the checksum set of the game state at `st` (`EEGameState::mChecksum`).
+pub fn with_state_checksum<R>(st: usize, f: impl FnOnce(&ee_base::error::checksum::ErrorChecksum) -> R) -> R {
+    read_record(&STATE_CHECKSUMS, state_checksum_set(st), 0, f)
+}
+
+/// Change the checksum set of the game state at `st`.
+pub fn edit_state_checksum<R>(st: usize, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
+    edit_record(&STATE_CHECKSUMS, state_checksum_set(st), 0, f)
 }
 
 /// A copy of the plain members of the game state at `st`.
@@ -1092,6 +1112,23 @@ mod tests {
         assert_eq!(edit_environment(m, |_| state_record(st).mNumPlayersMade), 4);
         ENVIRONMENTS_HELD.with(|held| assert_eq!(held.get(), 0));
         assert_eq!(environment.mWind, 2.5);
+    }
+
+    #[test]
+    fn a_states_checksum_set_is_borrowed_one_writer_at_a_time() {
+        let set = Box::new(ee_base::error::checksum::ErrorChecksum::new(true));
+        // a state's storage up to and including its `mChecksum` pointer
+        let mut state = vec![0usize; STATE_CHECKSUM / size_of::<usize>() + 1];
+        state[STATE_CHECKSUM / size_of::<usize>()] = std::ptr::from_ref(&*set).expose_provenance();
+        let st = state.as_ptr().expose_provenance();
+        edit_state_checksum(st, |c| c.push(b"one", 7));
+        assert_eq!(with_state_checksum(st, |c| c.total()), 7);
+        assert!(with_state_checksum(st, |a| with_state_checksum(st, |b| a.total() == b.total())));
+        assert!(std::panic::catch_unwind(|| edit_state_checksum(st, |_| with_state_checksum(st, |_| ()))).is_err());
+        // a separate family from the state records
+        assert_eq!(edit_state_checksum(st, |c| with_state(st, |_| c.total())), 7);
+        STATE_CHECKSUMS_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(set.entries.len(), 1);
     }
 
     #[test]

@@ -10,7 +10,6 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::world::game_hooks::GameWorld;
-use std::ffi::c_void;
 
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
@@ -277,22 +276,20 @@ pub fn ee_gamecpp_fx_volcano_build(
         mPixelDepth: 32,
         mNoAlpha: false,
     };
-    let mut surface_ptr: *mut c_void = std::ptr::null_mut();
-    let created = super::gfxops_direct::create_surface(None, &mut description, &mut surface_ptr);
-    let surface = surface_ptr as P;
+    let (created, held) = super::gfxops_direct::create_surface(None, &mut description);
     crate::gamecpp::gameops_direct::verify(0, &[(created == 0) as i64, 233], &[]);
-    let loaded = super::gfxops_direct::load_texture(surface, c"textures\\Volcano.png");
+    let loaded = super::gfxops_direct::load_texture(held.as_ref().map(|held| held.shell()), c"textures\\Volcano.png");
     crate::gamecpp::gameops_direct::verify(0, &[loaded.is_ok() as i64, 238], &[]);
     crate::gamecpp::gameops_direct::verify(0, &[loaded.is_ok() as i64, 239], &[]);
     // BuildModel historically returns the lookup status even when decoding fails.
     let result = loaded.err().unwrap_or(0);
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 241], &[]);
-    super::gfxops_direct::surface_lock(surface, true);
-    let pixels = super::surface_pixels(surface).unwrap_or_default();
-    super::gfxops_direct::surface_lock(surface, false);
+    let pixels = held.as_ref().and_then(|held| super::db_media::locked_pixels(held.shell())).unwrap_or_default();
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
     ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
-    super::release_counted(surface);
+    if let Some(held) = held {
+        super::release_surface(held);
+    }
     let table = super::ro_raster::raster_table();
     let mut x = table.list(false);
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
@@ -449,7 +446,7 @@ pub fn ee_gamecpp_fx_emitter_sound(
 /// The goal a state-0 confirmation shows: the last goal of the unit's goal queue as a location goal (on the tile at
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
-pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty: i32) -> EeGfxConfirmGoal {
+pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2]) -> EeGfxConfirmGoal {
     let unit = head(ask).unit.handle() as P;
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
@@ -568,9 +565,10 @@ pub fn ee_gamecpp_fx_damaged_tick(
             Some((model.raw(), complex.complex.mAnimation, owner))
         })
         .expect("live damaged unit");
-        let kind = token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind as i64;
+        let kind =
+            ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
         let list = ee_render::gfx::effect_reads::Gobj(model)
-            .tag_points(animation as usize, kind as i32)
+            .tag_points(animation as usize, kind)
             .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);
         tick.tag_count = if list != 0 {
             super::records::at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(list, 0).len() as u32

@@ -47,9 +47,10 @@ fn display(text: i64, cancel: bool, flag: bool) {
 /// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
 fn set_header_versions(header: P) {
     let (major, minor) = (super::global_objects::kSaveGameMajorVersion, super::global_objects::kSaveGameMinorVersion);
-    let f = super::records::ref_mut(super::persist_parts::hdr(header));
-    f.mMajorVersion = major;
-    f.mMinorVersion = minor;
+    super::persist_parts::edit_header(header, |f| {
+        f.mMajorVersion = major;
+        f.mMinorVersion = minor;
+    });
 }
 
 /// Send a saved game or scenario to the client occupying this lobby slot.
@@ -60,8 +61,7 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
         let loaded = super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file) == 0;
         if loaded && !crate::gamecpp::records::lobby_options().mIsMultiplayer {
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
-            // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
-            let checksum = super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum as u32;
+            let checksum = super::persist_parts::with_header(header.0, |f| f.mChecksum);
             if let Some(s) = n(f).server {
                 // (nothing waits on the transfer's id; a slot that takes none gets no file)
                 s.xfer_file_to_client(file, checksum, send_to).ok();
@@ -115,8 +115,7 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> Option<FileHandle>
         let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
         super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file);
-        // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
-        if super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum == size {
+        if super::persist_parts::with_header(header.0, |f| f.mChecksum) == size {
             false
         } else {
             sd::file_delete_on_disk(file);

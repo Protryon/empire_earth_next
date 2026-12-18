@@ -193,6 +193,8 @@ impl Renderer {
             scene: &mut self.scene_state,
             model_store: Some(&mut self.model_store),
             media: &mut self.ro_media,
+            // TODO(r4-gx): the renderer's own once it is built from the session's GameMedia
+            models: &crate::media::current().models,
         }
     }
 

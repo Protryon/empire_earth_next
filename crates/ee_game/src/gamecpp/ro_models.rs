@@ -1,50 +1,9 @@
 //! The units' scene's models through the wgpu renderer (docs/progress/renderer-simplification-plan.md
-//! R3.4 / R4.1b). Around each scene block it asks [`scene_models`] / [`scene_shadows`] / [`scene_effects`] to record
-//! (true) and draw what was recorded (false). In between, each model draw ([`record`]) walks the renderer-owned
-//! [`ee_render::renderer::model_store::ModelStore`] directly (preloaded glTF hierarchies + synced procedural models).
-//! The raster table's replay, which holds the graphics system, calls [`held`]'s; the others lock it once per call.
-
-#[cfg(not(test))]
-use ee_render::renderer::system::with_system;
-
-/// The ground shadows' block begins (true: record from now when the new renderer draws the ground shadows) or ends
-/// (false: what was recorded is drawn now, `Pass::Shadows`, before the effects' ground queue).
-pub fn scene_shadows(on: bool) {
-    #[cfg(not(test))]
-    live::scene_shadows(on);
-    #[cfg(test)]
-    let _ = on;
-}
-
-/// The units' scene's models' block begins (true: record from now when the new renderer draws the models) or ends
-/// (false: what was recorded is drawn now, `Pass::Models`, between the classic draws before and after it).
-pub fn scene_models(on: bool) {
-    #[cfg(not(test))]
-    live::scene_models(on);
-    #[cfg(test)]
-    let _ = on;
-}
-
-/// The effects' block begins (true: record quad batches and 3D effect models when the new renderer draws effects) or
-/// ends (false: what was recorded is drawn now, `Pass::Effects`, in submission order).
-pub fn scene_effects(on: bool) {
-    #[cfg(not(test))]
-    live::scene_effects(on);
-    #[cfg(test)]
-    let _ = on;
-}
-
-/// Records a flushed effect quad batch (`batch_draw`) into `Pass::Effects`.
-pub fn record_batch(
-    batch: ee_render::renderer::effects::EffectBatchKind,
-    vertices: &[ee_render::renderer::effects::EffectVertex],
-    texture: ee_render::gfx::raster::EeGfxTexture,
-) {
-    #[cfg(not(test))]
-    with_system(|g| held::record_batch(g, batch, vertices, texture));
-    #[cfg(test)]
-    let _ = (batch, vertices, texture);
-}
+//! R3.4 / R4.1b). Around each scene block it asks [`held::scene_models`] / [`held::scene_shadows`] /
+//! [`held::scene_effects`] to record (true) and draw what was recorded (false). In between, each model draw
+//! ([`held::record`]) walks the renderer-owned [`ee_render::renderer::model_store::ModelStore`] directly (preloaded
+//! glTF hierarchies + synced procedural models).
+//! The draws are [`held`]'s, for callers that hold the graphics system.
 
 /// The renderer's texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load` asks, sampled
 /// with the stage it asks for: the raster table's `load_texture` (R4.5b step 5 part 2: the texture manager's
@@ -83,86 +42,36 @@ pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId)
     let _ = texture;
 }
 
-/// Records a model draw of the active scene (`model_draw(model, detail)`). Returns `false` when no scene block is
-/// currently recording (so standalone callers draw immediately via [`draw_model`]).
-pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
-    #[cfg(not(test))]
-    return with_system(|g| held::record(g, model, detail));
-    #[cfg(test)]
-    {
-        let _ = (model, detail);
-        false
-    }
-}
-
-/// Draws a single standalone model through `Pass::Models`. Used by standalone `ro_raster::model_draw` callers.
-pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, orthographic: bool) {
-    #[cfg(not(test))]
-    with_system(|g| held::draw_model(g, model, detail, orthographic));
-    #[cfg(test)]
-    let _ = (model, detail, orthographic);
-}
-
-/// R3.7 in-world 2D bar slot update (`Pass::World2d`).
-pub fn bar_set(
-    slot: ee_render::renderer::world2d::BarSlot,
-    rect: Option<ee_base::math::types::GeRectangle>,
-    colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
-) {
-    #[cfg(not(test))]
-    with_system(|g| held::bar_set(g, slot, rect, colors));
-    #[cfg(test)]
-    let _ = (slot, rect, colors);
-}
-
-/// R3.7 in-world 2D bar draw (`Pass::World2d`).
-pub fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) {
-    #[cfg(not(test))]
-    with_system(|g| held::bar_draw(g, slot));
-    #[cfg(test)]
-    let _ = slot;
-}
-
-/// R3.7 in-world 2D building placement lines (`Pass::World2d`).
-pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine], start_u: f32, end_u: f32) {
-    #[cfg(not(test))]
-    with_system(|g| held::record_placement_lines(g, lines, start_u, end_u));
-    #[cfg(test)]
-    let _ = (lines, start_u, end_u);
-}
-
-/// An effect's screen line (the raster table's `screen_line`: the marching order's line), from `from` to `to` in the
-/// scene viewport's pixels, fading from `opacity0` to `opacity1`, drawn now through `Pass::World2d`.
-pub fn record_effect_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
-    #[cfg(not(test))]
-    return with_system(|g| held::record_effect_line(g, x0, y0, x1, y1, opacity0, opacity1));
-    #[cfg(test)]
-    {
-        let _ = (x0, y0, x1, y1, opacity0, opacity1);
-        0
-    }
-}
-
-/// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text, `Pass::World2d`).
-pub fn record_label(
-    text: &[u8],
-    x: f32,
-    y: f32,
-    color: [f32; 3],
-    font_kind: u8,
-    clips: &[ee_base::math::types::GeRectangle],
-) {
-    #[cfg(not(test))]
-    with_system(|g| held::record_label(g, text, x, y, color, font_kind, clips));
-    #[cfg(test)]
-    let _ = (text, x, y, color, font_kind, clips);
-}
-
-/// The draws above for a caller that holds the graphics system (the raster table's replay): nothing here locks it.
+/// The models' and the in-world 2D draws, for a caller that holds the graphics system (the raster table's replay, the
+/// iced frame): nothing here locks it.
 pub mod held {
     use ee_render::renderer::system::System;
 
-    /// [`super::record_batch`].
+    /// [`super::scene_shadows`] on the held system.
+    pub fn scene_shadows(g: &mut System, on: bool) {
+        #[cfg(not(test))]
+        super::live::block(g, on, ee_render::renderer::RecordTarget::Shadows, ee_render::renderer::Pass::Shadows);
+        #[cfg(test)]
+        let _ = (g, on);
+    }
+
+    /// [`super::scene_models`] on the held system.
+    pub fn scene_models(g: &mut System, on: bool) {
+        #[cfg(not(test))]
+        super::live::block(g, on, ee_render::renderer::RecordTarget::Models, ee_render::renderer::Pass::Models);
+        #[cfg(test)]
+        let _ = (g, on);
+    }
+
+    /// [`super::scene_effects`] on the held system.
+    pub fn scene_effects(g: &mut System, on: bool) {
+        #[cfg(not(test))]
+        super::live::block(g, on, ee_render::renderer::RecordTarget::Effects, ee_render::renderer::Pass::Effects);
+        #[cfg(test)]
+        let _ = (g, on);
+    }
+
+    /// Records a flushed effect quad batch (`batch_draw`) into `Pass::Effects`.
     pub fn record_batch(
         g: &mut System,
         batch: ee_render::renderer::effects::EffectBatchKind,
@@ -175,7 +84,8 @@ pub mod held {
         let _ = (g, batch, vertices, texture);
     }
 
-    /// [`super::record`].
+    /// Records a model draw of the active scene (`model_draw(model, detail)`). Returns `false` when no scene block is
+    /// currently recording (so standalone callers draw immediately via [`held::draw_model`]).
     pub fn record(g: &mut System, model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
         #[cfg(not(test))]
         return super::live::record(g, model, detail);
@@ -186,7 +96,7 @@ pub mod held {
         }
     }
 
-    /// [`super::draw_model`].
+    /// Draws a single standalone model through `Pass::Models`. Used by standalone `ro_raster::model_draw` callers.
     pub fn draw_model(g: &mut System, model: ee_render::gfx::raster::EeGfxModel, detail: f32, orthographic: bool) {
         #[cfg(not(test))]
         super::live::draw_model(g, model, detail, orthographic);
@@ -194,7 +104,7 @@ pub mod held {
         let _ = (g, model, detail, orthographic);
     }
 
-    /// [`super::bar_set`].
+    /// R3.7 in-world 2D bar slot update (`Pass::World2d`).
     pub fn bar_set(
         g: &mut System,
         slot: ee_render::renderer::world2d::BarSlot,
@@ -207,7 +117,7 @@ pub mod held {
         let _ = (g, slot, rect, colors);
     }
 
-    /// [`super::bar_draw`].
+    /// R3.7 in-world 2D bar draw (`Pass::World2d`).
     pub fn bar_draw(g: &mut System, slot: ee_render::renderer::world2d::BarSlot) {
         #[cfg(not(test))]
         super::live::bar_draw(g, slot);
@@ -215,7 +125,7 @@ pub mod held {
         let _ = (g, slot);
     }
 
-    /// [`super::record_placement_lines`].
+    /// R3.7 in-world 2D building placement lines (`Pass::World2d`).
     pub fn record_placement_lines(
         g: &mut System,
         lines: &[ee_render::gfx::raster::EeGfxScreenLine],
@@ -228,7 +138,8 @@ pub mod held {
         let _ = (g, lines, start_u, end_u);
     }
 
-    /// [`super::record_effect_line`].
+    /// An effect's screen line (the raster table's `screen_line`: the marching order's line), from `from` to `to` in the
+    /// scene viewport's pixels, fading from `opacity0` to `opacity1`, drawn now through `Pass::World2d`.
     #[allow(clippy::too_many_arguments)] // the raster table's `screen_line`
     pub fn record_effect_line(g: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
         #[cfg(not(test))]
@@ -266,7 +177,7 @@ pub mod held {
         let _ = (g, segments);
     }
 
-    /// [`super::record_label`].
+    /// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text, `Pass::World2d`).
     #[allow(clippy::too_many_arguments)] // the raster table's `label`
     pub fn record_label(
         g: &mut System,
@@ -345,10 +256,9 @@ pub(crate) fn selection_box_segments(points: &[f32]) -> Option<&[[f32; 4]; 8]> {
 #[cfg(not(test))]
 mod live {
     use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
-    use ee_render::gx::ffi::with_renderer;
     use ee_render::model_cache::cache;
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
-    use ee_render::renderer::system::{with_system, System};
+    use ee_render::renderer::system::System;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::texture_files::{self, TextureRequest};
     use ee_render::renderer::textures::{
@@ -370,70 +280,54 @@ mod live {
 
     /// A scene block's recording begins: `target` from now, its camera, viewport and sampler set from the frame's
     /// view.
-    fn begin_block(target: RecordTarget) {
+    fn begin_block(g: &mut System, target: RecordTarget) {
         let viewport = rast::frame_viewport();
         let orthographic = render_object::orthographic();
         let sampler = current_sampler();
-        with_renderer(|r| {
-            r.set_recording(target);
-            if r.recording() != target {
-                return;
+        let r = g.renderer();
+        r.set_recording(target);
+        if r.recording() != target {
+            return;
+        }
+        let r_ = viewport.view_rectangle;
+        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
+        let (camera_inverse, camera_to_clip) = scene_matrices(&viewport, orthographic);
+        let (_, _, Some(f)) = r.models_parts() else { return };
+        match target {
+            RecordTarget::Shadows => {
+                (f.shadows.draws.camera_inverse, f.shadows.draws.camera_to_clip) = (camera_inverse, camera_to_clip);
+                f.shadows.draws.viewport = pixels;
+                f.shadows.sampler = sampler;
             }
-            let r_ = viewport.view_rectangle;
-            let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-            let (camera_inverse, camera_to_clip) = scene_matrices(&viewport, orthographic);
-            let (_, _, Some(f)) = r.models_parts() else { return };
-            match target {
-                RecordTarget::Shadows => {
-                    (f.shadows.draws.camera_inverse, f.shadows.draws.camera_to_clip) = (camera_inverse, camera_to_clip);
-                    f.shadows.draws.viewport = pixels;
-                    f.shadows.sampler = sampler;
-                }
-                RecordTarget::Models => {
-                    (f.models.camera_inverse, f.models.camera_to_clip) = (camera_inverse, camera_to_clip);
-                    f.models.viewport = pixels;
-                    f.model_sampler = sampler;
-                }
-                RecordTarget::Effects => {
-                    (f.effects.models.camera_inverse, f.effects.models.camera_to_clip) =
-                        (camera_inverse, camera_to_clip);
-                    f.effects.models.viewport = pixels;
-                    f.effects.sampler = sampler;
-                }
-                RecordTarget::None => {}
+            RecordTarget::Models => {
+                (f.models.camera_inverse, f.models.camera_to_clip) = (camera_inverse, camera_to_clip);
+                f.models.viewport = pixels;
+                f.model_sampler = sampler;
             }
-        });
-    }
-
-    /// A scene block ends: what `target` recorded is drawn now, by `pass`.
-    fn end_block(target: RecordTarget, pass: Pass) {
-        with_system(|g| {
-            let r = g.renderer();
-            if r.recording() == target {
-                r.set_recording(RecordTarget::None);
-                crate::rts::frame::run_pass(g, pass);
+            RecordTarget::Effects => {
+                (f.effects.models.camera_inverse, f.effects.models.camera_to_clip) = (camera_inverse, camera_to_clip);
+                f.effects.models.viewport = pixels;
+                f.effects.sampler = sampler;
             }
-        });
-    }
-
-    fn block(on: bool, target: RecordTarget, pass: Pass) {
-        if on {
-            begin_block(target);
-        } else {
-            end_block(target, pass);
+            RecordTarget::None => {}
         }
     }
 
-    pub(super) fn scene_shadows(on: bool) {
-        block(on, RecordTarget::Shadows, Pass::Shadows);
+    /// A scene block ends: what `target` recorded is drawn now, by `pass`.
+    fn end_block(g: &mut System, target: RecordTarget, pass: Pass) {
+        let r = g.renderer();
+        if r.recording() == target {
+            r.set_recording(RecordTarget::None);
+            crate::rts::frame::run_pass(g, pass);
+        }
     }
 
-    pub(super) fn scene_models(on: bool) {
-        block(on, RecordTarget::Models, Pass::Models);
-    }
-
-    pub(super) fn scene_effects(on: bool) {
-        block(on, RecordTarget::Effects, Pass::Effects);
+    pub(super) fn block(g: &mut System, on: bool, target: RecordTarget, pass: Pass) {
+        if on {
+            begin_block(g, target);
+        } else {
+            end_block(g, target, pass);
+        }
     }
 
     pub(super) fn record_batch(

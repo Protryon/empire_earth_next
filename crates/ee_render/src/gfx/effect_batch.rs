@@ -26,9 +26,6 @@ use crate::renderer::built_models::ModelCounts;
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 use crate::renderer::scene_state::SceneState;
 
-/// The batches `batch_quad` and `batch_draw` name: the camera batch, the ground batch.
-pub const EE_GFX_BATCH_CAMERA: u32 = 0;
-pub const EE_GFX_BATCH_GROUND: u32 = 1;
 /// A batch's vertices (0x200 quads: its polygon array holds two triangles a quad).
 pub const EE_GFX_BATCH_VERTICES: u32 = 0x800;
 
@@ -60,12 +57,12 @@ fn batches() -> std::sync::MutexGuard<'static, Batches> {
     BATCHES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn get(which: u32) -> Batch {
-    batches().state[which as usize]
+fn get(kind: EffectBatchKind) -> Batch {
+    batches().state[slot(kind)]
 }
 
-fn with(which: u32, f: impl FnOnce(&mut Batch)) {
-    f(&mut batches().state[which as usize])
+fn with(kind: EffectBatchKind, f: impl FnOnce(&mut Batch)) {
+    f(&mut batches().state[slot(kind)])
 }
 
 /// A quad's four vertices as a batch's coloured vertex array stored them (`SetVertex(color, point, normal,
@@ -80,11 +77,12 @@ pub fn quad_vertices(q: &EeGfxEffectQuad) -> [EffectVertex; 4] {
     })
 }
 
-/// A batch's place in [`Batches`]' arrays (`EE_GFX_BATCH_CAMERA`, `EE_GFX_BATCH_GROUND`).
+/// A batch's place in [`Batches`]' arrays and its number in the original (`EE_GFX_BATCH_CAMERA` 0,
+/// `EE_GFX_BATCH_GROUND` 1).
 fn slot(kind: EffectBatchKind) -> usize {
     match kind {
-        EffectBatchKind::CameraAdditive => EE_GFX_BATCH_CAMERA as usize,
-        EffectBatchKind::GroundBlended => EE_GFX_BATCH_GROUND as usize,
+        EffectBatchKind::CameraAdditive => 0,
+        EffectBatchKind::GroundBlended => 1,
     }
 }
 
@@ -107,26 +105,25 @@ pub fn with_vertices<R>(kind: EffectBatchKind, count: u32, f: impl FnOnce(&[Effe
     result
 }
 
-/// Whether a batch holds quads still to draw (what [`BatchRecorder::flush_all`] would draw).
-pub fn pending() -> bool {
-    get(EE_GFX_BATCH_GROUND).count != 0 || get(EE_GFX_BATCH_CAMERA).count != 0
-}
-
 /// The batches' vertices freed (the original deleted its arrays with the graphics).
 pub fn release_vertices() {
     batches().vertices = [Vec::new(), Vec::new()];
 }
 
+/// The batches in the original's order: the camera batch, the ground batch.
+const BOTH: [EffectBatchKind; 2] = [EffectBatchKind::CameraAdditive, EffectBatchKind::GroundBlended];
+
 /// `BeginEffectBatches` (0x102724): both batches empty with `texture`. (The original referenced the GE texture for
 /// each batch and `EndEffectBatches` dropped both: the renderer's texture needs neither.)
 pub fn begin(texture: EeGfxTexture) {
-    with(EE_GFX_BATCH_CAMERA, |b| b.texture = texture);
-    with(EE_GFX_BATCH_GROUND, |b| b.texture = texture);
-    for which in [EE_GFX_BATCH_CAMERA, EE_GFX_BATCH_GROUND] {
-        with(which, |b| b.count = 0);
+    for kind in BOTH {
+        with(kind, |b| b.texture = texture);
     }
-    for which in [EE_GFX_BATCH_CAMERA, EE_GFX_BATCH_GROUND] {
-        with(which, |b| b.alpha_ref = 1.0);
+    for kind in BOTH {
+        with(kind, |b| b.count = 0);
+    }
+    for kind in BOTH {
+        with(kind, |b| b.alpha_ref = 1.0);
     }
 }
 
@@ -225,33 +222,32 @@ impl<'a> BatchRecorder<'a> {
             Target::Log(..) => GeTransformation::IDENTITY,
         }
     }
-    /// `quad`'s four vertices into batch `which` from `index` on.
-    fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32) {
+    /// `quad`'s four vertices into batch `kind` from `index` on.
+    fn batch_quad(&mut self, kind: EffectBatchKind, quad: &EeGfxEffectQuad, index: u32) {
         match &mut self.target {
-            Target::Live { .. } => store_quad(batch_kind(which), quad, index),
+            Target::Live { .. } => store_quad(kind, quad, index),
             #[cfg(test)]
-            Target::Log(lines, _) => lines.push(format!("batch quad {which} {index}")),
+            Target::Log(lines, _) => lines.push(format!("batch quad {} {index}", slot(kind))),
         }
     }
-    /// Batch `which`'s first `count` vertices drawn in `texture`.
-    fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) {
+    /// Batch `kind`'s first `count` vertices drawn in `texture`.
+    fn batch_draw(&mut self, kind: EffectBatchKind, count: u32, texture: EeGfxTexture) {
         match &mut self.target {
             Target::Live { table, system } => {
-                let kind = batch_kind(which);
                 with_vertices(kind, count, |vertices| (table.batch_draw)(system, kind, vertices, texture));
             }
             #[cfg(test)]
-            Target::Log(lines, _) => lines.push(format!("batch draw {which} {count} {}", texture.log_value())),
+            Target::Log(lines, _) => lines.push(format!("batch draw {} {count} {}", slot(kind), texture.log_value())),
         }
     }
 
     /// `FlushEffectBatch` (0x103db7, the camera batch: additive, no fog, no culling, z test only, white light) and
     /// `FlushEffectGroundBatch` (0x103ea6: alpha-blended, prelit), each then empty.
-    pub fn flush(&mut self, which: u32) {
-        let b = get(which);
+    pub fn flush(&mut self, kind: EffectBatchKind) {
+        let b = get(kind);
         let culling = self.scene(|s| s.culling);
         self.set_culling(CULL_NONE);
-        let camera = which == EE_GFX_BATCH_CAMERA;
+        let camera = kind == EffectBatchKind::CameraAdditive;
         let fog = if camera {
             let fog = self.scene(|s| s.fog_state);
             self.set_fog(0);
@@ -269,12 +265,12 @@ impl<'a> BatchRecorder<'a> {
             self.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
             self.lighting(EeGfxLighting::Prelit);
         }
-        self.batch_draw(which, b.count, b.texture);
+        self.batch_draw(kind, b.count, b.texture);
         if camera {
             self.set_fog(fog);
         }
         self.set_culling(culling);
-        with(which, |b| {
+        with(kind, |b| {
             b.count = 0;
             b.alpha_ref = 1.0;
         });
@@ -282,29 +278,28 @@ impl<'a> BatchRecorder<'a> {
 
     /// `FlushEffectBatches` (0x103f64): what the ground batch and then the camera batch still hold.
     pub fn flush_all(&mut self) {
-        if get(EE_GFX_BATCH_GROUND).count != 0 {
-            self.flush(EE_GFX_BATCH_GROUND);
-        }
-        if get(EE_GFX_BATCH_CAMERA).count != 0 {
-            self.flush(EE_GFX_BATCH_CAMERA);
+        for kind in [EffectBatchKind::GroundBlended, EffectBatchKind::CameraAdditive] {
+            if get(kind).count != 0 {
+                self.flush(kind);
+            }
         }
     }
 
     /// One quad into a batch: drawn first when full, its alpha reference kept when smaller, its four vertices set.
-    fn add(&mut self, which: u32, alpha_ref: f32, quad: impl FnOnce(&Self) -> EeGfxEffectQuad) {
-        let mut index = get(which).count;
+    fn add(&mut self, kind: EffectBatchKind, alpha_ref: f32, quad: impl FnOnce(&Self) -> EeGfxEffectQuad) {
+        let mut index = get(kind).count;
         if index == EE_GFX_BATCH_VERTICES {
-            self.flush(which);
+            self.flush(kind);
             index = 0;
         }
-        with(which, |b| {
+        with(kind, |b| {
             if alpha_ref < b.alpha_ref {
                 b.alpha_ref = alpha_ref;
             }
         });
         let quad = quad(self);
-        self.batch_quad(which, &quad, index);
-        with(which, |b| b.count += 4);
+        self.batch_quad(kind, &quad, index);
+        with(kind, |b| b.count += 4);
     }
 
     /// `GetEffectFogFactor` (0x1030c8) under the scene's fog state `fog`: its attributes read only when linear.
@@ -327,15 +322,15 @@ impl<'a> BatchRecorder<'a> {
             SpriteKind::Glow => {
                 let state = self.scene(|s| s.fog_state);
                 let fog = self.fog_factor(&p, state);
-                self.add(EE_GFX_BATCH_CAMERA, alpha_ref, |x| {
+                self.add(EffectBatchKind::CameraAdditive, alpha_ref, |x| {
                     let (yaw, pitch) = x.yaw_pitch();
                     effects::glow_sprite(p, color, rotation, size, alpha, brightness, fog, yaw, pitch)
                 });
             }
-            SpriteKind::Ground => self.add(EE_GFX_BATCH_GROUND, alpha_ref, |_| {
+            SpriteKind::Ground => self.add(EffectBatchKind::GroundBlended, alpha_ref, |_| {
                 effects::ground_sprite(p, color, rotation, size, [alpha; 4], brightness)
             }),
-            SpriteKind::Blended => self.add(EE_GFX_BATCH_GROUND, alpha_ref, |x| {
+            SpriteKind::Blended => self.add(EffectBatchKind::GroundBlended, alpha_ref, |x| {
                 let (yaw, pitch) = x.yaw_pitch();
                 effects::blended_sprite(p, color, rotation, size, alpha, brightness, yaw, pitch)
             }),
@@ -345,7 +340,7 @@ impl<'a> BatchRecorder<'a> {
     /// `AddGroundQuad` (0x103634): a ground quad with an opacity a corner.
     pub fn ground_quad(&mut self, q: &GroundQuad) {
         let q = *q;
-        self.add(EE_GFX_BATCH_GROUND, q.alpha_ref, |_| {
+        self.add(EffectBatchKind::GroundBlended, q.alpha_ref, |_| {
             effects::ground_sprite(q.center, q.color, q.yaw, q.size, q.heights, q.brightness)
         });
     }
@@ -355,15 +350,10 @@ impl<'a> BatchRecorder<'a> {
         let s = *s;
         let origin = EeGfxTexCoord { u: s.offset.0, v: s.offset.1 };
         let extent = EeGfxTexCoord { u: s.size.0, v: s.size.1 };
-        self.add(EE_GFX_BATCH_GROUND, s.alpha_ref, |_| {
+        self.add(EffectBatchKind::GroundBlended, s.alpha_ref, |_| {
             effects::ground_strip(s.from, s.to, s.width, s.color, origin, extent, s.alpha, s.brightness)
         });
     }
-}
-
-/// A batch's kind by its number (`EE_GFX_BATCH_CAMERA`, `EE_GFX_BATCH_GROUND`).
-fn batch_kind(which: u32) -> EffectBatchKind {
-    EffectBatchKind::from_batch(which == EE_GFX_BATCH_CAMERA)
 }
 
 /// The shared plane models: [0] on the ground facing up (0x4e8df4), [1] standing facing -y (0x4e8df8, the 2D
@@ -435,9 +425,12 @@ mod tests {
         for i in 0..0x200 {
             x.sprite(&sprite(SpriteKind::Ground, p, if i == 5 { 0.25 } else { 0.5 }));
         }
-        assert_eq!(get(EE_GFX_BATCH_GROUND).count, 0x800);
+        assert_eq!(get(EffectBatchKind::GroundBlended).count, 0x800);
         x.sprite(&sprite(SpriteKind::Blended, p, 0.75));
-        assert_eq!(get(EE_GFX_BATCH_GROUND), Batch { texture: EeGfxTexture::for_test(7), alpha_ref: 0.75, count: 4 });
+        assert_eq!(
+            get(EffectBatchKind::GroundBlended),
+            Batch { texture: EeGfxTexture::for_test(7), alpha_ref: 0.75, count: 4 }
+        );
         x.flush_all();
         let draw = calls.iter().position(|c| c.starts_with("batch draw")).unwrap();
         assert_eq!(draw, 0x200 + 6, "drawn only when full: after its 0x200 quads and the flush's states");
@@ -473,7 +466,7 @@ mod tests {
                 "culling 2"
             ]
         );
-        assert_eq!(get(EE_GFX_BATCH_CAMERA).count, 0);
+        assert_eq!(get(EffectBatchKind::CameraAdditive).count, 0);
     }
 
     #[test]
@@ -533,7 +526,10 @@ mod tests {
             brightness: 1.0,
             alpha_ref: 0.25,
         });
-        assert_eq!(get(EE_GFX_BATCH_GROUND), Batch { texture: EeGfxTexture::NONE, alpha_ref: 0.25, count: 8 });
+        assert_eq!(
+            get(EffectBatchKind::GroundBlended),
+            Batch { texture: EeGfxTexture::NONE, alpha_ref: 0.25, count: 8 }
+        );
         x.flush_all();
         assert_eq!(calls[..2], ["batch quad 1 0", "batch quad 1 4"]);
     }
