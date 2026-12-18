@@ -204,10 +204,10 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     legacy[4] = 5;
     assert!(AiCheckpoint::decode(&legacy).is_err());
     let active = install(&[2, 3]);
-    assert!(AiCheckpoint::decode(&bytes).unwrap().restore(&active, Some(config())).is_err());
+    assert!(AiCheckpoint::decode(&bytes).unwrap().restore(&active, None).is_err());
 
     let restored = dormant();
-    AiCheckpoint::decode(&bytes).unwrap().restore(&restored, Some(config())).unwrap();
+    AiCheckpoint::decode(&bytes).unwrap().restore(&restored, None).unwrap();
     assert_eq!(AiCheckpoint::save(&restored).unwrap(), bytes);
     restored.update(|world| {
         let player = world.player_handle(id(3));
