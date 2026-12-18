@@ -898,3 +898,56 @@ fn unit_effects_keep_their_generations_before_and_after_server_startup() {
         store.inspect(|w| assert_eq!(w.units().holders(id), Some(1)));
     }
 }
+
+#[test]
+fn native_beam_past_threshold_keeps_its_pending_impact_across_portable_restore() {
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+
+    let mut native = Vec::new();
+    words(&mut native, &[7, 1, 0x40, 2, 0, 0, 1, 7]);
+    native.push(1);
+    native.extend(GeTransformation::IDENTITY.m.as_flattened().iter().flat_map(|v| v.to_le_bytes()));
+    words(&mut native, &[1f32.to_bits(), u32::MAX, 0.875f32.to_bits()]);
+    native.push(1);
+    // Timed point beam, past the 0.75 threshold. Native records have no
+    // impact-created flag, so the next tick will issue an impact even on expiry.
+    native.extend([10f32, 0., 1., 4., 5., 6.].into_iter().flat_map(f32::to_le_bytes));
+    words(&mut native, &[0, 0]);
+    let (mut source, [(a, _), _]) = fixture(false);
+    source.restore_native_effects(&native).unwrap();
+    let bytes = source.checkpoint_projectiles().unwrap();
+    let (mut target, [(b, _), _]) = fixture(true);
+    assert_ne!(a, b);
+    // One tag followed by the impact point and empty cancellation queue.
+    let tag = bytes.len() - 17;
+    assert_eq!(bytes[tag], 2);
+    for invalid in [0, 3] {
+        let mut bad = bytes.clone();
+        bad[tag] = invalid;
+        assert!(target.restore_projectiles(&bad).is_err());
+        assert_eq!(target.units().holders(b), Some(1));
+    }
+    target.restore_projectiles(&bytes).unwrap();
+    assert_eq!(target.checkpoint_projectiles().unwrap(), bytes);
+    for (mut world, source) in [(source, a), (target, b)] {
+        assert_eq!(world.units().holders(source), Some(2));
+        queue_two_ticks(&mut world);
+        let store = Arc::new(WorldStore::new(world));
+        let mut server = Server::default();
+        let mut impacts = Vec::new();
+        for _ in 0..2 {
+            let turn = server.step(&store, None, Turn::default());
+            assert!(turn.tick.unwrap().is_some());
+            impacts.extend(turn.outputs.into_iter().filter_map(|output| match output {
+                Output::Effect { request: EffectRequest { place: EffectPlace::Placed { at }, .. }, reserved: None } => {
+                    Some(at)
+                }
+                _ => None,
+            }));
+            assert_eq!(store.inspect(|w| w.units().holders(source)), Some(1));
+        }
+        assert_eq!(impacts, [Ge3DPoint::new(4., 5., 6.)]);
+    }
+}

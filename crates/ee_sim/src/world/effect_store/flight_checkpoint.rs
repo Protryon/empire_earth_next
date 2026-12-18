@@ -13,6 +13,21 @@ fn finite(p: Ge3DPoint) -> bool {
     [p.x, p.y, p.z].into_iter().all(f32::is_finite)
 }
 
+impl BeamClock {
+    // The native tracer format stores age but clears impact_created on
+    // load. Until its first step a linked beam can be past its threshold
+    // with the impact still due. Keep ordinary 0/1 saves byte-identical.
+    fn impact_tag(&self) -> Result<u8> {
+        let passed = self.has_impact && self.age > 0. && self.age > self.impact_age;
+        match (passed, self.impact_created) {
+            (false, false) => Ok(0),
+            (true, true) => Ok(1),
+            (true, false) => Ok(2),
+            (false, true) => Err(Error::Failed),
+        }
+    }
+}
+
 impl Projectile {
     fn check(&self, fields: &EeDataGraphicEffectFields, linked: u64) -> Result<()> {
         if self.impact.map_or(0, |i| i.graphic) != linked || self.impact.is_some_and(|i| !finite(i.point)) {
@@ -46,7 +61,6 @@ impl Projectile {
                     || b.impact_age != fields.mParam7
                     || b.has_impact != (linked != 0)
                     || (!b.timed && b.age != 0.)
-                    || b.impact_created != (b.has_impact && b.age > 0. && b.age > b.impact_age)
                 {
                     return Err(Error::Failed);
                 }
@@ -70,7 +84,7 @@ impl Projectile {
             }
             ProjectileClock::Beam(b) => {
                 file.write_f32(b.age)?;
-                file.write_bool(b.impact_created)?;
+                file.write_u8(b.impact_tag()?)?;
             }
         }
         if let Some(i) = self.impact {
@@ -99,17 +113,15 @@ impl Projectile {
                 ProjectileClock::Shot(ShotFlight { position: file.read_f32()?, speed: file.read_f32()? })
             }
             0x40 => {
-                let beam = Tracer {
-                    age: file.read_f32()?,
-                    timed: !fields.mFlag1,
-                    impact_created: match file.read_u8()? {
-                        0 => false,
-                        1 => true,
-                        _ => return Err(Error::Failed),
-                    },
-                    ..Default::default()
-                };
-                ProjectileClock::beam(&beam, fields, linked != 0)
+                let age = file.read_f32()?;
+                let tag = file.read_u8()?;
+                let beam = Tracer { age, timed: !fields.mFlag1, impact_created: tag == 1, ..Default::default() };
+                let clock = ProjectileClock::beam(&beam, fields, linked != 0);
+                let ProjectileClock::Beam(b) = clock else { return Err(Error::Failed) };
+                if b.impact_tag()? != tag {
+                    return Err(Error::Failed);
+                }
+                clock
             }
             _ => return Err(Error::Failed),
         };
