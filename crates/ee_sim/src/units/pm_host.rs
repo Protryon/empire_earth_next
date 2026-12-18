@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
-use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase};
+use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactResult, ContactStage};
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -412,9 +412,15 @@ impl PmHost for Game<'_> {
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool {
         crate::units::uu_ffi::can_stand_on_in(self.owner, [x, y], obj)
     }
-    fn push_inputs(&mut self, obj: u64, other: u64, source: super::pm::PushSource) -> Option<super::pm::PushInputs> {
-        UnitQueries { unit: obj, class: 0 }
-            .inspect_target_for(self.owner, |mover| super::pm::PushInputs::read(mover, other, source))
+    fn resolve_contact(&mut self, pair: Contact, stage: ContactStage) -> ContactResult {
+        use std::ops::ControlFlow::Continue;
+        self.owner.prepare_update(|world| {
+            let inputs = |source| {
+                super::pm::PushInputs::read(UnitQueries { unit: pair.u, class: 0 }.resolve(world), pair.o, source)
+            };
+            let edit = pair.prepare(stage, inputs)?;
+            Continue(move |world: &mut crate::World| pair.apply(world, edit))
+        })
     }
     fn trample(&mut self, obj: u64, other: u64) {
         // Snapshot both participants before TakeHit can reenter the simulation.
@@ -434,8 +440,8 @@ impl PmHost for Game<'_> {
             u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd
         })
     }
-    fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
-        read_unit(self.owner, obj, |u| u.contacts().to_vec()).unwrap_or_default()
+    fn contact_snapshot(&mut self, obj: u64) -> (f32, Vec<u64>) {
+        read_unit(self.owner, obj, |u| (u.complex.mCollisionRadius, u.contacts().to_vec())).unwrap_or_default()
     }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
         rec::MapSource::Active(0)

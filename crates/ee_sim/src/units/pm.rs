@@ -41,6 +41,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
+use std::ops::ControlFlow::{Break, Continue};
 
 pub(crate) use crate::units::physics::MotionMode;
 use crate::units::physics::{self, EeUnitsPitchIn, EeUnitsSpeedIn, EeUnitsTurnIn};
@@ -532,6 +533,7 @@ pub enum PushSource {
 /// waypoint and player relationship must describe the same pair.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PushInputs {
+    pub other_reloading: bool,
     pub motion: CollisionMotion,
     pub other: CollisionMotion,
     pub final_waypoint: Option<Ge3DPoint>,
@@ -569,6 +571,7 @@ impl PushInputs {
             CollisionMotion::from_unit(world, unit, unit.unit.mUnitClass.and_then(|id| world.class(id)))
         };
         let other = peer.unit().map(motion).unwrap_or_default();
+        let other_reloading = peer.unit().is_some_and(|u| u.complex.mReloadTimer != 0);
         let Some(unit) = mover.unit() else { return Some(Self { other, ..Self::default() }) };
         let mine = unit.rts.mPlayer;
         let theirs = peer.unit().and_then(|u| u.rts.mPlayer);
@@ -583,7 +586,7 @@ impl PushInputs {
             .filter(|p| p.len() == 1)
             .and_then(|p| p.path_start())
             .map(|([x, y, z], _)| Ge3DPoint::new(x, y, z));
-        Some(Self { motion: motion(unit), other, final_waypoint, friendly })
+        Some(Self { motion: motion(unit), other, final_waypoint, friendly, other_reloading })
     }
 }
 
@@ -780,7 +783,7 @@ pub trait PmHost {
     fn blocked(&mut self, obj: u64, reason: Blocked);
     /// `EECanStandOn(EETileCoordinate(x, y), unit)`
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool;
-    fn push_inputs(&mut self, obj: u64, other: u64, source: PushSource) -> Option<PushInputs>;
+    fn resolve_contact(&mut self, pair: Contact, stage: ContactStage) -> ContactResult;
     /// the trample's damage: `EECombatComputeDamage(kDamageTrample, ...)` and `TakeHit`
     fn trample(&mut self, obj: u64, other: u64);
     fn idle_shuffle(&mut self, obj: u64) -> bool {
@@ -790,8 +793,8 @@ pub trait PmHost {
         }
         shuffle
     }
-    /// Contact handles in prepend order, detached from the world before collision callbacks.
-    fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
+    /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
+    fn contact_snapshot(&mut self, obj: u64) -> (f32, Vec<u64>);
     fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
@@ -860,13 +863,9 @@ pub(super) fn linear_rest(cx: &EeUnitsComplexUnitFields, class_speed: f32) -> bo
         && (class_speed <= 0. || (um_abs(cx.mPushVelocityX) < TURN_EPSILON && um_abs(cx.mPushVelocityY) < TURN_EPSILON))
 }
 
-/// Apply both axes in the same mutable borrow. The source values are read
-/// at write time, including any changes from an earlier callback.
-pub(crate) fn add_push(c: &mut Ctx, u: EeUnitsPmUnit, dx: f32, dy: f32) {
-    write_cx(c, u, |cx| {
-        cx.mPushVelocityX += dx;
-        cx.mPushVelocityY += dy;
-    });
+pub(super) fn add_push(cx: &mut EeUnitsComplexUnitFields, dx: f32, dy: f32) {
+    cx.mPushVelocityX += dx;
+    cx.mPushVelocityY += dy;
 }
 
 pub(super) fn clear_push(cx: &mut EeUnitsComplexUnitFields) {
@@ -879,13 +878,11 @@ pub(super) fn clear_push(cx: &mut EeUnitsComplexUnitFields) {
     }
 }
 
-fn nudge_stationary(c: &mut Ctx, u: EeUnitsPmUnit) {
-    write_cx(c, u, |cx| {
-        if um_abs(cx.mPushVelocityX) < TURN_EPSILON && um_abs(cx.mPushVelocityY) < TURN_EPSILON {
-            cx.mPushVelocityX = TURN_EPSILON;
-            cx.mPushVelocityY = TURN_EPSILON;
-        }
-    });
+fn nudge_stationary(cx: &mut EeUnitsComplexUnitFields) {
+    if um_abs(cx.mPushVelocityX) < TURN_EPSILON && um_abs(cx.mPushVelocityY) < TURN_EPSILON {
+        cx.mPushVelocityX = TURN_EPSILON;
+        cx.mPushVelocityY = TURN_EPSILON;
+    }
 }
 
 /// `SetVelocity` (written only when it differs: the same value either way)
@@ -1280,16 +1277,7 @@ impl ModelWork {
 }
 
 pub(crate) fn push_moving(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, o: EeUnitsPmUnit) -> bool {
-    let Some(pair) = c.h.push_inputs(u.obj, o.obj, PushSource::Direct) else { return false };
-    push_moving_with(c, k, u, o, pair)
-}
-
-fn push_moving_with(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, o: EeUnitsPmUnit, pair: PushInputs) -> bool {
-    let PushInputs { motion: own, other, .. } = pair;
-    match k {
-        Kind::Naval | Kind::Spaceship => crate::units::pm_ground::push_moving_naval(c, u, o, own, other),
-        _ => push_moving_base(c, u, o, own, other),
-    }
+    Contact::run(c, u.obj, o.obj, ContactStage::Moving(k))
 }
 
 /// `ClipStep(unit, move, io, out)`: whether the step stands (`io` moved back or slid when it does not).
@@ -2050,16 +2038,174 @@ impl AfterMotion {
 /// `EEPhysicsModel::Collide`: the unit pushed against each unit it touches (`PushMoving` for two large mobile units,
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
 pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let speed = rd!(c, u, mCollisionRadius);
-    for other in c.h.contact_snapshot(u.obj) {
-        let o = c.h.view(other);
-        let Some(pair) = c.h.push_inputs(u.obj, other, PushSource::Contact) else { continue };
-        if speed >= MINIMUM_SPEED && pair.other.radius >= MINIMUM_SPEED && pair.other.max_velocity > 0. {
-            if push_moving_with(c, k, u, o, pair) {
-                return;
-            }
-        } else if push_with(c, u, o, pair) {
+    let (radius, contacts) = c.h.contact_snapshot(u.obj);
+    for other in contacts {
+        if Contact::run(c, u.obj, other, ContactStage::Walk(k, radius)) {
             return;
+        }
+    }
+}
+
+/// A collision uses a single arena borrow until a blocker destructor, goal
+/// lookup or hit can reenter. Only handles and computed geometry cross a pause.
+#[derive(Clone, Copy)]
+pub struct Contact {
+    pub(super) u: u64,
+    pub(super) o: u64,
+    pub(super) tick: EeUnitsPmTick,
+}
+
+pub enum ContactStage {
+    Walk(Kind, f32),
+    Moving(Kind),
+    Direct,
+    Yield(YieldMotion),
+    Melee(Overlap, Option<Ge3DPoint>),
+}
+
+pub enum ContactResult {
+    Done(bool),
+    Block(Blocked, YieldMotion),
+    Aim(Overlap),
+    Trample,
+}
+
+pub(super) enum ContactEdit {
+    Other { dx: f32, dy: f32, stop: bool, tie: Option<f32> },
+    Yield(YieldMotion),
+    Overlap(Overlap, Option<Ge3DPoint>),
+}
+
+pub struct YieldMotion {
+    naval: bool,
+    slow: f32,
+    t: f32,
+    sign: f32,
+    direction: GeVector,
+    gave_up: bool,
+}
+
+pub struct Overlap {
+    stop: bool,
+    radius: f32,
+    other_radius: f32,
+    distance_squared: f32,
+    move_x: f32,
+    move_y: f32,
+    movable: bool,
+    friendly: bool,
+}
+
+/// Record access limited to the lifetime of a borrowed contact. The mock
+/// uses the same collision maths over its own boxed unit fields.
+pub(super) trait CollisionUnits {
+    fn body(&mut self, unit: u64) -> Option<&mut EeUnitsComplexUnitFields>;
+    fn priority(&mut self, unit: u64) -> (f32, u32);
+    fn pose(&mut self, unit: u64) -> GeTransformation;
+    fn max_speed(&mut self, unit: u64) -> f32;
+    fn inspected_goal(&mut self, unit: u64) -> MotionGoal;
+    fn tile_size(&mut self, unit: u64) -> i32;
+}
+
+impl CollisionUnits for crate::World {
+    fn body(&mut self, unit: u64) -> Option<&mut EeUnitsComplexUnitFields> {
+        Some(&mut super::rec::unit_mut_in(self, unit)?.complex)
+    }
+    fn priority(&mut self, unit: u64) -> (f32, u32) {
+        self.units()
+            .get_by_handle(unit)
+            .map(|r| (RouteLeg::read(r).map_or(0., |l| l.remaining), r.rts.mUnitID as u32))
+            .unwrap_or_default()
+    }
+    fn pose(&mut self, unit: u64) -> GeTransformation {
+        self.units().get_by_handle(unit).map(|r| r.physical_model.location).unwrap_or_default()
+    }
+    fn max_speed(&mut self, unit: u64) -> f32 {
+        self.units().get_by_handle(unit).map_or(0., |r| super::pm_flight::rates_in(self, r).linear.max)
+    }
+    fn inspected_goal(&mut self, unit: u64) -> MotionGoal {
+        let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self);
+        MotionGoal::read(target, MotionAim::Inspect).0
+    }
+    fn tile_size(&mut self, unit: u64) -> i32 {
+        super::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mTileSize as i32)
+    }
+}
+
+impl Contact {
+    fn run(c: &mut Ctx, u: u64, o: u64, mut stage: ContactStage) -> bool {
+        let pair = Self { u, o, tick: c.t };
+        loop {
+            stage = match c.h.resolve_contact(pair, stage) {
+                ContactResult::Done(gave_up) => return gave_up,
+                ContactResult::Block(reason, next) => {
+                    c.h.blocked(u, reason);
+                    ContactStage::Yield(next)
+                }
+                ContactResult::Aim(geometry) => {
+                    let goal = c.h.sample_goal(u, MotionAim::Melee);
+                    ContactStage::Melee(geometry, (goal.kind == GOAL_ATTACK_UNIT).then_some(goal.location))
+                }
+                ContactResult::Trample => {
+                    c.h.trample(u, o);
+                    return false;
+                }
+            };
+        }
+    }
+
+    /// Misses, rejected contacts and callback requests are read-only. Leave
+    /// pending outputs queued until an actual edit or a callback takes place.
+    pub(super) fn prepare(
+        self,
+        stage: ContactStage,
+        inputs: impl FnOnce(PushSource) -> Option<PushInputs>,
+    ) -> std::ops::ControlFlow<ContactResult, ContactEdit> {
+        let source = match stage {
+            ContactStage::Walk(..) => PushSource::Contact,
+            ContactStage::Moving(_) | ContactStage::Direct => PushSource::Direct,
+            ContactStage::Yield(next) => return Continue(ContactEdit::Yield(next)),
+            ContactStage::Melee(geometry, goal) => return Continue(ContactEdit::Overlap(geometry, goal)),
+        };
+        let Some(pair) = inputs(source) else { return Break(ContactResult::Done(false)) };
+        let kind = match stage {
+            ContactStage::Walk(kind, radius)
+                if radius >= MINIMUM_SPEED && pair.other.radius >= MINIMUM_SPEED && pair.other.max_velocity > 0. =>
+            {
+                kind
+            }
+            ContactStage::Moving(kind) => kind,
+            _ => return Self::push(pair),
+        };
+        self.moving(pair.motion, pair.other, matches!(kind, Kind::Naval | Kind::Spaceship))
+    }
+}
+
+impl Contact {
+    pub(super) fn apply(self, arena: &mut impl CollisionUnits, edit: ContactEdit) -> ContactResult {
+        let Self { u, o, .. } = self;
+        match edit {
+            ContactEdit::Yield(next) => self.yield_motion(arena, next),
+            ContactEdit::Overlap(geometry, goal) => self.overlap(arena, geometry, goal),
+            ContactEdit::Other { dx, dy, stop, tie } => {
+                if let Some(speed) = tie {
+                    let (other_left, other_id) = arena.priority(o);
+                    let (left, id) = arena.priority(u);
+                    if left > other_left || (other_left == left && other_id < id) {
+                        if let Some(cx) = arena.body(u) {
+                            apply_velocity(cx, speed);
+                            cx.mCollisionResolutionCount = 0.;
+                        }
+                    }
+                }
+                if let Some(cx) = arena.body(o) {
+                    if stop {
+                        stop_motion(cx);
+                    }
+                    add_push(cx, dx, dy);
+                }
+                ContactResult::Done(false)
+            }
         }
     }
 }
@@ -2076,122 +2222,163 @@ pub(crate) fn intersect_2d(a: &Ge3DLine, b: &Ge3DLine, t: &mut f32, ot: &mut f32
     }
 }
 
-/// `EEPhysicsModel::PushMoving`: a moving unit running into another: the smaller one pushed aside, or this one
-/// stopped, slowed or backed off (a stuck one sent idle); true when it gave up its goals.
-fn push_moving_base(
-    c: &mut Ctx,
-    u: EeUnitsPmUnit,
-    o: EeUnitsPmUnit,
-    own: CollisionMotion,
-    other: CollisionMotion,
-) -> bool {
-    let mut result = false;
-    let speed = own.radius;
-    let other_speed = other.radius;
-    let mut slow = 0.75f32;
-    let mut t = 0.0f32;
-    let mut ot = 0.0f32;
-    let mut sign = 1.0f32;
-    let mut other_sign = 1.0f32;
-    let location = own.location;
-    let mut direction = forward(&location);
-    let other_location = other.location;
-    let mut other_direction = forward(&other_location);
-    direction.normalize();
-    other_direction.normalize();
-    let mut angle = um_abs(um_arccos(direction.dot(other_direction)));
-    while angle > PI {
-        angle -= PI;
-    }
-    if angle > HALF_PI {
-        angle = PI - angle;
-    }
-    direction.x = direction.x * speed;
-    direction.y = direction.y * speed;
-    direction.z = direction.z * speed;
-    other_direction.x = other_direction.x * other_speed;
-    other_direction.y = other_direction.y * other_speed;
-    other_direction.z = other_direction.z * other_speed;
-    let line = Ge3DLine { start: position(&location), direction };
-    let other_line = Ge3DLine { start: position(&other_location), direction: other_direction };
-    let crossing = intersect_2d(&line, &other_line, &mut t, &mut ot);
-    let x = -other_direction.x;
-    other_direction.x = other_direction.y;
-    other_direction.y = x;
-    let cross_line = Ge3DLine { start: other_line.start, direction: other_direction };
-    let (mut cross_t, mut cross_ot) = (0.0f32, 0.0f32);
-    let near = if intersect_2d(&line, &cross_line, &mut cross_t, &mut cross_ot)
-        && um_abs(cross_ot) * other_speed <= 0.5
-        && ((cross_t > 0.0 && cross_t <= (other_speed + speed) * 0.5) || own.velocity == 0.0)
-        && angle <= FIVE_DEGREES
-    {
-        t = if cross_t > 0.0 { 0.5 } else { -0.5 };
-        true
-    } else {
-        false
-    };
-    if crossing {
-        if t > 0.0 && t < CONTACT_WINDOW {
-            t = -t;
+impl Contact {
+    /// PushMoving uses the same crossing geometry for naval and ground units.
+    /// Ships use a wider approach corridor and temporary push immunity.
+    fn moving(
+        self,
+        own: CollisionMotion,
+        other: CollisionMotion,
+        naval: bool,
+    ) -> std::ops::ControlFlow<ContactResult, ContactEdit> {
+        let Self { o, tick, .. } = self;
+        let speed = own.radius;
+        let other_speed = other.radius;
+        let mut slow = 0.75f32;
+        let mut t = 0.0f32;
+        let mut ot = 0.0f32;
+        let mut sign = 1.0f32;
+        let mut other_sign = 1.0f32;
+        let location = own.location;
+        let mut direction = forward(&location);
+        let other_location = other.location;
+        let mut other_direction = forward(&other_location);
+        direction.normalize();
+        other_direction.normalize();
+        let mut angle = um_abs(um_arccos(direction.dot(other_direction)));
+        while angle > PI {
+            angle -= PI;
         }
-        if ot > 0.0 && ot < CONTACT_WINDOW {
-            ot = -ot;
+        if angle > HALF_PI {
+            angle = PI - angle;
         }
-        sign = if t > 0.0 { -1.0 } else { 1.0 };
-        other_sign = if ot > 0.0 { -1.0 } else { 1.0 };
-        if t < 0.0 {
-            t = -t;
-        }
-        if ot < 0.0 {
-            ot = -ot;
-        }
-    }
-    if near || (crossing && t < 0.75 && ot < 0.75) {
-        if other_speed <= speed && !near && other.max_velocity > 0.0 {
-            if own.velocity > 0.0 && other.velocity > 0.0 && other_speed == speed {
-                let other_left = c.h.waypoint_leg(o.obj).map_or(0., |l| l.remaining);
-                let left = c.h.waypoint_leg(u.obj).map_or(0., |l| l.remaining);
-                if left > other_left || (other_left == left && unit_id(c, o) < unit_id(c, u)) {
-                    let v = own.velocity * 0.25;
-                    set_velocity(c, u, v);
-                    wr!(c, u, mCollisionResolutionCount, 0.0);
-                }
-            }
-            let dx = other_line.direction.x;
-            let dx = other.max_velocity * (1.25 - t) * dx * other_sign;
-            let dir_y = other_line.direction.y;
-            let dy = other.max_velocity * (1.25 - t) * dir_y * other_sign;
-            add_push(c, o, dx, dy);
+        direction.x = direction.x * speed;
+        direction.y = direction.y * speed;
+        direction.z = direction.z * speed;
+        other_direction.x = other_direction.x * other_speed;
+        other_direction.y = other_direction.y * other_speed;
+        other_direction.z = other_direction.z * other_speed;
+        let line = Ge3DLine { start: position(&location), direction };
+        let other_line = Ge3DLine { start: position(&other_location), direction: other_direction };
+        let crossing = intersect_2d(&line, &other_line, &mut t, &mut ot);
+        let x = -other_direction.x;
+        other_direction.x = other_direction.y;
+        other_direction.y = x;
+        let cross_line = Ge3DLine { start: other_line.start, direction: other_direction };
+        let (mut cross_t, mut cross_ot) = (0.0f32, 0.0f32);
+        let near = if intersect_2d(&line, &cross_line, &mut cross_t, &mut cross_ot)
+            && um_abs(cross_ot) * other_speed <= if naval { 0.75 } else { 0.5 }
+            && ((cross_t > 0.0 && (naval || cross_t <= (other_speed + speed) * 0.5)) || own.velocity == 0.0)
+            && angle <= FIVE_DEGREES
+        {
+            t = if cross_t > 0.0 { 0.5 } else { -0.5 };
+            true
         } else {
-            if own.velocity > 0.0 && near {
-                if own.state == 2 {
-                    give_up(c, u);
-                    result = true;
-                } else if own.state == 0 && other.velocity == 0.0 {
-                    c.h.blocked(u.obj, Blocked::Contact(o.obj));
-                } else {
-                    let v = own.velocity;
-                    slow = (if v < t { t } else { v }) - 0.5;
-                }
+            false
+        };
+        if crossing {
+            if t > 0.0 && t < CONTACT_WINDOW {
+                t = -t;
             }
-            let speed_next = slow + 0.5;
-            let max = c.h.motion(u.obj).linear.max;
-            let dx = line.direction.x;
-            let dx = max * (speed_next - t) * dx * sign;
-            let dir_y = line.direction.y;
-            let dy = max * (speed_next - t) * dir_y * sign;
-            add_push(c, u, dx, dy);
-            if slow > 0.0 {
-                let v = rd!(c, u, mVelocity) * 0.5;
-                set_velocity(c, u, v);
+            if ot > 0.0 && ot < CONTACT_WINDOW {
+                ot = -ot;
+            }
+            sign = if t > 0.0 { -1.0 } else { 1.0 };
+            other_sign = if ot > 0.0 { -1.0 } else { 1.0 };
+            if t < 0.0 {
+                t = -t;
+            }
+            if ot < 0.0 {
+                ot = -ot;
+            }
+        }
+        let close = if naval {
+            near || (crossing && !(t >= 0.75 || ot >= 0.75))
+        } else {
+            near || (crossing && t < 0.75 && ot < 0.75)
+        };
+        if !close {
+            return Break(ContactResult::Done(false));
+        }
+        let movable = if naval {
+            (other.immune_until) < tick.game_time as u32 && other.goal_kind != GOAL_ATTACK_UNIT
+        } else {
+            other.max_velocity > 0.
+        };
+        if other_speed <= speed && !near && movable {
+            let (dx, dy) = if naval {
+                (
+                    other.max_velocity * other_line.direction.x * other_sign,
+                    other.max_velocity * (other_line.direction.y * other_sign),
+                )
             } else {
-                set_velocity(c, u, 0.0);
-                wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time);
+                (
+                    other.max_velocity * (1.25 - t) * other_line.direction.x * other_sign,
+                    other.max_velocity * (1.25 - t) * other_line.direction.y * other_sign,
+                )
+            };
+            let tie = (!naval && own.velocity > 0. && other.velocity > 0. && other_speed == speed)
+                .then_some(own.velocity * 0.25);
+            return Continue(ContactEdit::Other { dx, dy, tie, stop: naval && other_sign < 0. && ot > t });
+        }
+        let mut blocked = None;
+        if own.velocity > 0. && near {
+            if own.state == 2 {
+                blocked = Some(Blocked::GiveUp);
+            } else if own.state == 0 && other.velocity == 0. {
+                blocked = Some(Blocked::Contact(o));
+            } else {
+                let v = own.velocity;
+                slow = (if v < t { t } else { v }) - 0.5;
             }
-            nudge_stationary(c, o);
+        }
+        let next = YieldMotion {
+            naval,
+            slow,
+            t,
+            sign,
+            direction: line.direction,
+            gave_up: matches!(blocked, Some(Blocked::GiveUp)),
+        };
+        match blocked {
+            Some(reason) => Break(ContactResult::Block(reason, next)),
+            None => Continue(ContactEdit::Yield(next)),
         }
     }
-    result
+
+    fn yield_motion(self, arena: &mut impl CollisionUnits, next: YieldMotion) -> ContactResult {
+        let Self { u, o, tick } = self;
+        let YieldMotion { naval, slow, t, sign, direction, gave_up } = next;
+        let stationary = |cx: &mut EeUnitsComplexUnitFields| cx.mVelocity == 0. && cx.mAngularVelocity.yaw == 0.;
+        let rest = naval && arena.body(u).is_none_or(stationary) && arena.body(o).is_none_or(stationary);
+        let max = if rest { 0. } else { arena.max_speed(u) };
+        if let Some(cx) = arena.body(u) {
+            if rest {
+                cx.mPushVelocityX = TURN_EPSILON;
+                cx.mPushVelocityY = TURN_EPSILON;
+                cx.mPushImmuneUntil = tick.game_time.wrapping_add(5000) as u32;
+            } else {
+                let scale = max * ((slow + 0.5) - t);
+                add_push(cx, scale * direction.x * sign, scale * direction.y * sign);
+                if naval && sign < 0. {
+                    stop_motion(cx);
+                }
+            }
+            if slow > 0. {
+                let v = cx.mVelocity * 0.5;
+                apply_velocity(cx, v);
+            } else {
+                apply_velocity(cx, 0.);
+                cx.mCollisionResolutionCount += tick.tick_time;
+            }
+        }
+        if !naval {
+            if let Some(cx) = arena.body(o) {
+                nudge_stationary(cx);
+            }
+        }
+        ContactResult::Done(gave_up)
+    }
 }
 
 /// Blocker ownership changes before the collision response. A contact
@@ -2255,7 +2442,7 @@ impl BlockerChange {
         use super::cu_transition::Pause;
         use super::cu_world::{LinkChange, PendingLink};
         use super::step::UnitStep;
-        use std::ops::ControlFlow::{Break, Continue};
+
         let unit = self.unit;
         let phase = std::mem::replace(&mut self.phase, BlockerPhase::Stop);
         let transfer = matches!(phase, BlockerPhase::Begin | BlockerPhase::Publish(_));
@@ -2305,121 +2492,129 @@ impl BlockerChange {
     }
 }
 
-/// A stuck unit gives up its blocker before stopping and clearing its goals.
-pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
-    c.h.blocked(u.obj, Blocked::GiveUp);
-}
-
-/// `EEPhysicsModel::Push`: the other unit pushed off an overlapping one; the unit stopped at its last waypoint under
-/// the other; a large enemy tramples a small one (world flag 2). Always false.
+/// Push a smaller overlapping unit aside. A successful trample still
+/// permits further contacts.
 pub(crate) fn push(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit) -> bool {
-    let Some(pair) = c.h.push_inputs(u.obj, o.obj, PushSource::Direct) else { return false };
-    push_with(c, u, o, pair)
+    Contact::run(c, u.obj, o.obj, ContactStage::Direct)
 }
 
-fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, pair: PushInputs) -> bool {
-    let PushInputs { motion: own, other, final_waypoint, friendly } = pair;
-    let radius = own.radius;
-    let other_radius = other.radius;
-    let location = own.location;
-    let other_location = other.location;
-    let dx = location.x() - other_location.x();
-    let dy = location.y() - other_location.y();
-    let reach = (other_radius + radius) * 0.5;
-    let reach_squared = reach * reach;
-    let mut x_squared = dx * dx;
-    let mut y_squared = dy * dy;
-    if y_squared + x_squared > reach_squared {
-        return false;
-    }
-    if x_squared == 0.0 && y_squared == 0.0 {
-        x_squared = 0.1;
-        y_squared = 0.1;
-    }
-    let distance_squared = y_squared + x_squared;
-    let share = x_squared / distance_squared;
-    let push = (reach_squared - distance_squared) * (radius / other_radius);
-    let move_x = if dx < 0.0 { push * share } else { -(push * share) };
-    let move_y = if dy < 0.0 { (1.0 - share) * push } else { -((1.0 - share) * push) };
-    if let Some(next) = final_waypoint {
-        let other_2d = Ge2DPoint { x: other_location.x(), y: other_location.y() };
-        let next_2d = Ge2DPoint { x: next.x, y: next.y };
-        let half = other_radius * 0.5;
-        if next_2d.distance_to_squared(other_2d) < half * half {
-            set_velocity(c, u, 0.0);
-            if rd!(c, u, mCollisionState) != 8 {
-                wr!(c, u, mCollisionState, 8);
-            }
+impl Contact {
+    fn push(pair: PushInputs) -> std::ops::ControlFlow<ContactResult, ContactEdit> {
+        let PushInputs { motion: own, other, final_waypoint, friendly, other_reloading } = pair;
+        let radius = own.radius;
+        let other_radius = other.radius;
+        let location = own.location;
+        let other_location = other.location;
+        let dx = location.x() - other_location.x();
+        let dy = location.y() - other_location.y();
+        let reach = (other_radius + radius) * 0.5;
+        let reach_squared = reach * reach;
+        let mut x_squared = dx * dx;
+        let mut y_squared = dy * dy;
+        if y_squared + x_squared > reach_squared {
+            return Break(ContactResult::Done(false));
         }
-    }
-    if !(other_radius > radius) && other.max_velocity > 0.0 {
-        let melee = other_radius == radius
+        if x_squared == 0.0 && y_squared == 0.0 {
+            x_squared = 0.1;
+            y_squared = 0.1;
+        }
+        let distance_squared = y_squared + x_squared;
+        let share = x_squared / distance_squared;
+        let push = (reach_squared - distance_squared) * (radius / other_radius);
+        let move_x = if dx < 0.0 { push * share } else { -(push * share) };
+        let move_y = if dy < 0.0 { (1.0 - share) * push } else { -((1.0 - share) * push) };
+        let stop = final_waypoint.is_some_and(|next| {
+            let other_2d = Ge2DPoint { x: other_location.x(), y: other_location.y() };
+            let next_2d = Ge2DPoint { x: next.x, y: next.y };
+            let half = other_radius * 0.5;
+            next_2d.distance_to_squared(other_2d) < half * half
+        });
+        let movable = !(other_radius > radius) && other.max_velocity > 0.;
+        let geometry = Overlap { radius, other_radius, distance_squared, move_x, move_y, movable, friendly, stop };
+        if movable
+            && other_radius == radius
             && own.melee
             && friendly
-            && rd!(c, u, mVelocity) > 0.0
-            && rd!(c, o, mReloadTimer) != 0
-            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT;
-        if let Some(goal) =
-            melee.then(|| c.h.sample_goal(u.obj, MotionAim::Melee)).filter(|g| g.kind == GOAL_ATTACK_UNIT)
+            && !stop
+            && own.velocity > 0.
+            && other_reloading
+            && other.goal_kind == GOAL_ATTACK_UNIT
         {
-            let goal = goal.location;
-            let location = c.h.location(u.obj);
-            let here = position(&location);
-            if here.distance_to_squared(goal) < radius + radius + 4.0 {
-                let other_location = c.h.location(o.obj);
-                let there = position(&other_location);
-                let mut to_other = GeVector { x: there.x - here.x, y: there.y - here.y, z: there.z - here.z };
-                to_other.normalize();
-                let mut ahead = forward(&location);
-                ahead.normalize();
-                let speed = rd!(c, u, mVelocity);
-                ahead.x = speed * ahead.x;
-                ahead.y = speed * ahead.y;
-                ahead.z = speed * ahead.z;
-                let dot = to_other.x * ahead.x + to_other.z * ahead.z + to_other.y * ahead.y;
-                if dot > 0.0 {
-                    let turn = rotation(um_arctan2(location.m[1][0], location.m[0][0]), 0.0, 0.0);
-                    let velocity = turn.apply_vector(GeVector { x: 0.0, y: speed, z: 0.0 });
-                    let scale = dot / (to_other.x * to_other.x + to_other.z * to_other.z + to_other.y * to_other.y);
-                    write_cx(c, u, |cx| {
-                        cx.mPushVelocityX -= velocity.x;
-                        cx.mPushVelocityY -= velocity.y;
-                        cx.mPushVelocityX -= to_other.x * scale;
-                        cx.mPushVelocityY -= to_other.y * scale;
-                    });
-                }
+            return Break(ContactResult::Aim(geometry));
+        }
+        Continue(ContactEdit::Overlap(geometry, None))
+    }
+
+    fn overlap(self, arena: &mut impl CollisionUnits, geometry: Overlap, goal: Option<Ge3DPoint>) -> ContactResult {
+        let Self { u, o, tick } = self;
+        let Overlap { radius, other_radius, distance_squared, move_x, move_y, movable, friendly, stop } = geometry;
+        if stop {
+            if let Some(cx) = arena.body(u) {
+                apply_velocity(cx, 0.);
+                cx.mCollisionState = 8;
             }
         }
-        let mut other_move_x = move_x;
-        let mut other_move_y = move_y;
-        let goal = c.h.motion_goal(u.obj);
-        if goal.kind == GOAL_ATTACK_UNIT && o.obj == goal.attack.unit {
-            other_move_x = move_x * 0.25;
-            other_move_y = move_y * 0.25;
+        if movable {
+            if let Some(goal) = goal {
+                let location = arena.pose(u);
+                let here = position(&location);
+                if here.distance_to_squared(goal) < radius + radius + 4.0 {
+                    let other_location = arena.pose(o);
+                    let there = position(&other_location);
+                    let mut to_other = GeVector { x: there.x - here.x, y: there.y - here.y, z: there.z - here.z };
+                    to_other.normalize();
+                    let mut ahead = forward(&location);
+                    ahead.normalize();
+                    let speed = arena.body(u).map_or(0., |cx| cx.mVelocity);
+                    ahead.x = speed * ahead.x;
+                    ahead.y = speed * ahead.y;
+                    ahead.z = speed * ahead.z;
+                    let dot = to_other.x * ahead.x + to_other.z * ahead.z + to_other.y * ahead.y;
+                    if dot > 0.0 {
+                        let turn = rotation(um_arctan2(location.m[1][0], location.m[0][0]), 0.0, 0.0);
+                        let velocity = turn.apply_vector(GeVector { x: 0.0, y: speed, z: 0.0 });
+                        let scale = dot / (to_other.x * to_other.x + to_other.z * to_other.z + to_other.y * to_other.y);
+                        if let Some(cx) = arena.body(u) {
+                            cx.mPushVelocityX -= velocity.x;
+                            cx.mPushVelocityY -= velocity.y;
+                            cx.mPushVelocityX -= to_other.x * scale;
+                            cx.mPushVelocityY -= to_other.y * scale;
+                        }
+                    }
+                }
+            }
+            let mut other_move_x = move_x;
+            let mut other_move_y = move_y;
+            let goal = arena.inspected_goal(u);
+            if goal.kind == GOAL_ATTACK_UNIT && o == goal.attack.unit {
+                other_move_x = move_x * 0.25;
+                other_move_y = move_y * 0.25;
+            }
+            if let Some(cx) = arena.body(o) {
+                add_push(cx, other_move_x, other_move_y);
+            }
+        } else if let Some(cx) = arena.body(o) {
+            nudge_stationary(cx);
         }
-        add_push(c, o, other_move_x, other_move_y);
-    } else {
-        nudge_stationary(c, o);
+        let still = arena.body(o).is_none_or(|cx| cx.mVelocity == 0.);
+        if still && (other_radius > radius || arena.max_speed(o) == 0.) {
+            if let Some(cx) = arena.body(u) {
+                cx.mPushVelocityX -= move_x + move_x;
+                cx.mPushVelocityY -= move_y + move_y;
+            }
+        }
+        if tick.detection_flags & 2 != 0
+            && arena.body(u).is_some_and(|cx| cx.mVelocity > 0.)
+            && still
+            && arena.tile_size(o) == 1
+            && other_radius < radius
+            && distance_squared > tick.trample_min
+            && !friendly
+        {
+            return ContactResult::Trample;
+        }
+        ContactResult::Done(false)
     }
-    let sample = c.h.motion(o.obj);
-    if sample.speed == 0.0 && (other_radius > radius || sample.linear.max == 0.0) {
-        write_cx(c, u, |cx| {
-            cx.mPushVelocityX -= move_x + move_x;
-            cx.mPushVelocityY -= move_y + move_y;
-        });
-    }
-    if (c.t.detection_flags & 2) == 0
-        || !(rd!(c, u, mVelocity) > 0.0)
-        || rd!(c, o, mVelocity) != 0.0
-        || c.h.class(o.obj).tile_size != 1
-        || !(other_radius < radius)
-        || !(distance_squared > c.t.trample_min)
-        || friendly
-    {
-        return false;
-    }
-    c.h.trample(u.obj, o.obj);
-    false
 }
 
 /// One of `ClipStep`'s edge planes: a location on or below it is cut back along the move (to the plane, at most the
