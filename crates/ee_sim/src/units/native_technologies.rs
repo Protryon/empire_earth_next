@@ -102,12 +102,11 @@ fn replay(world: &mut World, players: impl IntoIterator<Item = u64>, kind: Repla
 fn finish_replay(world: &mut World, store: WorldStore) -> Result<(), &'static str> {
     *world = store.into_world();
     world.native_restore = false;
-    if world
-        .take_outputs()
-        .unwrap_or_default()
-        .iter()
-        .any(|output| !matches!(output, Output::ShowEpochName | Output::RefreshGroup | Output::UpdateJit))
-    {
+    // Upgrade replacement has already changed the model link and retained
+    // effects. Only the renderer would acquire or release the graphic row.
+    if world.take_outputs().unwrap_or_default().iter().any(|output| {
+        !matches!(output, Output::ShowEpochName | Output::RefreshGroup | Output::UpdateJit | Output::GraphicMedia(_))
+    }) {
         return Err("unexpected native technology output");
     }
     Ok(())
