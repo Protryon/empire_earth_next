@@ -334,7 +334,6 @@ fn aircraft_unload_assigns_the_queried_planet_before_activation() {
 
 #[test]
 fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
-    use crate::world::game_hooks::{GameWorld, TestOwner};
     let mut world = crate::World::new();
     let (actor, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (linked, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -348,40 +347,39 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
     let (first, _) = site(11);
     let (second, target) = site(12);
     let holders = world.units().holders(second).unwrap();
-    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
     for id in [11, 12, 12] {
         let order = BuildOrder::Linked { part: 10, target: id };
-        order.append(owner);
+        assert!(order.issue(&mut world, BuildAction::Append).is_none());
     }
     let repair = BuildOrder::Direct { unit: worker, target };
-    let pending = repair.issue(owner, BuildAction::Repair).unwrap();
+    let pending = repair.issue(&mut world, BuildAction::Repair).unwrap();
     assert_eq!((pending.worker, pending.target), (worker, target));
     assert!(matches!(pending.finished, Some((_, None))));
-    owner.inspect(|world| {
+    {
         let queue = &world.units().get(linked).unwrap().complex;
         assert_eq!(queue.mCitizenBuildQueue, [Some(first), Some(second)]);
         assert!(queue.mHasShiftQueuedBuild);
         assert!(world.units().get(actor).unwrap().complex.mCitizenBuildQueue.is_empty());
-    });
-    assert!(repair.issue(owner, BuildAction::Prioritize).is_none());
-    owner.inspect(|world| {
+    }
+    assert!(repair.issue(&mut world, BuildAction::Prioritize).is_none());
+    {
         let queue = &world.units().get(linked).unwrap().complex;
         assert_eq!(queue.mCitizenBuildQueue, [Some(second), Some(first)]);
         assert!(!queue.mHasShiftQueuedBuild);
         assert_eq!(world.units().holders(second), Some(holders + 1));
-    });
+    }
     // A farm assignment uses the named unit even when it has a complex
     // link. It must not set the group command's shift flag.
     let farm = BuildOrder::Live { unit: 10, target: 12 };
     for _ in 0..2 {
-        farm.append(owner);
+        assert!(farm.issue(&mut world, BuildAction::Append).is_none());
     }
-    owner.inspect(|world| {
+    {
         let queue = &world.units().get(actor).unwrap().complex;
         assert_eq!(queue.mCitizenBuildQueue, [Some(second)]);
         assert!(!queue.mHasShiftQueuedBuild);
         assert_eq!(world.units().holders(second), Some(holders + 2));
-    });
+    }
 }
 
 #[test]
@@ -598,7 +596,7 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
     assert_eq!(
         AdmissionRequest::Ready(Admission::Load { cargo, ignore_room: true })
             .begin(UnitStep::for_tick(step.world, handle)),
-        Some(AdmissionResult::Loaded(cargo))
+        Some(cargo)
     );
     assert!(Admission::Garrison(cargo).update(&mut step));
     assert!(!Admission::Garrison(cargo).update(&mut step));
@@ -895,10 +893,10 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     let mut base = Box::new(crate::world::Unit::new(false));
     base.unit.mComplexUnit = Some(aircraft);
     let (_, created) = world.units_mut().insert(base, false);
-    assert_eq!(
-        AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)),
-        Some(AdmissionResult::Loaded(cargo))
-    );
+    assert!(matches!(
+        TransferStep::Admit(AdmissionRequest::Fighter(created)).advance(UnitStep::for_tick(&mut world, handle),&mut TransferEnd::Plain),
+        std::ops::ControlFlow::Break(Some(loaded)) if loaded == cargo
+    ));
     let passenger = &world.units().get(aircraft).unwrap().complex;
     assert_eq!(passenger.mContainer, Some(carrier));
     assert_eq!(passenger.mLastMapPosition.x, 27.);
