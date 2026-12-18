@@ -108,8 +108,15 @@ impl PlaneRecords for Planes {
         let _ = super::step::UnitStep::for_tick(world, unit as u64).retain();
     }
     fn resolve(&self, world: &crate::World, id: u32) -> Unit {
-        crate::units::player_units::UnitQuery::WorldComplex(id).read_in(world, |_, h| h).unwrap_or_default() as usize
-            as Unit
+        if crate::world::WorldView::from_world(world).is_some() {
+            return crate::units::player_units::UnitQuery::WorldComplex(id).read_in(world, |_, h| h).unwrap_or_default()
+                as usize as Unit;
+        }
+        world
+            .units()
+            .get_by_saved(crate::ids::SavedUnitId::new(id))
+            .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .map_or(std::ptr::null_mut(), |u| u.as_handle() as usize as Unit)
     }
 }
 
