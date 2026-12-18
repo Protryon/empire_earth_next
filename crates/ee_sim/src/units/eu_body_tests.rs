@@ -258,8 +258,8 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     world.unit_ids.register(23, unit as usize);
     world.units_mut().add_holder(id);
-    let session = world.shared.clone();
-    let camera = &session.camera;
+    let session = std::sync::Arc::downgrade(&world.shared);
+    let camera = world.shared.camera.clone();
     camera.set_unit(0, 23);
     camera.set_unit(1, 23);
     let mut slots = 0..2;
@@ -272,10 +272,13 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
     assert_eq!(camera.unit(1), 23);
     assert!(!camera.take_target_reset());
     world.units_mut().remove(id);
-    pending.session.camera.finish_release(pending.slot, pending.id);
+    pending.camera.finish_release(pending.slot, pending.id);
     assert!(camera.take_target_reset());
     assert_eq!(camera.unit(1), u32::MAX);
     assert!(UnitStep::for_tick(&mut world, unit).release_camera(&mut slots).is_none());
+    drop(world);
+    assert!(session.upgrade().is_none());
+    assert!(std::sync::Arc::ptr_eq(&camera, &pending.camera));
 }
 
 #[test]

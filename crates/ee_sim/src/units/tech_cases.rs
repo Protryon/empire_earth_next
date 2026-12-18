@@ -323,7 +323,7 @@ use crate::world::preload::MediaPost;
 /// Player and message are fixed before leaving a unit edit. Delivery
 /// can then wake the preloader without holding the simulation borrow.
 pub struct UnitPreload {
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    queue: std::sync::Arc<crate::world::preload::PreloadQueue>,
     kind: MediaPost,
     player: i32,
     value: i32,
@@ -341,10 +341,10 @@ impl UnitPreload {
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
             .map_or(0, |p| p.player().raw_id() as i32);
-        Self { assets: world.shared.clone(), kind, player, value }
+        Self { queue: world.shared.preload.clone(), kind, player, value }
     }
     pub fn post(self) {
-        self.assets.preload.post_media(self.kind, self.player, self.value);
+        self.queue.post_media(self.kind, self.player, self.value);
     }
 }
 
@@ -950,6 +950,12 @@ mod slot_tests {
         assert!(matches!(load.kind, MediaPost::LoadClass));
         assert_eq!((unload.player, unload.value), (7, 39));
         assert_eq!((load.player, load.value), (12, 42));
+        let session = std::sync::Arc::downgrade(&world.shared);
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(std::sync::Arc::ptr_eq(&unload.queue, &load.queue));
+        unload.post();
+        load.post();
     }
 
     #[test]

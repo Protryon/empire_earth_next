@@ -36,7 +36,7 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 pub struct AnimationModel {
     pub(super) handle: u64,
     #[cfg(not(test))]
-    pub(super) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(super) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
 }
 
 impl AnimationModel {
@@ -48,7 +48,7 @@ impl AnimationModel {
         Self {
             handle: graphic,
             #[cfg(not(test))]
-            assets: world.shared.clone(),
+            graphics: world.shared.graphics.clone(),
         }
     }
 }
@@ -59,7 +59,7 @@ impl AnimationModel {
         if self.handle == 0 {
             return None;
         }
-        self.assets.graphics.fields(self.handle)
+        self.graphics.fields(self.handle)
     }
 }
 
@@ -481,14 +481,14 @@ pub trait UnitActions {
 /// payment or technology changes, against the queue owner's world.
 pub struct ProductionNotice {
     #[cfg(not(test))]
-    owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    target: crate::world::ui_posts::UiTarget,
 }
 
 impl ProductionNotice {
     pub(super) fn for_world(_world: &crate::World) -> Self {
         Self {
             #[cfg(not(test))]
-            owner: _world.shared.clone(),
+            target: _world.shared.ui.target(),
         }
     }
     #[cfg(test)]
@@ -509,7 +509,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 
     #[cfg(not(test))]
     fn post_jit(&mut self, notice: ProductionNotice) {
-        if let Some(ui) = notice.owner.ui.current() {
+        if let Some(ui) = notice.target.current() {
             ui.refresh_group();
         }
     }
@@ -557,7 +557,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 
     #[cfg(not(test))]
     fn graphic_components(&mut self, graphic: &AnimationModel) -> crate::units::cu_life::GraphicComponents {
-        graphic.assets.graphics.components(graphic.handle)
+        graphic.graphics.components(graphic.handle)
     }
 
     #[cfg(test)]
@@ -2270,7 +2270,7 @@ struct RefundNotice {
     shown: i32,
     colour: Option<[f32; 3]>,
     #[cfg(not(test))]
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    sounds: std::sync::Arc<super::audio::Sounds>,
 }
 
 #[cfg(not(test))]
@@ -2279,7 +2279,7 @@ impl RefundNotice {
         if let Some(colour) = self.colour {
             crate::world::outputs::MediaRequest::insurance(colour, self.index as i64 + 2, self.shown).submit(owner);
         }
-        let catalog = &self.assets.sounds;
+        let catalog = &self.sounds;
         let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
         if sound != 0 {
             let volume = catalog.volume(sound as u64);
@@ -2302,7 +2302,7 @@ impl RecordQuery for NextNotice {
             shown,
             colour,
             #[cfg(not(test))]
-            assets: w.shared.clone(),
+            sounds: w.shared.sounds.clone(),
         })
     }
     #[cfg(test)]

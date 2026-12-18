@@ -328,10 +328,10 @@ pub fn ee_preload_construct(
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     ee_preload_reset();
     let loader = shared.preload.start(|| {
-        let session = shared.clone();
+        let queue = shared.preload.clone();
         let thread = SCHEDULER
             .spawn(0, move || {
-                ee_preload_main(Dispatch { owner, queue: &session.preload });
+                ee_preload_main(Dispatch { owner, queue: &queue });
             })
             .map_err(|_| ())?;
         Ok(Worker { thread, created, done, queue_done })

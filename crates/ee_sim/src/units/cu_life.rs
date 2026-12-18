@@ -1114,7 +1114,7 @@ pub struct AnimationProgress {
     pub(crate) state: u32,
     pub(crate) frame: u32,
     #[cfg(not(test))]
-    pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     #[cfg(not(test))]
     target: Option<super::host_fwd::ModelTarget>,
 }
@@ -1128,7 +1128,7 @@ impl AnimationProgress {
             state: record.map_or(0, |u| u.complex.mAnimation),
             frame: record.map_or(0, |u| u.physical_model.frame),
             #[cfg(not(test))]
-            assets: world.shared.clone(),
+            graphics: world.shared.graphics.clone(),
             #[cfg(not(test))]
             target: {
                 use super::cu_records::RecordQuery;
@@ -1141,7 +1141,7 @@ impl AnimationProgress {
         AnimationModel {
             handle,
             #[cfg(not(test))]
-            assets: self.assets.clone(),
+            graphics: self.graphics.clone(),
         }
     }
 }

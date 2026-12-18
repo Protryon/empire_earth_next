@@ -498,10 +498,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame));
     }
     fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
-        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
     }
     fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
-        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
@@ -510,6 +510,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)
     }
     fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
-        other.assets.graphics.turret_count(other.handle)
+        other.graphics.turret_count(other.handle)
     }
 }
