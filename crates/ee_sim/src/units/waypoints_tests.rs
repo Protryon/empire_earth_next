@@ -434,6 +434,16 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
     map.terrain.create_flat_mesh(8, 8);
+    // The diamond's middle row spans the entire route.
+    let path = [5., 4., 3.].map(|x| EePathPoint { x, y: 7., z: 0. });
+    for point in &path {
+        assert!(map.terrain.is_valid_tile(point.x as u32, point.y as u32));
+    }
+    for x in 3..=6 {
+        for y in 7..=8 {
+            map.terrain.set_z(x, y, -4.);
+        }
+    }
     world.install_map(map);
     world.set_standalone_rate(2, 1.);
     let mut class = crate::world::UnitClass::new();
@@ -457,7 +467,6 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
         assert!(!unit.complex.mIsPathDone);
         assert!(unit.waypoints.as_ref().unwrap().is_empty());
     })));
-    let path = [5., 4., 3.].map(|x| EePathPoint { x, y: 2., z: 0. });
     let delivery = PathDelivery::Found(&path);
     let mut snap = UnitStep::for_tick(&mut owner.0.lock().unwrap(), unit).publish_path(delivery);
     let mut expected = ee_base::random::URandom::new(35);
