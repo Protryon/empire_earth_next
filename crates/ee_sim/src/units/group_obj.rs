@@ -635,9 +635,9 @@ impl super::step::UnitStep<'_> {
 }
 
 /// Host operations used by the group bodies.
-pub trait GroupHost {
+pub trait GroupHost: super::group_host::GroupWorld {
     type Records: GroupRecords;
-    fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
+    fn records<'a>(&'a self, world: &'a World) -> &'a Self::Records;
     fn update_world<R>(&self, f: impl FnOnce(&mut World) -> R) -> R;
     /// Drop each active link before releasing the member list. Only the
     /// final reference to a group can invoke its destructor.
@@ -2144,6 +2144,34 @@ pub struct ClusterBatch {
 }
 
 impl ClusterBatch {
+    /// Keep the original member order across a goal callback, then sample
+    /// the first cluster from the same records as the refreshed tiles.
+    fn start(
+        world: &World,
+        records: &impl GroupRecords,
+        g: G,
+        subset: Option<&[u64]>,
+        resolved: Option<&([f32; 3], Option<Vec<u64>>)>,
+    ) -> std::ops::ControlFlow<([f32; 3], Self), (PathTarget, Option<Vec<u64>>)> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let (location, members) = if let Some((location, all)) = resolved {
+            (*location, subset.or(all.as_deref()).expect("path request members"))
+        } else {
+            let group = group_in(world, g);
+            let goal = super::goal_obj::GoalLink::read(world, crate::ids::GoalId::from_raw(group.goal));
+            let Some(location) = goal.stored_location() else {
+                // Only dispatched goals can change the group. Preserve
+                // the original order but sample tiles after dispatch.
+                let target = PathTarget(goal.prepare(super::rust_goal::GoalAction::Location));
+                return Continue((target, subset.is_none().then(|| group.units.clone())));
+            };
+            (location, subset.unwrap_or(&group.units))
+        };
+        let mut batch = ClusterBatch { remaining: clusters_in(records, members, 10, true), next: None };
+        batch.advance(world, records, g);
+        Break((location, batch))
+    }
+
     fn advance(&mut self, world: &World, records: &impl GroupRecords, g: G) {
         self.next = self.remaining.pop().map(|cluster| ClusterRequest::prepare(world, records, g, &cluster));
     }
@@ -3085,7 +3113,7 @@ impl Fill {
 /// sort 1 sorted slowest first.
 #[cfg(test)]
 pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
-    let (count, goal) = h.inspect(|world, _| (len(world, selection), group_in(world, g).goal));
+    let (count, goal) = h.world_owner().inspect(|world| (len(world, selection), group_in(world, g).goal));
     if goal != 0 {
         h.delete_goal(goal);
     }
@@ -3175,24 +3203,8 @@ fn start_paths(h: &mut impl GroupHost, g: G, subset: Option<&[u64]>) -> bool {
     use std::ops::ControlFlow::{Break, Continue};
     let mut resolved: Option<([f32; 3], Option<Vec<u64>>)> = None;
     let (location, mut batch) = loop {
-        let request = h.inspect(|world, records| {
-            let (location, members) = if let Some((location, all)) = &resolved {
-                (*location, subset.or(all.as_deref()).expect("path request members"))
-            } else {
-                let group = group_in(world, g);
-                let goal = super::goal_obj::GoalLink::read(world, crate::ids::GoalId::from_raw(group.goal));
-                let Some(location) = goal.stored_location() else {
-                    // Only dispatched goals can change the group. Preserve
-                    // the original order but sample tiles after dispatch.
-                    let target = PathTarget(goal.prepare(super::rust_goal::GoalAction::Location));
-                    return Continue((target, subset.is_none().then(|| group.units.clone())));
-                };
-                (location, subset.unwrap_or(&group.units))
-            };
-            let mut batch = ClusterBatch { remaining: clusters_in(records, members, 10, true), next: None };
-            batch.advance(world, records, g);
-            Break((location, batch))
-        });
+        let request =
+            h.world_owner().inspect(|world| ClusterBatch::start(world, h.records(world), g, subset, resolved.as_ref()));
         match request {
             Continue((target, all)) => resolved = Some((h.goal_location(target), all)),
             Break(ready) => break ready,
@@ -3385,23 +3397,22 @@ fn read_point<F: SaveIo + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32 {
     result
 }
 
-/// One active group into the saved game (`EESaveActiveGroup`; every write's error ignored, as the original).
-pub fn save_active<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, g: G, file: &mut F) {
-    // Gather the group's members and their pending routes together. File operations
-    // run after releasing the World, including when the writer calls back into the game.
-    struct ActiveSave {
-        units: Vec<(i32, bool)>,
-        formation_kind: u32,
-        formation: Option<FormationState>,
-        counts: Vec<(i64, i64)>,
-        kind_flags: i32,
-        fields: EeUnitsActiveGroupFields,
-        u48: Vec<[f32; 3]>,
-        u58: Vec<[f32; 3]>,
-        destinations: Vec<(u32, [f32; 3])>,
-        requests: Vec<(i64, PathRequest, crate::astar::pm::RequestRecord)>,
-    }
-    let saved = h.inspect(|world, records| {
+/// A single group is frozen before any file or path callbacks.
+struct ActiveSave {
+    units: Vec<(i32, bool)>,
+    formation_kind: u32,
+    formation: Option<FormationState>,
+    counts: Vec<(i64, i64)>,
+    kind_flags: i32,
+    fields: EeUnitsActiveGroupFields,
+    u48: Vec<[f32; 3]>,
+    u58: Vec<[f32; 3]>,
+    destinations: Vec<(u32, [f32; 3])>,
+    requests: Vec<(i64, PathRequest, crate::astar::pm::RequestRecord)>,
+}
+
+impl ActiveSave {
+    fn read(world: &World, records: &impl GroupRecords, g: G) -> Self {
         let gr = group_in(world, g);
         let units = gr
             .units
@@ -3438,62 +3449,65 @@ pub fn save_active<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, g: 
             destinations: destinations(world, g),
             requests,
         }
-    });
-    file.write_ulong(saved.units.len() as u32);
-    for (id, member) in saved.units {
-        file.write_long(id);
-        file.write_bool(member);
     }
-    file.write_ulong(saved.formation_kind);
-    if let Some(s) = saved.formation {
-        for &v in &s.orientation {
-            file.write_float(v);
+
+    fn write<F: SaveIo + SavedPaths + ?Sized>(self, file: &mut F) {
+        file.write_ulong(self.units.len() as u32);
+        for (id, member) in self.units {
+            file.write_long(id);
+            file.write_bool(member);
         }
-        write_point(file, &s.center);
-        file.write_float(s.heading);
-        file.write_bool(s.b5c);
-    }
-    let counts = saved.counts;
-    file.write_ulong(counts.len() as u32);
-    for (k, v) in counts {
-        file.write_long(k as i32);
-        file.write_long(v as i32);
-    }
-    let f = saved.fields;
-    file.write_long(saved.kind_flags);
-    file.write_long(f.mAction);
-    let destinations = saved.destinations;
-    file.write_ulong(destinations.len() as u32);
-    for (id, p) in &destinations {
-        file.write_ulong(*id);
-        write_point(file, p);
-    }
-    for list in [saved.u48, saved.u58] {
-        file.write_ulong(list.len() as u32);
-        for p in &list {
+        file.write_ulong(self.formation_kind);
+        if let Some(s) = self.formation {
+            for &v in &s.orientation {
+                file.write_float(v);
+            }
+            write_point(file, &s.center);
+            file.write_float(s.heading);
+            file.write_bool(s.b5c);
+        }
+        let counts = self.counts;
+        file.write_ulong(counts.len() as u32);
+        for (k, v) in counts {
+            file.write_long(k as i32);
+            file.write_long(v as i32);
+        }
+        let f = self.fields;
+        file.write_long(self.kind_flags);
+        file.write_long(f.mAction);
+        let destinations = self.destinations;
+        file.write_ulong(destinations.len() as u32);
+        for (id, p) in &destinations {
+            file.write_ulong(*id);
             write_point(file, p);
         }
-    }
-    for v in f.values() {
-        file.write_float(v);
-    }
-    file.write_bool(f.mIsFinished);
-    file.write_bool(f.mIsQueued);
-    file.write_bool(f.mMovesTogether);
-    file.write_bool(f.mIsSpecialAttack);
-    file.write_ulong(saved.requests.len() as u32);
-    for (key, r, path) in &saved.requests {
-        file.write_long(*key as i32);
-        file.write_ulong(r.unit_ids.len() as u32);
-        for &id in &r.unit_ids {
-            file.write_long(id);
+        for list in [self.u48, self.u58] {
+            file.write_ulong(list.len() as u32);
+            for p in &list {
+                write_point(file, p);
+            }
         }
-        file.write_long(r.flags_player);
-        for &b in &r.flags {
-            file.write_bool(b != 0);
+        for v in f.values() {
+            file.write_float(v);
         }
-        file.write_long(r.l30);
-        file.save_path(path);
+        file.write_bool(f.mIsFinished);
+        file.write_bool(f.mIsQueued);
+        file.write_bool(f.mMovesTogether);
+        file.write_bool(f.mIsSpecialAttack);
+        file.write_ulong(self.requests.len() as u32);
+        for (key, r, path) in &self.requests {
+            file.write_long(*key as i32);
+            file.write_ulong(r.unit_ids.len() as u32);
+            for &id in &r.unit_ids {
+                file.write_long(id);
+            }
+            file.write_long(r.flags_player);
+            for &b in &r.flags {
+                file.write_bool(b != 0);
+            }
+            file.write_long(r.l30);
+            file.save_path(path);
+        }
     }
 }
 
@@ -3757,29 +3771,52 @@ impl GroupRestore {
 }
 
 /// `EESaveActiveGroups`: per world player its running, then its pending active groups.
+/// A file callback may edit the next list or group, so visit only the next
+/// record while borrowed. Even an empty list has a count in the file.
 pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: &mut F) {
-    // Freeze the slots in the file header, but visit each group list only
-    // when its turn arrives. File and saved path callbacks can reenter.
-    let players = h.inspect(|_, records| records.world_players());
-    file.write_ulong(players.len() as u32);
-    for &player in &players {
-        for list in SAVED_LISTS {
-            let groups: Vec<u64> = if player != 0 {
-                h.inspect(|world, records| {
-                    records
-                        .player_groups(player, list)
-                        .iter()
-                        .copied()
-                        .filter(|&g| world.groups().get_raw(g).is_some_and(|gr| gr.kind == GroupKind::Active))
-                        .collect()
-                })
-            } else {
-                Vec::new()
-            };
-            file.write_ulong(groups.len() as u32);
-            for g in groups {
-                save_active(h, g as G, file);
+    enum Entry {
+        Count(usize),
+        Group(Box<ActiveSave>),
+    }
+    let mut slots: Option<std::vec::IntoIter<(u64, GroupList)>> = None;
+    let mut members = Vec::new().into_iter();
+    while let Some(entry) = h.world_owner().inspect(|world| {
+        let records = h.records(world);
+        if let Some(g) = members.next() {
+            return Some(Entry::Group(Box::new(ActiveSave::read(world, records, g))));
+        }
+        let Some(players) = &mut slots else {
+            let players = records.world_players();
+            let count = players.len();
+            slots = Some(
+                players
+                    .into_iter()
+                    .flat_map(|player| SAVED_LISTS.map(move |list| (player, list)))
+                    .collect::<Vec<_>>()
+                    .into_iter(),
+            );
+            return Some(Entry::Count(count));
+        };
+        let (player, list) = players.next()?;
+        let groups = if player == 0 {
+            Vec::new()
+        } else {
+            records
+                .player_groups(player, list)
+                .iter()
+                .copied()
+                .filter(|&g| world.groups().get_raw(g).is_some_and(|gr| gr.kind == GroupKind::Active))
+                .map(|g| g as G)
+                .collect()
+        };
+        members = groups.into_iter();
+        Some(Entry::Count(members.len()))
+    }) {
+        match entry {
+            Entry::Count(len) => {
+                file.write_ulong(len as u32);
             }
+            Entry::Group(group) => group.write(file),
         }
     }
 }

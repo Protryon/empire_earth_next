@@ -244,23 +244,26 @@ mod live {
         (!mobile.is_empty()).then_some(Roster { player: player.handle(), mobile, buildings })
     }
 
-    /// Exercise the group commands without retaining a world borrow across any order.
-    fn sweep(
-        arena: &dyn crate::world::game_hooks::GameWorld,
-        owner: &Arc<Recording>,
-        groups: &mut impl crate::units::group_obj::GroupHost,
-    ) {
-        let mut targets_cache = None;
-        let mut p = 1;
-        while let Some((roster, resource, target)) = groups.inspect(|world, _| {
-            if targets_cache.is_none() {
-                targets_cache = targets(world);
+    struct SweepPlayers {
+        targets: Option<(Vec<u64>, Vec<u64>)>,
+        player: usize,
+    }
+    struct CaseTargets {
+        unit: u64,
+        far: [f32; 3],
+        near: [f32; 3],
+        tile: (i64, i64),
+    }
+    impl SweepPlayers {
+        fn next(&mut self, world: &crate::World) -> Option<(Roster, u64, CaseTargets)> {
+            if self.targets.is_none() {
+                self.targets = targets(world);
             }
-            let (resources, newest) = targets_cache.as_ref()?;
+            let (resources, newest) = self.targets.as_ref()?;
             let n = newest.len();
-            while p < n {
-                let index = p;
-                p += 1;
+            while self.player < n {
+                let index = self.player;
+                self.player += 1;
                 let Some(roster) = roster(world, index) else { continue };
                 let target = (1..n).map(|k| newest[(index + k) % n]).find(|&u| u != 0).unwrap_or(0);
                 let resource = if resources.is_empty() { 0 } else { resources[index % resources.len()] };
@@ -275,12 +278,22 @@ mod live {
                 let mut near = position(&view(roster.mobile[0]));
                 near[0] += 2.;
                 near[1] += 2.;
-                return Some((roster, resource, (target, far, near, view(target).tile_xy())));
+                return Some((roster, resource, CaseTargets { unit: target, far, near, tile: view(target).tile_xy() }));
             }
             None
-        }) {
+        }
+    }
+
+    /// Exercise the group commands without retaining a world borrow across any order.
+    fn sweep(
+        arena: &dyn crate::world::game_hooks::GameWorld,
+        owner: &Arc<Recording>,
+        groups: &mut impl crate::units::group_obj::GroupHost,
+    ) {
+        let mut players = SweepPlayers { targets: None, player: 1 };
+        while let Some((roster, resource, target)) = arena.inspect(|world| players.next(world)) {
             let Roster { player, mobile, buildings } = roster;
-            let (target, far, near, (tx, ty)) = target;
+            let CaseTargets { unit: target, far, near, tile: (tx, ty) } = target;
             let mut all = mobile.clone();
             all.extend_from_slice(&buildings);
             let storage = buildings.first().copied().unwrap_or(mobile[0]);

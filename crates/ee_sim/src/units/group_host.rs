@@ -14,7 +14,7 @@ impl OwnedGroups<'_> {
     }
 }
 
-pub(crate) trait GroupWorld {
+pub trait GroupWorld {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
 }
 
@@ -233,8 +233,8 @@ mod live {
 
     impl GroupHost for OwnedGroups<'_> {
         type Records = crate::World;
-        fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
-            self.world_owner().inspect(|world| read(world, world))
+        fn records<'a>(&'a self, world: &'a crate::World) -> &'a Self::Records {
+            world
         }
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)

@@ -142,12 +142,17 @@ pub enum GroupRead<'a> {
     Ids,
     Pick,
     Build(super::commands::BuildJob<'a>),
+    Airport {
+        player: HostRef,
+        target: Option<super::rally::AirportTarget>,
+        result: &'a mut Option<(EeUnitRecord, bool)>,
+    },
 }
 
 impl GroupRead<'_> {
     pub(super) fn needs_draw(&self, ids: &[u32]) -> bool {
         match self {
-            Self::Ids => false,
+            Self::Ids | Self::Airport { .. } => false,
             Self::Pick => !ids.is_empty(),
             Self::Build(job) => job.index < ids.len() && job.random_farm(),
         }
@@ -160,7 +165,7 @@ impl GroupRead<'_> {
         choose: impl FnOnce(&mut H, usize) -> Option<usize>,
     ) -> Option<u32> {
         match self {
-            Self::Ids => None,
+            Self::Ids | Self::Airport { .. } => None,
             Self::Pick if ids.is_empty() => None,
             Self::Pick => ids.get(choose(host, ids.len())?).copied(),
             Self::Build(job) => {
@@ -369,10 +374,8 @@ pub trait Host {
     fn unit_garrison_capacity(&mut self, unit: u32) -> i32;
     /// `unit->mTileNode != NULL`
     fn unit_has_tile_node(&mut self, unit: u32) -> bool;
-    /// Category of a same-type or rally-sharing member, if eligible.
-    fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64>;
-    /// `unit->GetNumGoalQueues()`
-    fn unit_num_goal_queues(&mut self, unit: u32) -> usize;
+    /// Scan until an eligible rally member. Recheck the following members after the queue callbacks.
+    fn next_rally_member(&mut self, units: &mut std::vec::IntoIter<u32>, building_type: i64) -> Option<(u32, i64)>;
     /// `unit->ClearGoalQueue(queue)`
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64);
     /// `unit->ClearAllGoalQueues()`
@@ -576,7 +579,7 @@ pub mod game {
 
     impl Host for GameHost<&dyn GameWorld> {
         fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
-            GameGroups::for_owner(self.owner).inspect(|world, _| world.command_unit(id, viewer))
+            self.owner.inspect(|world| world.command_unit(id, viewer))
         }
         fn airport_selection(
             &mut self,
@@ -585,13 +588,12 @@ pub mod game {
             target: Option<crate::units::rally::AirportTarget>,
             ids: &mut Vec<u32>,
         ) -> Option<(EeUnitRecord, bool)> {
-            GameGroups::for_owner(self.owner).inspect(|world, _| {
-                member_ids(world, selection, ids);
-                target?.resolve(world, player.0 as u64)
-            })
+            let mut result = None;
+            self.read_group(selection, ids, GroupRead::Airport { player, target, result: &mut result });
+            result
         }
         fn rally_source(&mut self, id: u32, target: Option<u32>) -> Option<RallySource> {
-            GameGroups::for_owner(self.owner).inspect(|world, _| world.rally_source(id, target))
+            self.owner.inspect(|world| world.rally_source(id, target))
         }
         fn unload_goal(&mut self, group: HostRef, tile: [f32; 2], ids: &mut Vec<u32>) -> Option<GoalHandle> {
             use crate::units::goal_obj::GoalMutation;
@@ -604,8 +606,12 @@ pub mod game {
             goal_from_u64(finish(self.owner, prepared))
         }
         fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
-            let pending = GameGroups::for_owner(self.owner).inspect(|world, _| {
+            let mut request = request;
+            let pending = self.owner.inspect(|world| {
                 member_ids(world, group, out);
+                if let GroupRead::Airport { player, target, result } = &mut request {
+                    **result = target.as_ref().and_then(|target| target.resolve(world, player.0 as u64));
+                }
                 request.needs_draw(out).then(|| world.defer_gameplay_draw())
             });
             request.finish(self, out, |host, len| {
@@ -800,7 +806,7 @@ pub mod game {
             self.choose_transport(&[unit], None).is_some()
         }
         fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
-            let (unit, assignment) = GameGroups::for_owner(self.owner).inspect(|world, _| {
+            let (unit, assignment) = self.owner.inspect(|world| {
                 let id = ids.iter().copied().find(|&id| crate::units::goal_spec::can_unload_in(world, id))?;
                 let assignment =
                     goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.as_ptr() as usize as u64, id));
@@ -969,12 +975,21 @@ pub mod game {
         fn unit_has_tile_node(&mut self, unit: u32) -> bool {
             self.view_of(unit, |_, u| u.has_tile_node()).unwrap_or(false)
         }
-        fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64> {
-            GameGroups::for_owner(self.owner).inspect(|w, _| w.rally_member_category(unit, building_type))
-        }
-        fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
-            // mGoalQueues.size()
-            self.view_of(unit, |_, u| u.goal_queues().len()).unwrap_or(0)
+        fn next_rally_member(&mut self, units: &mut std::vec::IntoIter<u32>, building_type: i64) -> Option<(u32, i64)> {
+            if units.len() == 0 {
+                return None;
+            }
+            self.owner.inspect(|world| {
+                units.find_map(|unit| {
+                    let category = world.rally_member_category(unit, building_type)?;
+                    if crate::units::rally::needs_rally_queue(building_type, category)
+                        && world.command_member(unit)?.goal_queues().len() < 2
+                    {
+                        return None;
+                    }
+                    Some((unit, category))
+                })
+            })
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
             let index = queue as u32;
@@ -1870,19 +1885,24 @@ pub(crate) mod tests {
             self.calls.push(Call::TileNode(unit));
             !self.off_tiles.contains(&unit)
         }
-        fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64> {
-            let selected = self.command_unit(unit, None);
-            if selected.unit_type != building_type {
-                self.calls.push(Call::SharesRally(unit, building_type));
-                if !self.shares_rally.contains(&unit) {
-                    return None;
+        fn next_rally_member(&mut self, units: &mut std::vec::IntoIter<u32>, building_type: i64) -> Option<(u32, i64)> {
+            units.find_map(|unit| {
+                let selected = self.command_unit(unit, None);
+                if selected.unit_type != building_type {
+                    self.calls.push(Call::SharesRally(unit, building_type));
+                    if !self.shares_rally.contains(&unit) {
+                        return None;
+                    }
                 }
-            }
-            Some(selected.record.map_or(-1, |u| u.category))
-        }
-        fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
-            self.calls.push(Call::NumQueues(unit));
-            self.num_queues.get(&unit).copied().unwrap_or(2)
+                let category = selected.record.map_or(-1, |u| u.category);
+                if crate::units::rally::needs_rally_queue(building_type, category) {
+                    self.calls.push(Call::NumQueues(unit));
+                    if self.num_queues.get(&unit).copied().unwrap_or(2) < 2 {
+                        return None;
+                    }
+                }
+                Some((unit, category))
+            })
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
             self.calls.push(Call::ClearQueue(unit, queue));
