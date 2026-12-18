@@ -1008,63 +1008,29 @@ impl ExploreHost for OpHost<'_> {
             }),
         }
     }
-    fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
-            let world = target.world;
-            let Some(tile) = super::rec::order_map(world).and_then(|m| m.tile(i64::from(x), i64::from(y))) else {
-                return true;
-            };
-            let border = world.map().is_some_and(|map| {
-                let m = &map.rts;
-                let h = m.mL195610;
-                x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
-            });
-            if border || crate::units::tile_sight::VisibleTile(tile.handle()).for_owner(world, unit) {
-                return true;
+    fn probe(&mut self, candidate: super::explore::Candidate) -> super::explore::TileOutcome {
+        #[cfg(not(test))]
+        return crate::astar::request::probe_exploration(self.owner, candidate);
+        #[cfg(test)]
+        super::uu_cases::read_records_in(self.owner, |view| {
+            use super::explore::TileOutcome;
+            if let std::ops::ControlFlow::Break(outcome) = candidate.admit(view.0) {
+                return outcome;
             }
-            let u = target.view();
-            let class = u.as_ref().and_then(|u| u.class_in(world));
-            let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
-                && (!super::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
-                    || u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
-                        crate::units::cls_answers::can_move_on_terrain(
-                            &c.unit_class().fields,
-                            u.stats().map(|s| &s.upgrade().fields),
-                            12,
-                        )
-                    }));
-            let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
-            airborne
-                || rejected
-                || u.and_then(|u| u.active_group_id())
-                    .and_then(|id| world.groups().get(id))
-                    .is_some_and(|group| crate::units::ag::is_cell_taken(world, group, cell))
+            if super::explore::same_area(view.0, candidate.from, candidate.to) {
+                TileOutcome::Reachable
+            } else {
+                TileOutcome::Blocked
+            }
         })
     }
-    fn can_stand(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
-        crate::units::uu_direct::can_stand_on(self.owner, x, y, unit)
-    }
-    fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::astar::request::reachable_for_exploration(self.owner, unit, from, to)
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-            super::uu_cases::read_records_in(self.owner, |view| super::explore::same_area(view.0, from, to))
-        }
-    }
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<super::explore::Explore> {
-        let (mut search, player) =
-            read_unit_for(self.owner, unit, |w, u| super::explore::Explore::start_in(w, u, goal))?;
-        if let Some(player) = player {
-            #[cfg(not(test))]
-            let owns =
-                super::uu_ffi::player_units_of_type_in(self.owner, LIGHTHOUSE_AT_ALEXANDRIA, player, &mut Vec::new())
-                    > 0;
-            #[cfg(test)]
-            let owns = read_unit_for(self.owner, unit, |world, u| {
+        let (mut search, lighthouse) = read_unit_for(self.owner, unit, |world, u| {
+            let (search, player) = super::explore::Explore::start_in(world, u, goal)?;
+            let lighthouse = player.map(|player| {
+                #[cfg(not(test))]
+                return super::uu_ffi::PlayerUnits::collect(world, LIGHTHOUSE_AT_ALEXANDRIA, player, &mut Vec::new());
+                #[cfg(test)]
                 u.player_in(world).is_some_and(|p| {
                     p.id() as i32 == player
                         && p.units_in(world).any(|member| {
@@ -1072,7 +1038,12 @@ impl ExploreHost for OpHost<'_> {
                         })
                 })
             });
-            search.lighthouse(owns);
+            Some((search, lighthouse))
+        })?;
+        if let Some(lighthouse) = lighthouse {
+            #[cfg(not(test))]
+            let lighthouse = lighthouse.record() > 0;
+            search.lighthouse(lighthouse);
         }
         Some(search)
     }
@@ -2523,7 +2494,7 @@ mod work_site_tests {
             assert_eq!(world.units().holders(key), Some(before + 1));
         });
         assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
-        assert!(host.tile_screen(handle, (3, 4), false));
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, handle, (3, 4), false)));
         let mut expected =
             ee_base::random::LcgRandom { seed: host.owner.inspect(|w| w.shared.random.seed()), ..Default::default() };
         expected.generate_int(0, -1);
@@ -2595,12 +2566,12 @@ mod work_site_tests {
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         // During loading the map alone cannot supply gameplay records.
-        assert!(host.tile_screen(worker, (3, 4), false));
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 4), false)));
         assert!(!host.at_resource(worker, farm));
         host.owner.update(|w| w.set_standalone_rate(10, 1.));
-        assert!(!host.tile_screen(worker, (3, 4), false));
-        assert!(host.tile_screen(worker, (3, 4), true));
-        assert!(host.tile_screen(worker, (3, 3), false));
+        assert!(!host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 4), false)));
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 4), true)));
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 3), false)));
         assert!(host.at_resource(worker, farm));
         host.owner.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().rts.mTileY = 3);
         assert!(!host.at_resource(worker, farm));

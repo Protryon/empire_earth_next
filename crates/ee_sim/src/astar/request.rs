@@ -344,30 +344,42 @@ pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
 /// last tile is in `to`'s sub sector, or in a neighbour whose links to it are blocked for the flags. The request is
 /// released before the exploration goal falls back to comparing path areas.
 #[cfg(not(test))]
-pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
+pub(crate) fn probe_exploration(
+    owner: &dyn GameWorld,
+    candidate: crate::units::explore::Candidate,
+) -> crate::units::explore::TileOutcome {
     use crate::astar::pm_host::sub_sector_at;
-    super::pm::call_then(
+    use crate::units::explore::TileOutcome;
+    use std::ops::ControlFlow;
+    let (unit, from, to) = (candidate.unit, candidate.from, candidate.to);
+    super::pm::consume_call(
         owner,
         |world| {
-            let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
-            let flags =
-                EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
-            let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
-            (
-                super::pm::PathCall::RequestPath {
-                    player,
-                    from,
-                    to,
+            // Filtering and stand-on capture precede the queue availability
+            // check. Busy queues still fall back to the area comparison.
+            candidate.admit(world)?;
+            let input = world.path_manager.as_ref().and_then(|m| m.queues()).map(|_| {
+                let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
+                let flags =
+                    EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
+                let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
+                (
+                    super::pm::PathCall::RequestPath {
+                        player,
+                        from,
+                        to,
+                        flags,
+                        kind: 1,
+                        revs: 10,
+                        modifier: None,
+                        unlimited: true,
+                    },
                     flags,
-                    kind: 1,
-                    revs: 10,
-                    modifier: None,
-                    unlimited: true,
-                },
-                flags,
-            )
+                )
+            });
+            ControlFlow::Continue((input, ()))
         },
-        |w, result| {
+        |w, result, ()| {
             let (path, flags) = result.map(|(reply, flags)| (reply.request(), flags)).unwrap_or_default();
             let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
             let reachable = last.is_some_and(|last| {
@@ -380,7 +392,11 @@ pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: 
                         && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
             });
             release_in(w, path);
-            reachable || crate::units::explore::same_area(w, from, to)
+            if reachable || crate::units::explore::same_area(w, from, to) {
+                TileOutcome::Reachable
+            } else {
+                TileOutcome::Blocked
+            }
         },
     )
 }
