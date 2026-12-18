@@ -87,7 +87,7 @@ impl EpochTitles {
 }
 
 pub fn epoch_titles_in(owner: &dyn crate::world::game_hooks::GameWorld) -> EpochTitles {
-    store::with_in(owner, |s, _| s.epochs.labels())
+    owner.inspect(|world| world.tech().epochs.labels())
 }
 
 /// One complete file record, read before borrowing the world to publish it.

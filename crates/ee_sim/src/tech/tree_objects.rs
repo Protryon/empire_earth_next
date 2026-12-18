@@ -257,7 +257,7 @@ impl store::TechStore {
 }
 
 #[path = "tree_lifecycle.rs"]
-pub(super) mod lifecycle;
+mod lifecycle;
 pub use lifecycle::PREHISTORIC_AGE;
 #[cfg(not(test))]
 pub use lifecycle::{copy_database_in, delete_tree_in};
@@ -459,7 +459,8 @@ mod tests {
         let first = TestOwner::new();
         let second = TestOwner::new();
         let setup = |owner: &dyn GameWorld, (cur_epoch, food_cost): (i32, i32), title: i32| {
-            let (tree, epoch, node) = store::with_mut_in(owner, |s| {
+            let (tree, epoch, node) = owner.update(|world| {
+                let s = world.tech_mut();
                 s.begin_database();
                 let db = s.global_tree();
                 let e = s.prepare_epoch(db, 1);
@@ -518,7 +519,8 @@ mod tests {
         for (owner, player, tree, node, epoch, cost) in
             [(&first, player_a, tree_a, node_a, 2, 120), (&second, player_b, tree_b, node_b, 5, 340)]
         {
-            store::with_in(owner, |s, world| {
+            (owner as &dyn GameWorld).inspect(|world| {
+                let s = world.tech();
                 let player = world.player_by_handle(player as u64).unwrap();
                 assert_eq!(player.objects.mTechnologies, Some(tree));
                 assert_eq!(s.epoch_of(1074), 1);
@@ -530,13 +532,17 @@ mod tests {
             });
         }
 
-        // Mutating `first` via `store::with_mut_in` leaves `second` untouched.
-        store::with_mut_in(&first, |s| {
+        // Mutating `first` leaves `second` untouched.
+        (&first as &dyn GameWorld).update(|world| {
+            let s = world.tech_mut();
             s.fields_mut(node_a).mIsResearched = true;
             s.tree_fields_mut(tree_a).mCurrentEpoch = 3;
         });
         let state = |owner: &dyn GameWorld| {
-            store::with_in(owner, |s, _| (s.fields(node_a).mIsResearched, s.tree_fields(tree_a).mCurrentEpoch))
+            owner.inspect(|world| {
+                let s = world.tech();
+                (s.fields(node_a).mIsResearched, s.tree_fields(tree_a).mCurrentEpoch)
+            })
         };
         assert_eq!(state(&first), (true, 3));
         assert_eq!(state(&second), (false, 5));

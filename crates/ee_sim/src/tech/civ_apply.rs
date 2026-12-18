@@ -191,6 +191,7 @@ impl UpgradeChange {
 }
 
 pub enum PlayerChange {
+    Media(usize),
     MiningLimit(i32),
     Technology { technology: i32, allow: bool },
 }

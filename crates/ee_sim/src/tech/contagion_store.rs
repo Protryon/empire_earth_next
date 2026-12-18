@@ -244,8 +244,6 @@ pub struct InfectionSource {
     pub functor: u64,
 }
 
-use super::store::edit_in;
-
 enum Origin {
     New(InfectionSource, u32),
     Existing(i32),
@@ -324,7 +322,7 @@ pub(super) use tests::{add_target, create};
 
 /// A cure may reenter unit management. Remove the helper before running it.
 pub fn destroy<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, id: i32) -> bool {
-    if let Some(mut helper) = edit_in(w.owner, |edit| edit.contagions().remove(id)) {
+    if let Some(mut helper) = w.owner.update(|world| world.contagions.remove(id)) {
         helper.release(w);
     }
     true
@@ -375,7 +373,7 @@ pub struct EeContagionManager {
 /// Pointer repair holds even dead units and duplicate IDs. Restore all of
 /// a helper's links after its game-owned class data has been resolved.
 impl EeContagionHelper {
-    pub(super) fn restore_units(&mut self, world: &mut crate::World) {
+    fn restore_units(&mut self, world: &mut crate::World) {
         for id in std::mem::take(&mut self.unit_ids) {
             let unit = crate::units::uu_cases::world_unit_in(world, id);
             let Some(key) = world.units().id_of_handle(unit) else { continue };
@@ -495,13 +493,13 @@ impl CandidateWalk {
     }
 }
 
-pub(super) enum SpreadPause {
+enum SpreadPause {
     Draw { unit: u64, id: u32 },
     Infect(u64),
     Flush,
 }
 
-pub(super) struct Spread<'a, 'session, W> {
+struct Spread<'a, 'session, W> {
     helper: &'a mut EeContagionHelper,
     session: &'a mut ContagionSession<'session, W>,
     flags: u32,
@@ -511,7 +509,7 @@ pub(super) struct Spread<'a, 'session, W> {
 }
 
 impl<W: ContagionRuntime> Spread<'_, '_, W> {
-    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<SpreadPause> {
+    fn advance(&mut self, world: &mut crate::World) -> Option<SpreadPause> {
         if let Some(scan) = self.scan.as_mut() {
             if let Some((unit, id)) = scan.advance(world, self.session, &self.helper.units) {
                 return Some(SpreadPause::Draw { unit, id });
@@ -603,7 +601,7 @@ impl EeContagionHelper {
         let scan = (due && !skip).then(|| CandidateWalk::new(params, since_update, w.io.functor(self.functor)));
         let mut spread =
             Spread { helper: self, session: w, flags: params.flags, scan, pending: Default::default(), skip };
-        while let Some(pause) = edit_in(owner, |edit| edit.advance_spread(&mut spread)) {
+        while let Some(pause) = owner.update(|world| spread.advance(world)) {
             match pause {
                 SpreadPause::Draw { unit, id } => {
                     spread.scan.as_mut().unwrap().previous = Some((unit, id, random.generate()));
@@ -969,7 +967,7 @@ impl EeContagionManager {
                 h.calamity = calamity;
                 h.functor = w.io.calamity_functor(calamity);
                 h.class_flags = w.io.class_flags(calamity);
-                edit_in(w.owner, |edit| edit.restore_helper(h));
+                w.owner.update(|world| h.restore_units(world));
                 self.next_id = self.next_id.max(h.fields.mHelperID);
             } else {
                 dead.push(h.fields.mHelperID);

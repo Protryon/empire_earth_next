@@ -235,6 +235,16 @@ impl TechHost for World {
         let (result, notice) = self.write_store(change);
         let (event, id) = match notice {
             NodeNotice::None => return result,
+            NodeNotice::EpochStatistic(change) => {
+                match change {
+                    EpochProgress::Researched => self.log.push("epoch count".into()),
+                    EpochProgress::Set(0) => (),
+                    EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => {
+                        self.log.push(format!("epoch stat {epoch}"))
+                    }
+                }
+                return result;
+            }
             NodeNotice::Refresh(refresh) => {
                 self.refresh(refresh);
                 return result;
@@ -279,19 +289,6 @@ impl TechHost for World {
         if let Some(node) = node {
             self.update_node(node, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay));
         }
-    }
-    fn progress(&mut self, change: EpochProgress) -> bool {
-        if !self.update_tree(|f| change.apply(f)) {
-            return false;
-        }
-        match change {
-            EpochProgress::Researched => self.log.push("epoch count".into()),
-            EpochProgress::Set(0) => (),
-            EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => {
-                self.log.push(format!("epoch stat {epoch}"))
-            }
-        }
-        true
     }
     fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool) -> bool {
         self.refresh(TechRefresh::Group);
@@ -1501,7 +1498,7 @@ fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the
     let bound = session.inspect(|world| BoundTree::resolve(world, tree).unwrap());
     let owner = Probe { store: session, node, unloads: Default::default() };
     let mut walk = bound.walk_in(&owner);
-    let _event = store::edit_in(&owner, |edit| edit.tree(tree).event(0, 1000, None));
+    let _event = (&owner as &dyn GameWorld).update(|world| TreeMutation::new(world, tree).event(0, 1000, None));
     assert!(walk.progress(EpochProgress::Reset { start: 5, end: 6 }));
     assert!(!walk.finish_obsolete(node, true));
     assert!(walk.progress(EpochProgress::Reset { start: 1, end: 6 }));

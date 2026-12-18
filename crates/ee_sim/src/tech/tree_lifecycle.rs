@@ -142,7 +142,7 @@ impl ReplaceEpoch {
 
 /// Only external media calls interrupt a player tree copy or destruction.
 /// Keep IDs and class cursors across a pause, never borrowed tree records.
-pub(in crate::tech) struct TreeLifecycle {
+struct TreeLifecycle {
     tree: TechTreeId,
     work: Vec<Step>,
 }
@@ -157,7 +157,7 @@ enum Step {
     Buttons(TechNodeId, ClassButtons),
 }
 
-pub(in crate::tech) enum Release {
+enum Release {
     Class { player: u64, class: i32 },
     Button(ButtonSwap),
 }
@@ -181,7 +181,7 @@ impl TreeLifecycle {
         }
     }
 
-    pub(in crate::tech) fn advance(&mut self, world: &mut crate::World) -> Option<Release> {
+    fn advance(&mut self, world: &mut crate::World) -> Option<Release> {
         while let Some(step) = self.work.pop() {
             match step {
                 Step::Copy => self.replace(world.tech_mut().begin_copy(self.tree)),
@@ -229,7 +229,7 @@ impl TreeLifecycle {
 
     #[cfg(not(test))]
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(release) = store::edit_in(owner, |edit| edit.advance_tree(&mut self)) {
+        while let Some(release) = owner.update(|world| self.advance(world)) {
             match release {
                 Release::Class { player, class } => crate::units::host_fwd::player_class_media(
                     owner,
@@ -281,7 +281,7 @@ mod tests {
         });
         let mut release = TreeLifecycle::new(tree, Step::Delete);
         for (expected_player, expected_class) in [(7, 1), (9, 2), (9, 3)] {
-            match store::edit_in(owner, |edit| edit.advance_tree(&mut release)) {
+            match owner.update(|world| release.advance(world)) {
                 Some(Release::Class { player, class }) => {
                     assert_eq!((player, class), (expected_player, expected_class))
                 }
@@ -298,7 +298,7 @@ mod tests {
                 assert_eq!(s.lists(epoch).unwrap().nodes.is_empty(), expected_class == 3);
             });
         }
-        assert!(store::edit_in(owner, |edit| edit.advance_tree(&mut release)).is_none());
+        assert!(owner.update(|world| release.advance(world)).is_none());
         owner.inspect(|world| {
             assert!(world.tech().tree(tree).is_none());
             assert!(world.tech().node(epoch).is_none());

@@ -300,6 +300,7 @@ pub enum NodeNotice {
     None,
     Event { event: i32, id: i32, unit: Option<crate::ids::UnitId> },
     Refresh(TechRefresh),
+    EpochStatistic(EpochProgress),
 }
 
 pub trait TechHost: TreeRecords {
@@ -322,7 +323,16 @@ pub trait TechHost: TreeRecords {
     /// Refresh the interface, notify the player, then count down the
     /// technology's live delay after any reentrant notifications.
     fn finish_research(&mut self, id: i32, node: Option<TechNodeId>);
-    fn progress(&mut self, change: EpochProgress) -> bool;
+    fn progress(&mut self, change: EpochProgress) -> bool {
+        let tree = self.tree();
+        self.commit_node(|s| {
+            if change.apply(s.tree_fields_mut(tree.0)) {
+                (true, NodeNotice::EpochStatistic(change))
+            } else {
+                (false, NodeNotice::None)
+            }
+        })
+    }
     /// Refresh, then recheck the live media flag. Clear it only after unload.
     fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool) -> bool;
 }
@@ -1017,24 +1027,31 @@ pub(super) fn research_with_trace<H: TechHost + ?Sized>(
         return trace;
     };
     let result = h.research_epoch(epoch, id, unit);
-    let (after, counter) = h.read_store(|s, _| {
-        let counts = if matches!(result, tree::RESULT_ALREADY | tree::RESULT_RESEARCHED) && !s.is_epoch_id(id) {
+    if !matches!(result, tree::RESULT_ALREADY | tree::RESULT_RESEARCHED) {
+        return trace;
+    }
+    // Decide the contribution and record epoch statistics in the same generation.
+    // A SOL update can trigger events and runs after the commit.
+    let counter = h.commit_node(|s| {
+        let counts = if !s.is_epoch_id(id) {
             s.tree_get(tree.0, id).map(|node| s.node_data(node).expect("loaded technology").fields.mCountsTowardEpoch)
         } else {
             None
         };
         let fields = s.tree_fields(tree.0);
         let after = tree::tree_research_after(id, result, s.epoch_count(), counts, next, fields.epochs().len() as i32);
-        (after, fields.epoch(next.into()))
+        match after {
+            tree::EeTechTreeResearchAfter::EpochStatistics => {
+                (None, NodeNotice::EpochStatistic(EpochProgress::Researched))
+            }
+            tree::EeTechTreeResearchAfter::CountTowardNextEpoch => {
+                (Some(fields.epoch(next.into()).expect("an epoch on the list")), NodeNotice::None)
+            }
+            tree::EeTechTreeResearchAfter::Nothing => (None, NodeNotice::None),
+        }
     });
-    match after {
-        tree::EeTechTreeResearchAfter::EpochStatistics => {
-            h.progress(EpochProgress::Researched);
-        }
-        tree::EeTechTreeResearchAfter::CountTowardNextEpoch => {
-            h.add_sol(counter.expect("an epoch on the list"));
-        }
-        tree::EeTechTreeResearchAfter::Nothing => {}
+    if let Some(counter) = counter {
+        h.add_sol(counter);
     }
     trace
 }
@@ -1901,22 +1918,17 @@ impl LatestEffect {
 
 /// A tree operation borrows the installed generation. The walk retains
 /// only the tree ID when an event, interface or media callback can reenter.
-pub(super) struct TreeMutation<'a> {
+struct TreeMutation<'a> {
     world: &'a mut crate::World,
     id: TechTreeId,
 }
 
 impl<'a> TreeMutation<'a> {
-    pub(super) fn new(world: &'a mut crate::World, id: TechTreeId) -> Self {
+    fn new(world: &'a mut crate::World, id: TechTreeId) -> Self {
         Self { world, id }
     }
 
-    pub(super) fn event(
-        self,
-        event: i32,
-        id: i32,
-        unit: Option<crate::ids::UnitId>,
-    ) -> crate::scenario::event::PendingEvent {
+    fn event(self, event: i32, id: i32, unit: Option<crate::ids::UnitId>) -> crate::scenario::event::PendingEvent {
         crate::scenario::event::PendingEvent::prepare(self.world, self.id, event, id, unit)
     }
 
@@ -1944,14 +1956,12 @@ impl<'a> TreeMutation<'a> {
         crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
     }
 
-    fn progress(self, change: EpochProgress) -> bool {
-        let world = self.world;
-        let tree = world.tech_mut().tree_fields_mut(self.id);
-        if !change.apply(tree) {
-            return false;
-        }
+    fn record_progress(self, change: EpochProgress) {
+        #[cfg(test)]
+        let _ = change;
         #[cfg(not(test))]
         {
+            let world = self.world;
             // A published roster slot alone cannot receive a staged tree's statistics.
             let player = crate::tech::tree_objects::attached_player_in(world, self.id);
             let series = crate::units::player_stats::series(player, 0xc);
@@ -1961,7 +1971,6 @@ impl<'a> TreeMutation<'a> {
                 EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => series.set_in(world, epoch),
             }
         }
-        true
     }
 
     /// Re-read the media flag and owner after the obsolete event and
@@ -2001,10 +2010,10 @@ impl TreeRecords for TreeWalk<'_> {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line as u32, "false");
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        store::with_in(self.owner, f)
+        self.owner.inspect(|world| f(world.tech(), world))
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        store::with_mut_in(self.owner, f)
+        self.commit_node(|store| (f(store), NodeNotice::None))
     }
 }
 impl TechHost for TreeWalk<'_> {
@@ -2067,11 +2076,15 @@ impl TechHost for TreeWalk<'_> {
         cap::research_to_epoch_record(self, self.t, epoch, walk.local, &steps)
     }
     fn commit_node<R>(&mut self, change: impl FnOnce(&mut store::TechStore) -> (R, NodeNotice)) -> R {
-        let (result, pending) = store::edit_in(self.owner, |edit| {
-            let tree = edit.tree(self.t.0);
+        let (result, pending) = self.owner.update(|world| {
+            let tree = TreeMutation::new(world, self.t.0);
             let (result, notice) = change(tree.world.tech_mut());
             let pending = match notice {
                 NodeNotice::None => None,
+                NodeNotice::EpochStatistic(change) => {
+                    tree.record_progress(change);
+                    None
+                }
                 NodeNotice::Refresh(change) => {
                     tree.refresh(change);
                     None
@@ -2092,7 +2105,7 @@ impl TechHost for TreeWalk<'_> {
         result
     }
     fn refresh(&mut self, change: TechRefresh) {
-        store::edit_in(self.owner, |edit| edit.tree(self.t.0).refresh(change));
+        self.commit_node(|_| ((), NodeNotice::Refresh(change)));
     }
     fn finish_research(&mut self, id: i32, node: Option<TechNodeId>) {
         enum Pause {
@@ -2104,8 +2117,8 @@ impl TechHost for TreeWalk<'_> {
         let mut recipient = Some(id);
         #[cfg(not(test))]
         let mut completed: Option<crate::cp::player_game::EpochComplete> = None;
-        while let Some(pause) = store::edit_in(self.owner, |edit| {
-            let tree = &mut edit.tree(self.t.0);
+        while let Some(pause) = self.owner.update(|world| {
+            let tree = &mut TreeMutation::new(world, self.t.0);
             if let Some(change) = refresh.take() {
                 change.apply(tree.world, tree.id);
                 if tree.world.has_outputs() {
@@ -2144,9 +2157,6 @@ impl TechHost for TreeWalk<'_> {
             }
         }
     }
-    fn progress(&mut self, change: EpochProgress) -> bool {
-        store::edit_in(self.owner, |edit| edit.tree(self.t.0).progress(change))
-    }
     fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
         enum Phase {
@@ -2156,8 +2166,8 @@ impl TechHost for TreeWalk<'_> {
         }
         let mut phase = Phase::Refresh;
         loop {
-            let next = store::edit_in(self.owner, |edit| {
-                let tree = edit.tree(self.t.0);
+            let next = self.owner.update(|world| {
+                let tree = TreeMutation::new(world, self.t.0);
                 match phase {
                     Phase::Refresh => {
                         TechRefresh::Group.apply(tree.world, tree.id);
@@ -2275,7 +2285,9 @@ impl EpochAdvance {
 impl BoundTree {
     pub(crate) fn initialize_range(&self, world: &mut crate::World, start: i32, end: i32) {
         if !world.tech().tree_fields(self.id).mIsLoaded {
-            TreeMutation::new(world, self.id).progress(EpochProgress::Reset { start, end });
+            let reset = EpochProgress::Reset { start, end };
+            reset.apply(world.tech_mut().tree_fields_mut(self.id));
+            TreeMutation::new(world, self.id).record_progress(reset);
         }
     }
 

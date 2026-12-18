@@ -235,8 +235,10 @@ pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -
     if let Some(editor) = owner {
         return f(&editor.lock().unwrap());
     }
-    ee_sim::tech::store::with_in(crate::sim_world::cell(), |_, world| {
-        world.player_by_handle(c as u64).map(|p| f(&p.civilization))
+    with_screen_owner(|owner| {
+        owner.inspect(std::panic::Location::caller(), |world| {
+            world.player_by_handle(c as u64).map(|p| f(&p.civilization))
+        })
     })
     .unwrap_or_default()
 }

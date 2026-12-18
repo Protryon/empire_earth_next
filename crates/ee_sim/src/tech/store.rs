@@ -4,7 +4,7 @@
 //! (`gTechTree` is loaded once at start): [`crate::World::clear`] leaves it alone; nodes and data go when their
 //! tree frees them.
 //!
-//! The walks reach the store in short windows ([`with`], [`with_mut`]): a host call into ee_game may re-enter the
+//! Tree walks borrow the store from the world for one phase at a time: a host call into ee_game may re-enter the
 //! world, so no borrow of the store lives across one.
 
 use std::collections::BTreeMap;
@@ -264,75 +264,6 @@ impl TechStore {
     pub fn data_count(&self) -> usize {
         self.data.len()
     }
-}
-
-/// Read the technology tables and their owning world together in `owner`. Use the borrowed
-/// world for dependent lookups and defer callbacks until after this read.
-#[track_caller]
-pub fn with_in<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    f: impl FnOnce(&TechStore, &crate::World) -> R,
-) -> R {
-    owner.inspect(|w| f(w.tech(), w))
-}
-
-/// A single technology phase. Callers can edit records or prepare the
-/// next tree or media operation, without retaining an owner in the phase.
-pub(super) struct TechEdit<'a>(&'a mut crate::World);
-
-impl<'a> TechEdit<'a> {
-    pub(super) fn contagions(self) -> &'a mut super::contagion_store::EeContagionManager {
-        &mut self.0.contagions
-    }
-
-    pub(super) fn restore_helper(self, helper: &mut super::contagion_store::EeContagionHelper) {
-        helper.restore_units(self.0);
-    }
-
-    pub(super) fn advance_spread<W: super::contagion_store::ContagionRuntime>(
-        self,
-        spread: &mut super::contagion_store::Spread<'_, '_, W>,
-    ) -> Option<super::contagion_store::SpreadPause> {
-        spread.advance(self.0)
-    }
-
-    pub(super) fn advance_tree(
-        self,
-        lifecycle: &mut super::tree_objects::lifecycle::TreeLifecycle,
-    ) -> Option<super::tree_objects::lifecycle::Release> {
-        lifecycle.advance(self.0)
-    }
-
-    pub(super) fn civilization(
-        self,
-        source: crate::units::player_units::Roster,
-    ) -> super::civ_session::CivilizationEdit<'a> {
-        super::civ_session::CivilizationEdit::new(self.0, source)
-    }
-
-    pub(super) fn tree(self, id: TechTreeId) -> super::nodes::TreeMutation<'a> {
-        super::nodes::TreeMutation::new(self.0, id)
-    }
-
-    pub(super) fn publish_media(
-        self,
-        media: &mut super::node_media::MediaWalk<'_>,
-        player: usize,
-        load: bool,
-    ) -> super::node_media::MediaProgress {
-        media.advance(self.0, player, load)
-    }
-}
-
-#[track_caller]
-pub(super) fn edit_in<R>(owner: &dyn crate::world::game_hooks::GameWorld, edit: impl FnOnce(TechEdit<'_>) -> R) -> R {
-    owner.update(|world| edit(TechEdit(world)))
-}
-
-/// A store-only edit has no access to player, unit or media tables.
-#[track_caller]
-pub fn with_mut_in<R>(owner: &dyn crate::world::game_hooks::GameWorld, f: impl FnOnce(&mut TechStore) -> R) -> R {
-    edit_in(owner, |edit| f(edit.0.tech_mut()))
 }
 
 /// Read the technology tables and their owning world together. Use the borrowed

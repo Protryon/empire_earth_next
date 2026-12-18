@@ -364,18 +364,20 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     delete_herd_in(&first, herd_a);
     delete_herd_in(&second, herd_b);
 
-    let tree_a = ee_sim::tech::store::with_mut_in(&first, |s| {
+    let tree_a = first.update(|world| {
+        let s = world.tech_mut();
         let t = s.new_tree();
         s.tree_fields_mut(t).mCurrentEpoch = 7;
         t
     });
-    let tree_b = ee_sim::tech::store::with_mut_in(&second, |s| {
+    let tree_b = second.update(|world| {
+        let s = world.tech_mut();
         let t = s.new_tree();
         s.tree_fields_mut(t).mCurrentEpoch = 11;
         t
     });
-    assert_eq!(ee_sim::tech::store::with_in(&first, |s, _| s.tree_fields(tree_a).mCurrentEpoch), 7);
-    assert_eq!(ee_sim::tech::store::with_in(&second, |s, _| s.tree_fields(tree_b).mCurrentEpoch), 11);
+    assert_eq!(first.inspect(|world| world.tech().tree_fields(tree_a).mCurrentEpoch), 7);
+    assert_eq!(second.inspect(|world| world.tech().tree_fields(tree_b).mCurrentEpoch), 11);
 
     // Equal image handles in different worlds must retire independently.
     let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
