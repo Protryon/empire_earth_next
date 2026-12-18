@@ -101,6 +101,47 @@ impl Motion<'_> {
 }
 
 impl super::step::UnitStep<'_> {
+    pub(super) fn motion(&mut self) -> Option<Motion<'_>> {
+        let u = self.world.units_mut().get_mut(self.key?)?;
+        Some(Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex })
+    }
+
+    /// A failed detour marks the first collision. Only a repeat stops
+    /// movement. If releasing the blocker calls a destructor, continue
+    /// with the current motion record but the original gather goal.
+    pub(super) fn failed_detour(
+        mut self,
+        goal: u64,
+        resume: Option<super::cu_body::LinkDrain>,
+    ) -> Result<Option<i32>, (super::cu_body::LinkDrain, super::step::FinalRelease)> {
+        use super::cu_body::LinkSlot;
+        let mut drain = if let Some(drain) = resume {
+            drain
+        } else {
+            if !self.motion().is_some_and(|motion| motion.repeated_collision()) {
+                return Ok(None);
+            }
+            super::cu_body::LinkDrain::default()
+        };
+        if let Some(last) =
+            drain.advance(super::step::UnitStep::for_tick(self.world, self.handle), &[LinkSlot::Blocking])
+        {
+            return Err((drain, last));
+        }
+        if let Some(motion) = self.motion() {
+            motion.stop_for_collision();
+        }
+        const RESOURCE_WOOD: u32 = 3;
+        let link = super::goal_obj::GoalLink::read(self.world, crate::ids::GoalId::from_raw(goal));
+        let wood = link.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather)
+            && self
+                .world
+                .units()
+                .get_by_handle(link.gather_resource())
+                .is_some_and(|u| u.unit.mResourceType == RESOURCE_WOOD);
+        Ok(Some(if wood { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE }))
+    }
+
     /// After dropping a path, the attack handle and route may both have changed.
     pub(super) fn begin_route(self, class: u64, attack: u64) -> (i32, Option<Ge3DPoint>) {
         if self.world.goals().get_raw(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
@@ -325,7 +366,7 @@ pub trait MoveHost {
         dispatch: (u64, u64),
         count: i32,
     ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture);
-    fn last_attacker(&mut self, unit: u64) -> u64;
+    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64);
     fn clear_last_attacker(&mut self, unit: u64);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
@@ -336,7 +377,7 @@ pub trait MoveHost {
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint;
     fn sidestep(&mut self, attack: u64, change: Sidestep);
     fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64>;
-    fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool;
+    fn failed_detour(&mut self, unit: u64, goal: u64);
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
     /// target)`, from the unit's tile, with the attack goal), `SetBlockingUnit`, `DropPath`, `AddWaypoint`, the
     /// waypoints' count and location `i`, `GetSecondWaypoint` (Some when 0), `NextWaypoint()`,
@@ -489,14 +530,14 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             }
         }
     }
-    if h.motion(unit, |motion| motion.repeated_collision()).unwrap_or(false) {
-        h.set_blocking_unit(unit, 0);
-        let action = if h.stop_and_check_wood(unit, goal) { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE };
-        h.start_action(unit, action);
-        let unit_class = h.unit(unit).class_obj;
-        h.action_changed(unit_class, unit);
-        set_collision_state(h, unit, 0);
-    }
+    h.failed_detour(unit, goal);
+}
+
+pub(super) fn collision_action<H: MoveHost + ?Sized>(h: &mut H, unit: u64, action: i32) {
+    h.start_action(unit, action);
+    let unit_class = h.unit(unit).class_obj;
+    h.action_changed(unit_class, unit);
+    set_collision_state(h, unit, 0);
 }
 
 /// `FindPath`'s melee sidestep: retarget, else step to the side with fewer units beside the unit and its goal.
@@ -932,8 +973,7 @@ fn flee_pursuer<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> Optio
 /// `EEUnitClass::FleeAttacker(unit)`: runs from the last attacker (else the pursuer; neither: `Flee`), then
 /// releases the last attacker.
 pub fn flee_attacker<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let old_goal = h.goal(unit);
-    let mut enemy = h.last_attacker(unit);
+    let (old_goal, mut enemy) = h.goal_and_attacker(unit);
     if enemy == 0 {
         enemy = h.pursuer_of(unit);
     }
