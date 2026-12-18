@@ -796,7 +796,7 @@ fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<
 /// Leave the unit's complete list visible during its release callbacks.
 /// Resume on the live unit before clearing it or resolving another template.
 pub(super) struct UnitEffects {
-    unit: u64,
+    pub(super) unit: u64,
     lists: &'static [UnitEffectList],
     released: Option<UnitEffectList>,
     phase: EffectPhase,
@@ -877,14 +877,9 @@ impl UnitEffects {
     }
 
     #[cfg(not(test))]
-    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(work) = owner.update(|world| self.advance(world)) {
-            work.deliver(owner);
-            // Initial placement has no final count increment.
-            if matches!(&self.phase, EffectPhase::Place(_, slots) if slots.is_empty()) {
-                break;
-            }
-        }
+    pub(super) fn final_placement(&self) -> bool {
+        // Initial placement has no final count increment.
+        matches!(&self.phase, EffectPhase::Place(_, slots) if slots.is_empty())
     }
 }
 

@@ -162,6 +162,7 @@ impl CleanupEnd {
 /// After moving a part we must re-read its link. After requesting effect
 /// destruction we clear the slot only when the observer has returned.
 enum Cleanup {
+    Areas(super::cu_world::UnitEffects),
     Begin,
     Move(u64),
     Deactivate(u64),
@@ -178,6 +179,7 @@ enum Cleanup {
 }
 
 enum CleanupCall {
+    Area(super::cu_world::EffectWork),
     #[cfg(not(test))]
     NoTools,
     Deselect(u64),
@@ -193,6 +195,18 @@ impl Cleanup {
         let unit = step.handle;
         loop {
             match *self {
+                Self::Areas(ref mut effects) => {
+                    if let Some(work) = effects.advance(step.world) {
+                        return CleanupCall::Area(work);
+                    }
+                    // A dying unit releases attached graphics as soon as the
+                    // last area list is clear. No callback separates the two.
+                    *self = if matches!(destination, CleanupEnd::Killed) {
+                        Self::Release(AttachedEffect::Conversion)
+                    } else {
+                        Self::Finish
+                    };
+                }
                 Self::Begin => {
                     prepare_departure(super::step::UnitStep::for_tick(step.world, unit));
                     if unit != 0 {
@@ -290,6 +304,12 @@ impl Cleanup {
         loop {
             let call = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step, destination));
             match call {
+                CleanupCall::Area(work) => {
+                    work.deliver(h.world_owner());
+                    if matches!(&self, Self::Areas(effects) if effects.final_placement()) {
+                        return true;
+                    }
+                }
                 CleanupCall::NoTools => return false,
                 CleanupCall::Deselect(part) => dismiss_viewers(h, unit, part),
                 CleanupCall::Move(part, z) => {
@@ -312,6 +332,14 @@ impl Cleanup {
 }
 
 #[cfg(not(test))]
+impl super::cu_world::UnitEffects {
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let unit = self.unit;
+        Cleanup::Areas(self).run(&mut super::cu_body::game::Game::for_owner(owner), unit, CleanupEnd::Single);
+    }
+}
+
+#[cfg(not(test))]
 impl AttachedEffect {
     pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         Cleanup::Release(self).run(h, unit, CleanupEnd::Single);
@@ -323,11 +351,37 @@ pub fn remove_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit
     Cleanup::ReleaseCloak.run(&mut super::cu_body::game::Game::for_owner(owner), unit, CleanupEnd::Single);
 }
 
+#[test]
+fn death_reads_attached_graphics_after_the_last_area_release() {
+    use crate::units::{
+        cu_world::{EffectWork, UnitEffects},
+        step::UnitStep,
+    };
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let generated = world.area_effects.fixture_healing(1);
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    cx.mAreaEffects.items.push(generated);
+    cx.mConversionEffect.mValue = 11;
+    let mut death = Cleanup::Areas(UnitEffects::death(unit));
+    let mut advance = |world: &mut crate::World| death.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
+    let CleanupCall::Area(EffectWork::Release(links)) = advance(&mut world) else { panic!("expected area release") };
+    assert_eq!(links.items, [generated]);
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(cx.mAreaEffects.items, [generated]);
+    cx.mConversionEffect.mValue = 22;
+    assert!(matches!(advance(&mut world), CleanupCall::Commit));
+    assert!(world.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
+    assert_eq!(world.units().get(id).unwrap().complex.mConversionEffect.mValue, 22);
+}
+
 /// Kill leaves the unit in place. Destructors still see the old goals
 /// until all three effect slots and the tint have been cleared.
 #[cfg(not(test))]
 pub(super) fn finish_kill_effects(h: &mut (impl CuHost + ?Sized), unit: u64) {
-    Cleanup::Release(AttachedEffect::Conversion).run(h, unit, CleanupEnd::Killed);
+    Cleanup::Areas(super::cu_world::UnitEffects::death(unit)).run(h, unit, CleanupEnd::Killed);
 }
 
 #[cfg(not(test))]
