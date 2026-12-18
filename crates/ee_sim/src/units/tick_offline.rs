@@ -142,7 +142,7 @@ mod sections;
 
 #[path = "offline_roster.rs"]
 mod roster;
-pub use roster::{ComputerSeat, PlayerModifiers, Roster, Seat, SeatActivity};
+pub use roster::{ComputerSeat, PlayerModifiers, Roster, Seat, SeatActivity, SeatIdentity};
 
 #[path = "offline_ai_checkpoint.rs"]
 mod ai_checkpoint;
