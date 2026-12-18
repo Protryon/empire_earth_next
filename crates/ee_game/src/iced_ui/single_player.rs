@@ -1,6 +1,6 @@
 //! The single player menu (form 6) in iced: the Caesar battle background, the title, the six gold buttons,
-//! the player name label and edit box, and the button help line. Its buttons send the menus' own screen events
-//! (`screens::menus`), so what they do is unchanged; the layout follows the form's db rows (`dbuicontrols.csv`,
+//! the player name label and edit box, and the button help line. Its buttons send typed menu commands
+//! (`menu::menus`), so what they do is unchanged; the layout follows the form's db rows (`dbuicontrols.csv`,
 //! `single_player_menu`), made at 1024 x 768 and scaled to the menu's size as the toolkit scales its fraction offsets.
 
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
@@ -8,15 +8,12 @@ use iced_core::{Border, Color, Length, Rectangle, Size};
 use iced_widget::{container, text, text_input, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::screens::menus::{
-    MenuHost, EE_SCREENS_PC_LEARNING, EE_SCREENS_SP_CAMPAIGN, EE_SCREENS_SP_CIV_CAMPAIGN, EE_SCREENS_SP_LOAD_GAME,
-    EE_SCREENS_SP_MAIN_MENU, EE_SCREENS_SP_RANDOM_MAP, EE_SCREENS_TEXT_PLAYER,
-};
+use crate::menu::menus::{BuiltInCampaign, MenuCommand, MenuHost, MenuText};
 
 /// The help banner's delay (`dbuiforms.csv` single_player_menu: `mHelpTextTimeDelay` 1600).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(1600);
 
-/// Control index of `sp_player_name_edit_box` on form 6 (`screens::menus::SP_NAME_BOX`).
+/// Control index of `sp_player_name_edit_box` on form 6 (`menu::menus::SP_NAME_BOX`).
 pub const PLAYER_NAME_CONTROL: u32 = 8;
 
 /// One button: the fixture's key, its label and help strings, its screen event and its rectangle at 1024 x 768.
@@ -24,7 +21,7 @@ struct Button {
     key: &'static str,
     label: u32,
     help: u32,
-    event: u32,
+    command: MenuCommand,
     rect: [f32; 4],
 }
 
@@ -34,38 +31,44 @@ const BUTTONS: [Button; 6] = [
         key: "random_map",
         label: 7058,
         help: 8583,
-        event: EE_SCREENS_SP_RANDOM_MAP,
+        command: MenuCommand::RandomMap,
         rect: [550.0, 102.0, 950.0, 186.0],
     },
     Button {
         key: "campaign",
         label: 7056,
         help: 8584,
-        event: EE_SCREENS_SP_CAMPAIGN,
+        command: MenuCommand::CampaignPicker,
         rect: [550.0, 205.0, 950.0, 289.0],
     },
     Button {
         key: "scenario",
         label: 7082,
         help: 8586,
-        event: EE_SCREENS_SP_CIV_CAMPAIGN,
+        command: MenuCommand::LoadScenario,
         rect: [550.0, 308.0, 950.0, 392.0],
     },
     Button {
         key: "load_game",
         label: 7059,
         help: 8585,
-        event: EE_SCREENS_SP_LOAD_GAME,
+        command: MenuCommand::LoadGame,
         rect: [550.0, 411.0, 950.0, 495.0],
     },
     Button {
         key: "learning",
         label: 7062,
         help: 8587,
-        event: EE_SCREENS_PC_LEARNING,
+        command: MenuCommand::Play(BuiltInCampaign::Tutorial),
         rect: [550.0, 514.0, 950.0, 598.0],
     },
-    Button { key: "back", label: 7061, help: 8576, event: EE_SCREENS_SP_MAIN_MENU, rect: [550.0, 617.0, 950.0, 701.0] },
+    Button {
+        key: "back",
+        label: 7061,
+        help: 8576,
+        command: MenuCommand::LeaveSinglePlayer,
+        rect: [550.0, 617.0, 950.0, 701.0],
+    },
 ];
 
 /// String ids for the non-button labels (`single_player_menu_title`, `sp_player_name_label`).
@@ -79,14 +82,14 @@ const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 /// EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<u32> {
     let n = control.checked_sub(1)?;
-    BUTTONS.get(n as usize).map(|b| b.event)
+    BUTTONS.get(n as usize).map(|b| b.command.event())
 }
 
 /// The screen's messages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    /// A button's screen event.
-    Press(u32),
+    /// A button command.
+    Press(MenuCommand),
     /// The pointer came over (true) or left (false) button `n`.
     Hover(usize, bool),
     /// The player name edit box text changed.
@@ -96,8 +99,8 @@ pub enum Message {
 /// Actions sent from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Dispatch a screen event (`screens::menus::dispatch`).
-    Event(u32),
+    /// Execute a menu command (`menu::menus::execute`).
+    Command(MenuCommand),
     /// The player name box's text into the screen's model (`MenuHost::set_edit_text`: iced_ui::nav's model).
     SetEditText { control: u32, text: String },
 }
@@ -120,7 +123,7 @@ impl Texts {
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
         let player_name_label = string(PLAYER_NAME_LABEL, sim_world);
-        let player_name = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_PLAYER, 0, sim_world)).into_owned();
+        let player_name = String::from_utf8_lossy(&host.text(MenuText::Player, sim_world)).into_owned();
         Texts { title, labels, helps, player_name_label, player_name }
     }
 }
@@ -200,7 +203,7 @@ impl SinglePlayer {
     /// Processes a widget message; returns an [`Action`] when the UI thread needs to act.
     pub fn update(&mut self, message: Message) -> Option<Action> {
         match message {
-            Message::Press(event) => Some(Action::Event(event)),
+            Message::Press(event) => Some(Action::Command(event)),
             Message::Hover(n, true) => {
                 self.help = Some(n);
                 None
@@ -256,7 +259,7 @@ impl SinglePlayer {
                 btn_skin.text_color = btn_skin.focus_color;
             }
             let button = SkinnedButton::new(btn_skin, b.key, label)
-                .on_press(Message::Press(b.event))
+                .on_press(Message::Press(b.command))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }

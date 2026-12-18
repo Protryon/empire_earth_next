@@ -1608,20 +1608,29 @@ impl<'t> WorldView<'t> {
     pub fn fields(&self) -> Record<'t, EeWorldFields> {
         Record::at(self.records.fields, 0)
     }
-    /// Safe shared reference to `gWorld.mInfluenceTable`'s Rust table and region size (`None` without one).
-    pub fn influence_table(&self) -> Option<(&'t crate::cp::influence::EeCpInfluence, i32)> {
-        #[repr(C)]
-        struct InfluenceTableHead {
-            table: *const crate::cp::influence::EeCpInfluence,
-            region_size: i32,
+    /// Only for a standalone legacy publication whose caller supplies the
+    /// writable records. Restrict writes to the scenario-owned scalar fields.
+    #[cfg(not(test))]
+    pub(crate) fn project_standalone_header(&self, change: super::game_hooks::ScenarioHeader) {
+        use super::game_hooks::ScenarioHeader;
+        let fields = std::ptr::with_exposed_provenance_mut::<EeWorldFields>(self.records.fields);
+        let rts = std::ptr::with_exposed_provenance_mut::<EeRtsWorldFields>(self.records.rts);
+        // SAFETY: the standalone caller keeps the published headers live and
+        // writable during scenario execution. The matching store is held,
+        // and no reference to a record crosses a scenario mutation.
+        unsafe {
+            match change {
+                ScenarioHeader::Cinematic(enabled) => (*fields).mInCinematic = enabled,
+                ScenarioHeader::SavedSpeed(speed) => (*fields).mSavedGameSpeed = speed,
+                ScenarioHeader::Speed(speed) => (*rts).mGameSpeed = speed,
+                ScenarioHeader::Daylight(hour) => {
+                    let (sun, moon) = crate::scenario::player_effects::daylight(hour);
+                    (*fields).mTimeOfDay = hour;
+                    (*fields).mSunDirection = sun;
+                    (*fields).mMoonDirection = moon;
+                }
+            }
         }
-        let raw = self.fields().get().mInfluenceTable as usize;
-        if raw == 0 {
-            return None;
-        }
-        let head = Record::<'t, InfluenceTableHead>::at(raw, 0).get();
-        let table = head.table as usize;
-        (table != 0).then(|| (Record::<'t, crate::cp::influence::EeCpInfluence>::at(table, 0).get(), head.region_size))
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {

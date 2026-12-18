@@ -894,15 +894,15 @@ fn help_uses_the_database_string_unless_a_writer_overrides_it() {
 
 #[test]
 fn top_bar_events_match_toolkit_event_for_control() {
-    use crate::screens::factories::control_event_for;
-    use crate::screens::main_game::is_main_game_event;
+    use crate::hud::main_game::is_main_game_event;
+    use crate::ui_runtime::factories::control_event_for;
     for (ctl_ev, expected) in [
-        (23, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_DIPLOMACY),
-        (24, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
-        (25, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_CHAT),
-        (26, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_OPTIONS),
-        (204, crate::screens::main_game::EE_SCREENS_MG_FLARE),
-        (249, crate::screens::main_game::EE_SCREENS_MG_PREVIOUS_MESSAGES),
+        (23, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_DIPLOMACY),
+        (24, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
+        (25, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_CHAT),
+        (26, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_OPTIONS),
+        (204, crate::hud::main_game::EE_SCREENS_MG_FLARE),
+        (249, crate::hud::main_game::EE_SCREENS_MG_PREVIOUS_MESSAGES),
     ] {
         let ev = control_event_for(ctl_ev, true, false);
         assert_eq!(ev, expected, "control event {ctl_ev}");
@@ -913,7 +913,7 @@ fn top_bar_events_match_toolkit_event_for_control() {
 #[test]
 fn command_click_uses_captured_shift_and_hit_test() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::screens::status_button::{
+    use crate::hud::status_button::{
         self, ButtonHost, EE_SCREENS_SB_OP_CAN_PRODUCE, EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
         EE_SCREENS_SB_OP_CLASS_PRESENT, EE_SCREENS_SB_OP_IS_COMMAND, EE_SCREENS_SB_OP_MOUSE_INSIDE,
         EE_SCREENS_SB_OP_NODE_CLASS, EE_SCREENS_SB_OP_NODE_KIND, EE_SCREENS_SB_OP_RELEASE_MOUSE, EE_SCREENS_SB_OP_SEND,
@@ -1275,7 +1275,7 @@ fn portrait_training_progress_overlay_renders_only_when_active() {
 #[test]
 fn right_click_on_a_market_command_preserves_shift_without_toolkit_redispatch() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::screens::status_button::*;
+    use crate::hud::status_button::*;
 
     #[derive(Default)]
     struct Market(Vec<(i64, i64, i64)>);
@@ -1316,7 +1316,7 @@ fn saved_groups_and_idle_citizens_use_dedicated_hud_actions() {
         action_for_control(CTL_IDLE_CITIZEN),
         Some(Action::SelectIdle { unit: IdleUnit::Citizen, shift: false })
     );
-    assert_eq!(IdleUnit::Citizen.event(), crate::screens::factories::control_event_for(138, true, false));
+    assert_eq!(IdleUnit::Citizen.event(), crate::ui_runtime::factories::control_event_for(138, true, false));
     assert_eq!(action_for_control_click(CTL_IDLE_CITIZEN, click), None);
 }
 
@@ -1351,7 +1351,7 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
         if get("mEventType") != "1008" {
             continue;
         }
-        let expected = crate::screens::factories::control_event_for(get("mEventID").parse().unwrap(), true, false);
+        let expected = crate::ui_runtime::factories::control_event_for(get("mEventID").parse().unwrap(), true, false);
         let action = action_for_control_click(index, ButtonClick { shift: true, ..Default::default() });
         let event = match action.expect("bound button") {
             Action::MainGameEvent(e) | Action::OptionsEvent(e) => e,

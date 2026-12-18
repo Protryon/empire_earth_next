@@ -1,0 +1,38 @@
+//! `extern "C"` for the UI thread's members that are Rust's (`ui_calls.rs`): `EEUserInterface::ChangeRasterizer`,
+//! `ResizeGameScreen`, `PauseGraphics` and `UpdateInterface` forward
+//! here (`User Interface Thread/EEUserInterface.cpp`).
+
+// (the casts of the C `long`s are no-ops on Windows and conversions on LP64)
+#![allow(clippy::unnecessary_cast)]
+
+use crate::ui_host::game_cpp::Ffi;
+use crate::ui_host::ui_calls;
+
+/// `EEUserInterface::ResizeGameScreen`.
+pub fn ee_screens_ui_resize_game_screen(
+    width: u32,
+    height: u32,
+    force: bool,
+    flag: bool,
+    sim_world: &mut ee_sim::World,
+) {
+    ui_calls::resize_game_screen(&mut Ffi, width, height, force, flag, sim_world);
+}
+
+/// `EEUserInterface::PauseGraphics`.
+pub fn ee_screens_ui_pause_graphics() {
+    ui_calls::pause_graphics(&mut Ffi);
+}
+
+/// `EEUserInterface::UpdateInterface`.
+pub fn ee_screens_ui_update_interface(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
+) {
+    ui_calls::update_interface(
+        &mut Ffi,
+        |_, sim_world| crate::commands::runtime::process(owner, session, sim_world),
+        sim_world,
+    );
+}

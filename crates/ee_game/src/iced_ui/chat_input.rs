@@ -1,7 +1,7 @@
 //! The In-Game Chat Input Popup dialog (form 18, `chat_in_game_pop_up_dialog`) in iced: the ornate silver bar
 //! (`EEGenericBack`), "Chat:" label, text input box (Enter sends via `EE_SCREENS_CH_SEND`), and four recipient
 //! radio buttons (Allies, All, Enemies, Custom; hidden for observers). All actions dispatch through
-//! `screens::chat`.
+//! `menu::chat`.
 
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
@@ -10,12 +10,12 @@ use iced_widget::{container, text_input, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::chat::{
+use crate::menu::chat::{
     ChatHost, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL, EE_SCREENS_CH_SEND_TYPE_ALLIES,
     EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES, EE_SCREENS_GAME_CH_OBSERVER,
 };
-use crate::screens::menus::EE_SCREENS_TEXT_EDIT;
-use crate::screens::settings_form::EE_SCREENS_OP_RADIO;
+use crate::menu::menus::EE_SCREENS_TEXT_EDIT;
+use crate::menu::settings_form::EE_SCREENS_OP_RADIO;
 
 /// Form ID (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
 pub const FORM_CHAT_INPUT: u32 = 18;
@@ -115,7 +115,7 @@ pub enum Action {
     SetEditText(String),
     /// Radio `control` checked on the screen's model (its check fires `EE_SCREENS_CH_SEND_TYPE_*`).
     SelectRecipient(u32),
-    /// Dispatch a `screens::chat` event (`EE_SCREENS_CH_SEND` / `EE_SCREENS_CH_ESCAPE`).
+    /// Dispatch a `menu::chat` event (`EE_SCREENS_CH_SEND` / `EE_SCREENS_CH_ESCAPE`).
     Event(u32),
 }
 

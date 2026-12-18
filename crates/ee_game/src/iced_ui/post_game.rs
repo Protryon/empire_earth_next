@@ -3,7 +3,7 @@
 //! badges and Time Line series checkboxes, proportional stat bars with gold-star leaders, Next Graph cycling,
 //! and the Exit button (`EE_SCREENS_PGS_EXIT`).
 //!
-//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `screens::post_game::dispatch_model`
+//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `menu::post_game::dispatch_model`
 //! over `PostGameHost`, keeping preferences (`mLastOpenPostGameStatsPage`), campaign progression, and stats reports
 //! identical to the toolkit form.
 
@@ -16,8 +16,8 @@ use iced_widget::{container, image, Space, Stack};
 use super::theme::{self, ControlSkins, BEVEL_DARK, BEVEL_LIGHT, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::menus::EE_SCREENS_TEXT_STRING;
-use crate::screens::post_game::{
+use crate::menu::menus::EE_SCREENS_TEXT_STRING;
+use crate::menu::post_game::{
     EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_GAME_PGS_PAGE,
     EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT, EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB,
     EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME, TIMELINE_GRAPH_IDS,
@@ -56,7 +56,7 @@ const PLAYER_CHECKBOX_KEYS: [&str; MAX_PLAYERS] = [
     "player_16",
 ];
 
-/// String IDs (`dbuicontrols.csv` & `screens::post_game`).
+/// String IDs (`dbuicontrols.csv` & `menu::post_game`).
 const IDS_POST_GAME_STATISTICS: u32 = 31232;
 const IDS_SPACED_DASH: u32 = 31282;
 const IDS_EXIT: u32 = 31236;
@@ -75,7 +75,7 @@ const GRAPH_BG_COLOR: Color = Color::from_rgba8(100, 100, 20, 0.5);
 const GRAPH_GRID_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
 const BAR_OPACITY: f32 = 0.38;
 const EPOCH_BAR_OPACITY_ODD: f32 = 0.19;
-/// Active post-game summary tab (1-based page indices 1..=7 match `screens::post_game`).
+/// Active post-game summary tab (1-based page indices 1..=7 match `menu::post_game`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -225,7 +225,7 @@ pub struct PlayerStats {
 
 impl PlayerStats {
     /// Computes all tab statistics from a raw `EeScreensPgsRecord` and `EeScreensPgsHistory`, matching
-    /// `screens::post_game::build_graphs` and `open`.
+    /// `menu::post_game::build_graphs` and `open`.
     pub fn from_record(name: String, rec: &EeScreensPgsRecord, history: &EeScreensPgsHistory) -> Self {
         let v = rec.values;
         let seconds = (rec.end_time as f32 * 0.001).max(0.001);
@@ -828,7 +828,7 @@ impl PostGameScreen {
         self.graph_index
     }
 
-    /// Processes a widget message; returns the `screens::post_game` event code to dispatch on the UI thread.
+    /// Processes a widget message; returns the `menu::post_game` event code to dispatch on the UI thread.
     pub fn update(&mut self, message: Message) -> Option<u32> {
         match message {
             Message::SelectTab(Tab::Economy) if self.texts.is_scenario => None,
@@ -913,7 +913,7 @@ impl PostGameScreen {
                 };
                 layers.push(theme::place(bar_box, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
 
-                // Gold star icon on the left of winning bars (`screens::post_game`: square `br.height x br.height`)
+                // Gold star icon on the left of winning bars (`menu::post_game`: square `br.height x br.height`)
                 if is_best {
                     let star_size = br.height;
                     let star = image(self.assets.gold_star.clone())
@@ -931,7 +931,7 @@ impl PostGameScreen {
         }
     }
 
-    /// Draws the Epoch tab's columns (`screens::post_game::show_epochs`): Roman numeral headers spread evenly across
+    /// Draws the Epoch tab's columns (`menu::post_game::show_epochs`): Roman numeral headers spread evenly across
     /// `250..945` (1024-design), full-width player-coloured bars, and `H:MM:SS` / `N/A` labels.
     fn push_epoch_columns<'a, R: UiRenderer + 'static>(&self, layers: &mut Vec<Element<'a, Message, R>>, size: Size) {
         let player_count = self.texts.players.len().min(MAX_PLAYERS);

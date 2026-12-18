@@ -15,7 +15,7 @@ const TK_OK: i64 = 0;
 
 pub(crate) fn show_epoch_name() {
     // gUserInterface->PostShowEpochName()
-    crate::screens::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
+    crate::ui_runtime::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
     refresh_group();
 }
 

@@ -3,12 +3,12 @@
 //! for all three tabs (`Video`, `Audio`, `Interface`).
 
 use super::*;
-use crate::screens::settings::EeScreensVideoMode;
-use crate::screens::settings_form::{
+use crate::menu::settings::EeScreensVideoMode;
+use crate::menu::settings_form::{
     event_for_control, EeScreensSettingsRecord, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_IN_GAME_OK,
     EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY,
 };
-use crate::screens::settings_model::{specs, SettingsControls, Trigger, TRIGGER_BUTTON_UP, TRIGGER_SELECTION};
+use crate::menu::settings_model::{specs, SettingsControls, Trigger, TRIGGER_BUTTON_UP, TRIGGER_SELECTION};
 use iced_core::{Rectangle, Settings, Theme};
 use iced_test::simulator::Simulator;
 use SettingsAct::{Check, Click, Pick, Radio, Range};

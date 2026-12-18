@@ -45,7 +45,7 @@ impl TryFrom<u64> for ForcedDialog {
     type Error = ();
 
     fn try_from(number: u64) -> Result<Self, ()> {
-        use crate::screens::dialog as d;
+        use crate::menu::dialog as d;
         Ok(match u32::try_from(number).map_err(|_| ())? {
             d::EE_SCREENS_DIALOG_MESSAGE => ForcedDialog::Message,
             d::EE_SCREENS_DIALOG_QUESTION => ForcedDialog::Question,
@@ -60,7 +60,7 @@ impl TryFrom<u64> for ForcedDialog {
 impl ForcedDialog {
     /// The display mode for the modal request.
     fn screens_kind(self) -> u32 {
-        use crate::screens::dialog as d;
+        use crate::menu::dialog as d;
         match self {
             ForcedDialog::Message => d::EE_SCREENS_DIALOG_MESSAGE,
             ForcedDialog::Question => d::EE_SCREENS_DIALOG_QUESTION,
@@ -74,9 +74,9 @@ impl ForcedDialog {
 /// `dialog`: the message box `forced` over the top form.
 pub fn dialog(forced: ForcedDialog) {
     #[cfg(not(test))]
-    crate::screens::dialog_inputs_ffi::show(
+    crate::menu::dialog_inputs_ffi::show(
         forced.screens_kind(),
-        crate::screens::dialog::request::Request::new(DIALOG_TEXT.to_vec(), [None, None]),
+        crate::menu::dialog::request::Request::new(DIALOG_TEXT.to_vec(), [None, None]),
         true,
     );
     #[cfg(test)]

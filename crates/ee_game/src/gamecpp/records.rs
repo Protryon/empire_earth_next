@@ -731,10 +731,8 @@ pub(crate) fn physics_status() -> Option<PhysicsStatus> {
 }
 
 /// Access the current HUD only for the duration of the field operation.
-pub fn with_main_form<R>(
-    f: impl FnOnce(&mut crate::screens::main_form_fields::EeScreensMainFormFields) -> R,
-) -> Option<R> {
-    crate::screens::main_form_fields::with_fields(crate::screens::ui_objects::main_game_form() as usize, f)
+pub fn with_main_form<R>(f: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> R) -> Option<R> {
+    crate::hud::main_form_fields::with_fields(crate::ui_runtime::ui_objects::main_game_form() as usize, f)
 }
 
 /// A copy of `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
@@ -766,8 +764,8 @@ pub fn terrain_record(t: super::db_media::TerrainIndex) -> ee_data::tables::EeDa
 }
 
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).
-pub fn user_interface() -> std::sync::Arc<crate::screens::ui_objects::EeScreensUserInterfaceFields> {
-    crate::screens::ui_objects::ui().expect("gUserInterface")
+pub fn user_interface() -> std::sync::Arc<crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields> {
+    crate::ui_runtime::ui_objects::ui().expect("gUserInterface")
 }
 
 // gWorld's two records (`RTSWorld`'s, `EEWorld`'s): global_objects owns them; copies to read, closures to write.

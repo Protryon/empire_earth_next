@@ -15,7 +15,8 @@
 pub(crate) mod map;
 pub(crate) mod terrain_scroll;
 
-use crate::screens::editor_form::MINIMAP_SIZE;
+use crate::editor::editor_events::QuickFile;
+use crate::editor::editor_form::MINIMAP_SIZE;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, HudMinimap, PaletteItem, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
@@ -29,22 +30,22 @@ use super::editor_triggers::{DetailControl, DetailControlKind};
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
-use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
-use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
-use crate::screens::editor_map::MapMode;
-use crate::screens::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
-use crate::screens::scenario_editor::{
+use crate::editor::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
+use crate::editor::editor_map::MapMode;
+use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
+use crate::editor::scenario_editor::{
     EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
     EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_TEST_SCENARIO,
 };
+use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 
 /// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
 pub const FORM_SCENARIO_EDITOR: u32 = u32::MAX;
 
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_form.rs`, `editor_brush.rs`, `editor_elevation.rs`,
 // `editor_terrain.rs`, `editor_map.rs`, `editor_unit.rs`, `editor_tscreen.rs`).
-pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::screens::editor_form::HIDE_UI;
-pub const CTL_TAB_BASE: u32 = crate::screens::editor_form::TAB_BASE;
+pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::editor::editor_form::HIDE_UI;
+pub const CTL_TAB_BASE: u32 = crate::editor::editor_form::TAB_BASE;
 
 /// Whether the editor's game view covers its panels (Hide UI), from the Hide UI check box: a sub-screen's `Enter`
 /// shows the box checked (the panels shown) and its `Leave` hides the box (`editor_trigx.rs` `sets_view`, the box made
@@ -53,7 +54,7 @@ pub const CTL_TAB_BASE: u32 = crate::screens::editor_form::TAB_BASE;
 pub(crate) fn ui_hidden(box_visible: bool, box_checked: bool) -> bool {
     box_visible && !box_checked
 }
-use crate::screens::editor_brush::BrushRow;
+use crate::editor::editor_brush::BrushRow;
 pub const CTL_BRUSH_BASE: u32 = BrushRow::FIRST_ID;
 pub const CTL_MAP_CREATE: u32 = 0x65;
 pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
@@ -103,8 +104,8 @@ pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_CARGO_LIST: u32 = 0x3f2;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
 pub const CTL_TOOLBAR_SAVE: u32 = 11;
-pub const CTL_TOOLBAR_QUICK_LOAD: u32 = crate::screens::editor_form::TOOLBAR_QUICK_LOAD;
-pub const CTL_TOOLBAR_QUICK_SAVE: u32 = crate::screens::editor_form::TOOLBAR_QUICK_SAVE;
+pub const CTL_TOOLBAR_QUICK_LOAD: u32 = crate::editor::editor_form::TOOLBAR_QUICK_LOAD;
+pub const CTL_TOOLBAR_QUICK_SAVE: u32 = crate::editor::editor_form::TOOLBAR_QUICK_SAVE;
 pub const CTL_TOOLBAR_TEST: u32 = 14;
 pub const CTL_TOOLBAR_EXIT: u32 = 15;
 pub const CTL_CIV_BUILDER: u32 = 17;
@@ -158,8 +159,8 @@ pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.
 /// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
 pub const BRUSH_SIZE_COUNT: usize = BrushRow::PRESETS as usize;
 
-use crate::screens::editor_elevation::ElevationRow;
-pub use crate::screens::editor_elevation::ElevationTool;
+use crate::editor::editor_elevation::ElevationRow;
+pub use crate::editor::editor_elevation::ElevationTool;
 
 impl ElevationTool {
     pub const fn probe_key(self) -> &'static str {
@@ -171,7 +172,7 @@ impl ElevationTool {
     }
 }
 
-pub use crate::screens::editor_terrain::TerrainPaintMode;
+pub use crate::editor::editor_terrain::TerrainPaintMode;
 
 /// Top-level tabs exposed by the Scenario Editor main shell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,7 +234,7 @@ impl EditorTab {
         }
     }
 
-    /// Underlying `EDITOR_TABS` index (0..=6) in `screens::editor_form::EDITOR_TABS`, or `None` for Tech (Civ Builder).
+    /// Underlying `EDITOR_TABS` index (0..=6) in `editor::editor_form::EDITOR_TABS`, or `None` for Tech (Civ Builder).
     pub const fn form_tab_index(self) -> Option<usize> {
         match self {
             EditorTab::Map => Some(0),
@@ -266,11 +267,11 @@ impl EditorTab {
         matches!(self, EditorTab::Terrain | EditorTab::Elevation)
     }
 
-    /// Help string id from `screens::editor_form::EDITOR_TABS` (when backed by a form tab).
+    /// Help string id from `editor::editor_form::EDITOR_TABS` (when backed by a form tab).
     pub const fn help_string_id(self) -> u32 {
         match self.form_tab_index() {
             Some(i) if i < EDITOR_TABS.len() => EDITOR_TABS[i].help,
-            _ => crate::screens::editor_form::EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL,
+            _ => crate::editor::editor_form::EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL,
         }
     }
 }
@@ -301,20 +302,25 @@ impl ToolbarAction {
     }
 }
 
-/// What a toolbar button does on the toolkit: a screen event or a control's `ButtonUp`.
+/// Commands shared by the main editor, trigger panel and secondary panels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarCommand {
+    Tab(u32),
+    TogglePanels,
+    QuickFile(QuickFile),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarCall {
     Event(u32),
-    Control(u32),
+    Command(ToolbarCommand),
 }
 
-/// The toolbar button `act`'s call (`editor_form.rs` `TOOLBAR_BUTTONS`): the same on every tab, the full-view and
-/// trigger tabs' included (the buttons are the editor form's own).
 pub const fn toolbar_call(act: ToolbarAction) -> ToolbarCall {
     match act {
         ToolbarAction::HomeCamera => ToolbarCall::Event(EE_SCREENS_SE_HOME_ROTATION),
-        ToolbarAction::QuickLoad => ToolbarCall::Control(CTL_TOOLBAR_QUICK_LOAD),
-        ToolbarAction::QuickSave => ToolbarCall::Control(CTL_TOOLBAR_QUICK_SAVE),
+        ToolbarAction::QuickLoad => ToolbarCall::Command(ToolbarCommand::QuickFile(QuickFile::Load)),
+        ToolbarAction::QuickSave => ToolbarCall::Command(ToolbarCommand::QuickFile(QuickFile::Save)),
         ToolbarAction::Load => ToolbarCall::Event(EE_SCREENS_SE_LOAD_SCENARIO),
         ToolbarAction::Save => ToolbarCall::Event(EE_SCREENS_SE_SAVE_SCENARIO),
         ToolbarAction::Test => ToolbarCall::Event(EE_SCREENS_SE_TEST_SCENARIO),
@@ -342,10 +348,10 @@ pub trait ScenarioEditorHost {
     fn slider_value(&mut self, _control: u32) -> Option<i32> {
         None
     }
-    fn unit_status(&mut self) -> std::sync::Arc<crate::screens::editor_unit::status::UnitStatus> {
+    fn unit_status(&mut self) -> std::sync::Arc<crate::editor::editor_unit::status::UnitStatus> {
         Default::default()
     }
-    fn cargo(&mut self) -> crate::screens::editor_unit::classes::Cargo {
+    fn cargo(&mut self) -> crate::editor::editor_unit::classes::Cargo {
         Default::default()
     }
     fn unit_filters(&mut self) -> UnitFilters {
@@ -376,7 +382,7 @@ pub trait ScenarioEditorHost {
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
         MinimapSnapshot::default()
     }
-    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+    fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
         Default::default()
     }
     /// The active map mode's controls with their rectangles, texts, lines and checks.
@@ -443,9 +449,9 @@ pub struct Snapshot {
     pub unit_world_label: String,
     pub unit_players_label: String,
     pub unit_filters: UnitFilters,
-    pub unit_status: std::sync::Arc<crate::screens::editor_unit::status::UnitStatus>,
+    pub unit_status: std::sync::Arc<crate::editor::editor_unit::status::UnitStatus>,
     pub armor_title: String,
-    pub cargo: crate::screens::editor_unit::classes::Cargo,
+    pub cargo: crate::editor::editor_unit::classes::Cargo,
     pub cargo_title: String,
     pub cargo_remove: String,
     pub unit_sort_label: String,
@@ -686,9 +692,9 @@ impl Snapshot {
             unit_players_label,
             unit_filters,
             unit_status: host.unit_status(),
-            armor_title: host.string(crate::screens::editor_unit::status::ARMOR),
+            armor_title: host.string(crate::editor::editor_unit::status::ARMOR),
             cargo: host.cargo(),
-            cargo_title: host.string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO),
+            cargo_title: host.string(crate::editor::editor_unit::EE_SCREENS_SEUN_IDS_CARGO),
             cargo_remove: host.string(ee_base::string_ids::IDS_SE_REMOVE),
             unit_sort_label,
             unit_sort_labels,
@@ -906,7 +912,7 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
 
     // Civ Builder icon at x = rect(TAB_BUTTON + 6)[2] + 12 = (6*44 + 31) + 12 = 307, y = 735
     let civ_rect = Rectangle {
-        x: crate::screens::editor_form::CIV_LEFT as f32 * sx,
+        x: crate::editor::editor_form::CIV_LEFT as f32 * sx,
         y: 735.0 * sy,
         width: 32.0 * sx,
         height: 32.0 * sy,
@@ -968,7 +974,7 @@ pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(
 ) -> Element<'a, M, R> {
     let rect = editor_rect(RECT_MINIMAP, size);
     let handle = minimap.source.to_handle();
-    use crate::screens::editor_form::MINIMAP_BORDER;
+    use crate::editor::editor_form::MINIMAP_BORDER;
     let mut mm = HudMinimap::new(handle, minimap.camera_lines, minimap.show_camera_lines).flare(flare).on_event(
         move |mut event| {
             // HudMinimap reports points inside the bevel. The shared minimap transform
@@ -1002,7 +1008,7 @@ impl Assets {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Minimap(EditorMinimapInput),
-    /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
+    /// Dispatch a scenario editor screen event through `editor::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     ShowTriggerTab(super::editor_triggers::TriggerSubScreen),
     SelectElevationTool(ElevationTool),
@@ -1010,7 +1016,8 @@ pub enum Action {
     SelectUnitFilter(UnitFilter),
     /// Select a zero-based entry on the current trigger page.
     ChooseEntry(u32),
-    /// Activate a toolbar command, map or terrain mode, or brush preset.
+    Toolbar(ToolbarCommand),
+    /// Activate a map or terrain mode, or brush preset.
     TriggerControl(u32),
     /// Pick a unit class, terrain type or terrain colour.
     SelectListLine {
@@ -1394,7 +1401,7 @@ impl ScenarioEditorScreen {
                 self.snapshot.active_tab = tab;
                 let mut actions = Vec::new();
                 if let Some(idx) = tab.form_tab_index() {
-                    actions.push(Action::TriggerControl(CTL_TAB_BASE + idx as u32));
+                    actions.push(Action::Toolbar(ToolbarCommand::Tab(idx as u32)));
                 }
                 if tab == EditorTab::Areas {
                     actions.push(Action::ShowTriggerTab(super::editor_triggers::TriggerSubScreen::Areas));
@@ -1403,11 +1410,11 @@ impl ScenarioEditorScreen {
             }
             Message::Toolbar(act) => match toolbar_call(act) {
                 ToolbarCall::Event(ev) => vec![Action::ScenarioEvent(ev)],
-                ToolbarCall::Control(c) => vec![Action::TriggerControl(c)],
+                ToolbarCall::Command(command) => vec![Action::Toolbar(command)],
             },
             Message::ToggleHideUi => {
                 self.snapshot.ui_hidden = !self.snapshot.ui_hidden;
-                vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]
+                vec![Action::Toolbar(ToolbarCommand::TogglePanels)]
             }
             Message::CyclePlayer(delta) => {
                 if !self.snapshot.players.is_empty() {
@@ -1778,7 +1785,7 @@ impl ScenarioEditorScreen {
                     self.snapshot.map_create_label.as_str(),
                 )
                 .on_press(Message::PressControl(CTL_MAP_CREATE));
-                let [l, t, r, b] = crate::screens::editor_map::MapRow::from_id(CTL_MAP_CREATE).unwrap().bounds();
+                let [l, t, r, b] = crate::editor::editor_map::MapRow::from_id(CTL_MAP_CREATE).unwrap().bounds();
                 layers.push(place(l, t, r - l + 1., b - t + 1., create_btn.into()));
             }
             EditorTab::Terrain => {
@@ -1867,7 +1874,7 @@ impl ScenarioEditorScreen {
                     layers.push(place(115.0, y, 125.0, 20.0, ProbeWrap::new(key, label.to_string(), btn).into()));
                 }
 
-                if !crate::screens::editor_terrain::TerrainRow::Types.visible(self.snapshot.terrain_mode) {
+                if !crate::editor::editor_terrain::TerrainRow::Types.visible(self.snapshot.terrain_mode) {
                     return;
                 }
                 // Toolkit `UIListBox` header with `toolkit_text`
@@ -2123,7 +2130,7 @@ impl ScenarioEditorScreen {
                 layers.push(place(455.0, 636.0, 120.0, 85.0, color_box));
 
                 if let Some(handle) = &self.snapshot.terrain_preview {
-                    let [x, y, r, b] = crate::screens::editor_terrain::TerrainRow::Preview.bounds();
+                    let [x, y, r, b] = crate::editor::editor_terrain::TerrainRow::Preview.bounds();
                     let preview = image::Image::new(handle.clone())
                         .content_fit(ContentFit::Fill)
                         .width(Length::Fill)
@@ -2320,7 +2327,7 @@ impl ScenarioEditorScreen {
 
                 let status = &self.snapshot.unit_status;
                 if status.shown {
-                    use crate::screens::editor_unit::status::UnitStatus;
+                    use crate::editor::editor_unit::status::UnitStatus;
                     let art = &self.assets.chrome.unit_art;
                     let picture = |handle| {
                         image::Image::new(handle)

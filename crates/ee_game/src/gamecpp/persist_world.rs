@@ -172,7 +172,7 @@ fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: Pf) {
 
 #[cfg(not(test))]
 fn chat_log_io(file: Pf, save: bool) {
-    crate::screens::chat_log_ffi::chat_log_io(file, save);
+    crate::menu::chat_log_ffi::chat_log_io(file, save);
 }
 
 #[cfg(test)]
@@ -186,9 +186,9 @@ fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
             crate::gamecpp::records::with_main_form(|f| (f.mInfoBlinking, f.mIsButtonBlinking))
                 .expect("the main game form");
         if save {
-            crate::screens::hud_more_ffi::ee_screens_mff_save(info, button, file.0) as i32
+            crate::hud::hud_more_ffi::ee_screens_mff_save(info, button, file.0) as i32
         } else {
-            let result = crate::screens::hud_more_ffi::ee_screens_mff_load(
+            let result = crate::hud::hud_more_ffi::ee_screens_mff_load(
                 &mut info,
                 &mut button,
                 major as u32,

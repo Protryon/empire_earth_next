@@ -2,7 +2,7 @@
 //! (`EEGenericBack_gold`), the context-sensitive buttons (Return to Game, Resign, Pause/Unpause, Restart Game,
 //! Play Saved Game, Play Scenario, Save Game, Game Settings, Exit/Return to Editor), and the hover tooltip bar.
 //!
-//! All button presses dispatch through `screens::main_game_options::dispatch` over `OptionsHost`, so pause state,
+//! All button presses dispatch through `menu::main_game_options::dispatch` over `OptionsHost`, so pause state,
 //! confirmation dialogs, save/load transitions, settings, and editor return behave identically to the toolkit form.
 
 use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, SkinnedPanel, UiRenderer};
@@ -13,7 +13,7 @@ use super::nav::Model;
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::main_game_options::{
+use crate::menu::main_game_options::{
     OptionsHost, EE_SCREENS_GO_BRIEFING, EE_SCREENS_GO_EXIT, EE_SCREENS_GO_LOAD_SAVED_GAME,
     EE_SCREENS_GO_LOAD_SCENARIO, EE_SCREENS_GO_PAUSE, EE_SCREENS_GO_PREVIOUS_MESSAGES, EE_SCREENS_GO_RESIGN,
     EE_SCREENS_GO_RESTART, EE_SCREENS_GO_RETURN_TO_EDITOR, EE_SCREENS_GO_RETURN_TO_GAME, EE_SCREENS_GO_SAVE_GAME,
@@ -155,7 +155,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
 /// Messages produced by the pause menu widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    /// A button was pressed (carries its `screens::main_game_options` event code).
+    /// A button was pressed (carries its `menu::main_game_options` event code).
     Press(u32),
     /// Pointer entered (`true`) or left (`false`) button index `n`.
     Hover(usize, bool),
@@ -185,7 +185,7 @@ impl Default for Texts {
 
 impl Texts {
     /// The buttons' texts, help strings and visibility from the screen's model `model`, as the menu's open
-    /// (`screens::main_game_options`, `EEUIEMGOEOpenOptionsScreen`) set them over their rows' (`host`'s strings): Pause
+    /// (`menu::main_game_options`, `EEUIEMGOEOpenOptionsScreen`) set them over their rows' (`host`'s strings): Pause
     /// renamed Unpause in a paused game, Exit renamed Return to Editor with its help in the editor's test game, the
     /// host's and single player's buttons shown or hidden.
     pub(crate) fn read(host: &mut impl OptionsHost, model: &Model, sim_world: &mut ee_sim::World) -> Texts {
@@ -302,7 +302,7 @@ impl PauseMenu {
         self.help = None;
     }
 
-    /// Handles a widget message; returns the `screens::main_game_options` event code when a button is pressed.
+    /// Handles a widget message; returns the `menu::main_game_options` event code when a button is pressed.
     pub fn update(&mut self, message: Message) -> Option<u32> {
         match message {
             Message::Press(event) => {

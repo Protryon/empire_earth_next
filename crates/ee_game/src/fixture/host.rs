@@ -247,7 +247,7 @@ pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
         use crate::gamecpp::globals::have;
         let bit = |on: bool, b: i64| if on { b } else { 0 };
         let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock(sim_world);
-        let keyboard = crate::screens::input_direct::ui_has_keyboard();
+        let keyboard = crate::input::input_direct::ui_has_keyboard();
         bit(have!(gPhysics), EE_FIXTURE_STATE_PHYSICS)
             | bit(map != 0, EE_FIXTURE_STATE_MAP)
             | bit(lock_ready, EE_FIXTURE_STATE_LOCK)
@@ -255,7 +255,7 @@ pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
             | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)
             | bit(have!(gUserInterface), EE_FIXTURE_STATE_UI)
             | bit(Call::new(EeFixtureOp::FxLobbyOpen).go(fixture_owner, sim_world) != 0, EE_FIXTURE_STATE_LOBBY)
-            | bit(crate::screens::ui_objects::manager().is_some(), EE_FIXTURE_STATE_UI_MANAGER)
+            | bit(crate::ui_runtime::ui_objects::manager().is_some(), EE_FIXTURE_STATE_UI_MANAGER)
     }
     #[cfg(test)]
     {
@@ -305,7 +305,7 @@ pub fn mouse_set(
 }
 
 pub fn ui_update() {
-    crate::screens::world_stack::request_input_update();
+    crate::ui_runtime::world_stack::request_input_update();
 }
 
 pub fn sleep_ms(ms: u64) {

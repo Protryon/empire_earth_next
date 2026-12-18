@@ -1057,8 +1057,7 @@ impl iced_core::Clipboard for MailboxClipboard {
 /// hold the facing arrow's last reference, whose release replays on the renderer (which takes the system).
 #[must_use = "dropped once the graphics system is let go"]
 pub struct FrameLeftovers(
-    #[allow(dead_code, reason = "held only to be dropped later")]
-    Option<crate::screens::command_units::gesture::Gesture>,
+    #[allow(dead_code, reason = "held only to be dropped later")] Option<crate::input::command_units::gesture::Gesture>,
 );
 
 /// The graphics thread, after the game's frame and before its pointer, holding the graphics system: the screens up
@@ -1071,7 +1070,7 @@ pub fn draw_frame(g: &mut ee_render::renderer::system::System) -> FrameLeftovers
 
 fn draw_frame_into(
     g: &mut ee_render::renderer::system::System,
-    kept: &mut Option<crate::screens::command_units::gesture::Gesture>,
+    kept: &mut Option<crate::input::command_units::gesture::Gesture>,
 ) {
     #[cfg(test)]
     let _ = kept; // (the tests draw no gesture)
@@ -1420,8 +1419,8 @@ fn draw_frame_into(
                 .any(|layer| matches!(layer, Screen::EditorTriggers(_) | Screen::ScenarioEditor(_)))
             {
                 (
-                    crate::screens::editor_form_ffi::facing_unit_command(),
-                    crate::screens::editor_form_ffi::editor_selection_box(),
+                    crate::editor::editor_form_ffi::facing_unit_command(),
+                    crate::editor::editor_form_ffi::editor_selection_box(),
                 )
             } else {
                 (None, None)

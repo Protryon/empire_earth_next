@@ -172,7 +172,7 @@ const CAMERA_UPDATES: u32 = 100;
 /// until it has settled there (and at the zoom set before).
 #[cfg(not(test))]
 pub fn camera(x: f32, y: f32, sim_world: &mut ee_sim::World) {
-    let Some(ui) = crate::screens::ui_objects::ui() else { return };
+    let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
     if super::host::world_ready() {
         let point = ee_base::math::types::Ge3DPoint { x, y, z: 0.0 };
         crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.session.camera)

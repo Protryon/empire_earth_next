@@ -156,7 +156,7 @@ pub mod held {
 
     /// A single standalone model drawn now through `Pass::Models` with the caller's [`ModelDrawState`] and an
     /// optional texture override (the renderer's), not the model's own per-frame transform, frame and materials:
-    /// the command units' facing arrow (`screens/cu_direct.rs`).
+    /// the command units' facing arrow (`input/cu_direct.rs`).
     ///
     /// [`ModelDrawState`]: ee_render::renderer::model_store::ModelDrawState
     pub fn draw_model_with_state(

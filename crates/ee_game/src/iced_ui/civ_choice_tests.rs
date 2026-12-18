@@ -19,7 +19,7 @@ struct FakeCivChoiceHost {
 
 impl CivChoiceUiHost for FakeCivChoiceHost {
     fn string(&mut self, id: u32) -> String {
-        if id == crate::screens::civ_whole::IDS_SPECIAL_POWERS as u32 {
+        if id == crate::civilization::civ_whole::IDS_SPECIAL_POWERS as u32 {
             "Special Powers".into()
         } else {
             format!("S{id}")
@@ -202,7 +202,7 @@ fn pixels_default_and_with_cancel_loading() {
 
 #[test]
 fn emitted_events_are_valid_toolkit_civ_choice_events() {
-    use crate::screens::civ_choice::is_civ_choice_event;
+    use crate::civilization::civ_choice::is_civ_choice_event;
     let mut s = CivChoiceScreen::new(Assets::synthetic(), sample_snapshot(Some(1), true));
     assert!(is_civ_choice_event(EVENT_SELECT));
     assert!(matches!(s.update(Message::Ok), Some(Action::Event(ev)) if is_civ_choice_event(ev)));

@@ -80,13 +80,11 @@ def parse_list(path: pathlib.Path) -> tuple[collections.Counter, dict[tuple[str,
 
 def bucket_of(rel_path: str) -> str:
     crate = rel_path.split("/", 1)[0]
-    if rel_path.startswith("ee_game/src/screens/"):
-        return "ee_game/screens"
     return crate
 
 
 def bucket_group(bucket: str) -> str:
-    if bucket == "ee_game/screens" or bucket in LEGACY_UI_CRATES:
+    if bucket in LEGACY_UI_CRATES:
         return "legacy-ui/won/render"
     return "active-core"
 

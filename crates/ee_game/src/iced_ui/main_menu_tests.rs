@@ -4,7 +4,7 @@
 //! deliberate re-baseline: delete the file, run, say why in the commit).
 
 use super::*;
-use crate::screens::menus::event_for_control;
+use crate::menu::menus::event_for_control;
 use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -42,7 +42,7 @@ const HELP_DELAY_JUST_SHORT: std::time::Duration = std::time::Duration::from_mil
 fn a_press_is_its_screen_event() {
     let mut m = menu();
     for b in &BUTTONS {
-        assert_eq!(m.update(Message::Press(b.event)), Some(b.event));
+        assert_eq!(m.update(Message::Press(b.command)), Some(b.command));
     }
     assert_eq!(m.help, None);
 }
@@ -70,14 +70,14 @@ fn new_texts_drop_the_help() {
 #[test]
 fn the_buttons_send_the_toolkit_forms_events() {
     for (b, id) in BUTTONS.iter().zip(TOOLKIT_EVENTS) {
-        assert_eq!(b.event, event_for_control(id), "{}", b.key);
+        assert_eq!(b.command.event(), event_for_control(id), "{}", b.key);
     }
 }
 
 #[test]
 fn texts_come_from_the_host_in_the_games_language() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = crate::screens::menus::fake::Rec::default();
+    let mut host = crate::menu::menus::fake::Rec::default();
     let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.labels, ["S30200", "S30201", "S7108", "S7060", "S30203"]);
     assert_eq!(t.helps, ["S8550", "S8551", "S8553", "S8552", "S8599"]);
@@ -107,9 +107,9 @@ fn every_button_clicks_to_its_event() {
         let mut ui = simulator(&m);
         ui.click(label).unwrap_or_else(|e| panic!("{label}: {e:?}"));
         let messages: Vec<Message> = ui.into_messages().collect();
-        let presses: Vec<u32> =
+        let presses: Vec<MenuCommand> =
             messages.iter().filter_map(|m| if let Message::Press(e) = m { Some(*e) } else { None }).collect();
-        assert_eq!(presses, vec![b.event], "{label}: {messages:?}");
+        assert_eq!(presses, vec![b.command], "{label}: {messages:?}");
     }
 }
 

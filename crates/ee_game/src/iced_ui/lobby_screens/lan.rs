@@ -25,7 +25,7 @@ pub(super) fn starting_epoch_text(o: &GameOptions) -> String {
 /// The Map Type column's text (a random map's generator, else the second game type's name).
 pub(super) fn map_type_text(o: &GameOptions) -> String {
     if o.get(GameOption::GameType) == 0 {
-        crate::screens::ui_objects::map_generators().display_name(o.get(GameOption::MapType)).unwrap_or_default()
+        crate::ui_runtime::ui_objects::map_generators().display_name(o.get(GameOption::MapType)).unwrap_or_default()
     } else {
         options_string("GameType2")
     }

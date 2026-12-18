@@ -72,8 +72,8 @@ pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortificatio
 pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &Seat<'_>, x: i32, y: i32) -> i32 {
     let published = g.t.view();
     let (map, table, size) = if let Some(view) = published {
-        let Some((map, (table, size))) = view.map().zip(view.influence_table()) else { return 0 };
-        (map, table, size)
+        let Some((map, table)) = view.map().zip(world.live_influence.as_ref()) else { return 0 };
+        (map, table, table.region_size())
     } else {
         if crate::cp::influence::EeCpInfluence::ensure_installed(world).is_none() {
             return 0;

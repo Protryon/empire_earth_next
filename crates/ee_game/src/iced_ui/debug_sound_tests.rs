@@ -1,5 +1,5 @@
 use super::*;
-use crate::screens::debug_sound::{self, DebugSoundHost, Values};
+use crate::menu::debug_sound::{self, DebugSoundHost, Values};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -54,7 +54,7 @@ fn panel_routes_all_database_controls() {
             assert_eq!(event.trigger, 1000);
             assert_eq!(
                 message.event(),
-                Some((crate::screens::factories::control_event_for(event.event_id, true, false), Some(50)))
+                Some((crate::ui_runtime::factories::control_event_for(event.event_id, true, false), Some(50)))
             );
         }
         let mut ui: Simulator<'_, Message, Theme, Cpu> =

@@ -42,7 +42,7 @@ impl ScriptSource for UnitScript {
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
 pub(crate) fn wonder_started_chat(player: &[u8], name_id: i32) {
-    use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
+    use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
     let mut fmt = UWideString::new();
     let mut name = UWideString::new();
     wstr::resource(&mut fmt as *mut _ as P, IDS_HAS_STARTED_CONSTRUCTING_WONDER);

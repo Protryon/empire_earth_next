@@ -1099,8 +1099,8 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     );
     let own = TargetProfile { player_id: 5, ..profile };
     assert_eq!(own.search_in(&mut world, None, 1.), None);
-    assert!(InfluenceChange::Leave.prepare_in(&mut world, handle).is_none());
-    assert!(InfluenceChange::Enter(11, 2).prepare_in(&mut world, handle).is_none());
+    assert!(InfluenceChange::Leave.apply_in(&mut world, handle));
+    assert!(InfluenceChange::Enter(11, 2).apply_in(&mut world, handle));
     assert_eq!(profile.search_in(&mut world, None, 1.), None);
     assert!(profile.search_in(&mut world, Some([11, 2]), 1.).is_some());
 }

@@ -237,11 +237,11 @@ pub(super) fn supports(screen: u32) -> bool {
 }
 
 /// Read the live model under the UI lock. No form address crosses a worker thread.
-fn selection(screen: u32) -> Option<crate::screens::editor_object::selection::Selection> {
+fn selection(screen: u32) -> Option<crate::editor::editor_object::selection::Selection> {
     match screen {
         crate::iced_ui::FORM_MAIN_GAME => Some(crate::iced_ui::hud_model::world_selection()),
         #[cfg(not(test))]
-        crate::iced_ui::FORM_SCENARIO_EDITOR => crate::screens::editor_form_ffi::unit_selection(),
+        crate::iced_ui::FORM_SCENARIO_EDITOR => crate::editor::editor_form_ffi::unit_selection(),
         _ => None,
     }
 }

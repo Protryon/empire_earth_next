@@ -14,7 +14,7 @@ fn texts() -> ws::Texts {
 }
 
 fn map_types() -> Vec<String> {
-    let catalog = crate::screens::ui_objects::map_generators();
+    let catalog = crate::ui_runtime::ui_objects::map_generators();
     (0..catalog.count()).map(|i| catalog.display_name(i).unwrap_or_default()).collect()
 }
 

@@ -218,7 +218,7 @@ pub fn fixture_direct(
             1
         }
         Op::FxViewSide => {
-            let r = crate::screens::obj_direct::view_rect();
+            let r = crate::ui_host::obj_direct::view_rect();
             c.f[0] = match i[0] {
                 0 => r.left,
                 1 => r.top,
@@ -229,7 +229,7 @@ pub fn fixture_direct(
         }
         #[cfg(not(test))]
         Op::FxNewCenterCamera => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_CENTER_CAMERA)
+            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::CenterCamera)
                 as i64
         }
         #[cfg(test)]
@@ -240,7 +240,7 @@ pub fn fixture_direct(
                 return Some(0);
             }
             gc::game_actions_cpp_host::with_fields(c.h as usize, |r| {
-                crate::screens::game_actions_ffi::ee_screens_ga_set_location(r, i[0] as i32, i[1] as i32, sim_world);
+                crate::commands::game_actions_ffi::set_location(r, i[0] as i32, i[1] as i32, sim_world);
             });
             0
         }
@@ -512,13 +512,13 @@ pub fn sed_direct(
             }
             let r = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
             gc::game_actions_cpp_host::with_fields(p, |action| {
-                crate::screens::game_actions_ffi::ee_screens_ga_select_in_rectangle(owner, action, &r, sim_world);
+                crate::commands::game_actions_ffi::select_in_rectangle(owner, action, &r, sim_world);
             });
             0
         }
         #[cfg(not(test))]
         O::PostAction => {
-            crate::screens::actions_ffi::ee_screens_actions_post(p, sim_world);
+            crate::commands::runtime::post(p);
             0
         }
         #[cfg(test)]
@@ -566,18 +566,16 @@ pub fn sed_direct(
         ) as i64,
         #[cfg(not(test))]
         O::ClickNew => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_CLICK)
-                as i64
+            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::EditorClick) as i64
         }
         #[cfg(not(test))]
         O::TsClickNew => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_TRIGGER_CLICK)
+            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::TriggerClick)
                 as i64
         }
         #[cfg(not(test))]
         O::LassoNew => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_LASSO)
-                as i64
+            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::EditorLasso) as i64
         }
         #[cfg(not(test))]
         O::ClickExecute => {
@@ -585,7 +583,7 @@ pub fn sed_direct(
                 return Some(0);
             }
             gc::game_actions_cpp_host::with_fields(p, |action| {
-                crate::screens::game_actions_ffi::ee_screens_ga_click_execute(
+                crate::commands::game_actions_ffi::click_execute(
                     owner,
                     action,
                     f[0],
@@ -613,7 +611,7 @@ pub fn sed_direct(
         }
         #[cfg(not(test))]
         O::QuickSaveNew => {
-            crate::screens::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default()) as i64
+            crate::editor::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default()) as i64
         }
         O::TerrainColorType => {
             gc::db_media::editor_terrain(a[0] as i32).map_or(0, |terrain| i64::from(terrain.color_type))
@@ -703,7 +701,7 @@ mod tests {
 
     #[test]
     fn scripted_placements_share_the_live_tools_and_reject_retired_tabs() {
-        use crate::screens::mouse_modes::{EeScreensSeUnitParts as Parts, UnitPartsOwner};
+        use crate::input::mouse_modes::{EeScreensSeUnitParts as Parts, UnitPartsOwner};
         use std::sync::Arc;
         assert!(Parts::lookup(0).is_none());
         let mut active = Arc::new(UnitPartsOwner::take(Parts::register()));

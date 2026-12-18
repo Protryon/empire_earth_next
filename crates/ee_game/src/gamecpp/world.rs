@@ -101,7 +101,7 @@ fn map(sim_world: &ee_sim::World) -> P {
 
 /// `gUserInterface->mRandomSeed = seed` (no interface: nothing to seed).
 pub(super) fn set_ui_seed(seed: i32) {
-    if let Some(ui) = crate::screens::ui_objects::ui() {
+    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
         ui.set_seed(seed as u32);
     }
 }
@@ -177,7 +177,7 @@ mod rts {
 use rts::release_pending as rts_release_pending;
 
 fn progress(step: usize) {
-    crate::screens::ui_objects::ui_set_load_progress(PROGRESS[step - 16]);
+    crate::ui_runtime::ui_objects::ui_set_load_progress(PROGRESS[step - 16]);
 }
 
 fn load_foundations(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, sim_world: &mut ee_sim::World) {
@@ -261,7 +261,6 @@ pub fn ee_gamecpp_world_init(sim_world: &ee_sim::World) {
         r.mUB58 = 2;
         r.mCurrentPlayer = 0;
         r.mNumberOfWondersToWin = 1;
-        r.mInfluenceTable = core::ptr::null_mut();
         r.mScenarioManager = core::ptr::null_mut();
         r.mGameScreenActive = false;
         r.mMaxPlayers = 3;
@@ -410,15 +409,14 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     reset_active(owner, ee_sim::app::active::ActiveReset::default(), sim_world);
     set_calamity_helper(owner, 0, sim_world);
-    super::app_direct_ops::w_delete_influence(sim_world);
+    sim_world.clear_influence_table();
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
-        r.mInfluenceTable = core::ptr::null_mut();
         r.mLagStatus = 0;
     });
     if let Some(sm) = super::globals::sound_manager() {
         sm.set_muted(false);
     }
-    crate::screens::civ_whole::free_editable();
+    crate::civilization::civ_whole::free_editable();
     ({
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, false)
@@ -468,7 +466,7 @@ fn repair_loaded_player(
             }
             RepairProgress::Blink => {
                 #[cfg(not(test))]
-                crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true, sim_world);
+                crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking(true, sim_world);
             }
             RepairProgress::Done => break,
         }
@@ -834,7 +832,7 @@ pub(crate) fn ee_gamecpp_world_start_game(
     super::stats_history::with(|s| s.reset());
     // SAFETY: the state's lock, made by its constructor
     super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).read_lock();
-    crate::screens::ui_objects::ui_set_load_progress(0.5);
+    crate::ui_runtime::ui_objects::ui_set_load_progress(0.5);
     super::options::assign(
         owner,
         super::records::world_options_ptr(w),
@@ -883,7 +881,7 @@ pub(crate) fn ee_gamecpp_world_start_game(
     };
     let environment = &session.environment;
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
-    super::app_direct_ops::w_create_influence_table(map(sim_world), sim_world);
+    sim_world.create_influence_table();
     progress(17);
     if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
         let mut i: u32 = 0;
@@ -1143,14 +1141,14 @@ pub(crate) fn ee_gamecpp_world_start_game(
     let load_type = crate::gamecpp::records::state_options(st).mLoadType;
     if load_type == 0 || load_type == 3 {
         #[cfg(not(test))]
-        crate::screens::chat_log_ffi::ee_screens_chat_log_clear();
+        crate::menu::chat_log_ffi::ee_screens_chat_log_clear();
     }
     world_load_media(environment, sim_world);
     progress(28);
     direct::prepare_and_apply_pending(owner, &session, sim_world);
     progress(29);
     rebuild_active(owner, sim_world);
-    if crate::screens::ui_objects::in_scenario_editor()
+    if crate::ui_runtime::ui_objects::in_scenario_editor()
         && crate::gamecpp::records::world_fields(&sim_world.shared).mGameScreenActive == true
     {
         ee_gamecpp_world_set_count(
@@ -1250,7 +1248,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
             restrictions.advance(world)
         } {
             #[cfg(not(test))]
-            crate::screens::hud_shortcuts::live::dock(dock);
+            crate::input::hud_shortcuts::live::dock(dock);
             #[cfg(test)]
             let _ = dock;
         }
@@ -1592,13 +1590,13 @@ fn delete_environment(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_si
 }
 
 fn ui_post_update_background() {
-    if let Some(ui) = crate::screens::ui_objects::ui() {
+    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
         ui.posts.background_media();
     }
 }
 
 fn ui_post_pause_information(paused: bool) {
-    crate::screens::ui_objects::UiSignal::PauseInformation(paused).post();
+    crate::ui_runtime::ui_objects::UiSignal::PauseInformation(paused).post();
 }
 
 #[cfg(test)]
@@ -1676,7 +1674,7 @@ pub(crate) mod direct {
                 view,
                 owner,
                 shared,
-                !crate::screens::ui_objects::in_scenario_editor(),
+                !crate::ui_runtime::ui_objects::in_scenario_editor(),
                 sim_world,
             );
         });

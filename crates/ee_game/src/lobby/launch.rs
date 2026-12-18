@@ -249,7 +249,7 @@ pub(crate) fn defer_join_loading() -> bool {
 #[cfg(not(test))]
 pub(crate) fn finish_join_loading() {
     if join_load().finish() {
-        crate::screens::ui_objects::ui_post_start_loading();
+        crate::ui_runtime::ui_objects::ui_post_start_loading();
     }
 }
 
@@ -261,7 +261,7 @@ pub(crate) mod session {
     use crate::gamecpp::global_objects as gobj;
     use crate::gamecpp::globals::have;
     use crate::gamecpp::records::{edit_options_player, lobby_options_ptr, options_player};
-    use crate::screens::game_cpp::{Cpp, Ffi};
+    use crate::ui_host::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
     /// The lobby options' lock (`TSReadWriteLock`).
@@ -323,7 +323,7 @@ pub(crate) mod session {
         match &o.file_name {
             Some(name) => crate::gamecpp::wstr::assign(map_type, name.as_bytes()),
             None => {
-                let name = crate::screens::ui_objects::map_generators().text(o.map_type, false);
+                let name = crate::ui_runtime::ui_objects::map_generators().text(o.map_type, false);
                 crate::gamecpp::preferences::set_text(map_type, true, name.as_bytes());
             }
         }
@@ -498,7 +498,7 @@ pub(crate) mod session {
             server.allow_new_players(false).ok();
         }
         net.sv_set(EeNetSvSet::GameState, 2);
-        crate::screens::es_direct::server_set_load_responses(false);
+        crate::editor::es_direct::server_set_load_responses(false);
         let humans = (0..super::GAME_PLAYERS as u32)
             .filter(|&index| {
                 matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index)).mType, 1 | 2)
@@ -508,7 +508,7 @@ pub(crate) mod session {
         if let Some(server) = net.server {
             server.reset_xfer().ok();
         }
-        crate::screens::es_direct::server_set_load_state(true);
+        crate::editor::es_direct::server_set_load_state(true);
         if let Some(server) = net.server {
             server.allow_new_players(false).ok();
         }
@@ -517,7 +517,7 @@ pub(crate) mod session {
         let values = [i64::from(humans), i64::from(crate::native_runtime::ui_random())]
             .map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
-        crate::screens::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
+        crate::editor::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
         lock.read_unlock();
     }

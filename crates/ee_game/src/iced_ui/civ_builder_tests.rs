@@ -4,7 +4,7 @@
 //! Level 3 CPU pixel snapshots against the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
-use crate::screens::factories::control_event_for;
+use crate::ui_runtime::factories::control_event_for;
 use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 

@@ -74,7 +74,7 @@ fn player_media(
 
 /// `EEDataPreLoading::LoadGameErrorDone`: tells the user interface that loading the game failed once the error box is closed.
 fn load_game_error_done(_: &[u8]) {
-    crate::screens::ui_objects::ui_post(0x430, null_mut(), null_mut());
+    crate::ui_runtime::ui_objects::ui_post(0x430, null_mut(), null_mut());
 }
 
 /// `kThreadMessageQuit` and the pre-loader's messages.
@@ -172,8 +172,8 @@ fn load_game(
     // TEST ONLY: the fixture's start hold (the loading screen as it opens: no progress, no status yet)
     #[cfg(feature = "test_profile")]
     crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Start);
-    crate::screens::ui_objects::ui_set_load_progress(0.0);
-    crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GLOBAL_MEDIA);
+    crate::ui_runtime::ui_objects::ui_set_load_progress(0.0);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_GLOBAL_MEDIA);
     if !skip_game_media {
         crate::gamecpp::with_world_read_lock(|| {
             crate::gamecpp::startup::ee_gamecpp_startup_load_media(&owner.graphics())
@@ -197,6 +197,11 @@ fn load_game(
     });
     drop(scope);
     if let Some(start) = created {
+        if matches!(start, crate::gamecpp::state::Start::New)
+            && crate::gamecpp::records::options(options.0).mLoadType == 3
+        {
+            crate::gamecpp::state::set_default_scenario(&owner.shared());
+        }
         if clear_world {
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
@@ -206,8 +211,8 @@ fn load_game(
             owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
             crate::physics::ee_physics_clear_server_messages(globals::get!(gPhysics));
         }
-        crate::screens::ui_objects::ui_set_load_progress(0.6);
-        crate::screens::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
+        crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
+        crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
         owner.command(|sim_world| {
             crate::gamecpp::world::ee_gamecpp_world_start_game(
                 owner,
@@ -218,7 +223,7 @@ fn load_game(
                 sim_world,
             )
         });
-        crate::screens::ui_objects::ui_resume_graphics();
+        crate::ui_runtime::ui_objects::ui_resume_graphics();
     }
     let scope = crate::sim_world::WorldScope::write_guard();
     crate::gamecpp::state::ee_gamecpp_state_reset(state);
@@ -229,11 +234,11 @@ fn load_game(
     if created.is_some() {
         let net = crate::gamecpp::net::global();
         if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {
-            crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
+            crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
         } else {
-            crate::screens::ui_objects::ui_set_loading_text(IDS_WAITING_FOR_PLAYERS);
+            crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_WAITING_FOR_PLAYERS);
         }
-        crate::screens::ui_objects::ui_set_load_progress(1.0);
+        crate::ui_runtime::ui_objects::ui_set_load_progress(1.0);
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);

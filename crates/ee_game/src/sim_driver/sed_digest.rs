@@ -15,7 +15,7 @@ use ee_render::gx::cformat::format_g;
 use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use ee_sim::scenario::trigger_members::TriggerList;
 
-use crate::screens::editor_records::Fields;
+use crate::editor::editor_records::Fields;
 use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
 use ee_sim::scenario::store::ScenarioStore;
 
@@ -707,7 +707,7 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     trigger_controls(&x::editor_snapshot(), condition, out);
 }
 
-fn trigger_controls(model: &crate::screens::editor_form::EditorModel, condition: bool, out: &mut Vec<String>) {
+fn trigger_controls(model: &crate::editor::editor_form::EditorModel, condition: bool, out: &mut Vec<String>) {
     let draft = &model.trigger_draft;
     if condition {
         out.push("  condition controls".into());
@@ -790,7 +790,7 @@ pub fn strip_class(name: String) -> String {
     name.strip_prefix("class ").map(str::to_string).unwrap_or(name)
 }
 
-pub(crate) fn brush_label(row: crate::screens::editor_brush::BrushRow) -> &'static str {
+pub(crate) fn brush_label(row: crate::editor::editor_brush::BrushRow) -> &'static str {
     ee_base::util::strings::resource_string(row.string() as u16).unwrap_or_default()
 }
 
@@ -801,12 +801,12 @@ pub(crate) fn editor_string(id: u32) -> String {
 /// The form query exposes logical controls in design coordinates, including the hidden slider.
 pub(crate) fn elevation_control(
     index: u32,
-    row: crate::screens::editor_elevation::ElevationRow,
+    row: crate::editor::editor_elevation::ElevationRow,
     group: &str,
-    state: crate::screens::editor_elevation::ElevationState,
+    state: crate::editor::editor_elevation::ElevationState,
     text: &str,
 ) -> String {
-    use crate::screens::editor_elevation::{ElevationRow, ElevationTool};
+    use crate::editor::editor_elevation::{ElevationRow, ElevationTool};
     let [x, y, w, h] = row.bounds();
     let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
     let fg = colour(EDITOR_YELLOW);
@@ -837,12 +837,12 @@ pub(crate) fn elevation_control(
 /// Serialize the iced panel in the form query's native control vocabulary.
 pub(crate) fn brush_control(
     index: u32,
-    row: crate::screens::editor_brush::BrushRow,
+    row: crate::editor::editor_brush::BrushRow,
     groups: &str,
     selected: u32,
     text: &str,
 ) -> String {
-    use crate::screens::editor_brush::BrushRow;
+    use crate::editor::editor_brush::BrushRow;
     let [x, y, w, h] = row.bounds();
     let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
     let fg = colour(EDITOR_YELLOW);
@@ -860,11 +860,11 @@ pub(crate) fn brush_control(
 
 fn terrain_control(
     index: u32,
-    row: crate::screens::editor_terrain::TerrainRow,
+    row: crate::editor::editor_terrain::TerrainRow,
     group: &str,
-    mode: crate::screens::editor_terrain::TerrainPaintMode,
+    mode: crate::editor::editor_terrain::TerrainPaintMode,
 ) -> String {
-    use crate::screens::editor_terrain::TerrainRow;
+    use crate::editor::editor_terrain::TerrainRow;
     let [l, t, r, b] = row.bounds();
     let id = row.id();
     let visible = u8::from(row.visible(mode));
@@ -888,11 +888,11 @@ fn terrain_control(
 /// Preserve the script's original form vocabulary, including the elevation selection event.
 fn map_control(
     index: u32,
-    row: crate::screens::editor_map::MapRow,
+    row: crate::editor::editor_map::MapRow,
     group: &str,
-    m: &crate::screens::editor_form::EditorModel,
+    m: &crate::editor::editor_form::EditorModel,
 ) -> String {
-    use crate::screens::editor_map::MapKind;
+    use crate::editor::editor_map::MapKind;
     let (text, lines, selected) = row.value(&m.map, &mut editor_string);
     let [l, t, r, b] = row.bounds();
     let id = row.id;
@@ -934,11 +934,11 @@ fn map_control(
 /// Preserve the external script format for the iced strip, including the original event class names.
 fn toolbar_control(
     index: u32,
-    row: crate::screens::editor_form::ToolbarRow,
+    row: crate::editor::editor_form::ToolbarRow,
     group: &str,
-    state: &crate::screens::editor_form::EditorModel,
+    state: &crate::editor::editor_form::EditorModel,
 ) -> String {
-    use crate::screens::editor_form::*;
+    use crate::editor::editor_form::*;
     let (kind, x, y, help, details) = match row {
         ToolbarRow::Tab(i) => {
             let tab = EDITOR_TABS[i];
@@ -985,9 +985,9 @@ fn unit_status_control(
     i: u32,
     slot: u32,
     group: &str,
-    status: &crate::screens::editor_unit::status::UnitStatus,
+    status: &crate::editor::editor_unit::status::UnitStatus,
 ) -> String {
-    use crate::screens::editor_unit::status::{UnitStatus, ARMOR};
+    use crate::editor::editor_unit::status::{UnitStatus, ARMOR};
     let id = 0x41a + slot;
     let head = |kind: &str| format!("  c{i} {kind} id=0x{id:x} ix={i} g={group}");
     let shown = u8::from(status.shown);
@@ -1031,17 +1031,17 @@ fn unit_status_control(
 }
 
 /// Project the model-backed Units panel into the editor replay's original control format.
-fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
-    use crate::screens::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
+fn unit_control(i: u32, group: &str, model: &crate::editor::editor_form::EditorModel) -> Option<String> {
+    use crate::editor::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
     let first = model.unit_start?;
     let panel = first + 19;
-    if (panel..panel + crate::screens::editor_unit::status::SLOTS).contains(&i) {
+    if (panel..panel + crate::editor::editor_unit::status::SLOTS).contains(&i) {
         return Some(unit_status_control(i, i - panel, group, &model.unit_status));
     }
     let cargo = &model.cargo;
     let mode = u8::from(cargo.shown);
     if i == first {
-        let caption = editor_string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO);
+        let caption = editor_string(crate::editor::editor_unit::EE_SCREENS_SEUN_IDS_CARGO);
         return Some(format!("  c{i} UITextLabel id=0x3f3 ix={i} g={group} r=260,613,484,628 m={mode} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{caption}'"));
     }
     if i == first + 14 {
@@ -1104,21 +1104,21 @@ fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::Editor
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
 pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
-    use crate::screens::editor_brush::BrushRow;
+    use crate::editor::editor_brush::BrushRow;
     let snapshot = x::editor_snapshot();
-    use crate::screens::editor_elevation::ElevationRow;
-    use crate::screens::editor_map::MapRow;
-    use crate::screens::editor_terrain::TerrainRow;
+    use crate::editor::editor_elevation::ElevationRow;
+    use crate::editor::editor_map::MapRow;
+    use crate::editor::editor_terrain::TerrainRow;
     let label = |group: u32| format!("{group}{}", if snapshot.group_enabled(group) { "" } else { "d" });
     let player_groups = [4, 5, 8].map(label);
     let toolbar_group = label(0);
     let effect_group = label(13);
-    let unit_group = label(crate::screens::editor_unit::GROUP);
+    let unit_group = label(crate::editor::editor_unit::GROUP);
     let terrain_group = label(TerrainRow::GROUP as u32);
     let map_group = label(MapRow::GROUP as u32);
     let elevation_group = label(ElevationRow::GROUP as u32);
     let brush_groups = BrushRow::GROUPS.map(|group| label(group as u32)).join(",");
-    use crate::screens::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
     // The toolbar is reserved last. Its end is the logical form length, including
     // model-owned entries that never have native control objects.
     let count = snapshot.toolbar_start.map_or(0, |i| i + TOOLBAR_ROWS);
@@ -1136,7 +1136,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let selection = [
-            (snapshot.object_selection, crate::screens::editor_object::EE_SCREENS_SEOB_SELECT_UNITS),
+            (snapshot.object_selection, crate::editor::editor_object::EE_SCREENS_SEOB_SELECT_UNITS),
             (snapshot.unit_selection, 0x3f6),
         ]
         .into_iter()
@@ -1156,10 +1156,10 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             .trigger_draft
             .effect_slider_start
             .and_then(|start| i.checked_sub(start))
-            .filter(|&offset| (offset as usize) < crate::screens::editor_tscreen::sliders::COUNT)
+            .filter(|&offset| (offset as usize) < crate::editor::editor_tscreen::sliders::COUNT)
         {
             if group < 0 || group == 13 {
-                let id = crate::screens::editor_tscreen::sliders::FIRST + index;
+                let id = crate::editor::editor_tscreen::sliders::FIRST + index;
                 let slider = snapshot.trigger_draft.effect_sliders[index as usize];
                 let [l, t, r, b] = slider.track.rect;
                 let help = snapshot.trigger_draft.effect_help.string_id(id).unwrap_or(0);
@@ -1167,7 +1167,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::screens::editor_form::PLAYER_INDEX {
+        if i == crate::editor::editor_form::PLAYER_INDEX {
             if group <= 0 {
                 let selector = snapshot.player_selector;
                 let [left, top] = selector.origin;
@@ -1184,9 +1184,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::screens::editor_form::MINIMAP_INDEX {
+        if i == crate::editor::editor_form::MINIMAP_INDEX {
             if group <= 0 {
-                use crate::screens::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
+                use crate::editor::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
                 let rect = rect_text(MINIMAP_RECT);
                 let mode = u8::from(snapshot.minimap_visible);
                 out.push(format!("  c{i} EEUIMiniMap id=0x{MINIMAP_ID:x} ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
@@ -1209,7 +1209,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
-            if let Some(player) = crate::screens::editor_players::civs::Civilization::row(id) {
+            if let Some(player) = crate::editor::editor_players::civs::Civilization::row(id) {
                 if group < 0 || group == 4 {
                     let row = &snapshot.player_civs[player];
                     let y = if player == 0 { 74 } else { 130 + 26 * (player - 1) };
@@ -1222,7 +1222,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(player) = crate::screens::editor_players::engine::EngineChoice::row(id) {
+            if let Some(player) = crate::editor::editor_players::engine::EngineChoice::row(id) {
                 if group < 0 || group == 4 {
                     let row = snapshot.player_engines[player];
                     let y = 130 + 26 * (player - 1);
@@ -1237,7 +1237,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(id) {
+            if let Some(field) = crate::editor::editor_players::epochs::EpochField::by_id(id) {
                 if group < 0 || group == 4 {
                     let row = snapshot.player_epochs[field.row];
                     let (x, y) = field.origin();
@@ -1255,7 +1255,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(row) = crate::screens::editor_players::citizens_row(id & !1) {
+            if let Some(row) = crate::editor::editor_players::citizens_row(id & !1) {
                 if group < 0 || group == 4 {
                     let settings = snapshot.player_checks[row];
                     let mode = u8::from(settings.show_ai);
@@ -1270,7 +1270,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            use crate::screens::editor_players::PlayerIdentity;
+            use crate::editor::editor_players::PlayerIdentity;
             if let Some(player) = PlayerIdentity::color_row(id) {
                 if group < 0 || group == 4 {
                     let identity = &snapshot.player_identities[player];
@@ -1308,7 +1308,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(id) {
+            if let Some(field) = crate::editor::editor_players::PlayerResource::by_id(id) {
                 if group < 0 || group == 4 {
                     let (x, y) = field.origin();
                     let (shown, text) = field.read(&snapshot.player_resources);
@@ -1319,7 +1319,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(id) {
+            if let Some(check) = crate::editor::editor_players::PlayerCheck::by_id(id) {
                 if group < 0 || group == 4 {
                     let (x, y) = check.origin();
                     let (shown, on) = check.state(&snapshot.player_checks);
@@ -1347,7 +1347,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 let group_name = &player_groups[2];
                 if let Some(slider) = options.slider(id) {
                     let [left, y, right, bottom] = slider.rect;
-                    let event = if id == crate::screens::editor_players::options::UNIT_LIMIT {
+                    let event = if id == crate::editor::editor_players::options::UNIT_LIMIT {
                         "EESEERust"
                     } else {
                         "UIESliderChange"
@@ -1363,7 +1363,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                         0x165 => ("UITextLabel", [725, 166, 774, 179], String::new()),
                         _ => {
                             let index =
-                                crate::screens::editor_players::options::CHECKS.iter().position(|&k| k == id).unwrap();
+                                crate::editor::editor_players::options::CHECKS.iter().position(|&k| k == id).unwrap();
                             let y = 190 + 24 * index;
                             ("UICheckBox", [600, y, 774, y + 19], format!(" k={}", u8::from(options.checks[index])))
                         }
@@ -1389,7 +1389,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if let Some(control) = snapshot.diplomacy.control_at(i) {
             if group < 0 || group == 8 {
                 if let (Some((row, col)), Some(pair)) = (
-                    crate::screens::editor_players::DiplomacyGrid::position(control),
+                    crate::editor::editor_players::DiplomacyGrid::position(control),
                     snapshot.diplomacy.stance(control),
                 ) {
                     let x = 274 + (col - 1) * 25;
@@ -1407,7 +1407,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 out.push(format!(
                     "  c{i} UICheckBox id=0x15e ix={i} g={} r=5,370,154,389 m=1 bg=0.4,0,0,0 b=0 h=0 k={} fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' e1=EEScreenEvent e2=EEScreenEvent",
                     player_groups[1], u8::from(snapshot.display_epochs),
-                    editor_string(crate::screens::editor_players::EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS)
+                    editor_string(crate::editor::editor_players::EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS)
                 ));
             }
             continue;
@@ -1416,7 +1416,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             if group < 0 || group == 4 {
                 let counts = snapshot.player_counts;
                 let labels =
-                    counts.labels(&editor_string(crate::screens::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS));
+                    counts.labels(&editor_string(crate::editor::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS));
                 let selected = counts.selection().map_or_else(|| "none".to_owned(), |i| i.to_string());
                 let visible = labels.iter().take(6).cloned().collect::<Vec<_>>().join("'|'");
                 out.push(format!(
@@ -1466,7 +1466,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::screens::editor_form::HELP_INDEX {
+        if i == crate::editor::editor_form::HELP_INDEX {
             if group <= 0 {
                 let help = &snapshot.help;
                 let rect = rect_text(help.rect.map(|v| v as f32));
@@ -1481,7 +1481,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         // The status content and fitted bounds are load-thread timing dependent in a full form dump.
-        if i == crate::screens::editor_form::STATUS_INDEX {
+        if i == crate::editor::editor_form::STATUS_INDEX {
             if group <= 0 {
                 out.push(format!("  c{i} the load text g={toolbar_group}"));
             }
@@ -1494,7 +1494,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(row) = unit_control(i, &unit_group, &snapshot) {
-            if group < 0 || group as u32 == crate::screens::editor_unit::GROUP {
+            if group < 0 || group as u32 == crate::editor::editor_unit::GROUP {
                 out.push(row);
             }
             continue;
@@ -1508,7 +1508,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         };
         if let Some((page, groups, name, id)) = canvas {
             if group < 0 || group == page {
-                let [l, t, r, b] = crate::screens::editor_paint::bounds();
+                let [l, t, r, b] = crate::editor::editor_paint::bounds();
                 out.push(format!(
                     "  c{i} {name} id=0x{id:x} ix={i} g={groups} r={l},{t},{r},{b} m=1 bg=0,0,0,0 b=0 h=0"
                 ));
@@ -1651,7 +1651,7 @@ pub fn sync_load_thread() {
 /// preview bitmap's texture and corner colours, the paint radios, the controls' display modes, the paint area's
 /// centring, the brush group's size, highlight and rectangle.
 pub fn terrain_digest(out: &mut Vec<String>) {
-    use crate::screens::editor_terrain::*;
+    use crate::editor::editor_terrain::*;
     let t = x::tab(2); // kEditorTabTerrain
                        // SAFETY: the terrain tab's Rust object
     let get = |what: u32, k: u32| x::ee_screens_setn_get(t, what, k) as i32;
@@ -1705,7 +1705,7 @@ pub fn terrain_digest(out: &mut Vec<String>) {
     out.push(format!("{s} {}", brush_text(brush)));
 }
 
-pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> String {
+pub(crate) fn brush_text(brush: crate::editor::editor_form::EditorBrush) -> String {
     format!(
         "brush size={} shown={} centered={} rect={}",
         brush.size,
@@ -1717,7 +1717,7 @@ pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> Str
 
 /// The player tab's two tech lists: each one's techs (ids, in order), lines, selection and the lines CopyData marks.
 pub fn tech_digest(out: &mut Vec<String>, sim_world: &ee_sim::World) {
-    use crate::screens::editor_players::tech::Side;
+    use crate::editor::editor_players::tech::Side;
     let model = x::editor_snapshot();
     for side in Side::ALL {
         let id = side.id();
@@ -1729,7 +1729,7 @@ pub fn tech_digest(out: &mut Vec<String>, sim_world: &ee_sim::World) {
             selection_text(list.selected.map(|i| i as u32))
         );
         #[cfg(not(test))]
-        for row in crate::screens::editor_players::tech::live::marks(
+        for row in crate::editor::editor_players::tech::live::marks(
             list,
             side,
             model.player_selector.index() as u32,
@@ -1751,7 +1751,7 @@ pub fn tech_digest(out: &mut Vec<String>, sim_world: &ee_sim::World) {
 }
 
 /// Stable prefix shared with the model replay of the editor script.
-pub(crate) fn form_header(state: &crate::screens::editor_form::EditorModel, units: &str) -> String {
+pub(crate) fn form_header(state: &crate::editor::editor_form::EditorModel, units: &str) -> String {
     format!(
         "  form tab={} eg={} on={} cargo={} sel=[{units}] b={}{} sw={} sus={} hid={} exit={}",
         state.current_tab as i32,
@@ -1771,7 +1771,8 @@ pub(crate) fn form_header(state: &crate::screens::editor_form::EditorModel, unit
 /// map's, help label's and load text's display modes (the load text's text after the load thread is idle), the
 /// brush highlight, the saved view and panel rectangles, the edge scroll's edges.
 pub fn form_state(out: &mut Vec<String>, sim_world: &ee_sim::World) {
-    sync_load_thread();
+    // The driver drained the loader before queuing this read. Waiting here
+    // would block the worker on the world held by this UI command.
     let mut units = String::new();
     for (i, u) in x::selected_units(sim_world).enumerate() {
         units += if i == 0 { "" } else { "," };
@@ -1805,7 +1806,7 @@ pub fn form_state(out: &mut Vec<String>, sim_world: &ee_sim::World) {
     }
     out.push(line);
     let mut groups = "  groups".to_string();
-    for group in 0..crate::screens::editor_form::EDITOR_GROUP_COUNT {
+    for group in 0..crate::editor::editor_form::EDITOR_GROUP_COUNT {
         groups += if state.group_enabled(group) { " 1" } else { " 0" };
     }
     out.push(groups);
@@ -1824,10 +1825,7 @@ pub fn trigger_report(
     if setup {
         Setup::Report.run(owner, x::sm(sim_world), sim_world);
     }
-    out.push(format!(
-        "  result {}",
-        x::form_call(crate::screens::editor_form::EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None, sim_world)
-    ));
+    out.push(format!("  result {}", x::save_triggers(sim_world)));
     let game_path = ht(owner, O::StartupPath, 0, 0, sim_world) + "ScenarioTriggers.txt";
     let native_path = ee_base::plat_core::path::native_path(game_path.as_bytes())
         .unwrap_or_else(|_| std::path::PathBuf::from(&game_path));
@@ -2199,10 +2197,10 @@ mod tests {
 
     #[test]
     fn effect_list_dump_tracks_visible_transfers_and_preserves_unresolved_targets() {
-        let mut model = crate::screens::editor_form::EditorModel::default();
+        let mut model = crate::editor::editor_form::EditorModel::default();
         let group = &mut model.trigger_draft.military;
         group.load(vec![vec![], b"Base".to_vec(), b"Tower".to_vec(), b"Camp".to_vec()], vec![2, 99]);
-        let dump = |model: &crate::screens::editor_form::EditorModel| {
+        let dump = |model: &crate::editor::editor_form::EditorModel| {
             let mut out = Vec::new();
             trigger_controls(model, false, &mut out);
             out.into_iter().filter(|line| line.starts_with("  list")).collect::<Vec<_>>()
@@ -2218,8 +2216,8 @@ mod tests {
 
     #[test]
     fn unit_controls_reflect_the_active_editor_filters() {
-        use crate::screens::editor_unit::{UnitFilter, UnitPalette};
-        let mut m = crate::screens::editor_form::EditorModel { unit_start: Some(55), ..Default::default() };
+        use crate::editor::editor_unit::{UnitFilter, UnitPalette};
+        let mut m = crate::editor::editor_form::EditorModel { unit_start: Some(55), ..Default::default() };
         assert!(unit_control(56, "6d", &m).unwrap().contains("g=6d r=0,30,139,49 m=1 bg=0.4,0,0,0 b=0 h=0 k=0"));
         UnitFilter::World.select(&mut m.unit_filters);
         UnitFilter::SORTS[1].select(&mut m.unit_filters);

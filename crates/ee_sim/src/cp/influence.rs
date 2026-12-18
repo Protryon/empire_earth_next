@@ -1,7 +1,6 @@
 //! `EEInfluenceTable` (RTTI EEInfluenceTable > RTSRegionTable<std::pair<unsigned long, long> >, 0xa5589..0xa5c31)
 //! whole in Rust: per map region (9 x 9 tiles) and player, the summed influence (`EEUnitClass::mInfluence`, +0x244)
-//! of the units there, and the total. The C++ class is a shim over this object (ee/EEInfluenceTable.h) that keeps
-//! `mRegionSize` for the readers that divide tile coordinates by it.
+//! of the units there, and the total. The live world owns the table and its region size.
 //!
 //! The original held a `std::vector<std::pair<player, value>>` per region with `players + 1` entries (`Init` pushed
 //! `(i, 0)` for each player, then the total); the pairs' first members were the indices, so the values are one flat
@@ -19,7 +18,7 @@ use ee_base::random::float_to_long;
 
 use crate::world::{PlayerView, WorldView};
 
-/// The table (the C++ shim's `mTable`).
+/// Region totals in tile order.
 #[derive(Debug, PartialEq, Eq)]
 pub struct EeCpInfluence {
     regions_x: u32,
@@ -206,7 +205,7 @@ pub(crate) enum InfluenceChange {
     Remove,
 }
 
-pub(crate) struct UnitInfluence {
+struct UnitInfluence {
     player: u32,
     value: i32,
     tile: (i32, i32),
@@ -227,19 +226,34 @@ impl InfluenceChange {
         Some(UnitInfluence { player, value, tile, add: matches!(self, Self::Place | Self::Enter(..)) })
     }
 
-    /// Live updates use the external table after the borrow ends. Installed maps
-    /// own their derived table, so their delta never escapes this borrow.
-    pub(crate) fn prepare_in(self, world: &mut crate::World, handle: u64) -> Option<(usize, UnitInfluence)> {
-        let movement = crate::cp::read_unit_in(world, handle, |world, unit| self.read(world, unit))??;
-        if let Some(view) = WorldView::from_world(world) {
-            let (table, _) = view.influence_table()?;
-            return Some((std::ptr::from_ref(table) as usize, movement));
-        }
-        let table = world.map_mut()?.standalone_influence.as_deref_mut()?;
-        if movement.player < table.players() {
-            movement.apply(table);
-        }
-        None
+    /// Snapshot the class and player before borrowing the destination table.
+    /// Only completed region scans publish movement, after any nested releases.
+    pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> bool {
+        let Some(Some(movement)) = crate::cp::read_unit_in(world, handle, |world, unit| self.read(world, unit)) else {
+            return false;
+        };
+        let table = if WorldView::from_world(world).is_some() {
+            world.live_influence.as_mut()
+        } else {
+            world.map_mut().and_then(|m| m.standalone_influence.as_deref_mut())
+        };
+        let Some(table) = table.filter(|t| movement.player < t.players()) else { return false };
+        movement.apply(table);
+        true
+    }
+}
+
+impl crate::World {
+    /// Start an empty table at game setup or after the editor changes maps.
+    pub fn create_influence_table(&mut self) {
+        self.live_influence = WorldView::from_world(self).and_then(|view| {
+            let map = self.map_by_handle(view.rts().get().mMap as u64)?;
+            Some(EeCpInfluence::new(map.size() as u32, EeCpInfluence::INSTALLED_SIZE, view.num_players() as u32))
+        });
+    }
+
+    pub fn clear_influence_table(&mut self) {
+        self.live_influence = None;
     }
 }
 
@@ -249,8 +263,8 @@ impl EeCpInfluence {
     /// Area geometry can be rebuilt before the first influence query.
     /// Use the same region width without eagerly indexing the unit roster.
     pub(crate) fn region_size_in(world: &crate::World) -> i32 {
-        if let Some(view) = WorldView::from_world(world) {
-            return view.influence_table().map_or(0, |(_, size)| size);
+        if WorldView::from_world(world).is_some() {
+            return world.live_influence.as_ref().map_or(0, Self::region_size);
         }
         if !world.standalone_match() {
             return 0;
@@ -320,7 +334,7 @@ impl EeCpInfluence {
 }
 
 impl UnitInfluence {
-    pub(crate) fn apply(self, table: &mut EeCpInfluence) {
+    fn apply(self, table: &mut EeCpInfluence) {
         let (x, y) = self.tile;
         if self.add {
             table.add(self.player, self.value, x, y);

@@ -68,8 +68,6 @@ mod stubs {
     ) {
     }
     pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_delete_influence(_sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_create_influence_table(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn pref_set_rasterizer_name(_sim_world: &mut ee_sim::World) {}
@@ -123,8 +121,8 @@ mod imp {
 
     /// cbindgen:ignore
     mod sys {
-        pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_construct;
-        pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_construct;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_destroy;
 
         pub(crate) use ee_base::plat_core::message::show_message;
         pub(crate) use ee_base::plat_winit::primary_display_logical_size;
@@ -162,8 +160,6 @@ mod imp {
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         PreloadDelete(&'a ee_sim::world::preload::PreloadQueue),
-        WDeleteInfluence,
-        WCreateInfluenceTable(P),
         StDeleteEffects(P),
         WSetEffectManager(P),
         PrefSetRasterizerName,
@@ -223,7 +219,7 @@ mod imp {
                 }
                 AppCmd::DataAddArchive(archive) => {
                     crate::gamecpp::startup::with_data_path_mut(|data| {
-                        crate::screens::file_archive::with(archive, |a| data.add_archive(a, true))
+                        crate::menu::file_archive::with(archive, |a| data.add_archive(a, true))
                     });
                     0
                 }
@@ -256,36 +252,6 @@ mod imp {
                 AppCmd::PreloadDelete(preload) => {
                     let ptr = g::swap!(gDataPreLoading, core::ptr::null_mut());
                     crate::preload::ee_preload_destruct(preload, ptr);
-                    0
-                }
-                AppCmd::WDeleteInfluence => {
-                    let tbl = crate::gamecpp::records::world_fields(&sim_world.shared).mInfluenceTable
-                        as *mut InfluenceTableObj;
-                    if !tbl.is_null() {
-                        drop(Box::from_raw(tbl));
-                    }
-                    0
-                }
-                AppCmd::WCreateInfluenceTable(map_h) => {
-                    let old = crate::gamecpp::records::world_fields(&sim_world.shared).mInfluenceTable
-                        as *mut InfluenceTableObj;
-                    if !old.is_null() {
-                        drop(Box::from_raw(old));
-                    }
-                    let map_size = crate::rts::map::map_ref(map_h).rts.mSize;
-                    let num_players = crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers;
-                    let new_tbl = Box::into_raw(Box::new(InfluenceTableObj {
-                        table: Box::new(ee_sim::cp::influence::EeCpInfluence::new(
-                            map_size as u32,
-                            9,
-                            num_players as u32,
-                        )),
-                        region_size: 9,
-                        num_players,
-                    }));
-                    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
-                        r.mInfluenceTable = new_tbl.cast()
-                    });
                     0
                 }
                 AppCmd::StDeleteEffects(p) => {
@@ -500,12 +466,6 @@ mod imp {
             sys::ee_screens_ui_destroy(ptr.cast(), sim_world);
         }
     }
-    pub(crate) fn w_delete_influence(sim_world: &mut ee_sim::World) {
-        exec(AppCmd::WDeleteInfluence, sim_world);
-    }
-    pub(crate) fn w_create_influence_table(map: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::WCreateInfluenceTable(map), sim_world);
-    }
     pub(crate) fn st_delete_effects(p: P, sim_world: &mut ee_sim::World) {
         exec(AppCmd::StDeleteEffects(p), sim_world);
     }
@@ -603,12 +563,5 @@ mod imp {
     ) -> *mut c_void {
         let id = ee_sim::scenario::entry::create_manager(sim_world);
         id.to_raw() as usize as *mut c_void
-    }
-
-    #[repr(C)]
-    struct InfluenceTableObj {
-        table: Box<ee_sim::cp::influence::EeCpInfluence>,
-        region_size: i32,
-        num_players: u32,
     }
 }

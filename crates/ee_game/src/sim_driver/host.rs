@@ -68,7 +68,7 @@ pub trait Game: Send + Sync {
     fn set_run(&self, run: bool);
     fn set_switches(&self, s: &EeSimDriverSwitches, sim_world: &mut ee_sim::World);
     fn cancel_game(&self);
-    fn editor_step(&self, words: &[String], sim_world: &mut ee_sim::World) -> super::editor::Step;
+    fn editor_step(&self, words: &[String]) -> super::editor::Step;
     fn flare(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -209,8 +209,8 @@ impl Game for CppGame {
     fn cancel_game(&self) {
         super::sim_host::cancel_game()
     }
-    fn editor_step(&self, words: &[String], sim_world: &mut ee_sim::World) -> super::editor::Step {
-        super::sed_steps::step(words, sim_world)
+    fn editor_step(&self, words: &[String]) -> super::editor::Step {
+        super::sed_steps::step(words)
     }
     fn flare(
         &self,

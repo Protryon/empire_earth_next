@@ -141,23 +141,23 @@ pub(super) struct Mailbox {
     pub(super) scenario_music: Option<Vec<u8>>,
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) civ_builder: crate::screens::civ_builder_model::CivBuilderForms,
+    pub(super) civ_builder: crate::civilization::civ_builder_model::CivBuilderForms,
     /// the game lobby's form's model (the UI thread's, read by the fixture's poll: `with_lobby`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) lobby: crate::screens::lobby_model::LobbyControls,
+    pub(super) lobby: crate::lobby::setup_model::LobbyControls,
     /// the game settings form's model (the UI thread's, read by the fixture's poll: `with_settings`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) settings: crate::screens::settings_model::SettingsControls,
+    pub(super) settings: crate::menu::settings_model::SettingsControls,
     /// the campaign scenario selection screen's manager (the campaign chosen and its texts: `campaign_form_manager`),
     /// from its first use until the UI manager goes, as the form that held it lived
     #[cfg(not(test))]
-    pub(super) campaign_form: Option<crate::screens::form_managers::CampaignManager>,
+    pub(super) campaign_form: Option<crate::menu::form_managers::CampaignManager>,
     /// the scenario intro screen's manager (its media, files and flags: `sci_form_manager`), the same way
     #[cfg(not(test))]
-    pub(super) intro_form: Option<crate::screens::form_managers::SciManager>,
+    pub(super) intro_form: Option<crate::menu::form_managers::SciManager>,
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) civ_choice: crate::screens::civ_choice::CivChoice,
+    pub(super) civ_choice: crate::civilization::civ_choice::CivChoice,
     /// the toolkit form under the top screen (its id; 0 for none): the fixture's `iclick` names it, as its `click`
     /// does, also for a screen that is no toolkit form of its own (the editor's sub-dialogs over the editor's form)
     pub(super) top_form: u32,

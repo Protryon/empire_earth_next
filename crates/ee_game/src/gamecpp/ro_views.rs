@@ -43,7 +43,7 @@ const GS_SUBMERGED_NAVAL: i32 = 0xa;
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
 pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
-    crate::screens::ui_objects::copy_forms(sim_world);
+    crate::ui_runtime::ui_objects::copy_forms(sim_world);
     let player = crate::gamecpp::map::local_player(sim_world);
     let active = player != 0
         && (super::message::with_selected_members(
@@ -698,7 +698,7 @@ pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>) {
 fn sn_take_terrain(map: usize) {
     let colored = if map == 0 { Vec::new() } else { crate::rts::map::map(map).colored_rectangle_snapshot() };
     let mut brush = None;
-    if !crate::screens::ui_objects::editor_form().is_null() {
+    if !crate::ui_runtime::ui_objects::editor_form().is_null() {
         let r = super::gfxops_direct::brush_rectangle();
         if super::brush_highlight_shown() {
             // the rectangle's left, top, right, bottom in whole tiles, stored as a U2DRectangle (bottom first)

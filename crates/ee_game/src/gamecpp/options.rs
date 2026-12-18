@@ -178,14 +178,14 @@ pub(crate) fn destruct_in_place(o: P) {
 pub fn copy_construct(_owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P, sim_world: &ee_sim::World) {
     let epochs = sim_world.tech().epoch_count();
     construct(epochs, o);
-    assign_with(o, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false));
+    assign_with(o, other, &crate::ui_runtime::ui_objects::map_generators(), &limits(epochs, false));
 }
 
 /// `operator=`: each out-of-range setting replaced with a default (game_options.rs assign); the names, flags and
 /// the sixteen slots copied as they are. A new game's map type must be a known generator's, else the first one's.
 pub fn assign(_owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P, sim_world: &ee_sim::World) {
     let epochs = sim_world.tech().epoch_count();
-    assign_with(o, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false))
+    assign_with(o, other, &crate::ui_runtime::ui_objects::map_generators(), &limits(epochs, false))
 }
 
 fn assign_with(o: P, src: P, catalog: &ee_sim::rmap::object::GeneratorCatalog, limits: &EeAppOptionsLimits) {
@@ -220,7 +220,7 @@ fn first_generator(o: P, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
 /// `SetDefaults`: the lobby's defaults (all resources, random epochs, the first map type, cheats on, victory off,
 /// the preferred difficulty) with sixteen empty slots.
 pub fn set_lobby_defaults(owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, sim_world: &ee_sim::World) {
-    set_defaults(owner, o, &crate::screens::ui_objects::map_generators(), sim_world)
+    set_defaults(owner, o, &crate::ui_runtime::ui_objects::map_generators(), sim_world)
 }
 
 /// Startup sets the defaults before the UI owning this catalog is installed.
@@ -274,7 +274,7 @@ pub fn campaign_map_name(o: P, name: P) -> bool {
 
 /// `CanBuyCivilization`: not in the scenario editor and not in a scenario game.
 pub fn can_buy_civilization(o: P) -> bool {
-    !crate::screens::ui_objects::in_scenario_editor() && !crate::gamecpp::records::options(o).mIsScenarioGame
+    !crate::ui_runtime::ui_objects::in_scenario_editor() && !crate::gamecpp::records::options(o).mIsScenarioGame
 }
 
 /// A saved game's file under the options: its primitives (`EESavePrimitive`), the slots' names and the strings.

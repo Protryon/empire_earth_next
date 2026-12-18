@@ -363,15 +363,6 @@ pub fn place_farm(
     ModelSource::Farm.place(owner, unit, ModelChange::Farm(volumes), sim_world);
 }
 
-/// Mutate only after the influence lookup releases the World and table view.
-pub(super) fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)>) {
-    use crate::world::unit_arrays::mut_at;
-    if let Some((table, movement)) = prepared {
-        // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
-        movement.apply(unsafe { mut_at(table) });
-    }
-}
-
 /// Placement reads the player's upgrade for the class's actual unit type.
 /// Missing classes fall back to sound slot zero but never supply a scale.
 pub(super) struct PlacementUpgrade {

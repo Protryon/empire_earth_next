@@ -105,7 +105,7 @@ dependency. Re-baseline `ai::golden::manifest_and_seats` (round 1's diff:
 `tools/eedata` (`cppgate`'s message comparison); keep the check that the shipped `data/db` compiles to the same
 content (`check` / `cppgate` content dumps). Error messages still point at the file and line.
 
-**A7. C `printf` emulators → `format!`.** At least three: `ee_game/src/screens/panel_groups.rs` (`c_printf`),
+**A7. C `printf` emulators → `format!`.** At least three: `ee_game/src/hud/panel_groups.rs` (`c_printf`),
 `ee_game/src/gamecpp/server_direct.rs` (`sprintf`), `ee_render/src/gx/cformat.rs`. Plus the `sscanf`/`atoi`
 copies (e.g. in `ee_won_net/src/http.rs`). **Verify** no remaining C++ caller still needs a C-formatted text;
 otherwise do this after the C++ removal.
@@ -225,6 +225,9 @@ mean rewriting code that is about to be deleted.
 - Prove on all three platforms: full screen, resizing, focus loss, IME text input, cursor grab.
 
 **E3. One UI framework: iced.** The owner's decision: iced only, unless proven otherwise.
+
+> **Implementation update, 2026-12-18.** The [controller migration](progress/screens.md) removed the `ee_game::screens` module. The [module index](progress/screens-modules.md) tracks where the game logic moved and the migration notes identify remaining numeric interfaces.
+
 - **Layouts are code**, not data: meaningful UI changes need Rust code anyway. **The theme is data**: textures,
   colours, fonts, sounds and the localized strings.
 - Everything the player sees is iced: menus, HUD, the lobby, **the scenario editor** (it ships to players and

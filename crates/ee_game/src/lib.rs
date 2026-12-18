@@ -162,10 +162,15 @@ mod tests {
 
 /// The crate ee_app before the restructure.
 pub mod app;
+pub mod commands;
+pub mod editor;
 mod frame;
+pub mod hud;
+pub mod input;
+pub mod menu;
 mod native_runtime;
-/// The crate ee_screens before the restructure.
-pub mod screens;
+pub mod ui_host;
+pub mod ui_runtime;
 // EE-SIM's driver (TEST ONLY): the headless simulation's options, menus, run, samples and report
 pub mod sim_driver;
 // the in-process UI fixture (TEST ONLY, EE_TEST_UI): the fixture driver's ui-state file and commands

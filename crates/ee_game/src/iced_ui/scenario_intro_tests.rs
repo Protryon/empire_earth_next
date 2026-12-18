@@ -1,7 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Scenario Intro / Briefing / Hints dialog (form 19).
 
 use super::*;
-use crate::screens::scenario_screens::scenario_intro_event_for;
+use crate::menu::scenario_screens::scenario_intro_event_for;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -102,8 +102,8 @@ fn snapshot_read_reads_texts_flags_and_strings() {
 
 #[test]
 fn button_events_match_toolkit_scenario_intro_events() {
-    use crate::screens::factories::control_event_for;
-    use crate::screens::scenario_screens::is_scenario_event;
+    use crate::menu::scenario_screens::is_scenario_event;
+    use crate::ui_runtime::factories::control_event_for;
     let mut dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
     let expected = [
         (0, 98),  // Map

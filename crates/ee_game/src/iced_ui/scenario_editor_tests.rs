@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::editor_subscreens::help::HelpPopup;
 use super::super::editor_subscreens::scroll::{ListScroll, ListScrollCall};
 use super::*;
-use crate::screens::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
+use crate::editor::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
 use ee_iced::{Rgba, TreeNode};
 use iced_core::{Font, Pixels, Point, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -26,7 +26,7 @@ struct FakeEditorHost {
     terrain_preview: Option<iced_core::image::Handle>,
     terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     active_tab: usize,
-    entries: crate::screens::editor_tscreen::TriggerEntries,
+    entries: crate::editor::editor_tscreen::TriggerEntries,
     ui_hidden: bool,
     /// The shown controls' rectangles, texts, lines and checks (`controls`).
     controls: Vec<DetailControl>,
@@ -195,7 +195,7 @@ impl ScenarioEditorHost for FakeEditorHost {
         self.terrain_color_ramps.clone()
     }
 
-    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+    fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
         self.entries.clone()
     }
 
@@ -323,14 +323,14 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
 
     // Tab switches
-    assert_eq!(screen.update(Message::SelectTab(EditorTab::Elevation)), vec![Action::TriggerControl(CTL_TAB_BASE + 1)]);
+    assert_eq!(screen.update(Message::SelectTab(EditorTab::Elevation)), vec![Action::Toolbar(ToolbarCommand::Tab(1))]);
     assert_eq!(screen.snapshot().active_tab, EditorTab::Elevation);
 
     // Open Triggers first so that Areas receives the page switch.
     assert_eq!(
         screen.update(Message::SelectTab(EditorTab::Areas)),
         vec![
-            Action::TriggerControl(CTL_TAB_BASE + 4),
+            Action::Toolbar(ToolbarCommand::Tab(4)),
             Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas)
         ]
     );
@@ -365,11 +365,11 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::QuickLoad)),
-        vec![Action::TriggerControl(CTL_TOOLBAR_QUICK_LOAD)]
+        vec![Action::Toolbar(ToolbarCommand::QuickFile(QuickFile::Load))]
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::QuickSave)),
-        vec![Action::TriggerControl(CTL_TOOLBAR_QUICK_SAVE)]
+        vec![Action::Toolbar(ToolbarCommand::QuickFile(QuickFile::Save))]
     );
 
     // Brush size, terrain mode, terrain select, elevation tool
@@ -407,9 +407,9 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     );
 
     // Hide UI toggle emits toolkit control trigger action
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(screen.snapshot().ui_hidden);
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(!screen.snapshot().ui_hidden);
 }
 
@@ -609,9 +609,13 @@ fn toolbar_and_tab_actions_emit_valid_scenario_editor_events() {
     ];
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
     let actions = screen.update(Message::Toolbar(ToolbarAction::MenuExit));
-    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_EXIT_SCENARIO)));
+    assert!(actions.iter().any(
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_EXIT_SCENARIO)
+    ));
     let actions = screen.update(Message::Toolbar(ToolbarAction::Save));
-    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_SAVE_SCENARIO)));
+    assert!(actions.iter().any(
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_SAVE_SCENARIO)
+    ));
 }
 
 #[test]
@@ -735,8 +739,8 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
     let msgs: Vec<Message> = ui_vis.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::ToggleHideUi]);
 
-    // 2. Dispatching ToggleHideUi emits Action::TriggerControl(CTL_HIDE_UI_CHECKBOX); host updates & refresh_snapshot keeps ui_hidden=true.
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    // 2. Dispatching ToggleHideUi emits Action::Toolbar(ToolbarCommand::TogglePanels); host updates & refresh_snapshot keeps ui_hidden=true.
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(screen.snapshot().ui_hidden);
     host.ui_hidden = true;
     screen.refresh_snapshot(Snapshot::read(&mut host));
@@ -758,7 +762,7 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
         vec![Message::ToggleHideUi]
     );
 
-    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     host.ui_hidden = false;
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(!screen.snapshot().ui_hidden);
@@ -879,7 +883,10 @@ fn units_tab_owner_controls_player_box_and_dispatches_list_changes() {
 #[test]
 fn the_toolbar_does_the_same_on_every_tab() {
     assert_eq!(toolbar_call(ToolbarAction::Save), ToolbarCall::Event(EE_SCREENS_SE_SAVE_SCENARIO));
-    assert_eq!(toolbar_call(ToolbarAction::QuickSave), ToolbarCall::Control(CTL_TOOLBAR_QUICK_SAVE));
+    assert_eq!(
+        toolbar_call(ToolbarAction::QuickSave),
+        ToolbarCall::Command(ToolbarCommand::QuickFile(QuickFile::Save))
+    );
     assert_eq!(toolbar_call(ToolbarAction::MenuExit), ToolbarCall::Event(EE_SCREENS_SE_EXIT_SCENARIO));
 }
 
@@ -1030,7 +1037,7 @@ fn the_rotation_button_steps_the_toolkits_and_draws_its_step() {
 
 #[test]
 fn selected_unit_shows_name_and_stats_and_clears_on_deselection() {
-    use crate::screens::editor_unit::status::Stat;
+    use crate::editor::editor_unit::status::Stat;
     theme::load_test_fonts();
     let mut snapshot = Snapshot::read(&mut units_host());
     let status = std::sync::Arc::make_mut(&mut snapshot.unit_status);

@@ -15,7 +15,7 @@ use ee_sim::netmsg::records::{
     EE_NETMSG_RECORD_FIELD_NONE, EE_NETMSG_RECORD_FIELD_STRING,
 };
 
-use crate::screens::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
+use crate::commands::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
 
 use super::P;
 use crate::lle::nemsg::MessageHeader;

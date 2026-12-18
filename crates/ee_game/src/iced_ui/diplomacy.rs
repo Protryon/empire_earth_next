@@ -2,7 +2,7 @@
 //! (`EEGenericBack`, opacity 0.5), column headers, local player row with live resource counts, up to 15 opponent rows
 //! (custom chat toggle, player/civilization labels, their stance toward us, Ally toggle, and five resource tribute
 //! buttons), and OK / Clear Tributes / Cancel buttons. All state changes and commands dispatch through
-//! `screens::diplomacy`.
+//! `menu::diplomacy`.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
 use iced_core::{Color, ContentFit, Length, Rectangle, Size};
@@ -12,13 +12,13 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::computer_menu::{self, ComputerAi, ComputerChoice};
-use crate::screens::diplomacy::{
+use crate::menu::diplomacy::{
     DiplomacyHost, EE_SCREENS_DS_CANCEL, EE_SCREENS_DS_CLEAR, EE_SCREENS_DS_TRIBUTE_LOWER, EE_SCREENS_DS_TRIBUTE_RAISE,
     EE_SCREENS_GAME_DS_CURRENT, EE_SCREENS_GAME_DS_PLAYERS, EE_SCREENS_GAME_DS_TEAMS_LOCKED,
     EE_SCREENS_TEXT_DS_CIVILIZATION, EE_SCREENS_TEXT_DS_NAME,
 };
-use crate::screens::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION;
-use crate::screens::settings_form::{EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX};
+use crate::menu::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION;
+use crate::menu::settings_form::{EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX};
 
 /// Form ID (`dbuiforms.csv`).
 pub const FORM_DIPLOMACY: u32 = 27;
@@ -33,7 +33,7 @@ pub(crate) fn with_model<R>(f: impl FnOnce(&mut super::nav::Model) -> R) -> Opti
     super::mailbox(|m| model(&mut m.nav).map(f))
 }
 
-/// Control layout constants (`screens::diplomacy` & `dbuicontrols.csv`).
+/// Control layout constants (`menu::diplomacy` & `dbuicontrols.csv`).
 const DS_FIRST_ROW: u32 = 19;
 const DS_MAX_ROWS: usize = 15;
 const SLOT_NONE: u8 = 0xff;
@@ -83,7 +83,7 @@ const TRIBUTE_KEYS: [[&str; 5]; DS_MAX_ROWS] = [
     ["tribute_14_0", "tribute_14_1", "tribute_14_2", "tribute_14_3", "tribute_14_4"],
 ];
 
-/// Localized string IDs (`dbuicontrols.csv` & `screens::diplomacy`).
+/// Localized string IDs (`dbuicontrols.csv` & `menu::diplomacy`).
 const IDS_TITLE: u32 = 11003;
 const IDS_CHAT: u32 = 7066;
 const IDS_PLAYER_NAME: u32 = 30468;
@@ -657,7 +657,7 @@ impl DiplomacyDialog {
             theme::place(c, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
 
-        // Status icon helper (`screens::diplomacy`: `HUMAN_COLOUR` / `COMPUTER_COLOUR` behind `network.sst`)
+        // Status icon helper (`menu::diplomacy`: `HUMAN_COLOUR` / `COMPUTER_COLOUR` behind `network.sst`)
         let human_bg = Color::from_rgb(0.667, 0.616, 0.0);
         let computer_bg = Color::from_rgb(0.85, 0.85, 0.85);
         let place_status = |y0: f32, y1: f32, bg_color: Color| -> Element<'_, Message, R> {

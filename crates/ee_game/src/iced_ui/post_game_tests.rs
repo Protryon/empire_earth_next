@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::iced_ui::{nav, ScreenId};
-use crate::screens::menus::EE_SCREENS_OP_OPEN_FORM;
-use crate::screens::post_game::{
+use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
+use crate::menu::post_game::{
     dispatch_model, event_for_control, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
     EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_SEND,
     EE_SCREENS_TEXT_PGS_SERVER,
 };
-use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
+use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -50,10 +50,10 @@ impl PostGameHost for FakePostGameHost {
         self.actions.push(match op {
             EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
             EE_SCREENS_GAME_PGS_PROTOCOL => CampaignAction::Protocol,
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_REJOIN => CampaignAction::Rejoin,
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_REJOIN => CampaignAction::Rejoin,
             EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => CampaignAction::Setup,
             EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => CampaignAction::Clear,
             EE_SCREENS_OP_CLOSE_FORM => CampaignAction::Close,
@@ -358,7 +358,7 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
 #[test]
 fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::screens::post_game::EE_SCREENS_PGS_CLOSE;
+    use crate::menu::post_game::EE_SCREENS_PGS_CLOSE;
     use CampaignAction::*;
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { records: 2, is_scenario: true, ..Default::default() },

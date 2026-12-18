@@ -2,7 +2,7 @@
 //! in iced: the Caesar battle background, title, 8 player rows (name/type, team, color swatch, citizens, AI engine),
 //! the Game Options panel (Game Type, 10 option combo boxes, 5 checkboxes), and the Start Game / Cancel buttons.
 //!
-//! All state changes are dispatched through `screens::lobby_form` (`LobbyEvent`, `LobbyCombo`, `LobbyCheckbox`),
+//! The graphics thread emits typed setup commands for the UI thread,
 //! never touching the world directly. Layout coordinates follow `dbuicontrols.csv` and `ui_manager.rs`'s
 //! `LOBBY_PLAYER_SHRINK` / engine column, designed at 1024 x 768 and scaled to the viewport.
 
@@ -13,24 +13,21 @@ use iced_widget::{button, image, mouse_area, row, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::lobby_form::{
-    LobbyHost, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_GAME_LE_RULE, EE_SCREENS_LE_CANCEL,
-    EE_SCREENS_LE_CHEAT_CODES, EE_SCREENS_LE_CITIZENS, EE_SCREENS_LE_COLOR_DOWN, EE_SCREENS_LE_COLOR_UP,
-    EE_SCREENS_LE_CUSTOM_CIVS, EE_SCREENS_LE_DIFFICULTY, EE_SCREENS_LE_ENGINE, EE_SCREENS_LE_EPOCH_END,
-    EE_SCREENS_LE_EPOCH_START, EE_SCREENS_LE_LOCK_SPEED, EE_SCREENS_LE_LOCK_TEAMS, EE_SCREENS_LE_MAP_SIZE,
-    EE_SCREENS_LE_MAP_TYPE, EE_SCREENS_LE_PLAYER_TYPE, EE_SCREENS_LE_RESOURCES, EE_SCREENS_LE_REVEAL_MAP,
-    EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, EE_SCREENS_LE_RULE_ENGINES,
-    EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME,
-    EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS,
-    EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM,
-    EE_SCREENS_LE_RULE_UNIT_STEP, EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME,
-    EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY,
-    EE_SCREENS_LE_SPEED, EE_SCREENS_LE_START, EE_SCREENS_LE_TEAM, EE_SCREENS_LE_UNIT_LIMIT, EE_SCREENS_LE_VARIANT,
-    EE_SCREENS_LE_WONDERS, EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, LE_FORM_LOBBY,
+use crate::lobby::lobby_form::{
+    LobbyHost, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_GAME_LE_RULE, EE_SCREENS_LE_RULE_DIFFICULTIES,
+    EE_SCREENS_LE_RULE_DIFFICULTY_NAME, EE_SCREENS_LE_RULE_ENGINES, EE_SCREENS_LE_RULE_GENERATORS,
+    EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, EE_SCREENS_LE_RULE_RESOURCE_LEVELS,
+    EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS, EE_SCREENS_LE_RULE_SPEED_NAME,
+    EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM, EE_SCREENS_LE_RULE_UNIT_STEP,
+    EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE,
+    EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY, EE_SCREENS_TEXT_LE_ENGINE,
+    EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, LE_FORM_LOBBY,
 };
+pub use crate::lobby::setup::Command as Action;
+use crate::lobby::setup::{Choice, Flag, Seat};
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
-pub const VISIBLE_SLOTS: usize = 8;
+pub const VISIBLE_SLOTS: usize = Seat::COUNT;
 
 /// Toolkit control indices on form 26 (`dbuicontrols.csv` + `ui_manager.rs`).
 /// The lobby form (`multi_single_setup_screen_lobby`).
@@ -104,7 +101,7 @@ const ENGINE_KEYS: [&str; VISIBLE_SLOTS] =
 pub struct ComboSpec {
     pub key: &'static str,
     pub control: u32,
-    pub event: u32,
+    pub choice: Choice,
     pub label_str: u32,
     pub label_rect: [f32; 4],
     pub box_rect: [f32; 4],
@@ -114,7 +111,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "map_size",
         control: CTL_MAP_SIZE,
-        event: EE_SCREENS_LE_MAP_SIZE,
+        choice: Choice::MapSize,
         label_str: 30246,
         label_rect: [540.0, 140.0, 750.0, 160.0],
         box_rect: [540.0, 160.0, 749.0, 180.0],
@@ -122,7 +119,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "map_type",
         control: CTL_MAP_TYPE,
-        event: EE_SCREENS_LE_MAP_TYPE,
+        choice: Choice::MapType,
         label_str: 30251,
         label_rect: [540.0, 200.0, 750.0, 220.0],
         box_rect: [540.0, 220.0, 749.0, 240.0],
@@ -130,7 +127,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "resources",
         control: CTL_RESOURCES,
-        event: EE_SCREENS_LE_RESOURCES,
+        choice: Choice::Resources,
         label_str: 30252,
         label_rect: [540.0, 260.0, 750.0, 280.0],
         box_rect: [540.0, 280.0, 749.0, 300.0],
@@ -138,7 +135,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "epoch_start",
         control: CTL_EPOCH_START,
-        event: EE_SCREENS_LE_EPOCH_START,
+        choice: Choice::EpochStart,
         label_str: 30255,
         label_rect: [540.0, 320.0, 750.0, 340.0],
         box_rect: [540.0, 340.0, 749.0, 360.0],
@@ -146,7 +143,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "epoch_end",
         control: CTL_EPOCH_END,
-        event: EE_SCREENS_LE_EPOCH_END,
+        choice: Choice::EpochEnd,
         label_str: 30256,
         label_rect: [540.0, 380.0, 750.0, 400.0],
         box_rect: [540.0, 400.0, 749.0, 420.0],
@@ -154,7 +151,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "unit_limit",
         control: CTL_UNIT_LIMIT,
-        event: EE_SCREENS_LE_UNIT_LIMIT,
+        choice: Choice::UnitLimit,
         label_str: 30277,
         label_rect: [540.0, 440.0, 750.0, 460.0],
         box_rect: [540.0, 460.0, 749.0, 480.0],
@@ -162,7 +159,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "wonders",
         control: CTL_WONDERS,
-        event: EE_SCREENS_LE_WONDERS,
+        choice: Choice::Wonders,
         label_str: 30278,
         label_rect: [785.0, 260.0, 995.0, 280.0],
         box_rect: [785.0, 280.0, 994.0, 300.0],
@@ -170,7 +167,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "game_variant",
         control: CTL_VARIANT,
-        event: EE_SCREENS_LE_VARIANT,
+        choice: Choice::Variant,
         label_str: 7099,
         label_rect: [785.0, 80.0, 995.0, 100.0],
         box_rect: [785.0, 100.0, 994.0, 120.0],
@@ -178,7 +175,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "difficulty",
         control: CTL_DIFFICULTY,
-        event: EE_SCREENS_LE_DIFFICULTY,
+        choice: Choice::Difficulty,
         label_str: 30279,
         label_rect: [785.0, 140.0, 995.0, 160.0],
         box_rect: [785.0, 160.0, 994.0, 180.0],
@@ -186,7 +183,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "game_speed",
         control: CTL_SPEED,
-        event: EE_SCREENS_LE_SPEED,
+        choice: Choice::Speed,
         label_str: 7100,
         label_rect: [785.0, 200.0, 995.0, 220.0],
         box_rect: [785.0, 220.0, 994.0, 240.0],
@@ -198,7 +195,7 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
 pub struct CheckSpec {
     pub key: &'static str,
     pub control: u32,
-    pub event: u32,
+    pub flag: Flag,
     pub label_str: u32,
     pub rect: [f32; 4],
 }
@@ -207,35 +204,35 @@ pub const OPTION_CHECKS: [CheckSpec; 5] = [
     CheckSpec {
         key: "reveal_map",
         control: CTL_CHECK_REVEAL,
-        event: EE_SCREENS_LE_REVEAL_MAP,
+        flag: Flag::RevealMap,
         label_str: 30283,
         rect: [790.0, 340.0, 995.0, 360.0],
     },
     CheckSpec {
         key: "custom_civs",
         control: CTL_CHECK_CUSTOM,
-        event: EE_SCREENS_LE_CUSTOM_CIVS,
+        flag: Flag::CustomCivs,
         label_str: 7170,
         rect: [790.0, 380.0, 995.0, 400.0],
     },
     CheckSpec {
         key: "lock_teams",
         control: CTL_CHECK_LOCK_TEAMS,
-        event: EE_SCREENS_LE_LOCK_TEAMS,
+        flag: Flag::LockTeams,
         label_str: 30282,
         rect: [790.0, 420.0, 995.0, 440.0],
     },
     CheckSpec {
         key: "lock_speed",
         control: CTL_CHECK_LOCK_SPEED,
-        event: EE_SCREENS_LE_LOCK_SPEED,
+        flag: Flag::LockSpeed,
         label_str: 7103,
         rect: [790.0, 460.0, 995.0, 480.0],
     },
     CheckSpec {
         key: "cheat_codes",
         control: CTL_CHECK_CHEATS,
-        event: EE_SCREENS_LE_CHEAT_CODES,
+        flag: Flag::CheatCodes,
         label_str: 30284,
         rect: [790.0, 500.0, 995.0, 520.0],
     },
@@ -288,14 +285,14 @@ pub enum ComboId {
 }
 
 impl ComboId {
-    pub fn control_and_event(self) -> (u32, u32) {
-        match self {
-            ComboId::PlayerType(s) => (CTL_PLAYER_TYPE_BASE + s as u32, EE_SCREENS_LE_PLAYER_TYPE),
-            ComboId::Team(s) => (CTL_TEAM_BASE + s as u32, EE_SCREENS_LE_TEAM),
-            ComboId::Citizens(s) => (CTL_CITIZENS_BASE + s as u32, EE_SCREENS_LE_CITIZENS),
-            ComboId::Engine(s) => (CTL_ENGINE_BASE + s as u32, EE_SCREENS_LE_ENGINE),
-            ComboId::Option(i) => (OPTION_COMBOS[i].control, OPTION_COMBOS[i].event),
-        }
+    fn choice(self) -> Option<Choice> {
+        Some(match self {
+            Self::PlayerType(s) => Choice::PlayerType(Seat::new(s)?),
+            Self::Team(s) => Choice::Team(Seat::new(s)?),
+            Self::Citizens(s) => Choice::Citizens(Seat::new(s)?),
+            Self::Engine(s) => Choice::Engine(Seat::new(s)?),
+            Self::Option(i) => OPTION_COMBOS.get(i)?.choice,
+        })
     }
 }
 
@@ -434,7 +431,7 @@ impl Snapshot {
             } else {
                 player_type_options.get(type_selected).cloned().unwrap_or_default()
             };
-            let engine = crate::screens::lobby::engine_choice(p.r.engine, engine_count) as usize;
+            let engine = crate::lobby::players::engine_choice(p.r.engine, engine_count) as usize;
             slots.push(PlayerSlot {
                 slot,
                 kind,
@@ -645,17 +642,6 @@ pub enum Message {
     ToggleCheck(usize),
 }
 
-/// Actions sent from the graphics thread back to the UI thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {
-    /// Dispatch a lobby event on `control` (`lobby_form_ffi::dispatch`).
-    LobbyEvent { control: u32, event: u32 },
-    /// Select `selection` on toolkit combo `control` and dispatch `event`.
-    LobbyCombo { control: u32, selection: u32, event: u32 },
-    /// Set toolkit checkbox `control` to `checked` and dispatch `event`.
-    LobbyCheckbox { control: u32, checked: bool, event: u32 },
-}
-
 /// The Random Map Setup screen state.
 pub struct RandomMap {
     assets: Assets,
@@ -683,7 +669,10 @@ const CTL_GAME_TYPE_VALUE: u32 = 194;
 fn combo_font_control(id: ComboId) -> u32 {
     match id {
         ComboId::Engine(s) => CTL_CITIZENS_BASE + s as u32,
-        _ => id.control_and_event().0,
+        ComboId::PlayerType(s) => CTL_PLAYER_TYPE_BASE + s as u32,
+        ComboId::Team(s) => CTL_TEAM_BASE + s as u32,
+        ComboId::Citizens(s) => CTL_CITIZENS_BASE + s as u32,
+        ComboId::Option(i) => OPTION_COMBOS[i].control,
     }
 }
 
@@ -762,16 +751,15 @@ impl RandomMap {
         match message {
             Message::StartGame => {
                 self.open_combo = None;
-                Some(Action::LobbyEvent { control: CTL_START_GAME, event: EE_SCREENS_LE_START })
+                Some(Action::Start)
             }
             Message::Cancel => {
                 self.open_combo = None;
-                Some(Action::LobbyEvent { control: CTL_CANCEL, event: EE_SCREENS_LE_CANCEL })
+                Some(Action::Cancel)
             }
             Message::CycleColor { slot, back } => {
                 self.open_combo = None;
-                let event = if back { EE_SCREENS_LE_COLOR_DOWN } else { EE_SCREENS_LE_COLOR_UP };
-                Some(Action::LobbyEvent { control: CTL_COLOR_BASE + slot as u32, event })
+                Some(Action::CycleColor { seat: Seat::new(slot)?, back })
             }
             Message::ToggleCombo(id) => {
                 self.open_combo = if self.open_combo == Some(id) { None } else { Some(id) };
@@ -779,42 +767,23 @@ impl RandomMap {
             }
             Message::SelectCombo(id, index) => {
                 self.open_combo = None;
+                let choice = id.choice()?;
+                let line = u32::try_from(index).ok()?;
                 match id {
-                    ComboId::PlayerType(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.type_selected = index;
-                        }
-                    }
-                    ComboId::Team(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.team = index;
-                        }
-                    }
-                    ComboId::Citizens(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.citizens = index;
-                        }
-                    }
-                    ComboId::Engine(s) => {
-                        if let Some(slot) = self.snapshot.slots.get_mut(s) {
-                            slot.engine = index;
-                        }
-                    }
-                    ComboId::Option(i) => {
-                        if let Some(combo) = self.snapshot.combos.get_mut(i) {
-                            combo.selected = index;
-                        }
-                    }
+                    ComboId::PlayerType(s) => self.snapshot.slots.get_mut(s)?.type_selected = index,
+                    ComboId::Team(s) => self.snapshot.slots.get_mut(s)?.team = index,
+                    ComboId::Citizens(s) => self.snapshot.slots.get_mut(s)?.citizens = index,
+                    ComboId::Engine(s) => self.snapshot.slots.get_mut(s)?.engine = index,
+                    ComboId::Option(i) => self.snapshot.combos.get_mut(i)?.selected = index,
                 }
-                let (control, event) = id.control_and_event();
-                Some(Action::LobbyCombo { control, selection: index as u32, event })
+                Some(Action::Select { choice, line })
             }
             Message::ToggleCheck(i) => {
                 self.open_combo = None;
                 let spec = OPTION_CHECKS.get(i)?;
                 let check = self.snapshot.checks.get_mut(i)?;
                 check.checked = !check.checked;
-                Some(Action::LobbyCheckbox { control: spec.control, checked: check.checked, event: spec.event })
+                Some(Action::Set { flag: spec.flag, checked: check.checked })
             }
         }
     }

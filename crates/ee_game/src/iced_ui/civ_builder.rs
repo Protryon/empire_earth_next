@@ -2,7 +2,7 @@
 //! (form 15 `civbuilder_new_civilization_form`, form 16 `civbuilder_save_civilization_form`,
 //! form 17 `civbuilder_load_civilization_form`) in iced.
 //!
-//! All state changes are dispatched through `screens::civ_builder` and `screens::civ_whole`
+//! All state changes are dispatched through `civilization::civ_builder` and `civilization::civ_whole`
 //! (`Action::Event`, `Action::BuyUpgrade`, `Action::ReturnUpgrade`, `Action::SetEditText`,
 //! `Action::SelectFile`), never touching the simulation world directly. Layout coordinates follow
 //! `dbuicontrols.csv` and `dbuiback.csv`, expressed as fractions of the 1024 x 768 design canvas
@@ -21,14 +21,14 @@ use iced_widget::{button, column, container, image, row, text_input, Space, Stac
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::civ_builder::{
+use crate::civilization::civ_builder::{
     EE_SCREENS_CB_ACCEPT_CHANGES, EE_SCREENS_CB_ACCEPT_CHANGE_NAME, EE_SCREENS_CB_ACCEPT_LOAD,
     EE_SCREENS_CB_ACCEPT_SAVE, EE_SCREENS_CB_CANCEL_CHANGES, EE_SCREENS_CB_CANCEL_LOAD, EE_SCREENS_CB_CANCEL_NAME,
     EE_SCREENS_CB_CANCEL_SAVE, EE_SCREENS_CB_DELETE, EE_SCREENS_CB_SAVE_NAME_SELECTED, EE_SCREENS_CB_SHOW_CHANGE_NAME,
     EE_SCREENS_CB_SHOW_LOAD, EE_SCREENS_CB_SHOW_SAVE,
 };
-use crate::screens::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
-use crate::screens::civ_whole::IDS_SPECIAL_POWERS;
+use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
+use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
 
 /// The help banner's delay (`dbuiforms.csv` civbuilder_main_form and its dialogs: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
@@ -1142,7 +1142,7 @@ pub enum Message {
     ScrollSet { list: ScrollList, offset: usize },
 }
 
-/// Actions returned to the UI thread for dispatch through `screens::civ_builder` / `screens::civ_whole`.
+/// Actions returned to the UI thread for dispatch through `civilization::civ_builder` / `civilization::civ_whole`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Event(u32),
@@ -1600,14 +1600,14 @@ impl CivBuilderScreen {
                         Some(font) => {
                             let mut glyphs = Vec::new();
                             let base_y = 1.0 + font.ascent() as f32;
-                            // Match `screens::civ_list::INDENT` (7 spaces prepended before upgrade text).
+                            // Match `civilization::civ_list::INDENT` (7 spaces prepended before upgrade text).
                             let indent_x = 2.0 + font.measure("       ") as f32;
                             font.place(label, indent_x, base_y, &mut glyphs);
                             let name_el: Element<'_, Message, R> =
                                 clip_text(covering_rect, font.text(glyphs, Color::BLACK).into());
                             if show_points {
                                 let mut pt_glyphs = Vec::new();
-                                // Match `screens::civ_list::SPACER` (two trailing spaces right-aligned to `text.right + 1`).
+                                // Match `civilization::civ_list::SPACER` (two trailing spaces right-aligned to `text.right + 1`).
                                 let pw = font.measure(points) as f32;
                                 let spacer_w = font.measure("  ") as f32;
                                 let px = (text_w - pw - spacer_w).max(0.0).floor();

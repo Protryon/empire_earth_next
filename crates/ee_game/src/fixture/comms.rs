@@ -86,7 +86,7 @@ pub extern "C" fn EETestCommsRefresh() {
     #[cfg(not(test))]
     {
         use ee_net::net::ffi_comms::EeNetCommsField as F;
-        if crate::screens::ui_objects::manager().is_none() {
+        if crate::ui_runtime::ui_objects::manager().is_none() {
             return;
         }
         let Some(_frame) = crate::frame::FrameGuard::try_hold() else { return };

@@ -161,18 +161,18 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
             }
         }
         CinematicCue::HideMessages => {
-            crate::screens::ui_objects::UiSignal::HideMessages.post();
+            crate::ui_runtime::ui_objects::UiSignal::HideMessages.post();
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
             graphics_post(if enabled { 0x508 } else { 0x509 }, duration_ms as usize)
         }
         CinematicCue::CloseMainForm => {
-            crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
+            crate::ui_runtime::ui_objects::ui_post(0x419, crate::ui_runtime::ui_objects::main_game_form(), null_mut());
         }
         CinematicCue::EnterControls | CinematicCue::RestoreControls => {
             let entering = matches!(cue, CinematicCue::EnterControls);
-            crate::screens::main_form_ffi::set_ui_state_of(
-                crate::screens::ui_objects::main_game_form(),
+            crate::hud::main_form_ffi::set_ui_state_of(
+                crate::ui_runtime::ui_objects::main_game_form(),
                 if entering { 0x11 } else { 0 },
                 sim_world,
             );
@@ -250,7 +250,7 @@ fn present_dialog(
         };
         match action {
             Stop => present_cinematic(CinematicCue::StopOneShots, sim_world),
-            Post(message) => key = crate::screens::ui_objects::post_dialog(owner, message),
+            Post(message) => key = crate::ui_runtime::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared }) {
                     camera.clear_dialog_camera(sim_world)

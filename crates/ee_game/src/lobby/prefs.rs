@@ -26,7 +26,7 @@ pub const DEFAULT_LAN_PORT: u16 = 8585;
 const DEFAULT_SPEED: i32 = 25;
 
 /// A value's text (up to a NUL).
-pub(super) fn text(key: &str) -> Option<String> {
+pub(crate) fn text(key: &str) -> Option<String> {
     config::get_string(BLOCK.as_bytes(), key.as_bytes(), usize::MAX).map(|value| {
         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());
         String::from_utf8_lossy(&value[..end]).into_owned()

@@ -382,15 +382,9 @@ impl crate::World {
         self.update_physics(|saved| saved.mGameOver = true);
     }
 
-    /// The scenario changes the public multiplier even if the base rate
-    /// is not yet known. A missing rate leaves saved timing untouched.
-    pub(crate) fn set_scenario_speed(
-        &mut self,
-        header: &mut crate::records::EeRtsWorldFields,
-        admitted: Option<u32>,
-        speed: f32,
-    ) {
-        let previous = std::mem::replace(&mut header.mGameSpeed, speed);
+    /// The host already published the multiplier. A missing base rate
+    /// leaves saved timing untouched.
+    pub(crate) fn set_scenario_speed(&mut self, previous: f32, admitted: Option<u32>, speed: f32) {
         if admitted != Some(0) {
             let _ = self.try_update_timing(|state| state.change_cinematic_speed(admitted, previous, speed));
         }

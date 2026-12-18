@@ -32,15 +32,15 @@ use iced_widget::{container, text, Space};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
-use crate::screens::hot_keys::IdleUnit;
-use crate::screens::main_game::{
+use crate::hud::main_game::{
     EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE, EE_SCREENS_MG_BEHAVIOR_GUARD, EE_SCREENS_MG_BEHAVIOR_SCOUT,
     EE_SCREENS_MG_BEHAVIOR_STAND_GROUND, EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_DISPLAY_CHAT,
     EE_SCREENS_MG_DISPLAY_CIV_BUILDER, EE_SCREENS_MG_DISPLAY_DIPLOMACY, EE_SCREENS_MG_DISPLAY_OPTIONS,
     EE_SCREENS_MG_FLARE, EE_SCREENS_MG_FORMATION, EE_SCREENS_MG_PREVIOUS_MESSAGES, EE_SCREENS_MG_RALLY_ATOMIC,
     EE_SCREENS_MG_RALLY_BOMBER, EE_SCREENS_MG_RALLY_FIGHTER, EE_SCREENS_MG_TOGGLE_CLOCK, EE_SCREENS_MG_TOGGLE_HIDDEN,
 };
-use crate::screens::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
+use crate::input::hot_keys::IdleUnit;
+use crate::menu::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 
 /// The main game form id (`dbuiforms.csv`, `scott_main_game_form`).
 pub const FORM_MAIN_GAME: u32 = 11;
@@ -90,9 +90,9 @@ const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
-pub const CTL_DIALOG_MESSAGE: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
+pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
 pub use super::hud_model::dialog::Frame as DialogFrame;
-pub const CTL_DIALOG_PORTRAIT: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
+pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -1532,7 +1532,7 @@ fn button_icon(cache: &Mutex<ButtonIconCache>, specs: &HashMap<i32, ButtonIconSp
 fn status_icons(raw_textures: &mut HashMap<String, Rgba>) -> HashMap<usize, image::Handle> {
     let mut status_icons = HashMap::new();
     for i in 0..50 {
-        if let Some((stem, uv)) = crate::screens::status_box::icon_cell_spec(i) {
+        if let Some((stem, uv)) = crate::hud::status_box::icon_cell_spec(i) {
             if !raw_textures.contains_key(stem) {
                 if let Ok(img) = theme::texture(stem) {
                     raw_textures.insert(stem.to_owned(), img);
@@ -1769,9 +1769,9 @@ pub enum Message {
 /// Actions dispatched back to the game on the UI thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// Dispatch a `screens::main_game` event (`EE_SCREENS_MG_*`).
+    /// Dispatch a `hud::main_game` event (`EE_SCREENS_MG_*`).
     MainGameEvent(u32),
-    /// Dispatch a `screens::main_game_options` event (`EE_SCREENS_GO_*`).
+    /// Dispatch a `menu::main_game_options` event (`EE_SCREENS_GO_*`).
     OptionsEvent(u32),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
     Command { control: u32, right_button: bool, shift: bool },
@@ -1907,7 +1907,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
 pub(crate) fn is_lag_icon(slot: u32) -> bool {
-    let first = crate::screens::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
+    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
     (first..first + 8).contains(&slot)
 }
 

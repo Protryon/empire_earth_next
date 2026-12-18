@@ -119,9 +119,11 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn set_speed(self, session: &crate::world::game_hooks::SharedWorld, rate: Option<u32>, speed: f32) {
-        let Some(view) = self.clock_view(session) else { return };
-        put_rec(view.rts(), |header| self.world.set_scenario_speed(header, rate, speed));
+    pub(super) fn set_speed(self, scene: ScenarioContext<'_>, rate: Option<u32>, speed: f32) {
+        let Some(view) = self.clock_view(scene.session().shared) else { return };
+        let previous = view.game_speed();
+        scene.project_header(crate::world::game_hooks::ScenarioHeader::Speed(speed));
+        self.world.set_scenario_speed(previous, rate, speed);
     }
 
     #[cfg(not(test))]
@@ -534,13 +536,6 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         let part = source.handle(self.world);
         edit.apply(self.world, part)
     }
-}
-
-/// Write a view's `Record` in place on the simulation thread, returning the written value.
-#[cfg(not(test))]
-pub(super) fn put_rec<T, V: Copy>(record: crate::world::view::Record<'_, T>, f: impl FnOnce(&mut T) -> V) -> V {
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    f(unsafe { crate::world::unit_arrays::mut_at(record.ptr() as usize) })
 }
 
 pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_base::math::types::GeTransformation> {
@@ -1926,6 +1921,26 @@ impl<'w> ScenarioContext<'w> {
         super::entry::ScenarioSession { owner: self.owner(), shared: self.shared.expect("live scenario session") }
     }
 
+    /// The game owns and locks its records. Standalone replays can also
+    /// install a caller-owned header and run without a game callback.
+    #[cfg(not(test))]
+    pub(super) fn project_header(self, change: crate::world::game_hooks::ScenarioHeader) {
+        use crate::world::game_hooks::Access;
+        let view = self.view.expect("live scenario header");
+        match self.owner().access(std::panic::Location::caller()) {
+            Access::Connected { store, sink } => {
+                assert!(view.observes_clock(&store.shared().clock), "foreign scenario header");
+                sink.scenario_header(change);
+            }
+            Access::Standalone(store) => {
+                assert!(view.observes_clock(&store.shared().clock), "foreign scenario header");
+                assert!(store.borrowed_on_current_thread(), "standalone scenario outside its store");
+                view.project_standalone_header(change);
+            }
+            _ => panic!("scenario header requires a game or standalone session"),
+        }
+    }
+
     pub(super) fn owner(self) -> &'w dyn crate::world::game_hooks::GameWorld {
         self.owner.expect("live scenario effect requires its session owner")
     }
@@ -2227,10 +2242,6 @@ fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
-    put_rec(view.fields(), |f| f.mInCinematic = enabled);
-}
 #[cfg(test)]
 #[path = "world_views_tests.rs"]
 mod tests;

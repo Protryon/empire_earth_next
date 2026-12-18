@@ -10,7 +10,7 @@
 // the C++'s own casts and tests, kept as written
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
-use crate::screens::civ_manager_obj::CivFile;
+use crate::civilization::civ_manager_obj::CivFile;
 use ee_base::fs::FileHandle;
 use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -323,7 +323,7 @@ pub fn ee_gamecpp_startup_part1(
         ee_gamecpp_startup_graphics(cell.graphics(), &session.shared.camera, sim_world, cell);
         ee_gamecpp_startup_thread_fp();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
-        let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
+        let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
         let key_names = super::globals::have!(gResource).then_some(100);
         ee_base::input::system::initialize(window != 0, key_names, 250);
         ee_gamecpp_startup_thread_fp();
@@ -503,7 +503,7 @@ pub fn ee_gamecpp_startup_set_data_paths() {
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
 /// present). Construct it before publishing it to the resource managers.
 pub fn ee_gamecpp_startup_data_paths(sim_world: &mut ee_sim::World) {
-    use crate::screens::file_archive;
+    use crate::menu::file_archive;
     use ee_base::fs::spec::TempSpec;
 
     let mut data = ee_base::fs::path_obj::FsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
@@ -1304,7 +1304,7 @@ fn load_civ_table(file: FileHandle, table: CivFile, sim_world: &mut ee_sim::Worl
     #[cfg(not(test))]
     {
         let Some((source, bytes)) =
-            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file, table)
+            crate::civilization::civ_manager_obj::read_database(&mut crate::ui_host::game_cpp::Ffi, file, table)
         else {
             return 1;
         };

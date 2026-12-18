@@ -174,7 +174,7 @@ mod game {
                 }
                 PlayerAlert::Text(id) => {
                     if id != -1 {
-                        let text = crate::screens::hud_direct::resource_string(i64::from(id)).unwrap_or(b"");
+                        let text = crate::hud::hud_direct::resource_string(i64::from(id)).unwrap_or(b"");
                         crate::gamecpp::wstr::add_chat_text(text);
                     }
                     None

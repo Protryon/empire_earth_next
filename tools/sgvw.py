@@ -1,4 +1,4 @@
-"""TEST ONLY: the SGVW trace (object storage plan, lane S; rust/crates/ee_game/src/screens/sgvw.rs): every read the
+"""TEST ONLY: the SGVW trace (object storage plan, lane S; rust/crates/ee_game/src/ui_host/sgvw.rs): every read the
 screens and the scenario editor make of the game's objects, recorded where the Rust asks (EE_SGVW=<file>).
 
   python -I tools/sgvw.py editor OUT [--data DIR]     # the editor gate (tools/sim_editor.py) with the trace on

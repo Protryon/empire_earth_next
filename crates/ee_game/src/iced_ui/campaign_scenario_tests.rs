@@ -192,7 +192,7 @@ fn pixels_default_and_hard_difficulty() {
 
 #[test]
 fn emitted_events_are_valid_toolkit_scenario_events() {
-    use crate::screens::scenario_screens::is_scenario_event;
+    use crate::menu::scenario_screens::is_scenario_event;
     let mut s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
     assert!(is_scenario_event(EVENT_SELECT_SCENARIO));
     assert!(is_scenario_event(EVENT_DIFFICULTY));

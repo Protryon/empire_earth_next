@@ -342,7 +342,7 @@ fn poll(
         }
         #[cfg(not(test))]
         if form_id == crate::iced_ui::FORM_SCENARIO_EDITOR {
-            let state = crate::screens::editor_form_ffi::editor_snapshot();
+            let state = crate::editor::editor_form_ffi::editor_snapshot();
             let tab = state.current_tab;
             let sub = state.trigger_screen.map_or(-1, |idx| idx as i32);
             let players_page = if tab == 5 { state.player_page as i32 } else { -1 };
@@ -410,14 +410,14 @@ fn verdict(verdict: &str, op: &str, control: u64, value: u64, form: u64, seq: u6
 /// editor's language (tools/sim_editor, `sed_steps.rs`: `place`, `tab`, `blank`, ...) run in the live game's
 /// scenario editor, on a thread of its own (the step waits for the UI thread, whose copy lock this poll holds). Its
 /// end goes to stderr: `TEST UI editor-step <done|unknown|unfinished> (seq N)`, then the step's output lines.
-fn editor_step(seq: u64, line: &[u8], worker: &'static crate::sim_world::WorldCell) -> &'static str {
+fn editor_step(seq: u64, line: &[u8]) -> &'static str {
     let words: Vec<String> = String::from_utf8_lossy(line).split_whitespace().skip(4).map(str::to_owned).collect();
     if words.is_empty() {
         return "rejected";
     }
     std::thread::spawn(move || {
         use crate::sim_driver::editor::Step;
-        let (end, out) = match worker.command(|sim_world| crate::sim_driver::sed_steps::step(&words, sim_world)) {
+        let (end, out) = match crate::sim_driver::sed_steps::step(&words) {
             Step::Done(out) => ("done", out),
             Step::Unknown => ("unknown", Vec::new()),
             Step::Unfinished => ("unfinished", Vec::new()),
@@ -578,7 +578,7 @@ fn execute(
         super::force::dialog(forced);
         result = "dialog-shown";
     } else if op == "editorstep" && on_form {
-        result = editor_step(seq, line, worker);
+        result = editor_step(seq, line);
     } else if op == "lselect"
         && five
         && on_form

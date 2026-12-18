@@ -39,7 +39,7 @@ fn replay(
         match replay.advance(owner, sim_world) {
             Break(success) => return success,
             #[cfg(not(test))]
-            Continue(files) => crate::screens::civ_capture::manager(&mut crate::screens::game_cpp::Ffi, &files),
+            Continue(files) => crate::civilization::civ_capture::manager(&mut crate::ui_host::game_cpp::Ffi, &files),
             #[cfg(test)]
             Continue(_) => {}
         }
@@ -199,3 +199,26 @@ mod tests {
         assert!(civ.mNoPointsAdded && civ.mUnchanged);
     }
 }
+
+pub mod civ_builder;
+#[cfg(not(test))]
+pub(crate) mod civ_builder_ffi;
+pub mod civ_builder_model;
+pub(crate) mod civ_capture;
+pub mod civ_choice;
+#[cfg(not(test))]
+pub(crate) mod civ_choice_ffi;
+#[cfg(not(test))]
+pub(crate) mod civ_direct;
+#[cfg(not(test))]
+pub(crate) mod civ_direct2;
+pub mod civ_edit;
+pub(crate) mod civ_host;
+pub mod civ_list;
+pub mod civ_list_state;
+pub(crate) mod civ_load;
+pub(crate) mod civ_manager_calls;
+pub(crate) mod civ_manager_obj;
+pub mod civ_whole;
+#[cfg(not(test))]
+pub(crate) mod civ_whole_ffi;

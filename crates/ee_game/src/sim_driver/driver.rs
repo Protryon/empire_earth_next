@@ -48,7 +48,8 @@ pub struct EeSimDriverEvents {
 impl EeSimDriverEvents {
     /// The game's screen events and ids (ee_game screens; were EESim.cpp's table).
     pub fn game() -> Self {
-        use crate::screens::{menus as m, post_game, save_load, scenario_screens as sc, ui_ids};
+        use crate::menu::{menus as m, post_game, save_load, scenario_screens as sc};
+        use crate::ui_runtime::ui_ids;
         EeSimDriverEvents {
             sp_load_game: m::EE_SCREENS_SP_LOAD_GAME,
             spl_load: save_load::EE_SCREENS_SPL_LOAD,
@@ -1173,17 +1174,13 @@ impl Driver {
                 Err(_) => self.fail(&format!("--editor-out: cannot write {out}")),
             }
         };
-        let result = super::editor::run(
-            &script,
-            &mut |w| session_cell.command(|sim_world| self.game.editor_step(w, sim_world)),
-            &mut |bytes| match file.as_mut() {
-                Some(f) => {
-                    let _ = f.write_all(bytes);
-                    let _ = f.flush();
-                }
-                None => self.game.write(1, bytes, true),
-            },
-        );
+        let result = super::editor::run(&script, &mut |w| self.game.editor_step(w), &mut |bytes| match file.as_mut() {
+            Some(f) => {
+                let _ = f.write_all(bytes);
+                let _ = f.flush();
+            }
+            None => self.game.write(1, bytes, true),
+        });
         drop(file);
         if let Err((_, e)) = result {
             self.fail(&format!("--editor-script: {e}"));

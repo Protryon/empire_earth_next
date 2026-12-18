@@ -169,9 +169,11 @@ pub(crate) fn sound_sample(sound: P) -> i64 {
     crate::preload_media::sound_sample_id(sound) as i64
 }
 
-/// A new `EEARust` of a kind (`EE_SCREENS_GA_*`) as its `EEAction*`, its record's fields set by `set`: the original
-/// action classes are constructors over the one class (ee/EEARust.h).
-fn action_new(kind: u32, set: impl FnOnce(&mut crate::screens::game_actions::EeScreensGaFields)) -> P {
+/// Configure a typed action before transferring its ID to the caller.
+fn action_new(
+    kind: crate::commands::game_actions::ActionKind,
+    set: impl FnOnce(&mut crate::commands::game_actions::EeScreensGaFields),
+) -> P {
     if cfg!(test) {
         let _ = &set; // no C++ in the tests: no action
         return 0;
@@ -181,7 +183,7 @@ fn action_new(kind: u32, set: impl FnOnce(&mut crate::screens::game_actions::EeS
 
 /// `new EEARemovePlayer(player, exiting)`.
 pub(crate) fn remove_player_action(player: u8, exiting: bool) -> P {
-    action_new(crate::screens::game_actions::EE_SCREENS_GA_REMOVE_PLAYER, |f| {
+    action_new(crate::commands::game_actions::ActionKind::RemovePlayer, |f| {
         f.mPlayer = player;
         f.mIsExiting = exiting;
     })
@@ -189,7 +191,7 @@ pub(crate) fn remove_player_action(player: u8, exiting: bool) -> P {
 
 /// `new EEABootClientFromCanceledGame(string id)`.
 pub(crate) fn boot_client_action(string_id: i32) -> P {
-    action_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT, |f| {
+    action_new(crate::commands::game_actions::ActionKind::Boot, |f| {
         f.mStringID = string_id as i32;
         f.mNoPop = false;
     })
@@ -197,7 +199,7 @@ pub(crate) fn boot_client_action(string_id: i32) -> P {
 
 /// `new EEAServerMigration`.
 pub(crate) fn server_migration_action() -> P {
-    action_new(crate::screens::game_actions::EE_SCREENS_GA_MIGRATION, |_| ())
+    action_new(crate::commands::game_actions::ActionKind::Migration, |_| ())
 }
 
 /// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()` via [`crate::sim_world::WorldCell`].

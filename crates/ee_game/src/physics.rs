@@ -263,8 +263,8 @@ mod sys {
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
-    pub(super) use crate::screens::area_effect_ffi::record_area_tick;
-    pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
+    pub use crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking;
+    pub(super) use crate::commands::area_effect_ffi::record_area_tick;
     pub(super) fn check_store(
         owner: &crate::sim_world::WorldCell,
         at: u64,
@@ -352,10 +352,10 @@ mod answers {
                 0
             }
             // gUIManager->GetCurrentForm() != NULL && its kind is the main game form's
-            O::IsMainGameForm => i64::from(crate::screens::civ_direct::current_form_is_main_game()),
+            O::IsMainGameForm => i64::from(crate::civilization::civ_direct::current_form_is_main_game()),
             // ((UIBlinkingButton*)gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions))->SetIsBlinking(true)
             O::OptionsButtonBlink => {
-                crate::screens::ui_direct::options_button_blink();
+                crate::ui_host::ui_direct::options_button_blink();
                 0
             }
         }
@@ -1208,7 +1208,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let inputs = if tick.needs_civilization_inputs() {
         CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
-            scenario_editor: crate::screens::ui_objects::in_scenario_editor(),
+            scenario_editor: crate::ui_runtime::ui_objects::in_scenario_editor(),
             scenario_game: crate::gamecpp::records::world_options(view.handle() as usize).mIsScenarioGame,
             ..Default::default()
         }
@@ -1298,7 +1298,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
                     Request::StartProfile => profile = Some(std::time::Instant::now()),
                     Request::Civilization { player, path } => {
                         frame.owner.update(std::panic::Location::caller(), |sim_world| {
-                            crate::screens::civ_whole_ffi::apply_civilization_file(
+                            crate::civilization::civ_whole_ffi::apply_civilization_file(
                                 owner(p),
                                 path,
                                 player as usize,

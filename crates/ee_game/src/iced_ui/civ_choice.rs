@@ -1,7 +1,7 @@
 //! The Predefined Civilization Choice screen (form 35, `predefined_civ_form`) in iced: the ornate gold panel
 //! (`EEGenericBack_gold`), title, optional loading indicator, two-column civilization list and selected-civilization
 //! statistics/upgrades list, and OK / Cancel buttons. All selections and actions dispatch through
-//! `screens::civ_choice`, whose model (`CivChoiceForm`) the screen draws: the form is model-backed (no toolkit
+//! `civilization::civ_choice`, whose model (`CivChoiceForm`) the screen draws: the form is model-backed (no toolkit
 //! form 35).
 
 use ee_iced::{Element, FlatButton, KeyShortcuts, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
@@ -12,9 +12,9 @@ use iced_widget::{button, column, container, image, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::civ_choice::{EE_SCREENS_PDCS_CANCEL, EE_SCREENS_PDCS_OK, EE_SCREENS_PDCS_SELECT};
-use crate::screens::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_UPGRADE, TOKEN_VALUE};
-use crate::screens::civ_whole::IDS_SPECIAL_POWERS;
+use crate::civilization::civ_choice::{EE_SCREENS_PDCS_CANCEL, EE_SCREENS_PDCS_OK, EE_SCREENS_PDCS_SELECT};
+use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_UPGRADE, TOKEN_VALUE};
+use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
 
 /// Form ID (`dbuiforms.csv`, `predefined_civ_form`).
 pub const FORM_CIV_CHOICE: u32 = 35;
@@ -48,7 +48,7 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
 }
 const LIST_BORDER: f32 = 1.0;
 
-/// Colours (`dbuicontrols.csv` & `screens::civ_choice` `EE_SCREENS_OP_PDCS_STYLE`).
+/// Colours (`dbuicontrols.csv` & `civilization::civ_choice` `EE_SCREENS_OP_PDCS_STYLE`).
 const LOADING_COLOR: Color = Color::from_rgb8(20, 20, 20);
 const LIST_BG: Color = Color::from_rgba(110.0 / 255.0, 125.0 / 255.0, 110.0 / 255.0, 0.4);
 const CIV_HEADER_COLOR: Color = Color::from_rgb(0.0, 0.0, 0.39);
@@ -126,7 +126,7 @@ pub enum Message {
 pub enum Action {
     /// A click on the civilization list's line `line` (its selection, then its button-down event).
     SelectCiv(u32),
-    /// Dispatch a `screens::civ_choice` event (`EE_SCREENS_PDCS_OK` / `EE_SCREENS_PDCS_CANCEL`).
+    /// Dispatch a `civilization::civ_choice` event (`EE_SCREENS_PDCS_OK` / `EE_SCREENS_PDCS_CANCEL`).
     Event(u32),
 }
 

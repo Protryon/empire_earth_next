@@ -22,10 +22,10 @@ struct FakeSubscreensHost {
     active_tab: usize,
     diplomacy: BTreeMap<(usize, usize), DiplomaticStance>,
     player_colors: BTreeMap<usize, [u8; 3]>,
-    draft: crate::screens::editor_tscreen::TriggerDraft,
-    entries: crate::screens::editor_tscreen::TriggerEntries,
+    draft: crate::editor::editor_tscreen::TriggerDraft,
+    entries: crate::editor::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
-    options: Option<crate::screens::editor_players::options::GameOptions>,
+    options: Option<crate::editor::editor_players::options::GameOptions>,
     thumbs: BTreeMap<u32, [i32; 4]>,
 }
 
@@ -168,10 +168,10 @@ impl EditorSubscreensHost for FakeSubscreensHost {
         self.player_colors.get(&player_idx).copied().unwrap_or([0, 0, 0])
     }
 
-    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+    fn trigger_draft(&mut self) -> crate::editor::editor_tscreen::TriggerDraft {
         self.draft.clone()
     }
-    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+    fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
         self.entries.clone()
     }
     fn area_state(&mut self) -> TriggerArea {
@@ -324,7 +324,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     // Players subscreen
     assert_eq!(
         screen.update(Message::SelectSubscreen(SubscreenKind::Players)),
-        vec![Action::TriggerControl(CTL_TAB_BASE + TAB_PLAYERS)]
+        vec![Action::Toolbar(ToolbarCommand::Tab(TAB_PLAYERS))]
     );
     assert_eq!(
         screen.update(Message::SelectPlayer(1)),
@@ -340,7 +340,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     assert_eq!(
         screen.update(Message::SelectSubscreen(SubscreenKind::Areas)),
         vec![
-            Action::TriggerControl(CTL_TAB_BASE + TAB_TRIGGERS),
+            Action::Toolbar(ToolbarCommand::Tab(TAB_TRIGGERS)),
             Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas)
         ]
     );
@@ -359,7 +359,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     // Instructions subscreen
     assert_eq!(
         screen.update(Message::SelectSubscreen(SubscreenKind::Instructions)),
-        vec![Action::TriggerControl(CTL_TAB_BASE + TAB_INSTRUCTIONS)]
+        vec![Action::Toolbar(ToolbarCommand::Tab(TAB_INSTRUCTIONS))]
     );
     assert_eq!(screen.update(Message::ImportText), vec![Action::TriggerControl(CTL_INSTR_IMPORT)]);
     assert_eq!(screen.update(Message::ExportText), vec![Action::TriggerControl(CTL_INSTR_EXPORT)]);
@@ -372,7 +372,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     );
     assert_eq!(screen.snapshot().selected_group, Some(2));
 
-    // Tech subscreen (`screens/editor_players.rs:691-733`)
+    // Tech subscreen (`editor/editor_players.rs:691-733`)
     screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
     assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::SelectTechFilter(TechFilter::Heroes)]);
     assert_eq!(screen.snapshot().tech_active_type, 2);
@@ -407,7 +407,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     assert_eq!(screen.update(Message::OpenCivBuilder), vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)]);
 
     // Close dialog
-    assert_eq!(screen.update(Message::CloseDialog), vec![Action::TriggerControl(CTL_TAB_BASE + 2)]);
+    assert_eq!(screen.update(Message::CloseDialog), vec![Action::Toolbar(ToolbarCommand::Tab(2))]);
 }
 
 // =====================================================================================================================
@@ -443,7 +443,7 @@ fn simulator_probes_and_clicks_subscreens() {
     let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert!(msgs.contains(&Message::CenterOnArea));
 
-    // Switch to Tech and verify toolkit exact positions (`screens/editor_players.rs:691-733`)
+    // Switch to Tech and verify toolkit exact positions (`editor/editor_players.rs:691-733`)
     screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
     let probed_tech = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let find_rect = |key: &str| {
@@ -530,7 +530,7 @@ fn emitted_subscreen_events_are_valid_scenario_editor_events() {
         .iter()
         .any(|a| matches!(a, Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas))));
     let actions = screen.update(Message::CenterOnArea);
-    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)));
+    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)));
 }
 
 #[test]
@@ -614,11 +614,11 @@ fn player_pages_dispatch_typed_selections_including_the_tech_tree() {
 struct PlayersPageHost(FakeSubscreensHost, usize);
 
 impl EditorSubscreensHost for PlayersPageHost {
-    fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+    fn diplomacy_grid(&mut self) -> Option<(crate::editor::editor_players::DiplomacyGrid, usize)> {
         if !self.0.visible.contains(&CTL_PLAYERS_DIPLOMACY_BASE) {
             return None;
         }
-        let mut grid = crate::screens::editor_players::DiplomacyGrid::default();
+        let mut grid = crate::editor::editor_players::DiplomacyGrid::default();
         grid.toggle(CTL_PLAYERS_DIPLOMACY_BASE);
         grid.hide_sprites_for_test();
         Some((grid, 3))
@@ -650,7 +650,7 @@ impl EditorSubscreensHost for PlayersPageHost {
     fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<DiplomaticStance> {
         self.0.diplomacy_stance(a, b)
     }
-    fn game_options(&mut self) -> Option<crate::screens::editor_players::options::GameOptions> {
+    fn game_options(&mut self) -> Option<crate::editor::editor_players::options::GameOptions> {
         self.0.options
     }
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
@@ -957,7 +957,7 @@ fn live_players_host(page: usize) -> PlayersPageHost {
     h.diplomacy.insert((0, 2), DiplomaticStance::Enemy);
     h.diplomacy.insert((1, 2), DiplomaticStance::Enemy);
     // These rules place the 500 limit at x=640 in the original fixture.
-    let mut options = crate::screens::editor_players::options::GameOptions::new(0, [100, 1160, 500, 0]);
+    let mut options = crate::editor::editor_players::options::GameOptions::new(0, [100, 1160, 500, 0]);
     options.checks[1] = true;
     h.options = Some(options);
     PlayersPageHost(h, page)
@@ -1044,7 +1044,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
     // the toolbar is the editor form's
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Save)),
-        vec![Action::ScenarioEvent(crate::screens::scenario_editor::EE_SCREENS_SE_SAVE_SCENARIO)]
+        vec![Action::ScenarioEvent(crate::editor::scenario_editor::EE_SCREENS_SE_SAVE_SCENARIO)]
     );
 }
 

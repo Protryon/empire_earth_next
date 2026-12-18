@@ -1,0 +1,62 @@
+//! Commands from the single-player random map screen. The UI can choose a
+//! setting or player row, but cannot pair it with an unrelated event number.
+
+/// One of the rows shown in the single-player lobby.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seat(u8);
+
+impl Seat {
+    pub const COUNT: usize = 8;
+
+    pub fn new(index: usize) -> Option<Self> {
+        (index < Self::COUNT).then_some(Self(index as u8))
+    }
+
+    pub fn index(self) -> u32 {
+        u32::from(self.0)
+    }
+}
+
+/// A choice with a zero-based line, translated to its game value by the
+/// lobby rules (e.g. citizen count, unit step and selectable variants).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    PlayerType(Seat),
+    Team(Seat),
+    Citizens(Seat),
+    Engine(Seat),
+    MapSize,
+    MapType,
+    Resources,
+    EpochStart,
+    EpochEnd,
+    UnitLimit,
+    Wonders,
+    Variant,
+    Difficulty,
+    Speed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flag {
+    RevealMap,
+    CustomCivs,
+    LockTeams,
+    LockSpeed,
+    CheatCodes,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    Start,
+    Cancel,
+    CycleColor { seat: Seat, back: bool },
+    Select { choice: Choice, line: u32 },
+    Set { flag: Flag, checked: bool },
+}
+
+impl Command {
+    pub(crate) fn plays_click_sound(self) -> bool {
+        matches!(self, Self::Start | Self::Cancel | Self::CycleColor { .. })
+    }
+}

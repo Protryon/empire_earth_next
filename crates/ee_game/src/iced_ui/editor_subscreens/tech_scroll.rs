@@ -1,6 +1,6 @@
 //! The two technology lists share a 443-pixel scroll bar and a 20-pixel thumb.
 use super::scroll::{ListScroll, ListScrollCall, ListTrack};
-use crate::screens::editor_players::tech::{Lists, Side, TechList};
+use crate::editor::editor_players::tech::{Lists, Side, TechList};
 
 fn track(side: Side) -> ListTrack {
     ListTrack { x: if side == Side::Enabled { 474 } else { 774 }, y: 77, height: 443, shown: TechList::SHOWN }
