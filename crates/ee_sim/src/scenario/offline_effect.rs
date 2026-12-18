@@ -594,6 +594,8 @@ enum Call {
     Select(TimedEffect, PlayerChoice),
     Resource(TimedEffect, PlayerId, SetAttribute),
     #[cfg(not(test))]
+    CancelStormRoutes(crate::world::environment::WeatherChange),
+    #[cfg(not(test))]
     Selection {
         effect: TimedEffect,
         player: u64,
@@ -708,6 +710,14 @@ impl TimedEffect {
                 } else if e.mType == 5 {
                     if !world.storms.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    }
+                    // A capture needs the live effect after delivery. Earlier
+                    // outputs can also replace the installed storm manager.
+                    // Otherwise keep the toggle in the scheduler's borrow and
+                    // only yield when a live route must be cancelled.
+                    if !world.shared.recording.active() && !world.has_outputs() {
+                        let pending = ScenarioEdit::new(world, None).change_weather(e.mIsOn);
+                        return Ok(pending.map(|change| EffectCall(Call::CancelStormRoutes(change))));
                     }
                 } else if e.mType == 2 && e.mPlayerAction == 1 {
                     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
@@ -958,6 +968,11 @@ impl EffectCall {
                 players.drawn =
                     Some((slot, SetAttribute { attribute: shared.random.generate_int(2, 6) as u32, ..request }));
                 Some(effect)
+            }
+            #[cfg(not(test))]
+            Call::CancelStormRoutes(change) => {
+                crate::world::outputs::MediaRequest::scenario_weather(change.finish(_owner)).submit(_owner);
+                None
             }
             #[cfg(not(test))]
             Call::Selection { effect, player, copy } => {

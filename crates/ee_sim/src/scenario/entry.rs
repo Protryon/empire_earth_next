@@ -817,17 +817,11 @@ pub mod game {
             use crate::scenario::{effect::TimedEffect, round::RoundError, trigger_members::OfflineTrigger};
             let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
             let manager = self.victory.manager;
-            let loading = owner
-                .inspect(|world| {
-                    inputs.population = inputs.population.or(world.population_rules);
-                    world.scenario().manager(manager).map(|m| m.fields.mB234)
-                })
-                .ok_or(RoundError::MissingManager)?;
-            if !loading {
-                return Ok(());
+            enum SavedWork {
+                Unload { player: u64, class: i32 },
+                Media(StartupStep),
+                Replay(Option<crate::scenario::effect::EffectCall>),
             }
-            // Even with no renderer, creation media can select a random
-            // player. Preserve the live cursor and release before each draw.
             let scene = v::ScenarioContext {
                 inputs,
                 offline: Some(OfflineTrigger {
@@ -844,24 +838,33 @@ pub mod game {
                 ..Default::default()
             };
             let mut startup = Startup { scene, ctx: Default::default(), media: None, replay: None };
-            let mut release = startup.prepare_media();
-            while let Some(media) = owner.update(|world| release.resume(world.scenario_mut())) {
-                crate::units::host_fwd::player_class_media(
-                    owner,
-                    scene.player(media.mPlayer as u32 as usize).unwrap_or(0),
-                    media.mUnitClass,
-                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                );
-            }
-            while let Some(step) = owner.update(|world| startup.next_media(world.scenario_mut())) {
-                startup.apply(step);
-            }
-
+            let mut starting = true;
+            let mut release = Some(startup.prepare_media());
             let mut replay = mc::PendingReplay::new(manager);
             let mut pending = None;
             loop {
+                // Empty media passes lead directly into pending replay. Only
+                // release the world for a player draw, media, effect or output.
                 let call = owner.update(|world| -> Result<_, RoundError> {
-                    world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
+                    let state = world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
+                    if starting {
+                        if !state.fields.mB234 {
+                            return Ok(Break(()));
+                        }
+                        starting = false;
+                        inputs.population = inputs.population.or(world.population_rules);
+                        startup.scene.inputs = inputs;
+                    }
+                    if let Some(cursor) = &mut release {
+                        if let Some(media) = cursor.resume(world.scenario_mut()) {
+                            let player = v::roster_player(world, None, media.mPlayer).map_or(0, |p| p.handle());
+                            return Ok(Continue(SavedWork::Unload { player, class: media.mUnitClass }));
+                        }
+                        release = None;
+                    }
+                    if let Some(step) = startup.next_media(world.scenario_mut()) {
+                        return Ok(Continue(SavedWork::Media(step)));
+                    }
                     loop {
                         world.bind_offline_round(Some(self.victory));
                         let effect =
@@ -877,14 +880,21 @@ pub mod game {
                             )
                             .map_err(RoundError::Effect)?;
                         if next.is_some() || world.has_outputs() {
-                            return Ok(Continue(next));
+                            return Ok(Continue(SavedWork::Replay(next)));
                         }
                     }
                 })?;
                 match call {
                     Break(()) => return Ok(()),
-                    Continue(None) => {}
-                    Continue(Some(boundary)) => pending = boundary.run(owner, shared, inputs),
+                    Continue(SavedWork::Unload { player, class }) => crate::units::host_fwd::player_class_media(
+                        owner,
+                        player,
+                        class,
+                        crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                    ),
+                    Continue(SavedWork::Media(step)) => startup.apply(step),
+                    Continue(SavedWork::Replay(None)) => {}
+                    Continue(SavedWork::Replay(Some(boundary))) => pending = boundary.run(owner, shared, inputs),
                 }
             }
         }
