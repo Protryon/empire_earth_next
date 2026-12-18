@@ -195,7 +195,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
         let publication = publish(&mut world, &header);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.shared.clock.saved() });
-        world.shared.clock.publish();
+        world.publish_clock();
         for slot in 1..=2 {
             let mut player = Box::<Player>::default();
             player.rts.mPlayerID = slot;
@@ -1264,7 +1264,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).cast();
     world.set_player(PlayerId::new(1).unwrap(), human);
     world.storms.install_manager(1);
-    world.shared.clock.publish();
+    world.publish_clock();
     let store = world.scenario_mut();
     let id = store.new_manager();
     header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);

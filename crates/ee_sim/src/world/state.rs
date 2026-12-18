@@ -115,8 +115,9 @@ pub struct World {
     /// The active standalone round owns the cinematic flag. Keep only its
     /// generational manager ID here so nested gameplay sees transitions too.
     pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
-    /// Templates outlive individual matches. Effects are released by the ordered teardown.
+    /// Gameplay time is owned exclusively by this match.
     pub(crate) timing: crate::units::physics_save::ClockState,
+    pub(crate) clock_spare: Option<std::sync::Arc<crate::units::physics_save::ClockState>>,
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
     pub(crate) llm: crate::ai::llm::Client,
@@ -295,6 +296,7 @@ impl World {
             native_restore: false,
             standalone_cinematic: None,
             timing: Default::default(),
+            clock_spare: None,
             shared,
             published_rts: None,
             ai_session,

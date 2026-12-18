@@ -119,11 +119,11 @@ fn note_finishes_on_its_original_step_source_and_stream() {
     let mut second = crate::World::new();
     let bytes = recorded_on("class-body", first.shared.recording.clone(), |owner| {
         let diagnostics = Default::default();
-        first.shared.clock.publish();
+        first.publish_clock();
         let pending = Note::for_session(1, &diagnostics, owner);
         let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |other| {
             let other_diagnostics = Default::default();
-            second.shared.clock.publish();
+            second.publish_clock();
             second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
                 mNumTicksDone: 55,
                 ..second.shared.clock.saved()

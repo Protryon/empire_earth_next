@@ -137,7 +137,7 @@ mod tests {
             mGameTime: i32::MAX,
             ..world.shared.clock.saved()
         });
-        world.shared.clock.publish();
+        world.publish_clock();
         assert!(tree.created(&mut world, created).is_none());
         let renewal = i32::MAX.wrapping_add(expected.generate_int(125_000, 275_000));
         assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, renewal as u32);

@@ -178,7 +178,7 @@ fn each_wheel_updates() {
         [1.0, 2.0, 0.0, 1.0].map(|radius| EeUnitsWheel { radius, angle: 1.0, ..Default::default() }).to_vec();
     let (id, handle) = w.units_mut().insert(unit, false);
     w.set_physics_rate(2, 1.);
-    w.shared.clock.publish();
+    w.publish_clock();
     let mut h = Mock::default();
     update_wheels(&mut h, handle);
     assert_eq!(h.edits.len(), 1);

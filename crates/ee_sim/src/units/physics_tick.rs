@@ -515,7 +515,7 @@ mod tests {
         let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
         let session = store.shared();
         let clock = &session.clock;
-        clock.publish();
+        store.update(crate::World::publish_clock);
         let during_start = Arc::downgrade(&store);
         session.random.set_trace(Some(Arc::new(move |_, _| {
             during_start.upgrade().unwrap().update(|world| {

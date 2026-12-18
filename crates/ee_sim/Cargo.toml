@@ -21,6 +21,7 @@ parking_lot = "0.12"
 # The AI manifest reader is provided by callers. Keep serde_json out of the production library.
 serde = "1.0.229"
 mlua-sys = { version = "0.13", default-features = false, features = ["lua55", "vendored"] }
+arc-swap = "1.9.2"
 
 [dev-dependencies]
 ee_models = { path = "../ee_models", features = ["gltf"] }

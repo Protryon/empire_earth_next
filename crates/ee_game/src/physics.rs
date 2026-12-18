@@ -178,7 +178,7 @@ impl EePhysicsObject {
             self.owner.update(std::panic::Location::caller(), ee_sim::World::retire_clock);
         } else {
             // A detached physics object must not clear another world's pending load.
-            self.shared.clock.retire();
+            self.shared.clock.retire_detached();
         }
         self.members.mSaveGameLock.set(None);
         #[cfg(not(test))]

@@ -2216,7 +2216,7 @@ mod tests {
         use DaylightCommand::{Snap, Toggle};
         let mut world = crate::World::new();
         let clock = world.shared.clock.clone();
-        clock.publish();
+        world.publish_clock();
         let mut saved = world.physics_snapshot(None);
         saved.mTimeOfDayStep = 0.007;
         saved.mTimeOfDayRuns = true;
@@ -2911,7 +2911,7 @@ mod tests {
                 let mut saved = world.physics_snapshot(None);
                 saved.mGameTime = now;
                 world.install_legacy_physics(saved);
-                world.shared.clock.publish();
+                world.publish_clock();
             });
             run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[]);
         }

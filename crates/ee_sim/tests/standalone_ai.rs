@@ -304,7 +304,7 @@ fn session_with_module(
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&units)));
     if publication.is_some() {
         world.set_physics_rate(2, 1.);
-        world.shared.clock.publish();
+        world.publish_clock();
     } else {
         world.set_standalone_rate(2, 1.);
     }
@@ -3055,7 +3055,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
         };
         roster.install(&mut world).unwrap();
         world.set_standalone_rate(1, 1.);
-        world.shared.clock.publish();
+        world.publish_clock();
         Arc::new(WorldStore::new(world))
     }
 

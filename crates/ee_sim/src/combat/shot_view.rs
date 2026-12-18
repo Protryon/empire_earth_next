@@ -679,7 +679,7 @@ mod tests {
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 16);
         live.set_physics_rate(10, 1.);
-        live.shared.clock.publish();
+        live.publish_clock();
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 116);
         live.retire_clock();

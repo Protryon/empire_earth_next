@@ -428,7 +428,7 @@ impl Driver {
             s.mTimeOfDayStep = -0.002;
             s.mResourceTimerPending = true;
             world.install_legacy_physics(s);
-            world.shared.clock.publish();
+            world.publish_clock();
         }
         let store = WorldStore::new(world);
         if fresh {
