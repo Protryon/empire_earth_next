@@ -241,13 +241,15 @@ def close_lobby_dialog(g, kind, cancel_key):
 def capture_lan_name_port(g):
     """Open, capture and cancel the name and port dialogs on the Options tab."""
     g.iclick('lan_opt_user_add', 'Add (LAN name)')
-    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'lan_name', 'the LAN name dialog', 30)
-    time.sleep(1)
+    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'lan_name' and lobby_view(g.raw()) == 'lan_name',
+                 'the LAN name dialog and its widgets', 30)
+    fixture_game.wait_iced_synced(g, 'LAN name drawn')
     g.capture('dialog-lan-name', view=lobby_view)
     close_lobby_dialog(g, 'lan_name', 'lobby_lan_name_cancel')
     g.iclick('lan_opt_change_port', 'Change (LAN port)')
-    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'lan_port', 'the LAN port dialog', 30)
-    time.sleep(1)
+    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'lan_port' and lobby_view(g.raw()) == 'lan_port',
+                 'the LAN port dialog and its widgets', 30)
+    fixture_game.wait_iced_synced(g, 'LAN port drawn')
     g.capture('dialog-lan-port', view=lobby_view)
     close_lobby_dialog(g, 'lan_port', 'lobby_lan_port_cancel')
 
