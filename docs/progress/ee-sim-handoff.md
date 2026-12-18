@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 266, 2026-12-18. Simulation checkpoint `d523d89e6b`. Fetch `origin/rust`
+Round 268, 2026-12-18. Simulation checkpoint `2a429260ce`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -189,6 +189,7 @@ removed from the count before measuring round 65.
 | 261–262 (`1bd31cc0da`) | 0 | 0 | 0 | 0 | 0 |
 | 263–264 (`423f5c3698`) | 0 | 0 | 0 | 0 | 0 |
 | 265–266 (`d523d89e6b`) | 0 | 0 | 0 | 0 | 0 |
+| 267–268 (`2a429260ce`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -676,6 +677,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 261–262 | 24 | 47 | 71 | 1,127 |
 | 263–264 | 23 | 47 | 70 | 1,127 |
 | 265–266 | 23 | 47 | 70 | 1,127 |
+| 267–268 | 21 | 45 | 66 | 1,125 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1988,6 +1990,32 @@ checksums alone missed the difference. Pass the archive source through
 startup so only fresh starts reset engines. Preserve the saved RNG stream
 without adding compensating draws.
 
+## Rounds 267–268
+
+The compiler found 21 direct inspections, 42 updates and three prepared
+updates. Count the five timer calls separately when expanding helper
+boundaries. The four removed direct sites came from three changes.
+
+* Herd grazing and exit share a terrain walk. A resolved edge point can
+  check its corners in the same read. A draw can replace the map, so read
+  the corners again after delivering it.
+* Disasters and unit spells now share one active-slot validation and
+  commit path. Each still writes its own subset of fields. This removes
+  duplicate code without changing the number of gameplay calls.
+* The area timer begins the first sweep in its own borrow when the output
+  queue is empty. Deliver pending path outputs first. Check the clock on
+  every resumption so an old sweep cannot overwrite a replacement world.
+  Leave the shift timer after the sweep because delivery can change it.
+
+Of the 66 sites, 29 are in units, ten in tech, seven each in world and
+scenario, five in astar, three each in cp and app, and one each in netmsg
+and combat. All helper counts matched the round 264 audit. In particular,
+`UnitStep::for_owner` still has 147 callers. Review cargo, goal handling
+and path dispatch with the expanded counts before changing shared helpers.
+Preserve callbacks that replace a map, publish a roster or modify a clock.
+Do not combine the acquisition before detached path work with publication
+after it. They validate different session states.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2048,6 +2076,17 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 267–268 evidence.** Linux simulation tests passed 5,698 with
+one ignored. All eight saves passed both the initial portable checks and
+the batch 16 restart through batch 19. Windows x64 cross-target Clippy
+and the unsafe ratchet passed. Learning #0 matched all 114 communications
+ticks on the three-way campaign check. The 2,100-second save matched
+all 686 remaining ticks. Seed 2 units, calamity, oracle, effects and
+groups matched 311 C++ digests. Another 29 records matched round 159.
+The live tour, two-AI game and lobby LAN game passed. The Linux workspace
+gate passed 10,112 tests with eight ignored, both standalone fixtures,
+Clippy and formatting.
 
 **Rounds 265–266 evidence.** The Linux workspace gate passed 10,109 tests
 with eight ignored. Linux simulation tests passed 5,695 with
