@@ -332,29 +332,33 @@ pub(crate) fn open_call<'a>(
 }
 
 /// Keep the scope local while the manager remains available to callbacks.
-#[cfg(not(test))]
 pub(super) fn bounded<I, R>(
     owner: &dyn GameWorld,
     kind: u32,
     unit: u64,
+    tiles: [(i32, i32); 2],
     select_map: impl FnOnce(&crate::World) -> (u64, I),
     inputs: impl FnOnce(u32, &mut Record),
-    search: impl FnOnce(&mut dyn PathHost, u64, Option<&mut Record>) -> R,
+    search: impl FnOnce(&mut dyn PathHost, super::pm_bounded::BoundedRoute, Option<&mut Record>) -> R,
 ) -> (I, Option<R>) {
-    let ((map, input), prepared) = prepare_path_with_input(
+    let ((route, input), prepared) = prepare_path_with_input(
         owner,
-        |world| select_map(world),
+        |world| {
+            let (map, input) = select_map(world);
+            let route = world.path_manager.as_ref().map(|_| super::pm_bounded::BoundedRoute::read(world, map, tiles));
+            (route, input)
+        },
         |world, m, host, _| {
             open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
         },
     );
-    let Some(Prepared { mut host, queues }) = prepared else {
+    let (Some(route), Some(Prepared { mut host, queues })) = (route, prepared) else {
         return (input, None);
     };
     let Some(mut scope) = queues.and_then(|(_, scope)| scope) else {
-        return (input, Some(search(&mut host, map, None)));
+        return (input, Some(search(&mut host, route, None)));
     };
-    let result = search(&mut host, map, Some(&mut scope.rec));
+    let result = search(&mut host, route, Some(&mut scope.rec));
     if scope.installation.as_ref().is_some_and(|w| w.strong_count() == 0) {
         return (input, Some(result));
     }
