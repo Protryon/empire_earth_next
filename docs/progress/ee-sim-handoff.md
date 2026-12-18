@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 270, 2026-12-18. Simulation checkpoint `a5d725645c`. Fetch `origin/rust`
+Round 274, 2026-12-18. Simulation checkpoint `8610ad295b`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -191,6 +191,7 @@ removed from the count before measuring round 65.
 | 265–266 (`d523d89e6b`) | 0 | 0 | 0 | 0 | 0 |
 | 267–268 (`2a429260ce`) | 0 | 0 | 0 | 0 | 0 |
 | 269–270 (`a5d725645c`) | 0 | 0 | 0 | 0 | 0 |
+| 271–274 (`8610ad295b`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -680,6 +681,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 265–266 | 23 | 47 | 70 | 1,127 |
 | 267–268 | 21 | 45 | 66 | 1,125 |
 | 269–270 | 17 | 45 | 62 | 1,117 |
+| 271–274 | 17 | 46 | 63 | 1,113 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -2054,6 +2056,37 @@ group and concrete store counts stayed flat. These layers overlap.
   In particular the aircraft's yaw rate comes from before following its
   carrier, while position and scale must use the pose afterward.
 
+## Rounds 271–274
+
+Direct sites rose by one. Six calls to `draw_phase` replace five prepared
+edits and add one waypoint delivery site. The other sites are 17 reads,
+37 updates and three prepared edits. Use the round 271 scanner or newer
+for both revisions. The separate helper counts overlap with direct calls.
+
+| Helper | Round 270 | Round 274 |
+| --- | ---: | ---: |
+| UnitStep::for_owner | 136 | 123 |
+| with_unit_in | 22 | 21 |
+| scenario records | 35 | 33 |
+| tech edit_in | 17 | 16 |
+| cp.select | 29 | 23 |
+| read_goal | 25 | 22 |
+| class map_records | 40 | 39 |
+| stored read_records | 11 | 10 |
+| goal commit_for | 52 | 50 |
+| unit records | 63 | 60 |
+| group inspect | 20 | 18 |
+| group update_world | 45 | 41 |
+| selection read_for | 14 | 13 |
+
+Group removal can unlink and release a member in one edit. The final
+release and notices can run other gameplay, so the next slot is resolved
+afterwards. Unit conversion keeps its original roster while scanning
+later hotkey groups. AI housing retains its original search radius through
+a morale recount. Combat resolves firing positions after reach callbacks.
+Contagion admission uses the same borrowed implementation in fixtures and
+production. Capture boundaries still separate contact, path and hit work.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2114,6 +2147,18 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 271–274 evidence.** At `8610ad295b` the Linux workspace gate
+passed 10,146 tests with eight ignored, including separate 4,096-tick
+standalone server, scenario and physics checks. The simulation run passed
+5,736 with one ignored. The scanner tests, unsafe ratchet, Linux release
+build and Windows x64 cross-target Clippy passed. Native Windows was
+unavailable. All eight portable saves passed the initial check and batch
+16 restart through batch 19. Learning #0 matched 114 communications ticks.
+The 2,100-second save matched the remaining 686 ticks. Seven seed-2
+profiles (units, scenario, oracle, effects, groups, calamity and missile)
+matched 343 C++ digests and 211 round 159 records. The live tour, two-AI
+game and LAN passed. Both LAN peers finished at physics tick 2,754.
 
 **Rounds 269–270 evidence.** At `a5d725645c`, 5,712 simulation tests
 passed with one ignored. All eight saves passed the initial portable check
