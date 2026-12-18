@@ -123,11 +123,11 @@ fn check_store(owner: &dyn GameWorld, store: &WorldStore) -> Result<(), &'static
     Ok(())
 }
 
-enum Start<'s> {
+enum Start<'s, 'store: 's> {
     Prepared(TurnInput<'s>),
     Offline {
-        store: &'s Arc<WorldStore>,
-        publication: &'s mut Option<crate::world::WorldRead<'s>>,
+        store: &'store Arc<WorldStore>,
+        publication: &'s mut Option<crate::world::WorldRead<'store>>,
         time: u32,
         processed: i32,
         scripts: Option<Scripts<'s>>,
@@ -142,7 +142,7 @@ pub struct Decisions<'w, 's> {
 }
 
 impl<'w, 's> Decisions<'w, 's> {
-    fn begin(mut self, start: Start<'s>) -> Result<Option<Self>, Error> {
+    fn begin(mut self, start: Start<'s, '_>) -> Result<Option<Self>, Error> {
         match self.advance(Some(start))? {
             Advance::Work => Ok(Some(self)),
             Advance::Done => Ok(None),
@@ -150,7 +150,7 @@ impl<'w, 's> Decisions<'w, 's> {
         }
     }
 
-    fn advance(&mut self, initial: Option<Start<'s>>) -> Result<Advance, Error> {
+    fn advance(&mut self, initial: Option<Start<'s, '_>>) -> Result<Advance, Error> {
         self.owner.update(|world| {
             if let Some(start) = initial {
                 let input = match start {
