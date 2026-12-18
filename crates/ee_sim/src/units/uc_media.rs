@@ -46,12 +46,13 @@ impl ClassSource {
             Self::Handle(class) => classes.by_handle(class)?,
             Self::Slot(index) => classes.get(crate::ids::ClassId::new(u16::try_from(index).ok()?))?,
         };
-        Some(ClassMediaWork { shared: world.shared.clone(), links: class.links, load })
+        Some(ClassMediaWork { shared: world.shared.clone(), links: class.links, load, data: world.data().clone() })
     }
 }
 
 /// One editor media operation, detached from the player and class tables.
 pub struct ClassMediaWork {
+    data: std::sync::Arc<ee_data::tables::SimulationData>,
     pub(super) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     pub(super) links: EeUnitsUnitClassLinks,
     pub(super) load: bool,
@@ -60,13 +61,13 @@ pub struct ClassMediaWork {
 #[cfg(not(test))]
 impl ClassMediaWork {
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let Self { shared, links, load } = self;
+        let Self { shared, links, load, data } = self;
         assets(&links, load, |asset, load| {
             match asset {
                 Asset::Sound(sound) => shared.sounds.load_media(owner, sound.raw(), load),
                 Asset::Model(model) => shared.object_media(owner, model.raw(), load),
                 Asset::Button(button) => {
-                    button.load_media(&shared.data(), load);
+                    button.load_media(&data, load);
                 }
             };
         })
@@ -192,7 +193,7 @@ impl super::player::PlayerQuery for ClassAssets {
 pub(super) enum ClassMedia {
     Priest { class: u64 },
     Base(BaseMedia),
-    Buttons { human: bool, tree: Option<crate::ids::TechTreeId>, research: Vec<i32>, commands: [u32; 9] },
+    Buttons(ResearchButtons),
 }
 
 impl ClassMedia {
@@ -214,7 +215,7 @@ impl ClassMedia {
         let tree = world.player_id_of_addr(player as usize).and_then(|id| world.player(id)?.objects.mTechnologies);
         let research = if tree.is_some() { class.research_technologies().to_vec() } else { Vec::new() };
         let human = super::player_kind::kind_of(world, player) == super::player_kind::EeUnitsPlayerKindTag::Human;
-        Some(Self::Buttons { human, tree, research, commands: class.fields.mCommands })
+        Some(Self::Buttons(ResearchButtons::new(world.data().clone(), human, tree, research, class.fields.mCommands)))
     }
 
     #[cfg(not(test))]
@@ -233,9 +234,7 @@ impl ClassMedia {
                 shared.graphic_effects.load(owner, &shared.graphics, fx, load, false);
             }
             Self::Base(base) => base_media(owner, shared, base, player, load),
-            Self::Buttons { human, tree, research, commands } => {
-                return Some(ResearchButtons::new(shared.data(), human, tree, research, commands));
-            }
+            Self::Buttons(buttons) => return Some(buttons),
         }
         None
     }

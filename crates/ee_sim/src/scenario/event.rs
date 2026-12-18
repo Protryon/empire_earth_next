@@ -211,6 +211,7 @@ pub struct EventMedia {
     pub target: ClassMedia,
     pub upgrade: StatsHandle,
     pub old_model: u64,
+    pub model: Option<NonZeroUsize>,
 }
 
 /// Resolve the class, its latest applicable media effect, and the player's
@@ -236,7 +237,8 @@ impl crate::units::player::PlayerQuery for MediaTarget<'_> {
         let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?;
         let upgrade = StatsHandle::from_u64(upgrade)?;
         let old_model = world.upgrade(upgrade.raw_u64()).map_or(0, |u| u.model_handle());
-        Some(EventMedia { target: ClassMedia::read(world, player, class), upgrade, old_model })
+        let model = NonZeroUsize::new(world.data().media_handle(self.effect.mMediaIndex as u32 as usize));
+        Some(EventMedia { target: ClassMedia::read(world, player, class), upgrade, old_model, model })
     }
 }
 
@@ -592,7 +594,6 @@ pub trait EventEffects {
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize);
     fn refresh_group(&mut self, group: usize);
     fn background(&mut self);
-    fn model(&mut self, index: u32) -> Option<NonZeroUsize>;
     fn swap_graphic(&mut self, progress: AnimationProgress, old: u64, model: NonZeroUsize);
     fn obsolete(&mut self, target: TreeTarget<i32>);
     fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32);
@@ -1088,7 +1089,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 self.h.obsolete(target);
                 0
             }
-            EventAction::UnitModel(media) => self.unit_model(&e, p, media),
+            EventAction::UnitModel(media) => self.unit_model(p, media),
             EventAction::RefreshBackground => {
                 self.h.background();
                 if p == self.h.current_player() {
@@ -1130,9 +1131,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitModel`.
-    fn unit_model(&mut self, e: &EeScenarioEvEffect, p: u64, media: EventMedia) -> i32 {
-        let EventMedia { target, upgrade, old_model: old } = media;
-        let Some(model) = self.h.model(e.mMediaIndex as u32) else { return 9 };
+    fn unit_model(&mut self, p: u64, media: EventMedia) -> i32 {
+        let EventMedia { target, upgrade, old_model: old, model: Some(model) } = media else { return 9 };
         let class = target.class.handle;
         if let Some(slot) = target.active {
             self.h.class_media(slot, MediaSlot::Model, model);

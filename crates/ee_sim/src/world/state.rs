@@ -234,10 +234,10 @@ impl World {
     }
 
     /// Install between database phases, before any tick consumes these rows.
-    /// The same snapshot is published to out-of-arena callbacks and retained
-    /// across match resets. Existing readers can finish on their old snapshot.
+    /// World retains the tables across match resets. Work already admitted
+    /// can finish on its own snapshot. The UI needs only its display interval.
     pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
-        *self.shared.data.write().unwrap_or_else(|e| e.into_inner()) = data.clone();
+        self.shared.ui.set_chat_time(super::ui_posts::chat_time(&data));
         self.data = data;
         self.reload_range = None;
     }
@@ -288,7 +288,7 @@ impl World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
-            data: shared.data(),
+            data: Default::default(),
             standalone_options: None,
             standalone_variant: 0,
             native_restore: false,
@@ -1087,17 +1087,16 @@ mod tests {
         let mut second = World::new();
         first.install_data(rows(1.25));
         second.install_data(rows(7.0));
-        let retained = first.shared.data();
+        let retained = first.data().clone();
         let rule = RuleNumber::world(0, 0);
         first.clear();
         assert!(Arc::ptr_eq(&retained, first.data()));
         first.reload_range = Some((1.0, 2.0));
         first.install_data(rows(3.0));
         assert!(first.reload_range.is_none());
-        assert!(Arc::ptr_eq(first.data(), &first.ai_session().shared.data()));
         assert_eq!(retained.rule_float(&rule), 1.25);
-        assert_eq!(first.shared.data().rule_float(&rule), 3.0);
-        assert_eq!(second.ai_session().shared.data().rule_float(&rule), 7.0);
+        assert_eq!(first.data().rule_float(&rule), 3.0);
+        assert_eq!(second.data().rule_float(&rule), 7.0);
     }
 
     #[test]
