@@ -1,4 +1,4 @@
-//! The combat queries' C++ entry points (EECombatGoals.cpp's `EECombatWorld`, `EECombatComputeDamage`,
+//! The combat queries' C++ entry points (EECombatGoals.cpp's `EECombatWorld`,
 //! `EECombatAttackPosition`, `EECombatFindDropLocation`, `EECombatHitDistanceSquared`, `EECombatIsSeenBy`,
 //! `EECombatIsInReach`, `EECombatIsStillReachable`, `EECombatIsGateClosed`,
 //! `EECombatHealInRange`, `EECombatIsEnemyWithinRange`): each built the call's query context and host and called
@@ -10,6 +10,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(test)]
 use crate::combat::damage::EeCombatDamageCall;
 
 /// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
@@ -100,6 +101,7 @@ pub const EE_COMBAT_XA_AREA_DAMAGE: u32 = 4;
 pub trait Queries {
     #[cfg(test)]
     fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
+    #[cfg(test)]
     fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool;
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
     fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32;
@@ -269,6 +271,7 @@ pub(crate) fn near_old_in(
     Measurement { accepted, tag: CBFS, bytes }
 }
 
+#[cfg(test)]
 /// `EECombatComputeDamage`: the amount written only when the call answers true.
 #[allow(clippy::too_many_arguments)]
 pub fn compute_damage<Q: Queries + ?Sized>(
@@ -441,11 +444,6 @@ mod game {
     }
 
     impl Queries for Game<'_> {
-        fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool {
-            with(self.world, (unit, 0), class, |h| {
-                crate::combat::damage::ee_combat_compute_damage(call, unit, target, h)
-            })
-        }
         fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64 {
             with(self.world, (unit, 0), 0, |h| crate::combat::leaves::host_find_drop_location(unit, target, h, point))
         }
@@ -459,35 +457,6 @@ mod game {
 }
 
 // Internal entry points (each the query's whole body over `game::Game`).
-
-/// `EECombatComputeDamage(form, unit, target, attack, ammo, weapon, friendly, outAmount)` (`class` the unit's)
-#[cfg(not(test))]
-#[allow(clippy::too_many_arguments)]
-pub fn cgq_compute_damage(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    form: i32,
-    unit: u64,
-    target: u64,
-    class: u64,
-    attack: f32,
-    ammo: i32,
-    weapon: i32,
-    friendly_factor: f32,
-    out_amount: &mut i32,
-) -> bool {
-    compute_damage(
-        &mut game::Game::for_owner(owner),
-        form,
-        unit,
-        target,
-        class,
-        attack,
-        ammo,
-        weapon,
-        friendly_factor,
-        out_amount,
-    )
-}
 
 #[cfg(not(test))]
 pub fn find_drop_location_for(
