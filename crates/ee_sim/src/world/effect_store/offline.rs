@@ -267,14 +267,19 @@ impl crate::World {
                 if self.offline_projectiles.is_none() && !self.standalone_match() {
                     return;
                 }
-                let Some(kind) =
-                    self.shared.graphic_effects.read(request.graphic_effect as usize, |row| row.fields.mKind)
+                let Some((kind, duration)) = self
+                    .shared
+                    .graphic_effects
+                    .read(request.graphic_effect as usize, |row| (row.fields.mKind, row.fields.mDuration))
                 else {
                     return;
                 };
                 let attachment = match kind {
                     0xd => Attachment::Glow,
                     0x29 => Attachment::Farm,
+                    0x2e => Attachment::Particle { age: 0., last_time: self.shared.clock.saved().mGameClock, duration },
+                    0x3a => Attachment::Emitter { time: 0. },
+                    0x3e => Attachment::Damage { finished: false, children: Default::default() },
                     _ => return,
                 };
                 if self.units().id_of_handle(unit).is_none() || request.admission(self).is_none_or(|plan| !plan.create)

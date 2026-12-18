@@ -836,3 +836,31 @@ fn healing_a_saved_damage_controller_drains_both_emitters_on_the_following_tick(
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
     assert_eq!(holders(), 1);
 }
+
+#[test]
+fn unit_effects_keep_their_generations_before_and_after_server_startup() {
+    for started in [false, true] {
+        let (mut world, [(source, unit), _]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        let handles = [6, 7, 8, 9, 10].map(|index| world.create_effect(icon(&world, index, unit)).handle);
+        assert!(handles.iter().all(|handle| !handle.is_none()));
+        world.start_offline_projectiles();
+        drop(world.take_outputs());
+        assert_eq!(world.units().holders(source), Some(6));
+        let checkpoint = world.checkpoint_projectiles().unwrap();
+
+        let (mut resumed, [(id, _), _]) = fixture(true);
+        resumed.restore_projectiles(&checkpoint).unwrap();
+        assert_eq!(resumed.checkpoint_projectiles().unwrap(), checkpoint);
+        assert_eq!(resumed.units().holders(id), Some(6));
+        for handle in handles {
+            resumed.destroy_effect(handle);
+        }
+        queue_two_ticks(&mut resumed);
+        let store = Arc::new(WorldStore::new(resumed));
+        assert!(Server::default().step(&store, None, Turn::default()).tick.unwrap().is_some());
+        store.inspect(|w| assert_eq!(w.units().holders(id), Some(1)));
+    }
+}
