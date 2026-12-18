@@ -355,6 +355,30 @@ impl CopyPair<'_> {
         Some((goal, unload))
     }
 
+    /// Copy the links once. A last release can replace the source or the
+    /// destination before the final goal refresh and base-unit copy.
+    fn finish_copy(
+        &mut self,
+        rts: u64,
+        pending: Option<super::cu_cargo::PassengerReplacement>,
+    ) -> Option<(super::cu_cargo::PassengerReplacement, super::cu_records::FinalRelease)> {
+        let passenger = pending.or_else(|| {
+            self.copy(CopyStep::Production);
+            self.retain(Query::HomeBase);
+            self.copy(CopyStep::Container);
+            let carrier = self.retain(Query::Container);
+            (carrier != 0)
+                .then(|| super::cu_cargo::PassengerReplacement::new(carrier, self.source, self.destination.handle))
+        });
+        let step = &mut self.destination;
+        if let Some(release) = passenger.and_then(|p| p.advance(step.world)) {
+            return Some(release);
+        }
+        super::goals::refresh_both_in(step.world, step.handle);
+        super::eu_more::copy_from(step.world, step.handle, rts);
+        None
+    }
+
     /// The base is retained before copying the container, even when they
     /// point to the same unit. Never dereference a recycled arena slot.
     fn retain(&mut self, link: Query) -> u64 {
@@ -578,22 +602,25 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
         s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
     }
-    let container = copy_records(s.h, pair, |records| {
-        records.copy(CopyStep::Production);
-        records.retain(Query::HomeBase);
-        records.copy(CopyStep::Container);
-        records.retain(Query::Container)
-    });
-    if container != 0 {
-        s.h.replace_cargo_with_this(s.unit, (container, other));
-    }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(s.h.world_owner(), s.unit, |step| {
-        super::goals::refresh_both_in(step.world, step.handle);
-        super::eu_more::copy_from(step.world, step.handle, rts);
-    });
+    {
+        let mut pending = None;
+        while let Some((next, last)) = copy_records(s.h, pair, |records| records.finish_copy(rts, pending.take())) {
+            last.finish(s.h.world_owner());
+            pending = Some(next);
+        }
+    }
     #[cfg(test)]
     {
+        let container = copy_records(s.h, pair, |records| {
+            records.copy(CopyStep::Production);
+            records.retain(Query::HomeBase);
+            records.copy(CopyStep::Container);
+            records.retain(Query::Container)
+        });
+        if container != 0 {
+            s.h.replace_cargo_with_this(s.unit, (container, other));
+        }
         s.h.refresh_goals(s.unit);
         s.h.unit_copy_from(s.unit, rts);
     }

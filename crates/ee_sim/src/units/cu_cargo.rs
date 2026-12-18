@@ -1252,6 +1252,29 @@ pub(super) enum CargoTransfer {
     Relink { old: u64, new: u64 },
 }
 
+/// A replacement keeps its original carrier across passenger and container
+/// destructors. The old passenger's live container is read after its release.
+pub(super) struct PassengerReplacement {
+    carrier: u64,
+    phase: TransferStep<'static>,
+}
+
+impl PassengerReplacement {
+    pub(super) fn new(carrier: u64, old: u64, new: u64) -> Self {
+        Self { carrier, phase: TransferStep::Begin(CargoTransfer::Replace { old, new }) }
+    }
+
+    pub(super) fn advance(self, world: &mut crate::World) -> Option<(Self, super::cu_records::FinalRelease)> {
+        use std::ops::ControlFlow;
+        let carrier = self.carrier;
+        match self.phase.advance(UnitStep::for_tick(world, carrier), &mut TransferEnd::Plain) {
+            ControlFlow::Break(_) => None,
+            ControlFlow::Continue((phase, TransferCallback::Release(last))) => Some((Self { carrier, phase }, last)),
+            ControlFlow::Continue(_) => unreachable!("replacement only releases references"),
+        }
+    }
+}
+
 /// A building chooses rally orders only after the passenger's final
 /// release. Other callers only need the retained handle or the part link.
 enum TransferEnd<'a> {

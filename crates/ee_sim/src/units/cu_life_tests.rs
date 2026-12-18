@@ -1312,3 +1312,38 @@ fn missing_pulse_palette_skips_only_the_color_update() {
     assert_eq!(cx.mCloaked, 0);
     assert!(!cx.mIsTinted);
 }
+
+#[test]
+fn copied_cargo_resumes_after_release_without_retaining_the_links_twice() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut spawn = || {
+        let mut record = Box::new(crate::world::Unit::new(true));
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(record, true)
+    };
+    let (carrier, _) = spawn();
+    let (old, source) = spawn();
+    let (new, dst) = spawn();
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo.push(Some(old));
+    let previous = world.units_mut().get_mut(old).unwrap();
+    previous.complex.mContainer = Some(carrier);
+    previous.complex.mHomeBase = Some(carrier);
+    previous.unit.mResourceAmount = 10;
+    world.units_mut().set_holders(old, 1);
+    world.units_mut().set_holders(carrier, 3);
+    let (pending, release) = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source }
+        .finish_copy(source, None)
+        .expect("last passenger release");
+    assert_eq!(release.unit, source);
+    assert_eq!(world.units().holders(carrier), Some(5));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(old)]);
+    assert_eq!(world.units().get(new).unwrap().unit.mResourceAmount, 0);
+    world.units_mut().get_mut(old).unwrap().unit.mResourceAmount = 20;
+    assert!(CopyPair { destination: UnitStep::for_tick(&mut world, dst), source }
+        .finish_copy(source, Some(pending))
+        .is_none());
+    assert_eq!(world.units().holders(carrier), Some(4));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(new)]);
+    assert_eq!(world.units().get(new).unwrap().unit.mResourceAmount, 20);
+}

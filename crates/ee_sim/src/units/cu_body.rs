@@ -146,6 +146,7 @@ pub trait UnitProperties {
     fn graphic_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
     fn graphic_frame_count(&mut self, graphic: &AnimationModel, part: i64) -> u32;
     fn graphic_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
+    #[cfg(test)]
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64));
     fn unit_start_action(&mut self, other: u64, action: i64);
     #[cfg(test)]
