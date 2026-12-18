@@ -710,10 +710,11 @@ pub fn cgq_near_old_screen(
     measure_for(owner, candidate, |w, source| near_old_in(w, source, [candidate, target], range))
 }
 
-/// `EEIsInWorkReach(unit, target)` with its CBRW record
-#[cfg(not(test))]
-pub fn cgq_in_work_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-    measure_for(owner, unit, |w, source| reach_in(w, source, [unit, target], None))
+/// Record work reach before the caller asks for surrounding tiles.
+pub(crate) fn cgq_in_work_reach(world: &crate::World, unit: u64, target: u64) -> bool {
+    let source = crate::units::rec::unit_in(world, unit).expect("a live unit");
+    let recording = &world.shared.recording;
+    reach_in(world, source, [unit, target], None).finish(recording.active().then_some(recording.as_ref()))
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record

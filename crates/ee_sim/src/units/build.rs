@@ -349,11 +349,6 @@ pub trait BuildHost: GoalHost {
     fn identity(&mut self, goal: u64) -> BuildIdentity;
     #[cfg(test)]
     fn count_builder(&mut self, unit: u64, change: BuilderChange);
-    /// `EEGetAttackPart(unit, target)`, `EEIsInWorkReach(unit, target)`
-    fn attack_part(&mut self, unit: u64, target: u64) -> u64;
-    fn in_work_reach(&mut self, unit: u64, target: u64) -> bool;
-    /// the target's class's `GetSurroundingTiles(target, tiles, 1, 0)`
-    fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)>;
     /// the unbuilt building finished by the worker's player (research, built, the space wall's energy wall, the
     /// AI's gates, the local sound, the panel), `target_type` the goal's building's class type
     #[cfg(test)]
@@ -540,24 +535,18 @@ impl Build {
     }
 }
 
-/// `IsAtBuildSite`: within work reach of the building (a multi-part one's attack part) and, but at farms, on a
-/// tile next to it.
-fn at_build_site(b: &Build, unit: u64, host: &mut dyn BuildHost) -> bool {
-    let Held::Object(t) = b.target else { return false };
-    let mut target = host.build_unit(t).complex;
-    if host.build_unit(target).next != 0 {
-        target = host.attack_part(unit, target);
-    }
-    if !host.in_work_reach(unit, target) {
+/// Multi-part buildings use the closest attack part. Farms need work
+/// reach alone. Other buildings also require a neighboring worker tile.
+fn at_build_site(b: &Build, worker: u64, records: &mut impl Construction) -> bool {
+    let Held::Object(site) = b.target else { return false };
+    let complex = records.fields(site).complex;
+    let part = if records.fields(complex).next != 0 { records.attack_part(worker, complex) } else { complex };
+    if !records.in_work_reach(worker, part) {
         return false;
     }
-    let kind = host.build_unit(target).unit_type;
-    if kind == UNIT_TYPE_FARM || kind == UNIT_TYPE_ROBOTIC_FARM {
-        return true;
-    }
-    let tiles = host.surrounding_tiles(target);
-    let (x, y) = host.unit_tile(unit);
-    tiles.iter().any(|&(tx, ty)| i64::from(tx) == x && i64::from(ty) == y)
+    let target = records.fields(part);
+    matches!(target.unit_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM)
+        || records.beside(worker, (target.unit_class, part))
 }
 
 /// `FinishBuilding`: at full hit points an unbuilt building is completed; when this is the unit's goal the other
@@ -565,9 +554,11 @@ fn at_build_site(b: &Build, unit: u64, host: &mut dyn BuildHost) -> bool {
 #[cfg(not(test))]
 fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
     use super::goal_obj::{read_goal, GoalMutation};
-    let Some(site) = read_goal(host.world_owner(), goal, |record| ReadySite::read(record, unit)) else {
-        return false;
-    };
+    let (missing, site) = read_goal(host.world_owner(), goal, |record| {
+        let present = matches!(record.kind, Some(GoalKind::Build(b)) if b.target.object() != 0);
+        (!present, ReadySite::read(record, unit))
+    });
+    let Some(site) = site else { return missing };
     let outer = site.outer;
     if let Some((target_type, plan)) = site.new_building {
         let player = plan.finish(host.world_owner()).player;
@@ -663,6 +654,9 @@ impl super::goal_obj::GoalMutation for &mut FinishParts {
 fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
     let mut b = state(host, goal);
     let t = b.target.object();
+    if t == 0 {
+        return true;
+    }
     let outer = outermost(host.build_unit(t).complex, host);
     let o = host.build_unit(outer);
     if outer == 0 || o.hit_points < o.max_hit_points {
@@ -713,6 +707,9 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
 /// Reads and writes within one construction phase. Production uses the
 /// borrowed World. The test fixture logs the same timer writes in order.
 trait Construction {
+    fn attack_part(&self, worker: u64, complex: u64) -> u64;
+    fn in_work_reach(&self, worker: u64, part: u64) -> bool;
+    fn beside(&mut self, worker: u64, site: (u64, u64)) -> bool;
     fn gate_side_part(&self, target: u64) -> bool;
     fn footprint_clear(&self, site: &Build) -> bool;
     fn site_free(&self, site: &Build) -> bool;
@@ -740,6 +737,23 @@ trait Construction {
 }
 
 impl Construction for crate::World {
+    fn attack_part(&self, worker: u64, complex: u64) -> u64 {
+        super::uu_spots::attack_part_in(self, worker, complex)
+    }
+    fn in_work_reach(&self, worker: u64, part: u64) -> bool {
+        crate::combat::cg_query::cgq_in_work_reach(self, worker, part)
+    }
+    #[cfg(not(test))]
+    fn beside(&mut self, worker: u64, site: (u64, u64)) -> bool {
+        let mut tiles = Vec::new();
+        super::ucn_noted::surrounding_tiles_in(self, site, &mut tiles, 1, false);
+        let worker = self.units().get_by_handle(worker).expect("a live worker");
+        tiles.contains(&[worker.rts.mTileX, worker.rts.mTileY])
+    }
+    #[cfg(test)]
+    fn beside(&mut self, _worker: u64, _site: (u64, u64)) -> bool {
+        false
+    }
     fn gate_side_part(&self, target: u64) -> bool {
         crate::world::UnitView::from_world_handle(self, target)
             .and_then(|view| crate::combat::reads::side_part_in(self, &view))
@@ -977,7 +991,7 @@ pub enum BuildStep {
 }
 
 pub enum BuildAction {
-    Gate(u64),
+    Gate { complex: u64, part: u64 },
     Resources,
     Wait,
     Clear(u64),
@@ -1055,7 +1069,10 @@ impl BuildStep {
             ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => {
                 let target = records.build(tick.goal).target.object();
                 let u = records.fields(target);
-                (u.category == CATEGORY_GATE).then_some(BuildAction::Gate(u.complex))
+                (u.category == CATEGORY_GATE).then(|| BuildAction::Gate {
+                    complex: u.complex,
+                    part: records.attack_part(tick.worker, u.complex),
+                })
             }
             ACTION_INSUFFICIENT_RESOURCES => Some(BuildAction::Resources),
             ACTION_TASK_SMART_CITIZEN => Self::next_work(records, tick),
@@ -1090,8 +1107,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     let mut next = BuildStep::Command(WorkTick { goal, worker: unit });
     while let Some(action) = host.prepare_step(next) {
         match action {
-            BuildAction::Gate(complex) => {
-                let part = host.attack_part(unit, complex);
+            BuildAction::Gate { complex, part } => {
                 replace_unit(goal, complex, part, host);
             }
             BuildAction::Resources => host.build_event(goal),
@@ -1161,6 +1177,7 @@ pub struct SiteCheck {
     condition: SiteCondition,
 }
 enum SiteCondition {
+    InRange,
     GateOpen,
     Clear,
     Valid,
@@ -1221,6 +1238,7 @@ impl SiteCheck {
         let t = b.target.object();
         let unit = self.worker;
         SiteAnswer::Ready(match self.condition {
+            SiteCondition::InRange => at_build_site(b, unit, records),
             SiteCondition::GateOpen => {
                 let u = records.fields(t);
                 u.category == CATEGORY_GATE
@@ -1276,26 +1294,19 @@ impl SiteCheck {
 /// `EvaluateCondition`: the build/repair triggers; others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> bool {
     let condition = match event {
-        TRIGGER_REPAIR_IS_SPECIAL_UNIT => Some(SiteCondition::GateOpen),
-        TRIGGER_BUILD_SITE_CLEAR => Some(SiteCondition::Clear),
-        TRIGGER_BUILD_SITE_VALID => Some(SiteCondition::Valid),
-        TRIGGER_BUILDING_DESTROYED => Some(SiteCondition::Destroyed),
-        TRIGGER_BUILDING_NOT_PAID_FOR => Some(SiteCondition::NotPaid),
-        TRIGGER_GOAL_IS_BUILD => Some(SiteCondition::IsBuild),
-        TRIGGER_CANNOT_AFFORD_REPAIR => Some(SiteCondition::RepairCost),
-        TRIGGER_BUILD_SITE_VISIBLE => Some(SiteCondition::Visible),
-        _ => None,
+        TRIGGER_BUILDING_REPAIRED => return finish_building(goal, unit, host),
+        TRIGGER_REPAIR_SITE_IN_RANGE => SiteCondition::InRange,
+        TRIGGER_REPAIR_IS_SPECIAL_UNIT => SiteCondition::GateOpen,
+        TRIGGER_BUILD_SITE_CLEAR => SiteCondition::Clear,
+        TRIGGER_BUILD_SITE_VALID => SiteCondition::Valid,
+        TRIGGER_BUILDING_DESTROYED => SiteCondition::Destroyed,
+        TRIGGER_BUILDING_NOT_PAID_FOR => SiteCondition::NotPaid,
+        TRIGGER_GOAL_IS_BUILD => SiteCondition::IsBuild,
+        TRIGGER_CANNOT_AFFORD_REPAIR => SiteCondition::RepairCost,
+        TRIGGER_BUILD_SITE_VISIBLE => SiteCondition::Visible,
+        _ => return base_condition(event),
     };
-    if let Some(condition) = condition {
-        return host.check_site(SiteCheck { goal, worker: unit, condition });
-    }
-    let b = state(host, goal);
-    let t = b.target.object();
-    match event {
-        TRIGGER_BUILDING_REPAIRED => t == 0 || finish_building(goal, unit, host),
-        TRIGGER_REPAIR_SITE_IN_RANGE => at_build_site(&b, unit, host),
-        _ => base_condition(event),
-    }
+    host.check_site(SiteCheck { goal, worker: unit, condition })
 }
 
 pub enum WorkPhase {
@@ -1900,6 +1911,16 @@ pub(crate) mod tests {
     }
 
     impl Construction for World {
+        fn attack_part(&self, _worker: u64, complex: u64) -> u64 {
+            complex
+        }
+        fn in_work_reach(&self, _worker: u64, _part: u64) -> bool {
+            self.work_reach
+        }
+        fn beside(&mut self, worker: u64, _site: (u64, u64)) -> bool {
+            let worker = *self.unit(worker);
+            self.surrounding.contains(&(worker.tile_x, worker.tile_y))
+        }
         fn gate_side_part(&self, _target: u64) -> bool {
             false
         }
@@ -2056,15 +2077,6 @@ pub(crate) mod tests {
             if d != 0 {
                 self.log.push(format!("builders {u:x} {d}"));
             }
-        }
-        fn attack_part(&mut self, _u: u64, t: u64) -> u64 {
-            t
-        }
-        fn in_work_reach(&mut self, _u: u64, _t: u64) -> bool {
-            self.work_reach
-        }
-        fn surrounding_tiles(&mut self, _t: u64) -> Vec<(i32, i32)> {
-            self.surrounding.clone()
         }
         fn complete_building(&mut self, w: u64, o: u64, t: i32) {
             self.unit(o).built = true;
@@ -2701,6 +2713,24 @@ pub(crate) mod tests {
         assert!(evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w));
         assert_eq!(w.log, ["complete 200 100 11", "effect 200 100000", "production 200 0", "fill 100"]);
         destroy(g, &mut w);
+    }
+
+    #[test]
+    fn farm_repair_needs_reach_but_not_an_adjacent_tile() {
+        let mut w = world();
+        let g = goal(&mut w);
+        w.surrounding.clear();
+        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w));
+        for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+            w.unit(B).unit_type = kind;
+            w.work_reach = true;
+            assert!(evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w));
+            w.work_reach = false;
+            assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w));
+        }
+        destroy(g, &mut w);
+        assert!(evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w));
+        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w));
     }
 
     #[test]

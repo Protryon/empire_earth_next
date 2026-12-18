@@ -40,11 +40,6 @@ pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32) -
     game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile([x1, y1]), [x2, y2]))
 }
 
-/// `EEGetAttackPart`.
-pub fn attack_part(owner: &dyn GameWorld, unit: u64, target: u64) -> u64 {
-    game!(ffi::ee_units_uu_attack_part(owner, unit, target))
-}
-
 /// `EEDepositLoad`.
 pub fn deposit_load(owner: &dyn GameWorld, unit: u64, container: u64) {
     game!(ffi::deposit_load_in(owner, unit, container))
