@@ -289,6 +289,20 @@ pub struct TurretLaunch {
 }
 
 impl TurretLaunch {
+    pub(super) fn into_source(self) -> LaunchSource {
+        LaunchSource {
+            input: EeCombatLaunchIn {
+                kind: LAUNCH_KIND_TURRET,
+                location: flatten(&self.location),
+                scale: self.scale,
+                yaw: self.yaw,
+                ..Default::default()
+            },
+            chain: self.chain,
+            trace: self.trace,
+        }
+    }
+
     fn read(world: &crate::World, unit: u64, part: usize) -> (GeTransformation, f32, f32) {
         let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
         let Some(u) = target.unit() else { return (GeTransformation::IDENTITY, 0., 0.) };
@@ -299,19 +313,9 @@ impl TurretLaunch {
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcHost {
     /// Resolve the model points and launcher fields from the same unit generation.
-    fn prepare_launch(&mut self, class: u64, unit: u64) -> LaunchSource;
-    #[cfg(not(test))]
-    fn position_shot(
-        &mut self,
-        source: UnitQueries,
-        shot: u64,
-        carried_class: Option<u64>,
-        launch: GeTransformation,
-    ) -> (u64, u64);
-    fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch>;
+    fn prepare_launch(&mut self, class: u64, unit: u64, prefer_turret: bool) -> LaunchSource;
     #[cfg(test)]
     fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64;
-    fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32);
 }
 
 /// The unit and class passed to a group of related operations.
@@ -1190,47 +1194,8 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     location: [f32; 3],
     cargo: u64,
 ) {
-    let mut created = 0u64;
-    let LaunchSource { mut input, chain, trace } = h.prepare_launch(class, unit);
-    let mut carried_class = None;
-    input.target = location;
-    let out = chained_launch(h, &mut input, chain, TAG_CBLS, trace);
-    let t = unflatten(&out.launch);
-    let (tile, special) = h.launch_site(unit, out.tile, position(&t), out.flaming != 0);
-    if special != SpecialShot::Ordinary {
-        if let SpecialShot::Flaming { class, player } = special {
-            carried_class = Some(class);
-            created = h.spawn_on_tile(class, Some(unit), tile, player);
-        }
-        if !h.can_attack_target(unit, target) {
-            h.start_unit_action(unit, ACTION_IDLE);
-        }
-        h.edit_unit(unit, UnitEdit::SpecialAttack(false));
-    }
-    if cargo != 0 {
-        created = cargo;
-        carried_class = Some(h.move_unit_to(cargo, tile));
-    }
-    if created == 0 {
-        let (projectile, id) = h.projectile_spawn(class, unit);
-        created = h.spawn_on_tile(projectile, Some(unit), tile, id);
-        carried_class = None;
-    }
-    let source = UnitQueries { class, unit };
-    #[cfg(not(test))]
-    let (shot_class, effect) = h.position_shot(source, created, carried_class, t);
-    #[cfg(test)]
-    let (shot_class, effect) = {
-        let projectile = carried_class.unwrap_or_else(|| h.projectile_class(class));
-        if h.paratrooper_bomber(unit) {
-            let complex = h.complex_handle(created);
-            h.transfer_passengers(unit, complex);
-        }
-        let complex = h.complex_handle(created);
-        h.edit_unit(complex, UnitEdit::Transform(t.m));
-        (projectile, h.class_profile(class).creation_effect)
-    };
-    arm_shot(h, source, created, shot_class, effect, target, location);
+    let prepared = h.prepare_launch(class, unit, false);
+    fire(h, UnitQueries { class, unit }, prepared, target, location, cargo);
 }
 
 /// `LaunchFromTurret(unit, target, location)`: the class's projectile fired from the unit's turret weapon point
@@ -1242,27 +1207,231 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
     target: u64,
     location: [f32; 3],
 ) {
-    let mut input = EeCombatLaunchIn::default();
-    let Some(TurretLaunch { chain, location: here, scale, yaw, trace }) = h.turret_launch(unit) else {
-        launch_shot(h, class, unit, target, location, 0);
-        return;
+    let prepared = h.prepare_launch(class, unit, true);
+    fire(h, UnitQueries { class, unit }, prepared, target, location, 0);
+}
+
+/// Capture the formula before looking up the projectile. A missing turret
+/// uses the normal weapon tag and ordinary tile placement.
+fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
+    h: &mut H,
+    source: UnitQueries,
+    LaunchSource { mut input, chain, trace }: LaunchSource,
+    target: u64,
+    location: [f32; 3],
+    cargo: u64,
+) {
+    let turret = input.kind == LAUNCH_KIND_TURRET;
+    let tag = if turret {
+        TAG_CBLT
+    } else {
+        input.target = location;
+        TAG_CBLS
     };
-    input.kind = LAUNCH_KIND_TURRET;
-    input.location = flatten(&here);
-    input.scale = scale;
-    input.yaw = yaw;
-    let out = chained_launch(h, &mut input, chain, TAG_CBLT, trace);
-    let t = unflatten(&out.launch);
-    let (projectile, id) = h.projectile_spawn(class, unit);
-    let shot = h.spawn_at(projectile, Some(unit), t.m, id);
-    #[cfg(not(test))]
-    let (projectile, effect) = {
-        let profile = h.class_profile(class);
-        (profile.projectile, profile.creation_effect)
-    };
+    let out = chained_launch(h, &mut input, chain, tag, trace);
+    let mut pass =
+        ShotPass { source, target, cargo, launch: unflatten(&out.launch), tile: out.tile, created: 0, carried: None };
+    let mut stage = if turret { ShotStage::Mount } else { ShotStage::Tile(out.flaming != 0) };
+    loop {
+        #[cfg(not(test))]
+        let call = h.action_owner().update(|world| pass.advance(world, stage));
+        #[cfg(test)]
+        let call = pass.recorded(h, stage);
+        let unit = source.unit;
+        stage = match call {
+            ShotCall::Flaming(class, player) => {
+                pass.carried = Some(class);
+                pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player);
+                ShotStage::Attack
+            }
+            ShotCall::Idle => {
+                h.start_unit_action(unit, ACTION_IDLE);
+                ShotStage::Clear
+            }
+            ShotCall::Publish(next) => next,
+            ShotCall::Move => {
+                pass.created = cargo;
+                pass.carried = Some(h.move_unit_to(cargo, pass.tile));
+                ShotStage::Position(None)
+            }
+            ShotCall::Spawn(class, player) => {
+                pass.carried = None;
+                if turret {
+                    pass.created = h.spawn_at(class, Some(unit), pass.launch.m, player);
+                    // The mounted projectile already has its transform.
+                    // Spawn callbacks can change both the class and effect.
+                    let profile = h.class_profile(source.class);
+                    #[cfg(not(test))]
+                    let class = profile.projectile;
+                    #[cfg(test)]
+                    let class = h.projectile_class(source.class);
+                    arm_shot(h, source, pass.created, class, profile.creation_effect, target, location);
+                    break;
+                } else {
+                    pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player);
+                    ShotStage::Position(None)
+                }
+            }
+            ShotCall::Place(ShotPlacement::Transfer { recipient, projectile }) => {
+                #[cfg(not(test))]
+                crate::units::uu_body::game::transfer_passengers(h.action_owner(), recipient, unit);
+                #[cfg(test)]
+                h.transfer_passengers(unit, recipient);
+                ShotStage::Position(Some(projectile))
+            }
+            ShotCall::Place(ShotPlacement::Ready { projectile, effect }) => {
+                arm_shot(h, source, pass.created, projectile, effect, target, location);
+                break;
+            }
+        };
+    }
+}
+
+struct ShotPass {
+    source: UnitQueries,
+    target: u64,
+    cargo: u64,
+    launch: GeTransformation,
+    tile: [i32; 2],
+    created: u64,
+    carried: Option<u64>,
+}
+
+enum ShotStage {
+    Mount,
+    Tile(bool),
+    Attack,
+    Clear,
+    Choose,
+    Position(Option<u64>),
+}
+
+enum ShotCall {
+    Flaming(u64, i32),
+    Idle,
+    Publish(ShotStage),
+    Move,
+    Spawn(u64, i32),
+    Place(ShotPlacement),
+}
+
+impl ShotPass {
+    /// A flaming arrow runs creation callbacks before checking the target.
+    /// Ordinary shots can read the site, class and player in one phase.
+    fn advance(&mut self, world: &mut crate::World, mut stage: ShotStage) -> ShotCall {
+        let UnitQueries { class, unit } = self.source;
+        loop {
+            stage = match stage {
+                ShotStage::Tile(flaming) => {
+                    self.tile = launch_tile_in(world, self.tile, position(&self.launch));
+                    let next = match super::step::UnitStep::for_tick(world, unit).special_shot(flaming) {
+                        SpecialShot::Ordinary => ShotStage::Choose,
+                        SpecialShot::Special => ShotStage::Attack,
+                        SpecialShot::Flaming { class, player } => return ShotCall::Flaming(class, player),
+                    };
+                    // The selected tile is stable, but queued callbacks can
+                    // replace the target or player. Never retry this phase.
+                    if world.has_outputs() {
+                        return ShotCall::Publish(next);
+                    }
+                    next
+                }
+                ShotStage::Attack => {
+                    let target = super::rec::unit_class_handle_in(world, self.target);
+                    if !super::ag_host::attack_class(world, unit, target) {
+                        return ShotCall::Idle;
+                    }
+                    ShotStage::Clear
+                }
+                ShotStage::Clear => {
+                    UnitEdit::SpecialAttack(false).apply_in(world, unit);
+                    if world.has_outputs() {
+                        return ShotCall::Publish(ShotStage::Choose);
+                    }
+                    ShotStage::Choose
+                }
+                ShotStage::Choose if self.cargo != 0 => return ShotCall::Move,
+                ShotStage::Choose if self.created != 0 => ShotStage::Position(None),
+                ShotStage::Choose | ShotStage::Mount => {
+                    let projectile = ClassProfile::in_world(world, class).map_or(0, |p| p.projectile);
+                    return ShotCall::Spawn(projectile, spawn_owner_in(world, unit).unwrap_or_default() as i32);
+                }
+                ShotStage::Position(transferred) => {
+                    return ShotCall::Place(position_shot_in(
+                        world,
+                        self.source,
+                        self.created,
+                        self.carried,
+                        self.launch,
+                        transferred,
+                    ))
+                }
+            }
+        }
+    }
+
     #[cfg(test)]
-    let (projectile, effect) = (h.projectile_class(class), h.class_profile(class).creation_effect);
-    arm_shot(h, UnitQueries { unit, class }, shot, projectile, effect, target, location);
+    fn recorded(&mut self, h: &mut (impl PlacementHost + UcCreateRust + ?Sized), stage: ShotStage) -> ShotCall {
+        let UnitQueries { unit, class } = self.source;
+        let mut projectile = self.carried.unwrap_or_else(|| h.projectile_class(class));
+        match stage {
+            ShotStage::Tile(flaming) => {
+                let (tile, special) = h.launch_site(unit, self.tile, position(&self.launch), flaming);
+                assert_eq!(special, SpecialShot::Ordinary);
+                self.tile = tile;
+                if self.cargo != 0 {
+                    return ShotCall::Move;
+                }
+                return ShotCall::Spawn(projectile, h.unit_player_id(unit) as i32);
+            }
+            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit) as i32),
+            ShotStage::Position(transferred) => {
+                if let Some(saved) = transferred {
+                    projectile = saved;
+                } else if h.paratrooper_bomber(unit) {
+                    return ShotCall::Place(ShotPlacement::Transfer {
+                        recipient: h.complex_handle(self.created),
+                        projectile,
+                    });
+                }
+                let recipient = h.complex_handle(self.created);
+                h.edit_unit(recipient, UnitEdit::Transform(self.launch.m));
+            }
+            _ => panic!("unexpected special shot in ordinary launch fixture"),
+        }
+        ShotCall::Place(ShotPlacement::Ready { projectile, effect: h.class_profile(class).creation_effect })
+    }
+}
+
+enum DeathMedia {
+    Effect(u64),
+    Sound(super::audio::Cue, [f32; 3]),
+    Done,
+}
+
+impl DeathMedia {
+    /// A death effect may replace the unit's stats. Choose the sound with
+    /// its spatial parameters after delivery, or immediately if there is no effect.
+    fn read(world: &crate::World, class: u64, unit: u64, after_effect: bool) -> Self {
+        if !after_effect {
+            if super::rec::unit_and_class_in(world, unit)
+                .and_then(|(_, c)| c)
+                .is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_ICBM)
+            {
+                return Self::Done;
+            }
+            let effect = world.unit_classes().by_handle(class).map_or(0, |c| c.links.mDeathEffect.raw() as u64);
+            if effect != 0 {
+                return Self::Effect(effect);
+            }
+        }
+        let sound = super::audio::UnitCue::Death.handle(world, unit);
+        if sound == 0 {
+            return Self::Done;
+        }
+        let params = super::uck_dispatch::SpatialSound::read(world, unit, Some(class)).parameters(world, sound);
+        Self::Sound(super::audio::Cue::new(world, sound), params)
+    }
 }
 
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
@@ -1272,24 +1441,34 @@ pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit);
     #[cfg(test)]
     h.place_death_class(class, unit);
-    #[cfg(not(test))]
-    let death_effect = h.map_records(|world| {
-        let icbm = super::rec::unit_and_class_in(world, unit)
-            .and_then(|(_, c)| c)
-            .is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_ICBM);
-        (!icbm).then(|| ClassProfile::in_world(world, class).map_or(0, |c| c.death_effect))
-    });
-    #[cfg(test)]
-    let death_effect = (h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM).then(|| h.class_profile(class).death_effect);
-    if let Some(effect) = death_effect {
-        if effect != 0 {
-            h.attach_effect(unit, effect, false);
-        }
-        let cue = h.death_sound(unit);
-        let sound = cue.handle;
-        if sound != 0 {
-            let params = h.sound_parameters(UnitSound { class, unit, sound });
-            h.play_death_sound(cue, params);
+    let mut after_effect = false;
+    loop {
+        #[cfg(not(test))]
+        let media = h.map_records(|world| DeathMedia::read(world, class, unit, after_effect));
+        #[cfg(test)]
+        let media = if !after_effect && h.unit_type_id(unit) == UNIT_TYPE_CP_ICBM {
+            DeathMedia::Done
+        } else if !after_effect && h.class_profile(class).death_effect != 0 {
+            DeathMedia::Effect(h.class_profile(class).death_effect)
+        } else {
+            let cue = h.death_sound(unit);
+            let sound = cue.handle;
+            if sound == 0 {
+                DeathMedia::Done
+            } else {
+                DeathMedia::Sound(cue, h.sound_parameters(UnitSound { class, unit, sound }))
+            }
+        };
+        match media {
+            DeathMedia::Effect(effect) => {
+                h.attach_effect(unit, effect, false);
+                after_effect = true;
+            }
+            DeathMedia::Sound(cue, params) => {
+                h.play_death_sound(cue, params);
+                break;
+            }
+            DeathMedia::Done => break,
         }
     }
     #[cfg(not(test))]
@@ -1425,54 +1604,37 @@ pub mod game {
     use crate::units::uc_body::game::Game;
 
     impl UcCreateRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn prepare_launch(&mut self, class: u64, unit: u64) -> LaunchSource {
-            let (model, shot, trace) = self.records.records(|world| {
+        fn prepare_launch(&mut self, class: u64, unit: u64, prefer_turret: bool) -> LaunchSource {
+            use std::ops::ControlFlow::{Break, Continue};
+            enum Mount {
+                Turret(TurretLaunch),
+                Weapon(Shot, crate::units::host_fwd::UnitModel, FormulaTrace),
+            }
+            // A mounted shot is a pure lookup. The ordinary path publishes
+            // any pending outputs before reading the model's weapon chain.
+            let source = self.records.owner.prepare_update(|world| {
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-                let shot = crate::units::step::UnitStep::for_tick(world, unit).shot(class);
-                (model, shot, FormulaTrace::for_session(&world.shared))
-            });
-            let mounts = model.graphics.weapons(model.handle, model.animation);
-            shot.prepare(mounts.len(), trace, |index| mounts.chain(index, model.frame))
-        }
-        fn position_shot(
-            &mut self,
-            source: UnitQueries,
-            shot: u64,
-            carried_class: Option<u64>,
-            launch: GeTransformation,
-        ) -> (u64, u64) {
-            let mut transferred = None;
-            loop {
-                match self
-                    .records
-                    .records(|world| position_shot_in(world, source, shot, carried_class, launch, transferred))
-                {
-                    ShotPlacement::Transfer { recipient, projectile } => {
-                        crate::units::uu_body::game::transfer_passengers(self.records.owner, recipient, source.unit);
-                        transferred = Some(projectile);
+                let trace = FormulaTrace::for_session(&world.shared);
+                if prefer_turret {
+                    let mounts = model.graphics.weapons(model.handle, model.animation);
+                    if let Some(part) = mounts.turret_for(model.weapon_tag) {
+                        let (location, scale, yaw) = TurretLaunch::read(world, unit, part as usize);
+                        let chain = mounts.chain(model.weapon_tag, model.frame);
+                        return Break(Mount::Turret(TurretLaunch { chain, location, scale, yaw, trace }));
                     }
-                    ShotPlacement::Ready { projectile, effect } => return (projectile, effect),
+                }
+                Continue(move |world: &mut crate::World| {
+                    let shot = crate::units::step::UnitStep::for_tick(world, unit).shot(class);
+                    Mount::Weapon(shot, model, trace)
+                })
+            });
+            match source {
+                Mount::Turret(turret) => turret.into_source(),
+                Mount::Weapon(shot, model, trace) => {
+                    let mounts = model.graphics.weapons(model.handle, model.animation);
+                    shot.prepare(mounts.len(), trace, |index| mounts.chain(index, model.frame))
                 }
             }
-        }
-        fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32) {
-            self.records.records(|world| {
-                let projectile = ClassProfile::in_world(world, class).map_or(0, |profile| profile.projectile);
-                let player = crate::world::UnitView::from_world_handle(world, unit)
-                    .and_then(|u| u.player_in(world))
-                    .map_or(0, |p| p.id() as i32);
-                (projectile, player)
-            })
-        }
-        fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch> {
-            self.map_records(|world| {
-                let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-                let mounts = model.graphics.weapons(model.handle, model.animation);
-                let turret = mounts.turret_for(model.weapon_tag)?;
-                let (location, scale, yaw) = TurretLaunch::read(world, unit, turret as usize);
-                let chain = mounts.chain(model.weapon_tag, model.frame);
-                Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&world.shared) })
-            })
         }
     }
 
