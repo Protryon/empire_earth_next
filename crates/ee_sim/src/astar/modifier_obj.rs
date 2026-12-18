@@ -366,13 +366,7 @@ impl SectorStep {
 
     /// Enemy influence applies a fixed penalty to a step, regardless
     /// of the number of hostile units in the surrounding nine regions.
-    fn avoidance_cost(
-        &self,
-        view: &WorldView<'_>,
-        table: &crate::cp::influence::EeCpInfluence,
-        size: i32,
-        player: u32,
-    ) -> i32 {
+    fn avoidance_cost(&self, size: i32, enemy_sum: impl FnOnce(crate::cp::influence::EeCpRect) -> i32) -> i32 {
         let cost = self.cost();
         if size == 0 {
             return cost;
@@ -384,7 +378,7 @@ impl SectorStep {
             right: rx.wrapping_add(1),
             bottom: ry.wrapping_add(1),
         };
-        if crate::cp::ffi::influence_enemies(table, view, player, rect, true, true) > 0 {
+        if enemy_sum(rect) > 0 {
             cost + 350
         } else {
             cost
@@ -472,9 +466,19 @@ impl GraphPlanner {
                 // The influence table and diplomacy records are plain layout
                 // reads. Evaluate them against the step's own sector snapshot.
                 let route = step();
-                let Some(view) = WorldView::from_world(world) else { return route.cost() };
-                let Some((table, size)) = view.influence_table() else { return route.cost() };
-                route.avoidance_cost(&view, table, size, i.player)
+                if let Some(view) = WorldView::from_world(world) {
+                    let Some((table, size)) = view.influence_table() else { return route.cost() };
+                    route.avoidance_cost(size, |rect| {
+                        crate::cp::ffi::influence_enemies(table, &view, i.player, rect, true, true)
+                    })
+                } else if world.standalone_match() {
+                    let Some(table) = world.map().and_then(|map| map.standalone_influence.as_deref()) else {
+                        return route.cost();
+                    };
+                    route.avoidance_cost(table.region_size(), |rect| table.installed_enemy_sum(world, i.player, rect))
+                } else {
+                    route.cost()
+                }
             }
             GraphPlanner::WallPlanner(_) => step().cost(),
             GraphPlanner::StormRain | GraphPlanner::StormSnow => {

@@ -417,9 +417,9 @@ impl PendingPlacements {
         use crate::units::player_lists::PlayerList;
         let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let unit = *lists[PlayerList::Pending].get(self.index)?;
-        let placement = update_tile_in(w, unit, map);
+        let linked = update_tile_in(w, unit, map);
         self.index += 1;
-        Some(placement)
+        Some(PendingPlacement { unit, linked })
     }
 }
 
@@ -446,7 +446,7 @@ pub fn place_editor_camera(world: &mut crate::World, unit: u64, map: u64, point:
     CameraPlacement { unit, map, point }.place(world);
 }
 
-fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement {
+pub(super) fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> bool {
     const OFF_MAP: i32 = -10000;
     let u = w.units().get_by_handle(unit).expect("live unit");
     let (x, y) = (u.rts.mTileX, u.rts.mTileY);
@@ -459,7 +459,7 @@ fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement
         fields.mTileX = OFF_MAP;
         fields.mTileY = OFF_MAP;
     }
-    PendingPlacement { unit, linked: crate::ids::TileNodeHandle::opt_raw(fields.mTileNode) as usize != 0 }
+    fields.mTileNode.is_some()
 }
 
 /// KillUnit records every forced kill and queues an ordinary kill once. Resolve
@@ -752,7 +752,7 @@ struct RemovalFacts {
     wonder: bool,
     hero: bool,
     clearing: bool,
-    game_screen: bool,
+    update_forest: bool,
 }
 
 impl Removal {
@@ -777,7 +777,10 @@ impl Removal {
                 && u.complex != 0
                 && super::player_views::unit_info(world, u.complex).ai_kind == AI_KIND_HERO,
             clearing: state.as_ref().is_some_and(|v| v.clearing()),
-            game_screen: state.is_some_and(|v| v.game_screen_active()),
+            update_forest: state.map_or_else(
+                || u.tree && super::rec::standalone_orders(world) && super::rec::order_terrain(world).is_some(),
+                |v| v.game_screen_active(),
+            ),
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
@@ -869,7 +872,7 @@ impl Removal {
                     return (!facts.clearing && (u.blocks_tile || u.category == CATEGORY_GATE))
                         .then_some(RemovalCall::Wall)
                 }
-                Self::Forest => return (u.tree && facts.game_screen).then_some(RemovalCall::Forest),
+                Self::Forest => return (u.tree && facts.update_forest).then_some(RemovalCall::Forest),
             };
         }
     }
@@ -1530,7 +1533,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         && unit.complex != 0
                         && self.h.unit_info(unit.complex).ai_kind == AI_KIND_HERO;
                     let info =
-                        RemovalFacts { unit, wonder, hero, clearing: state.clearing, game_screen: state.game_screen };
+                        RemovalFacts { unit, wonder, hero, clearing: state.clearing, update_forest: state.game_screen };
                     step.decide(info, &mut saved.borrow_mut(), &mut fields.borrow_mut())
                 }
                 #[cfg(not(test))]

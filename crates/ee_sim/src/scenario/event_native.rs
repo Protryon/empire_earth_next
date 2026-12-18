@@ -8,7 +8,7 @@ use std::num::NonZeroUsize;
 
 impl EventEffects for EeScenarioEvGame<'_> {
     fn loading(&mut self) -> bool {
-        self.scene.view.is_some_and(|w| w.loading_saved_game())
+        self.scene.view.map_or(self.native_restore, |w| w.loading_saved_game())
     }
     fn player(&mut self, index: i32) -> u64 {
         self.scene.player(index as usize).unwrap_or_default()

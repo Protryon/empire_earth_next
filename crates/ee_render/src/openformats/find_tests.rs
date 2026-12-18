@@ -2,6 +2,7 @@
 //! retail glTF differential collision tests.
 
 use super::*;
+use ee_base::math::types::Ge3DPoint;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 

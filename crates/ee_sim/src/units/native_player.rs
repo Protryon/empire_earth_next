@@ -289,6 +289,10 @@ impl NativeBuckets<'_> {
         if unit_load::unit_load(&mut file, &mut rts, &mut unit) != 0 {
             return Err("invalid saved unit body");
         }
+        let hit_fraction = f32::from_bits(unit.mHitPoints as u32);
+        if !hit_fraction.is_finite() {
+            return Err("nonfinite saved hit fraction");
+        }
         let id = SavedUnitId::new(rts.mUnitID);
         if id.sequence() % super::super::rts_player_save::BUCKETS != bucket - 1 || !self.remaining.remove(&id) {
             return Err("unit ID absent from saved bucket");
@@ -305,7 +309,7 @@ impl NativeBuckets<'_> {
             valid: rts.mIsValid,
             resource_type: unit.mResourceType,
             resource_amount: unit.mResourceAmount,
-            hit_fraction: f32::from_bits(unit.mHitPoints as u32),
+            hit_fraction,
         }))
     }
 }
@@ -352,7 +356,9 @@ mod tests {
         data.extend([1, 0]);
         words(&mut data, &[4, 9, 0x01000001]);
         data.extend([0, 0, 1]);
-        words(&mut data, &[3, 0.75f32.to_bits(), 421, 0]);
+        words(&mut data, &[3]);
+        let fraction = data.len();
+        words(&mut data, &[0.75f32.to_bits(), 421, 0]);
         words(&mut data, &[0; 126]);
         data.push(1); // observer flag
         words(&mut data, &[391]);
@@ -384,6 +390,14 @@ mod tests {
         assert_eq!(base.resource_amount, 421);
         assert_eq!(buckets.read_base(&mut input).unwrap(), None);
         assert_eq!(input, &[1]);
+
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            data[fraction..fraction + 4].copy_from_slice(&invalid.to_le_bytes());
+            let mut input = data.as_slice();
+            let err = StagedPlayer::read(&mut input, (0, 285), &catalog, owner, &[id]).err();
+            assert_eq!(err, Some("nonfinite saved hit fraction"));
+            assert_eq!(input.len(), data.len());
+        }
     }
 
     #[test]

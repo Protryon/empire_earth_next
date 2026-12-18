@@ -10,7 +10,7 @@
 //! **Locks.** Acquire the model table before the draw map when both are needed.
 //! Release both before calling the collision store or GX. Loads have their own lock.
 
-use ee_sim::geom::model_library::{ModelCollision, ModelLibrary, ModelNode, ModelReader, ModelTable as Table};
+use ee_sim::geom::model_library::{ModelLibrary, ModelReader, ModelTable as Table, ModelTree};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -392,15 +392,11 @@ impl ModelCache {
         model: &CemModel,
         shared: &[(u32, i32)],
     ) -> Result<ModelHandle, ee_sim::geom::model_store::ModelError> {
-        let mut built = Vec::new();
-        if model.counts.is_some() {
-            store_collision(collision, model, shared, false, &mut built);
-        } else {
-            built.push(BuiltNode::refused());
-        }
+        let mut meshes = Vec::new();
+        collect_meshes(model, shared, &mut meshes);
+        let prepared = ModelTree::from_cem(model, shared).prepare(collision);
         model.result?;
         self.release_retired();
-        let info = ModelInfo::from_cem(model, shared);
         // a loaded root's static renderer entry when the device is up (else its first static draw registers it; the
         // headless simulation, which never draws, never holds one)
         #[cfg(not(test))]
@@ -411,7 +407,21 @@ impl ModelCache {
         let static_id = None;
         let mut table = self.table.write();
         let mut draws = self.draws.lock();
-        let root = insert_nodes(&mut table, &mut draws, &mut built.into_iter(), &info, None, model);
+        let handles = prepared.insert(&mut table);
+        let root = handles[0];
+        assert_eq!(handles.len(), meshes.len());
+        for (h, mesh) in handles.into_iter().zip(meshes) {
+            draws.insert(
+                h,
+                Box::new(Node {
+                    mesh: Arc::new(mesh),
+                    render: RenderEntries::default(),
+                    loaded: false,
+                    draw: ModelDrawState::default(),
+                    key: None,
+                }),
+            );
+        }
         let node = draws.get_mut(&root).expect("a stored root");
         node.render.static_id = static_id;
         node.loaded = model.counts.is_some();
@@ -477,6 +487,10 @@ impl ModelCache {
         self.table.reader()
     }
 
+    pub(crate) fn tag_models(&self) -> &ModelReader {
+        self.table.owner()
+    }
+
     /// The node's meshes; None for a stale handle.
     pub fn mesh(&self, h: ModelHandle) -> Option<Arc<NodeMesh>> {
         self.table.read().get(h)?;
@@ -485,22 +499,22 @@ impl ModelCache {
 
     /// `GetParentModel()`.
     pub fn parent(&self, h: ModelHandle) -> Option<ModelHandle> {
-        self.table.read().get(h).and_then(|n| n.parent)
+        self.table.owner().parent(h)
     }
 
     /// `mSubModels`: the sub-model slots (none for an empty one).
     pub fn sub_models(&self, h: ModelHandle) -> Vec<Option<ModelHandle>> {
-        self.table.read().get(h).map(|n| n.subs.clone()).unwrap_or_default()
+        self.table.owner().sub_models(h)
     }
 
     /// `GetSubModel(i)`.
     pub fn sub_model(&self, h: ModelHandle, i: u32) -> Option<ModelHandle> {
-        self.table.read().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
+        self.table.owner().sub_model(h, i)
     }
 
     /// The node's collision geometry in the world's store (NULL for none or a stale handle).
     pub fn collision_id(&self, h: ModelHandle) -> CollisionModelId {
-        self.table.read().get(h).map_or(CollisionModelId::NULL, ModelNode::collision_id)
+        self.table.owner().collision_id(h)
     }
 
     /// `mReferenceCount` (0 for a stale handle).
@@ -628,75 +642,16 @@ impl DrawView {
     }
 }
 
-/// A node built by a store, before its insertion: its meshes and collision geometry (children first, as stored).
-struct BuiltNode {
-    mesh: NodeMesh,
-    collision: Option<ModelCollision>,
-}
-
-impl BuiltNode {
-    fn refused() -> Self {
-        Self { mesh: NodeMesh::refused(), collision: None }
-    }
-}
-
-/// The collision geometry of `model` and of its sub-models (theirs first, each inserted into the world's store as the
-/// original's stores did), the nodes' meshes pushed in that order; the model's own collision id.
-fn store_collision(
-    store: &CollisionStore,
-    model: &CemModel,
-    shared: &[(u32, i32)],
-    has_parent: bool,
-    built: &mut Vec<BuiltNode>,
-) -> CollisionModelId {
-    // (the original's sub-model beyond the slots its counts made was stored, then held by nothing: none is made)
+/// Meshes use the same parent-first order as the simulation handles.
+fn collect_meshes(model: &CemModel, shared: &[(u32, i32)], meshes: &mut Vec<NodeMesh>) {
     let Some(c) = model.counts else {
-        built.push(BuiltNode::refused());
-        return CollisionModelId::NULL;
+        meshes.push(NodeMesh::refused());
+        return;
     };
-    let at = built.len();
-    built.push(BuiltNode { mesh: NodeMesh::store(model, c, shared), collision: None });
-    let mut sub_ids = vec![CollisionModelId::NULL; c.sub_model];
-    for (i, sub) in model.sub_models.iter().enumerate().take(c.sub_model) {
-        sub_ids[i] = store_collision(store, sub, shared, true, built);
+    meshes.push(NodeMesh::store(model, c, shared));
+    for sub in model.sub_models.iter().take(c.sub_model) {
+        collect_meshes(sub, shared, meshes);
     }
-    built[at].collision = crate::openformats::find::cem_to_collision_model(model, shared, has_parent, sub_ids)
-        .map(|collision| ModelCollision::insert(store, collision));
-    built[at].collision.as_ref().map_or(CollisionModelId::NULL, ModelCollision::id)
-}
-
-/// The nodes of `model` inserted (from `built`, in [`store_collision`]'s order), each with its record's node; the
-/// model's handle. A sub-model holds its parent's reference, a root the cache's.
-fn insert_nodes(
-    table: &mut Table,
-    draws: &mut DrawNodes,
-    built: &mut impl Iterator<Item = BuiltNode>,
-    info: &Arc<ModelInfo>,
-    parent: Option<ModelHandle>,
-    model: &CemModel,
-) -> ModelHandle {
-    let BuiltNode { mesh, collision } = built.next().expect("a node per stored model");
-    let slots = model.counts.map_or(0, |c| c.sub_model);
-    let h =
-        table.insert(ModelNode { info: Arc::clone(info), parent, subs: vec![None; slots], references: 1, collision });
-    draws.insert(
-        h,
-        Box::new(Node {
-            mesh: Arc::new(mesh),
-            render: RenderEntries::default(),
-            loaded: false,
-            draw: ModelDrawState::default(),
-            key: None,
-        }),
-    );
-    if model.counts.is_some() {
-        for (i, sub) in model.sub_models.iter().enumerate().take(slots) {
-            let sub_info = info.sub_model(i).cloned().unwrap_or_else(ModelInfo::constructed);
-            let sub_h = insert_nodes(table, draws, built, &sub_info, Some(h), sub);
-            table.get_mut(h).expect("a live node").subs[i] = Some(sub_h);
-        }
-    }
-    h
 }
 
 /// A placed model (`GEPhysicalModel`: a unit's or a picked object's): its location, its model (referenced while

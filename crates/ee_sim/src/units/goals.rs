@@ -413,6 +413,15 @@ pub fn clear_queue_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64
     QueuePass::new(index, Phase::Clear).run(owner, unit);
 }
 
+/// RepairTail has verified the trailing goal is an automatic location.
+/// Use normal goal retirement before removing its slot.
+pub(super) fn pop_restored_waypoint(world: &mut crate::World, unit: u64) -> Result<(), &'static str> {
+    if QueuePass::new(0, Phase::Pop(End::Back)).advance(world, unit).is_some() {
+        return Err("unexpected native waypoint destructor");
+    }
+    Ok(())
+}
+
 /// Pops the front or back goal of goal queue `index` on `unit`.
 pub(crate) fn pop_delete_queue(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize, front: bool) {
     QueuePass::new(index, Phase::Pop(if front { End::Front } else { End::Back })).run(owner, unit);
@@ -819,7 +828,8 @@ pub(crate) enum CombatOrder {
     Cast { target: u64, tile: [i32; 2], technology: i32 },
     Launch { target: u64, point: [f32; 3] },
     Ground { point: [f32; 3], flag: bool },
-    Impact(u64),
+    Attack { target: u64, flag: bool },
+    ForcedMove([f32; 3]),
     Retaliate { target: u64, location: Option<[f32; 3]> },
 }
 
@@ -865,9 +875,16 @@ impl CombatOrder {
             Self::Retaliate { location: Some(location), .. } => {
                 (GoalSeed::Location(super::location::EeUnitsLocationGoal { location, ..Default::default() }), false)
             }
-            Self::Launch { target, .. } | Self::Impact(target) | Self::Retaliate { target, .. } => {
-                (attack(target), false)
-            }
+            Self::Attack { target, flag } => (attack(target), flag),
+            Self::ForcedMove(location) => (
+                GoalSeed::Location(super::location::EeUnitsLocationGoal {
+                    location,
+                    forced_move: true,
+                    ..Default::default()
+                }),
+                true,
+            ),
+            Self::Launch { target, .. } | Self::Retaliate { target, .. } => (attack(target), false),
         };
         let goal = seed.insert_in(world, flag).expect("combat goals accept absent targets");
         PendingCombatOrder::install(world, unit, goal, keep)
@@ -1456,6 +1473,35 @@ mod tests {
     }
 
     #[test]
+    fn special_orders_keep_the_forced_goal_flag_and_bind_to_the_actor() {
+        use crate::world::{GoalKind, Unit};
+        for attack in [true, false] {
+            let mut w = crate::World::new();
+            w.goals_mut().enable_fixture_orders();
+            let (id, actor) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
+            let (victim, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            let point = [1.25, 2.5, 3.75];
+            let order =
+                if attack { CombatOrder::Attack { target, flag: true } } else { CombatOrder::ForcedMove(point) };
+            let pending = order.begin(&mut w, actor);
+            assert!(!pending.needs_callback());
+            let goal = pending.goal;
+            assert!(goal_obj::goal_b1c_in(&w, goal));
+            assert_eq!(w.units().get(id).unwrap().owned_goal_queue(0).unwrap().goals, [goal]);
+            if attack {
+                let Some(GoalKind::AttackUnit(state)) = w.goals().kind_state(goal) else { panic!("expected attack") };
+                assert_eq!((state.attacker, state.target, state.convert), (actor, target, 0));
+                assert_eq!(w.units().holders(victim), Some(2));
+            } else {
+                let Some(GoalKind::Location(state)) = w.goals().kind_state(goal) else { panic!("expected location") };
+                assert_eq!(state.location, point);
+                assert!(state.forced_move && !state.group_movement);
+            }
+        }
+    }
+
+    #[test]
     fn impact_replaces_the_ground_order_while_retaliation_preserves_it() {
         use crate::world::{
             game_hooks::{GameWorld, TestOwner},
@@ -1479,7 +1525,7 @@ mod tests {
                 let order = if retaliate {
                     CombatOrder::Retaliate { target, location: Some(point) }
                 } else {
-                    CombatOrder::Impact(target)
+                    CombatOrder::Attack { target, flag: false }
                 };
                 (old, order.begin(w, unit))
             });

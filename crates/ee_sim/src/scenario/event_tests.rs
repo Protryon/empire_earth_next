@@ -1063,6 +1063,16 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), UnitClass::new());
     world.unit_classes_mut().insert(crate::ids::ClassId::new(2), UnitClass::new());
     assert_eq!(target().read(&world, handle).unwrap().target.active, StatsHandle::from_u64(upgrade));
+    world.native_restore = true;
+    let run = |world: &mut crate::World, kind, run_on_load| {
+        let context = world.event_context(handle, 1);
+        assert!(context.loading);
+        let row = EeScenarioEvEffect { mKind: kind, mRunOnLoad: run_on_load, ..effect };
+        EventStep { key: 0, enabled: true, effect: Some(row) }.prepare(world, context, 1000).action
+    };
+    assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(m) if m.upgrade.raw_u64() == upgrade));
+    assert!(matches!(run(&mut world, 6, 0), EventAction::Return(9)));
+    assert!(matches!(run(&mut world, 15, 1), EventAction::Return(9)));
     world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
     assert!(target().read(&world, handle).is_none());
 }
@@ -1207,6 +1217,13 @@ fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
     world.shared.sounds.replace([(27, Arc::downgrade(&row), b"event.wav".as_slice())].into_iter());
     let step = EventStep { key: 0, effect: Some(effect(11, 0)), enabled: true };
     let run = |world: &mut crate::World, loading| step.prepare(world, EventContext { player: 0, loading }, 0).action;
+    world.native_restore = true;
+    let context = world.event_context(0, 0);
+    assert!(context.loading);
+    assert!(matches!(step.prepare(&mut world, context, 0).action, EventAction::Return(9)));
+    assert!(!world.has_outputs());
+    world.native_restore = false;
+    assert!(!world.event_context(0, 0).loading);
     assert!(matches!(run(&mut world, true), EventAction::Return(9)));
     assert!(matches!(run(&mut world, false), EventAction::Return(0)));
     world.shared.sounds.replace(std::iter::empty());

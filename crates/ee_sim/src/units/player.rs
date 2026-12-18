@@ -879,7 +879,7 @@ impl PlayerQuery for CurrentPlay {
     fn read(self, world: &crate::World, _: u64) -> PlayState {
         let view = crate::world::WorldView::from_world(world);
         PlayState {
-            loading: view.as_ref().is_some_and(|w| w.loading_saved_game()),
+            loading: view.as_ref().map_or(world.native_restore, |w| w.loading_saved_game()),
             game_screen: view.as_ref().is_some_and(|w| w.game_screen_active()),
             clearing: view.as_ref().is_some_and(|w| w.clearing()),
             shutdown: world.shared.shutting_down(),

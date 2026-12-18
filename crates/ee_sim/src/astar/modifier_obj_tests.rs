@@ -232,14 +232,17 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     let mut table = crate::cp::influence::EeCpInfluence::new(90, 9, 3);
     let step =
         SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: 0, straight: false, other: true };
+    let cost = |table: &crate::cp::influence::EeCpInfluence, size, player| {
+        step.avoidance_cost(size, |rect| crate::cp::ffi::influence_enemies(table, &view, player, rect, true, true))
+    };
     table.add(1, 20, 19, 19);
     table.add(2, 30, 36, 18);
-    assert_eq!(step.avoidance_cost(&view, &table, 9, 1), 14);
+    assert_eq!(cost(&table, 9, 1), 14);
     table.add(2, 10, 9, 18);
     table.add(2, 15, 27, 27);
-    assert_eq!(step.avoidance_cost(&view, &table, 9, 1), 364);
-    assert_eq!(step.avoidance_cost(&view, &table, 0, 1), 14);
-    assert_eq!(step.avoidance_cost(&view, &table, 9, 2), 14);
+    assert_eq!(cost(&table, 9, 1), 364);
+    assert_eq!(cost(&table, 0, 1), 14);
+    assert_eq!(cost(&table, 9, 2), 14);
 }
 
 #[test]

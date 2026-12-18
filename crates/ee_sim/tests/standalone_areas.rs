@@ -19,6 +19,22 @@ use ee_sim::{
 };
 
 #[test]
+fn native_area_templates_preserve_disabled_slots_and_reject_truncated_rows() {
+    let mut world = World::new();
+    let mut row = [0; std::mem::size_of::<EeAreaEffectData>()];
+    let mut bytes = 2u32.to_le_bytes().to_vec();
+    bytes.extend(row);
+    let id = std::mem::offset_of!(EeAreaEffectData, mID);
+    row[id..id + 4].copy_from_slice(&7i32.to_le_bytes());
+    bytes.extend(row);
+    assert!(world.install_native_area_templates(&bytes[..bytes.len() - 1]).is_err());
+    world.install_native_area_templates(&bytes).unwrap();
+    assert!(world.area_template(0).is_none());
+    assert_eq!(world.area_template(1).unwrap().fields.mID, 7);
+    assert!(world.install_native_area_templates(&bytes).is_err());
+}
+
+#[test]
 fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
     use ee_sim::units::uu_ffi::units_near_in;
     let mut w = World::new();

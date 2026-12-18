@@ -1218,23 +1218,30 @@ impl Dock {
     }
 }
 
-fn allow_tech(world: &mut crate::World, tree: crate::ids::TechTreeId, tech: i64, allowed: bool) {
-    let node = world.tech().tree_get(tree, tech as i32).expect("the tree's tech node");
-    world.tech_mut().fields_mut(node).mIsAllowed = allowed;
-}
-
 fn restore_town_techs(world: &mut crate::World, player: u64) {
     let Some(pl) = world.player_by_handle(player) else { return };
-    let Some(tree) = pl.objects.mTechnologies else { return };
-    let capitols = pl.saved.mNumCapitols;
-    allow_tech(world, tree, TECH_CAPITOL, capitols == 0);
-    let settlement = world.tech().tree_get(tree, TECH_SETTLEMENT as i32).expect("the tree's tech node");
-    if world.tech().is_obsolete(settlement) {
-        allow_tech(world, tree, TECH_TOWN_CENTER, capitols > 0);
-    } else {
-        world.tech_mut().fields_mut(settlement).mIsAllowed = capitols > 0;
-        allow_tech(world, tree, TECH_TOWN_CENTER, false);
+    if pl.objects.mTechnologies.is_some() {
+        repair_town_techs(world, player).expect("the tree's town tech nodes");
     }
+}
+
+/// Resolve the three nodes before changing permissions so a partial
+/// standalone catalog can fail without modifying any technology.
+pub(super) fn repair_town_techs(world: &mut crate::World, player: u64) -> Option<()> {
+    let pl = world.player_by_handle(player)?;
+    let tree = pl.objects.mTechnologies?;
+    let capitols = pl.saved.mNumCapitols;
+    let tech = world.tech_mut();
+    let capitol = tech.tree_get(tree, TECH_CAPITOL as i32)?;
+    let settlement = tech.tree_get(tree, TECH_SETTLEMENT as i32)?;
+    let town = tech.tree_get(tree, TECH_TOWN_CENTER as i32)?;
+    tech.fields_mut(capitol).mIsAllowed = capitols == 0;
+    let obsolete = tech.is_obsolete(settlement);
+    if !obsolete {
+        tech.fields_mut(settlement).mIsAllowed = capitols > 0;
+    }
+    tech.fields_mut(town).mIsAllowed = obsolete && capitols > 0;
+    Some(())
 }
 
 /// `EnableCamouflagePower()` (`on`) / `DisableCamouflagePower()`: with the power, each complex unit of its set gets
@@ -1821,10 +1828,18 @@ pub mod game {
             else {
                 return Err("unexpected native registration phase");
             };
-            let next = Self { phase: ResetPhase::Records(handle), kind, named };
-            match next.advance_at(world, Some(difficulty)) {
-                Break(done) => Ok(done.player),
-                Continue(_) => Err("native registration requires external delivery"),
+            let mut next = Self { phase: ResetPhase::Records(handle), kind, named };
+            loop {
+                match next.advance_at(world, Some(difficulty)) {
+                    Break(done) => return Ok(done.player),
+                    Continue(ConstructionPause { callback: ResetCallback::Load(player, mut effects, _), .. }) => {
+                        // The native catalog supplies effect metadata for timing. No
+                        // renderer acquired media, so never record an unload obligation.
+                        effects.loaded = None;
+                        next = Self { phase: ResetPhase::Effects(player, effects), kind, named };
+                    }
+                    Continue(_) => return Err("native registration requires external delivery"),
+                }
             }
         }
 
@@ -2665,6 +2680,29 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
         assert_eq!(nodes.map(|id| world.tech().fields(id).mIsAllowed), [!waterless, space, true]);
     }
+}
+
+#[test]
+fn partial_town_catalog_is_rejected_before_changing_permission() {
+    let mut world = crate::World::new();
+    let store = world.tech_mut();
+    let global = store.global_tree();
+    store.grow_epochs(global, 1);
+    let tree = store.create_player_tree();
+    store.grow_epochs(tree, 1);
+    let epoch = store.tree_fields(tree).epochs()[0];
+    let capitol = store.new_node(false);
+    let data = store.new_data();
+    store.data_mut(data).unwrap().fields.mID = TECH_CAPITOL as i32;
+    store.fields_mut(capitol).mData = Some(data);
+    store.fields_mut(capitol).mIsAllowed = false;
+    store.index_database_node(epoch, 0, capitol);
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mTechnologies = Some(tree);
+    player.saved.mNumCapitols = 0;
+    let player = world.register_unplaced_player(player);
+    assert_eq!(repair_town_techs(&mut world, player), None);
+    assert!(!world.tech().fields(capitol).mIsAllowed);
 }
 
 #[test]

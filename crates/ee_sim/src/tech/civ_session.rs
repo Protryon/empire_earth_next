@@ -66,7 +66,7 @@ pub(crate) struct PreparedUpgrade {
     plan: UpgradePlan,
     before: Option<UpgradeRecord>,
     #[cfg(not(test))]
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    assets: Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>,
 }
 
 impl PreparedUpgrade {
@@ -79,7 +79,7 @@ impl PreparedUpgrade {
             plan,
             before,
             #[cfg(not(test))]
-            assets: world.shared.clone(),
+            assets: (!world.native_restore).then(|| world.shared.clone()),
         }
     }
 
@@ -299,7 +299,7 @@ impl Application<'_> {
 struct Session<'a> {
     owner: &'a dyn GameWorld,
     #[cfg(not(test))]
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    assets: Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>,
 }
 
 fn research_target(
@@ -596,7 +596,10 @@ impl CivHost for Session<'_> {
         }
     }
     fn load_sound(&mut self, player: i32, id: i64) {
-        let sounds = &self.assets.sounds;
+        let Some(shared) = &self.assets else {
+            return;
+        };
+        let sounds = &shared.sounds;
         let sound = sounds.handle(id as u32);
         if sound != 0 {
             sounds.load_media(self.owner, sound, true);
@@ -604,7 +607,9 @@ impl CivHost for Session<'_> {
         }
     }
     fn load_effect(&mut self, player: i32, id: i64) {
-        let shared = &self.assets;
+        let Some(shared) = &self.assets else {
+            return;
+        };
         let effect = shared.graphic_effects.get(id as u32);
         if effect != 0 {
             shared.graphic_effects.load(self.owner, &shared.graphics, effect, true, false);

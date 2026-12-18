@@ -441,6 +441,25 @@ fn pending_last_first() {
     assert_eq!(units, [unit(5), unit(4)]);
 }
 
+#[test]
+fn native_pending_walkers_skip_saved_searches_before_retrying_in_reverse() {
+    let mut world = crate::World::new();
+    install(&mut world);
+    let installed = world.path_manager.as_mut().unwrap();
+    installed.stage_walkers((4..=7).map(|unit| Pending { unit, x: unit as i32, y: 1 })).unwrap();
+    assert_eq!(LoadedPaths::Searches(vec![SavedSearch { unit: 5, ..Default::default() }]).install(&mut world), 0);
+    assert_eq!(LoadedPaths::Graphs(vec![SavedGraph { unit: 6, ..Default::default() }]).install(&mut world), 0);
+
+    let installed = world.path_manager.as_mut().unwrap();
+    assert!(installed.has_pending_walkers().unwrap());
+    let manager = installed.queues_mut().unwrap();
+    let mut host = Fake::new(3, 1);
+    manager.reset(&mut host);
+    manager.request_pending_paths(&mut host);
+    assert_eq!(host.pending, [unit(7), unit(4)]);
+    assert!(!installed.has_pending_walkers().unwrap());
+}
+
 /// The region updates: scheduled now or after the delay, rebuilt when due.
 #[test]
 fn region_updates() {

@@ -289,7 +289,7 @@ pub(crate) mod game {
                     w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
                 });
                 let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
-                    .then(|| crate::units::goals::CombatOrder::Impact(found).begin(w, unit));
+                    .then(|| crate::units::goals::CombatOrder::Attack { target: found, flag: false }.begin(w, unit));
                 (out, order, recording)
             });
             if let Some(order) = order {

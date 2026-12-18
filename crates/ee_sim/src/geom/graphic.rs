@@ -1,7 +1,9 @@
 //! An owned view of one graphic animation. No pointer into a media table survives a host call.
+mod frames;
 use super::model_handle::ModelHandle;
 use super::model_info::ModelInfo;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+pub use frames::{frame_maps, graphic_frames};
 
 pub type Tag = (ModelHandle, u32);
 
@@ -49,9 +51,7 @@ pub trait PartModels<M: Copy = ModelHandle> {
     fn sub_models(&self, model: M) -> Vec<M>;
 }
 
-pub fn is_turret_name(name: &[u8]) -> bool {
-    name.starts_with(b"turret_")
-}
+pub use ee_models::is_turret_name;
 
 pub fn scan_parts<M: Copy>(
     models: &impl PartModels<M>,

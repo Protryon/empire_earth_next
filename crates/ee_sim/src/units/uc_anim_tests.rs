@@ -496,6 +496,21 @@ fn only_a_due_idle_loop_draws_from_its_animation_stream() {
 }
 
 #[test]
+fn animation_uses_the_installed_tick_only_after_standalone_admission() {
+    let mut world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    unit.complex.mAnimation = 8;
+    let (_, handle) = world.units_mut().insert(Box::new(unit), false);
+    let sample = |world: &crate::World| AnimationSnapshot::for_tick(|| AnimationSnapshot::sample(world, 0, handle));
+    world.set_physics_rate(10, 1.);
+    assert_eq!(sample(&world).tick_ms, 0);
+    world.set_standalone_rate(10, 1.);
+    assert_eq!(sample(&world).tick_ms, 100);
+    world.set_physics_rate(20, 1.);
+    assert_eq!(sample(&world).tick_ms, 50);
+}
+
+#[test]
 fn animation_samples_stay_with_the_tick_session_across_a_frame_change() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
     use std::sync::{Arc, Mutex};

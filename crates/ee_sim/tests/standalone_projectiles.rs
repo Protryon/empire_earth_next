@@ -71,6 +71,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         Some(EffectRow {
             fields: EeDataGraphicEffectFields {
                 mKind: kind,
+                mParam2: if kind == 0x3e { 0.25 } else { 0. },
                 mDetailLevel: if matches!(kind, 0xf | 0x10) { 2 } else { 0 },
                 mDuration: duration,
                 mParam5: 0.75,
@@ -89,6 +90,12 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
         row(0xf, 0),
         row(0x10, 0),
+        row(0xd, 0),
+        row(0x29, 0),
+        row(0x2e, 1000),
+        row(0x3a, 2000),
+        row(0x3e, 0),
+        row(0x3a, 30000),
     ]);
     (world, units)
 }
@@ -651,4 +658,209 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
         assert_eq!(world.units().holders(id), Some(1));
         assert_eq!(world.units().get(id).unwrap().complex.mRoll, 0.);
     });
+}
+
+#[test]
+fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+    fn floats(bytes: &mut Vec<u8>, values: &[f32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+
+    let mut bytes = Vec::new();
+    words(&mut bytes, &[21, 4]); // handle counter includes gaps
+    for (kind, index, unit, handle) in [(0x21, 1, 2, 7), (0x40, 2, 1, 10), (0x40, 2, 1, 12)] {
+        words(&mut bytes, &[kind, index, 0, 0, unit, handle]);
+        bytes.push(1);
+        let mut transform = GeTransformation::IDENTITY;
+        transform.m[0][3] = 1.;
+        transform.m[1][3] = 7.25;
+        transform.m[2][3] = 2.;
+        floats(&mut bytes, transform.m.as_flattened());
+        floats(&mut bytes, &[1.]); // radius
+        if kind == 0x21 {
+            floats(&mut bytes, &[0.625, 0.000625, 1., 1., 2., 0., 10., 0.]);
+        } else {
+            words(&mut bytes, &[2]);
+            floats(&mut bytes, &[0.5]);
+            bytes.push(1);
+            floats(&mut bytes, &[10., 0., 1., 1., 0., 2.]);
+            words(&mut bytes, &[0]);
+        }
+    }
+    // A cosmetic glow does not need a model but still occupies its slot.
+    words(&mut bytes, &[0xd, 6, 0, 0, 2, 19]);
+    bytes.push(1);
+    words(&mut bytes, &[0; 6]);
+    words(&mut bytes, &[3, 0, 19, 12]); // ignore null, cancel glow and newest beam
+
+    let (mut world, [(a, from), (b, _)]) = fixture(true);
+    for end in 0..bytes.len() {
+        assert!(world.restore_native_effects(&bytes[..end]).is_err());
+    }
+    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
+    let mut unsupported = bytes.clone();
+    unsupported[8..12].copy_from_slice(&0x41u32.to_le_bytes()); // never saved
+    assert_eq!(world.restore_native_effects(&unsupported).err(), Some("unsupported native effect kind"));
+    // The beam and the shot both own the target. A final late overflow
+    // must leave all holds and the saved handle counter uncommitted.
+    assert!(world.units_mut().set_holders(b, u32::MAX - 1));
+    assert_eq!(world.restore_native_effects(&bytes).err(), Some("native effect holder overflow"));
+    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, u32::MAX - 1]);
+    assert!(world.units_mut().set_holders(b, 1));
+    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [3, 5]);
+    assert!(world.restore_native_effects(&bytes).is_err());
+    let graphic = world.shared.graphic_effects.get(3) as u64;
+    queue_two_ticks(&mut world);
+    let store = Arc::new(WorldStore::new(world));
+    let turn = Server::default().step(&store, None, Turn::default());
+    assert!(turn.tick.unwrap().is_some());
+    let impacts: Vec<_> = turn
+        .outputs
+        .iter()
+        .filter_map(|out| match out {
+            Output::Effect {
+                request: EffectRequest { graphic_effect, place: EffectPlace::Placed { at } },
+                reserved: None,
+            } if *graphic_effect == graphic => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(impacts, [Ge3DPoint::new(1., 11., 2.), Ge3DPoint::new(1., 7.25, 2.)]);
+    store.update(|world| {
+        assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
+        assert_eq!(world.create_effect(icon(world, 4, from)).handle.0, 22);
+    });
+}
+
+#[test]
+fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() {
+    use ee_sim::{
+        app::active::flush_world,
+        world::{effects::EffectHandle, outputs::UnitSwap},
+    };
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+
+    let mut bytes = Vec::new();
+    words(&mut bytes, &[12, 6]);
+    for (kind, index, unit, handle, keeps_unit) in [
+        (0xd, 6, 1, 1, true),
+        (0x29, 7, 1, 3, false),
+        (0xd, 6, 1, 5, false),
+        (0xd, 6, 41, 8, true), // stale unit, discarded at repair
+        (0x2e, 8, 1, 11, false),
+        (0x3a, 9, 2, 12, false),
+    ] {
+        words(&mut bytes, &[kind, index, 0, 0, unit, handle]);
+        bytes.push(u8::from(keeps_unit));
+        match kind {
+            0x3a => {
+                bytes.extend([0; 80]); // transform, radius and velocity
+                words(&mut bytes, &[1000f32.to_bits(), 0, 0]); // one second left
+            }
+            0x29 => bytes.extend([0; 98]),     // transform, radius, farm fields
+            0xd => words(&mut bytes, &[0; 6]), // empty sprite list and age
+            _ => {
+                words(&mut bytes, &[0; 8]); // empty sprite list and velocity
+                words(&mut bytes, &[2000f32.to_bits(), 0, 0, 0]); // overdue particle
+            }
+        }
+    }
+    words(&mut bytes, &[0]);
+    let (mut world, [(source, _), _]) = fixture(false);
+    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    assert_eq!(world.units().holders(source), Some(5));
+    let checkpoint = world.checkpoint_projectiles().unwrap();
+    let (mut resumed, [(old, _), (new, _)]) = fixture(true);
+    resumed.restore_projectiles(&checkpoint).unwrap();
+    assert_eq!(resumed.checkpoint_projectiles().unwrap(), checkpoint);
+    assert!(resumed.queue_unit_swap(UnitSwap { old, new }));
+    let store = Arc::new(WorldStore::new(resumed));
+    flush_world(store.as_ref());
+    let holders = || store.inspect(|w| [old, new].map(|key| w.units().holders(key).unwrap()));
+    // The farm and the pinned glow stayed with the original.
+    assert_eq!(holders(), [3, 4]);
+    store.update(|w| {
+        queue_two_ticks(w);
+        w.units_mut().get_mut(old).unwrap().unit.mHitPoints = 0;
+    });
+    let mut server = Server::default();
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    // Emitter survives at exactly its duration and expires on the next step.
+    assert_eq!(holders(), [1, 3]);
+    store.update(|w| w.destroy_effect(EffectHandle(5)));
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    assert_eq!(holders(), [1, 1]);
+}
+
+#[test]
+fn healing_a_saved_damage_controller_drains_both_emitters_on_the_following_tick() {
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+    let mut bytes = Vec::new();
+    words(&mut bytes, &[3, 3, 0x3e, 10, 0, 0, 1, 1]);
+    bytes.push(0);
+    words(&mut bytes, &[0; 5]);
+    bytes.push(1); // paired children
+    words(&mut bytes, &[1, 2, 3]);
+    bytes.push(0); // controller not yet finished
+    for handle in [2, 3] {
+        words(&mut bytes, &[0x3a, 11, 0, 0, 1, handle]);
+        bytes.push(0);
+        bytes.extend([0; 92]); // transform, radius, emitter fields
+    }
+    words(&mut bytes, &[0]);
+
+    let (mut world, _) = fixture(false);
+    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    let checkpoint = world.checkpoint_projectiles().unwrap();
+    let (mut restored, [(id, _), _]) = fixture(true);
+    restored.restore_projectiles(&checkpoint).unwrap();
+    assert_eq!(restored.checkpoint_projectiles().unwrap(), checkpoint);
+    let stats = StatsHandle::opt_u64(restored.units().get(id).unwrap().unit.mStats);
+    restored.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 100;
+    restored.units_mut().get_mut(id).unwrap().unit.mHitPoints = 100;
+    queue_two_ticks(&mut restored);
+    let mut server = Server::default();
+    let store = Arc::new(WorldStore::new(restored));
+    let holders = || store.inspect(|w| w.units().holders(id).unwrap());
+    assert_eq!(holders(), 4);
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    assert_eq!(holders(), 4);
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    assert_eq!(holders(), 1);
+}
+
+#[test]
+fn unit_effects_keep_their_generations_before_and_after_server_startup() {
+    for started in [false, true] {
+        let (mut world, [(source, unit), _]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        let handles = [6, 7, 8, 9, 10].map(|index| world.create_effect(icon(&world, index, unit)).handle);
+        assert!(handles.iter().all(|handle| !handle.is_none()));
+        world.start_offline_projectiles();
+        drop(world.take_outputs());
+        assert_eq!(world.units().holders(source), Some(6));
+        let checkpoint = world.checkpoint_projectiles().unwrap();
+
+        let (mut resumed, [(id, _), _]) = fixture(true);
+        resumed.restore_projectiles(&checkpoint).unwrap();
+        assert_eq!(resumed.checkpoint_projectiles().unwrap(), checkpoint);
+        assert_eq!(resumed.units().holders(id), Some(6));
+        for handle in handles {
+            resumed.destroy_effect(handle);
+        }
+        queue_two_ticks(&mut resumed);
+        let store = Arc::new(WorldStore::new(resumed));
+        assert!(Server::default().step(&store, None, Turn::default()).tick.unwrap().is_some());
+        store.inspect(|w| assert_eq!(w.units().holders(id), Some(1)));
+    }
 }

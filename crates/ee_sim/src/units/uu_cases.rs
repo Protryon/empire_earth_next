@@ -34,8 +34,8 @@ pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, ena
 /// Restoring a save writes the same records as normal play. Only the
 /// resulting gameplay work (rescaling units or searching a region) differs.
 /// Test the published world after the edit, before releasing the borrow.
-fn playing(published: Option<WorldView<'_>>) -> bool {
-    !published.is_some_and(|view| view.loading_saved_game())
+fn playing(published: Option<WorldView<'_>>, native_restore: bool) -> bool {
+    !published.map_or(native_restore, |view| view.loading_saved_game())
 }
 
 pub(super) trait Updates: super::eu_more::UnitRecords {
@@ -48,7 +48,7 @@ pub(super) trait Updates: super::eu_more::UnitRecords {
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 regions.footprint(x, y, size, complex, add);
             }
-            add && playing(WorldView::from_world(world))
+            add && playing(WorldView::from_world(world), world.native_restore)
         })
     }
 
@@ -60,7 +60,7 @@ pub(super) trait Updates: super::eu_more::UnitRecords {
             let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
             let base = classes.get(up.class_id()?)?.fields.mHitPoints;
             let ratio = super::uu_body::raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)?;
-            playing(WorldView::from_world(world)).then_some(ratio)
+            playing(WorldView::from_world(world), world.native_restore).then_some(ratio)
         })
     }
 }
@@ -530,10 +530,11 @@ mod tests {
     #[test]
     fn only_saved_game_restoration_suppresses_followup_work() {
         let mut published = crate::world::view_tests::FakeWorld::default();
-        assert!(playing(None));
-        assert!(playing(Some(WorldView::fixture(&published))));
+        assert!(playing(None, false));
+        assert!(!playing(None, true));
+        assert!(playing(Some(WorldView::fixture(&published)), false));
         published.fields.mLoadingSavedGame = true;
-        assert!(!playing(Some(WorldView::fixture(&published))));
+        assert!(!playing(Some(WorldView::fixture(&published)), false));
     }
 
     #[test]

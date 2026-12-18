@@ -221,7 +221,7 @@ impl TickData for LiveTick<'_> {
         MiningTick {
             mine,
             time: unit.complex.mWorkTimer,
-            elapsed: crate::world::WorldView::from_world(world).map_or(0, |w| w.tick_ms() as i32),
+            elapsed: world.unit_clock().map_or(0, |clock| clock.mTickTimeMs),
         }
     }
     fn harvest(&mut self, resource: i32) {

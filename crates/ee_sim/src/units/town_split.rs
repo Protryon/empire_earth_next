@@ -156,6 +156,17 @@ fn slots(world: &crate::World, player: u64) -> &[u64] {
     &world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner")[PlayerList::Towns]
 }
 
+/// Restart each occupied town after FinishLoad. Near-water checks only
+/// update the town record, so the player's slot order stays fixed.
+pub(super) fn restart(world: &mut crate::World, player: u64) {
+    for index in (0..slots(world, player).len()).rev() {
+        let town = slots(world, player)[index];
+        if town != 0 {
+            crate::cp::town_world::update_near_water_in(world, town);
+        }
+    }
+}
+
 fn slots_mut(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
     &mut world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live town owner")
         [PlayerList::Towns]
@@ -164,17 +175,18 @@ fn slots_mut(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
 /// Copy fields, hulls and area payloads together. Neither game records nor
 /// the World borrow need to outlive the snapshot when file IO starts.
 pub(super) fn archive(world: &crate::World) -> (i32, Vec<Vec<SavedTown>>) {
+    use super::player::PlayerQuery;
+    use super::player_views::{PlayerAt, Players};
+
     let counter = world.area_ids.town;
-    let Some(view) = crate::world::WorldView::from_world(world) else { return (counter, Vec::new()) };
-    let roster = view.rts();
-    let fields = roster.get();
-    let players = (0..fields.mNumPlayers)
+    // Preserve holes, including the neutral slot, in the saved seat order.
+    let players = (0..Players.read(world, 0))
         .map(|index| {
-            let player = fields.mPlayers.get(index as usize).map_or(0, |p| *p as u64);
-            if player == 0 {
+            let player = PlayerAt(index).read(world, 0);
+            let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else {
                 return Vec::new();
-            }
-            slots(world, player)
+            };
+            lists[PlayerList::Towns]
                 .iter()
                 .copied()
                 .filter(|&town| town != 0)

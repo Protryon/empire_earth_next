@@ -1052,9 +1052,39 @@ impl InitialPlacement {
     }
 }
 
-fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
-    use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+/// Derived during class initialization and absent from the save stream.
+/// Keep the live placement timing separate from the later citizen flag.
+#[derive(Clone, Copy)]
+pub(super) struct CollisionFlags {
+    collidable: bool,
+    hideable: bool,
+}
 
+impl CollisionFlags {
+    pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
+        use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+
+        let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+        let collidable = k.mIsCollidable
+            && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
+            && !k.mIsProjectile
+            && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
+        let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+            || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+        Self { collidable, hideable }
+    }
+
+    pub(super) fn apply(self, unit: &mut EeUnitsComplexUnitFields) {
+        unit.mIsCollidable = i32::from(self.collidable);
+        unit.mCanBeHidden = self.hideable;
+    }
+}
+
+pub(super) fn citizen_category(category: u32) -> bool {
+    matches!(i64::from(category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+}
+
+fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
     let Some(id) = step.key else { return };
     let class = if class == 0 {
         step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
@@ -1062,16 +1092,9 @@ fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
         step.world.unit_classes().by_handle(class)
     };
     let Some(k) = class.map(|c| &c.fields) else { return };
-    let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
-    let collidable = k.mIsCollidable
-        && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
-        && !k.mIsProjectile
-        && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-    let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
-        || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+    let flags = CollisionFlags::read(k);
     if let Some(unit) = step.world.units_mut().get_mut(id) {
-        unit.complex.mIsCollidable = i32::from(collidable);
-        unit.complex.mCanBeHidden = hideable;
+        flags.apply(&mut unit.complex);
     }
 }
 
@@ -1669,7 +1692,7 @@ impl InitialProperties {
         let cx = &mut unit.complex;
         cx.mCargoRoom = self.cargo_room;
         cx.mCollisionRadius = self.collision_radius;
-        cx.mIsCitizen = matches!(i64::from(self.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
+        cx.mIsCitizen = citizen_category(self.category);
         cx.mIsDeletable = self.deletable;
     }
 }

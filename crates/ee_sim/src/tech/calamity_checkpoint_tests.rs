@@ -199,3 +199,57 @@ fn portable_cast_stream_requires_complete_well_formed_records() {
     bytes[flag] = 0;
     assert_eq!(CalamityCheckpoint::decode(&bytes), Err(Error::InvalidOrder));
 }
+
+#[test]
+fn native_spells_keep_helper_slots_through_missing_units_and_preserve_member_order() {
+    fn words(out: &mut Vec<u8>, values: &[u32]) {
+        out.extend(values.iter().flat_map(|n| n.to_le_bytes()));
+    }
+    let mut world = setup(100);
+    let mut player = Box::new(crate::world::Player::new());
+    for id in [71, 82] {
+        let (_, handle) = insert(&mut world, id);
+        player.buckets[id as usize].first = handle as usize;
+        player.buckets[id as usize].count = 1;
+    }
+    world.set_player(crate::ids::PlayerId::new(0).unwrap(), player);
+    let mut bytes = 3u32.to_le_bytes().to_vec();
+    for (caster, helper) in [(71, 10), (73, 11), (82, 12)] {
+        // Native rectangle, location and camera, then a generation vector.
+        for v in 1..=10 {
+            bytes.extend((v as f32).to_le_bytes());
+        }
+        words(&mut bytes, &[1, 42, u32::MAX, 2]);
+        words(&mut bytes, &[1f32.to_bits(), 0, 0, 0, helper, 0, 23f32.to_bits(), caster, 0, 0, 0]);
+        words(&mut bytes, &[13, 15, 104]);
+        bytes.extend([0, 0, 1, 1, 0]);
+    }
+    words(&mut bytes, &[3]);
+    for slot in [2, 1, 0] {
+        words(&mut bytes, &[slot, 4, 82, 73, 71, 82, 10 + slot, 19f32.to_bits(), 31f32.to_bits()]);
+    }
+    words(&mut bytes, &[11]);
+    let decode = |bytes: &[u8]| CalamityCheckpoint::from_native(&world, bytes, (0, 283));
+    for end in 0..bytes.len() {
+        assert!(decode(&bytes[..end]).is_err());
+    }
+    let archive = decode(&bytes).unwrap();
+    bytes.push(0);
+    assert!(decode(&bytes).is_err());
+    assert_eq!(archive.next_helper_id, 12);
+    assert_eq!(archive.orders.len(), 2);
+    assert_eq!(archive.orders[0].fields.mIntPlaceHolder1, 10);
+    assert_eq!(archive.orders[1].fields.mIntPlaceHolder1, 12);
+    let order = &archive.orders[0];
+    assert_eq!(order.rectangle, GeRectangle { left: 1., top: 2., right: 3., bottom: 4. });
+    assert_eq!(order.location, Ge3DPoint::new(5., 6., 7.));
+    assert_eq!(order.generations, [0, 0, 0, 0, 0, 0, 42]);
+    assert_eq!(order.tile, EeCalamityTile { mX: 13, mY: 15 });
+    assert_eq!(archive.helpers.len(), 2);
+    assert_eq!(archive.helpers[0].order, 1);
+    assert_eq!(archive.helpers[1].order, 0);
+    assert_eq!(archive.helpers[0].units, [82, 71, 82].map(SavedUnitId::new));
+    archive.restore(&mut world).unwrap();
+    assert_eq!(CalamityCheckpoint::capture(&world).unwrap(), archive);
+    assert!(!world.has_outputs());
+}

@@ -52,3 +52,8 @@ pub struct EeAppOptionsFields {
     pub mIsMultiplayer: bool,
     pub mIsScenarioGame: bool,
 }
+
+/// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
+pub fn is_deathmatch(options: &EeAppOptionsFields) -> bool {
+    options.mResources == 4 && !options.mIsScenarioGame
+}

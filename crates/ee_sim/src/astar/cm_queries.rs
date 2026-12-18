@@ -25,10 +25,7 @@ pub(crate) fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
 
 /// Resolve the manager and its forest from the same world as the tile.
 pub fn forest_at_in(world: &crate::World, pt: TilePoint) -> u64 {
-    super::world_view::RegisteredManager::in_world(world)
-        .record()
-        .expect("the continent manager's record is registered")
-        .area_at_in(world, CmArea::Forest, pt)
+    super::world_view::search_terrain(world).expect("installed continent manager").area_at_in(world, CmArea::Forest, pt)
 }
 
 /// Which area a tile or unit lookup asks for.

@@ -1,0 +1,185 @@
+//! Match a current save to its continued EE-SIM run. The trace has one
+//! row per advancing communications tick and omits the actual packets.
+use ee_sim::{
+    netmsg::batch::TickHeader,
+    units::{physics_save::EeUnitsPhysicsSaved, world_save::NativeSample},
+};
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Expected {
+    pub ct: u32,
+    pub loaded: NativeSample,
+    pub resumed: NativeSample,
+    pub header: TickHeader,
+    pub ticks_per_second: u32,
+}
+
+fn sidecar(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?.strip_prefix("save-")?.strip_suffix(".ees")?;
+    let (seed, seconds) = name.split_once('-')?;
+    seed.parse::<u32>().ok()?;
+    seconds.parse::<u32>().ok()?;
+    Some(path.with_file_name(format!("ct-{seed}.txt")))
+}
+
+/// Other save names and missing sidecars are valid for setup-only tests.
+/// When a continued trace exists, never silently skip an unmatched save.
+pub fn first_ct(path: &Path, saved: &EeUnitsPhysicsSaved, speed: f32) -> Result<Option<Expected>, String> {
+    let Some(log) = sidecar(path) else { return Ok(None) };
+    let text = match std::fs::read_to_string(&log) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", log.display())),
+    };
+    expected(&text, saved, speed).map(Some).map_err(|error| format!("{}: {error}", log.display()))
+}
+
+struct Row {
+    ct: u32,
+    pt: u32,
+    tick: u32,
+    ms: i32,
+    rng: u32,
+    oos: u32,
+    units: (u32, u32),
+    ai: u32,
+    inputs: u32,
+}
+
+impl Row {
+    fn sample(self) -> NativeSample {
+        NativeSample {
+            tick: self.tick,
+            completed: self.pt,
+            ms: self.ms,
+            rng: self.rng,
+            // Load resets the processed input count. Subtract the original
+            // count at both boundaries, as in tools/sim_oracle.py.
+            oos: self.oos.wrapping_sub(self.inputs),
+            units: self.units,
+            ai: self.ai,
+        }
+    }
+}
+
+fn row(line: &str) -> Option<Row> {
+    let mut words = line.split_whitespace();
+    if words.next()? != "CT" {
+        return None;
+    }
+    let ct = words.next()?.parse().ok()?;
+    let mut field = |name: &str| words.next()?.strip_prefix(name);
+    let hex = |value: &str| u32::from_str_radix(value, 16).ok();
+    let pt = field("pt=")?.parse().ok()?;
+    let tick = field("tick=")?.parse().ok()?;
+    let ms = field("ms=")?.parse().ok()?;
+    let rng = hex(field("rng=")?)?;
+    let oos = hex(field("oos=")?)?;
+    let (count, sum) = field("units=")?.split_once('/')?;
+    let units = (count.parse().ok()?, hex(sum)?);
+    let ai = hex(field("ai=")?)?;
+    let inputs = field("inputs=")?.parse().ok()?;
+    Some(Row { ct, pt, tick, ms, rng, oos, units, ai, inputs })
+}
+
+fn expected(text: &str, saved: &EeUnitsPhysicsSaved, speed: f32) -> Result<Expected, &'static str> {
+    if saved.mTicksToProcess != 0 || saved.mNumTicksDone != saved.mCurrentTick {
+        return Err("save has outstanding physics ticks");
+    }
+    let mut rows = text.lines().filter(|line| !line.trim().is_empty()).map(row);
+    let at = rows
+        .find(|row| row.as_ref().is_none_or(|r| r.pt >= saved.mNumTicksDone))
+        .flatten()
+        .ok_or("missing or malformed saved CT")?;
+    if (at.pt, at.tick, at.ms) != (saved.mNumTicksDone, saved.mCurrentTick, saved.mGameTime) {
+        return Err("continued trace does not match save time");
+    }
+    let next = rows.next().flatten().ok_or("missing or malformed next CT")?;
+    if at.ct.checked_add(1) != Some(next.ct) || next.pt != next.tick || next.ms <= at.ms {
+        return Err("nonconsecutive continued trace");
+    }
+    if next.inputs != at.inputs {
+        return Err("first CT needs a packet tape");
+    }
+    let ticks = next
+        .pt
+        .checked_sub(at.pt)
+        .and_then(|n| u8::try_from(n).ok())
+        .filter(|&n| n != 0)
+        .ok_or("invalid physics batch length")?;
+    let ticks_per_second = saved.restored_tick_rate(speed);
+    let speed_divisor = u8::try_from(ticks_per_second).ok().filter(|&n| n != 0).ok_or("invalid saved rate")?;
+    Ok(Expected {
+        ct: next.ct,
+        loaded: at.sample(),
+        resumed: next.sample(),
+        header: TickHeader { inputs: 0, ticks, speed_divisor },
+        ticks_per_second,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOG: &str =
+        "CT 1143 pt=16002 tick=16002 ms=1000125 rng=77b0754e oos=ca91002d units=231/1a121a06 ai=38ce3254 inputs=3\r\n\
+        CT 1144 pt=16016 tick=16016 ms=1001000 rng=5071cac4 oos=70c4b58b units=230/e78479e0 ai=38ce3254 inputs=3\r\n";
+
+    fn clock() -> EeUnitsPhysicsSaved {
+        EeUnitsPhysicsSaved {
+            mNumTicksDone: 16002,
+            mCurrentTick: 16002,
+            mGameTime: 1000125,
+            mTicksPerGameSecond: 16.,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn continued_ct_matches_fresh_oracle_load() {
+        assert_eq!(sidecar(Path::new("oracle/save-2-1000.ees")), Some(PathBuf::from("oracle/ct-2.txt")));
+        assert_eq!(sidecar(Path::new("save-x-1000.ees")), None);
+        assert_eq!(
+            expected(LOG, &clock(), 2.5).unwrap(),
+            Expected {
+                ct: 1144,
+                loaded: NativeSample {
+                    tick: 16002,
+                    completed: 16002,
+                    ms: 1000125,
+                    rng: 0x77b0754e,
+                    oos: 0xca91002a,
+                    units: (231, 0x1a121a06),
+                    ai: 0x38ce3254,
+                },
+                resumed: NativeSample {
+                    tick: 16016,
+                    completed: 16016,
+                    ms: 1001000,
+                    rng: 0x5071cac4,
+                    oos: 0x70c4b588,
+                    units: (230, 0xe78479e0),
+                    ai: 0x38ce3254,
+                },
+                header: TickHeader { inputs: 0, ticks: 14, speed_divisor: 40 },
+                ticks_per_second: 40,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_unmatched_ticks_missing_packets_and_malformed_rows() {
+        for (from, to) in
+            [("1000125", "1000126"), ("1144", "1145"), ("16016", "16516"), ("70c4b58b", "?"), ("inputs=3", "inputs=4")]
+        {
+            assert!(expected(&LOG.replacen(from, to, 1), &clock(), 2.5).is_err());
+        }
+        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5).is_err());
+        assert!(expected(LOG, &clock(), 0.).is_err());
+    }
+}

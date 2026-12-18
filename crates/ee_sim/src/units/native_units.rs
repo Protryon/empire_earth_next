@@ -9,6 +9,7 @@ use crate::{
     ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
     save_versions::LoadSource,
     units::{
+        cu_life,
         dop_records::{RecordEdit, RecordUpdate},
         eu_more,
         player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
@@ -28,8 +29,44 @@ impl NativeSetup {
         script::registered_command(&self.world, self.unit(id)?.complex.mCommand)
     }
 
+    /// Read the global chain and three step lists in native save order.
+    pub fn unit_order(&self) -> super::super::SavedOrder {
+        super::super::OrderSection::Units.capture(&self.world)
+    }
+
     pub fn owner_order(&self, owner: PlayerId) -> Vec<u32> {
         player_roster::unit_ids(&self.world, u32::from(owner.raw()))
+    }
+
+    /// Replay may change the graphic on the owner's upgrade. Use the final
+    /// link and the restored animation, without restarting the animation or
+    /// replacing serialized scale, frame, and part angles with class defaults.
+    pub(super) fn bind_unit_models(&mut self) -> Result<(), &'static str> {
+        use crate::units::{cu_records::RecordQuery, host_fwd::ModelSource};
+
+        for (state, _) in &self.pending.players {
+            for (base, complex) in &state.staged.units {
+                if complex.is_none() {
+                    continue;
+                }
+                let unit = self.world.units().get_by_saved(base.id).ok_or("missing native model owner")?;
+                let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+                let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class).raw();
+                let mounts = self.world.shared.graphics.lookup(graphic).map(|row| row.turret_mounts().len());
+                let source = if unit.complex.mIsFoundation {
+                    ModelSource::Foundation
+                } else {
+                    ModelSource::Part(graphic as u64, unit.complex.mAnimation as usize)
+                };
+                let target = source.resolve(&self.world, unit.as_handle()).ok_or("missing native model target")?;
+                // This candidate is private. ModelReader owns collision
+                // references and has no renderer or gameplay callback.
+                let (id, placement) = target.replace();
+                let unit = self.world.units_mut().get_mut(id).ok_or("stale native model owner")?;
+                placement.install_restored(unit, mounts);
+            }
+        }
+        Ok(())
     }
 
     /// EEWorld::NotifyPlayersLoaded works in owner-list order, after
@@ -39,6 +76,7 @@ impl NativeSetup {
         if self.phase != Phase::Linked {
             return Err("native unit finish requires linked units");
         }
+        self.retry_pending_paths()?;
         for (state, _) in &self.pending.players {
             let owner = state.staged.player.player;
             let handle = self.world.player_handle(owner);
@@ -48,14 +86,53 @@ impl NativeSetup {
             }
         }
         self.elect_herd_leaders()?;
+        if self.terrain.is_some() {
+            self.restart_units()?;
+        }
         self.phase = Phase::Finished;
         Ok(self)
     }
 
+    /// Like StartGame, finish every player's town and patrol work before
+    /// removing stranded units. Only pending orders and deaths can reenter.
+    /// Keep the common case on the borrowed candidate and recompute planet
+    /// membership from the final tile list, before live overrides are applied.
+    fn restart_units(&mut self) -> Result<(), &'static str> {
+        use crate::units::{group_host::GameGroups, player_body, player_lists::PlayerList, town_split, uu_cloak};
+        use crate::world::game_hooks::WorldStore;
+
+        for pass in [PlayerList::Repatrol, PlayerList::Stranded] {
+            for (state, _) in &self.pending.players {
+                let id = state.staged.player.player;
+                let player = self.world.player(id).ok_or("missing native restart player")?;
+                let handle = player.as_handle();
+                let pending = !player.lists.as_deref().ok_or("missing native restart lists")?[pass].is_empty();
+                if pass == PlayerList::Repatrol {
+                    town_split::restart(&mut self.world, handle);
+                }
+                if !pending {
+                    continue;
+                }
+                let store = WorldStore::new(std::mem::take(&mut self.world));
+                let mut groups = GameGroups::for_owner(&store);
+                if pass == PlayerList::Repatrol {
+                    player_body::restore_patrols(&mut groups, handle);
+                } else {
+                    player_body::kill_stranded_units(&mut groups, handle);
+                }
+                self.world = store.into_world();
+                if self.world.has_outputs() {
+                    return Err("native unit restart requires external delivery");
+                }
+            }
+        }
+        uu_cloak::update_land_continents(&mut self.world);
+        Ok(())
+    }
+
     /// Replay the first-tick per-unit overrides after FinishLoad. The
     /// owner bucket is the live lookup used by the game's deferred pass.
-    /// The standalone candidate retains the saved turret layout, without
-    /// replacing it from a presentation model.
+    /// Copy saved angles only into slots retained by the installed layout.
     pub fn apply_unit_overrides(mut self) -> Result<Self, &'static str> {
         if self.phase != Phase::Finished {
             return Err("native unit overrides require finished units");
@@ -102,7 +179,9 @@ impl NativeSetup {
             }
             link(world, owner, order)?;
         }
+        super::native_cp::queue_timers(world, &roster.timers);
         super::super::native_ghosts::install(world, roster)?;
+        super::native_cp::queue_resources(world, roster)?;
         // A resource center may name another seat. None are resolved
         // until every arena entry has both its saved ID and live index.
         for (state, computer) in &self.pending.players {
@@ -116,7 +195,12 @@ impl NativeSetup {
                 ai.stage_centers(world, state.staged.player.player)?;
             }
         }
+        // First-tick references name generated slots, which do not exist
+        // until the owner's repair tail runs in stage_links.
+        world.fixups.restore_areas(roster.areas.clone());
+        self.stage_placement(roster)?;
         self.install_images()?;
+        self.unit_order.take().ok_or("missing native unit order")?.stage_unit_order(&mut self.world)?;
         self.phase = Phase::Units;
         Ok(self)
     }
@@ -156,6 +240,8 @@ fn allocate(
             None => return Err("unknown saved unit action"),
         }
     }
+    let collision = cu_life::CollisionFlags::read(&class.fields);
+    let citizen = cu_life::citizen_category(class.fields.mCategory);
     let class = class.as_handle();
     let handle = if complex.is_some() {
         let unit = eu_more::publish_complex(world);
@@ -182,6 +268,11 @@ fn allocate(
     unit.unit.mHitPoints = base.hit_fraction.to_bits() as i32;
     if let Some(cx) = complex {
         unit.complex.clone_from(&cx.fields);
+        // Live loading constructs the unit before reading its fields.
+        // Restore only the omitted flags, never class defaults for saved
+        // capacity, radius, or deletability.
+        collision.apply(&mut unit.complex);
+        unit.complex.mIsCitizen = citizen;
         unit.complex.mCommand = command;
         unit.physical_model.location = cx.location;
         unit.physical_model.frame = cx.frame;

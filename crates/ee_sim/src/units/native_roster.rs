@@ -51,13 +51,14 @@ impl SavedPaths for NativeFields<'_> {
 }
 
 #[derive(Clone)]
-pub(super) struct NativePaths {
+pub(super) struct NativeWorldTail {
     pub(super) searches: Vec<SavedSearch>,
     pub(super) groups: Vec<Vec<SavedGroup>>,
     pub(super) graphs: Vec<SavedGraph>,
+    pub(super) disabled_techs: Vec<Vec<i32>>,
 }
 
-impl NativePaths {
+impl NativeWorldTail {
     fn read(input: &mut NativeFields<'_>, seats: NativeSeats) -> Result<Self, &'static str> {
         let mut searches = Vec::new();
         for _ in 0..input.number()? {
@@ -78,15 +79,29 @@ impl NativePaths {
         for _ in 0..input.number()? {
             graphs.push(land::read_native(&mut input.0, SavedGraph::read).map_err(|_| "invalid native graph search")?);
         }
-        Ok(Self { searches, groups, graphs })
+        // EESaveTechAllowed records disabled IDs per player. The live loader
+        // sorts each list before applying it by binary search on first tick.
+        if input.number()? as usize != seats.count {
+            return Err("native technology player count mismatch");
+        }
+        let mut disabled_techs = Vec::new();
+        for _ in 0..seats.count {
+            let mut ids = Vec::new();
+            for _ in 0..input.number()? {
+                ids.push(input.number()? as i32);
+            }
+            ids.sort_unstable();
+            disabled_techs.push(ids);
+        }
+        Ok(Self { searches, groups, graphs, disabled_techs })
     }
 }
 
-/// Staged native world sections from AreaEffects through GraphSearches.
+/// Staged native world sections from AreaEffects through TechAllowed.
 /// The placement orders and effects refer to saved unit IDs. They can only
 /// be applied after the matching player and unit bodies have been loaded.
 pub struct NativeRoster {
-    pub(super) paths: NativePaths,
+    pub(super) tail: NativeWorldTail,
     pub areas: EeAreaEffectRunning,
     pub tiles: Pending,
     pub regions: Pending,
@@ -100,7 +115,7 @@ pub struct NativeRoster {
 
 impl NativeRoster {
     /// Continue at the end of [super::NativeStart]. On success the next
-    /// block is TechAllowed. Leave the input untouched on every error.
+    /// block is TileTypes. Leave the input untouched on every error.
     pub fn read(bytes: &mut &[u8], version: (u32, u32), seats: NativeSeats) -> Result<Self, &'static str> {
         if !((0, 283)..=save_versions::CURRENT).contains(&version) {
             return Err("unsupported native roster version");
@@ -141,20 +156,9 @@ impl NativeRoster {
             }
             players.push(row);
         }
-        let paths = NativePaths::read(&mut input, seats)?;
+        let tail = NativeWorldTail::read(&mut input, seats)?;
         *bytes = input.0;
-        Ok(Self {
-            paths,
-            areas,
-            tiles,
-            regions,
-            timers,
-            towns,
-            ghosts,
-            continents: continents.to_vec(),
-            zones,
-            players,
-        })
+        Ok(Self { tail, areas, tiles, regions, timers, towns, ghosts, continents: continents.to_vec(), zones, players })
     }
 }
 
@@ -241,19 +245,22 @@ mod tests {
         data.extend([0; 17]);
         // Two path points, no pending groups, no graph searches.
         words(&mut data, &[2, 2, 3, 4, 5, 0, 0]);
+        // First seat unrestricted, second seat with repeated, unsorted IDs.
+        words(&mut data, &[2, 0, 4, 101, 11, 101, u32::MAX]);
         data
     }
 
     #[test]
-    fn native_roster_stages_saved_ids_in_order_through_graph_searches() {
+    fn native_roster_stages_saved_ids_in_order_through_tech_allowed() {
         for version in [283, 285] {
             let mut data = sample(version, 0x1000001);
-            data.extend(b"tech");
+            data.extend(b"tiles");
             let mut input = data.as_slice();
             let roster = NativeRoster::read(&mut input, (0, version), seats()).unwrap();
-            assert_eq!(input, b"tech");
-            assert!(roster.paths.searches.is_empty() && roster.paths.graphs.is_empty());
-            let lists = &roster.paths.groups;
+            assert_eq!(input, b"tiles");
+            assert!(roster.tail.searches.is_empty() && roster.tail.graphs.is_empty());
+            assert_eq!(roster.tail.disabled_techs, [vec![], vec![-1, 11, 101, 101]]);
+            let lists = &roster.tail.groups;
             assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0]);
             assert_eq!(lists[2][0].units, [(0x1000004, true)]);
             assert_eq!(lists[2][0].action, 77);

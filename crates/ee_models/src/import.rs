@@ -6,13 +6,13 @@
 
 use std::collections::HashMap;
 
-use crate::openformats::document::{
+use crate::document::{
     self, Accessor, AttributeKind, ComponentType, Data, Interpolation, Node, PrimitiveKind, Ref, TargetPath, ValueType,
 };
-use crate::openformats::json::{self, JsonNumber, Value};
+use crate::json::{self, JsonNumber, Value};
+use crate::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::png::{fail, Failure};
-use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 
 fn f32r(v: f64) -> f32 {
     v as f32
@@ -718,7 +718,7 @@ impl Importer<'_, '_> {
 /// Reads an external buffer a glTF names (its uri, percent-decoded): the bytes, or `None` when it cannot be found.
 pub type Resolver<'r> = dyn FnMut(&[u8]) -> Option<Vec<u8>> + 'r;
 
-pub(super) fn root_node(d: &Data) -> Option<usize> {
+fn root_node(d: &Data) -> Option<usize> {
     // the root model: the first node with a mesh, depth first from the scene's roots
     let scene = if d.scene != 0 { Some(&d.scenes[d.scene as usize - 1]) } else { d.scenes.first() };
     let mut stack: Vec<usize> = match scene {
@@ -737,7 +737,7 @@ pub(super) fn root_node(d: &Data) -> Option<usize> {
 /// The importer turns each non-mesh child of a model into one tag and
 /// descends only through mesh children. Count each weapon tag separately,
 /// including duplicates. Ignore orphan nodes and other scene roots.
-pub(super) fn weapon_count(d: &Data, root: usize) -> Option<u32> {
+fn weapon_count(d: &Data, root: usize) -> Option<u32> {
     let mut stack = vec![root];
     let mut count = 0;
     while let Some(model) = stack.pop() {
@@ -746,7 +746,7 @@ pub(super) fn weapon_count(d: &Data, root: usize) -> Option<u32> {
             let node = &d.nodes[index];
             if node.mesh != 0 {
                 stack.push(index);
-            } else if node.name.as_deref().is_some_and(ee_sim::geom::tags::is_weapon_mount) {
+            } else if node.name.as_deref().is_some_and(crate::is_weapon_mount) {
                 count += 1;
             }
         }
@@ -756,7 +756,7 @@ pub(super) fn weapon_count(d: &Data, root: usize) -> Option<u32> {
 
 /// Missing or malformed radii are computed from the vertices by import_model.
 /// Match its frame count and rounding when the asset already supplies them.
-pub(super) fn declared_radius(d: &Data, root: usize) -> Option<f32> {
+fn declared_radius(d: &Data, root: usize) -> Option<f32> {
     let node = &d.nodes[root];
     let mesh = &d.meshes[node.mesh as usize - 1];
     let frames = mesh.primitives.first()?.targets.len() + 1;
@@ -839,11 +839,28 @@ pub fn gltf_to_model(input: &[u8], resolve: Option<&mut Resolver>, shared: Share
     document_to_model(doc, resolve, shared)
 }
 
-pub(super) fn document_to_model(
-    doc: Data,
-    resolve: Option<&mut Resolver>,
-    shared: SharedFrames,
-) -> Result<CemModel, Failure> {
+/// Complete model geometry or the declared radius of an incomplete
+/// asset with no turret meshes or weapon tags.
+pub enum Geometry {
+    Model(Box<CemModel>),
+    Radius(f32),
+}
+
+/// Prefer corrected vertices even for models without tags. Only use the
+/// radius fallback if the full import fails and no mounts need resolving.
+pub fn geometry(input: &[u8], resolve: Option<&mut Resolver>, shared: SharedFrames) -> Option<Geometry> {
+    let doc = document::parse(input).ok()?;
+    let root = root_node(&doc)?;
+    let has_turrets =
+        doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(crate::is_turret_name));
+    let fallback = if !has_turrets && weapon_count(&doc, root).is_none() { declared_radius(&doc, root) } else { None };
+    match document_to_model(doc, resolve, shared) {
+        Ok(model) if model.result.is_ok() => Some(Geometry::Model(Box::new(model))),
+        _ => fallback.map(Geometry::Radius),
+    }
+}
+
+fn document_to_model(doc: Data, resolve: Option<&mut Resolver>, shared: SharedFrames) -> Result<CemModel, Failure> {
     let model = import(doc, resolve)?;
     let mut poisoned = false;
     Ok(to_cem_model(&model, shared, &mut poisoned))
@@ -934,7 +951,7 @@ fn up_to_nul(s: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::geom::model_store::ModelError;
+    use crate::model_store::ModelError;
 
     // One triangle, 2 frames (one morph target), a tag point; the buffer inline as base64.
     fn triangle_gltf() -> Vec<u8> {
@@ -955,7 +972,7 @@ mod tests {
             bin.extend_from_slice(&v.to_le_bytes()); // indices, 6
         }
         bin.extend_from_slice(&[0, 0]); // padding: 138 bytes in all
-        let b64 = crate::openformats::tests::base64(&bin);
+        let b64 = crate::tests::base64(&bin);
         format!(
             concat!(
                 r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"#,
@@ -982,6 +999,26 @@ mod tests {
 
     fn refused(doc: &[u8], resolve: Option<&mut Resolver>) -> Vec<u8> {
         gltf_to_model(doc, resolve, SharedFrames(&[])).unwrap_err().0
+    }
+
+    #[test]
+    fn geometry_preserves_complete_models_and_requires_mount_data() {
+        let doc = triangle_gltf();
+        let shared = SharedFrames(&[(0, 1)]);
+        let Some(Geometry::Model(model)) = geometry(&doc, None, shared) else { panic!("missing model") };
+        assert_eq!(*model, gltf_to_model(&doc, None, shared).unwrap());
+
+        let incomplete = r#"{
+            "asset":{"version":"2.0"},
+            "nodes":[{"mesh":0,"name":"body","children":[1],"extensions":{"EE_model":{"radii":[6.5]}}},
+                     {"name":"tag"}],
+            "meshes":[{"primitives":[{"attributes":{}}]}],
+            "buffers":[{"byteLength":3,"uri":"missing.bin"}]
+        }"#;
+        let read = |text: &str| geometry(text.as_bytes(), None, SharedFrames::default());
+        assert!(matches!(read(incomplete), Some(Geometry::Radius(6.5))));
+        assert!(read(&incomplete.replace("body", "turret_main")).is_none());
+        assert!(read(&incomplete.replace("tag", "weapon_mount_a")).is_none());
     }
 
     #[test]

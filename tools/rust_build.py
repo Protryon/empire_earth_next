@@ -103,10 +103,10 @@ HEADER_CHECK = ["run", "-q", "-p", "xtask", "--", "cbindgen", "--check"]
 HEADER_WRITE = ["run", "-q", "-p", "xtask", "--", "cbindgen"]
 
 
-# Workspace layer policy, plus the three external packages explicitly excluded
-# by Cargo.toml and crates/ee_sim/Cargo.toml.
-SIM_LAYERS = {"ee_sim", "ee_base", "ee_data"}
-SIM_EXCLUDED = {"tokio", "reqwest", "serde_json"}
+# Workspace layer policy. Keep networking and model decoding out of the
+# production simulation even when tests and the renderer enable them.
+SIM_LAYERS = {"ee_sim", "ee_base", "ee_data", "ee_models"}
+SIM_EXCLUDED = {"tokio", "reqwest", "serde_json", "gltf"}
 # Informational only. ee_base still bundles these platform services.
 BASE_PLATFORM = {"arboard", "gethostname", "if-addrs", "netdev", "open", "raw-window-handle", "rfd", "winit"}
 

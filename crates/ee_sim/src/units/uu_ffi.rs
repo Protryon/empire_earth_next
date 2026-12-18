@@ -742,28 +742,23 @@ pub fn ee_units_uu_attack_part(owner: &dyn GameWorld, unit: u64, target: u64) ->
 
 // ---- round 2 (uu_world.rs) ----
 
-pub fn seabed_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
-    let (z, id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let map = reader.map_handle();
-        let id = session.unit_id(reader.0, unit);
-        (uu_world::seabed_depth(reader, unit, map, at), id, session)
-    });
-    let n = Note::for_session(51, Some(session));
-    n.i(id).p(at).p([at[0], at[1], z]);
-    z
-}
-
-pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
-    let (z, id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let map = reader.map_handle();
-        let id = session.unit_id(reader.0, unit);
-        (uu_world::adjust_dive_depth(reader, unit, map, at), id, session)
-    });
-    let n = Note::for_session(52, Some(session));
-    n.i(id).p(at).p([at[0], at[1], z]);
-    z
+impl uu_world::Dive {
+    pub(super) fn sample(self, owner: &dyn GameWorld, at: [f32; 3]) -> (u64, f32) {
+        let (unit, z, tag, id, session) = super::uu_cases::read_records_in(owner, |reader| {
+            let unit = self.unit(reader.0);
+            let session = Session::from_world(reader.0);
+            let map = reader.map_handle();
+            let id = session.unit_id(reader.0, unit);
+            let (z, tag) = match self {
+                Self::Placement(_) => (uu_world::seabed_depth(reader, unit, map, at), 51),
+                Self::Motion(_) => (uu_world::adjust_dive_depth(reader, unit, map, at), 52),
+            };
+            (unit, z, tag, id, session)
+        });
+        let n = Note::for_session(tag, Some(session));
+        n.i(id).p(at).p([at[0], at[1], z]);
+        (unit, z)
+    }
 }
 
 pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Vec<Tile> {

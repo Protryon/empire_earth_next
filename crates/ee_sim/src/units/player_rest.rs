@@ -1269,9 +1269,8 @@ pub mod game {
     pub(crate) struct Towns<'a>(pub(crate) &'a crate::World);
     impl TownSearch for Towns<'_> {
         fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-            crate::astar::world_view::RegisteredManager::in_world(self.0)
-                .record()
-                .expect("the continent manager's record is registered")
+            crate::units::rec::order_terrain(self.0)
+                .expect("continent terrain must be installed")
                 .continent_id_at_in(self.0, ee_base::sparse::TilePoint { x, y })
         }
         fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {

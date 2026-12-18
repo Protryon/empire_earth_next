@@ -353,6 +353,9 @@ pub struct GroupClass {
 
 impl EventRoster for crate::World {
     fn button_asset(&self, index: u32) -> Option<NonZeroUsize> {
+        if self.native_restore {
+            return None;
+        }
         NonZeroUsize::new(self.data.button_handle(index as usize))
     }
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
@@ -375,7 +378,7 @@ impl EventRoster for crate::World {
         let view = crate::world::WorldView::from_world(self);
         let player =
             if player == 0 { view.and_then(|w| w.player(index as usize)).map_or(0, |p| p.handle()) } else { player };
-        EventContext { player, loading: view.is_some_and(|w| w.loading_saved_game()) }
+        EventContext { player, loading: view.map_or(self.native_restore, |w| w.loading_saved_game()) }
     }
     fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId> {
         PlayerTechnology(technology).read(self, player)
@@ -388,6 +391,8 @@ impl EventRoster for crate::World {
         Some(TreeTarget { tree: ActiveTree.read(self, player)?, technology })
     }
     fn media_target(&self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
+        // Model choices determine attack frames and animation durations during
+        // native continuation. Sound and button lookups have separate guards.
         MediaTarget { effect, id }.read(self, player)
     }
     fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>) {
@@ -870,6 +875,9 @@ impl ClassTarget {
 
 impl EventEdits for crate::World {
     fn sound_handle(&self, index: i32) -> Option<NonZeroUsize> {
+        if self.native_restore {
+            return None;
+        }
         NonZeroUsize::new(self.shared.sounds.handle(index as u32))
     }
     fn queue_sound(&mut self, sound: NonZeroUsize) {
@@ -1805,6 +1813,7 @@ impl EventActor {
 /// Apply live effects and collect capture records for one event.
 #[cfg(not(test))]
 pub struct EeScenarioEvGame<'a> {
+    pub(super) native_restore: bool,
     pub(super) scene: super::world_views::ScenarioContext<'a>,
     // Keep the original world's registration alive, but look up the active
     // UI for each dispatch: earlier effects can replace it.
@@ -1857,6 +1866,8 @@ impl EvHost for EeScenarioEvGame<'_> {
 /// Snapshot the event actor and its first slot while the technology tree is
 /// borrowed. Dispatch only after publication and sound outputs can be delivered.
 pub(crate) struct PendingEvent {
+    #[cfg(not(test))]
+    native_restore: bool,
     key: EventKey,
     actor: EventActor,
     first: (usize, Option<PreparedStep>),
@@ -1880,15 +1891,18 @@ impl PendingEvent {
             actor,
             first,
             owner: world.shared.clone(),
+            #[cfg(not(test))]
+            native_restore: world.native_restore,
             publication: crate::world::view::WorldPublication::from_world(world),
         }
     }
 
     #[cfg(not(test))]
     pub(crate) fn dispatch(self, arena: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-        let Self { key, actor, first, owner, publication } = self;
+        let Self { key, actor, first, owner, publication, native_restore } = self;
         let read = publication.read_for(arena);
         let mut host = EeScenarioEvGame {
+            native_restore,
             scene: super::world_views::ScenarioContext {
                 owner: Some(arena),
                 view: read.view(),

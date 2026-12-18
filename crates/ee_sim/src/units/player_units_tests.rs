@@ -1278,6 +1278,32 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
 }
 
 #[test]
+fn tree_removal_needs_an_active_match_and_its_forest_grid() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 2;
+    world.install_map(map);
+    let kind = crate::ids::ClassId::new(0);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mIsTree = true;
+    world.unit_classes_mut().insert(kind, class);
+    let mut tree = Box::new(crate::world::Unit::new(false));
+    tree.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    tree.unit.mUnitClass = Some(kind);
+    let (_, handle) = world.units_mut().insert(tree, false);
+    world.set_standalone_rate(2, 1.);
+    assert_eq!(Removal::Forest.advance(&mut world, player, handle), None);
+    let mut grid = crate::astar::cm::EeAStarCmRecord::new();
+    grid.width = 2;
+    grid.height = 2;
+    crate::astar::pm::install_standalone(&mut world, grid);
+    assert_eq!(Removal::Forest.advance(&mut world, player, handle), Some(RemovalCall::Forest));
+    world.class_mut(kind).unwrap().fields.mIsTree = false;
+    assert_eq!(Removal::Forest.advance(&mut world, player, handle), None);
+}
+
+#[test]
 fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     use crate::ids::ClassId;
     use crate::world::{Unit, UnitClass};

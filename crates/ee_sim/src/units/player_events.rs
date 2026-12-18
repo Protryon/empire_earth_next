@@ -608,17 +608,19 @@ struct SightCall {
 }
 
 impl Sight {
-    // Read the viewer and the published map anew for every sight change.
+    // Re-resolve the tile for each change. Only a published viewer gets minimap and terrain updates.
     fn prepare(self, world: &crate::World, player: u64) -> SightCall {
         let view = crate::world::WorldView::from_world(world);
         let local = view.and_then(|w| w.current_player()).map(|p| p.handle());
         let shared = local.is_some_and(|owner| owner == player || allied_sight(world, owner, player));
         let [x, y] = self.tile;
         // A published world without a tile still captures a null tile.
-        let source = view.map(|w| {
-            let tile = w.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle());
-            (tile, crate::world::view::WorldPublication::from_world(world))
-        });
+        let tile = match view {
+            Some(w) => Some(w.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle())),
+            None if super::rec::standalone_orders(world) => Some(super::tile_sight::tile_at(world, None, self.tile)),
+            None => None,
+        };
+        let source = tile.map(|tile| (tile, crate::world::view::WorldPublication::from_world(world)));
         SightCall {
             player,
             sight: self,
@@ -634,14 +636,12 @@ impl Sight {
 
 impl SightCall {
     fn deliver(self, session: &dyn GameWorld) {
-        #[cfg(test)]
-        let _ = (session, self.player, self.sight, self.source, self.display);
-        #[cfg(not(test))]
         if let Some((tile, publication)) = self.source {
             use crate::units::tile_sight_host::{player_change, OwnedGame};
             let token = publication.read_for(session);
             let Sight { tile: coords, show } = self.sight;
             player_change(&mut OwnedGame { owner: session, token: &token }, self.player, tile, coords, true, show);
+            #[cfg(not(test))]
             if let Some(display) = self.display {
                 crate::app::minimap::live::count_cell(&display, token.view(), coords[0], coords[1], show);
             }

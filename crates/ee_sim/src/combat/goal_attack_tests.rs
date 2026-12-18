@@ -11,6 +11,7 @@ struct World {
     file: File<3>,
     told: Option<(u64, [u32; 3])>,
     actors: [u64; 4],
+    retarget: Option<(u64, u64)>,
 }
 
 impl World {
@@ -35,12 +36,11 @@ impl GoalHost for World {
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
-    fn attack_position(&mut self, _: u64, _: u64, firing: bool, point: &mut [f32; 3]) {
-        if firing {
-            point[2] = 7.0;
-        } else {
-            *point = [1.; 3];
+    fn firing_position(&mut self, _: u64, _: u64, point: &mut [f32; 3]) {
+        if let Some((goal, next)) = self.retarget.take() {
+            set_target(self, goal, next);
         }
+        point[2] = 7.;
     }
     fn tell_group(&mut self, u: u64, point: [u32; 3]) {
         self.told = Some((u, point));
@@ -184,6 +184,21 @@ fn set_target_replace_and_gate() {
 }
 
 #[test]
+fn firing_callback_can_replace_target_before_destination_commit() {
+    let mut w = world();
+    let goal = 0x7005;
+    let [attacker, target, _, next] = w.actors;
+    create(&mut w, goal, attacker, target, false);
+    w.session().update(|world| rec::unit_mut_in(world, next).unwrap().rts.mTileX = 23);
+    w.retarget = Some((goal, next));
+    let (out, _) = destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, [0; 3]);
+    let after = attack_of_for(&w.session, goal);
+    assert_eq!((after.target, after.tile[0], after.location), (next, 23, out));
+    assert_eq!((w.holders(target), w.holders(next)), (1, 2));
+    destroy(&mut w, goal);
+}
+
+#[test]
 fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
     let goal = 0x7004;
     let mut w = world();
@@ -196,11 +211,14 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
     w.session().update(|world| {
         rec::unit_mut_in(world, complex).unwrap().complex.mVelocity = 0.5;
         let u = rec::unit_mut_in(world, target).unwrap();
+        u.physical_model.location.m[0][3] = 8.5;
+        u.physical_model.location.m[1][3] = 9.5;
+        u.physical_model.location.m[2][3] = 2.0;
         u.rts.mTileX = 8;
         u.rts.mTileY = 9;
     });
     let (out, _) = destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, incoming);
-    assert_eq!(out, [1.0f32.to_bits(); 3]);
+    assert_eq!(out, [8.5f32, 9.5, 2.0].map(f32::to_bits));
     assert_eq!(attack_of_for(&w.session, goal).tile, [8, 9]);
     assert_eq!(w.told, Some((attacker, out)));
     goal_drop(&w.session, goal);

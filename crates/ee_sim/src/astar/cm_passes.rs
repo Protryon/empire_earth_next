@@ -168,10 +168,12 @@ enum Cm {
 /// Publish a restored town or herd under a fresh serial before its owner
 /// adds it to the player list. No area borrow spans table insertion.
 pub(crate) fn register_player_area(world: &mut crate::World, handle: u64) {
-    let mut cm = Cm::from_world(world).expect("live continent manager");
-    let serial = cm.new_serial();
-    objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
-    cm.rec_mut().tables_mut().add_area(serial, handle);
+    Cm::edit_terrain(world, |world, cm| {
+        let serial = cm.new_serial();
+        objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
+        cm.rec_mut().tables_mut().add_area(serial, handle);
+    })
+    .expect("installed continent manager");
 }
 
 impl Cm {
@@ -179,9 +181,9 @@ impl Cm {
     fn from_world(world: &crate::World) -> Option<Cm> {
         NonNull::new(world.continent_record.load(std::sync::atomic::Ordering::Relaxed)).map(Cm::Registered)
     }
-    // A sector edit ends before any capture is delivered. Its area objects
+    // A terrain edit borrows the grid exclusively. Its area objects
     // remain in the same world. A retained installation snapshot stays frozen.
-    fn edit_sector<R>(world: &mut crate::World, edit: impl FnOnce(&mut crate::World, &mut Cm) -> R) -> Option<R> {
+    fn edit_terrain<R>(world: &mut crate::World, edit: impl FnOnce(&mut crate::World, &mut Cm) -> R) -> Option<R> {
         let installed = if crate::units::rec::standalone_orders(world) {
             world.path_manager.as_mut().and_then(|manager| manager.terrain.take())
         } else {
@@ -192,18 +194,18 @@ impl Cm {
             return Some(edit(world, &mut cm));
         };
         // Restore the installation even when a capture writer unwinds.
-        struct SectorEdit<'a> {
+        struct TerrainEdit<'a> {
             world: &'a mut crate::World,
             cm: Cm,
         }
-        impl Drop for SectorEdit<'_> {
+        impl Drop for TerrainEdit<'_> {
             fn drop(&mut self) {
                 if let Cm::Installed(grid) = &self.cm {
                     self.world.path_manager.as_mut().expect("installed paths").terrain = Some(grid.clone());
                 }
             }
         }
-        let mut scope = SectorEdit { world, cm: Self::Installed(grid) };
+        let mut scope = TerrainEdit { world, cm: Self::Installed(grid) };
         Some(edit(scope.world, &mut scope.cm))
     }
 
@@ -1561,7 +1563,7 @@ impl EeAStarCmRecord {
 /// Queue the wall footprint using its own world's sector table before
 /// notifying the path manager outside the edit.
 pub(super) fn queue_wall_tiles(world: &mut crate::World, tiles: &[EeHullPoint]) {
-    Cm::edit_sector(world, |world, cm| cm.rec_mut().add_sector_tiles_in(world.areas(), tiles))
+    Cm::edit_terrain(world, |world, cm| cm.rec_mut().add_sector_tiles_in(world.areas(), tiles))
         .expect("live continent manager");
 }
 
@@ -1577,7 +1579,7 @@ fn pass_in(owner: &crate::World, map: u64) -> Option<Pass> {
     };
     let m = owner.map_by_handle(published)?;
     let r = &m.rts;
-    let region = world.as_ref().and_then(|view| view.influence_table()).map_or(0, |(_, size)| size);
+    let region = crate::cp::influence::EeCpInfluence::region_size_in(owner);
     let keep_continent_ids =
         r.mL195610 >= 0x4b || world.is_none_or(|view| view.num_players() >= 5 || view.population_limit() >= 1000);
     Some(Pass {
@@ -1929,7 +1931,7 @@ enum RepairResult {
 
 impl Repair {
     pub(super) fn advance(self, world: &mut crate::World) -> RepairOutput {
-        Cm::edit_sector(world, |world, cm| self.advance_in(world, cm))
+        Cm::edit_terrain(world, |world, cm| self.advance_in(world, cm))
             .unwrap_or(RepairOutput(RepairResult::Complete(true)))
     }
 
@@ -2027,22 +2029,46 @@ impl Cm {
 }
 
 /// Remove a town or herd from the continent manager before erasing its list entry.
-#[cfg(not(test))]
 pub(crate) fn unregister_player_area(world: &mut crate::World, handle: u64) {
-    let mut cm = Cm::from_world(world).expect("live continent manager");
-    cm.rec_mut().remove_object_area_in(world, handle);
+    Cm::edit_terrain(world, |world, cm| cm.rec_mut().remove_object_area_in(world, handle))
+        .expect("installed continent manager");
 }
 
-/// Update the registered forest after the departing tree has stopped supplying wood.
-#[cfg(not(test))]
+/// Update the installed forest after the departing tree has stopped supplying wood.
 pub(crate) fn remove_player_forest_tile(world: &mut crate::World, unit: u64) {
-    let mut cm = Cm::from_world(world).expect("live continent manager");
-    cm_queries::remove_forest_tile(world, cm.rec_mut(), unit);
+    Cm::edit_terrain(world, |world, cm| cm_queries::remove_forest_tile(world, cm.rec_mut(), unit))
+        .expect("installed continent manager");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_herd_serial_survives_removal_and_reallocation() {
+        let mut world = crate::World::new();
+        world.set_standalone_rate(2, 1.);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 2;
+        world.install_map(map);
+        let mut grid = EeAStarCmRecord::new();
+        grid.width = 2;
+        grid.height = 2;
+        grid.last_serial = 17;
+        let snapshot = crate::astar::pm::install_standalone(&mut world, grid);
+        let (_, herd) = world.areas_mut().alloc_herd(9);
+        register_player_area(&mut world, herd);
+        assert_eq!(objects::restore_serial(&mut world, herd, None), Some(18));
+        assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(18), herd);
+        unregister_player_area(&mut world, herd);
+        assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(18), 0);
+
+        let (_, next) = world.areas_mut().alloc_herd(9);
+        register_player_area(&mut world, next);
+        assert_eq!(crate::units::rec::order_terrain(&world).unwrap().tables().area(19), next);
+        assert_eq!(snapshot.last_serial, 17);
+        assert_eq!(snapshot.tables().area(18), 0);
+    }
 
     #[test]
     fn kind_scan_releases_the_world_for_each_query_and_resumes_in_tile_order() {
@@ -2252,9 +2278,9 @@ mod tests {
         let snapshot = crate::astar::pm::install_standalone(&mut world, grid);
         assert!(supports_blocking_buildings(&world));
         // The sparse lists are not usable until the first repair populates them.
-        Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
+        Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
         assert!(!supports_blocking_buildings(&world));
-        Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = Some(vec![0; 4].into())).unwrap();
+        Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = Some(vec![0; 4].into())).unwrap();
 
         let mut class = UnitClass::new();
         class.fields.mBlocksTile = true;
@@ -2295,9 +2321,9 @@ mod tests {
             if release_grids && expected == TILE_UNIT_OBSTACLE {
                 // The native final pass releases the direct grids. Remove the
                 // building and relink its neighbors using only sector geometry.
-                Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
+                Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
                 assert!(supports_blocking_buildings(&world));
-                Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().continent_ids = None).unwrap();
+                Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().continent_ids = None).unwrap();
             }
             assert!(supports_blocking_buildings(&world));
         }

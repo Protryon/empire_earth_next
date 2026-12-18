@@ -2,7 +2,7 @@
 //! links. The map chunk contains visibility, heights and images. The logical
 //! tile types come from the end of the world chunk, after path searches.
 use super::{
-    super::{NativeRoster, NativeStart},
+    super::{restore_forests, ForestLayout, NativeRoster, NativeStart},
     native_images::{read_image, NativeImage},
     NativeSetup, Phase,
 };
@@ -15,7 +15,7 @@ use crate::{
 use ee_base::fs::field_io::BufferIo;
 
 pub(super) struct TerrainInputs {
-    pub(super) paths: Option<super::super::native_roster::NativePaths>,
+    pub(super) tail: Option<super::super::native_roster::NativeWorldTail>,
     pub(super) images: Vec<NativeImage>,
 }
 
@@ -153,10 +153,19 @@ impl NativeSetup {
             return Err("native area serial mismatch");
         }
         regions.finish_region_restore(restored);
+        if !restore_forests(world, Some(&regions), &start.forests, ForestLayout::Saved) {
+            return Err("native forest renewal mismatch");
+        }
         terrain::routes(world, &regions)?;
         pm::install_standalone(world, regions);
-        start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
-        self.terrain = Some(TerrainInputs { images: terrain.images, paths: Some(roster.paths.clone()) });
+        // StartGame retries pending unit routes with fresh history. The
+        // saved request cursor and region clock return on the first tick.
+        start.paths.validate_native(world).map_err(|_| "invalid native path schedule")?;
+        if pm::LoadedPaths::Running(start.paths.clone()).install(world) != 0 {
+            return Err("native path manager unavailable");
+        }
+        self.restore_schedule(start.schedule)?;
+        self.terrain = Some(TerrainInputs { images: terrain.images, tail: Some(roster.tail.clone()) });
         Ok(self)
     }
 

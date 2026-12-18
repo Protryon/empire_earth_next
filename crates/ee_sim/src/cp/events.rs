@@ -467,6 +467,7 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
 pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -> Vec<u64> {
     let Some(player) = world.player_by_handle(player) else { return Vec::new() };
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
+        None if world.native_restore => return Vec::new(),
         Some(view) if view.loading_saved_game() => return Vec::new(),
         Some(view) => (view.num_players() as u32, view.lobby_options().get().mDifficulty),
         None => {
