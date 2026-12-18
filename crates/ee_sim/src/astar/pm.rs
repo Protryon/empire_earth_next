@@ -3325,8 +3325,7 @@ pub(crate) fn issue_order(
     order: impl FnOnce(&mut crate::World) -> Option<PathCall>,
     finish: impl FnOnce(&mut crate::World),
 ) {
-    let result = run_call(owner, |world| order(world).map(|c| (c, ())));
-    retire_call(owner, result, |world, _| finish(world));
+    consume_call(owner, |world| order(world).map(|c| (c, ())), |world, _| finish(world));
 }
 
 /// Load a pending path by resolving the unit ID when taking its path queues.
@@ -3345,30 +3344,91 @@ struct Completed<'a, T> {
     data: T,
 }
 
+/// A queue answer needs no reservation. Keep diagnostics outside the
+/// borrow, even when no PMRQ writer is attached.
+enum Opening<T> {
+    Answer(Option<(PathReply, T)>, Option<u64>),
+    Start(PathCall, T, Option<QueueOp>),
+}
+
+fn opening<T>(world: &mut crate::World, input: Option<(PathCall, T)>) -> Opening<T> {
+    let Some((call, data)) = input else { return Opening::Answer(None, None) };
+    let operation = QueueOp::read(world, call);
+    if let Some(op) = operation {
+        let Some(installed) = world.path_manager.as_mut() else { return Opening::Answer(None, None) };
+        if !installed.recording.active() || matches!(op, QueueOp::AddPending(_)) {
+            let Some(manager) = installed.queues_mut() else { return Opening::Answer(None, None) };
+            let (reply, missing) = op.apply(manager);
+            return Opening::Answer(Some((reply, data)), missing);
+        }
+    }
+    Opening::Start(call, data, operation)
+}
+
+/// Schedule the rebuild alongside the wall's tile edits when there is
+/// nothing to deliver between them. Otherwise resample the clock and
+/// installation only after returning to the caller.
+pub(super) fn queue_wall_update(world: &mut crate::World, now: bool, tracing_wall: bool) -> Option<PathCall> {
+    let call = PathCall::SetRegionUpdates { on: true, now };
+    if tracing_wall || world.has_outputs() {
+        return Some(call);
+    }
+    match opening(world, Some((call, ()))) {
+        Opening::Answer(_, _) => None,
+        Opening::Start(..) => Some(call),
+    }
+}
+
 /// Read the caller's inputs alongside the queues. Keep the queues unavailable
 /// to reentrant calls through the final PMRQ write and reference releases.
 fn run_call<'a, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     begin: impl FnOnce(&mut crate::World) -> Option<(PathCall, T)>,
 ) -> Option<Completed<'a, T>> {
+    run_prepared(owner, |world| {
+        let input = begin(world);
+        opening(world, input)
+    })
+}
+
+/// A quiet answer can be consumed in the same edit, with the queues still
+/// installed. Pending outputs, diagnostics or a PMRQ writer must run first.
+fn consume_call<T, R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    begin: impl FnOnce(&mut crate::World) -> Option<(PathCall, T)>,
+    consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
+) -> R {
+    let mut consume = Some(consume);
+    let mut ready = None;
+    let result = run_prepared(owner, |world| {
+        let input = begin(world);
+        match opening(world, input) {
+            Opening::Answer(answer, None) if !world.has_outputs() => {
+                ready = Some(consume.take().unwrap()(world, answer));
+                Opening::Answer(None, None)
+            }
+            other => other,
+        }
+    });
+    match ready {
+        Some(result) => result,
+        None => retire_call(owner, result, consume.unwrap()),
+    }
+}
+
+fn run_prepared<'a, T>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    begin: impl FnOnce(&mut crate::World) -> Opening<T>,
+) -> Option<Completed<'a, T>> {
     use std::ops::ControlFlow::{Break, Continue};
     let opened = open_path(
         owner,
         Claim::New,
-        |world| {
-            let Some((call, data)) = begin(world) else { return Break(None) };
-            let operation = QueueOp::read(world, call);
-            if let Some(op) = operation {
-                let Some(installed) = world.path_manager.as_mut() else { return Break(None) };
-                if !installed.recording.active() || matches!(op, QueueOp::AddPending(_)) {
-                    let (reply, missing) = {
-                        let Some(manager) = installed.queues_mut() else { return Break(None) };
-                        op.apply(manager)
-                    };
-                    return Break(Some((reply, data, super::pm_host::MissingUnit::record(world, missing))));
-                }
+        |world| match begin(world) {
+            Opening::Answer(answer, missing) => {
+                Break(answer.map(|(reply, data)| (reply, data, super::pm_host::MissingUnit::record(world, missing))))
             }
-            Continue((call, data, operation))
+            Opening::Start(call, data, operation) => Continue((call, data, operation)),
         },
         |world, running, host, &(call, _, operation)| {
             let (scope, action) = running.edit(world, |world, m| {
@@ -3436,13 +3496,16 @@ pub(crate) fn call_then<T, R>(
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
 ) -> R {
-    let result = run_call(owner, |world| {
-        // Lazy inputs can require a live unit. Skip the lookup when a
-        // nested call holds the queues, but still run the consumer.
-        world.path_manager.as_ref()?.queues()?;
-        Some(inputs(world))
-    });
-    retire_call(owner, result, consume)
+    consume_call(
+        owner,
+        |world| {
+            // Lazy inputs can require a live unit. Skip the lookup when a
+            // nested call holds the queues, but still run the consumer.
+            world.path_manager.as_ref()?.queues()?;
+            Some(inputs(world))
+        },
+        consume,
+    )
 }
 
 fn retire_call<T, R>(

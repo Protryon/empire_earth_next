@@ -327,7 +327,7 @@ mod game {
     }
 
     pub(crate) fn update_wall(owner: &dyn GameWorld, unit: u64, request: crate::units::player_units::WallUpdate) {
-        let Some((q, now, queued)) = UnitStep::for_owner(owner, unit, |step| {
+        let Some((q, update)) = UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
             let now = request.timing(world, unit)?;
             let u = UnitView::from_world_handle(world, unit);
@@ -348,21 +348,19 @@ mod game {
                         q.state_in(world, r);
                     }
                 }
-                return Some((q, now, false));
+                return Some((q, None));
             }
             let mut tiles = Vec::new();
             let note = footprint_note(world, unit, &mut tiles);
             let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
             drop(note);
             crate::astar::cm_passes::queue_wall_tiles(world, &points);
-            Some((q, now, true))
+            let update = crate::astar::pm::queue_wall_update(world, now, q.on());
+            Some((q, update))
         }) else {
             return;
         };
-        if !queued {
-            return;
-        }
-        let update = crate::astar::pm::PathCall::SetRegionUpdates { on: true, now };
+        let Some(update) = update else { return };
         if q.on() {
             crate::astar::pm::call_then(
                 owner,
