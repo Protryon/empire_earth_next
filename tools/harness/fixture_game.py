@@ -1346,14 +1346,19 @@ def capture_pointer(g, form, key=None):
     fixture_driver._command(g, f'pointer {form} {x} {y} 0', ('pointer-moved',), f'capture pointer {form}')
 
 
-def capture_game_tools(g, ms):
-    """Park outside the menu for the capture, then leave the pointer clear of editor edge scrolling."""
+def capture_pointer_position(g):
     previous = g.pointer_at
     if previous is None:
         # Windows starts centered without a fixture pointer command. Save that position
         # before capture_pointer records (0, 0) as the last explicit pointer.
         width, height = fixture_driver.window_state(g)['window'] or (1024, 768)
         previous = width // 2, height // 2
+    return previous
+
+
+def capture_game_tools(g, ms):
+    """Park outside the menu for the capture, then leave the pointer clear of editor edge scrolling."""
+    previous = capture_pointer_position(g)
     capture_pointer(g, EDITORS)
     g.wait(lambda s: 'iced_help 0' in g.raw(), 'Game Tools help closed', 30)
     ms('game-tools', EDITORS)
@@ -1489,16 +1494,25 @@ def chat_input_view(raw):
 
 
 def forced_dialogs(g, cov, results):
+    # The menu behind a dialog retains the help banner visible when it opens.
+    # Restore the original cursor over the dialog only after the menu has lost hover.
+    previous = capture_pointer_position(g)
+    capture_pointer(g, MAIN)
+    wait_iced_synced(g, 'main menu before dialogs')
+    g.wait(lambda s: 'iced_help 0' in g.raw(), 'main menu help closed', 30)
     for name, kind, mode, close_key in FORCED_DIALOGS:
         g.wait(lambda s: s['form'] == MAIN, f'the main menu for {name}', 60)
         seq = fixture_driver._command(g, f'dialog {MAIN} {kind}', ('dialog-shown',), name, 60)
         g.wait(lambda s: s['command'] >= seq and s['form'] == MESSAGE_BOX, f'{name}: the message box', 60)
         widget(g, MESSAGE_BOX, close_key, name)
+        editor_pointer_back(g, MESSAGE_BOX, name, previous)
         time.sleep(1)
         milestone(g, results, name, MESSAGE_BOX, view=modal_dialog_view)
         if results[-1]['view'] != f'modal_dialog:{mode}':
             raise RuntimeError(f'{name}: the run shows {results[-1]["view"]!r}, not modal_dialog:{mode}')
+        capture_pointer(g, MESSAGE_BOX)
         press(g, cov, MESSAGE_BOX, close_key, (MAIN,), f'{name} closed by {close_key}')
+    editor_pointer_back(g, MAIN, 'main menu after dialogs', previous)
 
 
 def random_map_combo(g, cov, results):
