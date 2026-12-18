@@ -1324,6 +1324,7 @@ fn docking_keeps_the_original_yaw_rate_but_reads_the_new_pose() {
     use crate::units::{step::UnitStep, unit_queries::UnitQueries};
     let mut world = crate::World::new();
     let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.complex.mAngularVelocity = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
     plane.physical_model.location.m[2][3] = 6.;
     let (key, unit) = world.units_mut().insert(plane, false);
