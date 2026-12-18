@@ -6,7 +6,13 @@
 use super::{Row, UnitArchive};
 use crate::{
     ids::{SavedUnitId, TileNodeHandle, TilePos},
-    units::placement::{link_in, HEAD},
+    units::{
+        kinds::{
+            class_kinds_of, EE_CLASS_KIND_BUILDING, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_MISSILE,
+            EE_CLASS_KIND_PROJECTILE,
+        },
+        placement::{link_in, HEAD},
+    },
     world::{unit::UnitsById, Map},
     World,
 };
@@ -21,6 +27,18 @@ const NO_COMPLEX: SavedUnitId = SavedUnitId::new(u32::MAX);
 struct Node {
     id: SavedUnitId,
     tiled: bool,
+    // BuildingClearance registers every region under the class square,
+    // even when the map has no tiles in one corner of that square.
+    region_width: u16,
+}
+
+fn building(kinds: u64) -> bool {
+    kinds & (EE_CLASS_KIND_BUILDING | EE_CLASS_KIND_FORTRESS) != 0
+}
+
+fn region_width(class: Option<&crate::world::UnitClass>) -> Result<u16, &'static str> {
+    let Some(class) = class.filter(|c| building(class_kinds_of(c.fields.mCategory))) else { return Ok(1) };
+    u16::try_from(class.fields.mTileSize).map_err(|_| "invalid combat region footprint")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,7 +105,13 @@ impl Placement {
             if !placed.remove(&id) || link.prev != prev {
                 return Err("duplicate, foreign or mislinked placed unit");
             }
-            chain.push(Node { id, tiled: unit.rts.mTile.is_some() });
+            let tiled = unit.rts.mTile.is_some();
+            let region_width = if tiled && world.map().and_then(|m| m.unit_regions_ref()).is_some() {
+                region_width(unit.unit.mUnitClass.and_then(|id| world.class(id)))?
+            } else {
+                1
+            };
+            chain.push(Node { id, tiled, region_width });
             prev = unit.as_handle() as usize;
             next = if link.next == 0 {
                 None
@@ -135,6 +159,10 @@ impl Placement {
         self.tiles.values().flatten().copied()
     }
 
+    pub(super) fn has_region_footprints(&self) -> bool {
+        self.chain.iter().any(|n| n.region_width != 1)
+    }
+
     pub(super) fn needs_footprints(&self) -> bool {
         !self.tile_only.is_empty() || self.tile_holders().count() > self.chain.iter().filter(|n| n.tiled).count()
     }
@@ -156,8 +184,9 @@ impl Placement {
         }
         let mut seen = BTreeSet::new();
         let mut regions = Lists::new();
+        let mut remaining: usize = self.regions.values().map(Vec::len).sum();
         let mut last_x = 0;
-        for &Node { id, tiled } in &self.chain {
+        for &Node { id, tiled, region_width } in &self.chain {
             let row = rows.get(&id).ok_or("unknown placed unit")?;
             let [x, y] = row.tile.map(|v| v as usize);
             let limit = if self.side == 0 { usize::from(u16::MAX) + 1 } else { self.side };
@@ -165,6 +194,11 @@ impl Placement {
                 return Err("invalid unit chain order or coordinates");
             }
             last_x = x;
+            let class = row.binding.class.as_ref();
+            let kinds = class.map_or(0, |c| class_kinds_of(c.category));
+            if region_width != 1 && (!tiled || self.region_size == 0 || !building(kinds)) {
+                return Err("unexpected combat region footprint");
+            }
             if !tiled {
                 continue;
             }
@@ -173,9 +207,28 @@ impl Placement {
             }
 
             let size = self.region_size;
-            if size != 0 && !row.binding.class.as_ref().is_some_and(|c| matches!(c.kind, 0x104 | 0xdf)) {
-                let index = (x / size) * self.side.div_ceil(size) + y / size;
-                regions.entry(index).or_default().push(if row.idle.is_some() { id } else { NO_COMPLEX });
+            if size == 0
+                || kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) != 0
+                || (!building(kinds) && class.is_some_and(|c| matches!(c.kind, 0x104 | 0xdf)))
+            {
+                continue;
+            }
+            let side = self.side.div_ceil(size);
+            // Mirror EeCombatUnitRegions::footprint (signed division for
+            // zero-width classes), clipping to the table before walking.
+            let axis = |coord: usize| {
+                let end = (coord as i32 + i32::from(region_width) - 1) / size as i32;
+                (coord / size) as i32..=end.min(side as i32 - 1)
+            };
+            let member = if row.idle.is_some() { id } else { NO_COMPLEX };
+            let xs = axis(x);
+            let ys = axis(y);
+            let count = xs.clone().count() * ys.clone().count();
+            remaining = remaining.checked_sub(count).ok_or("missing region occupants")?;
+            for rx in xs {
+                for ry in ys.clone() {
+                    regions.entry(rx as usize * side + ry as usize).or_default().push(member);
+                }
             }
         }
         // Native placement publishes unlinked units on the terrain, but
@@ -221,6 +274,14 @@ impl Placement {
     /// Check the exact cells before mutating the destination or accepting a save.
     pub(super) fn check_footprints(&self, world: &World, rows: &Rows) -> Result<(), &'static str> {
         let Some(map) = world.map() else { return Ok(()) };
+        if self.region_size != 0 {
+            for node in self.chain.iter().filter(|n| n.tiled) {
+                let class = rows[&node.id].binding.class.as_ref().and_then(|c| world.class(c.id));
+                if region_width(class)? != node.region_width {
+                    return Err("class combat region footprint mismatch");
+                }
+            }
+        }
         let mut actual = self
             .tiles
             .iter()
@@ -276,7 +337,7 @@ impl Placement {
 
     pub(super) fn attach(&self, world: &mut World, ids: &UnitsById) {
         let mut previous = HEAD;
-        for &Node { id, tiled } in &self.chain {
+        for &Node { id, tiled, .. } in &self.chain {
             let key = ids.resolve(id).expect("validated unit");
             let unit = world.units_mut().get_mut(key).expect("validated unit");
             unit.rts.mTile = tiled.then(|| TilePos::new(unit.rts.mTileX as u16, unit.rts.mTileY as u16));
@@ -353,12 +414,16 @@ impl Placement {
         file.write_u32(self.side as u32)?;
         file.write_u32(self.region_size as u32)?;
         file.write_u32(self.chain.len() as u32)?;
-        let extended = self.needs_footprints();
+        let widths = self.has_region_footprints();
+        let extended = widths || self.needs_footprints();
         let flags = extended || self.has_untiled();
         for node in &self.chain {
             file.write_u32(node.id.raw())?;
             if flags {
                 file.write_u8(u8::from(node.tiled))?;
+            }
+            if widths {
+                file.write_u16(node.region_width)?;
             }
         }
         if extended {
@@ -382,7 +447,8 @@ impl Placement {
 
     pub(super) fn read(file: &mut MemoryBuffer, count: usize, version: u32) -> ee_base::fs::Result<Self> {
         use ee_base::fs::Error::Failed;
-        let extended = version == super::FOOTPRINTS;
+        let widths = version == super::REGION_FOOTPRINTS;
+        let extended = widths || version == super::FOOTPRINTS;
         let flags = extended || version == super::CHAIN;
         let side = file.read_u32()? as usize;
         let region_size = file.read_u32()? as usize;
@@ -409,7 +475,8 @@ impl Placement {
             } else {
                 true
             };
-            chain.push(Node { id, tiled });
+            let region_width = if widths { file.read_u16()? } else { 1 };
+            chain.push(Node { id, tiled, region_width });
         }
         let mut tile_only = Vec::new();
         if extended {
@@ -445,9 +512,9 @@ impl Placement {
             Ok(lists)
         };
         let tiles = read_lists(extended)?;
-        let regions = read_lists(false)?;
+        let regions = read_lists(widths)?;
         let order = Self { side, region_size, chain, tile_only, tiles, regions };
-        if extended != order.needs_footprints() {
+        if widths != order.has_region_footprints() || (!widths && extended != order.needs_footprints()) {
             return Err(Failed);
         }
         Ok(order)
