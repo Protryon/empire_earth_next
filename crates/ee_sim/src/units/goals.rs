@@ -782,7 +782,15 @@ impl QueuePass {
         self.run_for(owner, unit).1
     }
 
-    fn resume(
+    /// An interrupted repair keeps its old target before refreshing the goal
+    /// links. Only goal callbacks need to leave the worker's edit.
+    pub(super) fn begin_finished(world: &mut crate::World, unit: u64) -> (Self, Option<Callback>) {
+        let mut pass = Self::new(0, Phase::Finished { start_all: false });
+        let callback = pass.advance(world, unit);
+        (pass, callback)
+    }
+
+    pub(super) fn resume(
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,

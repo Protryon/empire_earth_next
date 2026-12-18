@@ -180,9 +180,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn drop_path(&mut self, unit: u64) {
         crate::units::waypoints::drop_path(self.world_owner(), unit);
     }
-    fn drop_finished_goals(&mut self, unit: u64) {
-        goals::unit_drop_finished_goals_in(self.world_owner(), unit, false);
-    }
     fn is_air_base(&mut self, unit: u64) -> bool {
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }

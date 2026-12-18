@@ -232,6 +232,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn current_player_handle(&mut self, unit: u64) -> u64;
     fn drop_path(&mut self, unit: u64);
+    #[cfg(test)]
     fn drop_finished_goals(&mut self, unit: u64);
     fn is_air_base(&mut self, unit: u64) -> bool;
     #[cfg(test)]
