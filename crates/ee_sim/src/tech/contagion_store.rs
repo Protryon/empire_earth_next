@@ -95,11 +95,8 @@ pub trait ContagionRuntime {
     fn cast(&self, calamity: u64) -> super::contagion_functor::Cast;
     /// The class timer and the individual cast timer are updated together.
     #[cfg(not(test))]
-    fn timers(
-        &mut self,
-        functor: u64,
-        calamity: u64,
-    ) -> (&mut super::contagion_functor::ContagionFunctor, &mut super::calamity_record::EeCalamityFields);
+    /// The owner borrows both records for the update alone.
+    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32);
     /// Publish cast timers before damage or conversion can reenter gameplay.
     /// Archive-backed records already expose their timer changes in place.
     fn timers_updated(&mut self, _elapsed: f32) {}
@@ -140,8 +137,7 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
         self.io.functor(helper.functor).cure_marked(self.owner, unit, flags);
     }
     fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
-        let (class, cast) = self.io.timers(functor, calamity);
-        class.update(elapsed, cast);
+        self.io.update_timers(functor, calamity, elapsed);
     }
 }
 

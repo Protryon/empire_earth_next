@@ -5,12 +5,13 @@
 //! (`renderer::texture_files`); this manager goes with the old UI (iced Phase 3).
 //!
 //! Every call the manager makes on another object (its lock, its path, the files, its textures) is a method of its
-//! [`ManagerHost`], in the original's order. The texture pack's settings and the made textures' counter stay
+//! [`ManagerHost`], in the original's order. The texture pack is the manager's own; the made textures' counter stays
 //! `managers.rs`'s process-wide state.
 
 use std::collections::BTreeMap;
 
 use crate::dx7::api::Gx;
+use crate::ge::cppobj::{ScreenShell, SurfaceShell};
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
 use crate::ge::texobj_tex::{StageSetting, TextureStage};
@@ -121,7 +122,7 @@ pub struct TextureLoad<'a, F: ?Sized> {
 }
 
 /// The calls the texture manager makes on the objects around it. Its lock is the host's [`ManagerHost::Lock`];
-/// files, surfaces, screens and textures are their addresses (`usize`); a texture is one the manager caches or was handed. The search path is the host's
+/// surfaces and screens are their shells, files and textures their addresses (`usize`); a texture is one the manager caches or was handed. The search path is the host's
 /// [`ManagerHost::Path`], which the manager holds (a clone is `path->Reference()`, a drop `path->Dereference()`),
 /// and a dump goes to a [`ManagerHost::DumpFile`].
 pub trait ManagerHost: Sync + 'static {
@@ -150,7 +151,7 @@ pub trait ManagerHost: Sync + 'static {
     /// `new GETexture(manager)`.
     fn texture_new(&self, manager: usize) -> usize;
     /// `new GETexture(surface, manager)`.
-    fn texture_new_on_surface(&self, manager: usize, surface: usize) -> usize;
+    fn texture_new_on_surface(&self, manager: usize, surface: SurfaceShell) -> usize;
     /// `texture->mReferenceCount`.
     fn texture_reference_count(&self, texture: usize) -> u32;
     /// `texture->Reference()`.
@@ -160,7 +161,13 @@ pub trait ManagerHost: Sync + 'static {
     /// `texture->Dereference()` (GETexture's own: it may remove the texture from its manager).
     fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize);
     /// `texture->Load(load's file, *load's description, screen, ...)`: its status.
-    fn texture_load(&self, gx: &mut dyn Gx, texture: usize, load: TextureLoad<'_, Self::File>, screen: usize) -> i32;
+    fn texture_load(
+        &self,
+        gx: &mut dyn Gx,
+        texture: usize,
+        load: TextureLoad<'_, Self::File>,
+        screen: Option<ScreenShell>,
+    ) -> i32;
     /// The texture's load facts.
     fn texture_facts(&self, texture: usize) -> TextureFacts;
     /// `SetIsFromTexturePack(from_pack)` and `SetTexturePackMipLevels(levels)`.
@@ -182,7 +189,7 @@ pub trait ManagerHost: Sync + 'static {
     /// The texture's surface's facts into `desc` (`EeGeTexture::surface_description`).
     fn texture_surface_description(&self, texture: usize, desc: &mut EeGeSurfaceDescription);
     /// `texture->Recreate(screen)`: its status.
-    fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: usize) -> i32;
+    fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: Option<ScreenShell>) -> i32;
     /// `texture->GetAllocatedSize()`.
     fn texture_allocated_size(&self, texture: usize) -> u32;
     /// The texture pack's log line of a texture named `name` with `dropped` MIP levels dropped.
@@ -206,7 +213,7 @@ pub struct EeGeTextureManager<H: ManagerHost> {
     /// `mTexturePath` (referenced).
     path: Option<H::Path>,
     /// `mScreen`.
-    screen: usize,
+    screen: Option<ScreenShell>,
     /// `mMemoryFootprint`: the cached textures' `GetAllocatedSize`s.
     footprint: u32,
     /// The texture pack (`GETextureManager`'s statics `sTexturePackDirectory` and the rest).
@@ -273,9 +280,7 @@ mod game_host {
         fn texture_new(&self, manager: usize) -> usize {
             cppobj::made::texture_make(manager).shared().handle()
         }
-        fn texture_new_on_surface(&self, manager: usize, surface: usize) -> usize {
-            // SAFETY: the manager passes a live surface of its screen
-            let surface = unsafe { cppobj::SurfaceShell::from_handle(surface) }.expect("a surface");
+        fn texture_new_on_surface(&self, manager: usize, surface: SurfaceShell) -> usize {
             cppobj::made::texture_make_on_surface(surface, manager).shared().handle()
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
@@ -295,7 +300,7 @@ mod game_host {
             gx: &mut dyn Gx,
             texture: usize,
             load: TextureLoad<'_, PngTexture>,
-            screen: usize,
+            screen: Option<ScreenShell>,
         ) -> i32 {
             let TextureLoad { file, description, create_mipmaps, num_mip_levels_to_drop, frame_format } = load;
             let load = TextureLoad {
@@ -349,7 +354,7 @@ mod game_host {
         fn texture_surface_description(&self, texture: usize, desc: &mut EeGeSurfaceDescription) {
             tex(texture).surface_description(desc);
         }
-        fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: usize) -> i32 {
+        fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: Option<ScreenShell>) -> i32 {
             match tex(texture).recreate(gx, screen) {
                 Ok(()) => OK,
                 Err(e) => e,
@@ -404,7 +409,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>, pack: TexturePack) -> Box<Self> {
         let path = path.cloned();
         let lock = host.lock_create();
-        Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: 0, footprint: 0, pack })
+        Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: None, footprint: 0, pack })
     }
 
     /// The texture pack the loads use.
@@ -483,12 +488,12 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `GetScreen`.
-    pub fn screen(&self) -> usize {
+    pub fn screen(&self) -> Option<ScreenShell> {
         self.screen
     }
 
     /// `SetScreen(screen)`.
-    pub fn set_screen(&mut self, screen: usize) {
+    pub fn set_screen(&mut self, screen: Option<ScreenShell>) {
         self.screen = screen;
     }
 
@@ -566,7 +571,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
 
     /// `MakeTexture(surface)`: a texture over `surface`, cached under the next made name, modulating, point
     /// filtered, clamped.
-    pub fn make(&mut self, surface: usize) -> usize {
+    pub fn make(&mut self, surface: SurfaceShell) -> usize {
         let host = self.host;
         host.lock_enter(&self.lock);
         let tex = host.texture_new_on_surface(self.owner, surface);

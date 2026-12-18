@@ -431,6 +431,7 @@ fn persistent_io(
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
     use super::persist_world::{ee_gamecpp_pwh_load, ee_gamecpp_pwh_save};
+    use ee_render::gfx::effect_state::SaveVersion;
     use ee_sim::scenario::entry::manager_save_for;
     if p.is_null() {
         return 0;
@@ -469,11 +470,10 @@ fn persistent_io(
                 chunk.world_owner.expect("effects save source"),
                 effects_rust(chunk.object),
                 file,
-                major,
-                minor,
+                SaveVersion::new(major, minor),
             )
         }
-        PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
+        PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, SaveVersion::new(major, minor)),
         PS_TAG_ENVIRONMENT if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             super::weather::save(chunk.world_owner.expect("weather save source"), chunk.object as P, Pf(file))

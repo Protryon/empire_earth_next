@@ -137,14 +137,15 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             if physics == 0 {
                 return Some(0);
             }
-            let object = gc::records::physics_obj(physics);
-            let status = gc::records::PhysicsStatus::sample(&object.shared.clock);
+            let (status, ticks_per_second) = gc::records::with_physics(physics, |object| {
+                (gc::records::PhysicsStatus::sample(&object.shared.clock), object.rts.mTicksPerSecond.get())
+            });
             c.i[..5].copy_from_slice(&[
                 i64::from(status.game_ms),
                 i64::from(status.ticks),
                 i64::from(status.game_over),
                 i64::from(status.average_ms),
-                i64::from(object.rts.mTicksPerSecond),
+                i64::from(ticks_per_second),
             ]);
             1
         }
@@ -255,9 +256,8 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
         // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
         Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
         Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
-        Op::FxUnitPatrolGroup => {
-            gc::records::cx(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
-        }
+        Op::FxUnitPatrolGroup => crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mPatrolGroup)
+            .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxTownPatrolGroup => {
             gc::records::town(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
         }

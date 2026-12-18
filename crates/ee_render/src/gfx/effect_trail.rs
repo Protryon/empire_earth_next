@@ -3,6 +3,7 @@
 //! target (the weapon tag point, the target's model point, the breath's mouth point and the unit's scaled location)
 //! and hand them over in the record; the rest is here.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
@@ -16,8 +17,13 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DWinterBreath`, `kEffect2DLinearProjectile`.
-pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: i32 = 0x16;
-pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: i32 = 0x30;
+pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: EffectKind = EffectKind(0x16);
+pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: EffectKind = EffectKind(0x30);
+
+/// Whether `kind` is one of this file's: the winter breath or the 2D projectile.
+pub fn is_trail(kind: EffectKind) -> bool {
+    kind == EE_GFX_EFFECT_KIND_WINTER_BREATH || kind == EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE
+}
 
 /// The breath's rise per ms (before the 0.04 scale).
 const BREATH_RISE: f32 = 0.0007;

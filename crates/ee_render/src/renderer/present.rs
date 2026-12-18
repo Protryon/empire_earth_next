@@ -14,7 +14,6 @@ use ee_base::plat_ui::window::{NativeKind, NativeWindow};
 use ee_base::plat_winit::{GameWindow, SurfaceWindow};
 use wgpu::{PresentMode, SurfaceTargetUnsafe, TextureFormat};
 
-use crate::gx::gx::PresentHook;
 use crate::renderer::gpu::Gpu;
 
 /// Presented frames the GPU may be behind by before a present waits for the oldest one's work (DXGI's frame latency).
@@ -294,8 +293,6 @@ pub struct Presenter {
     no_vsync: Option<bool>,
     wait_timed_out: bool,
     acquire_errors_logged: u32,
-    /// the capture hook (the fixture's `frame.bmp`): sees every frame before it is presented
-    pub hook: Option<PresentHook>,
     log: fn(&str),
 }
 
@@ -310,7 +307,6 @@ impl Presenter {
             no_vsync: None,
             wait_timed_out: false,
             acquire_errors_logged: 0,
-            hook: None,
             log,
         }
     }

@@ -6,6 +6,7 @@
 //!
 //! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -19,8 +20,8 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DIcon`, `kEffect3DGoal`.
-pub const EE_GFX_EFFECT_KIND_ICON: i32 = 2;
-pub const EE_GFX_EFFECT_KIND_GOAL: i32 = 0x3c;
+pub const EE_GFX_EFFECT_KIND_ICON: EffectKind = EffectKind(2);
+pub const EE_GFX_EFFECT_KIND_GOAL: EffectKind = EffectKind(0x3c);
 /// The goal's label stands this high over its location.
 const GOAL_LABEL_HEIGHT: f32 = 1.2;
 
@@ -453,7 +454,7 @@ mod tests {
 
     #[test]
     fn age_ends_only_with_a_duration() {
-        let mut r = EeGfxEffectRecord::new(0x31);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
         r.icon.frame_time = 1000;
         r.icon.frame_count = 4;
         let mut t = tick();
@@ -471,7 +472,7 @@ mod tests {
 
     #[test]
     fn scale_pulses_between_start_size_and_size() {
-        let mut r = EeGfxEffectRecord::new(0x31);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
         r.icon.frame_time = 1000;
         r.icon.frame_count = 1;
         let t = tick();
@@ -491,7 +492,7 @@ mod tests {
 
     #[test]
     fn frames_advance_by_the_speed_and_wrap() {
-        let mut r = EeGfxEffectRecord::new(0x31);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
         r.icon.frame_time = 30;
         r.icon.frame_count = 4;
         r.icon.frame = 3;
@@ -511,7 +512,7 @@ mod tests {
 
     #[test]
     fn scroll_wraps_into_zero_to_one() {
-        let mut r = EeGfxEffectRecord::new(0x31);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
         r.icon.frame_time = 1000;
         r.icon.frame_count = 1;
         let mut t = tick();
@@ -533,7 +534,7 @@ mod tests {
 
     #[test]
     fn queue_fades_in_and_takes_the_fraction() {
-        let mut r = EeGfxEffectRecord::new(0x31);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
         r.icon.age = 250.0;
         r.icon.time = 15.0;
         r.icon.frame_time = 30;
@@ -596,20 +597,20 @@ mod tests {
 
     #[test]
     fn save_and_load_keep_a_fixed_location_only() {
-        let mut r = EeGfxEffectRecord::new(0x31);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
         r.icon.age = 12.5;
         r.icon.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let mut m = Mem::default();
         assert_eq!(save_icon(&r, &mut m), 0);
         assert_eq!(m.items.len(), 5);
-        let mut back = EeGfxEffectRecord::new(0x31);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x31));
         assert_eq!(load_icon(&mut back, &mut m), 0);
         assert_eq!((back.icon.age, back.icon.follow_unit, back.icon.location), (12.5, false, r.icon.location));
         r.icon.follow_unit = true;
         let mut m = Mem::default();
         assert_eq!(save_icon(&r, &mut m), 0);
         assert_eq!(m.items.len(), 2);
-        let mut back = EeGfxEffectRecord::new(0x31);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x31));
         assert_eq!(load_icon(&mut back, &mut m), 0);
         assert!(back.icon.follow_unit);
         assert_eq!(back.icon.location, Ge3DPoint::default());

@@ -3038,3 +3038,93 @@ graphics thread, so they get `&mut Graphics` from `render`. They are not blocker
   - Unit handles inside the effect arguments, head and hooks are still `u64`; they are to become ee_sim's
     `UnitId`.
   - ee_game's `unit_opacity` wrapper still writes into its caller's field.
+
+### R4 idiomatic gfx lane, round 5 (unit slots): an effect's units as one typed slot (`r4-gfx`, 2026-12-17)
+
+- `EffectUnitSlot { Empty, Saved(u32), Held { handle: NonZeroU64, id: Option<UnitId> } }` in `gfx::effect_obj`
+  holds each of an effect's units: the attached unit, the tracer beam's target and the marching line's two ends.
+  - It replaces each raw `u64` beside its `Option<UnitId>`, the shared `unit_is_saved_id` flag and the
+    `NO_TARGET_SAVED` sentinel. A saved "none" is `Saved(u32::MAX)`.
+  - `Load` writes `Saved`, and `RepairPointers` turns it into `Held` (or `Empty`). Release, replace and save
+    match on the slot.
+- The damaged tick takes the unit's `Option<UnitId>`. These read-only fx hooks look the unit up by its id:
+  - farm variant and farm doppelganger, both kinds;
+  - farm opacity;
+  - area effects;
+  - icons selected.
+- ee_game's `unit_opacity` (gamecpp) returns its `UnitOpacity`; the fill writes the opacity itself.
+- Follow-up for an ee_sim owner: ee_sim's effect-unit API takes a unit as a handle and generation pair, so
+  `Held` keeps the handle. With id-only entries, `Held` could drop its handle and the args could carry `UnitId`:
+  - `retain_effect_unit(handle)`
+  - `release_effect_unit(handle, Option<UnitId>)`
+  - `restore_effect_unit(saved) -> (u64, Option<UnitId>)`
+  - `WorldRead::project_retained_unit(handle, id, ..)` and `UnitView::retained_in`
+  - `release_unit_ref_in(owner, handle)` (the marching line's ends)
+  - `EffectPlace`'s unit handles
+- Remaining in gfx: the effect args (`EeGfxEffectArgs.unit`, `to_unit`) and the hooks that hand the unit to
+  handle-based helpers (`complex_of_in`, `with_unit_in`, `unit_graphic`, the doppelganger hook) still carry
+  handles.
+
+### R4 idiomatic gfx lane, round 5 (typed parameters): gfx's untyped and code-dispatch signatures (`r4-gfx`, 2026-12-17)
+### Plan: the model cache as owned state, not a process global (lane r4-dx7, 2026-12-17)
+
+- The slices below avoid raster_direct, ro_raster and the replay path (the coming `&mut System` slice).
+- Goal markers:
+  - A marker's type is a `MarkerType`: `LINE` and `ALL`, ordered for the maps.
+  - A goal is addressed by `GoalSlot { unit, queue, goal }` in the hooks, the trait and the mock.
+  - A step's kind is a `GoalKind` enum: Location, AttackUnit, LoadGarrison or Other, from `GoalKind::of`.
+- The volcano's vertex colours take a `Corner` enum, and its `vertex_offset` is the map's corner rule.
+- The mini-map's transforms take one `MapExtent { height, width, size }`.
+- The marching line's two ends are a `LineEnd` enum, in load, save and the hosts.
+- Picking:
+  - `pick_scale` and `is_large` take a tree flag; `PRIORITY_TREE` is 2.
+  - The unit-type filters of `pick_units`, `pick_units_of_type` and `pick_units_in_rectangle` are `Option<u32>`
+    (None: any type).
+- `Mesh::triangle` and the weather's `triangle` take their vertex indices as one array, as ee_sim's farm mesh
+  trait already did.
+- The fill replay's `mem::zeroed` head is `EeGfxFillUnit::default()`.
+- gfx outside the tests:
+  - untyped_fns: 35 to 22;
+  - int_dispatch: 61 to 43;
+  - `unsafe`: 2 to 1, the audited `Gobj::record`.
+- What remains: mostly the effects' `kind: i32` class codes, which `effect_obj` and the effect records share, and
+  the file functions' `major`/`minor` version pairs, called from `effect_obj`'s file ops. Both are for a later
+  round, after the `&mut System` slices.
+- Round 5, second tip:
+  - Effect kinds: `EffectKind`, a newtype in `effect_kinds.rs`.
+    - The record's `kind`, the kind constants, the manager host's `kind`/`new_loaded` and the constructors use it.
+    - `is_2d` and `loadable` are methods; `graphic()` gives ee_sim's `GraphicKind`.
+    - effect_2d's literal arms are `is_parts` / `is_trail`.
+    - It is not an enum: a modded graphic effect row may carry a kind outside the stock ones.
+  - The effects' and manager's Load/Save take one ordered `SaveVersion { major, minor }`.
+    - The original's tests are comparisons: `major > 0 || minor >= n` is `version >= SaveVersion::minor(n)`.
+    - ee_game's `fx_world` and `persistent` build it at the boundary.
+  - ee_render, round 5 in all: untyped_fns 89 to 69, int_dispatch 62 to 24.
+Today `model_cache::cache()` is a process `static ModelCache` (a thread-local leaked one under `cargo test`). It holds:
+- the model table (`ModelLibrary`, shared with the sim through `ModelReader`);
+- the draw nodes (meshes, renderer entries);
+- the released renderer entries.
+
+It is `Sync` (internal locks) because three parties use it:
+- the UI/sim thread loads models (`gfx/gobj_media.rs`) and places them (`picker.rs`, `cu_small` through the reader);
+- the sim `World` reads the table through the `ModelReader` it is built with (`sim_world.rs`);
+- the graphics thread draws (`ro_models`, `gfx/raster_direct.rs`) and releases renderer entries at `frame::begin`.
+
+**Owner.** The game session owns one `Arc<ModelCache>`:
+- it is made at start-up (`gamecpp/startup.rs`, where `remove_all` already runs at shutdown);
+- it is kept with the session's other top-level state, not in a static;
+- headless ee-sim makes its own, or only a `ModelLibrary`, since it never draws.
+
+**How each user reaches it.**
+- The sim, unchanged: `World::with_models(cache.model_reader())`. Placements and the table reads (`info`, `reference`, `dereference`, `frame`, `tag_chain`) are already `ModelReader` methods, so sim-side callers use the World's reader.
+- The graphics thread: the frame driver that will own the `Graphics` (design note step (d)) is also handed the `Arc<ModelCache>`.
+  - `frame::begin(g, models)` calls `models.release_retired()` and `models.release_entries(g.renderer())`.
+  - The render-object draws (`ro_models`, `raster_direct`'s `with_root_draw`, `mesh`, `render_entries`) get `&ModelCache` with the `&mut Renderer` the frame passes down.
+- The loaders: `gobj_media`'s load and release get the cache from their caller's context, the graphic-object media load the session runs. `effect_reads` and `raster_direct`'s `info` and `sub_model(s)` read the table, so they can take the `ModelReader` they already reach through the World.
+- The dump (`app_direct.rs`) and the shutdown (`startup.rs`) use the session's handle.
+
+**Order.**
+1. Done (48efa28459): model_cache.rs no longer calls its own global. `ModelCache::set_placed_model` is a method, `PlacedModel::visible` takes the cache, and the callers (picker.rs, render_object.rs) name `cache()`.
+2. After r4-gx's step (d), the frame driver takes the `Arc<ModelCache>` with the `Graphics`. `frame::begin` and the draw path stop calling `cache()`. This is r4-gx's frame code with my model_cache side, done together.
+3. gfx (r4-gfx's files): `effect_reads` and the `raster_direct` table reads move to the World's `ModelReader`. `gobj_media`'s load and release and `effect_obj`'s dereference take the cache from their context.
+4. The session makes the cache. `sim_world.rs`, `app_direct.rs` and `startup.rs` use its handle, and `cache()` is deleted. The tests already build their own `ModelCache::new()`.

@@ -145,7 +145,7 @@ pub(crate) fn lobby_slot(i: i64) -> P {
 }
 
 fn lobby_lock() -> P {
-    *records::at_head_mut::<P>(records::lobby_options_ptr(), super::global_objects::OPT_LOCK)
+    super::global_objects::options_lock(records::lobby_options_ptr())
 }
 
 /// `gWorld.mLobbyOptions.mLock->ReadLock()`.
@@ -167,7 +167,7 @@ pub(crate) fn fast_selection_lock(enter: bool) {
 
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
 pub(crate) fn physics_post(message: u32) {
-    if let Some(thread) = records::g_physics_rts().mThread.as_deref() {
+    if let Some(thread) = records::with_g_physics(|o| o.rts.mThread.get()) {
         thread.post(message, 0, 0, true);
     }
 }
@@ -178,52 +178,55 @@ pub(crate) fn physics_set_slow_playback(session: &ee_sim::world::game_hooks::Sha
     if physics == 0 {
         return;
     }
-    let worker = records::physics_obj(physics);
-    if admit_playback(worker, session, slow) {
+    let admitted = records::with_physics(physics, |worker| {
+        admit_playback(worker, session, slow).then(|| (worker.owner, worker.rts.mSpeed.get()))
+    });
+    if let Some((owner, interval)) = admitted {
         #[cfg(not(test))]
-        {
-            let (owner, interval) = (worker.owner, worker.rts.mSpeed);
-            crate::physics::set_frame_rate(physics, owner, session, interval);
-        }
+        crate::physics::set_frame_rate(physics, owner, session, interval);
+        #[cfg(test)]
+        let _ = (owner, interval);
     }
 }
 
 fn admit_playback(
-    worker: &mut crate::physics::EePhysicsObject,
+    worker: &crate::physics::EePhysicsObject,
     session: &ee_sim::world::game_hooks::SharedWorld,
     slow: bool,
 ) -> bool {
     if !std::ptr::eq(worker.shared.as_ref(), session) {
         return false;
     }
-    worker.rts.mSlowPlayback = slow;
+    worker.rts.mSlowPlayback.set(slow);
     true
 }
 
 #[test]
 fn playback_from_an_old_session_cannot_retime_its_replacement() {
-    let mut worker = crate::physics::EePhysicsObject::default();
+    let worker = crate::physics::EePhysicsObject::default();
     let old = ee_sim::World::new();
-    assert!(!admit_playback(&mut worker, &old.shared, true));
-    assert!(!worker.rts.mSlowPlayback);
+    assert!(!admit_playback(&worker, &old.shared, true));
+    assert!(!worker.rts.mSlowPlayback.get());
     let live = worker.shared.clone();
-    assert!(admit_playback(&mut worker, &live, true));
-    assert!(worker.rts.mSlowPlayback);
-    assert!(admit_playback(&mut worker, &live, true), "refresh the rate even when unchanged");
+    assert!(admit_playback(&worker, &live, true));
+    assert!(worker.rts.mSlowPlayback.get());
+    assert!(admit_playback(&worker, &live, true), "refresh the rate even when unchanged");
 }
 
 /// `gGraphics->PostSetFlag5B(flag)` (0x40a).
 pub(crate) fn graphics_post_flag_5b(flag: bool) {
-    let _ = crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
+    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+        let _ = crate::rts::graphics::post_direct(graphics, 0x40a, (flag as usize, 0));
+    }
 }
 
 /// Update the scenario with the received chat text.
 pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::GameWorld, text: &[u8]) {
     #[cfg(not(test))]
     {
-        if let Some(mid) =
-            ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
-        {
+        if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
+            crate::gamecpp::records::world_fields().mScenarioManager as usize as u64,
+        ) {
             owner.update(|world| {
                 if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
                     mgr.data.mLastChatText.assign_bytes(text);
@@ -240,7 +243,7 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
 /// `gWorld.mGameOptions` allows buying civilizations.
 pub(crate) fn can_buy_civilization() -> bool {
     let options = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);
-    super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
+    super::options::can_buy_civilization(options)
 }
 
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).

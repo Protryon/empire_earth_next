@@ -78,11 +78,12 @@ pub(super) fn checksum() -> Option<Checksum> {
     // The driver holds the game lock. Retain the session, but never hold a
     // physics object borrow across any of the engine checksum callbacks.
     let (owner, session, saved) = {
-        let object = gc::records::physics_obj(handle as usize);
-        (object.owner, object.shared.clone(), object.members.mLastOutOfSynchChecksum)
+        gc::records::with_physics(handle as usize, |o| {
+            (o.owner, o.shared.clone(), o.members.mLastOutOfSynchChecksum.get())
+        })
     };
     let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
-    gc::records::physics_obj(handle as usize).members.mLastOutOfSynchChecksum = saved;
+    gc::records::with_physics(handle as usize, |o| o.members.mLastOutOfSynchChecksum.set(saved));
     let (units, count, physics, ai) = owner.inspect(std::panic::Location::caller(), |world| {
         let (count, sum) = ee_sim::units::sync_checksum::placed_units(world);
         (sum, count, world.saved_physics(), ee_sim::ai::checksum(world))
@@ -97,7 +98,7 @@ pub(super) fn checksum() -> Option<Checksum> {
         count,
         x8(i64::from(units)),
         x8(i64::from(ai)),
-        gc::records::physics_obj(handle as usize).members.mInputMessagesProcessed,
+        gc::records::with_physics(handle as usize, |o| o.members.mInputMessagesProcessed.get()),
     );
     Some(Checksum {
         owner,
@@ -459,7 +460,7 @@ const RESOURCE_FOOD: usize = 2;
 
 /// `(long)unit->mUnitClass->mUnitType`
 pub(super) fn unit_type_raw(u: usize) -> i64 {
-    gc::records::uc(gc::records::unit_class(u)).mUnitType as i64
+    crate::gamecpp::records::with_class(gc::records::unit_class(u), |rec| rec.fields.mUnitType) as i64
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
@@ -479,8 +480,8 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         ld(unit_type_raw(u)),
         ld(player),
         hexf(gc::records::with_unit_in(owner, u, |un| un.unit.mHitPoints) as f64),
-        ld(crate::gamecpp::records::rts(u).mTileX as i64),
-        ld(crate::gamecpp::records::rts(u).mTileY as i64)
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX) as i64),
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY) as i64)
     );
     let c = gc::complex_cast(u);
     let x = crate::gamecpp::records::complex_of_in(owner, c);
@@ -493,7 +494,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
     }
     let [tile_sum, physics_sum] = owner
         .inspect(std::panic::Location::caller(), |world| ee_sim::units::cu_life::tile_physics_parts(world, c as u64));
-    let r = crate::gamecpp::records::cx(x);
+    let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone());
     let waypoints = h(O::DmCxWpCount, x, &[]);
     s.push_str(&format!(
         " upd={} cmd={} grp={} loc={},{},{} h={} c1={} c2={} wp={} pathdone={} arrived={} vel={} blocked={}",

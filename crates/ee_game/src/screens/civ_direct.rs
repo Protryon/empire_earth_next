@@ -3,8 +3,6 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
-
 use crate::gamecpp::globals::sound_manager;
 
 use super::hud_views::dispatch;
@@ -228,15 +226,15 @@ fn read_options<R>(
     })
 }
 
-/// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.
-pub(crate) fn game_options() -> *mut c_void {
-    read_options(|o| o.ptr().cast_mut().cast()).unwrap_or(core::ptr::null_mut())
+/// `&gWorld.mGameOptions` for a callee that takes the options record's address (0 without a world).
+pub(crate) fn game_options() -> usize {
+    read_options(|o| o.ptr().addr()).unwrap_or(0)
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()`.
 pub(crate) fn cbh_can_buy() -> bool {
     let o = game_options();
-    !o.is_null() && crate::gamecpp::options::ee_gamecpp_options_can_buy_civilization(o)
+    o != 0 && crate::gamecpp::options::can_buy_civilization(o)
 }
 
 /// `gAllowCustomCivs` (`gWorld.mGameOptions.mAllowCustomCivs`).

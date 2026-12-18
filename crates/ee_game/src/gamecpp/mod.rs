@@ -237,19 +237,8 @@ pub type P = usize;
 
 /// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
 pub fn pcolor(pl: P) -> [f32; 3] {
-    let c = pobj(pl).mColor;
+    let c = records::with_player(pl, |p| p.objects.mColor);
     [c.red, c.green, c.blue]
-}
-
-/// Player `pl`'s pointer members in place (`EeUnitsPlayerObjects`, a base of `EEPlayer`: ee_sim player_objects.rs).
-pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {
-    // SAFETY: a live player (an `EEPlayer*` the caller holds), read or written in place on the thread that owns it
-    records::at_head_mut(ee_sim::world::player_fields::objects_of(pl as u64) as P, 0)
-}
-
-/// Computer player `cp`'s record (`EeCpFields`), read or written in place (`cp` a live `EEComputerPlayer*`).
-pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
-    records::cp_fields_mut(cp)
 }
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
@@ -282,9 +271,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     unsafe {
         match cmd {
             HostCmd::ReleaseCounted(p) => {
-                ee_render::ge::cppobj::Shared::from_handle(p)
-                    .expect("a reference-counted object")
-                    .release(&mut ee_render::ge::cppobj::outer_gx());
+                crate::rts::graphics::release(crate::rts::graphics::Release::Counted(p));
                 0
             }
             HostCmd::ReferenceCounted(p) => {
@@ -294,9 +281,9 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
-                use ee_render::dx7::gx::{RawGx, RawHost};
+                use ee_render::dx7::gx::RawHost;
                 let surface = ee_render::ge::cppobj::SurfaceShell::from_handle(surf).expect("a surface").surface();
-                surface.fill(&mut RawGx, &mut RawHost, Some(rect), [0.0; 3], 1.0);
+                crate::rts::graphics::with_lent_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {
@@ -397,14 +384,16 @@ pub(crate) fn brush_highlight_shown() -> bool {
 /// Whether unit `u` is a complex unit currently marked as a foundation.
 pub(crate) fn is_foundation(u: P) -> bool {
     let cx = records::complex_of(u);
-    cx != 0 && records::cx(cx).mIsFoundation
+    cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation)
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
 pub(crate) fn set_player_color(pl: P, color_index: usize) {
     let c = ee_data::tables::player_color(color_index, 0);
-    let po = pobj(pl);
-    ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+    records::with_player_mut(pl, |p| {
+        let po = &mut p.objects;
+        ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+    });
 }
 
 /// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
@@ -554,9 +543,7 @@ impl Drop for OwnedSpec {
 
 /// Locks or unlocks `gWorld.mLobbyOptions`'s write lock.
 pub(crate) fn entry_options_write_lock(lock: bool) {
-    let slot =
-        records::g_world() + core::mem::offset_of!(global_objects::WorldM, mLobbyOptions) + global_objects::OPT_LOCK;
-    let l = ts_lock(*records::at_head_mut::<P>(slot, 0));
+    let l = ts_lock(global_objects::options_lock(records::lobby_options_ptr()));
     if lock {
         l.write_lock();
     } else {
@@ -686,12 +673,12 @@ pub(crate) fn entry_client_start_threads() {
 
 /// Replaces `world.mMap`, deleting any previous map.
 pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P) {
-    let rts = records::world_rts(w);
-    let old = rts.mMap as P;
+    let _ = w;
+    let old = records::world_rts().mMap as P;
     if old != 0 {
         app_direct_ops::st_delete_map(owner, old);
     }
-    rts.mMap = core::ptr::with_exposed_provenance_mut(map);
+    records::with_world_rts_mut(|r| r.mMap = core::ptr::with_exposed_provenance_mut(map));
 }
 
 pub(crate) use weather::delete_manager as delete_environment;
@@ -734,7 +721,9 @@ pub(crate) fn gfx_delete() {
     {
         let ptr = globals::swap!(gGraphics, core::ptr::null_mut());
         if !ptr.is_null() {
-            crate::rts::graphics::destruct_direct(ptr as usize);
+            if let Some(graphics) = crate::rts::graphics::GraphicsId::from_raw(ptr as usize) {
+                crate::rts::graphics::destruct_direct(graphics);
+            }
             drop(take_boxed::<crate::rts::graphics::EeRtsGraphicsFields>(ptr as P));
         }
     }
@@ -927,7 +916,7 @@ pub(crate) fn unit_id(unit: P) -> i64 {
 
 /// `player->GetPlayerID()`.
 pub(crate) fn player_id(pl: P) -> i64 {
-    records::pl_rts_mut(pl).mPlayerID as i64
+    i64::from(records::player_id(pl))
 }
 
 /// `EEUnitCast<EEComplexUnit>(u)`.
@@ -1026,7 +1015,10 @@ pub(crate) fn mem_file_rewind(file: FileHandle) {
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
 pub(crate) fn opt_player_assign(dst: P, src: P) {
-    *records::opt_player_mut(dst) = *records::opt_player_mut(src);
+    {
+        let value = crate::gamecpp::records::options_player(src);
+        crate::gamecpp::records::edit_options_player(dst, |r| *r = value);
+    }
     wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
 }
 

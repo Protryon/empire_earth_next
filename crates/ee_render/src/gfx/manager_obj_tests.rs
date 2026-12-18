@@ -43,8 +43,7 @@ fn world_once() {
             memory_file_data: unused(),
             memory_file_rewind: unused(),
             memory_file_free: unused(),
-            save_major: 0,
-            save_minor: 0x100,
+            save_version: SaveVersion::minor(0x100),
         }));
         register_manager_world(w);
     });

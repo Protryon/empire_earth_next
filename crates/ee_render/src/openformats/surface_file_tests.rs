@@ -4,7 +4,7 @@ use super::*;
 use ee_base::jpeg;
 
 struct Surface {
-    format: u32,
+    format: crate::gestate::PixelFormatId,
     depth: u32,
     width: u32,
     height: u32,
@@ -19,7 +19,7 @@ impl Surface {
     fn new(width: u32, height: u32, depth: u32) -> Surface {
         let bytes_per_row = width * depth / 8 + 4;
         Surface {
-            format: 0,
+            format: crate::gestate::PixelFormatId::A8R8G8B8,
             depth,
             width,
             height,
@@ -47,7 +47,7 @@ impl Surface {
 }
 
 impl SurfTarget for Surface {
-    fn format(&self) -> u32 {
+    fn format(&self) -> crate::gestate::PixelFormatId {
         self.format
     }
     fn pixel_depth(&self) -> u32 {

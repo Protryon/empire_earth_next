@@ -46,9 +46,12 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
             if player == 0 {
                 return Some(0);
             }
-            let pl = crate::gamecpp::pobj(player);
-            let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
-            ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
+            let changed = crate::gamecpp::records::with_player_mut(player, |p| {
+                let pl = &mut p.objects;
+                let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
+                ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
+                changed
+            });
             return Some(i32::from(changed));
         }
         EE_SCREENS_SEPX_POST_406 | EE_SCREENS_SEPX_POST_407 => {

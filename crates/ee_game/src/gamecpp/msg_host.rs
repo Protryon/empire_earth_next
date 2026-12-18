@@ -5,7 +5,7 @@ use ee_sim::netmsg::bodies::*;
 use std::panic::Location;
 
 use super::message::*;
-use super::{pobj, P};
+use super::P;
 use crate::app::game_options::EeAppOptionsFields;
 
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
@@ -102,7 +102,7 @@ impl MsgHost for Network<'_> {
         crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64
     }
     fn group(&mut self, player: u64) -> u64 {
-        pobj(player as P).mActiveGroup.raw() as u64
+        super::records::with_player(player as P, |p| p.objects.mActiveGroup).raw() as u64
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -124,7 +124,7 @@ impl MsgHost for Network<'_> {
             let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
             super::wstr::assign(map_type, &super::mrecord::string(message as P));
         } else {
-            option(super::records::lobby_options(), key, value);
+            super::records::edit_lobby_options(|o| option(o, key, value));
         }
     }
 }
@@ -161,11 +161,11 @@ impl Network<'_> {
                 SelectionStep::Decision(decision) => decision.record(&self.shared.recording),
                 SelectionStep::CurrentId => sequence.provide_id(with_selection_ids(|current, _| current)),
                 SelectionStep::LastId => {
-                    let index = prts(sender as P).mPlayerID as u8 as usize;
+                    let index = super::records::player_id(sender as P) as u8 as usize;
                     sequence.provide_id(with_selection_ids(|_, ids| ids[index]));
                 }
                 SelectionStep::Remember(id) => {
-                    let index = prts(sender as P).mPlayerID as u8 as usize;
+                    let index = super::records::player_id(sender as P) as u8 as usize;
                     with_selection_ids(|_, ids| ids[index] = id);
                 }
                 SelectionStep::Run { mark_local } => {
@@ -213,7 +213,7 @@ impl Network<'_> {
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             Some(AcceptedEdit::Daylight(input)) => crate::physics::post_daylight(input),
-            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(self.shared, world(), input),
+            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(self.shared, input),
             Some(AcceptedEdit::Cheat(input)) => {
                 if let Some(plan) = self.owner.inspect(Location::caller(), |world| input.resolve(world, false)) {
                     super::cheats::apply(self.owner, plan, &self.shared.recording);

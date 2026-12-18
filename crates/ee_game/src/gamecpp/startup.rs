@@ -274,7 +274,7 @@ fn pause_graphics() {
 /// Stops the physics' timer (message 0x402) and waits for it.
 fn stop_physics_timer() {
     super::msg_direct::physics_post(0x402);
-    while crate::gamecpp::records::g_physics_rts().timer_running() {
+    while crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
         ee_base::plat_core::time::sleep(1);
     }
 }
@@ -648,7 +648,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     pause_graphics();
     stop_physics_timer();
     super::graphics_release_scene();
-    super::render_to::post_queue_barrier_and_wait(crate::gamecpp::globals::get!(gGraphics));
+    super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         super::comm_delete(true);
@@ -658,7 +658,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     super::world::clear_g_world(owner);
     crate::gamecpp::sim_calls::game_state_clear(owner);
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
-    crate::gamecpp::records::g_fields().mGameScreenActive = false;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mGameScreenActive = false);
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
@@ -713,7 +713,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
-    super::rast::rast().deactivate();
+    crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
     super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = ee_render::model_cache::cache().remove_all();
@@ -738,11 +738,12 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::comm_delete(false);
     pause_graphics();
     let physics = crate::gamecpp::globals::get!(gPhysics);
-    let rts = crate::gamecpp::records::physics_rts(physics as P);
     shut_down_physics(
         || {
-            let thread = rts.mThread.as_deref().expect("live physics thread");
-            let done = rts.mThreadDone.as_deref().expect("physics completion event");
+            let (thread, done) =
+                crate::gamecpp::records::with_physics(physics as P, |o| (o.rts.mThread.get(), o.rts.mThreadDone.get()));
+            let thread = thread.expect("live physics thread");
+            let done = done.expect("physics completion event");
             thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
             done.wait();
         },
@@ -757,7 +758,9 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::preload_shutdown(preload);
     super::app_direct_ops::preload_delete(preload);
     #[cfg(not(test))]
-    crate::rts::graphics::shutdown_direct(super::globals::get!(gGraphics) as usize);
+    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+        crate::rts::graphics::shutdown_direct(graphics);
+    }
     super::gfx_delete();
     super::music_io::shutdown();
     super::app_direct_ops::user_interface_delete();
@@ -787,9 +790,9 @@ pub fn ee_gamecpp_startup_change_screen(
         super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
         super::app_direct_ops::screen_release_window();
         ee_render::gfx::effect_batch::release_vertices();
-        super::rast::rast().deactivate();
+        crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
     }
-    let r = super::rast::rast().activate();
+    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 2978);
     let r = super::app_direct_ops::screen_capture();
     verify(r == KESE_OK, 2987);
@@ -813,7 +816,9 @@ pub fn ee_gamecpp_startup_change_screen(
             let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
             let surf = super::rast::rast_on(sid).secondary_surface();
             let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
-            crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf);
+            if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+                crate::rts::graphics::set_surface_direct(graphics, surf);
+            }
         }
     }
     let mut host = super::camera_io::CameraIoHost::new(owner, camera);
@@ -868,7 +873,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         select_rasterizer(0);
         super::app_direct_ops::pref_set_rasterizer_name();
     }
-    let r = super::rast::rast().activate();
+    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 3402);
     let screens = super::rast::rast().screen_count() as i64;
     let screen_id = crate::gamecpp::records::with_settings_mut(|s| {
@@ -1082,7 +1087,7 @@ fn load_world(f: FileHandle) -> i32 {
         ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
     )
     .mFloatValue;
-    super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
+    crate::gamecpp::records::edit_state(super::global_objects::gGameState.as_mut_ptr() as P, |r| r.mGameSpeed = speed);
     res as i32
 }
 fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture::Recording, f: FileHandle) -> i32 {
@@ -1398,9 +1403,9 @@ pub fn ee_gamecpp_startup_game_objects(
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
-    super::options::set_defaults(cell, super::records::lobby_options_ptr() as *mut c_void, &generators);
+    super::options::set_defaults(cell, super::records::lobby_options_ptr(), &generators);
     let world = super::records::world_options_ptr(super::records::g_world());
-    super::options::set_defaults(cell, world as *mut c_void, &generators);
+    super::options::set_defaults(cell, world, &generators);
     super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds();

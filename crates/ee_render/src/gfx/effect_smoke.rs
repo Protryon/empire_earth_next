@@ -9,6 +9,7 @@
 //! Step, Load and Save are simulation-side (the timers are saved, the puffs' random draws come from the effects'
 //! generator): RUST_PLAN 2.1.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
@@ -35,7 +36,7 @@ pub struct EeGfxSmokeUnit {
 }
 
 /// Whether `kind` is a smoke generator's.
-pub fn is_smoke(kind: i32) -> bool {
+pub fn is_smoke(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_SMOKE_GENERATOR
         || kind == EE_GFX_EFFECT_KIND_DAMAGE_SMOKE
         || kind == EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE
@@ -169,7 +170,7 @@ mod tests {
             false
         }
         fn place_linked(&mut self, _point: &Ge3DPoint) {}
-        fn smoke_unit(&mut self, _kind: i32) -> EeGfxSmokeUnit {
+        fn smoke_unit(&mut self, _kind: EffectKind) -> EeGfxSmokeUnit {
             self.unit
         }
         fn smoke_tag_point(&mut self, i: u32) -> Ge3DPoint {

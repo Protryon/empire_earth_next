@@ -525,7 +525,7 @@ struct Out {
     selected: bool,
     pointed: bool,
     label: Option<String>,
-    parts: Option<u64>,
+    parts: Option<ee_sim::ids::UnitId>,
 }
 
 struct Host<'a> {
@@ -539,6 +539,9 @@ impl Host<'_> {
     fn unit_of(&self, handle: u64) -> &KUnit {
         let i = self.w.unit_handles.iter().position(|&h| h == handle).expect("a fake unit");
         &self.f.units[i]
+    }
+    fn unit_by_id(&self, id: ee_sim::ids::UnitId) -> &KUnit {
+        self.unit_of(self.w.sim_world.unit_handle(id).expect("a fake unit's handle"))
     }
     fn class_of(&self, handle: u64) -> &KClass {
         let i = self.w.classes.iter().position(|&c| c == handle).expect("a fake class");
@@ -563,18 +566,18 @@ impl FillHost for Host<'_> {
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
         map_z(p[0], p[1]) - 0.25
     }
-    fn physical_scale(&mut self, unit: u64) -> f32 {
-        self.unit_of(unit).complex.as_ref().unwrap().scale
+    fn physical_scale(&mut self, unit: ee_sim::ids::UnitId) -> f32 {
+        self.unit_by_id(unit).complex.as_ref().unwrap().scale
     }
-    fn physical_frame(&mut self, unit: u64) -> u32 {
-        self.unit_of(unit).complex.as_ref().unwrap().frame
+    fn physical_frame(&mut self, unit: ee_sim::ids::UnitId) -> u32 {
+        self.unit_by_id(unit).complex.as_ref().unwrap().frame
     }
-    fn tint(&mut self, unit: u64) -> EeGfxColor {
-        let c = self.unit_of(unit).complex.as_ref().unwrap().color;
+    fn tint(&mut self, unit: ee_sim::ids::UnitId) -> EeGfxColor {
+        let c = self.unit_by_id(unit).complex.as_ref().unwrap().color;
         EeGfxColor { red: c[0], green: c[1], blue: c[2] }
     }
-    fn side_part(&mut self, unit: u64) -> bool {
-        self.unit_of(unit).complex.as_ref().unwrap().side
+    fn side_part(&mut self, unit: ee_sim::ids::UnitId) -> bool {
+        self.unit_by_id(unit).complex.as_ref().unwrap().side
     }
     fn land_building(&mut self, class: u64) -> bool {
         self.class_of(class).land
@@ -582,15 +585,15 @@ impl FillHost for Host<'_> {
     fn ground_location(&mut self, class: u64, p: [f32; 3]) -> [f32; 3] {
         [p[0], p[1], p[2] + self.class_of(class).ground]
     }
-    fn group_contains(&mut self, _player: u64, unit: u64) -> bool {
-        let id = self.unit_of(unit).id;
+    fn group_contains(&mut self, _player: u64, unit: ee_sim::ids::UnitId) -> bool {
+        let id = self.unit_by_id(unit).id;
         self.f.group.contains(&id)
     }
-    fn parts(&mut self, _out: &mut EeGfxListUnit, unit: u64) {
+    fn parts(&mut self, _out: &mut EeGfxListUnit, unit: ee_sim::ids::UnitId) {
         self.out.parts = Some(unit);
     }
-    fn stats_name(&mut self, unit: u64) -> Vec<u8> {
-        let stats = self.unit_of(unit).stats;
+    fn stats_name(&mut self, unit: ee_sim::ids::UnitId) -> Vec<u8> {
+        let stats = self.unit_by_id(unit).stats;
         self.g.stats[stats].name.clone().into_bytes()
     }
     fn select(&mut self, _out: &EeGfxListUnit) {
@@ -604,8 +607,8 @@ impl FillHost for Host<'_> {
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
-    fn morale(&mut self, unit: u64) -> Option<u32> {
-        let effects = &self.unit_of(unit).complex.as_ref().unwrap().effects;
+    fn morale(&mut self, unit: ee_sim::ids::UnitId) -> Option<u32> {
+        let effects = &self.unit_by_id(unit).complex.as_ref().unwrap().effects;
         effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6).map(|&(_, s)| s)
     }
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
@@ -639,9 +642,7 @@ struct Entry {
 }
 
 fn zero_head() -> EeGfxFillUnit {
-    // SAFETY: a plain record of numbers
-    let mut h: EeGfxFillUnit = unsafe { std::mem::zeroed() };
-    h.transformation = GeTransformation::default();
+    let mut h = EeGfxFillUnit::default();
     h.transformation.m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     h.player_color = [1.0; 3];
     h.tint_color = [1.0; 3];

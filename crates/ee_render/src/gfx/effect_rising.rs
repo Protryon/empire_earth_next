@@ -8,6 +8,8 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the transformation, the radius)
 //! during the host calls, so no Rust reference to it lives across one.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 use crate::gfx::draw_list::DrawList;
@@ -54,6 +56,18 @@ const TIME_WARP_DROP: f32 = 0.2;
 
 /// The calls of `EEE3DRust`'s virtuals.
 #[repr(u32)]
+/// A marching line's end: the unit it starts at or the one it goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEnd {
+    From,
+    To,
+}
+
+impl LineEnd {
+    /// both ends, in the save's order
+    pub const BOTH: [LineEnd; 2] = [LineEnd::From, LineEnd::To];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGfxEffect3DOp {
     /// the constructor on a unit (after `EEEffect3D`'s)
@@ -416,7 +430,7 @@ pub trait Effect3DHost {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         *point
     }
-    fn smoke_unit(&mut self, _kind: i32) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, _kind: EffectKind) -> EeGfxSmokeUnit {
         EeGfxSmokeUnit::default()
     }
     fn smoke_tag_point(&mut self, _index: u32) -> Ge3DPoint {
@@ -460,8 +474,8 @@ pub trait Effect3DHost {
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         [*from, *to]
     }
-    fn march_set_unit(&mut self, _which: u32, _id: u32) {}
-    fn march_unit_id(&mut self, _which: u32) -> i32 {
+    fn march_set_unit(&mut self, _end: LineEnd, _id: u32) {}
+    fn march_unit_id(&mut self, _end: LineEnd) -> i32 {
         -1
     }
 }
@@ -687,7 +701,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         (self.ground_point)(point)
     }
-    fn smoke_unit(&mut self, kind: i32) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, kind: EffectKind) -> EeGfxSmokeUnit {
         self.ask().smoke_unit(kind)
     }
     fn smoke_tag_point(&mut self, index: u32) -> Ge3DPoint {
@@ -747,11 +761,11 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         self.ask().march_ends(from, to)
     }
-    fn march_set_unit(&mut self, which: u32, id: u32) {
-        crate::gfx::effect_obj::a_march_set_unit(self.call, which, id)
+    fn march_set_unit(&mut self, end: LineEnd, id: u32) {
+        crate::gfx::effect_obj::a_march_set_unit(self.call, end, id)
     }
-    fn march_unit_id(&mut self, which: u32) -> i32 {
-        self.ask().march_unit_id(which)
+    fn march_unit_id(&mut self, end: LineEnd) -> i32 {
+        self.ask().march_unit_id(end)
     }
 }
 
@@ -799,8 +813,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     let load = op == EeGfxEffect3DOp::Load;
@@ -809,7 +822,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
             // the base's and the media's results are ignored
             if load {
                 h.load_media();
-                load_shield(r, f, major, minor)
+                load_shield(r, f, version)
             } else {
                 save_shield(r, f)
             }
@@ -878,7 +891,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         }
         // the base's alone
         EE_GFX_EFFECT_KIND_MULTI_EFFECT => base,
-        EE_GFX_EFFECT_KIND_ENERGY_WALL => wall_file(load, base, r, f, major, minor, h),
+        EE_GFX_EFFECT_KIND_ENERGY_WALL => wall_file(load, base, r, f, version, h),
         // the base's result ignored on loading: the media's
         EE_GFX_EFFECT_KIND_DAMAGE_VENT => {
             if load {
@@ -897,7 +910,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
                 save_icon(r, f)
             }
         }
-        EE_GFX_EFFECT_KIND_TRACER_BEAM => tracer_file(load, base, r, f, major, minor, h),
+        EE_GFX_EFFECT_KIND_TRACER_BEAM => tracer_file(load, base, r, f, version, h),
         // the base's result is ignored
         EE_GFX_EFFECT_KIND_VOLCANO => volcano_file(load, r, f, h),
         // the base's result is ignored
@@ -913,7 +926,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
             }
         }
         k if is_weather(k) => weather_file(load, base, r, f),
-        k if is_particle(k) => particles_file(load, base, r, f, major, minor, h),
+        k if is_particle(k) => particles_file(load, base, r, f, version, h),
         EE_GFX_EFFECT_KIND_BLAST_WAVE if load => {
             // the base's result is ignored; the media's stops the load
             let res = h.load_media();

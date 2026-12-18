@@ -6,6 +6,8 @@
 //!
 //! The record is reached through its raw pointer field by field, as there: the C++ reads it in the host calls.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
@@ -18,7 +20,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY};
 
 /// The shield.
-pub const EE_GFX_EFFECT_KIND_SHIELD: i32 = 0x45;
+pub const EE_GFX_EFFECT_KIND_SHIELD: EffectKind = EffectKind(0x45);
 
 /// The blast wave's and shield's smallest scale.
 const MIN_SCALE: f32 = 0.1;
@@ -226,7 +228,7 @@ pub(crate) fn follow<H: Effect3DHost>(
 
 /// The shield's own Load after the base's and the media load (both ignored): the age, opacity, hit points, scroll
 /// and, from version 0.180, the scroll direction; the first error.
-pub fn load_shield<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, major: u32, minor: u32) -> i32 {
+pub fn load_shield<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, version: SaveVersion) -> i32 {
     let mut res = f.read_f32(&mut r.aged.age);
     let s = &mut r.shield;
     if res == 0 {
@@ -238,7 +240,7 @@ pub fn load_shield<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, major: u
     if res == 0 {
         res = f.read_f32(&mut s.scroll);
     }
-    if res == 0 && (major > 0 || minor >= 0xb4) {
+    if res == 0 && version >= SaveVersion::minor(0xb4) {
         res = f.read_bool(&mut s.scrolling_down);
     }
     res

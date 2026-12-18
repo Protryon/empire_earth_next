@@ -89,11 +89,11 @@ impl Effect3DHost for Host {
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         [*from, *to]
     }
-    fn march_set_unit(&mut self, which: u32, id: u32) {
-        self.calls.push(format!("unit {which} {id}"));
+    fn march_set_unit(&mut self, end: LineEnd, id: u32) {
+        self.calls.push(format!("unit {} {id}", end as u32));
     }
-    fn march_unit_id(&mut self, which: u32) -> i32 {
-        self.ids[which as usize]
+    fn march_unit_id(&mut self, end: LineEnd) -> i32 {
+        self.ids[end as usize]
     }
 }
 
@@ -158,10 +158,10 @@ fn a_particle_loads_its_position_and_duration_after_its_state() {
     r.transformation.m[0][3] = 4.0;
     let mut h = Host::default();
     let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
     l.transformation.m[0][3] = 4.0;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!((l.particle.age, l.particle.draw_position.x, l.particle.duration), (12.0, 4.0, 750.0));
     assert_eq!(h.calls, vec!["media"]);
 }
@@ -223,13 +223,13 @@ fn a_marching_line_saves_its_units_ids() {
     r.march.time = 5.0;
     let mut h = Host { ids: [-1, 9], ..Default::default() };
     let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!(f.items, vec![5.0f32.to_bits(), 0, 0, 1, 9]);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!(l.march.time, 5.0);
     assert_eq!(h.calls, vec!["unit 1 9"]);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, 1, 0, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 3);
 }
 
 #[derive(Default)]

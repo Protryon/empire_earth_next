@@ -2,6 +2,7 @@
 //! requests already carry their session handle. Other effects receive one
 //! from the same sequence during registration, after their setup runs.
 
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
@@ -119,7 +120,7 @@ impl RenderEffects {
         }
     }
 
-    pub fn kind(handle: EffectHandle) -> Option<i32> {
+    pub fn kind(handle: EffectHandle) -> Option<EffectKind> {
         Self::with_record(handle, |r| r.kind)
     }
 

@@ -18,6 +18,7 @@ use ee_render::gfx::effect_obj::{
     EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::EeGfxObjectLayout;
+use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_sim::world::effect_store::EffectEntry;
@@ -49,7 +50,7 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn loading_saved_game() -> bool {
-    super::records::g_fields().mLoadingSavedGame
+    crate::gamecpp::records::world_fields().mLoadingSavedGame
 }
 fn regions() -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     let map = super::map::world_map();
@@ -71,12 +72,12 @@ fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick
 
 pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = crate::gamecpp::records::g_fields();
+        let fields = crate::gamecpp::records::world_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let speed = super::records::g_physics_rts().mSpeed;
-    let world_speed = super::records::g_rts().mGameSpeed;
+    let speed = crate::gamecpp::records::with_g_physics(|o| o.rts.mSpeed.get());
+    let world_speed = crate::gamecpp::records::world_rts().mGameSpeed;
     effect_frame(timing, viewer, wind, speed, world_speed)
 }
 
@@ -110,27 +111,27 @@ fn storm_ground_z(x: i32, y: i32) -> f32 {
     crate::rts::map::terrain(super::map::world_map()).z(x as u32, y as u32)
 }
 
-/// The unit handle of an answer's effect.
-fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
-    ask.head().unit
+/// The retained unit of an answer's effect.
+fn ask_effect_unit(ask: &EeGfxEffectAsk) -> Option<ee_sim::ids::UnitId> {
+    ask.head().unit.id()
 }
 
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     let unit = ask_effect_unit(ask);
-    super::records::edit_unit_in(
-        ask.owner,
-        unit as P,
-        |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
-        |target, value| target.complex.mCloaked = value,
-    )
-    .expect("live complex unit");
+    ask.owner
+        .update(|world| {
+            let complex = world.units().get(unit?)?.unit.mComplexUnit?;
+            world.units_mut().get_mut(complex)?.complex.mCloaked = variant as u32;
+            Some(())
+        })
+        .expect("live complex unit");
 }
 fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
     use super::records::{read_unit_in, UnitKey};
-    let handle = ask_effect_unit(ask);
-    read_unit_in(ask.owner, UnitKey::Handle(handle as P), |world, unit| {
+    let Some(id) = ask_effect_unit(ask) else { return false };
+    read_unit_in(ask.owner, UnitKey::Id(id), |world, unit| {
         let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
-        Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), handle))
+        Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), unit.as_handle()))
     })
     .unwrap_or(false)
 }
@@ -230,7 +231,7 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
 
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
 pub(crate) fn current() -> Option<&'static EeGfxEffectManager> {
-    manager_in(super::records::g_fields().mEffectManager as P)
+    manager_in(super::records::world_fields().mEffectManager as P)
 }
 fn goal_player_count(owner: &dyn GameWorld) -> u32 {
     owner.inspect(|world| ee_sim::world::WorldView::from_world(world).expect("live marker world").num_players() as u32)
@@ -261,8 +262,10 @@ fn manager_world() -> EeGfxManagerWorld {
         memory_file_data: ee_gamecpp_fx_memory_file_data,
         memory_file_rewind,
         memory_file_free,
-        save_major: super::global_objects::kSaveGameMajorVersion as u32,
-        save_minor: super::global_objects::kSaveGameMinorVersion as u32,
+        save_version: SaveVersion::new(
+            super::global_objects::kSaveGameMajorVersion as u32,
+            super::global_objects::kSaveGameMinorVersion as u32,
+        ),
     }
 }
 
@@ -341,24 +344,23 @@ fn file(handle: FileHandle) -> EeGfxEffectFile {
 fn manager_io(
     m: Option<&EeGfxEffectManager>,
     file_: FileHandle,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
 ) -> i32 {
     let Some(m) = m else { return 0 };
     let f = file(file_);
     crate::sim_world::WorldScope::with_current(|scope| {
         if let Some(owner) = save {
-            m.save(scope.token(), &f, major, minor, super::weather::missing_storms(owner, m))
+            m.save(scope.token(), &f, version, super::weather::missing_storms(owner, m))
         } else {
-            m.load(scope.token(), &f, major, minor)
+            m.load(scope.token(), &f, version)
         }
     })
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32) -> i32 {
-    manager_io(m, file_, major, minor, None)
+pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion) -> i32 {
+    manager_io(m, file_, version, None)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
@@ -366,10 +368,9 @@ pub fn ee_gamecpp_fw_save(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     m: Option<&EeGfxEffectManager>,
     file_: FileHandle,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
-    manager_io(m, file_, major, minor, Some(owner))
+    manager_io(m, file_, version, Some(owner))
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)

@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 
 struct Host {
@@ -287,9 +288,9 @@ fn a_saved_farm_loads_and_repairs() {
     let (mut r, mut h, mut x) = made();
     r.farm.bb4 = true;
     let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!(l.farm.area, r.farm.area);
     assert!(l.farm.rebuild && !l.farm.bb4);
     h.unit.built = true;
@@ -304,7 +305,7 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         let mut file = Mem::default();
         assert_eq!(crate::gfx::effect_state::save_base(r, &mut file, 3, 4), OK);
         assert_eq!(crate::gfx::effect_state::save_3d(r, &mut file), OK);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, r, &mut file, 1, 0, h), OK);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, r, &mut file, SaveVersion::new(1, 0), h), OK);
         file.items
     }
 

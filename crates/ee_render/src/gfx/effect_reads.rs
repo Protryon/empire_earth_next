@@ -12,6 +12,7 @@
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_kinds::EffectKind;
 use std::sync::OnceLock;
 
 use ee_base::math::transform::RotationOrder;
@@ -414,7 +415,7 @@ impl Ask<'_> {
         Gobj(self.head(|h| h.unit_model) as usize)
     }
     fn target(&self) -> EffectUnit<'_> {
-        let (handle, id) = self.head(|h| (h.target, h.target_id));
+        let (handle, id) = self.head(|h| (h.target.handle(), h.target.id()));
         EffectUnit { handle, id, ..self.unit }
     }
     /// `((EEUnit*)unit)->GetModel()`
@@ -451,15 +452,22 @@ impl Ask<'_> {
         }
     }
     /// A marching line's end unit's id for a save (-1: none)
-    pub fn march_unit_id(&self, which: u32) -> i32 {
-        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }) {
+    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd) -> i32 {
+        use crate::gfx::effect_rising::LineEnd;
+        match self.head(|h| {
+            match end {
+                LineEnd::From => h.from_unit,
+                LineEnd::To => h.to_unit,
+            }
+            .handle()
+        }) {
             0 => -1,
             u => self.unit.with_views(|v| v.unit(u).id() as i32),
         }
     }
     /// The marching line's ends: its end units' positions, else the points
     pub fn march_ends(&self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
-        let (a, b) = self.head(|h| (h.from_unit, h.to_unit));
+        let (a, b) = self.head(|h| (h.from_unit.handle(), h.to_unit.handle()));
         if a == 0 && b == 0 {
             return [*from, *to];
         }
@@ -772,9 +780,9 @@ impl Ask<'_> {
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit
-    pub fn smoke_unit(&self, kind: i32) -> EeGfxSmokeUnit {
+    pub fn smoke_unit(&self, kind: EffectKind) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
-        if kind == 0x2c {
+        if kind == crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGE_SMOKE {
             let (hp, max, anim, location, command) = self.unit.read(|w, u| {
                 let c = u.complex_unit_in(w).expect("damage smoke's complex unit");
                 (

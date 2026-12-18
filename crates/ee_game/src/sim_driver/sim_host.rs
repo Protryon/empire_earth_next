@@ -131,22 +131,23 @@ pub fn physics() -> EeSimDriverPhysics {
     if handle == 0 {
         return Default::default();
     }
-    let object = gc::records::physics_obj(handle);
-    let status = gc::records::PhysicsStatus::sample(&object.shared.clock);
-    EeSimDriverPhysics {
-        present: true,
-        timer_running: object.rts.timer_running(),
-        game_over: status.game_over,
-        game_ms: status.game_ms,
-        pt: status.ticks,
-    }
+    gc::records::with_physics(handle, |object| {
+        let status = gc::records::PhysicsStatus::sample(&object.shared.clock);
+        EeSimDriverPhysics {
+            present: true,
+            timer_running: object.rts.timer_running(),
+            game_over: status.game_over,
+            game_ms: status.game_ms,
+            pt: status.ticks,
+        }
+    })
 }
 
 /// The scenario editor on top with a map.
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && !gc::records::g_rts().mMap.is_null()
+        && !crate::gamecpp::records::world_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
@@ -245,10 +246,10 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 /// The player's first living building (0: none).
 fn first_building(player: u32) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
-    let mut u = if p != 0 { gc::pobj(p).mFirstUnit.raw() } else { 0 };
+    let mut u = if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit).raw() } else { 0 };
     while u != 0 {
-        if crate::gamecpp::records::un(u).mComplexUnit.is_some()
-            && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
+        if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mComplexUnit.is_some())
+            && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) as i64) as i32 > 0
             && h(O::UnitIsBuilding, u, &[]) != 0
         {
             return u;
@@ -304,7 +305,7 @@ pub fn volcano_boulders() -> Vec<u32> {
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[]) {
         let p = crate::tech_tree::objects::world_player(i);
-        let mut u = if p != 0 { gc::pobj(p).mFirstUnit.raw() } else { 0 };
+        let mut u = if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit).raw() } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::unit_id(u) as u32);
@@ -417,14 +418,15 @@ fn combat_capture_sweep(
 /// The list search keeps missiles and torpedoes but excludes priests.
 fn armed_units(player: usize) -> Vec<usize> {
     let mut all = Vec::new();
-    let mut u = if player != 0 { gc::pobj(player).mFirstUnit.raw() } else { 0 };
+    let mut u =
+        if player != 0 { crate::gamecpp::records::with_player(player, |p| p.objects.mFirstUnit).raw() } else { 0 };
     while u != 0 {
         let c = crate::gamecpp::records::complex_of(u);
         if c != 0
-            && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
-            && crate::gamecpp::records::un(u).mStats.is_some()
+            && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) as i64) as i32 > 0
+            && crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats.is_some())
             && h(O::ComplexOnMap, c, &[]) != 0
-            && (crate::gamecpp::records::rts(c).mTileX as i64) as i32 != -10000
+            && (crate::gamecpp::records::with_unit(c, |rec| rec.rts.mTileX) as i64) as i32 != -10000
             && hd(O::ComplexAttack, c, &[], &[]) > 0.0
             && h(O::ComplexIsPriest, c, &[]) == 0
         {
@@ -452,20 +454,24 @@ fn list_search_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, recording
         let all = armed_units(player);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
-            let saved = crate::gamecpp::records::cx(a).mIgnoredTargets.clone();
-            let (x, y) =
-                ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
+            let saved = crate::gamecpp::records::with_unit(a, |rec| rec.complex.mIgnoredTargets.clone());
+            let (x, y) = (
+                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX) as i64),
+                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY) as i64),
+            );
             ee_sim::units::uu_search::game::search_along_list_in(owner, a as u64, [x as i32, y as i32], 1.0);
-            crate::gamecpp::records::cx(a).mIgnoredTargets.clone_from(&saved);
-            let (x, y) =
-                ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
+            crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.mIgnoredTargets.clone_from(&saved));
+            let (x, y) = (
+                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX) as i64),
+                (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY) as i64),
+            );
             ee_sim::units::uu_search::game::search_along_list_in(
                 owner,
                 a as u64,
                 [(x + 2) as i32, (y - 2) as i32],
                 1.5,
             );
-            crate::gamecpp::records::cx(a).mIgnoredTargets = saved;
+            crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.mIgnoredTargets = saved);
         }
     }
     capture_only(recording, 0);
@@ -589,8 +595,8 @@ fn missile_sweep(
         let first = units.len().saturating_sub(4);
         for (i, &a) in units.iter().enumerate().skip(first) {
             for (k, &(class, launcher)) in missiles.iter().enumerate() {
-                if (crate::gamecpp::records::un(target).mHitPoints as i64) as i32 <= 0
-                    || (crate::gamecpp::records::rts(target).mTileX as i64) as i32 == -10000
+                if (crate::gamecpp::records::with_unit(target, |rec| rec.unit.mHitPoints) as i64) as i32 <= 0
+                    || (crate::gamecpp::records::with_unit(target, |rec| rec.rts.mTileX) as i64) as i32 == -10000
                 {
                     break;
                 }
@@ -599,8 +605,8 @@ fn missile_sweep(
                     O::ClassCreateUnit,
                     class,
                     &[
-                        (crate::gamecpp::records::rts(a).mTileX as i64),
-                        (crate::gamecpp::records::rts(a).mTileY as i64),
+                        (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX) as i64),
+                        (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY) as i64),
                         gc::player_id(owner),
                         a as i64,
                     ],
@@ -634,9 +640,13 @@ fn missile_sweep(
                     crate::gamecpp::gameops_direct::new_attack_ground(arena, 0, &[at.as_ptr() as i64, 0], &[])
                 };
                 h(O::ComplexSetGoal, m, &[goal]);
-                crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[crate::gamecpp::records::cx(a).mVelocity]);
+                crate::gamecpp::gameops_direct::cx_set_velocity(
+                    m,
+                    &[],
+                    &[crate::gamecpp::records::with_unit(a, |rec| rec.complex.mVelocity)],
+                );
                 hf(O::ClassLaunchProjectile, class, &[m as i64], &at);
-                if crate::gamecpp::records::cx(m).mFlightTime == 0 {
+                if crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime) == 0 {
                     crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
@@ -644,13 +654,13 @@ fn missile_sweep(
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
-                    && (crate::gamecpp::records::rts(m).mTileX as i64) as i32 != -10000
-                    && crate::gamecpp::records::cx(m).mGoalState.is_some()
+                    && (crate::gamecpp::records::with_unit(m, |rec| rec.rts.mTileX) as i64) as i32 != -10000
+                    && crate::gamecpp::records::with_unit(m, |rec| rec.complex.mGoalState.is_some())
                 {
                     h(O::ClassStep, class, &[m as i64]);
                     let tick = shared.clock.saved().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
-                    let flight = crate::gamecpp::records::cx(m).mFlightTime;
+                    let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime);
                     if flight != 0 {
                         crate::gamecpp::gameops_direct::cx_set_flight_time(
                             m,
@@ -675,7 +685,7 @@ fn missile_sweep(
 
 /// TSGT, MAPS, MAPK: the app profile's end sweep of EEMap's sight and out-of-synch checksum (ee/EESightCapture.h).
 pub fn sight_capture_sweep(arena: &dyn ee_sim::world::game_hooks::GameWorld, recording: &cap::Recording) {
-    if !recording.active() || gc::records::g_rts().mMap.is_null() {
+    if !recording.active() || crate::gamecpp::records::world_rts().mMap.is_null() {
         return;
     }
     let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;

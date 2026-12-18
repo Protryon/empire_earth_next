@@ -417,11 +417,15 @@ pub(crate) fn sempx(op: u32, i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEMP_OP_TERRAIN_COUNT => return Some(ee_data::db_tables::terrains().len() as i32),
         EE_SCREENS_SEMPX_TERRAIN_EXISTS => return Some(t().is_some() as i32),
         EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR => {
-            return Some(t().is_some_and(|row| crate::gamecpp::records::terrain(row.table).mIsInEditor) as i32)
+            return Some(t().is_some_and(|row| {
+                crate::gamecpp::records::terrain_record(super::editor_setnx::table(row.table)).mIsInEditor
+            }) as i32)
         }
         EE_SCREENS_SEMPX_TERRAIN_ID => return t().map(|row| row.id),
         EE_SCREENS_SEMPX_TERRAIN_NAME => {
-            return t().map(|row| crate::gamecpp::records::terrain(row.table).mNameID as i32)
+            return t().map(|row| {
+                crate::gamecpp::records::terrain_record(super::editor_setnx::table(row.table)).mNameID as i32
+            })
         }
         EE_SCREENS_SEMPX_BLANK_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0])),
         EE_SCREENS_SEMPX_RANDOM_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0])),

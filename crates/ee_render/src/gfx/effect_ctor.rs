@@ -8,6 +8,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -26,22 +27,22 @@ use ee_sim::world::effect_store::{
     EffectEntry,
 };
 
-const SMOKE: i32 = 0x1e;
-const PARTICLE_2D: i32 = 0x2e;
-const MULTI_EFFECT: i32 = 0x3b;
-const LIGHT_GLOW: i32 = 0xd;
-const CONFIRMATION: i32 = 0x41;
-const EMITTER: i32 = 0x3a;
-const PARTICLE_3D: i32 = 0x39;
-const VELOCITY_PARTICLE: i32 = 0xc;
-const SMOKE_MUZZLE_BLAST: i32 = 0x14;
-const PROJECTILE_2D: i32 = 0x30;
+const SMOKE: EffectKind = EffectKind(0x1e);
+const PARTICLE_2D: EffectKind = EffectKind(0x2e);
+const MULTI_EFFECT: EffectKind = EffectKind(0x3b);
+const LIGHT_GLOW: EffectKind = EffectKind(0xd);
+const CONFIRMATION: EffectKind = EffectKind(0x41);
+const EMITTER: EffectKind = EffectKind(0x3a);
+const PARTICLE_3D: EffectKind = EffectKind(0x39);
+const VELOCITY_PARTICLE: EffectKind = EffectKind(0xc);
+const SMOKE_MUZZLE_BLAST: EffectKind = EffectKind(0x14);
+const PROJECTILE_2D: EffectKind = EffectKind(0x30);
 #[cfg(test)]
-const TRACER_BEAM: i32 = 0x40;
-const CITIZEN_BEAM: i32 = 0x33;
-const WINTER_BREATH: i32 = 0x16;
-const MARCHING_LINE: i32 = 0x2d;
-const DECAL: i32 = 0x32;
+const TRACER_BEAM: EffectKind = EffectKind(0x40);
+const CITIZEN_BEAM: EffectKind = EffectKind(0x33);
+const WINTER_BREATH: EffectKind = EffectKind(0x16);
+const MARCHING_LINE: EffectKind = EffectKind(0x2d);
+const DECAL: EffectKind = EffectKind(0x32);
 /// the high-arc shooter's target lift (the smoke muzzle blast's)
 const TARGET_LIFT: f32 = 15.0;
 
@@ -54,8 +55,15 @@ fn call(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg
     obj::call_op(token, e, op, arg);
 }
 
-fn attach(token: EffectScope<'_>, e: EffectId, unit: u64, g: Option<GraphicEffectId>, slot: i32, keeps_unit: bool) {
-    e.attach(token, unit, g, slot, keeps_unit);
+fn attach(
+    token: EffectScope<'_>,
+    e: EffectId,
+    unit: u64,
+    g: Option<GraphicEffectId>,
+    kind: EffectKind,
+    keeps_unit: bool,
+) {
+    e.attach(token, unit, g, kind, keeps_unit);
 }
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
@@ -82,10 +90,8 @@ pub(crate) fn geometry(
     to: Option<&UnitView<'_>>,
 ) -> Geometry {
     use EffectEntry::{BetweenUnits, Unit};
-    let kind = graphic.mKind as i32;
-    if let Some(launch) =
-        ProjectileLaunch::prepare(world, entry, ee_sim::world::graphic_effects::GraphicKind(kind), from, to)
-    {
+    let kind = EffectKind(graphic.mKind as i32);
+    if let Some(launch) = ProjectileLaunch::prepare(world, entry, kind.graphic(), from, to) {
         return Geometry::Launch(launch);
     }
     let source = || from.expect("the entry's unit");
@@ -134,14 +140,14 @@ fn launch_projectile(
     launch: ProjectileLaunch,
 ) -> Projectile {
     use ee_sim::world::effects::{EffectPlace, EffectRequest};
-    let kind = fields.mKind as i32;
+    let kind = EffectKind(fields.mKind as i32);
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     match launch {
         ProjectileLaunch::Beam { .. } => {
             attach(token, e, from, g, kind, false);
             if args.entry == EffectEntry::BetweenUnits {
                 let target_id = obj::effect_units(e).retain_effect_unit(to);
-                crate::gfx::effect_arena::with(e, |fx| (fx.head.target, fx.head.target_id) = (to, target_id));
+                crate::gfx::effect_arena::with(e, |fx| fx.head.target = obj::EffectUnitSlot::held(to, target_id));
             }
         }
         ProjectileLaunch::Shot { .. } => attach(token, e, to, g, kind, false),
@@ -226,7 +232,7 @@ fn on_unit(
     graphic: &EeDataGraphicEffectFields,
     geometry: Geometry,
 ) {
-    let kind = graphic.mKind as i32;
+    let kind = EffectKind(graphic.mKind as i32);
     let (unit, g, keeps, tag, goal) =
         (args.unit, args.graphic_effect, args.keeps_unit, args.tag_point, args.goal_index);
     if let Geometry::Smoke { at, radius } = geometry {
@@ -262,7 +268,7 @@ fn on_unit(
 /// From a unit to a point: the confirmation there; the smoke muzzle blast and the 2D projectile from the unit's weapon
 /// point; the pulse cannon ball from its weapon point, the citizen beam towards it.
 fn unit_to_point(token: EffectScope<'_>, e: EffectId, args: &EeGfxEffectArgs, graphic: &EeDataGraphicEffectFields) {
-    let kind = graphic.mKind as i32;
+    let kind = EffectKind(graphic.mKind as i32);
     let (unit, target, g, goal) = (args.unit, args.at, args.graphic_effect, args.goal_index);
     if kind == SMOKE_MUZZLE_BLAST || kind == PROJECTILE_2D {
         attach(token, e, 0, g, kind, false);
@@ -315,7 +321,7 @@ fn between_units(
     fields: &EeDataGraphicEffectFields,
     geometry: Geometry,
 ) {
-    let kind = fields.mKind as i32;
+    let kind = EffectKind(fields.mKind as i32);
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     attach(token, e, 0, g, kind, false);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
@@ -366,7 +372,7 @@ pub(crate) fn construct(
     fields: &EeDataGraphicEffectFields,
     geometry: Geometry,
 ) -> (EffectId, Option<Projectile>) {
-    let kind = fields.mKind as i32;
+    let kind = EffectKind(fields.mKind as i32);
     let e = obj::EffectId::new(units);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
@@ -456,11 +462,11 @@ mod tests {
         });
         let from = UnitView::from_world_id(&w, a);
         let to = UnitView::from_world_id(&w, b);
-        let prepare = |entry, kind| {
+        let prepare = |entry, kind: EffectKind| {
             geometry(
                 &w,
                 entry,
-                &EeDataGraphicEffectFields { mKind: kind as _, ..Default::default() },
+                &EeDataGraphicEffectFields { mKind: kind.0 as _, ..Default::default() },
                 from.as_ref(),
                 to.as_ref(),
             )

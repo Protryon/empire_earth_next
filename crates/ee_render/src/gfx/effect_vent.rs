@@ -12,6 +12,7 @@
 //! The jets are a Rust list the record owns (`vent.parts`, made on first use, freed with the record). The C++ host
 //! answers the tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
@@ -22,7 +23,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DDamageVent`
-pub const EE_GFX_EFFECT_KIND_DAMAGE_VENT: i32 = 0x35;
+pub const EE_GFX_EFFECT_KIND_DAMAGE_VENT: EffectKind = EffectKind(0x35);
 
 /// ms between two matches of the jets to the damage.
 const COUNT_CHECK_TIME: f32 = 2000.0;

@@ -3,6 +3,7 @@
 //! moves the stalks and attaches collision to the farm independently of draw state.
 //! The draw copies retain the unit opacity and visibility behavior.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
@@ -18,7 +19,7 @@ use crate::renderer::built_models::ModelCounts;
 use ee_sim::geom::farm::{self, EeGfxFarmField};
 
 /// `kEffect3DFarm`
-pub const EE_GFX_EFFECT_KIND_FARM: i32 = 0x29;
+pub const EE_GFX_EFFECT_KIND_FARM: EffectKind = EffectKind(0x29);
 
 const OK: i32 = 0;
 /// `GetTileX()` of a unit off the map
@@ -182,7 +183,7 @@ fn placeholders(count: i32, polygons: u32) -> (Vec<EeGfxMeshVertex>, Vec<EeGfxMe
     let mut i: i32 = 0;
     while i < count {
         let first = i as i64;
-        mesh.triangle(0, first, first + 1, first + 2);
+        mesh.triangle(0, [first, first + 1, first + 2]);
         for (k, p) in points.iter().enumerate() {
             if i.wrapping_add(k as i32) < count {
                 mesh.point(first + k as i64, *p);

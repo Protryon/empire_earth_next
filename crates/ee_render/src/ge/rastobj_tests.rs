@@ -1,7 +1,6 @@
 //! Unit tests for `EeGeRasterizer` (`rastobj.rs`).
 
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use super::*;
@@ -26,7 +25,6 @@ static STATICS: Mutex<()> = Mutex::new(());
 enum Call {
     Activate,
     SurfaceRelease,
-    TextureDereference,
 }
 
 thread_local! {
@@ -45,15 +43,12 @@ fn log(call: Call) {
 }
 
 impl RasterizerHost for Log {
-    fn activate(&self, _owner: usize) -> (isize, Vec<EeGeRastScreen>) {
+    fn activate(&self, _gx: &mut dyn crate::dx7::api::Gx, _owner: usize) -> (isize, Vec<EeGeRastScreen>) {
         log(Call::Activate);
         (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(fake_screen(0x50))])
     }
-    fn surface_release(&self, _gx: &mut dyn crate::dx7::api::Gx, _surface: usize) {
+    fn surface_release(&self, _gx: &mut dyn crate::dx7::api::Gx, _surface: SurfaceShell) {
         log(Call::SurfaceRelease);
-    }
-    fn texture_dereference(&self, _gx: &mut dyn crate::dx7::api::Gx, _texture: usize) {
-        log(Call::TextureDereference);
     }
 }
 
@@ -95,10 +90,9 @@ fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces()
     assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (1.0, 0.0, 1.0, 1.0));
     assert_eq!(s.viewport, GeViewport::default());
     s.primary_surface = Some(fake_surface(0x51));
-    s.texture = 0x52 as *mut c_void;
     calls();
     r.deactivate(&mut crate::ge::cppobj::outer_gx());
-    assert_eq!(calls(), [Call::SurfaceRelease, Call::TextureDereference]);
+    assert_eq!(calls(), [Call::SurfaceRelease]);
     assert_eq!(r.screen_count(), 0);
 }
 
@@ -125,11 +119,11 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     let mut q = rasterizer(0x11);
     set_active(RasterizerId::from_address(0x99));
     ACTIVATION.with(|a| a.set(9));
-    assert_eq!(p.activate(), 9);
+    assert_eq!(p.activate(&mut crate::ge::cppobj::outer_gx()), 9);
     assert_eq!(active(), None);
     assert!(!p.is_activated());
     ACTIVATION.with(|a| a.set(0));
-    assert_eq!(q.activate(), 0);
+    assert_eq!(q.activate(&mut crate::ge::cppobj::outer_gx()), 0);
     assert_eq!(active().map(RasterizerId::address), Some(0x11));
     // the screens the plug-in found valid are the rasterizer's
     assert_eq!((q.screen_count(), q.screen(0).screen.handle()), (1, 0x50));

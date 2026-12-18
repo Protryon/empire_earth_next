@@ -193,7 +193,7 @@ pub fn enumerate_display_devices() {
     display_clear();
     for i in 0..list::count() as i64 {
         let rasterizer = list::get(i as usize);
-        if super::rast::rast_of(rasterizer, 0).activate() != 0 {
+        if crate::rts::graphics::with_lent_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
             continue;
         }
         let name = super::rast::rast_of(rasterizer, 0).name();
@@ -216,7 +216,7 @@ pub fn enumerate_display_devices() {
             screens.push(screen);
         }
         display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as u32 }));
-        super::rast::rast_of(rasterizer, 0).deactivate();
+        crate::rts::graphics::with_lent_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
     }
 }
 
@@ -305,7 +305,7 @@ pub fn order_at_cursor(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     screen: &Ge2DPoint,
-    unit: *mut c_void,
+    unit: P,
 ) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
     let mut tile = core::ptr::null_mut();
@@ -318,9 +318,8 @@ pub fn make_click_effect(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: &Ge3DPoint,
-    unit: *mut c_void,
+    u: P,
 ) {
-    let u = unit as P;
     let mut at = *location;
     let graphic = if u == 0 {
         let graphic = session.graphic_effects.get(EFFECT_CLICK_NO_UNIT as u32);
@@ -345,13 +344,13 @@ pub fn make_click_effect(
     );
     let flare = super::fx_world::find(made.handle.unwrap_or(0));
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-    let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
+    let id = super::records::player_rts(local).mPlayerID;
     super::fx_world::set_local(flare, id as i32);
 }
 
 /// `gWorld.mMap`.
 fn world_map() -> *mut c_void {
-    crate::gamecpp::records::g_rts().mMap.cast()
+    crate::gamecpp::records::world_rts().mMap.cast()
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.
@@ -392,7 +391,7 @@ pub fn exit_game() {
     if super::net::global().is_client() {
         if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
             if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
-                let me = crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mCurrentPlayer;
+                let me = crate::gamecpp::records::world_fields().mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true);
             } else {
                 let val: u32 = 1;

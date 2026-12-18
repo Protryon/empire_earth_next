@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 
 #[derive(Default)]
@@ -202,10 +203,10 @@ fn a_saved_crack_loads_and_rebuilds() {
     let (mut r, mut h, mut x) = made();
     r.quake.distance = 1.25;
     let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!(f.0.len(), 6);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EARTHQUAKE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!((l.quake.distance, l.quake.length, l.quake.segment_count), (1.25, 2.5, 3));
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut l, &mut h, &mut x), 0);
     assert_eq!(l.quake.speed, r.quake.speed);

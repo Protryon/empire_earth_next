@@ -132,7 +132,11 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 /// Publish all coordinate transforms together before the screen recomputes its bounds.
 pub fn ee_gamecpp_minimap_set_map(map: P) {
     let r = *super::map::rts(map);
-    let t = ee_render::gfx::minimap::transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
+    let t = ee_render::gfx::minimap::transforms(ee_render::gfx::minimap::MapExtent {
+        height: r.mL195610 as i32,
+        width: r.mL195614 as i32,
+        size: r.mSize as i32,
+    });
     with_map_mut(|map, _| {
         map.has_map = true;
         let layers = &mut map.layers;
@@ -179,9 +183,10 @@ pub fn ee_gamecpp_minimap_recolor() {
     let mut colors = [0u16; 17];
     let world = PublishedWorld::capture();
     for i in 0..world.count as usize {
-        let player = super::pobj(world.at(i as i64));
-        units[i] = pack_a4r4g4b4(player.mColor);
-        colors[i] = pack_a4r4g4b4(player.mShadeColor);
+        let (color, shade) =
+            super::records::with_player(world.at(i as i64), |p| (p.objects.mColor, p.objects.mShadeColor));
+        units[i] = pack_a4r4g4b4(color);
+        colors[i] = pack_a4r4g4b4(shade);
     }
     with_map_mut(|map, _| map.layers.recolor(&units, &colors));
 }
@@ -209,8 +214,9 @@ pub fn ee_gamecpp_minimap_redraw_all() {
     redraw_pixels([0, 128, 0, 128]);
 }
 
-pub fn ee_gamecpp_minimap_redraw_rect(left: i32, right: i32, bottom: i32, top: i32) {
-    if let Some(rect) = with_map(|map| map.layers.pixel_rect([left, right, bottom, top])) {
+/// The tiles' rectangle `[left, right, bottom, top]` redrawn.
+pub fn ee_gamecpp_minimap_redraw_rect(tiles: [i32; 4]) {
+    if let Some(rect) = with_map(|map| map.layers.pixel_rect(tiles)) {
         redraw_pixels(rect);
     }
 }

@@ -10,6 +10,7 @@
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::random::float_to_long;
 
@@ -21,7 +22,7 @@ use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_
 use crate::gfx::volcano::{sizes, EeGfxVolcanoArea};
 
 /// `kEffect3DVolcano`
-pub const EE_GFX_EFFECT_KIND_VOLCANO: i32 = 0x20;
+pub const EE_GFX_EFFECT_KIND_VOLCANO: EffectKind = EffectKind(0x20);
 
 const OK: i32 = 0;
 

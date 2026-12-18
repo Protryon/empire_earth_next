@@ -11,7 +11,7 @@ use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{g_player, g_rts, rts};
+use crate::gamecpp::records::{g_player, rts};
 use crate::gamecpp::{wstr, P};
 
 pub(crate) fn camera_move_to(
@@ -110,8 +110,7 @@ pub(crate) fn present_camera(owner: &crate::sim_world::WorldCell, command: ee_si
 }
 
 pub(crate) fn graphics_post(msg: u32, value: usize) {
-    let gfx = g::get!(gGraphics) as usize;
-    if gfx != 0 {
+    if let Some(gfx) = crate::rts::graphics::GraphicsId::current() {
         let _ = crate::rts::graphics::post_direct(gfx, msg, (value, 0));
     }
 }
@@ -244,7 +243,7 @@ fn move_camera_to_start(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     manager: ee_sim::ids::ScenarioManagerId,
 ) {
-    let start = g_rts().mLine.start;
+    let start = crate::gamecpp::records::world_rts().mLine.start;
     let zoom = camera_io::scenario_controls(ScenarioSession { owner, shared }).map_or(0., |camera| camera.zoom());
     let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
     let moved = owner.update(std::panic::Location::caller(), |world| {
@@ -252,7 +251,7 @@ fn move_camera_to_start(
         ee_sim::scenario::manager_compose::move_camera_to_start(&mut m.fields, [start.x, start.y], zoom, speed)
     });
     if let Some([x, y]) = moved {
-        let mut location = g_rts().mLine.start;
+        let mut location = crate::gamecpp::records::world_rts().mLine.start;
         location.x = x;
         location.y = y;
         camera_io::CameraIoHost::new(owner, &shared.camera).set_location(location, false, true);
@@ -312,11 +311,10 @@ pub(crate) fn scenario_physics() -> ee_sim::scenario::entry::ScenarioPhysics {
     if physics == 0 {
         return Default::default();
     }
-    let object = super::records::physics_obj(physics);
-    ee_sim::scenario::entry::ScenarioPhysics {
-        ticks_per_second: object.rts.mTicksPerSecond,
-        processed: object.members.mInputMessagesProcessed as u32,
-    }
+    super::records::with_physics(physics, |o| ee_sim::scenario::entry::ScenarioPhysics {
+        ticks_per_second: o.rts.mTicksPerSecond.get(),
+        processed: o.members.mInputMessagesProcessed.get() as u32,
+    })
 }
 
 pub(crate) fn prepare_and_apply_pending(

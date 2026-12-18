@@ -119,17 +119,18 @@ pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
 /// multiplier or borrow its worker's rate.
 pub(crate) fn set_game_speed(
     session: &ee_sim::world::game_hooks::SharedWorld,
-    w: P,
     speed: ee_sim::netmsg::bodies::GameSpeed,
 ) {
     let worker = super::globals::get!(gPhysics) as P;
     if worker == 0 {
         return;
     }
-    let worker = rec::physics_obj(worker);
-    let Some(rate) = receiver_rate(session, worker) else { return };
-    worker.owner.update(std::panic::Location::caller(), |world| {
-        speed.apply_live(world, session, rate, rec::world_rts(w));
+    let Some((owner, rate)) = rec::with_physics(worker, |worker| Some((worker.owner, receiver_rate(session, worker)?)))
+    else {
+        return;
+    };
+    owner.update(std::panic::Location::caller(), |world| {
+        rec::with_world_rts_mut(|header| speed.apply_live(world, session, rate, header));
     });
 }
 
@@ -138,7 +139,7 @@ fn receiver_rate(
     worker: &crate::physics::EePhysicsObject,
 ) -> Option<u32> {
     if std::ptr::eq(session, worker.shared.as_ref()) {
-        Some(worker.rts.mTicksPerSecond)
+        Some(worker.rts.mTicksPerSecond.get())
     } else {
         None
     }
@@ -147,8 +148,8 @@ fn receiver_rate(
 #[test]
 fn stale_speed_input_cannot_take_a_replacement_workers_rate() {
     let old = ee_sim::World::new();
-    let mut worker = crate::physics::EePhysicsObject::default();
-    worker.rts.mTicksPerSecond = 16;
+    let worker = crate::physics::EePhysicsObject::default();
+    worker.rts.mTicksPerSecond.set(16);
     assert_eq!(receiver_rate(&old.shared, &worker), None);
     assert_eq!(receiver_rate(&worker.shared, &worker), Some(16));
 }

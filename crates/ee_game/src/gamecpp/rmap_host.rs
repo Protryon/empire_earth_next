@@ -1,5 +1,5 @@
 //! The map and media records used by a single random map attempt.
-use super::db_media::{self, EeGameCliff, EeGameTerrain};
+use super::db_media::{self, EeGameCliff};
 use super::map_more as mx;
 use super::records as rec;
 use ee_base::fs::spec::TempSpec;
@@ -79,7 +79,7 @@ impl RmapWorld<'_> {
     fn generate(&self, world: World<'_>, map: &mut RandomMap) -> bool {
         use crate::screens::ui_objects::ui_set_load_progress as progress;
         let carbon = map.begin_terrain();
-        super::records::g_fields().mUsingCarbon = carbon;
+        crate::gamecpp::records::with_world_fields_mut(|r| r.mUsingCarbon = carbon);
         map.run_step(Step::PlayerPositions);
         progress(0.1);
         map.run_step(Step::NeutralPositions);
@@ -157,28 +157,27 @@ impl MapGame for RmapWorld<'_> {
         mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
     }
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
-        let p = db_media::terrain_get(texture);
-        if p == 0 {
-            return None;
-        }
+        let p = db_media::terrain_get(texture)?;
         Some(EeRmapGameTerrainInfo {
-            unit_count: rec::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses.len() as u32,
+            unit_count: db_media::with_terrain(p, |t| t.members.mUnitClasses.len() as u32),
             ambient_chance: db_media::terrain_ambient_chance(texture),
         })
     }
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32 {
-        rec::at_head_mut::<EeGameTerrain>(db_media::terrain_get(texture), 0).members.mUnitClasses[index as usize] as i32
+        db_media::with_terrain(db_media::terrain_get(texture).expect("a loaded terrain"), |t| {
+            t.members.mUnitClasses[index as usize]
+        })
     }
     fn max_starting_citizens(&self, player: usize) -> i32 {
         if player == 0 {
             0
         } else {
-            super::message::pfields(player).mMaxStartingCitizens
+            super::records::with_player(player, |p| p.fields.mMaxStartingCitizens)
         }
     }
     fn enemies(&self, player: usize, other: usize) -> bool {
-        let id = if other == 0 { 0 } else { super::message::prts(other).mPlayerID };
-        player != 0 && super::message::psaved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
+        let id = if other == 0 { 0 } else { super::records::player_rts(other).mPlayerID };
+        player != 0 && super::records::player_saved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
     }
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())
@@ -198,12 +197,12 @@ impl RmapWorld<'_> {
     fn terrain_names(&self) -> Vec<(Vec<u8>, i32)> {
         (0..db_media::terrains_len())
             .filter_map(|i| {
-                let p = db_media::terrain_get(i as i32);
-                if p == 0 {
-                    return None;
-                }
-                let name = &rec::at_head_mut::<EeGameTerrain>(p, 0).members.mName;
-                Some((script_name(Some(name).filter(|s| s.is_allocated())?.text_bytes())?, i as i32))
+                let p = db_media::terrain_get(i as i32)?;
+                let name = db_media::with_terrain(p, |t| {
+                    let name = &t.members.mName;
+                    name.is_allocated().then(|| name.text_bytes().to_vec())
+                })?;
+                Some((script_name(&name)?, i as i32))
             })
             .collect()
     }

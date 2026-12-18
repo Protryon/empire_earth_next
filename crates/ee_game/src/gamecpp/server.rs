@@ -3,13 +3,11 @@
 //! Session decisions and message order live in ee_sim::netmsg::session.
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
-use crate::gamecpp::pobj;
 use ee_base::fs::FileHandle;
 use std::ffi::c_void;
 
 use ee_sim::netmsg::session::*;
 
-use super::message::prts;
 use super::server_direct as sd;
 use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::wstr::{self, WStr};
@@ -32,12 +30,6 @@ pub const SS_SLOT_NONE: i64 = 0xff;
 pub const SS_IDS_MSG_GAME: i64 = 31813;
 pub const SS_IDS_HOST_IS_NOT_RESPONDING: i64 = 30621;
 pub const SS_IDS_SECONDS: i64 = 30379;
-
-/// The lobby's game options' plain members (`gWorld.mLobbyOptions`).
-fn lobby_options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
-    // SAFETY: the world's lobby options record, read before the next C++ call
-    super::records::lobby_options()
-}
 
 /// An action posted to the UI thread, then the poster's reference dropped (EESessionPost).
 fn post(action: P) {
@@ -66,7 +58,7 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
         let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
         let loaded = super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file) == 0;
-        if loaded && !lobby_options().mIsMultiplayer {
+        if loaded && !crate::gamecpp::records::lobby_options().mIsMultiplayer {
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
             // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
             let checksum = super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum as u32;
@@ -196,8 +188,8 @@ impl SessHost for session_objs::Frame {
             Lock::Removal => SessionLock::Attempt,
             Lock::FastSelection => SessionLock::Fast,
             Lock::PhysicsQueue => {
-                let sec =
-                    super::records::g_physics_rts().mServerMessageQueueLock.as_ref().expect("live server queue lock");
+                let sec = super::records::with_g_physics(|o| o.rts.mServerMessageQueueLock.get())
+                    .expect("live server queue lock");
                 if on {
                     sec.enter();
                 } else {
@@ -210,10 +202,10 @@ impl SessHost for session_objs::Frame {
     }
 
     fn multiplayer_game(&self) -> bool {
-        lobby_options().mIsMultiplayer
+        crate::gamecpp::records::lobby_options().mIsMultiplayer
     }
     fn load_type(&self) -> u32 {
-        lobby_options().mLoadType
+        crate::gamecpp::records::lobby_options().mLoadType
     }
     fn game_state(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::GameState) as u8
@@ -263,7 +255,7 @@ impl SessHost for session_objs::Frame {
         ee_base::time::current_time()
     }
     fn screen_active(&self) -> bool {
-        crate::gamecpp::records::world(super::message::world()).mGameScreenActive
+        crate::gamecpp::records::world_fields().mGameScreenActive
     }
     fn engine_choices(&self) -> u32 {
         crate::cp_engine::ee_cp_engine_choice_count() as u32
@@ -446,21 +438,21 @@ impl SessHost for session_objs::Frame {
         crate::gamecpp::records::player_is_human(crate::sim_world::cell(), player as P)
     }
     fn player_slot(&mut self, player: u64) -> u8 {
-        prts(player as P).mSlot
+        super::records::player_rts(player as P).mSlot
     }
     fn has_human(&mut self, player: u64) -> bool {
-        !pobj(player as P).mHumanPlayer.is_null()
+        !super::records::with_player(player as P, |p| p.objects.mHumanPlayer).is_null()
     }
     fn player_id(&mut self, player: u64) -> u32 {
-        prts(player as P).mPlayerID
+        super::records::player_rts(player as P).mPlayerID
     }
     fn set_slot(&mut self, player: u64, slot: u8) {
         let _world = super::WorldReadGuard::acquire();
-        prts(player as P).mSlot = slot;
+        super::records::with_player_mut(player as P, |p| p.rts.mSlot = slot);
     }
     fn set_firewall(&mut self, player: u64, behind: bool) {
         let _world = super::WorldReadGuard::acquire();
-        super::message::pfields(player as P).mBehindFirewall = behind;
+        super::records::with_player_mut(player as P, |p| p.fields.mBehindFirewall = behind);
     }
     fn set_player_name(&mut self, player: u64, m: u64) {
         let _world = super::WorldReadGuard::acquire();
@@ -471,7 +463,7 @@ impl SessHost for session_objs::Frame {
     }
     fn reconnect(&mut self, index: usize, slot: u8) {
         let _world = super::WorldReadGuard::acquire();
-        prts(crate::gamecpp::records::g_player(index)).mSlot = slot;
+        super::records::with_player_mut(crate::gamecpp::records::g_player(index), |p| p.rts.mSlot = slot);
     }
     fn remove_player(&mut self, index: u32) {
         use ee_sim::units::player_diplomacy::Departure;
@@ -601,7 +593,7 @@ impl SessHost for session_objs::Frame {
         let mut protocol: P = 0;
         // gWorld.mStartTime = the start message's first member
         let start = crate::lle::netrecord::value(m as usize, 0) as u32;
-        crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mStartTime = start as i32;
+        crate::gamecpp::records::with_world_fields_mut(|r| r.mStartTime = start as i32);
         self.start_draw();
         protocol_0(&mut protocol);
         ee_net::net::ffi_protocol::pr_status(protocol);
@@ -614,7 +606,7 @@ impl SessHost for session_objs::Frame {
     }
     fn start_physics(&mut self) {
         super::msg_direct::physics_post(0x404);
-        while !crate::gamecpp::records::g_physics_rts().timer_running() {
+        while !crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
             ee_base::plat_core::time::sleep(1);
         }
         super::msg_direct::main_form_set_ui_state(0);

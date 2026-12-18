@@ -10,7 +10,6 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
 
-use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
@@ -24,7 +23,6 @@ use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups}
 use ee_sim::units::world_save::*;
 #[cfg(test)]
 use ee_sim::world::game_hooks::LoadQueue;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
 use super::P;
@@ -78,19 +76,6 @@ fn fields(helper: P) -> *mut EePWorldHelperFields {
     (helper + 2 * std::mem::size_of::<P>()) as *mut EePWorldHelperFields
 }
 
-fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's RTSUnit record, used before the next C++ call that changes it
-    crate::gamecpp::records::un_rts_mut(u)
-}
-
-fn unf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    crate::gamecpp::records::un(u)
-}
-
-fn cxf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    crate::gamecpp::records::cx(cx)
-}
-
 fn num_players() -> u32 {
     super::message::num_players()
 }
@@ -105,7 +90,7 @@ fn player(i: u64) -> P {
 }
 
 fn unit_id(u: P) -> u32 {
-    rts(u).mUnitID
+    crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID)
 }
 
 fn world_unit(id: u32) -> P {
@@ -133,24 +118,25 @@ pub(super) fn ee_gamecpp_pwh_from_world(
     world: *mut c_void,
     camera: &ee_sim::world::camera_targets::CameraTargets,
 ) {
-    let (helper, w) = (helper as P, world as P);
+    let helper = helper as P;
+    let _ = world;
     *scenario_of(helper) = 0;
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    f.mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
+    f.mTimeOfDay = crate::gamecpp::records::world_fields().mTimeOfDay;
     f.mZoom = camera.zoom();
-    f.mGameSpeed = crate::gamecpp::records::world_rts(w).mGameSpeed;
-    f.mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
-    f.mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
+    f.mGameSpeed = crate::gamecpp::records::world_rts().mGameSpeed;
+    f.mPopulationLimit = crate::gamecpp::records::world_rts().mPopulationLimit as u32;
+    f.mNumberOfWondersToWin = crate::gamecpp::records::world_fields().mNumberOfWondersToWin;
     f.mC36 = 0;
     let ids = super::teams::helper_from_world(owner, helper);
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    f.mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
-    f.mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
-    f.mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
-    f.mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
+    f.mVictoryEnabled = crate::gamecpp::records::world_fields().mVictoryEnabled;
+    f.mUnitImprovementsAllowed = crate::gamecpp::records::world_fields().mUnitImprovementsAllowed;
+    f.mTeamsLocked = crate::gamecpp::records::world_fields().mTeamsLocked;
+    f.mCheatsEnabled = crate::gamecpp::records::world_fields().mCheatsEnabled;
     f.mTownIDCounter = ids.town;
     f.mHerdIDCounter = ids.herd;
-    f.mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
+    f.mUsingCarbon = crate::gamecpp::records::world_fields().mUsingCarbon;
 }
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
@@ -272,24 +258,23 @@ pub fn ee_gamecpp_pwh_restore(owner: &crate::sim_world::WorldCell, helper: *mut 
     }
     super::teams::helper_to_state(helper);
     let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    let t = crate::gamecpp::records::state_mut(st);
-    let o = crate::gamecpp::records::at_head_mut::<ee_sim::app::options_fields::EeAppOptionsFields>(
-        crate::gamecpp::records::state_options_ptr(st),
-        0,
-    );
-    o.mWondersForVictory = f.mNumberOfWondersToWin;
-    t.mTimeOfDay = f.mTimeOfDay;
-    t.mC4FA = f.mC36;
-    t.mZoom = f.mZoom;
-    o.mUnitLimit = f.mPopulationLimit;
-    t.mGameSpeed = f.mGameSpeed;
-    o.mVictory = f.mVictoryEnabled;
-    t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
-    o.mCheatCodes = f.mCheatsEnabled;
-    t.mTeamsLocked = f.mTeamsLocked;
-    t.mTownIDCounter = f.mTownIDCounter;
-    t.mHerdIDCounter = f.mHerdIDCounter as i16;
-    t.mUsingCarbon = f.mUsingCarbon;
+    crate::gamecpp::records::edit_state_options(st, |o| {
+        o.mWondersForVictory = f.mNumberOfWondersToWin;
+        o.mUnitLimit = f.mPopulationLimit;
+        o.mVictory = f.mVictoryEnabled;
+        o.mCheatCodes = f.mCheatsEnabled;
+    });
+    crate::gamecpp::records::edit_state(st, |t| {
+        t.mTimeOfDay = f.mTimeOfDay;
+        t.mC4FA = f.mC36;
+        t.mZoom = f.mZoom;
+        t.mGameSpeed = f.mGameSpeed;
+        t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
+        t.mTeamsLocked = f.mTeamsLocked;
+        t.mTownIDCounter = f.mTownIDCounter;
+        t.mHerdIDCounter = f.mHerdIDCounter as i16;
+        t.mUsingCarbon = f.mUsingCarbon;
+    });
 }
 
 fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
@@ -521,14 +506,18 @@ impl WorldHost for PwCtx<'_> {
     }
     fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost {
         let u = unit as P;
-        let r = *rts(u);
+        let r = crate::gamecpp::records::with_unit(u, |rec| rec.rts);
         let class = super::records::unit_class(u);
         let pl = super::records::unit_player(u);
-        let f = *unf(u);
+        let f = crate::gamecpp::records::with_unit(u, |rec| rec.unit);
         let mut ghost = EeUnitsWorldGhost {
             id: r.mUnitID as u32,
-            unit_type: if class != 0 { super::records::uc(class).mUnitType as u32 } else { u32::MAX },
-            player: if pl != 0 { super::records::pl_rts_mut(pl).mPlayerID as u32 } else { u32::MAX },
+            unit_type: if class != 0 {
+                crate::gamecpp::records::with_class(class, |rec| rec.fields.mUnitType) as u32
+            } else {
+                u32::MAX
+            },
+            player: if pl != 0 { super::records::player_rts(pl).mPlayerID as u32 } else { u32::MAX },
             hit_points: f.mHitPoints as i32,
             tile_x: r.mTileX as i32,
             tile_y: r.mTileY as i32,
@@ -572,10 +561,16 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, V
     let players = num_players();
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
+        let mut u = if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit).raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
-            let attacker = if cx != 0 { crate::gamecpp::records::unit_handle_opt(cxf(cx).mLastAttacker) } else { 0 };
+            let attacker = if cx != 0 {
+                crate::gamecpp::records::unit_handle_opt(crate::gamecpp::records::with_unit(cx, |rec| {
+                    rec.complex.mLastAttacker
+                }))
+            } else {
+                0
+            };
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
             }
@@ -584,7 +579,7 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, V
     }
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
+        let mut u = if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit).raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };

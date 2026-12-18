@@ -6,8 +6,8 @@
 use core::ffi::c_void;
 
 use crate::gamecpp::records::{
-    complex_of_in, cx, g_player, g_rts, g_world, rts, stats, try_with_class, try_with_class_in, try_with_unit_class_in,
-    uc, uc_at, uc_at_in, un, unit_class_in, unit_handle_opt_in, unit_player_in, world_current_player,
+    complex_of_in, cx, g_player, g_world, rts, stats, try_with_class, try_with_class_in, try_with_unit_class_in, uc,
+    uc_at, uc_at_in, un, unit_class_in, unit_handle_opt_in, unit_player_in, world_current_player,
 };
 use crate::screens::editor_actions as a;
 use crate::screens::editor_place as pl;
@@ -86,7 +86,7 @@ pub(crate) fn native(
     // the C++'s (long)i[k] (and its conversion to unsigned long)
     let l = |k: usize| i(k) as i32;
     let u = |k: usize| i(k) as i32 as u32;
-    let map = || g_rts().mMap as *mut c_void;
+    let map = || crate::gamecpp::records::world_rts().mMap as *mut c_void;
     // `EEUnitClass::IsLandBuilding()` (its class body)
     let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
@@ -122,7 +122,7 @@ pub(crate) fn native(
             0
         }
         SEA_MM_RECT => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect(l(0), l(1), l(2), l(3));
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([l(0), l(1), l(2), l(3)]);
             0
         }
         SEA_MM_REFRESH | EE_SCREENS_SEAX_MINIMAP_REFRESH => {
@@ -148,7 +148,7 @@ pub(crate) fn native(
             );
             0
         }
-        PLAYER_COUNT => g_rts().mNumPlayers as i32 as isize,
+        PLAYER_COUNT => crate::gamecpp::records::world_rts().mNumPlayers as i32 as isize,
         LOCAL_PLAYER => crate::gamecpp::player_id(world_current_player(g_world())) as i32 as isize,
         SEP_PITCHES => uc(class_at(i(0) as usize)).mPitchesWithTerrain as isize,
         HAS_COMPLEX => un(p).mComplexUnit.is_some() as isize,
@@ -224,7 +224,7 @@ pub(crate) fn native(
             .unwrap_or(0)
         }
         EE_SCREENS_SEAX_CREATE_AT_WORLD => {
-            let mat = g_rts().mTransformation.m;
+            let mat = crate::gamecpp::records::world_rts().mTransformation.m;
             ee_sim::units::uck_dispatch::game::create_unit_at(cell, p as u64, 0, Some(mat), i(0) as i64, 0) as isize
         }
         EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
@@ -321,7 +321,7 @@ pub(crate) fn native(
         // `gWorld.GetUnit(id)`, `gWorld.GetPlayer(p)->GetUnit(id)`
         SEU_UNIT | EE_SCREENS_SEAX_UNIT_BY_ID => {
             let id = if op == SEU_UNIT { q as u32 } else { i(0) as u32 };
-            crate::rts::world::unit(cell, g_rts(), id) as isize
+            crate::rts::world::unit(cell, &crate::gamecpp::records::world_rts(), id) as isize
         }
         SEU_PLAYER_UNIT => cell.inspect(std::panic::Location::caller(), |world| {
             let player = crate::gamecpp::records::g_player(p as i32 as u32 as usize);

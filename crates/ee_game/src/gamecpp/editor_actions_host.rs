@@ -95,7 +95,7 @@ pub(crate) fn seax(
     };
     match op {
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE => {
-            crate::gamecpp::app_direct_ops::w_create_influence_table(rec::g_world(), rec::g_rts().mMap as usize);
+            crate::gamecpp::app_direct_ops::w_create_influence_table(rec::world_rts().mMap as usize);
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOAD_MEDIA => {
@@ -166,9 +166,9 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER => {
-            let wf = rec::g_fields();
-            let old = wf.mScenarioManager as P;
-            wf.mScenarioManager = (crate::gamecpp::new_scenario_manager(cell) as *mut c_void).cast();
+            let old = rec::world_fields().mScenarioManager as P;
+            let manager = (crate::gamecpp::new_scenario_manager(cell) as *mut c_void).cast();
+            rec::with_world_fields_mut(|f| f.mScenarioManager = manager);
             if old != 0 {
                 crate::gamecpp::app_direct_ops::st_delete_scenario(cell, old);
             }
@@ -177,10 +177,10 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER => {
             let Some(effects) = super::fx_world::current() else { return 0 };
             let environment = effects.environment();
-            let wf = rec::g_fields();
-            let old = wf.mEnvironmentManager as P;
-            wf.mEnvironmentManager = super::weather::new_manager(environment) as *mut _;
-            super::weather::install_manager(cell, wf.mEnvironmentManager as P);
+            let old = rec::world_fields().mEnvironmentManager as P;
+            let manager = super::weather::new_manager(environment);
+            rec::with_world_fields_mut(|f| f.mEnvironmentManager = manager as *mut _);
+            super::weather::install_manager(cell, manager as P);
             if old != 0 {
                 crate::gamecpp::delete_environment(cell, old);
             }
@@ -238,7 +238,7 @@ pub(crate) fn seax(
             let mut l = SEAX.with(|s| s.borrow().longs);
             crate::gamecpp::map_more::ee_gamecpp_map_raise(
                 cell,
-                rec::g_rts().mMap.cast(),
+                crate::gamecpp::records::world_rts().mMap.cast(),
                 &mut l[0],
                 &mut l[1],
                 &mut l[2],
@@ -291,7 +291,7 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let pl = rec::g_player(iv(0) as usize);
-                let tech = crate::gamecpp::pobj(pl).mTechnologies;
+                let tech = super::records::with_player(pl, |p| p.objects.mTechnologies);
                 let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech), iv(1) as i32)
                     .expect("the tree's tech node");
                 let cls_index = crate::tech_tree::objects::nd(node).mUnitClass as usize;
@@ -400,8 +400,8 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_PAINT_NEW => {
             #[cfg(not(test))]
             {
-                let terrain = ee_data::db_tables::terrains().at(iv(0) as usize) as usize;
-                let color_type = if terrain == 0 { 0 } else { rec::terrain(terrain).mColorType };
+                let terrain = crate::gamecpp::db_media::terrain_slot(iv(0) as usize);
+                let color_type = terrain.map_or(0, |terrain| rec::terrain_record(terrain).mColorType);
                 crate::gamecpp::game_actions_cpp_host::ga_new_with(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
                     |action| {

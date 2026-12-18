@@ -10,7 +10,6 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
-use crate::gamecpp::pobj;
 use ee_base::fs::ResultCode as _;
 use std::ffi::{c_void, CStr};
 
@@ -111,7 +110,7 @@ fn pph_from_world(helper: P, w: P) {
         }
     }
     let (current, max) =
-        (crate::gamecpp::records::world(w).mCurrentPlayer, crate::gamecpp::records::world(w).mMaxPlayers);
+        (crate::gamecpp::records::world_fields().mCurrentPlayer, crate::gamecpp::records::world_fields().mMaxPlayers);
     let f = fields(helper);
     f.mIsForLoading = false;
     f.mLocalPlayerIndex = current as u32;
@@ -262,7 +261,7 @@ fn load_player(
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
     r = if pl == 0 { PF_FAILED } else { super::player_archive::load_player(owner, pl as u64, archive) as i64 };
-    let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
+    let cp = if pl != 0 { super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 251) {
@@ -279,7 +278,7 @@ fn load_player(
             }
             if r == PF_OK && ai != b"none" && crate::cp_engine::entry_by_id(&ai).is_none() {
                 // SAFETY: the loaded player's record
-                let id = super::records::pl_rts_mut(pl).mPlayerID;
+                let id = super::records::player_rts(pl).mPlayerID;
                 crate::ai_host::engine_log(&format!(
                     "the saved game's player {id} plays the AI '{}', which Data/ai/ais.json does not list: the game cannot be loaded",
                     String::from_utf8_lossy(&ai)
@@ -372,7 +371,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
                 },
             ) as i64;
         }
-        let cp = pobj(pl).mComputerPlayer.raw();
+        let cp = super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw();
         if r == PF_OK && kind == 1 {
             // Keep the 0.251 discriminator for readers that also support classic saves.
             r = file.write_u8(PP_ENGINE_NEXT);
@@ -404,8 +403,8 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: P) -> i32 {
-    let computer = !pobj(pl).mComputerPlayer.is_null();
-    let human = !pobj(pl).mHumanPlayer.is_null();
+    let computer = !super::records::with_player(pl, |p| p.objects.mComputerPlayer).is_null();
+    let human = !super::records::with_player(pl, |p| p.objects.mHumanPlayer).is_null();
     verify(computer || human, 274, c"a[0] != 0");
     if computer && human {
         return 3;
@@ -489,9 +488,9 @@ fn hdr_strings(header: P) -> [*mut UString; 4] {
 /// constructor's body ([`hdr_init`]).
 pub fn ee_gamecpp_hdr_new() -> *mut c_void {
     let mut record = Box::<HeaderM>::default();
-    super::options::ee_gamecpp_options_init(
+    super::options::init(
         ee_sim::tech::tech_ids::epoch_titles_in(crate::sim_world::cell()).count,
-        core::ptr::from_mut(&mut record.options).cast(),
+        core::ptr::from_mut(&mut record.options).expose_provenance(),
     );
     let header = Box::into_raw(record) as P;
     hdr_init(header);
@@ -678,13 +677,7 @@ fn load_body(header: P, file: Pf) -> i64 {
             let f = hdr_mut(header);
             (f.mMajorVersion, f.mMinorVersion)
         };
-        r = super::options::ee_gamecpp_options_load(
-            crate::sim_world::cell(),
-            hdr_options(header) as *mut c_void,
-            maj,
-            min,
-            file.0,
-        ) as i64;
+        r = super::options::load(crate::sim_world::cell(), hdr_options(header), maj, min, file.0) as i64;
     }
     if r == PF_OK {
         r = file.read_ulong(&mut hdr_mut(header).mNumPlayers);
@@ -763,7 +756,7 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
     if r != PF_OK {
         return r as i32;
     }
-    r = super::options::ee_gamecpp_options_save(hdr_options(header) as *mut c_void, file.0) as i64;
+    r = super::options::save(hdr_options(header), file.0) as i64;
     if r != PF_OK {
         return r as i32;
     }
@@ -897,7 +890,7 @@ pub fn pch_repair(
 /// contagions.
 pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     let source = pch(source).save_source.expect("calamity save source");
-    let world_helper = super::records::g_fields().mCalamityHelper as P;
+    let world_helper = crate::gamecpp::records::world_fields().mCalamityHelper as P;
     let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     let Some(owner) = owner else { return 0 };
@@ -921,7 +914,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
 fn save_active_calamities(classes: &ee_sim::tech::calamity_record::Calamities, list: &[P], file: Pf) {
     file.write_long(list.len() as i32);
     for &calamity in list {
-        let found = classes.class_index(super::records::cal_links(calamity).mClass as u64).is_some();
+        let found = classes.class_index(crate::gamecpp::records::calamity_links(calamity).mClass as u64).is_some();
         verify(
             found,
             349,
@@ -1169,27 +1162,29 @@ mod tests {
         let mut fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
         let class = std::ptr::from_mut(&mut fields).expose_provenance();
         let snapshot = ClassSnapshot { handle: class as u64, kind: 4, ..Default::default() };
-        let mut world = ee_sim::World::new();
+        // The save reads the target's ID from the game's World, its owner.
+        let world = crate::sim_world::cell();
+        let caller = std::panic::Location::caller();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
-        let (key, target) = world.units_mut().insert(unit, false);
-        let db = world.shared.environment.calamities.clone();
+        let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
+        let db = world.shared().environment.calamities.clone();
         db.replace_classes(vec![Some(snapshot)]);
         let mut storm = Box::new(CalamityHead::empty());
         storm.links.mClass = class;
         storm.links.mTargetUnit = target as usize;
         storm.fields.mHasTargetUnit = true;
-        let (handle, _) = world.active_casts.activate_order(storm, &snapshot);
+        let (handle, _) = world.update(caller, |world| world.active_casts.activate_order(storm, &snapshot));
         // The roster assigns an ID after the pending storm is bound.
-        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037;
-        let checksum = world.active_casts.sync_checksum();
+        world.update(caller, |world| world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037);
+        let checksum = world.update(caller, |world| world.active_casts.sync_checksum());
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = Pf(memory.handle());
-        let handles = world.active_casts.active_handles();
+        let handles = world.update(caller, |world| world.active_casts.active_handles());
         assert_eq!(handles, [handle]);
         save_active_calamities(&db, &handles, file);
-        assert_eq!(crate::gamecpp::records::cal_mut(handle).mTargetUnitID, u32::MAX);
-        assert_eq!(world.active_casts.sync_checksum(), checksum);
+        assert_eq!(crate::gamecpp::records::calamity_fields(handle).mTargetUnitID, u32::MAX);
+        assert_eq!(world.update(caller, |world| world.active_casts.sync_checksum()), checksum);
 
         crate::gamecpp::mem_file_rewind(file.0);
         let mut count = 0;

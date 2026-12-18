@@ -49,14 +49,13 @@ pub fn first_non_finite() -> Option<String> {
         if p == 0 {
             continue;
         }
-        let saved: &ee_sim::world::player_fields::EeUnitsPlayerSaved =
-            gc::records::at_head_mut(gc::records::pl_saved(p) as usize, 0);
-        let fields: &ee_sim::world::player_fields::EeUnitsPlayerFields =
-            gc::records::at_head_mut(gc::records::pl_fields(p) as usize, 0);
-        s.f(|| format!("player {i} mHighGroundBonus"), saved.mHighGroundBonus);
-        s.f(|| format!("player {i} mHealTimer"), saved.mHealTimer);
-        s.f(|| format!("player {i} mConversionFactor"), fields.mConversionFactor);
-        s.f(|| format!("player {i} mTributeFee"), fields.mTributeFee);
+        let (high_ground, heal, conversion, tribute) = gc::records::with_player(p, |p| {
+            (p.saved.mHighGroundBonus, p.saved.mHealTimer, p.fields.mConversionFactor, p.fields.mTributeFee)
+        });
+        s.f(|| format!("player {i} mHighGroundBonus"), high_ground);
+        s.f(|| format!("player {i} mHealTimer"), heal);
+        s.f(|| format!("player {i} mConversionFactor"), conversion);
+        s.f(|| format!("player {i} mTributeFee"), tribute);
     }
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 && s.0.is_none() {
@@ -74,7 +73,7 @@ fn unit(s: &mut Scan, u: usize) {
     }
     let id = gc::unit_id(u) as u32;
     // SAFETY: as above: the complex unit's record
-    let r = crate::gamecpp::records::cx(x);
+    let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone());
     let named = |field: &str| format!("unit {id} {field}");
     for (field, v) in [
         ("mHeight", r.mHeight),
@@ -111,7 +110,7 @@ fn unit(s: &mut Scan, u: usize) {
     for (axis, op) in [("x", O::DmCxLocX), ("y", O::DmCxLocY), ("z", O::DmCxLocZ)] {
         s.d(|| named(&format!("location.{axis}")), hdd(op, x, &[]));
     }
-    s.d(|| named("velocity"), f64::from(crate::gamecpp::records::cx(x).mVelocity));
+    s.d(|| named("velocity"), f64::from(crate::gamecpp::records::with_unit(x, |rec| rec.complex.mVelocity)));
     for w in 0..h(O::DmCxWpCount, x, &[]) {
         for (part, op) in [
             ("x", O::DmCxWpX),

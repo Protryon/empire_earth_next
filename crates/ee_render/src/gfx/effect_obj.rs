@@ -18,6 +18,7 @@
 
 use crate::gfx::effect_arena as arena;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_state::SaveVersion;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -29,6 +30,7 @@ use ee_sim::world::graphic_effects::EffectMediaSetup;
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_common::{EeGfxEffectFile, File};
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_reads::{self, EeGfxEffectRefs, EffectUnit, Gobj};
 use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxGraphicFacts};
@@ -40,44 +42,95 @@ use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
-    pub const ICON: i32 = 2;
-    pub const MARCHING_ICONS_SQUARE: i32 = 0xf;
-    pub const MARCHING_ICONS_CIRCULAR: i32 = 0x10;
-    pub const LIGHT_GLOW: i32 = 0xd;
-    pub const SHOCKWAVE: i32 = 0x12;
-    pub const EARTHQUAKE: i32 = 0x1a;
-    pub const WATER_RIPPLE: i32 = 0x22;
-    pub const FARM: i32 = 0x29;
-    pub const RAIN: i32 = 0x2a;
-    pub const MARCHING_LINE: i32 = 0x2d;
-    pub const PARTICLE_2D: i32 = 0x2e;
-    pub const PULSE_WAVE: i32 = 0x2f;
-    pub const VORTEX: i32 = 0x31;
-    pub const DECAL: i32 = 0x32;
-    pub const ENERGY_WALL: i32 = 0x34;
-    pub const PARTICLE_3D: i32 = 0x39;
-    pub const GOAL: i32 = 0x3c;
-    pub const SNOW: i32 = 0x3d;
-    pub const DAMAGED: i32 = 0x3e;
-    pub const TRACER_BEAM: i32 = 0x40;
-    pub const CONFIRMATION: i32 = 0x41;
-    pub const EXPLOSION: i32 = 4;
+    use crate::gfx::effect_kinds::EffectKind;
+
+    pub const ICON: EffectKind = EffectKind(2);
+    pub const MARCHING_ICONS_SQUARE: EffectKind = EffectKind(0xf);
+    pub const MARCHING_ICONS_CIRCULAR: EffectKind = EffectKind(0x10);
+    pub const LIGHT_GLOW: EffectKind = EffectKind(0xd);
+    pub const SHOCKWAVE: EffectKind = EffectKind(0x12);
+    pub const EARTHQUAKE: EffectKind = EffectKind(0x1a);
+    pub const WATER_RIPPLE: EffectKind = EffectKind(0x22);
+    pub const FARM: EffectKind = EffectKind(0x29);
+    pub const RAIN: EffectKind = EffectKind(0x2a);
+    pub const MARCHING_LINE: EffectKind = EffectKind(0x2d);
+    pub const PARTICLE_2D: EffectKind = EffectKind(0x2e);
+    pub const PULSE_WAVE: EffectKind = EffectKind(0x2f);
+    pub const VORTEX: EffectKind = EffectKind(0x31);
+    pub const DECAL: EffectKind = EffectKind(0x32);
+    pub const ENERGY_WALL: EffectKind = EffectKind(0x34);
+    pub const PARTICLE_3D: EffectKind = EffectKind(0x39);
+    pub const GOAL: EffectKind = EffectKind(0x3c);
+    pub const SNOW: EffectKind = EffectKind(0x3d);
+    pub const DAMAGED: EffectKind = EffectKind(0x3e);
+    pub const TRACER_BEAM: EffectKind = EffectKind(0x40);
+    pub const CONFIRMATION: EffectKind = EffectKind(0x41);
+    pub const EXPLOSION: EffectKind = EffectKind(4);
 }
 
 /// `Step`'s and `RepairPointers`' "remove me".
 const REMOVE: i32 = 7;
 /// The tag of a 2D part at the effect's own position.
 const OWN_POSITION: u32 = 10000;
-/// The tracer beam's target from `Load` to `RepairPointers` (no target saved).
-const NO_TARGET_SAVED: u64 = u64::MAX;
+/// The saved id of no unit (`USavedPointer`'s -1).
+const NO_UNIT_SAVED: u32 = u32::MAX;
+
+/// A unit an effect holds: none, its saved id from `Load` to `RepairPointers`, or a live unit. A live unit keeps the
+/// transitional handle that ee_sim's effect-unit calls still take beside the arena generation retained for it (none
+/// for the marching line's ends, which hold no generation).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EffectUnitSlot {
+    #[default]
+    Empty,
+    Saved(u32),
+    Held {
+        handle: std::num::NonZeroU64,
+        id: Option<UnitId>,
+    },
+}
+
+impl EffectUnitSlot {
+    /// A live unit by its handle and retained generation (handle 0: none).
+    pub fn held(handle: u64, id: Option<UnitId>) -> Self {
+        std::num::NonZeroU64::new(handle).map_or(Self::Empty, |handle| Self::Held { handle, id })
+    }
+    /// The live unit's handle (0: none or saved).
+    pub fn handle(self) -> u64 {
+        match self {
+            Self::Held { handle, .. } => handle.get(),
+            _ => 0,
+        }
+    }
+    /// The live unit's retained generation.
+    pub fn id(self) -> Option<UnitId> {
+        match self {
+            Self::Held { id, .. } => id,
+            _ => None,
+        }
+    }
+    /// The member as `RepairPointers` reads it back as a saved id (the C++'s pointer member's low word).
+    fn saved_value(self) -> u32 {
+        match self {
+            Self::Empty => 0,
+            Self::Saved(id) => id,
+            Self::Held { handle, .. } => handle.get() as u32,
+        }
+    }
+    /// The C++'s member is non-null.
+    pub fn is_set(self) -> bool {
+        match self {
+            Self::Empty => false,
+            Self::Saved(id) => id != 0,
+            Self::Held { .. } => true,
+        }
+    }
+}
 
 /// What the effects and their host read of an effect (`EEEffect`'s members).
 #[derive(Debug, Default)]
 pub struct EeGfxEffectHead {
-    /// `mUnit` (an `EEUnit*`, referenced; its saved id while `unit_is_saved_id`)
-    pub unit: u64,
-    /// Typed arena handle for `unit` when live and registered in `Units`.
-    pub unit_id: Option<UnitId>,
+    /// `mUnit` (an `EEUnit*`, referenced; its saved id from `Load` to `RepairPointers`)
+    pub unit: EffectUnitSlot,
     /// `mGraphicEffect` (an `EEGraphicEffect*`, referenced and loaded)
     pub graphic_effect: Option<GraphicEffectId>,
     /// the 2D kinds' shared plane model (built in Rust, referenced)
@@ -88,19 +141,16 @@ pub struct EeGfxEffectHead {
     /// the animation sound (the rain's loop) and the rain's thunder (`SESMInstanceNode*`, referenced)
     pub sound: u64,
     pub rumble: u64,
-    /// the tracer beam's target unit (referenced; `u64::MAX` from `Load` to `RepairPointers`)
-    pub target: u64,
-    /// Typed arena handle for `target` when live and registered in `Units`.
-    pub target_id: Option<UnitId>,
+    /// the tracer beam's target unit (referenced; its saved id from `Load` to `RepairPointers`, `NO_UNIT_SAVED`
+    /// for none)
+    pub target: EffectUnitSlot,
     /// the volcano's model (built in Rust, referenced by its build)
     pub volcano_model: EeGfxModel,
     /// the marching line's end units (saved as their ids; none in practice)
-    pub from_unit: u64,
-    pub to_unit: u64,
+    pub from_unit: EffectUnitSlot,
+    pub to_unit: EffectUnitSlot,
     /// the reference count (`UReferenceCounter`'s: 1 when made)
     pub references: u32,
-    /// set while the unit pointers hold `Load`'s saved ids, cleared by `RepairPointers`
-    pub unit_is_saved_id: bool,
     /// a 2D kind (`effect_kinds.rs`)
     pub is_2d: bool,
 }
@@ -368,7 +418,7 @@ impl EffectId {
             units,
             queued_draws: 0,
             head: EeGfxEffectHead { references: 1, ..EeGfxEffectHead::default() },
-            record: EeGfxEffectRecord::new(0),
+            record: EeGfxEffectRecord::new(EffectKind::default()),
             parts: Vec::new(),
             media: None,
             farm: None,
@@ -381,14 +431,14 @@ impl EffectId {
     /// The kind's class: a 2D kind (`EEEffect2D`'s constructor) references its shared plane model, the ground plane for
     /// the shockwave's, confirmation's, pulse wave's, ripple's, vortex's and decal's, else the standing one; the 2D
     /// particle's motion, age, look and timing cleared (`EEE2DParticle::Clear`).
-    pub fn begin(self, kind: i32) {
+    pub fn begin(self, kind: EffectKind) {
         arena::with(self, |fx| begin_in(fx, kind))
     }
 }
 
-fn begin_in(fx: &mut Effect, kind: i32) {
+fn begin_in(fx: &mut Effect, kind: EffectKind) {
     fx.record.kind = kind;
-    let is_2d = crate::gfx::effect_kinds::is_2d(kind);
+    let is_2d = kind.is_2d();
     fx.head.is_2d = is_2d;
     if !is_2d {
         return;
@@ -425,17 +475,17 @@ impl EffectId {
         token: EffectScope<'_>,
         unit: u64,
         graphic_effect: Option<GraphicEffectId>,
-        kind: i32,
+        kind: EffectKind,
         keeps_unit: bool,
     ) {
         let w = world();
         let units = effect_units(self);
         let unit_id = if unit == 0 { None } else { units.retain_effect_unit(unit) };
+        let slot = EffectUnitSlot::held(unit, unit_id);
         let media = graphic_effect.map(|g| EffectMedia::retain(token, g.handle()));
         let replaced = arena::with(self, |fx| {
             fx.record.init();
-            fx.head.unit = unit;
-            fx.head.unit_id = unit_id;
+            fx.head.unit = slot;
             fx.head.graphic_effect = graphic_effect;
             fx.record.kind = kind;
             fx.record.keeps_unit = keeps_unit;
@@ -493,12 +543,9 @@ impl EffectId {
             let h = &mut fx.head;
             let links = EeGfxEffectHead {
                 unit: std::mem::take(&mut h.unit),
-                unit_id: h.unit_id.take(),
                 target: std::mem::take(&mut h.target),
-                target_id: h.target_id.take(),
                 from_unit: std::mem::take(&mut h.from_unit),
                 to_unit: std::mem::take(&mut h.to_unit),
-                unit_is_saved_id: std::mem::take(&mut h.unit_is_saved_id),
                 ..Default::default()
             };
             Retirement::Queued(fx.units, links)
@@ -579,22 +626,22 @@ fn destroy(e: EffectId, fx: &mut Effect) {
 }
 
 fn release_targets(units: &EffectOwner, h: &EeGfxEffectHead) {
-    if h.target != 0 && h.target != NO_TARGET_SAVED {
-        units.release_effect_unit(h.target, h.target_id);
+    // a saved target holds no generation: nothing to release
+    if let EffectUnitSlot::Held { handle, id } = h.target {
+        units.release_effect_unit(handle.get(), id);
     }
     // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
     // failed before the repair: no units
-    if h.from_unit != 0 && !h.unit_is_saved_id {
-        release_endpoint(units, h.from_unit);
-    }
-    if h.to_unit != 0 && !h.unit_is_saved_id {
-        release_endpoint(units, h.to_unit);
+    for end in [h.from_unit, h.to_unit] {
+        if let EffectUnitSlot::Held { handle, .. } = end {
+            release_endpoint(units, handle.get());
+        }
     }
 }
 
 fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead) {
-    if h.unit != 0 && !h.unit_is_saved_id {
-        units.release_effect_unit(h.unit, h.unit_id);
+    if let EffectUnitSlot::Held { handle, id } = h.unit {
+        units.release_effect_unit(handle.get(), id);
     }
 }
 
@@ -617,9 +664,7 @@ fn release_base(e: EffectId, fx: &mut Effect) {
     leave_region(e, fx);
     let h = &mut fx.head;
     release_attachment(fx.units, h);
-    h.unit = 0;
-    h.unit_id = None;
-    h.unit_is_saved_id = false;
+    h.unit = EffectUnitSlot::Empty;
 }
 
 impl EffectId {
@@ -681,7 +726,7 @@ fn tile_visible(token: EffectScope<'_>, ask: &EeGfxEffectAsk, r: &mut EeGfxEffec
     if seen || k != kind::ENERGY_WALL {
         return seen;
     }
-    let unit = ask.head().unit;
+    let unit = ask.head().unit.handle();
     let held = (w.doppelganger)(ask.owner, x, y, unit, false);
     if held {
         r.wall.seen = true;
@@ -927,7 +972,7 @@ impl EffectId {
     pub fn set_end(self, to: bool, at: Ge3DPoint) -> bool {
         arena::with(self, |fx| {
             let unit = if to { fx.head.to_unit } else { fx.head.from_unit };
-            if unit != 0 {
+            if unit.is_set() {
                 return false;
             }
             if to {
@@ -968,10 +1013,9 @@ fn replace_unit(fx: &mut Effect, old: u64, new: u64) {
     }
     let keeps = fx.record.keeps_unit;
     let h = &mut fx.head;
-    if h.unit == old && !keeps {
-        units.release_effect_unit(h.unit, h.unit_id);
-        h.unit = new;
-        h.unit_id = units.retain_effect_unit(h.unit);
+    if h.unit.handle() == old && !keeps {
+        units.release_effect_unit(h.unit.handle(), h.unit.id());
+        h.unit = EffectUnitSlot::held(new, units.retain_effect_unit(new));
     }
     for i in 0..3 {
         let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
@@ -980,17 +1024,15 @@ fn replace_unit(fx: &mut Effect, old: u64, new: u64) {
             1 => &mut h.to_unit,
             _ => &mut h.target,
         };
-        if moves && old == *end {
+        if moves && old == end.handle() {
             if i == 2 {
-                units.release_effect_unit(*end, h.target_id);
+                units.release_effect_unit(end.handle(), end.id());
             } else {
-                release_endpoint(units, *end);
+                release_endpoint(units, end.handle());
             }
-            *end = new;
             let held = units.retain_effect_unit(new);
-            if i == 2 {
-                h.target_id = held;
-            }
+            // the ends keep no generation (their releases are by handle)
+            *end = EffectUnitSlot::held(new, if i == 2 { held } else { None });
         }
     }
 }
@@ -1051,7 +1093,7 @@ impl EffectId {
     /// keeps-unit flag; its result ignored by every class), then the 3D kinds' transformation and radius or the 2D kinds'
     /// position, radius and parts, then the kind's own; the command confirmation is never saved, the explosion has no
     /// state of its own, the damage controller its children's handles; the first error.
-    pub fn load(self, token: EffectScope<'_>, f: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn load(self, token: EffectScope<'_>, f: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let k = arena::with(self, |fx| fx.record.kind);
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Load, EffectArg::None);
@@ -1073,21 +1115,19 @@ impl EffectId {
             }
         }
         let is_2d = arena::with(self, |fx| {
-            if loaded.has_unit {
-                fx.head.unit = u64::from(loaded.unit_id);
-            }
-            fx.head.unit_is_saved_id = true;
+            let saved = if loaded.has_unit { loaded.unit_id } else { fx.head.unit.saved_value() };
+            fx.head.unit = EffectUnitSlot::Saved(saved);
             fx.head.is_2d
         });
         if !is_2d {
             let base = arena::with(self, |fx| {
                 let base = effect_state::load_3d(&mut fx.record, &mut File(f));
                 if k == kind::TRACER_BEAM {
-                    fx.head.target = NO_TARGET_SAVED;
+                    fx.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED);
                 }
                 base
             });
-            return file_op(token, self, EeGfxEffect3DOp::Load, f, base, major, minor);
+            return file_op(token, self, EeGfxEffect3DOp::Load, f, base, version);
         }
         let base = arena::with(self, |fx| {
             let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
@@ -1095,12 +1135,12 @@ impl EffectId {
             effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
-            return arena::with(self, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, major, minor));
+            return arena::with(self, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, version));
         }
         if k == kind::EXPLOSION {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Load, f, 0, major, minor)
+        file_op(token, self, EeGfxEffect3DOp::Load, f, 0, version)
     }
 }
 
@@ -1108,7 +1148,7 @@ impl EffectId {
     /// `Save`: the base's state (the graphic effect's id, the region, the unit's id or -1, the handle, the keeps-unit
     /// flag; its result ignored), then the 3D kinds' or the 2D kinds' (the particle where it was drawn), then the kind's
     /// own (the marching icons stop at the 2D part's error); the command confirmation is never saved.
-    pub fn save(self, token: EffectScope<'_>, f: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn save(self, token: EffectScope<'_>, f: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let (k, position, drawn) =
             arena::with(self, |fx| (fx.record.kind, fx.record.position, fx.record.particle.draw_position));
         if k == kind::CONFIRMATION {
@@ -1118,14 +1158,14 @@ impl EffectId {
             self.set_position(drawn);
         }
         let (graphic_effect, has_unit, unit, is_2d) = arena::with(self, |fx| {
-            (fx.head.graphic_effect, fx.head.unit != 0, attached_unit(token, &fx.head), fx.head.is_2d)
+            (fx.head.graphic_effect, fx.head.unit.is_set(), attached_unit(token, &fx.head), fx.head.is_2d)
         });
         let g = token.graphic(graphic_effect);
         let unit_id = if has_unit { unit.read(|_, u| u.id()) } else { 0xffff_ffff };
         arena::with(self, |fx| effect_state::save_base(&fx.record, &mut File(f), g.fields().mID as i32, unit_id));
         if !is_2d {
             let base = arena::with(self, |fx| effect_state::save_3d(&fx.record, &mut File(f)));
-            return file_op(token, self, EeGfxEffect3DOp::Save, f, base, major, minor);
+            return file_op(token, self, EeGfxEffect3DOp::Save, f, base, version);
         }
         let base = arena::with(self, |fx| {
             let mut parts = LoadParts { media: None, parts: &mut fx.parts };
@@ -1141,12 +1181,15 @@ impl EffectId {
         {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Save, f, 0, major, minor)
+        file_op(token, self, EeGfxEffect3DOp::Save, f, 0, version)
     }
 }
 
-fn repair_line(ends: [u64; 2], lookup: impl Fn(u32) -> u64) -> [u64; 2] {
-    ends.map(|end| if end as u32 == 0 { end } else { lookup(end as u32) })
+fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> u64) -> [EffectUnitSlot; 2] {
+    ends.map(|end| match end.saved_value() {
+        0 => end,
+        id => EffectUnitSlot::held(lookup(id), None),
+    })
 }
 
 impl EffectId {
@@ -1159,17 +1202,13 @@ impl EffectId {
             return call_op(token, self, EeGfxEffect3DOp::Repair, EffectArg::None);
         }
         let mut res = 0;
-        let id = arena::with(self, |fx| {
-            fx.head.unit_is_saved_id = false;
-            fx.head.unit as u32
-        });
+        let id = arena::with(self, |fx| fx.head.unit.saved_value());
         let (unit, unit_id) = if id == 0xffff_ffff { (0, None) } else { units.restore_effect_unit(id) };
         if id != 0xffff_ffff && unit == 0 {
             res = REMOVE;
         }
         let (tile, is_2d, target, ends) = arena::with(self, |fx| {
-            fx.head.unit = unit;
-            fx.head.unit_id = unit_id;
+            fx.head.unit = EffectUnitSlot::held(unit, unit_id);
             let h = &fx.head;
             ((fx.record.tile_x, fx.record.tile_y), h.is_2d, h.target, [h.from_unit, h.to_unit])
         });
@@ -1182,8 +1221,8 @@ impl EffectId {
             };
         }
         if k == kind::TRACER_BEAM {
-            let (target, target_id) = if res == 0 && target != NO_TARGET_SAVED {
-                let restored = units.restore_effect_unit(target as u32);
+            let (target, target_id) = if res == 0 && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
+                let restored = units.restore_effect_unit(target.saved_value());
                 if restored.0 == 0 {
                     res = REMOVE;
                 }
@@ -1191,12 +1230,12 @@ impl EffectId {
             } else {
                 (0, None)
             };
-            arena::with(self, |fx| (fx.head.target, fx.head.target_id) = (target, target_id));
+            arena::with(self, |fx| fx.head.target = EffectUnitSlot::held(target, target_id));
             return res;
         }
         if k == kind::MARCHING_LINE {
             let repaired = if res == 0 {
-                if ends.iter().any(|&end| end as u32 != 0) {
+                if ends.iter().any(|end| end.saved_value() != 0) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
                     #[cfg(not(test))]
                     let repaired = units
@@ -1209,7 +1248,7 @@ impl EffectId {
                 }
             } else {
                 // port: a failed repair drops the effect; its ends are ids, not units
-                [0, 0]
+                [EffectUnitSlot::Empty; 2]
             };
             arena::with(self, |fx| [fx.head.from_unit, fx.head.to_unit] = repaired);
         }
@@ -1336,7 +1375,7 @@ fn facts_at(
     token: EffectScope<'_>,
     g: Option<GraphicEffectId>,
     unit: EffectUnit<'_>,
-    kind: i32,
+    kind: EffectKind,
     op: EeGfxEffect3DOp,
     tick: EeGfxEffectTick,
 ) -> EeGfxGraphicFacts {
@@ -1356,7 +1395,7 @@ fn facts_at(
     // initialization and the fire and farm visibility passes. The later draw
     // passes use prepared opacity and visibility, never the live unit.
     let needs_health = match op {
-        EeGfxEffect3DOp::Step => !ee_sim::world::graphic_effects::GraphicKind(kind).is_area_icon(),
+        EeGfxEffect3DOp::Step => !ee_sim::world::graphic_effects::GraphicKind(kind.0).is_area_icon(),
         EeGfxEffect3DOp::SetUp => kind == crate::gfx::effect_follow::EE_GFX_EFFECT_KIND_SHIELD,
         EeGfxEffect3DOp::Queue => matches!(kind, kind::FARM | crate::gfx::effect_parts::EE_GFX_EFFECT_KIND_FIRE),
         _ => false,
@@ -1458,21 +1497,20 @@ pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i3
 }
 /// the additive pass's unit model (`mUnit->GetModel()`), loaded
 pub(super) fn a_unit_model_media(ask: &EeGfxEffectAsk) -> i32 {
-    let unit = ask.head().unit;
+    let unit = ask.head().unit.handle();
     let model = (world().unit_graphic)(ask.owner, unit);
     ask.head().unit_model = model;
     (world().media_load)(model)
 }
 /// the tracer beam's target as its saved id (`USavedPointer`: sign-extended, so a saved "none" is the -1 pointer)
 pub(super) fn a_tracer_saved_target(ask: &EeGfxEffectAsk, id: u32) {
-    ask.head().target = id as i32 as i64 as u64;
+    ask.head().target = EffectUnitSlot::Saved(id);
 }
-pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, which: u32, id: u32) {
+pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, end: effect_rising::LineEnd, id: u32) {
     let mut h = ask.head();
-    if which == 0 {
-        h.from_unit = u64::from(id);
-    } else {
-        h.to_unit = u64::from(id);
+    match end {
+        effect_rising::LineEnd::From => h.from_unit = EffectUnitSlot::Saved(id),
+        effect_rising::LineEnd::To => h.to_unit = EffectUnitSlot::Saved(id),
     }
 }
 pub(super) fn a_create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGfx2DPlace {
@@ -1764,11 +1802,7 @@ fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -
 }
 
 fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<'a> {
-    if h.unit_is_saved_id {
-        EffectUnit { token, handle: 0, id: None }
-    } else {
-        EffectUnit { token, handle: h.unit, id: h.unit_id }
-    }
+    EffectUnit { token, handle: h.unit.handle(), id: h.unit.id() }
 }
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the answers that need it).
@@ -1875,8 +1909,7 @@ fn file_op(
     op: EeGfxEffect3DOp,
     f: &EeGfxEffectFile,
     base: i32,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
     arena::with(e, |fx| {
         let ask = lend(e, fx, op, EffectArg::None, None);
@@ -1887,10 +1920,10 @@ fn file_op(
         let res = if is_2d {
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
             let h = host2d(&ask, unit, is_confirm);
-            effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), major, minor, &mut &h)
+            effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), version, &mut &h)
         } else {
             let h = host3d(&ask, unit);
-            effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), major, minor, &mut &h)
+            effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), version, &mut &h)
         };
         restore(fx, ask);
         res

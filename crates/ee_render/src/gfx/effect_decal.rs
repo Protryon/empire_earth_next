@@ -6,6 +6,8 @@
 //! The C++ keeps the decal's placement helpers (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's
 //! terrain walk, and the particle's pool.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
@@ -19,7 +21,7 @@ use crate::gfx::effect_state::{
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
-pub const EE_GFX_EFFECT_KIND_DECAL: i32 = 0x32;
+pub const EE_GFX_EFFECT_KIND_DECAL: EffectKind = EffectKind(0x32);
 pub use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_PARTICLE_2D;
 
 /// The alpha reference of the graphic effect's object (0 without one).
@@ -166,8 +168,7 @@ pub fn decal_file<H: Effect2DHost, F: EffectFile>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     if load {
@@ -178,7 +179,7 @@ pub fn decal_file<H: Effect2DHost, F: EffectFile>(
             return save_particle(r, f);
         }
         let mut loaded = false;
-        let res = load_particle(r, f, major, minor, &mut loaded);
+        let res = load_particle(r, f, version, &mut loaded);
         if loaded {
             r.particle.draw_position = r.position;
             r.particle.duration = h.particle_tick(r.position).duration as i32 as f32;

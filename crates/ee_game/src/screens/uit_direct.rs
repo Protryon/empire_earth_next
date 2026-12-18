@@ -125,7 +125,7 @@ pub(crate) fn mm_pointer() -> i64 {
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running() -> bool {
-    crate::gamecpp::records::g_physics_rts().timer_running()
+    crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running())
 }
 
 // Resolve technology IDs in the node store. Unit reads use the arena key directly.
@@ -394,7 +394,7 @@ macro_rules! world_query {
 
 /// `gWorld.mGameScreenActive = active` (the world's record).
 fn set_game_screen_active(active: bool) {
-    crate::gamecpp::records::g_fields().mGameScreenActive = active;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mGameScreenActive = active);
 }
 
 pub(crate) fn ug_screen_active(active: bool) {

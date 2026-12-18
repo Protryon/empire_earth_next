@@ -10,9 +10,8 @@
 //! No reference made here is held across a call into C++.
 
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::dx7::api::Gx;
 
@@ -27,59 +26,67 @@ pub enum CountedKind {
     Surface,
 }
 
-/// A reference-counted GE object (`GETexture`, `GESurface`), held in an `Arc` whose data pointer is its handle: its
-/// kind, its Rust object, and a surface's logical shift (`mLogicalShift`; a texture's stays 0). A surface's logical
-/// width and height were never set, so its logical size is its pixel size shifted.
+/// A counted object's Rust object, by its class: set once, right after the object is made (the Rust object is
+/// handed its owner).
+#[derive(Clone, Copy, Debug)]
+enum CountedObject {
+    /// Not made yet: the class it will be.
+    Unmade(CountedKind),
+    /// A test's object.
+    #[cfg(test)]
+    Borrowed(NonNull<std::ffi::c_void>),
+    // only the game's makers make these (none runs under `cargo test`)
+    #[cfg_attr(test, allow(dead_code))]
+    Texture(NonNull<crate::ge::texobj_tex::EeGeTexture>),
+    #[cfg_attr(test, allow(dead_code))]
+    Surface(NonNull<crate::dx7::surfobj::EeDx7Surface>),
+}
+
+/// A reference-counted GE object (`GETexture`, `GESurface`), boxed, its address its handle: its strong count
+/// (`mReferenceCount`), its Rust object, and a surface's logical shift (`mLogicalShift`; a texture's stays 0). A
+/// surface's logical width and height were never set, so its logical size is its pixel size shifted.
 pub struct CppCounted {
-    /// The class (fixed when made).
-    kind: CountedKind,
-    /// The Rust object (`mRust`): set once, right after the object is made (the Rust object is handed its owner).
-    rust: Cell<*mut c_void>,
+    /// The strong count (atomic, as the `Arc` it replaced: counts may change on more than one thread).
+    count: AtomicU32,
+    /// The Rust object (`mRust`).
+    object: Cell<CountedObject>,
     /// A surface's `mLogicalShift`.
     logical_shift: Cell<u32>,
 }
 
 impl CppCounted {
-    fn new(kind: CountedKind) -> Self {
-        Self { kind, rust: Cell::new(std::ptr::null_mut()), logical_shift: Cell::new(0) }
-    }
-
-    /// A new object of `kind` (one reference), its Rust object made by `rust` from the object's handle (the `Arc`'s
-    /// data pointer).
-    // the `Arc` is a strong count, not a share between threads: its handle crosses no thread with a live borrow
-    #[allow(clippy::arc_with_non_send_sync)]
-    fn make(kind: CountedKind, rust: impl FnOnce(usize) -> *mut c_void) -> Shared {
-        let object = Arc::new(Self::new(kind));
-        let handle = Arc::as_ptr(&object).expose_provenance();
-        object.rust.set(rust(handle));
-        Shared(NonNull::new(Arc::into_raw(object).cast_mut()).expect("an Arc"))
+    /// A new object of `kind` (one reference), its Rust object made by `make` from the object's shell.
+    fn make(kind: CountedKind, make: impl FnOnce(Shared) -> CountedObject) -> Shared {
+        let object = Box::new(Self {
+            count: AtomicU32::new(1),
+            object: Cell::new(CountedObject::Unmade(kind)),
+            logical_shift: Cell::new(0),
+        });
+        let shared = Shared(NonNull::from(Box::leak(object)));
+        let made = make(shared);
+        shared.header().object.set(made);
+        shared
     }
 }
 
 impl CppCounted {
     /// The last reference's teardown: the Rust object destroyed by its kind, its GX surfaces released through `gx`.
     fn destroy(self, gx: &mut dyn Gx) {
-        let rust = self.rust.get();
-        // SAFETY: the last reference is gone; the Rust object was made for this owner and is destroyed once
+        // SAFETY: the last reference is gone; the Rust object was boxed for this owner and is destroyed once
         unsafe {
-            match self.kind {
-                CountedKind::Borrowed => {}
-                CountedKind::Texture => Box::from_raw(rust.cast::<crate::ge::texobj_tex::EeGeTexture>()).destroy(gx),
-                CountedKind::Surface => Box::from_raw(rust.cast::<crate::dx7::surfobj::EeDx7Surface>()).delete(gx),
+            match self.object.get() {
+                CountedObject::Unmade(_) => {}
+                #[cfg(test)]
+                CountedObject::Borrowed(_) => {}
+                CountedObject::Texture(texture) => Box::from_raw(texture.as_ptr()).destroy(gx),
+                CountedObject::Surface(surface) => Box::from_raw(surface.as_ptr()).delete(gx),
             }
         }
     }
 }
 
-/// The GX for a release whose caller has none in reach yet (the system's, locked per call), until the frame hands
-/// one down (the graphics-system plan's step (c)). Never inside a call that already holds the system. Under
-/// `cargo test`, a recorder (no game surface is made there).
-#[cfg(not(test))]
-pub fn outer_gx() -> crate::dx7::gx::RawGx {
-    crate::dx7::gx::RawGx
-}
-
-/// The GX for a release whose caller has none in reach yet: under `cargo test`, a recorder.
+/// The unit tests' GX: a recorder (no game surface is made under `cargo test`). The game's calls take theirs from
+/// the caller.
 #[cfg(test)]
 pub fn outer_gx() -> crate::dx7::api::test_recorder::Recorder {
     crate::dx7::api::test_recorder::Recorder::default()
@@ -111,38 +118,36 @@ impl Shared {
 
     /// `Reference()`: one more strong reference.
     pub fn reference(self) {
-        // SAFETY: an `Arc`'s live data pointer (`from_handle`'s contract)
-        unsafe { Arc::increment_strong_count(self.0.as_ptr()) }
+        self.header().count.fetch_add(1, Ordering::Relaxed);
     }
 
     /// `mReferenceCount`: the strong count.
     pub fn count(self) -> u32 {
-        // SAFETY: an `Arc`'s live data pointer (`from_handle`'s contract), not released here
-        let arc = std::mem::ManuallyDrop::new(unsafe { Arc::from_raw(self.0.as_ptr()) });
-        Arc::strong_count(&arc) as u32
+        self.header().count.load(Ordering::Acquire)
     }
 
     /// What the object is (and so how its last reference destroys it).
     pub fn kind(self) -> CountedKind {
-        self.header().kind
+        match self.header().object.get() {
+            CountedObject::Unmade(kind) => kind,
+            #[cfg(test)]
+            CountedObject::Borrowed(_) => CountedKind::Borrowed,
+            CountedObject::Texture(_) => CountedKind::Texture,
+            CountedObject::Surface(_) => CountedKind::Surface,
+        }
     }
 
     /// Whether the object holds its Rust object yet.
     pub fn has_object(self) -> bool {
-        !self.header().rust.get().is_null()
-    }
-
-    fn object(self) -> *mut c_void {
-        self.header().rust.get()
+        !matches!(self.header().object.get(), CountedObject::Unmade(_))
     }
 
     /// `UReferenceCounter::Dereference()`: the last reference destroys the object and its Rust object, releasing
     /// its GX surfaces through `gx`.
     pub fn release(self, gx: &mut dyn Gx) {
-        // SAFETY: a reference the caller holds (`from_handle`'s contract), given up here and not used after
-        let arc = unsafe { Arc::from_raw(self.0.as_ptr()) };
-        if let Some(last) = Arc::into_inner(arc) {
-            last.destroy(gx);
+        if self.header().count.fetch_sub(1, Ordering::AcqRel) == 1 {
+            // SAFETY: the last reference (`from_handle`'s contract): the box `make` leaked, freed once here
+            unsafe { Box::from_raw(self.0.as_ptr()) }.destroy(gx);
         }
     }
 }
@@ -166,20 +171,22 @@ impl TextureShell {
     }
 
     /// The texture, for the calls that may reach it again (`Promote`, `Dereference`).
-    pub fn object(self) -> *mut crate::ge::texobj_tex::EeGeTexture {
-        self.0.object().cast()
+    pub fn object(self) -> NonNull<crate::ge::texobj_tex::EeGeTexture> {
+        match self.0.header().object.get() {
+            CountedObject::Texture(texture) => texture,
+            other => panic!("not a made texture: {other:?}"),
+        }
     }
 
     /// The texture, borrowed for the caller's statement (the handle is live, not owned).
     pub fn get<'a>(self) -> &'a mut crate::ge::texobj_tex::EeGeTexture {
         // SAFETY: a texture shell holds its live texture (`from_handle`'s contract)
-        unsafe { &mut *self.object() }
+        unsafe { self.object().as_mut() }
     }
 
     /// `texture->Dereference()`: the texture may delete itself, so no borrow outlives the call.
     pub fn dereference(self, gx: &mut dyn Gx) {
-        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract); the borrow ends with the read
-        unsafe { (*self.object()).handles() }.dereference(gx);
+        self.get().handles().dereference(gx);
     }
 }
 
@@ -208,13 +215,11 @@ impl SurfaceShell {
 
     /// The Rust surface, borrowed for the caller's statement.
     pub fn surface<'a>(self) -> &'a mut crate::dx7::surfobj::EeDx7Surface {
+        let CountedObject::Surface(mut surface) = self.0.header().object.get() else {
+            panic!("not a made surface");
+        };
         // SAFETY: a live surface shell over its live Rust surface (`from_handle`'s contract), a distinct allocation
-        unsafe { &mut *self.surface_ptr() }
-    }
-
-    /// The Rust surface's address (the plug-in's calls that take it).
-    pub fn surface_ptr(self) -> *mut crate::dx7::surfobj::EeDx7Surface {
-        self.0.object().cast()
+        unsafe { surface.as_mut() }
     }
 
     /// `mLogicalShift`.
@@ -243,32 +248,34 @@ impl SurfaceShell {
         self.surface().size_in_bytes()
     }
 
-    /// `CopyTo(target, source, destination)` without transparency, through the game's GX.
+    /// `CopyTo(target, source, destination)` without transparency, through the caller's GX.
     #[cfg(not(test))]
     pub fn copy_to(
         self,
+        mut gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
     ) -> i32 {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         use crate::dx7::surfobj::EeDx7Surface;
         let from: &EeDx7Surface = self.surface();
         let to: &EeDx7Surface = if target == self { from } else { target.surface() };
-        from.blit_to(&mut RawGx, &mut RawHost, to, source, destination, false)
+        from.blit_to(&mut gx, &mut RawHost, to, source, destination, false)
     }
 
-    /// `CopyWithFilter(target, source, destination)`, through the game's GX.
+    /// `CopyWithFilter(target, source, destination)`, through the caller's GX.
     #[cfg(not(test))]
     pub fn copy_with_filter(
         self,
+        mut gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
     ) {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         let to = (target != self).then(|| target.surface());
-        self.surface().filter_to(&mut RawGx, &mut RawHost, to, source, destination);
+        self.surface().filter_to(&mut gx, &mut RawHost, to, source, destination);
     }
 }
 
@@ -310,20 +317,14 @@ impl<T> Slot<T> {
         self.0.as_ptr().expose_provenance()
     }
 
-    /// The object's address (null before it is made).
-    pub fn object(self) -> *mut T {
-        // SAFETY: a live slot (`from_handle`'s contract)
-        unsafe { *self.0.as_ptr() }
-    }
-
     /// The object, borrowed for the caller's statement (None before it is made).
     pub fn get<'a>(self) -> Option<&'a mut T> {
-        // SAFETY: the slot's object is null or live (`from_handle`'s contract)
-        unsafe { self.object().as_mut() }
+        // SAFETY: a live slot whose object is null or live (`from_handle`'s contract)
+        unsafe { (*self.0.as_ptr()).as_mut() }
     }
 }
 
-/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::probe_new_window`).
+/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::create_game_window`).
 ///
 /// [`GameWindow`]: crate::ge::smallobj::GameWindow
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,11 +344,6 @@ impl WindowShell {
         self.0.as_ptr().expose_provenance()
     }
 
-    /// The window's address.
-    pub fn object(self) -> *mut crate::ge::smallobj::GameWindow {
-        self.0.as_ptr()
-    }
-
     /// The window, borrowed for the caller's statement.
     pub fn get<'a>(self) -> &'a mut crate::ge::smallobj::GameWindow {
         // SAFETY: live by `from_handle`'s contract
@@ -359,10 +355,9 @@ impl WindowShell {
 #[cfg(not(test))]
 pub type ManagerShell = Slot<crate::ge::texobj::TextureManager>;
 
-/// A `GEScreen`: its texture manager, its rasterizer index and its Rust screen (`mDX7`; dx7 scrobj.rs), reached by
+/// A `GEScreen`: its rasterizer index and its Rust screen (`mDX7`; dx7 scrobj.rs), reached by
 /// its address (`GEScreen*`).
 pub struct GameScreen {
-    pub texture_manager: *mut c_void,
     pub rasterizer_index: u32,
     pub dx7: Option<Box<crate::dx7::scrobj::EeDx7Screen>>,
 }
@@ -375,7 +370,9 @@ impl ScreenShell {
     /// The screen at `handle` (None for 0).
     ///
     /// # Safety
-    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
+    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used. (The tests' fakes
+    /// only: the game holds its screens as shells.)
+    #[cfg(test)]
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(handle as *mut GameScreen).map(Self)
     }
@@ -405,7 +402,11 @@ pub mod made {
     pub fn texture_make(manager: usize) -> TextureShell {
         use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
         TextureShell(CppCounted::make(CountedKind::Texture, |owner| {
-            Box::into_raw(EeGeTexture::new(&GameTextureHost, owner, manager)).cast()
+            CountedObject::Texture(NonNull::from(Box::leak(EeGeTexture::new(
+                &GameTextureHost,
+                owner.handle(),
+                manager,
+            ))))
         }))
     }
 
@@ -413,7 +414,7 @@ pub mod made {
     #[cfg(not(test))]
     pub fn texture_make_on_surface(surface: SurfaceShell, manager: usize) -> TextureShell {
         let texture = texture_make(manager);
-        texture.get().construct_on_surface(surface.handle());
+        texture.get().construct_on_surface(surface);
         texture
     }
 
@@ -425,60 +426,65 @@ pub mod made {
         parent: ScreenShell,
     ) -> SurfaceShell {
         let surface = CppCounted::make(CountedKind::Surface, |owner| {
-            let owner = NonNull::new(std::ptr::with_exposed_provenance_mut(owner)).expect("an Arc");
             use crate::dx7::surfobj::{EeDx7Surface, GameObjects};
-            let surface = EeDx7Surface::create(&GameObjects, SurfaceShell(Shared(owner)), gx_surface, *desc, parent);
-            Box::into_raw(Box::new(surface)).cast()
+            let surface = EeDx7Surface::create(&GameObjects, SurfaceShell(owner), gx_surface, *desc, parent);
+            CountedObject::Surface(NonNull::from(Box::leak(Box::new(surface))))
         });
         SurfaceShell(surface)
     }
 
-    /// A `GEScreen` its maker owns: `delete (GEScreen*)p` when dropped. [`ScreenShell`] is its view.
+    /// A `GEScreen` its maker owns, given back with [`OwnedScreen::destroy`] (`delete (GEScreen*)p`). [`ScreenShell`]
+    /// is its view.
     #[derive(Debug)]
-    pub struct OwnedScreen(super::ScreenShell);
+    pub struct OwnedScreen(Option<super::ScreenShell>);
 
     impl OwnedScreen {
         /// The screen's view (live while this owner is).
         pub fn shell(&self) -> super::ScreenShell {
-            self.0
+            self.0.expect("a screen not yet given back")
         }
-    }
 
-    impl Drop for OwnedScreen {
-        fn drop(&mut self) {
-            // SAFETY: the owner holds the screen `screen_make` boxed, freed once here
-            let mut b = unsafe { Box::from_raw(self.0 .0.as_ptr()) };
-            if let Some(screen) = b.dx7.take() {
-                #[cfg(not(test))]
-                screen.destroy(&mut crate::dx7::gx::RawGx);
-                #[cfg(test)]
-                drop(screen);
+        /// The screen's box, taken once.
+        fn take(&mut self) -> Option<Box<super::GameScreen>> {
+            let screen = self.0.take()?;
+            // SAFETY: the owner holds the screen `screen_make` boxed; `take` leaves none, so it is freed once
+            Some(unsafe { Box::from_raw(screen.0.as_ptr()) })
+        }
+
+        /// `delete (GEScreen*)p`: the DX7 screen's display released on `gx`, then the screen freed.
+        pub fn destroy<G: crate::dx7::api::Gx>(mut self, gx: &mut G) {
+            if let Some(screen) = self.take().and_then(|mut b| b.dx7.take()) {
+                screen.destroy(gx);
             }
         }
     }
 
-    /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
+    impl Drop for OwnedScreen {
+        /// A screen dropped without [`OwnedScreen::destroy`]: freed, its display left to the process (no GX here).
+        fn drop(&mut self) {
+            if let Some(b) = self.take() {
+                debug_assert!(b.dx7.is_none(), "a screen dropped without OwnedScreen::destroy");
+            }
+        }
+    }
+
+    /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`, started through the caller's GX.
     #[cfg(not(test))]
-    pub fn screen_make(
+    pub fn screen_make<G: crate::dx7::api::Gx>(
+        gx: &mut G,
         dd: crate::dx7::api::GxDisplay,
         name: &str,
         attached: bool,
         shares_primary: bool,
     ) -> OwnedScreen {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         use crate::dx7::scrobj::EeDx7Screen;
         use crate::dx7::surfobj::GameObjects;
-        let s = Box::into_raw(Box::new(GameScreen {
-            texture_manager: core::ptr::null_mut(),
-            rasterizer_index: 0,
-            dx7: None,
-        }));
-        let owner = ScreenShell(NonNull::new(s).expect("a box"));
+        let owner = ScreenShell(NonNull::from(Box::leak(Box::new(GameScreen { rasterizer_index: 0, dx7: None }))));
         let dx7 = EeDx7Screen::create(&GameObjects, owner, dd, name, attached, shares_primary);
-        // SAFETY: the screen was just made; its record is borrowed for the constructor only
-        let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
-        dx7.start(&mut RawGx, &mut RawHost);
-        OwnedScreen(owner)
+        let dx7 = owner.get().dx7.insert(Box::new(dx7));
+        dx7.start(gx, &mut RawHost);
+        OwnedScreen(Some(owner))
     }
 }
 
@@ -488,8 +494,8 @@ pub mod testing {
     use super::*;
 
     /// A counted object around a Rust object the test keeps (one reference).
-    pub fn new_counted(rust: *mut c_void) -> Shared {
-        CppCounted::make(CountedKind::Borrowed, |_| rust)
+    pub fn new_counted(rust: NonNull<std::ffi::c_void>) -> Shared {
+        CppCounted::make(CountedKind::Borrowed, |_| CountedObject::Borrowed(rust))
     }
 }
 
@@ -501,12 +507,15 @@ mod tests {
     #[test]
     fn counted_objects_hold_their_rust_object_after_the_count() {
         let mut target = 7u32;
-        let shared = new_counted(std::ptr::from_mut(&mut target).cast());
+        let shared = new_counted(NonNull::from(&mut target).cast());
         unsafe {
             assert_eq!(Shared::from_handle(shared.handle()), Some(shared));
-            assert_eq!(*shared.object().cast::<u32>(), 7);
             assert!(Shared::from_handle(0).is_none());
         }
+        assert!(
+            matches!(shared.header().object.get(), CountedObject::Borrowed(p) if p == NonNull::from(&mut target).cast())
+        );
+        assert_eq!(shared.kind(), CountedKind::Borrowed);
         assert_eq!(shared.count(), 1);
         shared.reference();
         assert_eq!(shared.count(), 2);

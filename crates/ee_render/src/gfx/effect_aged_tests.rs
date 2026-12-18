@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::{EffectFile, EE_GFX_EFFECT_KIND_WATER_SPLASH};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{Ge3DPoint, GeVector};
@@ -237,10 +238,13 @@ fn both_save_and_load_their_age_ignoring_the_base_and_the_media() {
         let mut r = EeGfxEffectRecord::new(kind);
         r.aged.age = 0.625;
         let mut m = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, 0, 0, &mut h), 0);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
         assert_eq!(m.0, [0.625f32.to_bits()]);
         let mut back = EeGfxEffectRecord::new(kind);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0, 0), 0, 0, &mut h), 0);
+        assert_eq!(
+            effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0, 0), SaveVersion::default(), &mut h),
+            0
+        );
         assert_eq!((back.aged.age, h.calls.len()), (0.625, 1));
     }
 }

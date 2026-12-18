@@ -60,10 +60,10 @@ mod stubs {
     ) {
     }
     pub(crate) fn user_interface_delete() {}
-    pub(crate) fn w_delete_influence(_: P) {}
-    pub(crate) fn w_create_influence_table(_: P, _: P) {}
+    pub(crate) fn w_delete_influence() {}
+    pub(crate) fn w_create_influence_table(_: P) {}
     pub(crate) fn st_delete_effects(_: P) {}
-    pub(crate) fn w_set_effect_manager(_: P, _: P) {}
+    pub(crate) fn w_set_effect_manager(_: P) {}
     pub(crate) fn pref_set_rasterizer_name() {}
     pub(crate) fn rasterizer_is_preferred() -> bool {
         false
@@ -76,8 +76,8 @@ mod stubs {
     }
     pub(crate) fn screen_release_window() {}
     pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
-    pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
-    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _: P) {}
+    pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell) {}
+    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap) {}
     pub(crate) fn ge_initialize() -> i64 {
         0
     }
@@ -96,12 +96,12 @@ mod stubs {
 #[cfg(not(test))]
 mod imp {
     use core::ffi::c_void;
-    use core::ptr::addr_of;
 
+    use crate::rts::graphics::with_lent_gx;
     use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
-    use ee_render::dx7::gx::{RawGx, RawHost};
+    use ee_render::dx7::gx::RawHost;
 
     use super::super::global_objects as gobj;
     use super::super::globals as g;
@@ -124,21 +124,18 @@ mod imp {
         core::ptr::with_exposed_provenance_mut(h)
     }
 
-    #[inline]
-    fn cptr<T>(h: usize) -> *const T {
-        core::ptr::with_exposed_provenance(h)
-    }
-
     fn startup(directory: bool) -> UString {
         startup_path(directory)
     }
 
-    fn ustring_global_bytes(g: *const c_void) -> Vec<u8> {
-        wstr::narrow::bytes(g as usize)
+    /// `gGamePreferences.GetSettings().mRasterizerName`.
+    fn preferred_rasterizer_name<'a>() -> &'a mut UString {
+        rec::at_head_mut(gobj::settings_addr(), gobj::SET_RASTERIZER_NAME)
     }
 
-    fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
-        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::WindowShell::object)
+    /// `gGameWindow`, which these calls need made.
+    fn made_game_window() -> ee_render::ge::cppobj::WindowShell {
+        super::super::game_window().expect("the game window")
     }
 
     enum AppCmd<'a> {
@@ -153,16 +150,16 @@ mod imp {
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         PreloadDelete(&'a ee_sim::world::preload::PreloadQueue),
-        WDeleteInfluence(P),
-        WCreateInfluenceTable(P, P),
+        WDeleteInfluence,
+        WCreateInfluenceTable(P),
         StDeleteEffects(P),
-        WSetEffectManager(P, P),
+        WSetEffectManager(P),
         PrefSetRasterizerName,
         RasterizerIsPreferred,
         RastActivateScreen(bool, ee_render::gestate::PixelFormatId),
         ScreenCapture,
         ScreenReleaseWindow(u32),
-        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap, P),
+        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap),
         GeInitialize,
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
@@ -203,7 +200,7 @@ mod imp {
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
-                    (*game_window_rust()).resize(w, h);
+                    made_game_window().get().resize(w, h);
                     0
                 }
                 AppCmd::GameSizeFromPreferences => {
@@ -223,12 +220,13 @@ mod imp {
                     let mut path = startup(false).bytes().to_vec();
                     path.extend_from_slice(startup(true).bytes());
                     path.extend_from_slice(b"data\\data");
-                    path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
+                    // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
+                    path.extend_from_slice(b".ssa");
                     ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
                 }
 
                 AppCmd::MouseSetWindowBounds => {
-                    let window = &*game_window_rust();
+                    let window = made_game_window().get();
                     let (w, h) = (window.width() as f32, window.height() as f32);
                     crate::rts::mouse::with(|m| {
                         m.set_bounds(
@@ -239,8 +237,8 @@ mod imp {
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
-                    if let Some(window) = game_window_rust().as_mut() {
-                        *out = *window.origin();
+                    if let Some(window) = super::super::game_window() {
+                        *out = *window.get().origin();
                     }
                     0
                 }
@@ -249,20 +247,20 @@ mod imp {
                     crate::preload::ee_preload_destruct(preload, ptr);
                     0
                 }
-                AppCmd::WDeleteInfluence(w) => {
-                    let tbl = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
+                AppCmd::WDeleteInfluence => {
+                    let tbl = crate::gamecpp::records::world_fields().mInfluenceTable as *mut InfluenceTableObj;
                     if !tbl.is_null() {
                         drop(Box::from_raw(tbl));
                     }
                     0
                 }
-                AppCmd::WCreateInfluenceTable(w, map_h) => {
-                    let old = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
+                AppCmd::WCreateInfluenceTable(map_h) => {
+                    let old = crate::gamecpp::records::world_fields().mInfluenceTable as *mut InfluenceTableObj;
                     if !old.is_null() {
                         drop(Box::from_raw(old));
                     }
                     let map_size = crate::rts::map::map_ref(map_h).rts.mSize;
-                    let num_players = rec::world_rts(w).mNumPlayers;
+                    let num_players = crate::gamecpp::records::world_rts().mNumPlayers;
                     let new_tbl = Box::into_raw(Box::new(InfluenceTableObj {
                         table: Box::new(ee_sim::cp::influence::EeCpInfluence::new(
                             map_size as u32,
@@ -272,7 +270,7 @@ mod imp {
                         region_size: 9,
                         num_players,
                     }));
-                    rec::world(w).mInfluenceTable = new_tbl.cast();
+                    crate::gamecpp::records::with_world_fields_mut(|r| r.mInfluenceTable = new_tbl.cast());
                     0
                 }
                 AppCmd::StDeleteEffects(p) => {
@@ -281,12 +279,12 @@ mod imp {
                     });
                     0
                 }
-                AppCmd::WSetEffectManager(w, mgr) => {
-                    let old = rec::world(w).mEffectManager as P;
+                AppCmd::WSetEffectManager(mgr) => {
+                    let old = rec::world_fields().mEffectManager as P;
                     crate::sim_world::WorldScope::with_current(|scope| {
                         crate::gamecpp::fx_world::free_slot(scope.token(), old)
                     });
-                    rec::world(w).mEffectManager = ptr(mgr);
+                    rec::with_world_fields_mut(|r| r.mEffectManager = ptr(mgr));
                     // the state transfers its unique, live manager slot here
                     if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
                         active.activate();
@@ -294,75 +292,80 @@ mod imp {
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
-                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
-                    let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut UString;
-                    (*dst).assign_bytes((*rname).bytes());
+                    rast_on(0).with_name(|name| preferred_rasterizer_name().assign_bytes(name.bytes()));
                     0
                 }
                 AppCmd::RasterizerIsPreferred => {
-                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
-                    let pref =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
-                    let (a, b) = (&*rname, &*pref);
-                    let eq = if a.is_allocated() && b.is_allocated() {
-                        a.bytes() == b.bytes()
-                    } else {
-                        !a.is_allocated() && !b.is_allocated()
-                    };
+                    let eq = rast_on(0).with_name(|a| {
+                        let b = preferred_rasterizer_name();
+                        if a.is_allocated() && b.is_allocated() {
+                            a.bytes() == b.bytes()
+                        } else {
+                            !a.is_allocated() && !b.is_allocated()
+                        }
+                    });
                     i64::from(eq)
                 }
                 AppCmd::RastActivateScreen(full, format) => {
-                    let dx7 = crate::gamecpp::rast::rasterizer_objects().1;
-                    let win_rust = game_window_rust();
+                    let (base, dx7) = crate::gamecpp::rast::rasterizer_objects();
+                    let window = made_game_window();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::Error::NotFound.code() as i64;
                     };
                     let manager =
                         ee_render::ge::cppobj::ManagerShell::from_handle(manager.address().expose_provenance());
-                    (*dx7).activate_screen(
-                        sid,
-                        manager.expect("the texture manager's slot"),
-                        super::super::game_window().expect("the game window"),
-                        (*win_rust).width(),
-                        (*win_rust).height(),
-                        mode,
-                        full,
-                        format,
-                    ) as i64
+                    with_lent_gx(|gx| {
+                        (*dx7).activate_screen(
+                            gx,
+                            &mut *base,
+                            sid,
+                            manager.expect("the texture manager's slot"),
+                            window,
+                            window.get().width(),
+                            window.get().height(),
+                            mode,
+                            full,
+                            format,
+                        )
+                    }) as i64
                 }
                 AppCmd::ScreenCapture => {
                     let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
                     rast_on(sid)
                         .with_display(|screen| {
-                            ee_render::dx7::scrobj::EeDx7Screen::capture(
-                                screen,
-                                &mut RawGx,
-                                &mut RawHost,
-                                super::super::game_window().expect("the game window"),
-                                full,
-                            ) as i64
+                            with_lent_gx(|gx| {
+                                ee_render::dx7::scrobj::EeDx7Screen::capture(
+                                    screen,
+                                    gx,
+                                    &mut RawHost,
+                                    super::super::game_window().expect("the game window"),
+                                    full,
+                                )
+                            }) as i64
                         })
                         .expect("capture requires a display")
                 }
                 AppCmd::ScreenReleaseWindow(sid) => {
                     rast_on(sid).with_display(|screen| {
-                        ee_render::dx7::scrobj::EeDx7Screen::release(
-                            screen,
-                            &mut RawGx,
-                            &mut RawHost,
-                            super::super::game_window().expect("the game window"),
-                        );
+                        with_lent_gx(|gx| {
+                            ee_render::dx7::scrobj::EeDx7Screen::release(
+                                screen,
+                                gx,
+                                &mut RawHost,
+                                super::super::game_window().expect("the game window"),
+                            )
+                        });
                     });
                     0
                 }
-                AppCmd::WCreateMiniMap(minimap, w) => {
-                    let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
+                AppCmd::WCreateMiniMap(minimap) => {
+                    let map = rec::world_rts().mMap;
                     crate::rts::minimap::install(minimap);
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
-                AppCmd::GeInitialize => ee_render::ge::startup::initialize_game() as i64,
+                AppCmd::GeInitialize => with_lent_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
                     let mut win = g::get!(gGameWindow);
                     let r = ee_render::ge::game_hosts::create_game_window(
@@ -415,7 +418,7 @@ mod imp {
     }
     pub(crate) fn screen_set_mode(sid: u32, idx: u32) {
         rast_on(sid).with_display(|screen| {
-            screen.set_mode(&mut RawGx, &mut RawHost, idx);
+            with_lent_gx(|gx| screen.set_mode(gx, &mut RawHost, idx));
         });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {
@@ -479,17 +482,17 @@ mod imp {
             sys::ee_screens_ui_destroy(ptr.cast());
         }
     }
-    pub(crate) fn w_delete_influence(w: P) {
-        exec(AppCmd::WDeleteInfluence(w));
+    pub(crate) fn w_delete_influence() {
+        exec(AppCmd::WDeleteInfluence);
     }
-    pub(crate) fn w_create_influence_table(w: P, map: P) {
-        exec(AppCmd::WCreateInfluenceTable(w, map));
+    pub(crate) fn w_create_influence_table(map: P) {
+        exec(AppCmd::WCreateInfluenceTable(map));
     }
     pub(crate) fn st_delete_effects(p: P) {
         exec(AppCmd::StDeleteEffects(p));
     }
-    pub(crate) fn w_set_effect_manager(w: P, mgr: P) {
-        exec(AppCmd::WSetEffectManager(w, mgr));
+    pub(crate) fn w_set_effect_manager(mgr: P) {
+        exec(AppCmd::WSetEffectManager(mgr));
     }
     pub(crate) fn pref_set_rasterizer_name() {
         exec(AppCmd::PrefSetRasterizerName);
@@ -517,11 +520,11 @@ mod imp {
             );
         }
     }
-    pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, w: P) {
-        st_delete_scenario(owner, rec::world(w).mScenarioManager.addr());
+    pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell) {
+        st_delete_scenario(owner, crate::gamecpp::records::world_fields().mScenarioManager.addr());
     }
-    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, w: P) {
-        exec(AppCmd::WCreateMiniMap(minimap, w));
+    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap) {
+        exec(AppCmd::WCreateMiniMap(minimap));
     }
     pub(crate) fn ge_initialize() -> i64 {
         exec(AppCmd::GeInitialize)
@@ -544,7 +547,7 @@ mod imp {
         crate::rts::graphics::construct_direct(
             owner,
             shared.clone(),
-            obj as usize,
+            crate::rts::graphics::GraphicsId::from_raw(obj as usize).expect("a boxed graphics record"),
             crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address),
             sid,
             g::get!(gMouse) as usize,

@@ -5,6 +5,7 @@ use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_storm::EeGfxStormDrop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
@@ -79,7 +80,7 @@ impl Effect3DHost for Host {
 }
 
 /// A storm of `kind` over tiles (2..5, 3) as the tiles' constructor makes it.
-fn storm(kind: i32, h: &mut Host) -> Box<EeGfxEffectRecord> {
+fn storm(kind: EffectKind, h: &mut Host) -> Box<EeGfxEffectRecord> {
     let mut r = Box::new(EeGfxEffectRecord::new(kind));
     let tiles = [[2, 3], [3, 3], [4, 3], [5, 3]];
     r.init_storm(&tiles);
@@ -260,12 +261,12 @@ fn a_storm_saves_and_loads_after_its_base() {
     let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
     let mut f = Mem::default();
     let rr = &mut *r;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, rr, &mut f, 0, 0, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, rr, &mut f, SaveVersion::default(), &mut h), 3);
     assert!(f.items.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, rr, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, rr, &mut f, SaveVersion::default(), &mut h), 0);
     let mut l = Box::new(EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SNOW));
     let lr = &mut *l;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, lr, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, lr, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!((lr.storm.center_x, lr.storm.center_y), (3, 3));
     // SAFETY: both live
     assert_eq!(l.storm_tile_count(), 4);

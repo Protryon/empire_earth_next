@@ -10,6 +10,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the position, the radius) during
 //! the host calls, so no Rust reference to it lives across one.
 
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
@@ -23,7 +24,7 @@ use crate::gfx::effect_glow::{
 };
 use crate::gfx::effect_icons::{marching, marching_file, EeGfxIconUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
-use crate::gfx::effect_parts::{parts, parts_file, EeGfx2DPart, EeGfx2DPlace};
+use crate::gfx::effect_parts::{is_parts, parts, parts_file, EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_shockwave::{shockwave, shockwave_file};
 use crate::gfx::effect_sprite::{sprite, sprite_file, EeGfx2DPoint};
@@ -31,10 +32,10 @@ use crate::gfx::effect_state::{
     EeGfxEffectRecord, EeGfxParticleTick, EffectFile, EE_GFX_EFFECT_KIND_CIRCULAR_ICONS, EE_GFX_EFFECT_KIND_SHOCKWAVE,
     EE_GFX_EFFECT_KIND_SQUARE_ICONS,
 };
-use crate::gfx::effect_trail::{trail, trail_file};
+use crate::gfx::effect_trail::{is_trail, trail, trail_file};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_views;
-use crate::gfx::effect_vortex::{vortex, vortex_file};
+use crate::gfx::effect_vortex::{vortex, vortex_file, EE_GFX_EFFECT_KIND_VORTEX};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 
 /// The C++'s answers for an `EEE2DRust`.
@@ -406,9 +407,9 @@ pub fn effect2d<H: Effect2DHost>(
             }
         }
         EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave(op, r, g, h, l),
-        3 | 4 | 5 | 0xb | 0xc | 0x14 => parts(op, r, g, h, l),
-        0x16 | 0x30 => trail(op, r, g, h, l),
-        0x31 => vortex(op, r, g, h, l),
+        k if is_parts(k) => parts(op, r, g, h, l),
+        k if is_trail(k) => trail(op, r, g, h, l),
+        EE_GFX_EFFECT_KIND_VORTEX => vortex(op, r, g, h, l),
         EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => marching(op, r, g, h, l),
         EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow(op, r, g, h, l),
         EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => decal(op, r, g, h, l),
@@ -421,22 +422,21 @@ pub fn effect2d_file<H: Effect2DHost, F: EffectFile>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     match r.kind {
         EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave_file(op == EeGfxEffect3DOp::Load, r, f, h),
-        3 | 4 | 5 | 0xb | 0xc | 0x14 => parts_file(op == EeGfxEffect3DOp::Load, r, f, h),
-        0x16 | 0x30 => trail_file(op == EeGfxEffect3DOp::Load, r, f, h),
-        0x31 => vortex_file(op == EeGfxEffect3DOp::Load, r, f, h),
+        k if is_parts(k) => parts_file(op == EeGfxEffect3DOp::Load, r, f, h),
+        k if is_trail(k) => trail_file(op == EeGfxEffect3DOp::Load, r, f, h),
+        EE_GFX_EFFECT_KIND_VORTEX => vortex_file(op == EeGfxEffect3DOp::Load, r, f, h),
         EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => {
             marching_file(op == EeGfxEffect3DOp::Load, r, f, h)
         }
         EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow_file(op == EeGfxEffect3DOp::Load, r, f),
         EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => {
-            decal_file(op == EeGfxEffect3DOp::Load, r, f, major, minor, h)
+            decal_file(op == EeGfxEffect3DOp::Load, r, f, version, h)
         }
-        _ => sprite_file(op == EeGfxEffect3DOp::Load, r, f, major, minor, h),
+        _ => sprite_file(op == EeGfxEffect3DOp::Load, r, f, version, h),
     }
 }

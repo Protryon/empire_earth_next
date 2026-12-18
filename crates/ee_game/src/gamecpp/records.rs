@@ -5,14 +5,11 @@
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each). A player's records
 //! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
 
-use crate::rts::physics::EeRtsPhysicsFields;
-use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
+use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::cp::town::EeTownFields;
-use ee_sim::world::heads::{
-    CalamityHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead,
-};
+use ee_sim::world::heads::CalamityHead;
 use ee_sim::world::player::Player;
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -48,44 +45,21 @@ pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields 
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
 }
 
-/// A calamity's last members (`EeCalamityTail`: the effect generations, the tile; game core round 25).
-pub fn cal_tail<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityTail {
-    at_head_mut(c, core::mem::offset_of!(CalamityHead, tail))
+pub use super::global_objects::{
+    calamity_class, calamity_fields, calamity_links, contagion_functor, edit_calamity, edit_calamity_class,
+    edit_contagion_functor, with_calamity,
+};
+pub use super::global_objects::{edit_environment, edit_state, state_record, with_environment, with_state};
+pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
+
+/// A copy of the world's game options' plain members.
+pub fn world_options(w: P) -> EeAppOptionsFields {
+    options(world_options_ptr(w))
 }
 
-/// A calamity's plain members (`EeCalamityFields`).
-pub fn cal_mut<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityFields {
-    at_head_mut(c, core::mem::offset_of!(CalamityHead, fields))
-}
-
-/// A calamity class's record (`EeCalamityClassFields`).
-pub fn kl_mut<'a>(kl: P) -> &'a mut ee_sim::tech::calamity_class::EeCalamityClassFields {
-    at_head_mut(kl, 0)
-}
-
-/// The environment manager's numbers (`EeEnvironmentFields`).
-pub fn env_mut<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
-    at_head_mut(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
-}
-
-/// The game state's plain members (`EeGameStateFields`).
-pub fn state_mut<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
-    at_head_mut(st, core::mem::offset_of!(GameStateHead, fields))
-}
-
-/// Game options' plain members (`EeAppOptionsFields`).
-pub fn opt_mut<'a>(opt: P) -> &'a mut EeAppOptionsFields {
-    at_head_mut(opt, core::mem::offset_of!(GameOptionsHead, fields))
-}
-
-/// A game options slot's plain members (`EeAppOptionsPlayerFields`).
-pub fn opt_player_mut<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
-    at_head_mut(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
-}
-
-/// The world's game options' plain members.
-pub fn world_options_mut<'a>(w: P) -> &'a mut EeAppOptionsFields {
-    opt_mut(world_options_ptr(w))
+/// Change the world's game options' plain members.
+pub fn edit_world_options<R>(w: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options(world_options_ptr(w), f)
 }
 
 /// A unit's `RTSUnit` record.
@@ -98,24 +72,121 @@ pub fn uc_mut<'a>(uc: P) -> &'a mut EeUnitsUnitClassFields {
     at_head_mut(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
 }
 
-/// A player's `RTSPlayer` record.
-pub fn pl_rts_mut<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
-    at_head_mut(pl, core::mem::offset_of!(Player, rts))
+// ---- Players: borrowed from the game's `World`, which owns every `Player` (placed or not yet placed)
+
+/// Read player `pl` (its transitional handle) under a shared borrow of the game's `World`. `None` for 0 or a handle
+/// no live player has. Copy what is needed out: the borrow ends with `read`, and `read` must not call back into the
+/// game (a nested `World` access on this thread panics).
+#[track_caller]
+pub(crate) fn try_with_player<R>(pl: P, read: impl FnOnce(&Player) -> R) -> Option<R> {
+    if pl == 0 {
+        return None;
+    }
+    crate::sim_world::cell()
+        .inspect(std::panic::Location::caller(), |world| world.player_by_handle(pl as u64).map(read))
 }
 
-/// A player's saved members (mutable).
-pub fn pl_saved_mut<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    at_head_mut(pl, core::mem::offset_of!(Player, saved))
+/// Edit player `pl` under the game `World`'s exclusive borrow: [`try_with_player`]'s rules, one writer at a time.
+#[track_caller]
+pub(crate) fn try_with_player_mut<R>(pl: P, edit: impl FnOnce(&mut Player) -> R) -> Option<R> {
+    if pl == 0 {
+        return None;
+    }
+    crate::sim_world::cell()
+        .update(std::panic::Location::caller(), |world| world.player_by_handle_mut(pl as u64).map(edit))
 }
 
-/// A player's other plain members.
-pub fn pl_fields_mut<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
-    at_head_mut(pl, core::mem::offset_of!(Player, fields))
+/// [`try_with_player`] for a player the caller knows is live (panics otherwise: the C++ dereferenced it).
+#[track_caller]
+pub(crate) fn with_player<R>(pl: P, read: impl FnOnce(&Player) -> R) -> R {
+    try_with_player(pl, read).expect("live player")
+}
+
+/// [`try_with_player_mut`] for a player the caller knows is live.
+#[track_caller]
+pub(crate) fn with_player_mut<R>(pl: P, edit: impl FnOnce(&mut Player) -> R) -> R {
+    try_with_player_mut(pl, edit).expect("live player")
+}
+
+/// A copy of player `pl`'s `RTSPlayer` record.
+#[track_caller]
+pub(crate) fn player_rts(pl: P) -> EeUnitsRtsPlayerFields {
+    with_player(pl, |p| p.rts)
+}
+
+/// A copy of player `pl`'s saved numbers.
+#[track_caller]
+pub(crate) fn player_saved(pl: P) -> EeUnitsPlayerSaved {
+    with_player(pl, |p| p.saved)
+}
+
+/// `player->GetPlayerID()`.
+#[track_caller]
+pub(crate) fn player_id(pl: P) -> u32 {
+    with_player(pl, |p| p.rts.mPlayerID)
+}
+
+// ---- Units, unit classes and class upgrades: borrowed from the game's `World` (its arenas), as players are
+
+/// Read live unit `u` under a shared borrow of the game's `World` (panics for a handle no live unit has: the C++
+/// dereferenced it). As [`try_with_player`]: copy facts out; `read` must not call back into the game.
+#[track_caller]
+pub(crate) fn with_unit<R>(u: P, read: impl FnOnce(&Unit) -> R) -> R {
+    with_unit_in(crate::sim_world::cell(), u, read)
+}
+
+/// Edit live unit `u` under the game `World`'s exclusive borrow (one writer; a nested access panics).
+#[track_caller]
+pub(crate) fn with_unit_mut<R>(u: P, edit: impl FnOnce(&mut Unit) -> R) -> R {
+    with_unit_mut_in(crate::sim_world::cell(), u, edit)
+}
+
+/// Read unit class `c` (its transitional handle) under a shared borrow of the game's `World`.
+#[track_caller]
+pub(crate) fn with_class<R>(c: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    crate::sim_world::cell()
+        .inspect(caller, |world| ClassRef::Handle(c as u64).resolve(world).map(read))
+        .expect("live unit class")
+}
+
+/// Read class upgrade `s` (a unit's `mStats`, its transitional handle) under a shared borrow of the game's `World`.
+#[track_caller]
+pub(crate) fn with_upgrade<R>(s: P, read: impl FnOnce(&ee_sim::world::UnitClassUpgrade) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    crate::sim_world::cell().inspect(caller, |world| world.upgrade(s as u64).map(read)).expect("live class upgrade")
+}
+
+/// Copies of a player's `RTSPlayer` record and saved numbers, taken without the `World` borrow.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PresentedPlayer {
+    pub rts: EeUnitsRtsPlayerFields,
+    pub saved: EeUnitsPlayerSaved,
+}
+
+/// Player `pl`'s records for presentation reads (map sight, minimap, picking, effect visibility) that run from draw
+/// passes or inside a `World` borrow, where [`try_with_player`] would panic. Later: snapshot these facts in Pass 0
+/// and drop this read. Copies only; it never lends a reference.
+pub(crate) fn presented_player(pl: P) -> PresentedPlayer {
+    assert!(pl != 0, "presented_player: no player");
+    let player: *const Player = core::ptr::with_exposed_provenance(pl);
+    // SAFETY: validity: `pl` is a handle the game read from the World's roster or a unit's owner, the address of a
+    // `Box<Player>` the World keeps (never moved) until the player is removed between frames; it is aligned and of
+    // type `Player`. Exclusivity: no reference is made, only the two `Copy` records are read by value through raw
+    // field pointers, so no `&mut Player` held elsewhere is aliased by a reference from here. Concurrency: callers
+    // read under the world's read lock (the frame capture, `WorldScope::read`) or on the thread holding its write
+    // lock, so no player edit runs at the same time: the C++'s own rule for these reads.
+    unsafe {
+        PresentedPlayer {
+            rts: core::ptr::addr_of!((*player).rts).read(),
+            saved: core::ptr::addr_of!((*player).saved).read(),
+        }
+    }
 }
 
 /// A calamity's remembered tile (x, y).
 pub fn cal_tile(c: P) -> [u32; 2] {
-    let t = cal_tail(c).mTilePlaceHolder1;
+    let t = with_calamity(c, |h| h.tail.mTilePlaceHolder1);
     [t.mX, t.mY]
 }
 
@@ -125,34 +196,9 @@ pub fn kl_fields(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFie
     kl as *mut _
 }
 
-/// The environment manager's numbers (`EeEnvironmentFields`, after `FSPersistent`).
-pub fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
-    at_head(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
-}
-
-/// The game state's plain members (`EeGameStateFields`, after `TSLockable`).
-pub fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
-    at_head(st, core::mem::offset_of!(GameStateHead, fields))
-}
-
-/// Game options' plain members (`EeAppOptionsFields`, the first base of `EEGameOptions`).
-pub fn opt_fields(opt: P) -> *mut EeAppOptionsFields {
-    at_head(opt, core::mem::offset_of!(GameOptionsHead, fields))
-}
-
-/// A game options slot's plain members (`EeAppOptionsPlayerFields`, the first base of `EEGameOptionsPlayer`).
-pub fn opt_player_fields(slot: P) -> *mut EeAppOptionsPlayerFields {
-    at_head(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
-}
-
 /// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).
 pub fn world_options_ptr(w: P) -> P {
     w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
-}
-
-/// The world's game options' plain members.
-pub fn world_options_at(w: P) -> *mut EeAppOptionsFields {
-    opt_fields(world_options_ptr(w))
 }
 
 /// `&st->mGameOptions` (a game state's `EEGameOptions`; every `EEGameState` has gGameState's layout, global_objects.rs).
@@ -160,14 +206,19 @@ pub fn state_options_ptr(st: P) -> P {
     st + super::global_objects::STATE_OPTIONS
 }
 
-/// A game state's options' plain members.
-pub fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
-    opt_mut(state_options_ptr(st))
+/// A copy of a game state's options' plain members.
+pub fn state_options(st: P) -> EeAppOptionsFields {
+    options(state_options_ptr(st))
 }
 
-/// `gGameState.mGameOptions`' plain members.
-pub fn g_state_options<'a>() -> &'a mut EeAppOptionsFields {
-    state_options(super::global_objects::state())
+/// Change a game state's options' plain members.
+pub fn edit_state_options<R>(st: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options(state_options_ptr(st), f)
+}
+
+/// Change `gGameState.mGameOptions`' plain members.
+pub fn edit_g_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_state_options(super::global_objects::state(), f)
 }
 
 /// A unit's `RTSUnit` record.
@@ -317,31 +368,6 @@ pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
 }
 
-/// A player's `RTSPlayer` record.
-pub fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
-    at_head(pl, core::mem::offset_of!(Player, rts))
-}
-
-/// A player's saved numbers.
-pub fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
-    at_head(pl, core::mem::offset_of!(Player, saved))
-}
-
-/// A player's other plain members.
-pub fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
-    at_head(pl, core::mem::offset_of!(Player, fields))
-}
-
-/// Computer player `c`'s record (`EeCpFields`), mutable.
-pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
-    &mut at_head_mut::<Player>(c, 0).computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
-}
-
-/// `gWorld.mGameOptions` (an `EEGameOptions`: the record at its address).
-pub fn world_options() -> *mut crate::app::game_options::EeAppOptionsFields {
-    opt_fields(world_options_ptr(g_world()))
-}
-
 // ---- round 18, fork B: the records as references, for readers that hold the object live across the read (no C++
 // call in between)
 
@@ -483,7 +509,7 @@ impl UnitKey {
     /// Network messages follow RTSWorld::GetUnit through the player slot
     /// encoded in the high byte, including during a staged reload.
     pub(crate) fn message(id: u32) -> Option<Self> {
-        let roster = g_rts();
+        let roster = world_rts();
         let slot = id >> 24;
         if slot >= roster.mNumPlayers {
             return None;
@@ -680,19 +706,25 @@ pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
     &at_head_mut::<ee_sim::world::UnitClassUpgrade>(s, 0).links
 }
 
-/// A player's saved numbers ([`pl_saved`]).
-pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    at_head_mut(pl, core::mem::offset_of!(Player, saved))
-}
-
 /// An `EETown`'s record (`EeTownFields`).
 pub fn town<'a>(t: P) -> &'a EeTownFields {
     &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
 }
 
-/// A live `EePhysicsObject` by address.
-pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
-    at_head_mut(physics, 0)
+/// Run `f` with a live physics object, by shared reference.
+pub fn with_physics<R>(physics: P, f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
+    assert_ne!(physics, 0, "a live physics");
+    // SAFETY: `physics` is the address `new_physics` published (`gPhysics`, or the worker's parameter): a boxed
+    // `EePhysicsObject` freed only by `destroy`, after its thread has stopped and the global is cleared. Only shared
+    // references to it are ever made, and every member the UI and the worker change is an atomic or behind a lock
+    // (`Plain`, `Slot`, `Mutex`), so this borrow, nested or on two threads at once, aliases no `&mut`; it cannot
+    // outlive `f`.
+    f(unsafe { &*core::ptr::with_exposed_provenance::<crate::physics::EePhysicsObject>(physics) })
+}
+
+/// [`with_physics`] on `gPhysics`.
+pub fn with_g_physics<R>(f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
+    with_physics(super::globals::get!(gPhysics) as P, f)
 }
 
 /// Driver, UI and log fields from one read. These callers can run during
@@ -721,17 +753,7 @@ impl PhysicsStatus {
 
 pub(crate) fn physics_status() -> Option<PhysicsStatus> {
     let handle = super::globals::get!(gPhysics) as P;
-    (handle != 0).then(|| PhysicsStatus::sample(&physics_obj(handle).shared.clock))
-}
-
-/// `gPhysics`' `RTSPhysics` record.
-pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
-    physics_rts(super::globals::get!(gPhysics) as P)
-}
-
-/// A physics' `RTSPhysics` record.
-pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    &mut physics_obj(physics).rts
+    (handle != 0).then(|| with_physics(handle, |o| PhysicsStatus::sample(&o.shared.clock)))
 }
 
 /// Access the current HUD only for the duration of the field operation.
@@ -741,9 +763,14 @@ pub fn with_main_form<R>(
     crate::screens::main_form_fields::with_fields(crate::screens::ui_objects::main_game_form() as usize, f)
 }
 
-/// `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
-pub fn lobby_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFields {
-    opt_mut(lobby_options_ptr())
+/// A copy of `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
+pub fn lobby_options() -> crate::app::game_options::EeAppOptionsFields {
+    options(lobby_options_ptr())
+}
+
+/// Change `gWorld.mLobbyOptions`' record.
+pub fn edit_lobby_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
+    edit_options(lobby_options_ptr(), f)
 }
 
 /// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is).
@@ -756,9 +783,9 @@ pub fn world_map_rts() -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
     *super::map::rts(super::map::world_map())
 }
 
-/// A terrain's record (`EETerrainTable`'s base: its cast, one case).
-pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
-    super::db_media::terrain_fields(t)
+/// A copy of a published terrain's record (`EETerrainTable`'s base).
+pub fn terrain_record(t: super::db_media::TerrainIndex) -> ee_data::tables::EeDataTerrainFields {
+    super::db_media::terrain_record(t)
 }
 
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).
@@ -766,32 +793,23 @@ pub fn user_interface() -> std::sync::Arc<crate::screens::ui_objects::EeScreensU
     crate::screens::ui_objects::ui().expect("gUserInterface")
 }
 
+// gWorld's two records (`RTSWorld`'s, `EEWorld`'s): global_objects owns them; copies to read, closures to write.
+pub use super::global_objects::{
+    with_world_fields, with_world_fields_mut, with_world_rts, with_world_rts_mut, world_fields, world_rts,
+};
+
 // `gGamePreferences`' settings (`GetSettings()`): global_objects owns them; reads are shared and writes scoped.
 pub use super::global_objects::{settings_snapshot, with_settings, with_settings_mut};
 
-/// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs).
-pub fn world_rts<'a>(w: P) -> &'a mut ee_sim::records::EeRtsWorldFields {
-    at_head_mut(w, std::mem::offset_of!(super::global_objects::WorldM, rts))
-}
-
-/// The world's `EEWorld` record.
-pub fn world<'a>(w: P) -> &'a mut ee_sim::records::EeWorldFields {
-    at_head_mut(w, std::mem::offset_of!(super::global_objects::WorldM, fields))
-}
-
-/// `w->mPlayers[i]` (0 for an empty slot).
+/// `w->mPlayers[i]` (0 for an empty slot; `w` is gWorld).
 pub fn world_player(w: P, i: usize) -> P {
-    world_rts(w).mPlayers[i] as P
+    let _ = w;
+    world_rts().mPlayers[i] as P
 }
 
-/// `w->GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]`.
+/// `w->GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]` (`w` is gWorld).
 pub fn world_current_player(w: P) -> P {
-    world_player(w, world(w).mCurrentPlayer as usize)
-}
-
-/// A calamity's pointer members and effect handle (`EeCalamityLinks`, after its `EeCalamityFields`).
-pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityLinks {
-    at_head_mut(c, core::mem::offset_of!(CalamityHead, links))
+    world_player(w, world_fields().mCurrentPlayer as usize)
 }
 
 // ---- round 18, fork C: `gWorld`'s records (direct `WorldM` access)
@@ -804,16 +822,6 @@ pub fn g_world() -> P {
 /// `gWorld.mPlayers[i]` (0 for an empty slot).
 pub fn g_player(i: usize) -> P {
     world_player(g_world(), i)
-}
-
-/// `gWorld`'s `RTSWorld` record ([`world_rts`]).
-pub fn g_rts<'a>() -> &'a mut ee_sim::records::EeRtsWorldFields {
-    world_rts(g_world())
-}
-
-/// `gWorld`'s `EEWorld` record ([`world`]).
-pub fn g_fields<'a>() -> &'a mut ee_sim::records::EeWorldFields {
-    world(g_world())
 }
 
 #[cfg(test)]
@@ -849,21 +857,36 @@ mod tests {
         assert_eq!(un_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, unit));
         assert_eq!(cx_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, complex));
         assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
-        assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(Player, rts));
-        assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(Player, fields));
-        let mut cp_player = Player::new_computer();
-        let cp_addr = &mut cp_player as *mut Player as P;
-        let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
-        assert_eq!(core::ptr::from_mut(cp_fields_mut(cp_addr)) as P, expected_cp);
+    }
+
+    #[test]
+    fn players_are_borrowed_from_the_world_one_writer_at_a_time() {
+        let pl = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(Box::new(Player::new()))) as P;
+        with_player_mut(pl, |p| {
+            p.rts.mPlayerID = 3;
+            p.saved.mEnemies[2] = 1;
+            p.fields.mShareBonus = 7;
+        });
+        assert_eq!(player_id(pl), 3);
+        assert_eq!(player_saved(pl).mEnemies[2], 1);
+        assert_eq!(with_player(pl, |p| p.fields.mShareBonus), 7);
+        assert_eq!(presented_player(pl).rts.mPlayerID, 3);
+        // no player: None, not a dangling record
+        assert_eq!(try_with_player(0, |p| p.rts.mPlayerID), None);
+        assert_eq!(try_with_player_mut(pl + 8, |p| p.rts.mPlayerID), None);
+        // a second borrow nested inside a writer (e.g. a callback) panics instead of aliasing the `&mut Player`
+        let nested = std::panic::catch_unwind(|| with_player_mut(pl, |_| with_player(pl, |p| p.rts.mPlayerID)));
+        assert!(nested.is_err());
+        let nested = std::panic::catch_unwind(|| with_player(pl, |_| with_player_mut(pl, |p| p.rts.mSlot = 1)));
+        assert!(nested.is_err());
+        // the record is unchanged by the refused edits and the World is usable again
+        assert_eq!(player_rts(pl).mSlot, Player::new().rts.mSlot);
     }
 
     #[test]
     fn g_world_is_the_global_world_storage() {
         assert_eq!(g_world(), super::super::global_objects::gWorld.as_mut_ptr() as P);
         assert_eq!(std::mem::offset_of!(super::super::global_objects::WorldM, rts), 0);
-        let mut rts = ee_sim::records::EeRtsWorldFields::default();
-        world_rts(std::ptr::from_mut(&mut rts) as P).mNumPlayers = 5;
-        assert_eq!(rts.mNumPlayers, 5);
     }
 
     #[test]

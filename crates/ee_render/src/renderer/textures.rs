@@ -53,7 +53,7 @@ impl Image {
         let source: Vec<u32> =
             self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
         copy_with_filter(
-            &crate::dx7::surfobj::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8 as u32),
+            &crate::dx7::surfobj::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
             rect(self.width, self.height),
             rect(width, height),
             self.width,
@@ -104,7 +104,7 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
 pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
     use crate::dx7::filter::{copy_with_filter, Rect};
     use crate::ge::pixel;
-    const A4R4G4B4: u32 = crate::gestate::PixelFormatId::A4R4G4B4 as u32;
+    const A4R4G4B4: crate::gestate::PixelFormatId = crate::gestate::PixelFormatId::A4R4G4B4;
 
     if load.opaque {
         image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
@@ -463,6 +463,86 @@ impl AnimatedTextures {
 
     pub fn is_empty(&self) -> bool {
         self.table.is_empty()
+    }
+}
+
+/// The two texture tables: the decoded textures and the textures materials hold.
+#[derive(Default)]
+pub struct TextureTables {
+    pub textures: Textures,
+    pub animated: AnimatedTextures,
+}
+
+/// The renderer's textures, shared with the game's loaders: a load or a release reaches them from any thread without
+/// the graphics system, and the passes borrow them while they draw. One thread holds them at a time; the graphics
+/// thread takes them only while it holds the system (system, then textures), a loader takes them alone.
+#[derive(Default)]
+pub struct TextureLibrary {
+    tables: parking_lot::Mutex<TextureTables>,
+    /// the thread holding the tables (its [`thread_key`]; 0 when none), to catch a lock again on that thread
+    holder: std::sync::atomic::AtomicUsize,
+}
+
+/// This thread's key: the address of a thread-local, unique among the live threads.
+fn thread_key() -> usize {
+    thread_local! {
+        static KEY: u8 = const { 0 };
+    }
+    KEY.with(|k| std::ptr::from_ref(k) as usize)
+}
+
+/// Part of the texture tables, held by this thread until dropped.
+pub struct TexturesHeld<'a, T> {
+    held: parking_lot::MappedMutexGuard<'a, T>,
+    holder: &'a std::sync::atomic::AtomicUsize,
+}
+
+impl<T> std::ops::Deref for TexturesHeld<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.held
+    }
+}
+
+impl<T> std::ops::DerefMut for TexturesHeld<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.held
+    }
+}
+
+impl<T> Drop for TexturesHeld<'_, T> {
+    fn drop(&mut self) {
+        // released before the lock is (the guard drops after this): no other thread sees its own key here
+        self.holder.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl TextureLibrary {
+    fn held<T>(&self, part: impl FnOnce(&mut TextureTables) -> &mut T) -> TexturesHeld<'_, T> {
+        use std::sync::atomic::Ordering;
+        let me = thread_key();
+        assert!(
+            self.holder.load(Ordering::Acquire) != me,
+            "the texture library is locked again on the thread that holds it"
+        );
+        let held = parking_lot::MutexGuard::map(self.tables.lock(), part);
+        self.holder.store(me, Ordering::Release);
+        TexturesHeld { held, holder: &self.holder }
+    }
+
+    /// Both tables.
+    pub fn lock(&self) -> TexturesHeld<'_, TextureTables> {
+        self.held(|t| t)
+    }
+
+    /// The decoded textures.
+    pub fn textures(&self) -> TexturesHeld<'_, Textures> {
+        self.held(|t| &mut t.textures)
+    }
+
+    /// The textures materials hold.
+    pub fn animated(&self) -> TexturesHeld<'_, AnimatedTextures> {
+        self.held(|t| &mut t.animated)
     }
 }
 

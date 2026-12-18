@@ -92,7 +92,7 @@ pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::Game
 /// with the simulation's result phase.
 #[cfg(not(test))]
 pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell) -> Vec<(i64, u32)> {
-    let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
+    let needed = crate::gamecpp::records::world_fields().mNumberOfWondersToWin;
     if needed == 0 {
         return Vec::new();
     }

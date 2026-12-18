@@ -2049,15 +2049,18 @@ fn effects_draw_never_mutates_static_model_store_or_models_pass_pieces() {
     assert!(ren.model_store().is_static(static_id));
 
     let tex_static = Some(
-        ren.textures_mut()
+        ren.texture_library()
+            .textures()
             .insert(Image { width: 1, height: 1, rgba: vec![200, 180, 160, 255] }, TextureLoad::default()),
     );
     let tex_effect = Some(
-        ren.textures_mut().insert(Image { width: 1, height: 1, rgba: vec![255, 64, 0, 255] }, TextureLoad::default()),
+        ren.texture_library()
+            .textures()
+            .insert(Image { width: 1, height: 1, rgba: vec![255, 64, 0, 255] }, TextureLoad::default()),
     );
     assert_ne!(tex_static, tex_effect);
     let held = |ren: &mut Renderer, tex| {
-        Some(MaterialTexture::current(ren.animated_textures_mut().insert(vec![tex], 0, TextureStage::default())))
+        Some(MaterialTexture::current(ren.texture_library().animated().insert(vec![tex], 0, TextureStage::default())))
     };
     let (held_static, held_effect) = (held(&mut ren, tex_static), held(&mut ren, tex_effect));
 
