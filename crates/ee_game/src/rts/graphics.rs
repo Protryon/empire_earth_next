@@ -688,6 +688,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     let before_world = std::time::Instant::now();
     #[cfg(not(test))]
     if !crate::gamecpp::graphics::try_lock_frame(graphics) {
+        REDRAW.request();
         return;
     }
     #[cfg(all(feature = "test_profile", not(test)))]
