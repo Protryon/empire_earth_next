@@ -1413,6 +1413,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_models"
+version = "0.1.0"
+dependencies = [
+ "ee_base",
+ "gltf",
+ "serde_json",
+]
+
+[[package]]
 name = "ee_net"
 version = "0.1.0"
 dependencies = [
@@ -1447,14 +1456,13 @@ version = "0.1.0"
 dependencies = [
  "ee_base",
  "ee_data",
+ "ee_models",
  "ee_sim",
- "gltf",
  "jpeg-encoder",
  "log",
  "naga",
  "parking_lot",
  "raw-window-handle",
- "serde_json",
  "wgpu",
 ]
 
@@ -1464,6 +1472,7 @@ version = "0.1.0"
 dependencies = [
  "ee_base",
  "ee_data",
+ "ee_models",
  "libc",
  "mlua-sys",
  "parking_lot",

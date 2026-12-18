@@ -13,6 +13,7 @@ crate-type = ["rlib"]
 test-world = []
 
 [dependencies]
+ee_models = { path = "../ee_models" }
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 libc = "0.2"
@@ -22,6 +23,7 @@ serde = "1.0.229"
 mlua-sys = { version = "0.13", default-features = false, features = ["lua55", "vendored"] }
 
 [dev-dependencies]
+ee_models = { path = "../ee_models", features = ["gltf"] }
 # Real manifest fixture in tests/standalone_native_terrain.rs only.
 serde_json = "1.0.143"
 ee_base = { path = "../ee_base", features = ["test-rng"] }

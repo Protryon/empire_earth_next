@@ -127,10 +127,7 @@ fn starts(name: &[u8], prefix: &[u8]) -> bool {
     name.starts_with(prefix)
 }
 
-/// A weapon mount is a named tag, never the mesh that owns it.
-pub fn is_weapon_mount(name: &[u8]) -> bool {
-    name.starts_with(b"weapon_mount")
-}
+pub use ee_models::is_weapon_mount;
 
 pub(super) fn pick_attack(points: &[Ge3DPoint], time: i32) -> Option<&Ge3DPoint> {
     if points.is_empty() {

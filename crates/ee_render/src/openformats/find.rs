@@ -10,7 +10,7 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
-use ee_sim::geom::graphic::{is_turret_name, GraphicGeometry};
+use ee_sim::geom::graphic::GraphicGeometry;
 use ee_sim::geom::model_info::ModelInfo;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use std::sync::Mutex;
@@ -112,29 +112,19 @@ impl ModelSource {
     }
 
     fn geometry(self, host: &impl OpenFormatHost, shared: &[(u32, i32)]) -> Option<GraphicGeometry> {
-        let doc = super::document::parse(&self.source).ok()?;
-        let root = super::import::root_node(&doc)?;
-        // Even a model without tags needs its per-frame box. The importer
-        // derives it from corrected vertices, independent of declared radii.
-        // Keep the previous radius-only fallback for incomplete assets.
-        let has_turrets =
-            doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
-        let fallback = if !has_turrets && super::import::weapon_count(&doc, root).is_none() {
-            super::import::declared_radius(&doc, root)
-        } else {
-            None
-        };
         let directory = directory_of(&self.file);
         let mut fetch = |uri: &[u8]| {
             let mut buffer = directory.to_vec();
             buffer.extend(uri.iter().map(|&b| if b == b'/' { b'\\' } else { b }));
             host.read(&buffer)
         };
-        match super::import::document_to_model(doc, Some(&mut fetch), SharedFrames(shared)) {
-            Ok(model) if model.result.is_ok() => {
+        match ee_models::geometry(&self.source, Some(&mut fetch), SharedFrames(shared))? {
+            ee_models::Geometry::Model(model) => {
                 Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, shared)))
             }
-            _ => fallback.map(|radius| GraphicGeometry { initial_radius: Some(radius), ..Default::default() }),
+            ee_models::Geometry::Radius(radius) => {
+                Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() })
+            }
         }
     }
 }
