@@ -26,7 +26,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_STOP_SOUNDS => c.ug_stop_sounds(),
         EE_SCREENS_UG_OP_OPTIONS_DEFAULTS => c.ug_options_defaults(),
         EE_SCREENS_UG_OP_SIM_RUN => return c.ug_sim_run() as i64,
-        EE_SCREENS_UG_OP_WAIT_PRELOAD => c.ug_wait_preload(),
         EE_SCREENS_UG_OP_SCREEN_INACTIVE => c.ug_screen_active(false),
         EE_SCREENS_UG_OP_RESIZE_MENU => c.ug_resize_menu(ui, a != 0, b != 0),
         EE_SCREENS_UG_OP_ONE_RECORD => return c.ug_one_record() as i64,

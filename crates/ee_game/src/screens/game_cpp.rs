@@ -1942,7 +1942,6 @@ shims! {
     fn ug_file_scenario_at(file: FileHandle) -> u64 = ui15a_direct::ug_file_scenario_at;
     fn ug_delete_file(file: FileHandle) = fs_direct::spec_delete;
     fn ug_sim_run() -> bool = ui15a_direct::ug_sim_run;
-    fn ug_wait_preload() = cpp_direct::ug_wait_preload;
     fn ug_one_record() -> bool = crate::gamecpp::stats_history::ee_screenscpp_ug_one_record;
     fn ug_has_communications() -> bool = uit_globals::ug_has_communications;
     fn ug_is_client() -> bool = uit_globals::ug_is_client;

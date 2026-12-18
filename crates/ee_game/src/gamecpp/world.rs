@@ -562,9 +562,9 @@ pub fn ee_gamecpp_world_dump_media(
     leaks: bool,
 ) {
     let w = w as P;
-    let report = owner.inspect(|world| {
+    let (report, effects) = owner.inspect(|world| {
         let players = (0..num_players()).map(|i| player(w, i) as u64);
-        ee_sim::units::player_rest::MediaReport::capture(world, players, leaks)
+        (ee_sim::units::player_rest::MediaReport::capture(world, players, leaks), world.shared.graphic_effects.clone())
     });
     for player in report.players {
         if let Some(row) = player {
@@ -572,7 +572,7 @@ pub fn ee_gamecpp_world_dump_media(
         }
         dump_file_bytes(file, b"\n\n");
     }
-    crate::preload_media::dump_effect_ids(file);
+    crate::preload_media::dump_effect_ids(file, &effects);
     crate::preload_media::dump_graphic_objects(file);
     crate::preload_media::dump_sounds(file);
     super::db_media::button_dump(file);

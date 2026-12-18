@@ -654,7 +654,8 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     stop_physics_timer();
     super::graphics_release_scene();
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-    crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
+    let queue = owner.shared().preload.clone();
+    crate::preload::ee_preload_wait_for_queue(&queue, crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         super::comm_delete(true);
     }
