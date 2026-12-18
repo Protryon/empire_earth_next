@@ -106,6 +106,15 @@ pub fn tile_in_direction(
     t
 }
 
+/// `EEGetHeadingBetween` (57) is shared by formation and escape queries.
+pub fn heading_between(recording: &Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
+    let note = Note::for_session(57, Some(Session::borrowed(recording)));
+    note.p(from).p(to);
+    let angle = super::uu_world::heading_between(from, to);
+    note.f(angle);
+    angle
+}
+
 /// `EEGetTileDirection` (14).
 pub fn tile_direction(recording: &crate::app::capture::Recording, (x1, y1): (i32, i32), (x2, y2): (i32, i32)) -> i32 {
     let n = Note::for_session(14, Some(Session::borrowed(recording)));
