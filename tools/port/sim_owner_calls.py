@@ -5,6 +5,7 @@ Builds an isolated copy with temporary deprecation markers on those methods.
 Counts source locations for the current target, including uses as function items.
 Excludes tests. By default only reports dyn GameWorld.inspect/update/prepare_update/draw_phase.
 --boundaries measures selected generic helpers and concrete stores separately.
+--all measures both sets in a single build. Its direct count excludes helpers.
 step.resolve reports already borrowed calls separately from step.for_owner.
 These counts overlap across layers and must not be added to the direct total.
 """
@@ -146,7 +147,9 @@ def collect(messages, labels):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", nargs="?", default="HEAD")
-    parser.add_argument("--boundaries", action="store_true", help="list selected helper and store uses instead")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--boundaries", action="store_true", help="list selected helper and store uses instead")
+    mode.add_argument("--all", action="store_true", help="list both direct and helper sites in one build")
     args = parser.parse_args()
     rev = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options",
                                    args.revision + "^{commit}"], text=True).strip()
@@ -164,14 +167,16 @@ def main():
             files.extractall(root)
         src = root / "crates/ee_sim/src"
         # Older snapshots predate the read-only exit from a prepared edit.
-        probes = BOUNDARIES if args.boundaries else (DIRECT,)
+        probes = () if args.boundaries else (DIRECT,)
+        if args.boundaries or args.all:
+            probes += BOUNDARIES
         if "fn prepare_update" not in (src / HOOKS).read_text(encoding="utf-8"):
             probes = [(*scope, tuple("commit_at" if m == "commit_phase" else m
                                      for m in methods if m != "prepare_update"))
                       for *scope, methods in probes]
         if "fn draw_phase" not in (src / HOOKS).read_text(encoding="utf-8"):
             probes = [(*scope, tuple(m for m in methods if m != "draw_phase")) for *scope, methods in probes]
-        if args.boundaries and (src / "units/cu_transition.rs").exists():
+        if (args.boundaries or args.all) and (src / "units/cu_transition.rs").exists():
             probes = [*probes, ("units/cu_transition.rs", "trait UnitTransition {", "transition", ("run",))]
         labels = instrument(src, probes)
         marked = add_control(root / "crates/ee_sim/src", labels)
@@ -185,10 +190,12 @@ def main():
     counts = collections.Counter(row[-1] for row in sites)
     for path, line, col, method in sites:
         print(f"{path}:{line}:{col}: {method}")
-    if args.boundaries:
-        print(rev[:10], *(f"{key}={counts[key]}" for key in labels), file=sys.stderr)
-        return
-    print(rev[:10], *(f"{key}={counts[key]}" for key in labels), f"total={len(sites)}", file=sys.stderr)
+    summary = [f"{key}={counts[key]}" for key in labels]
+    if args.all:
+        summary.append(f"direct={sum(counts[key] for key in DIRECT[-1])}")
+    elif not args.boundaries:
+        summary.append(f"total={len(sites)}")
+    print(rev[:10], *summary, file=sys.stderr)
 
 
 if __name__ == "__main__":
