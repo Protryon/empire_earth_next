@@ -40,6 +40,27 @@ If a historical trace diverges, first compare a connected reload of
 that exact save against the original continuation. Separately check a
 fresh save and trace from the same release. Retain both results.
 
+## Run one save with no reference trace
+
+The `native_match` example consumes a data directory, a native save and
+an EEIT tape. It requires neither the game nor a rendering device. Run
+it from the workspace root after capturing the eight saves above.
+
+```sh
+dir=build/rust_oracle/native-probe-late
+cargo run --locked -p ee_sim --example native_match -- \
+  build/data-root/Data "$dir/save-2-1900.ees" "$dir/inputs-2.eeib" \
+  > build/native-late.txt
+diff -u "$dir/ct-2-load-1900.txt" build/native-late.txt
+```
+
+Output starts with the loaded state, followed by one line per communications
+tick that advances physics. The session also consumes paused batches. The
+runner stops when the tape ends. A tape cut at a valid batch boundary can
+still represent a shorter replay, so use the report-based check below to
+verify the original endpoint. The standalone data loader targets the
+same source tables and weather defaults as the capture tool.
+
 ## Check the rest of a match
 
 Keep `report-2.json` alongside the trace and input recording. To isolate
