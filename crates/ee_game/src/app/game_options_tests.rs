@@ -192,6 +192,17 @@ fn save_then_load_is_the_same_and_in_file_order() {
 }
 
 #[test]
+fn loading_a_slot_discards_the_previous_lobby_computers_difficulty() {
+    let (_, players, mut file) = sample();
+    assert_eq!(save_player(&mut file, &players[0], 0), 0);
+    let mut reused = player_default();
+    reused.mComputerDifficulty = Some(2);
+    let (major, minor) = ee_sim::save_versions::CURRENT;
+    assert_eq!(load_player(&mut file, &mut reused, 0, major, minor, &limits()), 0);
+    assert_eq!(reused.mComputerDifficulty, None);
+}
+
+#[test]
 fn a_save_before_0_287_has_no_lock_difficulty() {
     let (o, players, mut f) = sample();
     save(&mut f, &o, &players);

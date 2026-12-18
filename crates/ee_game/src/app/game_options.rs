@@ -198,6 +198,8 @@ pub fn load_player<H: SaveHost + ?Sized>(
     if r == OK {
         r = h.read_bool(&mut p.mB36);
     }
+    // Lobby choices are transient. A saved computer carries its own difficulty in the player archive.
+    p.mComputerDifficulty = None;
     p.mEngine = CHOICE_CLASSIC;
     if r == OK && (major > 0 || minor >= 251) {
         r = h.read_ulong(&mut p.mEngine);
