@@ -293,7 +293,7 @@ impl AreaRead {
         let draw = match self {
             Self::Choose(region) => {
                 let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
-                let (candidates, query) = match region {
+                let (candidates, mut query) = match region {
                     TerrainRegion::MapEdge => cm.random_continent_in(world, 5),
                     TerrainRegion::Cliff => cm.random_continent_in(world, 3),
                     TerrainRegion::Hill => cm.random_area_in(world, 7, 0),
@@ -306,7 +306,7 @@ impl AreaRead {
                     AreaDraw::Candidates(candidates, query)
                 }
             }
-            Self::Record(query) => {
+            Self::Record(mut query) => {
                 query.area_in(world, area);
                 AreaDraw::Recorded(query)
             }
