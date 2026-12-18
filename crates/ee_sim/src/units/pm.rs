@@ -780,15 +780,6 @@ pub trait PmHost {
         }
         shuffle
     }
-    /// The live implementation reads the unit's location and push velocities
-    /// together with its current store record. Keep trace inputs separate from
-    /// the values selected by the mirror.
-    fn push_motion(
-        &mut self,
-        unit: u64,
-        limit: PushLimit,
-        tick: &EeUnitsPmTick,
-    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
     /// Contact handles in prepend order, detached from the world before collision callbacks.
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
     fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
@@ -1193,13 +1184,14 @@ pub(crate) fn remove_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
 }
 
-pub(crate) fn move_unit(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(crate) fn move_unit(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, push: PushMotion) {
+    let p = push_step(c, u, push);
     match k {
-        Kind::Land | Kind::Hovercraft => move_by_push(c, u, true),
-        Kind::Naval | Kind::Spaceship => move_by_push(c, u, false),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_move(c, u),
-        Kind::Helicopter => crate::units::pm_air::heli_move(c, u),
-        Kind::Airplane | Kind::AirAnimal | Kind::Projectile | Kind::Missile | Kind::Building => {}
+        Kind::Land | Kind::Hovercraft => move_by_push(c, u, true, p),
+        Kind::Naval | Kind::Spaceship => move_by_push(c, u, false, p),
+        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_move(c, u, p),
+        Kind::Helicopter => crate::units::pm_air::heli_move(c, u, p),
+        _ => unreachable!("model has no push phase"),
     }
 }
 
@@ -1623,6 +1615,8 @@ pub enum PushLimit {
     Maximum,
 }
 
+pub(super) type PushMotion = (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
+
 impl crate::units::step::UnitStep<'_> {
     pub(super) fn push_motion(
         self,
@@ -1663,8 +1657,7 @@ impl crate::units::step::UnitStep<'_> {
 }
 
 /// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
-pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, limit: PushLimit) -> crate::units::motion::EeUnitsPush {
-    let (input, p) = c.h.push_motion(u.obj, limit, &c.t);
+fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, (input, p): PushMotion) -> crate::units::motion::EeUnitsPush {
     if c.h.noting() {
         let mut words = [
             bits(input.push_x),
@@ -1791,6 +1784,12 @@ impl super::step::UnitStep<'_> {
             }
             PushKind::Helicopter => None,
         };
+        if let (PushKind::Base { .. }, Some(at)) = (push.kind, point) {
+            if !self.world.has_outputs() {
+                super::cu_more::place_on_ground(self.world, self.handle, [at.x, at.y, at.z]);
+                return Some(PushResult { point: None, stopped });
+            }
+        }
         Some(PushResult { point, stopped })
     }
 
@@ -1812,9 +1811,8 @@ impl super::step::UnitStep<'_> {
 
 /// `EEPhysicsModel::Move` (`on_ground`; `MoveByPush(unit, false)` is EEPMNaval's and EEPMSpaceship's copy): the
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
-pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
+fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool, p: crate::units::motion::EeUnitsPush) {
     let stopped;
-    let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
@@ -1940,22 +1938,40 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+pub(super) enum CollisionResume {
+    Recheck,
+    Push(PushLimit),
+    Done,
+}
+
 impl AfterMotion {
-    /// Only a roll note requires another contact check on return.
-    pub(super) fn apply(self, c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) -> bool {
+    /// A roll note requires a new contact check. Collisions can change the
+    /// moving unit, so sample the push only after those callbacks return.
+    pub(super) fn apply(self, c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) -> CollisionResume {
         match self {
             Self::Roll { before, after } => {
                 c.note(NOTE_ROLL, u, &[bits(before), bits(c.t.tick_seconds), bits(after)]);
-                return true;
+                return CollisionResume::Recheck;
             }
             Self::Done => {}
             Self::StopShuffle => c.h.set_animation(u.obj, 7, -1, true),
             Self::Resolve => {
                 collide(c, k, u);
-                move_unit(c, k, u);
+                return match k {
+                    Kind::Helicopter => CollisionResume::Push(PushLimit::Current),
+                    Kind::Land
+                    | Kind::Hovercraft
+                    | Kind::Naval
+                    | Kind::Spaceship
+                    | Kind::SubmergedNaval
+                    | Kind::SeaAnimal => CollisionResume::Push(PushLimit::Maximum),
+                    Kind::Airplane | Kind::AirAnimal | Kind::Projectile | Kind::Missile | Kind::Building => {
+                        CollisionResume::Done
+                    }
+                };
             }
         }
-        false
+        CollisionResume::Done
     }
 }
 
@@ -2344,6 +2360,8 @@ pub(super) enum StepStart {
     Movement(EeUnitsPmTick),
     #[cfg(not(test))]
     Contacts(EeUnitsPmTick, AfterMotion),
+    #[cfg(not(test))]
+    Push(EeUnitsPmTick, PushMotion),
     Collapse(super::pm_ground::Collapse),
 }
 
@@ -2403,9 +2421,15 @@ impl StepStart {
             }
             Self::Contacts(t, outcome) => {
                 let unit = host.view(obj);
-                if outcome.apply(&mut Ctx { h: &mut host, t }, kind, unit) {
-                    return Some(PhysicsStep::After { origin, tick: t, roll: false });
+                match outcome.apply(&mut Ctx { h: &mut host, t }, kind, unit) {
+                    CollisionResume::Recheck => return Some(PhysicsStep::After { origin, tick: t, roll: false }),
+                    CollisionResume::Push(limit) => return Some(PhysicsStep::Push { origin, tick: t, limit }),
+                    CollisionResume::Done => {}
                 }
+            }
+            Self::Push(t, push) => {
+                let unit = host.view(obj);
+                move_unit(&mut Ctx { h: &mut host, t }, kind, unit, push);
             }
         }
         None
@@ -2474,60 +2498,73 @@ enum PhysicsStep {
     Collapse { origin: StepOrigin, part: Option<super::pm_ground::FallenPart> },
     Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
+    Push { origin: StepOrigin, tick: EeUnitsPmTick, limit: PushLimit },
     Record(StepOrigin),
 }
 
 #[cfg(not(test))]
 impl PhysicsStep {
+    fn advance(
+        self,
+        world: &mut crate::World,
+        unit: u64,
+        recording: &mut Option<std::sync::Arc<crate::app::capture::Recording>>,
+    ) -> StepResult {
+        use std::ops::ControlFlow;
+        let mut step = super::step::UnitStep::for_tick(world, unit);
+        let (kind, input) = match self {
+            Self::First(kind) => (kind, None),
+            Self::Class(class) => {
+                let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
+                (kind, Some(input))
+            }
+            Self::Collapse { origin, part } => {
+                if let Some(next) = part?.commit(step.world) {
+                    return Some(ControlFlow::Continue((StepStart::Collapse(next), origin)));
+                }
+                return origin.finish(step, recording.is_some());
+            }
+            Self::Flight { resume, origin } => {
+                let start = StepStart::Flight(resume.finish(step));
+                return Some(ControlFlow::Continue((start, origin)));
+            }
+            Self::After { origin, tick, roll } => {
+                return origin.contacts(step, tick, roll, recording.is_some());
+            }
+            Self::Push { origin, tick, limit } => {
+                let push = step.push_motion(limit, &tick);
+                return Some(ControlFlow::Continue((StepStart::Push(tick, push), origin)));
+            }
+            Self::Record(origin) => return origin.finish(step, recording.is_some()),
+        };
+        *recording = step.capture.then(|| step.world.shared.recording.clone());
+        let work = input.map(|i| i.work(kind));
+        let action = input.map_or(0, |i| i.action);
+        let origin = StepOrigin { key: step.key, kind, work, action };
+        if work.is_some_and(|w| w.finish_in(&mut step)) {
+            return origin.finish(step, recording.is_some());
+        }
+        // Stationary units can reach the collision pass directly.
+        // Leave any pending effects free to change the contact list first.
+        if work == Some(ModelWork::Contacts) && !step.world.has_outputs() {
+            if !ModelWork::Contacts.checks_contacts(kind) {
+                return origin.finish(step, recording.is_some());
+            }
+            let tick = EeUnitsPmTick::from_world(step.world);
+            return origin.contacts(step, tick, true, recording.is_some());
+        }
+        let start = StepStart::prepare(step, kind, action);
+        Some(ControlFlow::Continue((start, origin)))
+    }
+
     /// Share launch preparation with the missile sweep. Full steps record
     /// only the unit generation that began the operation. Quiet steps never
     /// leave the arena before sampling PMST, active steps return after callbacks.
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        use super::step::UnitStep;
         use std::ops::ControlFlow;
         let mut recording = None;
         loop {
-            let next = UnitStep::with_world(owner, unit, |mut step| {
-                let (kind, input) = match self {
-                    Self::First(kind) => (kind, None),
-                    Self::Class(class) => {
-                        let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
-                        (kind, Some(input))
-                    }
-                    Self::Collapse { origin, part } => {
-                        if let Some(next) = part?.commit(step.world) {
-                            return Some(ControlFlow::Continue((StepStart::Collapse(next), origin)));
-                        }
-                        return origin.finish(step, recording.is_some());
-                    }
-                    Self::Flight { resume, origin } => {
-                        let start = StepStart::Flight(resume.finish(step));
-                        return Some(ControlFlow::Continue((start, origin)));
-                    }
-                    Self::After { origin, tick, roll } => {
-                        return origin.contacts(step, tick, roll, recording.is_some());
-                    }
-                    Self::Record(origin) => return origin.finish(step, recording.is_some()),
-                };
-                recording = step.capture.then(|| step.world.shared.recording.clone());
-                let work = input.map(|i| i.work(kind));
-                let action = input.map_or(0, |i| i.action);
-                let origin = StepOrigin { key: step.key, kind, work, action };
-                if work.is_some_and(|w| w.finish_in(&mut step)) {
-                    return origin.finish(step, recording.is_some());
-                }
-                // Stationary units can reach the collision pass directly.
-                // Leave any pending effects free to change the contact list first.
-                if work == Some(ModelWork::Contacts) && !step.world.has_outputs() {
-                    if !ModelWork::Contacts.checks_contacts(kind) {
-                        return origin.finish(step, recording.is_some());
-                    }
-                    let tick = EeUnitsPmTick::from_world(step.world);
-                    return origin.contacts(step, tick, true, recording.is_some());
-                }
-                let start = StepStart::prepare(step, kind, action);
-                Some(ControlFlow::Continue((start, origin)))
-            });
+            let next = owner.update(|world| self.advance(world, unit, &mut recording));
             match next {
                 None => return,
                 Some(ControlFlow::Break(note)) => {

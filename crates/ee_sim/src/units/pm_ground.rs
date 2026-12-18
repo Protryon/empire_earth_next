@@ -803,8 +803,7 @@ pub(crate) fn sub_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMSubmergedNaval::Move`: the push applied (capped at the top speed) onto a tile it can stand on, at its dive
 /// depth there; the push cleared.
-pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let p = push_step(c, u, PushLimit::Maximum);
+pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit, p: crate::units::motion::EeUnitsPush) {
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
