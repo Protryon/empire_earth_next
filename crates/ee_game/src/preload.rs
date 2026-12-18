@@ -198,7 +198,7 @@ fn load_game(
             crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
             let _scope = crate::sim_world::WorldScope::write_guard();
             owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
-            crate::physics::Physics::current().clear_server_messages();
+            owner.physics().clear_server_messages();
         }
         crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
         crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);

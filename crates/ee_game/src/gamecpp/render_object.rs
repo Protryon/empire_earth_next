@@ -1509,11 +1509,8 @@ pub fn fill_render_lists(
     let direction = camera_direction(sim_world);
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
-        let ticks = if super::globals::get!(gB529065) {
-            None
-        } else {
-            Some((crate::gamecpp::records::with_g_physics(|o| o.rts.mTicksRun.get()) as i64) as u32)
-        };
+        let ticks =
+            if super::globals::get!(gB529065) { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
         let mut counter = FRAME_COUNTER.lock().unwrap();
         *counter = ticks.unwrap_or(*counter).wrapping_add(1);
         info.frame = *counter;

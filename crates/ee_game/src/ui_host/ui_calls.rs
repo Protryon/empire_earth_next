@@ -253,10 +253,10 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         }
         EE_SCREENS_UG_OP_PHYSICS_INIT => {
             if a == 0 {
-                c.physics_post_init();
+                c.physics_post_init(world_cell);
             } else {
-                c.physics_run_owed_ticks(sim_world);
-                c.physics_init(sim_world);
+                c.physics_run_owed_ticks(world_cell);
+                c.physics_init(sim_world, world_cell);
             }
             0
         }

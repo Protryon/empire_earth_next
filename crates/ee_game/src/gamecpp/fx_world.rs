@@ -47,21 +47,14 @@ pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::world::World
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let speed = crate::gamecpp::records::with_g_physics(|o| o.rts.mSpeed.get());
     let world_speed = world.view().expect("effect world").rts().get().mGameSpeed;
-    effect_frame(timing, viewer, wind, speed, world_speed)
+    effect_frame(timing, viewer, wind, world_speed)
 }
 
 /// The admitted timing and any projectile deadlines remain frozen even
 /// when a presentation callback changes speed or advances another frame.
-fn effect_frame(
-    timing: EeGfxEffectTick,
-    viewer: i32,
-    wind: Ge3DPoint,
-    speed: f32,
-    world_speed: f32,
-) -> EeGfxEffectTick {
-    EeGfxEffectTick { viewer, speed, world_speed, wind, ..timing }
+fn effect_frame(timing: EeGfxEffectTick, viewer: i32, wind: Ge3DPoint, world_speed: f32) -> EeGfxEffectTick {
+    EeGfxEffectTick { viewer, world_speed, wind, ..timing }
 }
 fn screen(preferences: bool) -> u32 {
     let _ = preferences;
@@ -385,7 +378,11 @@ mod tests {
             mTickSeconds: 0.125,
             ..Default::default()
         });
-        let admitted = world.physics_snapshot(None).into();
+        let resources = world.shared.effect_resources().clone();
+        assert_eq!(resources.clock.effect_tick().unwrap().speed, 1.);
+        world.shared.clock.set_timer_seconds(1.5);
+        let admitted = resources.clock.effect_tick().unwrap();
+        world.shared.clock.set_timer_seconds(2.);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
             mGameTime: 201,
             mGameClock: 201.5,
@@ -393,8 +390,9 @@ mod tests {
             ..Default::default()
         });
         let wind = Ge3DPoint::new(1., 2., 3.);
-        let frame = effect_frame(admitted, 2, wind, 1.5, 1.25);
-        let created = effect_frame(world.physics_snapshot(None).into(), 3, Ge3DPoint::default(), 2., 1.);
+        let frame = effect_frame(admitted, 2, wind, 1.25);
+        let created = effect_frame(resources.clock.effect_tick().unwrap(), 3, Ge3DPoint::default(), 1.);
+        assert_eq!((created.speed, created.world_speed), (2., 1.));
         assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
         assert_eq!(
             (frame.tick_seconds, frame.viewer, frame.wind, frame.speed, frame.world_speed),

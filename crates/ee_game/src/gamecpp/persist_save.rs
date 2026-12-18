@@ -70,7 +70,7 @@ fn minor() -> i64 {
 }
 
 /// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed).
-pub fn build_chunks(sim_world: &ee_sim::World) -> Vec<P> {
+pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<P> {
     let mut list = Vec::new();
     let checksum = super::persistent::new_checksum(false);
     super::persistent::with_checksum(checksum, |checksum| super::utilities::world_checksum(checksum, sim_world));
@@ -87,7 +87,7 @@ pub fn build_chunks(sim_world: &ee_sim::World) -> Vec<P> {
     list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
     list.push(super::persist_parts::new_players(Some(ui.owner)));
     list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera, sim_world))));
-    list.push(super::persistent::new_multiplayer());
+    list.push(super::persistent::new_multiplayer(owner.try_physics()));
     list.push(super::persist_parts::save_calamities(ui.owner));
     list
 }
@@ -258,9 +258,15 @@ fn write_chunks(list: &[P], file: FileHandle, sim_world: &mut ee_sim::World) -> 
 }
 
 /// WriteSaveGame: a whole saved game (the header, then every chunk); the first error.
-pub(crate) fn write_save(name: &[u8], time: u32, file: FileHandle, sim_world: &mut ee_sim::World) -> i64 {
+pub(crate) fn write_save(
+    owner: &crate::sim_world::WorldCell,
+    name: &[u8],
+    time: u32,
+    file: FileHandle,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
     let header = super::persist_parts::Header::new(sim_world);
-    let list = SaveChunks(build_chunks(sim_world), sim_world);
+    let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
     fill_header(name, &header, &list.0, list.1);
     header.edit(|f| f.mChecksum = time);
     let mut r = super::persist_parts::save_header(&header, file) as i64;
@@ -346,7 +352,7 @@ pub fn save_game(
         return r as i32;
     }
     mute(false, quiet, sim_world);
-    r = save_to_file(&mut file.0, time, sim_world);
+    r = save_to_file(owner, &mut file.0, time, sim_world);
     unmute(Some(owner), false, quiet, sim_world);
     r as i32
 }
@@ -513,10 +519,15 @@ fn load_into_game(
 
 /// SaveGameToFile: the game written into memory, then to the file (the old text twin deleted first), and "Game saved."
 /// or an error reported; the first error.
-fn save_to_file(spec: &mut ee_base::fs::spec::FileSpec, time: u32, sim_world: &mut ee_sim::World) -> i64 {
+fn save_to_file(
+    owner: &crate::sim_world::WorldCell,
+    spec: &mut ee_base::fs::spec::FileSpec,
+    time: u32,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
     delete_text_twin(spec);
-    let mut r = write_save(spec.file.bytes(), time, memory.handle(), sim_world);
+    let mut r = write_save(owner, spec.file.bytes(), time, memory.handle(), sim_world);
     if r == PF_OK {
         r = FileHandle::lend_spec(spec, |file| {
             let r = memory.save(file);

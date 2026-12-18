@@ -661,7 +661,7 @@ pub fn ee_gamecpp_world_remove_player(
             won,
             local: id as i32 == current(arena),
             scenario: crate::gamecpp::records::world_options(w).mIsScenarioGame,
-            time: if super::globals::get!(gPhysics).is_null() { 0 } else { arena.saved_physics().mGameTime as u32 },
+            time: if owner.try_physics().is_none() { 0 } else { arena.saved_physics().mGameTime as u32 },
         };
         departure.record(arena, pl as u64, id).then_some(pl)
     };
@@ -914,6 +914,7 @@ pub(crate) fn start_game(
     });
     set_time_of_day(crate::gamecpp::records::state_record(st).mTimeOfDay, &sim_world.shared);
     super::app_direct::set_game_speed(
+        owner,
         &session,
         ee_sim::netmsg::bodies::GameSpeed(crate::gamecpp::records::state_record(st).mGameSpeed),
         sim_world,

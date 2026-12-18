@@ -525,9 +525,9 @@ impl<'a> PlayerUpdate<'a> {
 
 impl<'a> AfterUnits<'a> {
     /// Sample the admitted simulation after unit notifications. The renderer
-    /// adds the viewer, display speeds and wind to this same clock sample.
+    /// adds the viewer, world speed and wind to this same clock sample.
     pub fn effect_tick(&self) -> crate::world::effect_store::EffectTick {
-        self.0.clock.saved().into()
+        self.0.clock.effect_tick()
     }
 
     pub fn after_effects(self) -> CalamityPhase<'a> {

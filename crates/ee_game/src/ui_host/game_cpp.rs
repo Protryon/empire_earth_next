@@ -682,7 +682,7 @@ shims! {
     fn lobby_has_file() -> bool = es_direct::lobby_has_file;
     fn server_abort_xfer(id: u32) = es_direct::server_abort_xfer;
     fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) = ui15a_direct::server_xfer_lobby_file;
-    fn physics_post(message: u32) = es_direct::physics_post;
+    @world_cell: &crate::sim_world::WorldCell; fn physics_post(message: u32) = es_direct::physics_post;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
     fn user_pause_new() -> usize = ui15a_direct::user_pause_new;
     fn form_music(form: u32, out: EeScreensShimOut) = scr_direct::form_music;
@@ -757,8 +757,8 @@ shims! {
     fn spec_fopen_append(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::spec_fopen_append;
     fn add_chat_log(text: EeScreensShimText, value: i32) = es_direct::add_chat_log;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn world_dump_media(spec: FileHandle, leaks: bool) = es_direct::world_dump_media;
-    fn send_enter_shift() = es_direct::send_enter_shift;
-    fn send_exit_shift() = es_direct::send_exit_shift;
+    @sim_world: &ee_sim::World; fn send_enter_shift() = es_direct::send_enter_shift;
+    @sim_world: &ee_sim::World; fn send_exit_shift() = es_direct::send_exit_shift;
     fn protocol_clear() = es_direct::protocol_clear;
     fn protocol_load() = ui15a_direct::protocol_load;
     @sim_world: &mut ee_sim::World; fn world_move_player_to_editor() = ui15a_direct::world_move_player_to_editor;
@@ -860,9 +860,9 @@ shims! {
     fn fpu_set_rounding_mode(mode: u32) = tk_direct::fpu_set_rounding_mode;
     fn gfx_release_scene() = gfx_direct::release_scene;
     fn gfx_wait_50a() = gfx_direct::wait_50a;
-    fn physics_post_init() = cpp_direct::physics_post_init;
-    @sim_world: &mut ee_sim::World; fn physics_run_owed_ticks() = cpp_direct::physics_run_owed_ticks;
-    @sim_world: &mut ee_sim::World; fn physics_init() = cpp_direct::physics_init;
+    @world_cell: &crate::sim_world::WorldCell; fn physics_post_init() = cpp_direct::physics_post_init;
+    @world_cell: &crate::sim_world::WorldCell; fn physics_run_owed_ticks() = cpp_direct::physics_run_owed_ticks;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn physics_init() = cpp_direct::physics_init;
     fn communications() -> usize = uit_globals::communications;
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
@@ -1093,7 +1093,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sbt_first_type(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_type;
     @sim_world: &ee_sim::World; fn sbt_send_unload(rec: &FormCallHead) = ui14a_direct::sbt_send_unload;
     @sim_world: &ee_sim::World; fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;
-    fn sbt_game_clock() -> f32 = uit_globals::sbt_game_clock;
+    @sim_world: &ee_sim::World; fn sbt_game_clock() -> f32 = uit_globals::sbt_game_clock;
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
     fn sbt_string_clear() = str_direct::sbt_string_clear;
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
@@ -1167,7 +1167,7 @@ shims! {
     @sim_world: &ee_sim::World; fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
     fn mg_object_hot_key(index: u32) -> usize = ui14a_direct::mg_object_hot_key;
-    fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
+    @sim_world: &ee_sim::World; fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
     fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
     @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> usize = uit_world::mg_world_unit;
     @sim_world: &ee_sim::World; fn mg_formation_type() -> i64 = es_direct::mg_formation_type;
@@ -1850,8 +1850,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn uim_error_callback(data: usize) = uit_globals::uim_error_callback;
     @sim_world: &mut ee_sim::World; fn uim_delete_form(form: usize) = ui15a_direct::uim_delete_form;
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
-    @sim_world: &mut ee_sim::World; fn uim_show_information(main: usize, info: usize) = ui15a_direct::uim_show_information;
-    fn uim_delete_dialog(dialog: usize) = tk_direct::uim_delete_dialog;
     fn uim_icon_bar_posted_clear(ui: usize) = uit_direct::uim_icon_bar_posted_clear;
     fn uim_post_event(event: usize) = es_direct::post_event;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
@@ -1864,12 +1862,12 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_restart_units() = cpp_direct::ug_restart_units;
     @sim_world: &mut ee_sim::World; fn ug_resize_game(ui: usize, a: bool, b: bool) = ui14a_direct::ug_resize_game;
     @sim_world: &mut ee_sim::World; fn ug_resize_menu(ui: usize, a: bool, b: bool) = ui14a_direct::ug_resize_menu;
-    fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;
     @sim_world: &mut ee_sim::World; fn ug_prepare_save() = cpp_direct::ug_prepare_save;
     fn ug_music() = uit_globals::ug_music;
     @sim_world: &mut ee_sim::World; fn ug_save_scenario() -> i64 = ui15a_direct::ug_save_scenario;
     fn ug_save_error() = ui15a_direct::ug_save_error;
-    fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
     fn ug_file_name_length(file: FileHandle) -> u64 = ui15a_direct::ug_file_name_length;

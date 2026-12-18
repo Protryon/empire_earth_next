@@ -126,21 +126,17 @@ pub fn control_with_event(form: u32, code: u32, sim_world: &mut ee_sim::World) -
     crate::iced_ui::nav_event_control(form, code, sim_world).map_or(-1, |control| control as i32)
 }
 
-pub fn physics() -> EeSimDriverPhysics {
-    let handle = gc::globals::get!(gPhysics) as usize;
-    if handle == 0 {
-        return Default::default();
+pub fn physics(owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
+    let Some(physics) = owner.try_physics() else { return Default::default() };
+    let worker = physics.worker();
+    let status = gc::records::PhysicsStatus::sample(&worker.shared.clock);
+    EeSimDriverPhysics {
+        present: true,
+        timer_running: worker.rts.timer_running(),
+        game_over: status.game_over,
+        game_ms: status.game_ms,
+        pt: status.ticks,
     }
-    gc::records::with_physics(handle, |object| {
-        let status = gc::records::PhysicsStatus::sample(&object.shared.clock);
-        EeSimDriverPhysics {
-            present: true,
-            timer_running: object.rts.timer_running(),
-            game_over: status.game_over,
-            game_ms: status.game_ms,
-            pt: status.ticks,
-        }
-    })
 }
 
 /// The scenario editor on top with a map.

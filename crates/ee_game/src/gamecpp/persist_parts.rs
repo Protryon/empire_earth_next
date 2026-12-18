@@ -111,11 +111,6 @@ fn verify(ok: bool, line: u32, expression: &CStr) {
     }
 }
 
-/// `gPhysics`.
-fn physics() -> usize {
-    super::globals::get!(gPhysics).expose_provenance()
-}
-
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
 fn pph_from_world(helper: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let found: Vec<P> = (0..17).map(|i| crate::gamecpp::records::player_at(shared, i)).filter(|&pl| pl != 0).collect();
@@ -779,7 +774,8 @@ pub(super) fn pmh_load(
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let v = match physics::load_multiplayer(physics(), file.0, (major, minor), destination.session, sim_world) {
+    let Some(physics) = destination.owner.try_physics() else { return ee_base::fs::Error::Failed.code() };
+    let v = match physics::load_multiplayer(physics.worker(), file.0, (major, minor), destination.session, sim_world) {
         Ok(counters) => counters,
         Err(status) => return status,
     };
@@ -796,7 +792,13 @@ pub(super) fn pmh_load(
 
 /// `EEPMultiplayerHelper::Save`: the physics state and the server's or client's network tick counters (nothing for
 /// versions up to 0.12); the first write error.
-pub fn pmh_save(major: u32, minor: u32, file: Pf, sim_world: &mut ee_sim::World) -> i32 {
+pub(super) fn pmh_save(
+    worker: Option<&physics::Physics>,
+    major: u32,
+    minor: u32,
+    file: Pf,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     if major <= 0 && minor <= 12 {
         return PF_OK as i32;
     }
@@ -816,8 +818,8 @@ pub fn pmh_save(major: u32, minor: u32, file: Pf, sim_world: &mut ee_sim::World)
         // (no live client: the tick a game starts at)
         v[2] = comms.client.and_then(|c| c.current_physics_tick()).unwrap_or(0);
     }
-    // SAFETY: as Load's (EEPhysics::Save)
-    let mut r = physics::physics_save(physics(), file.0, sim_world) as i64;
+    let Some(worker) = worker else { return ee_base::fs::Error::Failed.code() };
+    let mut r = physics::physics_save(worker.worker(), file.0, sim_world) as i64;
     for &x in v.iter() {
         if r != PF_OK {
             return r as i32;

@@ -121,17 +121,13 @@ pub(crate) fn continents_shutdown(_owner: &crate::sim_world::WorldCell, sim_worl
 /// A retained network packet must never change a replacement game's
 /// multiplier or borrow its worker's rate.
 pub(crate) fn set_game_speed(
+    owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     speed: ee_sim::netmsg::bodies::GameSpeed,
     sim_world: &mut ee_sim::World,
 ) {
-    let worker = super::globals::get!(gPhysics) as P;
-    if worker == 0 {
-        return;
-    }
-    let Some(rate) = rec::with_physics(worker, |worker| receiver_rate(session, worker)) else {
-        return;
-    };
+    let Some(worker) = owner.try_physics() else { return };
+    let Some(rate) = receiver_rate(session, worker.worker()) else { return };
     ({
         let world = &mut *sim_world;
         rec::with_world_rts_mut(session, |header| speed.apply_live(world, session, rate, header));

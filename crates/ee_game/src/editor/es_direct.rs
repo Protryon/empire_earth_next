@@ -274,9 +274,8 @@ pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
 
 // ---- other Rust calls
 
-/// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
-pub fn physics_post(message: u32) {
-    crate::gamecpp::msg_direct::physics_post(message);
+pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::msg_direct::physics_post(owner, message);
 }
 
 pub fn rc_mip_filter(mode: u32) {
@@ -1310,9 +1309,8 @@ fn now() -> V<'static> {
     V::integer(i64::from(ee_base::time::current_time()))
 }
 
-/// `gPhysics->mGameTime`.
-fn game_time_value() -> V<'static> {
-    V::integer(records::physics_status().map_or(0, |status| i64::from(status.game_ms)))
+fn game_time_value(world: &ee_sim::World) -> V<'static> {
+    V::integer(i64::from(records::PhysicsStatus::sample(&world.shared.clock).game_ms))
 }
 
 /// A `(long)` of a 64-bit argument (32 bits on Windows).
@@ -1328,12 +1326,12 @@ pub fn send_cheat(code: std::num::NonZeroI32, parameter: i32) {
     send_record(M::kMessageCheatCode, &[long(i64::from(code.get())), long(i64::from(parameter))]);
 }
 
-pub fn send_enter_shift() {
-    send_record(M::kMessageEnterShiftMode, &[game_time_value()]);
+pub fn send_enter_shift(world: &ee_sim::World) {
+    send_record(M::kMessageEnterShiftMode, &[game_time_value(world)]);
 }
 
-pub fn send_exit_shift() {
-    send_record(M::kMessageExitShiftMode, &[game_time_value()]);
+pub fn send_exit_shift(world: &ee_sim::World) {
+    send_record(M::kMessageExitShiftMode, &[game_time_value(world)]);
 }
 
 pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {

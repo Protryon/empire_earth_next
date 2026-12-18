@@ -680,22 +680,6 @@ pub fn town<'a>(t: P) -> &'a EeTownFields {
     &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
 }
 
-/// Run `f` with a live physics object, by shared reference.
-pub fn with_physics<R>(physics: P, f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
-    assert_ne!(physics, 0, "a live physics");
-    // SAFETY: `physics` is the address `new_physics` published (`gPhysics`, or the worker's parameter): an Arc
-    // retained by both the worker and the shutdown callback until the loop exits and the global clears. Only shared
-    // references to it are ever made, and every member the UI and the worker change is an atomic or behind a lock
-    // (`Plain`, `Slot`, `Mutex`), so this borrow, nested or on two threads at once, aliases no `&mut`; it cannot
-    // outlive `f`.
-    f(unsafe { &*core::ptr::with_exposed_provenance::<crate::physics::EePhysicsObject>(physics) })
-}
-
-/// [`with_physics`] on `gPhysics`.
-pub fn with_g_physics<R>(f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
-    with_physics(super::globals::get!(gPhysics) as P, f)
-}
-
 /// Driver, UI and log fields from one read. These callers can run during
 /// setup or shutdown, when a worker exists but its clock is unpublished.
 #[derive(Clone, Copy)]
@@ -718,11 +702,6 @@ impl PhysicsStatus {
             game_clock: saved.mGameClock,
         }
     }
-}
-
-pub(crate) fn physics_status() -> Option<PhysicsStatus> {
-    let handle = super::globals::get!(gPhysics) as P;
-    (handle != 0).then(|| with_physics(handle, |o| PhysicsStatus::sample(&o.shared.clock)))
 }
 
 /// Access the current HUD only for the duration of the field operation.

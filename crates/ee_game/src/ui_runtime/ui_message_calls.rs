@@ -63,11 +63,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
         EE_SCREENS_UI_OP_ERROR_CALLBACK => c.uim_error_callback(p, sim_world),
         EE_SCREENS_UI_OP_DELETE_FORM => c.uim_delete_form(p, sim_world),
         EE_SCREENS_UI_OP_DELETE_ERROR_DATA => c.uim_delete_error_data(p),
-        EE_SCREENS_UI_OP_SHOW_INFORMATION => {
-            let main = main_form(c);
-            c.uim_show_information(main, p, sim_world);
-        }
-        EE_SCREENS_UI_OP_DELETE_DIALOG => c.uim_delete_dialog(p),
         EE_SCREENS_UI_OP_UPDATE_ICON_BAR => {
             let main = main_form(c);
             c.hud_update(main, HudUpdate::IconBar, sim_world);

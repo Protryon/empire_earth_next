@@ -107,7 +107,7 @@ impl GaCpp for CommandContext<'_> {
             EE_SCREENS_GAH_E_CLOSE => {
                 let _ = file.close();
             }
-            _ => return crate::gamecpp::game_actions_cpp_host::ga_file(key, r, file, other, sim_world),
+            _ => return crate::gamecpp::game_actions_cpp_host::ga_file(self.owner, key, r, file, other, sim_world),
         }
         0
     }
@@ -142,7 +142,7 @@ fn record_case(
     use ee_sim::units::{group_host::GameGroups, group_obj};
     use ee_sim::world::view::{ClassView, TileView};
 
-    // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
+    // These operations do not require a loaded world view.
     match key {
         EE_SCREENS_GA_OP_MOUSE_FROZEN => return Some(crate::rts::mouse::with(|m| m.frozen()).unwrap_or(false) as i64),
         EE_SCREENS_GAH_N_OPT_MULTI => {
@@ -154,7 +154,7 @@ fn record_case(
             return Some(0);
         }
         EE_SCREENS_GAH_E_NO_OWED => {
-            crate::gamecpp::records::with_g_physics(|o| o.rts.clear_ticks_owed());
+            screen.action_owner().physics().worker().rts.clear_ticks_owed();
             return Some(0);
         }
         _ => {}
@@ -833,7 +833,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_RUN_OWED => {
-            crate::physics::Physics::current().run_owed_ticks();
+            screen.action_owner().physics().run_owed_ticks();
             0
         }
         EE_SCREENS_GAH_N_RESET_FAST => {
@@ -841,7 +841,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES => {
-            crate::physics::Physics::current().clear_server_messages();
+            screen.action_owner().physics().clear_server_messages();
             0
         }
         EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {

@@ -227,8 +227,10 @@ impl Network<'_> {
             Some(AcceptedEdit::Unload(input)) => input.apply(self.owner, sim_world),
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner, sim_world),
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared, sim_world),
-            Some(AcceptedEdit::Daylight(input)) => crate::physics::post_daylight(input),
-            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(self.shared, input, sim_world),
+            Some(AcceptedEdit::Daylight(input)) => self.owner.physics().post_daylight(input),
+            Some(AcceptedEdit::Speed(input)) => {
+                super::app_direct::set_game_speed(self.owner, self.shared, input, sim_world)
+            }
             Some(AcceptedEdit::Cheat(input)) => {
                 if let Some(plan) = {
                     let world = &*sim_world;

@@ -217,12 +217,6 @@ pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, text);
 }
 
-pub(crate) fn uim_delete_dialog(dialog: usize) {
-    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ui.release_dialog(dialog);
-    }
-}
-
 // ---- the call records' held texts: a system chat line, the length, the suffix
 
 /// `gUserInterface->AddChatLogEntry(text, 0)` (a white system line, posted).

@@ -65,7 +65,7 @@ impl CheatHost for Host<'_> {
 }
 
 pub(super) fn apply(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     mut plan: CheatPlan,
     recording: &Recording,
     sim_world: &mut ee_sim::World,
@@ -80,7 +80,7 @@ pub(super) fn apply(
                 super::net::global().local_input(message, 0xff).ok();
             }
             CheatOutput::EndGame { victory } => {
-                crate::physics::Physics::current().end_game(victory, sim_world);
+                owner.physics().end_game(victory, sim_world);
             }
         }
     }
@@ -112,7 +112,7 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
     *super::records::at_head_mut::<*const EeAppCheats>(super::globals::get!(gCheatCodes) as usize, 0)
 }
 
-struct SweepHost<'a>(&'a Recording, &'a dyn ee_sim::world::game_hooks::GameWorld);
+struct SweepHost<'a>(&'a Recording, &'a crate::sim_world::WorldCell);
 
 impl CheatSweepHost for SweepHost<'_> {
     fn append_players(
@@ -162,7 +162,7 @@ impl CheatSweepHost for SweepHost<'_> {
 
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
 pub fn ee_gamecpp_capture_cheat_sweep(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     world: Option<ee_sim::world::WorldView<'_>>,
     recording: &Recording,
     sim_world: &mut ee_sim::World,

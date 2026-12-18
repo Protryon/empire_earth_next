@@ -87,9 +87,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_GAME_MG_SHIFT => {
             if a != 0 {
-                c.send_enter_shift();
+                c.send_enter_shift(sim_world);
             } else {
-                c.send_exit_shift();
+                c.send_exit_shift(sim_world);
             }
             0
         }
@@ -100,7 +100,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.sc_mg_clear_ghosts(form, sim_world);
             c.protocol_load();
             c.world_move_player_to_editor(sim_world);
-            c.physics_post(0x402);
+            c.physics_post(0x402, world_cell);
             let r = c.post_enter_scenario_editor();
             c.post_pause_information(true);
             r as u32

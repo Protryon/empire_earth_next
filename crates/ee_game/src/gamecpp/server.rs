@@ -186,7 +186,14 @@ impl SessHost for session_objs::Frame {
             Lock::Removal => SessionLock::Attempt,
             Lock::FastSelection => SessionLock::Fast,
             Lock::PhysicsQueue => {
-                let sec = super::records::with_g_physics(|o| o.rts.mServerMessageQueueLock.get())
+                let sec = self
+                    .owner()
+                    .expect("live session owner")
+                    .physics()
+                    .worker()
+                    .rts
+                    .mServerMessageQueueLock
+                    .get()
                     .expect("live server queue lock");
                 if on {
                     sec.enter();
@@ -399,7 +406,10 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn queue(&mut self, m: u64) {
-        crate::rts::physics::server_queue_push(super::globals::get!(gPhysics) as usize, m as usize);
+        crate::rts::physics::server_queue_push(
+            self.owner().expect("live session owner").physics().worker(),
+            m as usize,
+        );
     }
     fn log_response(&mut self, m: u64) {
         if let Some(s) = n(self).server {
@@ -624,8 +634,10 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn start_physics(&mut self, sim_world: &mut ee_sim::World) {
-        super::msg_direct::physics_post(0x404);
-        while !crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
+        let owner = self.owner().expect("live session owner");
+        let physics = owner.physics();
+        super::msg_direct::physics_post(owner, 0x404);
+        while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }
         super::msg_direct::main_form_set_ui_state(0, sim_world);

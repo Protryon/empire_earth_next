@@ -239,7 +239,7 @@ pub const EE_FIXTURE_STATE_UI: i64 = 32;
 pub const EE_FIXTURE_STATE_LOBBY: i64 = 64;
 pub const EE_FIXTURE_STATE_UI_MANAGER: i64 = 128;
 
-/// The state bits: 1 gPhysics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the
+/// The state bits: 1 session physics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the
 /// lobby open, 128 registered UI manager (0 in a unit test).
 pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
     #[cfg(not(test))]
@@ -248,7 +248,7 @@ pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
         let bit = |on: bool, b: i64| if on { b } else { 0 };
         let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock(sim_world);
         let keyboard = crate::input::input_direct::ui_has_keyboard();
-        bit(have!(gPhysics), EE_FIXTURE_STATE_PHYSICS)
+        bit(fixture_owner.try_physics().is_some(), EE_FIXTURE_STATE_PHYSICS)
             | bit(map != 0, EE_FIXTURE_STATE_MAP)
             | bit(lock_ready, EE_FIXTURE_STATE_LOCK)
             | bit(have!(gMouse), EE_FIXTURE_STATE_MOUSE)

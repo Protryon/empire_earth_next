@@ -384,7 +384,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             // back to the scenario editor from its single player test game: the simulation stopped, the editor
             // posted
-            c.physics_post(0x402);
+            c.physics_post(0x402, world_cell);
             c.post_enter_scenario_editor();
             c.post_pause_information(true);
             0

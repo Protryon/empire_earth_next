@@ -64,3 +64,9 @@ Focused tests include `pending_saved_games_belong_to_the_posting_ui`, `scalar_ui
 For payloads tied to a UI instance, `post_to` targets the retained owner. Dialog answers, capture requests, modal wakeups and editor quick loads first require an attached message thread. This prevents allocating or retaining a payload for a missing destination. The message thread accepts posts without a return code. Legacy host methods that return a status keep their zero success result.
 
 The encoding test covers every variant, including signed values, booleans and the argument slot used for dialog answers. `queued_signals_stay_with_the_selected_ui_in_order` exercises two scheduler queues without changing the game's global UI. Run `cargo test -p ee_game --lib ui_runtime::ui_objects` and `cargo test -p ee_game --lib ui_runtime::ui_thread`.
+
+## Physics ownership in the UI
+
+The game and editor pass their world owner to worker initialization, stop requests, timer polling and pending tick operations. The HUD button clock and shift timestamps read the supplied simulation's shared clock. A HUD timer with a zero argument uses that same session's elapsed game time. Positive timer values are split directly.
+
+A scenario dialog carries a weak reference to the worker that posted it. The receiving UI resolves its own queued message and hands the key and weak reference to the HUD timer together. Completion runs after releasing the mailbox. A retired worker can disappear while the message remains visible, and a late dismissal cannot reach its replacement. The UI queue and HUD timer tests cover message lifetime, replacement and worker release. The existing numeric stop and initialization messages remain at the worker queue boundary.

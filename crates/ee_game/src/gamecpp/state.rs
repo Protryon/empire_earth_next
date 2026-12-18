@@ -872,7 +872,7 @@ pub(crate) fn create(
     };
     let mut file = super::file_spec_new();
     initialize(state);
-    if crate::gamecpp::globals::have!(gPhysics) {
+    if owner.try_physics().is_some() {
         ({
             let world = &mut *sim_world;
             world.units_mut().set_pool_size(500, 40)

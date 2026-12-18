@@ -745,7 +745,7 @@ fn with_command(
             // savefile NAME: the body of the quick save NAME
             let name = x::hts(target().0, O::SaveTextName, 0, 1, &format!("EEQuickSave{w1}"), sim_world);
             out.push(format!("savefile {w1}"));
-            d::file_digest(&name, out, sim_world);
+            d::file_digest(target().0, &name, out, sim_world);
         }),
         "elevfile" => Box::new(|out, _| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
@@ -898,7 +898,7 @@ fn with_command(
         "editorsave" => Box::new(|out, sim_world| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
             out.push("editorsave".into());
-            d::file_digest(&ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
+            d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
         }),
         "trigger" => {
             Box::new(|_, sim_world| x::trigger_call(TriggerCommand::ShowTab((0x7d0 + l(1)) as u32), sim_world))
@@ -2078,7 +2078,7 @@ fn with_command(
         "digest" => Box::new(|out, sim_world| {
             // the world flushed first: the physics thread flushes it on its own clock otherwise
             ee_sim::app::active::flush_world(target().0, sim_world);
-            d::digest(w1, out, sim_world);
+            d::digest(target().0, w1, out, sim_world);
         }),
         _ => return Step::Unknown,
     };

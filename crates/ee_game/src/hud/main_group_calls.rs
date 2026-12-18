@@ -85,6 +85,7 @@ pub(crate) fn call(
                 b as u32,
                 EeScreensShimULongOut::of(&mut minutes),
                 EeScreensShimULongOut::of(&mut seconds),
+                sim_world,
             );
             let text = format!("{minutes}:{seconds:02}");
             c.mg_show(group, a as u32);

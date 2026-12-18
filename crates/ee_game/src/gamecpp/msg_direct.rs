@@ -167,31 +167,25 @@ pub(crate) fn fast_selection_lock(enter: bool) {
 
 // ---- the threads (the physics', the graphics', the data preloading's)
 
-/// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
-pub(crate) fn physics_post(message: u32) {
-    if let Some(thread) = records::with_g_physics(|o| o.rts.mThread.get()) {
+pub(crate) fn physics_post(owner: &crate::sim_world::WorldCell, message: u32) {
+    if let Some(thread) = owner.physics().worker().rts.mThread.get() {
         thread.post(message, 0, 0, true);
     }
 }
 
-/// `gPhysics->SetSlowPlayback(slow)`: stored, then the speed set again.
 pub(crate) fn physics_set_slow_playback(
+    owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     slow: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let physics = get!(gPhysics) as usize;
-    if physics == 0 {
-        return;
-    }
-    let admitted = records::with_physics(physics, |worker| {
-        admit_playback(worker, session, slow).then(|| (worker.owner, worker.rts.mSpeed.get()))
-    });
-    if let Some((owner, interval)) = admitted {
+    let Some(physics) = owner.try_physics() else { return };
+    let worker = physics.worker();
+    if admit_playback(worker, session, slow) {
         #[cfg(not(test))]
-        crate::physics::set_frame_rate(physics, owner, session, interval, sim_world);
+        crate::physics::set_frame_rate(worker, owner, session, session.clock.timer_seconds(), sim_world);
         #[cfg(test)]
-        let _ = (owner, interval);
+        let _ = sim_world;
     }
 }
 

@@ -20,9 +20,9 @@ use crate::gamecpp::records::{read_unit_in, UnitKey};
 #[derive(Clone, Copy)]
 pub struct EeSimDriverCombatSweep<'a> {
     pub recording: &'a capture::Recording,
-    /// `gPhysics->mTickTimeMs`
+    /// Tick duration in milliseconds from the session clock.
     pub tick_ms: i32,
-    /// `gPhysics->mTickSeconds`
+    /// Tick duration in seconds from the same clock sample.
     pub tick_seconds: f32,
     /// `EEGetRules().mCombat.mRegenerationInterval`
     pub regeneration_interval: i32,

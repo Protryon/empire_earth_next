@@ -220,7 +220,7 @@ pub(super) fn take_world(handle: P) -> SavedWorld {
 
 /// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
 /// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; live camera when saving, empty when loading) and the
-/// multiplayer (`EEPMultiplayerHelper`: its tag alone).
+/// multiplayer chunk with its session worker.
 pub fn new_seed(value: u32) -> P {
     Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as i32, value: AtomicU32::new(value) })) as P
 }
@@ -240,8 +240,14 @@ pub fn new_world(
     };
     Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as i32, snapshot: Mutex::new(snapshot), source })) as P
 }
-pub fn new_multiplayer() -> P {
-    Box::into_raw(Box::new(PS_TAG_MULTIPLAYER as i32)) as P
+#[repr(C)]
+struct MultiplayerChunk {
+    tag: i32,
+    physics: Option<crate::physics::Physics>,
+}
+
+pub(super) fn new_multiplayer(physics: Option<crate::physics::Physics>) -> P {
+    Box::into_raw(Box::new(MultiplayerChunk { tag: PS_TAG_MULTIPLAYER as i32, physics })) as P
 }
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
@@ -318,7 +324,7 @@ impl ChunkKind {
             Self::Camera => new_camera(Ge3DPoint::default()),
             Self::Players => super::persist_parts::new_players(None),
             Self::World => new_world(None),
-            Self::Multiplayer => new_multiplayer(),
+            Self::Multiplayer => new_multiplayer(None),
             Self::Calamities => super::persist_parts::new_calamities(),
             Self::Object(kind) => {
                 let owner = destination.owner;
@@ -423,7 +429,9 @@ impl ChunkKind {
                 let saved = chunk.snapshot().clone();
                 persist_world::save(&saved, major, minor, file, chunk.source, world)
             }
-            Self::Multiplayer => parts::pmh_save(major, minor, Pf(file), world),
+            Self::Multiplayer => {
+                parts::pmh_save(chunk::<MultiplayerChunk>(p).physics.as_ref(), major, minor, Pf(file), world)
+            }
             Self::Calamities => parts::pch_save(p, major, minor, Pf(file), world),
             Self::Object(kind) => {
                 let chunk = chunk::<ObjectChunk>(p);
@@ -517,7 +525,7 @@ pub(crate) fn delete_handle(p: P, world: &mut ee_sim::World) {
         ChunkKind::Object(_) => super::take_boxed::<ObjectChunk>(p).release(world),
         ChunkKind::Players => super::persist_parts::delete_players(p),
         ChunkKind::World => drop(super::take_boxed::<WorldChunk>(p)),
-        ChunkKind::Multiplayer => drop(super::take_boxed::<i32>(p)),
+        ChunkKind::Multiplayer => drop(super::take_boxed::<MultiplayerChunk>(p)),
         ChunkKind::Calamities => super::persist_parts::delete_calamities(p),
     }
 }

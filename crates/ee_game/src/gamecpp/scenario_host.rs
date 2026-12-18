@@ -12,7 +12,7 @@ use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{player_at, rts};
-use crate::gamecpp::{wstr, P};
+use crate::gamecpp::wstr;
 
 pub(crate) fn camera_move_to(
     unit_a: usize,
@@ -315,7 +315,7 @@ pub(crate) fn update_manager(
         view.game_speed(),
         shared.clock.saved().mTickSeconds,
     )
-    .with_physics(scenario_physics())
+    .with_physics(scenario_physics(owner))
     .with_sound_prefix(&prefix);
     loop {
         match round.run(sim_world) {
@@ -347,15 +347,15 @@ pub(crate) fn release_media(
     }
 }
 
-pub(crate) fn scenario_physics() -> ee_sim::scenario::entry::ScenarioPhysics {
-    let physics = g::get!(gPhysics) as P;
-    if physics == 0 {
+fn scenario_physics(owner: &crate::sim_world::WorldCell) -> ee_sim::scenario::entry::ScenarioPhysics {
+    let Some(physics) = owner.try_physics() else {
         return Default::default();
+    };
+    let worker = physics.worker();
+    ee_sim::scenario::entry::ScenarioPhysics {
+        ticks_per_second: worker.rts.mTicksPerSecond.get(),
+        processed: worker.members.mInputMessagesProcessed.get() as u32,
     }
-    super::records::with_physics(physics, |o| ee_sim::scenario::entry::ScenarioPhysics {
-        ticks_per_second: o.rts.mTicksPerSecond.get(),
-        processed: o.members.mInputMessagesProcessed.get() as u32,
-    })
 }
 
 pub(crate) fn prepare_and_apply_pending(
@@ -367,7 +367,7 @@ pub(crate) fn prepare_and_apply_pending(
 ) {
     let prefix = sound_prefix(view);
     let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared)
-        .with_physics(scenario_physics())
+        .with_physics(scenario_physics(owner))
         .with_sound_prefix(&prefix);
     if prepare {
         release_media(owner, startup.prepare_media(), sim_world);

@@ -382,7 +382,7 @@ fn load_or_save_game(m: P, sim_world: &mut ee_sim::World, world_cell: &'static c
             s.log_response(response).ok();
         }
     } else {
-        crate::physics::Physics::current().queue_message(m);
+        world_cell.physics().queue_message(m);
         res(&format, IDS_SAVING_GAME_AS);
         format_s(text.0, format.0, &super::mrecord::string(m));
         chat(text.0, 0);
@@ -727,7 +727,7 @@ pub fn msg_world_act(
     m: P,
     command: WorldCommand,
     shared: &ee_sim::world::game_hooks::SharedWorld,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) {
     match command {
@@ -754,7 +754,7 @@ pub fn msg_world_act(
         WorldCommand::RecordFrames { slow } => {
             // slow or normal playback
             md::graphics_post_flag_5b(slow);
-            md::physics_set_slow_playback(shared, slow, sim_world);
+            md::physics_set_slow_playback(owner, shared, slow, sim_world);
             if let Some(client) = super::net::global().client {
                 if slow {
                     client.set_slow_playback().ok();
@@ -842,7 +842,7 @@ pub fn msg_world_act(
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
             crate::game_log::ee_game_log_chat(
-                &shared.log,
+                shared,
                 super::records::player_rts(sender as P, sim_world).mPlayerID as u32,
                 &text,
             );

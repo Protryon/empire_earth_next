@@ -117,6 +117,22 @@ pub(crate) fn ui_message(
     let game = &mut GameHost(owner);
 
     Some(match op {
+        EE_SCREENS_UI_OP_SHOW_INFORMATION => {
+            let key = a as usize;
+            if let Some(dialog) = owner.queued_dialog(key) {
+                crate::ui_host::ui15a_direct::uim_show_information(
+                    ui_objects::main_game_form().expose_provenance(),
+                    key,
+                    dialog,
+                    sim_world,
+                );
+            }
+            0
+        }
+        EE_SCREENS_UI_OP_DELETE_DIALOG => {
+            owner.release_dialog(a as usize);
+            0
+        }
         EE_SCREENS_UI_OP_PROCESS_EVENT => {
             if let Some(event) = UI.matching(ui.cast()).and_then(|rec| rec.take_event(a as usize)) {
                 event.process(0, b as usize, sim_world);

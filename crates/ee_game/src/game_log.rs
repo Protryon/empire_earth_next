@@ -19,12 +19,6 @@ fn wide_text(member: P) -> String {
     String::from_utf8_lossy(&crate::gamecpp::preferences::get_text(member, true)).into_owned()
 }
 
-/// The physics' game time and game over (0, false without the physics).
-fn physics() -> (u64, bool) {
-    crate::gamecpp::records::physics_status()
-        .map_or((0, false), |status| (u64::from(status.game_ms as u32), status.game_over))
-}
-
 /// The log's file name in local time: "/game-%Y%m%d-%H%M%S.log".
 pub fn file_name(t: &ee_base::plat_core::time::DateTime) -> String {
     format!("/game-{:04}{:02}{:02}-{:02}{:02}{:02}.log", t.year, t.month, t.day, t.hour, t.minute, t.second)
@@ -354,7 +348,7 @@ pub fn ee_game_log_tick(
             l.state.epoch[i] = e;
         }
     }
-    if physics().1 && !l.state.ended {
+    if crate::gamecpp::records::PhysicsStatus::sample(&sim_world.shared.clock).game_over && !l.state.ended {
         // the game's result: a last sample and the end line
         sample(owner, &mut l, world, time, &epochs, sim_world);
         l.write(&format!("EE-GAME {time} p0 end result=over\n"));
@@ -379,18 +373,37 @@ fn chat_text(bytes: &[u8]) -> String {
 }
 
 /// Record an in-game chat message as a single line.
-pub fn ee_game_log_chat(log: &GameLog, player: u32, bytes: &[u8]) {
-    let mut l = log.writer();
+pub fn ee_game_log_chat(shared: &ee_sim::world::game_hooks::SharedWorld, player: u32, bytes: &[u8]) {
+    let mut l = shared.log.writer();
     if !l.is_open() {
         return;
     }
     let text = chat_text(bytes);
-    l.write(&format!("EE-GAME {} p{player} chat text={text}\n", physics().0));
+    let time = crate::gamecpp::records::PhysicsStatus::sample(&shared.clock).game_ms as u32;
+    l.write(&format!("EE-GAME {time} p{player} chat text={text}\n"));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_uses_the_clock_of_the_session_writing_the_line() {
+        use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+        let mut first = ee_sim::World::new();
+        let mut other = ee_sim::World::new();
+        first.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 123, ..Default::default() });
+        other.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 456, ..Default::default() });
+        let path = std::env::temp_dir().join(format!("ee-chat-{}.log", std::process::id()));
+        let file = std::fs::File::create_new(&path).unwrap();
+        first.shared.log.writer().open(file);
+        ee_game_log_chat(&other.shared, 1, b"elsewhere");
+        ee_game_log_chat(&first.shared, 2, b"here");
+        first.shared.log.writer().close();
+        let line = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(line.lines().collect::<Vec<_>>(), ["EE-GAME 123 p2 chat text=here"]);
+    }
 
     #[test]
     fn chat_stays_on_one_line_and_preserves_the_legacy_text_rules() {

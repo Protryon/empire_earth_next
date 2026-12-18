@@ -726,11 +726,7 @@ pub(super) fn rc_fill(
     if !rfil::active() {
         return;
     }
-    let ticks = if super::globals::have!(gPhysics) {
-        (crate::gamecpp::records::with_g_physics(|o| o.rts.mTicksRun.get()) as i64) as u32
-    } else {
-        0
-    };
+    let ticks = owner.try_physics().map_or(0, |physics| physics.worker().rts.mTicksRun.get());
     let world_transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })

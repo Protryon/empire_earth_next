@@ -70,15 +70,10 @@ fn selection_text(s: Option<u32>) -> String {
 
 // ------------------------------------------------------------------------------------------------ the save
 
-/// The save's chunk objects (BuildSaveGameChunks: gamecpp persist_save.rs), each deleted after its line.
-fn chunk_list(sim_world: &ee_sim::World) -> Vec<usize> {
-    crate::gamecpp::persist_save::build_chunks(sim_world)
-}
-
 /// The save's body: the game's save chunks (each written as WriteSaveGameChunks writes it) -> one line per chunk:
 /// its tag, length and hash. The header (the date, the time) is not written.
-pub fn save_digest(out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
-    for persistent in chunk_list(sim_world) {
+pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+    for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
         let result = chunk.write_persistent(persistent, file.handle(), sim_world);
@@ -92,7 +87,12 @@ pub fn save_digest(out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
 
 /// A saved file's chunks: the file read whole, its header loaded, then each chunk as written (tags in the order of
 /// the save's list).
-pub fn file_digest(name: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+pub fn file_digest(
+    owner: &crate::sim_world::WorldCell,
+    name: &str,
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
     let spec = x::scenario_spec(name);
     if crate::gamecpp::db_text::file_open_read(spec).is_err() {
         out.push("  missing".into());
@@ -113,7 +113,7 @@ pub fn file_digest(name: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::Wo
         return;
     }
     let length = file.contents().len() as u32;
-    for persistent in chunk_list(sim_world) {
+    for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let start = x::mem_position(memory);
         let mut chunk = gc::persist_save::Chunk::new();
         let read = if (start as u32) < length { chunk.load_from_file(memory) } else { 9 };
@@ -138,7 +138,7 @@ pub fn selection_line(sim_world: &ee_sim::World) -> String {
 
 /// The world as the editor left it: the map's tiles and mesh, every player's units, the editor's selection and paint
 /// area, the save's body. Under the world's write lock (a step).
-pub fn digest(label: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+pub fn digest(owner: &crate::sim_world::WorldCell, label: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
     out.push(format!("digest {label}"));
     if !crate::sim_world::WorldScope::borrowed(sim_world, None)
         .apply(|scope| super::digest::world_digest(scope.token(), out))
@@ -147,7 +147,7 @@ pub fn digest(label: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World)
     }
     out.push(selection_line(sim_world));
     out.push(format!("  paint area {}", rect_text(x::editor_snapshot().brush.rect)));
-    save_digest(out, sim_world);
+    save_digest(owner, out, sim_world);
 }
 
 // ------------------------------------------------------------------------------------------------ the scenario lists

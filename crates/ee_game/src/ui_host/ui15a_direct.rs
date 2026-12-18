@@ -19,7 +19,6 @@ use ee_sim::units::player_civ::EeGameCivFields;
 use crate::commands::game_actions::ActionKind;
 use crate::editor::es_direct;
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
-use crate::gamecpp::globals::get;
 use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, net, options, persist_save, records as r, server_direct, startup, wstr};
 use crate::hud::main_form_ffi;
@@ -1329,7 +1328,8 @@ pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64, s
 }
 
 pub(crate) fn mf_text_time(call: &mut FormCallHead) {
-    let time = crate::physics::physics_time_string(get!(gPhysics) as usize);
+    let owner = call.owner.or(call.scope.owner).expect("HUD clock requires a world");
+    let time = crate::physics::physics_time_string(owner.physics().worker());
     call.text.assign_bytes(time.as_bytes());
 }
 
@@ -1743,9 +1743,8 @@ pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::s
     crate::gamecpp::app_direct::path_manager_call(2, sim_world, world_cell);
 }
 
-/// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
-pub(crate) fn ug_physics_post(message: u64) {
-    es_direct::physics_post(message as u32);
+pub(crate) fn ug_physics_post(message: u64, owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::msg_direct::physics_post(owner, message as u32);
 }
 
 fn scenario_extension() -> Vec<u8> {
@@ -1841,13 +1840,17 @@ pub(crate) fn uim_verify(line: u32) {
 }
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
-pub(crate) fn uim_show_information(main: usize, info: usize, sim_world: &mut ee_sim::World) {
-    let Some(message) = crate::ui_runtime::ui_objects::ui().and_then(|ui| ui.dialog(info)) else { return };
-    crate::iced_ui::hud_model::dialog::select(info);
+pub(crate) fn uim_show_information(
+    main: usize,
+    info: usize,
+    dialog: crate::ui_runtime::ui_objects::QueuedDialog,
+    sim_world: &mut ee_sim::World,
+) {
+    crate::iced_ui::hud_model::dialog::select(info, dialog.worker);
     crate::ui_host::ui14a_direct::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
         main as usize,
-        |fc| fc.mMessage = Some(message),
+        |fc| fc.mMessage = Some(dialog.message),
         |call| crate::hud::main_form_ffi::ee_screens_main_form_show_information(call, sim_world),
     );
 }

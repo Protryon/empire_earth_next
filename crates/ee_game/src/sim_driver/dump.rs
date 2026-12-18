@@ -57,7 +57,6 @@ pub fn hexf(v: f64) -> String {
 }
 
 pub(super) struct Checksum {
-    owner: &'static crate::sim_world::WorldCell,
     pub text: String,
     game_clock: f32,
     tick_random: i32,
@@ -70,17 +69,12 @@ pub(super) struct Checksum {
 ///   pt=<ticks done> tick=<current tick> ms=<game ms> rng=<physics random seed>
 ///   oos=<GetOutOfSynchChecksum(kChecksumFlags)> units=<count>/<sum of GetChecksum(3)> ai=<EECPOutOfSynchChecksum>
 ///   inputs=<user inputs executed>
-pub(super) fn checksum(sim_world: &mut ee_sim::World) -> Option<Checksum> {
-    let handle = gc::globals::get!(gPhysics);
-    if handle.is_null() {
-        return None;
-    }
-    // The driver holds the game lock. Release the physics object borrow
-    // before any engine checksum callbacks.
-    let (owner, saved) =
-        gc::records::with_physics(handle as usize, |o| (o.owner, o.members.mLastOutOfSynchChecksum.get()));
-    let checksum = crate::physics::Physics::from_worker(handle as usize).checksum(false, CHECKSUM_FLAGS, sim_world);
-    gc::records::with_physics(handle as usize, |o| o.members.mLastOutOfSynchChecksum.set(saved));
+pub(super) fn checksum(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> Option<Checksum> {
+    let receiver = owner.try_physics()?;
+    // Do not carry a worker borrow through the engine checksum callbacks.
+    let saved = receiver.worker().members.mLastOutOfSynchChecksum.get();
+    let checksum = receiver.checksum(false, CHECKSUM_FLAGS, sim_world);
+    receiver.worker().members.mLastOutOfSynchChecksum.set(saved);
     let (units, count, physics, ai, seed) = {
         let world = &*sim_world;
         let (count, sum) = ee_sim::units::sync_checksum::placed_units(world);
@@ -96,10 +90,9 @@ pub(super) fn checksum(sim_world: &mut ee_sim::World) -> Option<Checksum> {
         count,
         x8(i64::from(units)),
         x8(i64::from(ai)),
-        gc::records::with_physics(handle as usize, |o| o.members.mInputMessagesProcessed.get()),
+        receiver.worker().members.mInputMessagesProcessed.get(),
     );
     Some(Checksum {
-        owner,
         text,
         game_clock: physics.mGameClock,
         tick_random: physics.mTickRandom,
@@ -347,10 +340,10 @@ fn f(op: O, p: usize, a: &[i64], sim_world: &ee_sim::World) -> String {
 
 /// --dump-at / --dump-load (TEST ONLY, the save/load fidelity hunt): the state the checksum line sums, item by item.
 /// Reads only (the goals' own out-of-synch checksums are read, as the checksum's flag 0x20 would).
-pub fn dump_state(path: &str, sim_world: &mut ee_sim::World) {
+pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World) {
     let Ok(file) = std::fs::File::create(path) else { return };
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
-    let Some(Checksum { owner, text, game_clock, tick_random, ticks_to_process }) = checksum(sim_world) else { return };
+    let Some(Checksum { text, game_clock, tick_random, ticks_to_process }) = checksum(owner, sim_world) else { return };
     o.push("STATE ");
     o.push(&text);
     o.push(&format!(
@@ -699,7 +692,8 @@ mod tests {
     #[test]
     fn checksum_without_a_live_physics_worker_reads_nothing() {
         let sim_world = &mut ee_sim::World::new();
-        assert!(checksum(sim_world).is_none());
+        let owner = crate::sim_world::WorldCell::isolated();
+        assert!(checksum(&owner, sim_world).is_none());
     }
 
     #[test]

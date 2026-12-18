@@ -130,6 +130,8 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
+    // Only clone or detach while holding this lock. Worker callbacks can re-enter the session.
+    physics: Mutex<Option<std::sync::Arc<crate::physics::EePhysicsObject>>>,
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     #[cfg(not(test))]
@@ -163,6 +165,29 @@ impl std::fmt::Debug for WorldCell {
 }
 
 impl WorldCell {
+    pub(crate) fn install_physics(&self, worker: &std::sync::Arc<crate::physics::EePhysicsObject>) {
+        assert!(std::ptr::eq(self, worker.owner));
+        assert!(std::sync::Arc::ptr_eq(&self.shared(), &worker.shared));
+        let mut slot = self.physics.lock().unwrap();
+        assert!(slot.is_none(), "session already has a physics worker");
+        *slot = Some(worker.clone());
+    }
+
+    pub(crate) fn detach_physics(&self, worker: &std::sync::Arc<crate::physics::EePhysicsObject>) {
+        let mut slot = self.physics.lock().unwrap();
+        if slot.as_ref().is_some_and(|current| std::sync::Arc::ptr_eq(current, worker)) {
+            *slot = None;
+        }
+    }
+
+    pub(crate) fn try_physics(&self) -> Option<crate::physics::Physics> {
+        self.physics.lock().unwrap().clone().map(crate::physics::Physics::from_worker)
+    }
+
+    pub(crate) fn physics(&self) -> crate::physics::Physics {
+        self.try_physics().expect("live session physics worker")
+    }
+
     pub(crate) fn route_dialog(&self, key: Option<usize>, id: ee_sim::scenario::round::DialogId) {
         *self.dialog.lock().unwrap() = key.map(|key| (key, id));
     }
@@ -213,6 +238,7 @@ impl WorldCell {
             llm: Default::default(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
+            physics: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
             order_capture: Default::default(),
@@ -243,6 +269,7 @@ impl WorldCell {
         let shared = access.shared();
         Self {
             voices: Default::default(),
+            physics: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
             order_capture: Default::default(),
@@ -1097,6 +1124,38 @@ mod tests {
         }
         exercise(&WorldCell::isolated(), sim_world);
         exercise(&WorldStore::default(), sim_world);
+    }
+
+    #[test]
+    fn delayed_detach_cannot_clear_another_worker_or_session() {
+        use std::sync::Arc;
+        fn worker(owner: &'static WorldCell) -> Arc<crate::physics::EePhysicsObject> {
+            Arc::new(crate::physics::EePhysicsObject {
+                owner,
+                shared: owner.shared(),
+                rts: Default::default(),
+                members: Default::default(),
+            })
+        }
+        let first = Box::leak(Box::new(WorldCell::isolated()));
+        let other = Box::leak(Box::new(WorldCell::isolated()));
+        let old = worker(first);
+        let independent = worker(other);
+        first.install_physics(&old);
+        other.install_physics(&independent);
+        let retained = first.physics();
+        first.detach_physics(&old);
+        assert!(first.try_physics().is_none());
+        let replacement = worker(first);
+        first.install_physics(&replacement);
+        first.detach_physics(&old);
+        retained.worker().members.mInputMessagesProcessed.set(7);
+        assert_eq!(first.physics().worker().members.mInputMessagesProcessed.get(), 0);
+        assert_eq!(other.physics().worker().members.mInputMessagesProcessed.get(), 0);
+        assert!(std::ptr::eq(first.physics().worker(), replacement.as_ref()));
+        assert!(std::ptr::eq(other.physics().worker(), independent.as_ref()));
+        first.detach_physics(&replacement);
+        other.detach_physics(&independent);
     }
 
     #[test]

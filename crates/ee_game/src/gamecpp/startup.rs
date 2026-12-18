@@ -266,9 +266,10 @@ fn pause_graphics() {
 }
 
 /// Stops the physics' timer (message 0x402) and waits for it.
-fn stop_physics_timer() {
-    super::msg_direct::physics_post(0x402);
-    while crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
+fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
+    let physics = owner.physics();
+    super::msg_direct::physics_post(owner, 0x402);
+    while physics.worker().rts.timer_running() {
         ee_base::plat_core::time::sleep(1);
     }
 }
@@ -536,9 +537,9 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
         game_timer().clone(),
         sim_world,
     );
-    crate::gamecpp::globals::set!(gPhysics, std::sync::Arc::as_ptr(&physics).cast_mut().cast());
+    owner.install_physics(&physics);
     sim_world.publish_clock();
-    verify(crate::gamecpp::globals::have!(gPhysics), 2026);
+    physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
     let preload = shared.preload.clone();
     register_shutdown(move |_| owner.command(|sim_world| stop_workers(owner, &preload, physics, sim_world)));
     crate::sim_world::set_enforce_guard(owner, true);
@@ -632,7 +633,7 @@ pub fn stop_sounds() {
 /// game state cleared under the world lock.
 pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     pause_graphics();
-    stop_physics_timer();
+    stop_physics_timer(owner);
     // The queue barrier below cannot wait on a second world writer.
     super::render_object::release_scene(owner, sim_world);
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
@@ -645,7 +646,7 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world(owner, sim_world);
     crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
-    crate::physics::Physics::current().post_init();
+    owner.physics().post_init();
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = false);
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
@@ -710,11 +711,10 @@ pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_w
 /// `kThreadMessageQuit`: every thread's message loop stops on it.
 const THREAD_MESSAGE_QUIT: u32 = 0x401;
 
-/// The physics' shutdown: its thread quits first (it drains its queue, which reads `gPhysics`), then `gPhysics` is
-/// set NULL, then the shutdown callback retires its reference.
-fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), delete: impl FnOnce()) {
+/// Drain queued work while the originating session can still reach its worker.
+fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: impl FnOnce()) {
     quit_thread();
-    clear_global();
+    detach();
     delete();
 }
 
@@ -727,17 +727,18 @@ pub fn stop_workers(
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
     sim_world: &mut ee_sim::World,
 ) {
-    stop_physics_timer();
+    stop_physics_timer(owner);
     super::comm_delete(false);
     pause_graphics();
     let thread = physics.rts.mThread.get().expect("live physics thread");
     let done = physics.rts.mThreadDone.get().expect("physics completion event");
+    let retiring = physics.clone();
     shut_down_physics(
         move || {
             thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
             done.wait();
         },
-        || crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut()),
+        || owner.detach_physics(&retiring),
         || physics.destroy(sim_world),
     );
     super::preload_shutdown(preload);
@@ -1693,8 +1694,7 @@ mod tests {
     }
 
     #[test]
-    fn the_physics_thread_quits_before_gphysics_goes() {
-        // wave 4 (b1b1c4d04) set gPhysics NULL before the thread quit; the thread's last queued messages read it
+    fn the_physics_thread_quits_before_detach() {
         let order = std::cell::RefCell::new(Vec::new());
         shut_down_physics(
             || order.borrow_mut().push("quit"),

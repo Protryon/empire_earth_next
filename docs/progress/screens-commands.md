@@ -57,7 +57,7 @@ The [post-game recording reader](../../crates/ee_game/src/menu/post_game/golden.
 
 ## Physics commands and worker delivery
 
-The game, UI, preload queue, and checksum driver now use methods on a nonzero `Physics` receiver. The scheduler invokes the Rust main loop directly. The receiver identifies an existing object and does not extend its lifetime. Startup still publishes its address for callers using the global slot. The main-thread entry points use `gPhysics` to obtain the receiver. Worker callbacks keep the supplied session address.
+A `Physics` sender holds an `Arc<EePhysicsObject>` belonging to one session. Synchronous code borrows that object's fields. The scheduler no longer transports or reconstructs a worker address. The session stores its worker under a short mutex. Lookup clones the reference and releases the mutex before any queue operations, frame guards or callbacks. Delayed HUD callbacks use a weak reference to the original worker so they cannot select a different session.
 
 `WorkerMessage` describes the game messages delivered by the scheduler. The dialog key and load/save request occupy the first payload word. Daylight changes still take effect in queue order. Unrecognized IDs continue to the RTS handler. Posting clones the thread handle before sending, preserving the no-op when the thread is absent. The old six-integer dispatch for thread posts and the untyped pointer forwards have been removed.
 
@@ -65,11 +65,11 @@ Focused checks include `worker_messages_keep_only_their_own_payloads`, `explicit
 
 ## Physics worker ownership
 
-The scheduler closure and the shutdown callback each own an `Arc<EePhysicsObject>`. Construction takes the session directly from the supplied world, initializes the save lock and signals the start event directly. The constructor no longer leaks a box, and shutdown no longer reconstructs one from a global address.
+Construction takes the session from the supplied world, initializes the save lock and starts the scheduler waiting on an event. Startup installs the worker on its owning `WorldCell` and publishes the clock before releasing that event. The worker borrows the long-lived cell and owns the shared state separately. The session clock supplies the current timer interval, game time and tick count. The old process-wide HUD time cache is gone.
 
-Quit still runs while the global slot is available to queued messages. Once the worker signals completion, shutdown clears the slot, retires the clock and releases the worker resources. The completion event is signaled inside the game loop's final record borrow. The scheduler keeps its reference until that borrow ends, so the shutdown callback can return first. The legacy address-based `with_physics` borrow still requires a live owner. The global slot alone cannot provide one.
+Quit runs while queued messages can still reach the worker. After its completion signal, shutdown detaches that specific worker, retires its clock, closes admission and releases pending messages. The scheduler holds a reference until it has returned from the loop. A delayed callback can retain the object, but sending through its retired queues cannot target a replacement worker.
 
-The tests `a_worker_can_return_after_the_shutdown_callback`, `the_physics_thread_quits_before_gphysics_goes` and `construction_makes_the_events_timer_thread_and_lock_in_order` cover lifetime, shutdown order and startup order.
+The tests `a_worker_can_return_after_the_shutdown_callback`, `the_physics_thread_quits_before_detach`, `delayed_detach_cannot_clear_another_worker_or_session` and `construction_makes_the_events_timer_thread_and_lock_in_order` cover lifetime and ordering.
 
 ## Physics queue and dispatch
 
@@ -77,4 +77,8 @@ The remaining 13 `EePhysCpp` operations and the six-integer argument buffer are 
 
 Save requests use a FIFO of `PendingMessage` owners shared with the network input code. A direct queue call retains an extra reference. Worker delivery transfers an existing reference. The batch holds the reentrant save lock, and each pop releases the queue mutex before game code runs. Each request remains alive while the save handler borrows it and is released before the next pop. Requests appended during a callback join the same batch. One response carries the final request tick. A pending simulation tick still defers the batch. Initialization and teardown release unprocessed references.
 
-`save_batch_includes_reentrant_requests_and_releases_each_reference` checks order, the final result, and reference counts around nested enqueue. `physics_is_borrowed_shared_nested_and_from_two_threads` checks teardown with 1,000 pending references across two producers. Record lookup still uses the live worker address, and the RTS scheduler still has separate platform and test adapters.
+`save_batch_includes_reentrant_requests_and_releases_each_reference` checks order, the final result, and reference counts around nested enqueue. `physics_is_borrowed_shared_nested_and_from_two_threads` checks teardown with 1,000 pending references across two producers.
+
+The server queue now resides on its worker. The global address-indexed queue map has been removed. The existing reentrant server lock protects batch framing. Inside it, a worker-local mutex covers one push, pop or close. Closing takes the remaining queue in one operation. Message release happens outside the queue mutex. Late server inputs transfer their reference to the closed queue, which releases it immediately. Late direct save requests retain nothing after shutdown removes the save lock.
+
+The tests `late_server_input_releases_its_reference_without_reaching_a_new_queue` and `delayed_save_callback_cannot_reopen_a_retired_queue` cover delayed work and independent sessions. Scheduler tests exercise the real worker fields, including partial loads and the ten saved fields. Network and file calls still have test adapters.

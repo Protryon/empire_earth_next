@@ -87,7 +87,7 @@ pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
 pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::unit_handle_opt_in(call.o.mUnit, sim_world) as i64
 }
-// ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
+// ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 
 use crate::rts::graphics::is_paused as graphics_paused;
@@ -122,8 +122,8 @@ pub(crate) fn mm_pointer() -> i64 {
     i64::from(crate::rts::mouse::with(|m| m.pointer()).unwrap_or_default())
 }
 /// The simulation thread acknowledges stop requests through this flag.
-pub(crate) fn ug_timer_running() -> bool {
-    crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running())
+pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_running())
 }
 
 // Resolve technology IDs in the node store. Unit reads use the arena key directly.

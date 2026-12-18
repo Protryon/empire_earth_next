@@ -41,7 +41,7 @@ pub const EE_SCREENS_UG_OP_MINI_MAP: u32 = 13;
 pub const EE_SCREENS_UG_OP_GAME_VIEW: u32 = 14;
 /// `gAmbientSoundManager.SetEnabled(the ambient sounds setting)`, `Restart()`.
 pub const EE_SCREENS_UG_OP_AMBIENT: u32 = 15;
-/// `gPhysics->mThread->Post(a, NULL, NULL, true)`.
+/// Send a control message to the session worker.
 pub const EE_SCREENS_UG_OP_PHYSICS_POST: u32 = 16;
 /// `gMusicManager->Start()`.
 pub const EE_SCREENS_UG_OP_MUSIC: u32 = 17;
@@ -59,7 +59,7 @@ pub const EE_SCREENS_UG_OP_MAX_PLAYERS: u32 = 22;
 pub const EE_SCREENS_UG_OP_COLLECT_COMPUTERS: u32 = 23;
 /// The saved game header's `LoadFromFile(*file a)` (the save version's) == `kErrorOK`.
 pub const EE_SCREENS_UG_OP_LOAD_HEADER: u32 = 24;
-/// `gPhysics->mTimerRunning`.
+/// Is the session timer still running?
 pub const EE_SCREENS_UG_OP_TIMER_RUNNING: u32 = 25;
 /// `PlatSleep(a)`.
 pub const EE_SCREENS_UG_OP_SLEEP: u32 = 26;
@@ -361,7 +361,7 @@ pub const EE_SCREENS_UG_OP_ACTIONS_CLEAR: u32 = 58;
 pub const EE_SCREENS_UG_OP_WAIT_PRELOAD: u32 = 59;
 /// `gWorld.Clear()`.
 pub const EE_SCREENS_UG_OP_WORLD_CLEAR: u32 = 60;
-/// a 0: `gPhysics->PostInit()`; a 1: `gPhysics->RunOwedTicks()`, `Init()`.
+/// A zero posts initialization. A one drains pending ticks and initializes immediately.
 pub const EE_SCREENS_UG_OP_PHYSICS_INIT: u32 = 61;
 /// `gGameScreenActive = false`.
 pub const EE_SCREENS_UG_OP_SCREEN_INACTIVE: u32 = 62;
