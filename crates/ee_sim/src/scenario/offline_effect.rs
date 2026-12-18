@@ -971,7 +971,7 @@ impl EffectCall {
             }
             #[cfg(not(test))]
             Call::CancelStormRoutes(change) => {
-                crate::world::outputs::MediaRequest::scenario_weather(change.finish(_owner)).submit(_owner);
+                crate::scenario::player_effects::finish_weather(_owner, change);
                 None
             }
             #[cfg(not(test))]
