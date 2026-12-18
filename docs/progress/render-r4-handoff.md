@@ -1,3 +1,75 @@
+# Render R4 handoff after batches 18 through 21
+
+The integrated code on `rust` is `3eff5059cf`, based on the pushed merge `23b19171a9`.
+The previous handoffs below record earlier validation runs.
+
+## Changes
+
+- **18**. Removed all nine direct `cell().graphics()` lookups in the game. UI dispatch supplies the owner,
+  the graphic catalog supplies media for its rows, and releases only enter a worker queue for the same
+  display. The HUD drops replaced command arrows after unlocking the mailbox. The game still publishes
+  one world per process.
+- **19**. Counted headers now own texture and surface allocations, surface edits use checked borrows,
+  and the screen owner holds its box until teardown. The [unsafe audit](render-r4-unsafe-audit.md)
+  tracks the 12 remaining production blocks and one test block in `ee_render`.
+- **20**. The capture fixture cycles the actual staging controls and waits for both clients to acknowledge
+  the six original match settings. Defaults in ordinary games are unchanged. Failed comparisons link
+  the frozen and live Iced frames as well as the toolkit comparison. See the
+  [capture investigation](iced-r4-investigation.md).
+- **21**. Each model pass reuses three GPU upload destinations, binds only the written prefix, and drops
+  them on map teardown. Partial draws borrow the selected pieces and use local instance indices.
+  Every flush submits before the next queue write. Preserve this ordering when changing batching.
+  The profiler separates readback frames and records hook, preparation, acquisition, submission, swap,
+  completion wait and frame limiting time, with wgpu memory counters.
+
+## Windows validation
+
+The pushed baseline passed 10,250 Rust tests on retry. A loopback discovery test timed out once and
+passed unchanged on subsequent runs. The integrated build passed 10,254 Rust tests, standalone replays,
+Clippy, formatting, the unsafe ratchet, 34 harness tests and 50 Iced comparison tests. The tour, AI game,
+LAN game and two-game restart passed. All 27 integrated core captures matched the batch 17 reference
+within tolerance on the first run. The separate baseline comparison still showed the known row-814
+strip in two industrial captures after one repeat.
+
+The restart run showed 67 model frames, eight model upload destination creations, eight mesh uploads
+and four peak resident meshes. The peak wgpu counters were 77 textures (52,035,584 bytes) and 541
+buffers (85,131,264 bytes) across the device. The destination count excludes transient queue staging.
+These are software-renderer observations. Defer frame-rate conclusions to real hardware. To inspect a
+new two-game run, pass its `two-games/game.log` to `python -I tools/render_profile.py`.
+
+Both builds passed. Seed 2 matched all 7,879 normalized lines against the pushed baseline. The model
+gate matched all 7,104 digests. The final Rust change gated the profile constructor alongside its
+non-test caller. The workspace gate tested this change. It has no effect on either game binary.
+
+### Frozen UI comparison
+
+| Exercise | Pushed baseline | Integrated |
+|---|---:|---:|
+| Tour | 8/8 | 8/8 |
+| Iced | 68/70 | 68/70 |
+| Lobby | 13/24 | 14/24 |
+
+All six normal and blank-glyph exercises completed. The reference ratchet and region checks passed.
+The visual gate remains red. The multiplayer pause view passed and no new failures appeared.
+The 12 remaining views have paired review images in `build/batch21-live/iced_compare/{iced,won}/review`.
+Their report links were checked. Baseline evidence is under `build/r4-validation/base21/gates`.
+No frozen reference, threshold or mask changed.
+
+## Next ownership work
+
+The [workspace scan](../idiomatic.md) at `3eff5059cf` found 108 explicit unsafe blocks, 851 raw
+pointer matches and 30 potentially unconstrained mutable return lifetimes, including tests. These
+patterns identify review targets. They do not establish soundness. Six lifetime matches are in
+`ee_game/src/gamecpp/records.rs`. Four more are shell getters in `ee_render/src/ge/cppobj.rs`.
+
+Start by retaining a graphic row or owned draw payload at queue insertion. Looking up a numeric
+address during replay can miss a retired row. Replace the static reference in `Gobj::record` with
+short reads or snapshots. Avoid locking storage again in the model callback from `turret_part`.
+Exercise catalog replacement before replay and retirement after the last queued draw. Then review
+exclusive rasterizer borrows and scope writable pixel slices to the surface lock.
+
+---
+
 # Render R4 handoff after batches 14 through 17
 
 The integrated code on `rust` is `4a2bbe6ffd`, based on `81aa335bc1`. The older handoffs below are historical.

@@ -48,7 +48,7 @@ For `--launch-holds`, the host now cycles the six real staging controls. The fix
 acknowledged launch settings and waits for the redraw after each click. Both players must report the
 recorded settings before capture. Normal LAN play keeps its existing defaults.
 
-The normal-glyph trial `20261218-033248-s1` in the parity20 worktree used the baseline binary and
+The normal-glyph trial `20261218-033248-s1` (archived in `build/r4-validation/parity20/lan_game`) used the baseline binary and
 cycled the controls by count. The three staging frames each lost 823 differing pixels. The match
 reached (70.5, 81.5) on a size 116 map with 210 stone, matching the December 10 controls. In the
 existing checked regions of `host-pause-menu-mp`, 5,140 differing pixels fell to 446, all on the HUD
@@ -73,3 +73,12 @@ and left `report.json` identical. The links document the differences without cha
 
 Keep both parity against toolkit A and drift from frozen B visible in review. Updating B alone cannot
 clear a toolkit parity failure. No reference changes or approvals are part of this investigation.
+
+
+### Integrated batch 20 result
+
+Both LAN captures passed the launch checks. The multiplayer pause view passed the frozen comparison.
+Total drift from frozen B fell from 0.7095% to 0.0627%. All three staging views improved by about 0.105
+percentage points each. Those three and seven other lobby views remain above their limits. No new
+failures appeared. The 12 remaining failures across Iced and lobby have 24 review images under
+`build/batch21-live/iced_compare`. Open each exercise's `report.md` to inspect them.
