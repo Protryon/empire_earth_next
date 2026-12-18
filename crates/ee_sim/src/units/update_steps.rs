@@ -91,6 +91,13 @@ impl LiveUpdate<'_> {
 }
 
 impl TickData for LiveTick<'_> {
+    fn fanaticism_color(&mut self) -> Option<super::cu_life::PulseSample> {
+        self.timer_note(32);
+        super::cu_life::PulseSample::live(super::step::UnitStep::for_tick(self.world, self.queries.unit))
+    }
+    fn apply_palette(&mut self, tint: super::cu_life::PulseTint) {
+        tint.apply(super::step::UnitStep::for_tick(self.world, self.queries.unit));
+    }
     fn calamity_camouflage(&self) -> bool {
         self.world.active_casts.is_active(crate::tech::calamity_update::kind::CLOAKING)
     }
@@ -404,10 +411,6 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn animate(&mut self) -> u32 {
         self.note(29, 0, 0);
         animate(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.class, self.queries.unit)
-    }
-    fn fanaticism_color(&mut self) {
-        self.note(32, 0, 0);
-        crate::units::cu_life::pulse_live_colors(self.owner, self.queries.unit);
     }
     fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
         // The trace sign-extends the step count but zero-extends the original frame.
