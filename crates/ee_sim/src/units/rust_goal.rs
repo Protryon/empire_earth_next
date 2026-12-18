@@ -2009,10 +2009,7 @@ impl GatherHost for OpHost<'_> {
         }
     }
     fn gather_room(&mut self, unit: u64, resource: u64, arrival: Option<super::gather::Arrival>) -> bool {
-        super::step::UnitStep::for_owner(self.owner, resource, |step| match arrival {
-            None => step.has_gather_room(unit),
-            Some(arrival) => arrival.approach(step.world, unit, resource),
-        })
+        super::cu_misc::gather_room(self.owner, unit, resource, arrival)
     }
     fn path_taken(&mut self, goal: u64, unit: u64) {
         use super::gather::PathEnd;
