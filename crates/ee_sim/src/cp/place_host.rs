@@ -334,8 +334,8 @@ pub trait PlaceHost {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
 
     // ---- the map
-    /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
-    fn tile_free(&mut self, t: Tile) -> Option<bool>;
+    /// Resolve all members and candidate tiles under the same map borrow.
+    fn center_tile(&mut self, center: u64) -> Option<Tile>;
 
     // ---- the continent manager
     fn shore_at(&mut self, t: Tile) -> Vec<Tile>;

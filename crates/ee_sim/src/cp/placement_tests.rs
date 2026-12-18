@@ -215,8 +215,15 @@ impl PlaceHost for Fake {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.can_stand(builder, t))
     }
-    fn tile_free(&mut self, t: Tile) -> Option<bool> {
-        Fake::on_map(t).then(|| !self.occupied(t))
+    fn center_tile(&mut self, center: u64) -> Option<Tile> {
+        let (units, main, _) = &self.centers[(center - 0x1000) as usize];
+        super::resource_center::center_tile(
+            units,
+            *main,
+            |id| self.units.iter().find(|u| u.id == id).map(|u| (u.tile, u.tile_size)),
+            |t| Fake::on_map(t) && !self.occupied(t),
+            None,
+        )
     }
     fn shore_at(&mut self, t: Tile) -> Vec<Tile> {
         let id = self.tile_continent(t);

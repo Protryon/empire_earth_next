@@ -501,11 +501,17 @@ pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHan
     (count, cap)
 }
 
-impl Cp<'_> {
-    /// The roster pass already sampled the epoch. Emit the capture only
-    /// after its World borrow ends and the incident trace has run.
-    pub(crate) fn record_pending_epoch(&self, pending: i32) {
-        self.scope(cpev::PENDING_EPOCH).i(i64::from(pending));
+/// Preserve the pending epoch selected before the incident trace. Only the
+/// installed player identity and final capture digest are sampled here.
+pub(crate) fn record_pending_epoch(
+    world: &crate::World,
+    session: &crate::ai::Session,
+    me: crate::ai::CpHandle,
+    pending: i32,
+) {
+    if let Some(mut scope) = pc::event_in(world, &session.shared.recording, me.0, cpev::PENDING_EPOCH) {
+        scope.word(pending as u32);
+        scope.finish_event(world);
     }
 }
 

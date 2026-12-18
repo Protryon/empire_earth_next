@@ -6,10 +6,8 @@
 use crate::units::goals::CombatOrder;
 use crate::units::rust_goal::GoalAction;
 
-use crate::ai::CpHandle;
 use crate::astar::cm::EeAStarCmTable;
-use crate::cp::player_game::Cp;
-use crate::cp::{place_game as pg, player_world as pw};
+use crate::cp::player_world as pw;
 
 /// `kActionPrepareToMove`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
@@ -80,14 +78,6 @@ impl<'w> Forests<'w> {
             (q.x, q.y)
         }
     }
-}
-
-pub(super) fn rc_center(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, k: usize) -> [i32; 2] {
-    let mut tile = [0i32; 2];
-    let (cp, center) =
-        Cp::with_inputs(owner, me.0, |_, p| p.computer().expect("computer player").fields.lists().handle_at(k));
-    pg::center_get_center(&cp, center, &mut tile);
-    tile
 }
 
 pub(super) fn goal_unit(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, target: GoalTargetKind) -> u64 {

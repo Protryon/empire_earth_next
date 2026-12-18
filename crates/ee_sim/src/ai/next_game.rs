@@ -1214,6 +1214,7 @@ use crate::ai::units_bind::tech_ops::Price;
 /// Resolve live unit and technology handles afresh in each World edit.
 struct ViewInputs {
     epochs: i32,
+    pending: i32,
     town: Option<(i32, i32)>,
     tree: Option<crate::ids::TechTreeId>,
     saved: &'static str,
@@ -1249,16 +1250,9 @@ impl ViewPrices {
 }
 
 impl ViewInputs {
-    /// Return the unresolved centre index without visiting any later site.
-    fn sites_in(
-        &self,
-        world: &crate::World,
-        g: &G<'_>,
-        s: &NextState,
-        v: &mut View,
-        limit: i32,
-        mut fallback: Option<[i32; 2]>,
-    ) -> Option<usize> {
+    /// Visit centres in order, including the fallback tile search and its
+    /// capture before the next centre or price query.
+    fn sites_in(&self, world: &crate::World, g: &G<'_>, s: &NextState, v: &mut View, limit: i32) {
         let town = self.town;
         let (town_x, town_y) = (v.town_x, v.town_y);
         let Roster { assignments, drops, food_drops, towers, enemy_soldiers, .. } = &self.roster;
@@ -1313,7 +1307,7 @@ impl ViewInputs {
                 }
                 site.room = (site.capacity - site.workers).max(0);
             } else {
-                let Some(t) = fallback.take() else { return Some(k) };
+                let t = crate::cp::place_game::strategy_center(world, g.me_ptr.0, k);
                 site.x = t[0];
                 site.y = t[1];
             }
@@ -1369,8 +1363,6 @@ impl ViewInputs {
             v.site_units.push(units.iter().filter(|u| resource_left(world, u)).map(|u| u.id() as i32).collect());
             v.sites.push(site);
         }
-
-        None
     }
 
     /// Resolve all producer and epoch prices after the final uninterrupted
@@ -1506,15 +1498,13 @@ pub(crate) struct Strategy<'t> {
     inputs: Option<ViewInputs>,
     epoch_end: i32,
     limit: Option<i32>,
-    fallback: Option<[i32; 2]>,
     priced: bool,
     next: Option<std::ops::ControlFlow<ViewPrices, Step<'t>>>,
 }
 
 enum Step<'t> {
     Flee(reflex::Flight<'t>),
-    Population { epochs: i32, pending: i32 },
-    Center(usize),
+    Population { epochs: i32 },
     TraceEvents,
     TraceView(u32),
     Done,
@@ -1543,7 +1533,6 @@ impl<'t> Strategy<'t> {
             inputs: None,
             epoch_end: 0,
             limit: None,
-            fallback: None,
             priced: false,
             next: None,
         })
@@ -1557,9 +1546,13 @@ impl<'t> Strategy<'t> {
         let me = g.me_ptr;
         let v = &mut self.view;
         debug_assert!(self.next.is_none());
-        // Resume immediately after the incident trace and pending-epoch
-        // capture. The first centre lookup follows both population records.
-        if self.inputs.is_some() && self.limit.is_none() {
+        // Resume after incident tracing. Capture the epoch sampled with the
+        // roster, then read stock and population before visiting any sites.
+        if let Some(facts) = self.inputs.as_ref().filter(|_| self.limit.is_none()) {
+            crate::cp::player_game::record_pending_epoch(world, session, me, facts.pending);
+            v.advancing = i32::from(i64::from(facts.pending) != TECH_NONE);
+            let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
+            v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
             (v.population, v.population_cap) = crate::cp::player_game::strategy_population(world, me);
             self.limit = Some(g.mining_limit());
         }
@@ -1567,19 +1560,8 @@ impl<'t> Strategy<'t> {
         self.next = Some(state.apply(|s| {
             if let Some(facts) = &self.inputs {
                 if matches!(self.progress, ViewProgress::Scan) {
-                    // A placement query for an empty centre can capture a tile search.
-                    // Resume that centre before inspecting any later hull or price.
                     if !self.priced {
-                        if let Some(index) = facts.sites_in(
-                            world,
-                            g,
-                            s,
-                            v,
-                            self.limit.expect("population counted"),
-                            self.fallback.take(),
-                        ) {
-                            return Continue(Step::Center(index));
-                        }
+                        facts.sites_in(world, g, s, v, self.limit.expect("population counted"));
                         if let Some(prices) = facts.prices_in(world, me, v.epoch, self.epoch_end) {
                             return Break(prices);
                         }
@@ -1637,9 +1619,9 @@ impl<'t> Strategy<'t> {
                     |options| options.mEpochEnd,
                 );
             }
-            self.inputs = Some(ViewInputs { town, tree, saved, epochs, roster: own, ready: drops, centers });
             let pending = crate::cp::events::pending_epoch(world, g.me.player());
-            Continue(Step::Population { epochs, pending })
+            self.inputs = Some(ViewInputs { town, tree, saved, epochs, pending, roster: own, ready: drops, centers });
+            Continue(Step::Population { epochs })
         }));
     }
 
@@ -1650,23 +1632,17 @@ impl<'t> Strategy<'t> {
         let next = self.next.take().expect("advanced strategy");
         let g = &self.g;
         let me = g.me_ptr;
-        let owner = g.world_owner();
         let v = &mut self.view;
         match next {
             Continue(Step::Flee(flight)) => flight.issue(g),
-            Continue(Step::Population { epochs, pending }) => {
+            Continue(Step::Population { epochs }) => {
                 trace_incidents(&g.session, me, g.id(), v.time);
                 if let Some(view) = g.t.view() {
                     self.epoch_end = view.game_options().get().mEpochEnd;
                 }
                 v.player = g.id() as i32;
                 v.last_epoch = self.epoch_end.min(epochs - 1);
-                cp.record_pending_epoch(pending);
-                v.advancing = i32::from(i64::from(pending) != TECH_NONE);
-                let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
-                v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
             }
-            Continue(Step::Center(index)) => self.fallback = Some(next_host::rc_center(owner, me, index)),
             Break(prices) => {
                 prices.record(v);
                 self.priced = true;
