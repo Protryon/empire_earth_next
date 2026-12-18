@@ -800,28 +800,62 @@ impl super::unit_queries::Target<'_> {
     }
 }
 
-/// Spawn the class's remains at a free spot near where the unit died.
-pub(crate) fn spawn_remains<H: PlacementHost + UcRust + ?Sized>(h: &mut H, unit: u64, site: RemainsSite) {
-    let RemainsSite { class: remains, transform: mut t, tile, size, human } = site;
-    let p = FindPlacement {
-        point: position(&t),
-        unit: 0,
-        class: remains,
-        x: tile[0] as u32,
-        y: tile[1] as u32,
-        size,
-        rings: 1,
-        flags: [!human, false, false, false],
-        target: unit,
-    };
-    if !h.find_placement(&p, &mut t.m) {
-        return;
+/// Both death paths resolve eligibility after the action callbacks, at
+/// the start of the placement search. Projectiles retain the dispatch class.
+#[derive(Clone, Copy)]
+pub(crate) enum RemainsSource {
+    Dying(u64),
+    Projectile(UnitQueries),
+}
+
+impl RemainsSource {
+    pub(crate) fn placement(self, world: &crate::World) -> Option<(FindPlacement, GeTransformation)> {
+        use super::cu_records::RecordQuery;
+        let (unit, site) = match self {
+            Self::Dying(unit) => {
+                let (u, class) = super::rec::unit_and_class_in(world, unit)?;
+                if !super::cu_body::DeathObject::Remains.resolve(world, unit) {
+                    return None;
+                }
+                (unit, super::rec::ClassUnit { world, class: class?, unit: Some(u) }.remains()?)
+            }
+            Self::Projectile(query) => (query.unit, query.resolve(world).projectile_remains()?),
+        };
+        Some(site.placement(unit))
     }
+
+    #[cfg(not(test))]
+    pub(crate) fn spawn(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let Some((true, p, t)) = super::uu_ffi::PlacementSource::Remains(self).place(owner) else { return };
+        spawn_placed_remains(&mut super::uc_body::game::Game::for_owner(owner), p, t);
+    }
+}
+
+impl RemainsSite {
+    fn placement(self, unit: u64) -> (FindPlacement, GeTransformation) {
+        let request = FindPlacement {
+            point: position(&self.transform),
+            unit: 0,
+            class: self.class,
+            x: self.tile[0] as u32,
+            y: self.tile[1] as u32,
+            size: self.size,
+            rings: 1,
+            flags: [!self.human, false, false, false],
+            target: unit,
+        };
+        (request, self.transform)
+    }
+}
+
+/// Search callbacks can replace the unit or change its player. Resolve the
+/// owner only after placement succeeds.
+fn spawn_placed_remains(h: &mut impl PlacementHost, p: FindPlacement, mut t: GeTransformation) {
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let id = h.unit_player_id(unit) as i32;
-    h.spawn_at(remains, None, t.m, id);
+    let id = h.unit_player_id(p.target) as i32;
+    h.spawn_at(p.class, None, t.m, id);
 }
 
 fn flatten(t: &GeTransformation) -> [f32; 16] {

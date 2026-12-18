@@ -539,24 +539,49 @@ pub fn find_placement_of_in(
     p: &crate::units::uc_produce::FindPlacement,
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    let (search, unit_id, target_id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        (
-            uu::PlacementSearch::read(reader, *p),
-            session.unit_id(reader.0, p.unit),
-            session.unit_id(reader.0, p.target),
-            session,
-        )
-    });
-    let n = Note::for_session(10, Some(session));
-    let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
-    n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
-    n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).i(target_id);
-    let mut t = GeTransformation { m: *m };
-    let found = uu::find_placement(&mut Scoped(owner), search, &mut t);
-    *m = t.m;
-    n.b(found).m(&t.m);
+    let (found, _, transform) =
+        PlacementSource::At(*p, GeTransformation { m: *m }).place(owner).expect("explicit placement");
+    *m = transform.m;
     found
+}
+
+pub(super) enum PlacementSource {
+    At(super::uc_produce::FindPlacement, GeTransformation),
+    Remains(super::uc_create::RemainsSource),
+}
+
+impl PlacementSource {
+    pub(super) fn place(
+        self,
+        owner: &dyn GameWorld,
+    ) -> Option<(bool, super::uc_produce::FindPlacement, GeTransformation)> {
+        let (p, mut t, search, unit_id, target_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+            let (p, t) = match self {
+                Self::At(p, t) => (p, t),
+                Self::Remains(source) => source.placement(reader.0)?,
+            };
+            let session = Session::from_world(reader.0);
+            Some((
+                p,
+                t,
+                uu::PlacementSearch::read(reader, p),
+                session.unit_id(reader.0, p.unit),
+                session.unit_id(reader.0, p.target),
+                session,
+            ))
+        })?;
+        let n = Note::for_session(10, Some(session));
+        let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
+        n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
+        n.i(i64::from(p.flags[0]))
+            .i(i64::from(p.flags[1]))
+            .i(i64::from(p.flags[2]))
+            .i(i64::from(p.flags[3]))
+            .i(target_id);
+        let found = uu::find_placement(&mut Scoped(owner), search, &mut t);
+        n.b(found).m(&t.m);
+        Some((found, p, t))
+    }
 }
 
 /// Squared distance from the tile centre to the nearest footprint tile.

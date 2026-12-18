@@ -295,8 +295,8 @@ impl Shot<'_> {
             };
         }
     }
-    fn remains_site(&self) -> Option<crate::units::uc_create::RemainsSite> {
-        self.source().inspect_target_for(self.owner, |source| source.projectile_remains())
+    fn remains(&self) -> crate::units::uc_create::RemainsSource {
+        crate::units::uc_create::RemainsSource::Projectile(self.source())
     }
     pub(super) fn target(source: &Target<'_>) -> AttackTarget {
         let w = source.world;
@@ -406,9 +406,7 @@ impl Shot<'_> {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
-        if let Some(site) = self.remains_site() {
-            crate::units::uc_create::spawn_remains(&mut uc_body::game::Game::for_owner(self.owner), self.unit, site);
-        }
+        self.remains().spawn(self.owner);
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
@@ -617,14 +615,19 @@ mod tests {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 9.);
+        let remains = shot.remains();
+        assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 9.);
+        let ordinary = crate::units::uc_create::RemainsSource::Dying(ids.shot_handle);
+        assert!(owner.inspect(|w| ordinary.placement(w)).is_none());
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;
             w.units_mut().get_mut(ids.shot_id).unwrap().physical_model.location.m[2][3] = 17.;
         });
-        assert!(shot.remains_site().is_none());
+        assert!(owner.inspect(|w| remains.placement(w)).is_none());
+        let (request, transform) = owner.inspect(|w| ordinary.placement(w)).unwrap();
+        assert_eq!((request.target, transform.m[2][3]), (ids.shot_handle, 17.));
         owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
-        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 17.);
+        assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 17.);
     }
 
     #[test]
@@ -800,8 +803,10 @@ mod tests {
         assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
         assert_eq!(owner_a.update(|w| Shot::after_fire(&mut UnitStep::retained(w, a.shot_id))), 12.5);
         assert_eq!(owner_b.update(|w| Shot::after_fire(&mut UnitStep::retained(w, b.shot_id))), 32.5);
-        assert_eq!(shot_a.remains_site().unwrap().tile, [4, 5]);
-        assert_eq!(shot_b.remains_site().unwrap().tile, [24, 5]);
+        let (p, _) = owner_a.inspect(|w| shot_a.remains().placement(w)).unwrap();
+        assert_eq!([p.x, p.y], [4, 5]);
+        let (p, _) = owner_b.inspect(|w| shot_b.remains().placement(w)).unwrap();
+        assert_eq!([p.x, p.y], [24, 5]);
         assert_eq!(shot_a.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
 
         assert_eq!(

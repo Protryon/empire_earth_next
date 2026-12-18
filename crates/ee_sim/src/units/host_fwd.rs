@@ -416,17 +416,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn try_create_remains(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let site = super::rec::with_unit_and_class_in(owner, unit, |world, u, class| {
-            use super::cu_records::RecordQuery;
-            if !super::cu_body::DeathObject::Remains.resolve(world, unit) {
-                return None;
-            }
-            super::rec::ClassUnit { world, class: class?, unit: Some(u) }.remains()
-        })
-        .flatten();
-        if let Some(site) = site {
-            super::uc_create::spawn_remains(&mut super::uc_body::game::Game::for_owner(owner), unit, site);
-        }
+        super::uc_create::RemainsSource::Dying(unit).spawn(owner);
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
