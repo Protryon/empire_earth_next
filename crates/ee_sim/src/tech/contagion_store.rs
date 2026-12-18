@@ -260,6 +260,16 @@ pub struct ActiveHelper {
 }
 
 impl Origin {
+    fn admit(self, world: &mut crate::World, target: u64) -> (i32, Option<ActiveHelper>) {
+        let mut pending = self.take(&mut world.contagions).expect("active contagion");
+        if pending.helper.add_in(world.units_mut(), target) {
+            (pending.helper.fields.mHelperID, Some(pending))
+        } else {
+            // No infection can reenter. Publish the empty or unchanged helper now.
+            (pending.finish(&mut world.contagions), None)
+        }
+    }
+
     fn take(self, manager: &mut EeContagionManager) -> Option<ActiveHelper> {
         let (helper, slot) = match self {
             Origin::New(source, flags) => (manager.new_helper(source, flags), None),
@@ -291,34 +301,6 @@ impl ActiveHelper {
     }
 }
 
-struct Admission {
-    origin: Origin,
-    target: u64,
-}
-
-impl Admission {
-    fn apply_in(self, world: &mut crate::World, key: Option<crate::ids::UnitId>) -> (i32, Option<ActiveHelper>) {
-        let mut pending = self.origin.take(&mut world.contagions).expect("active contagion");
-        if key.is_some_and(|id| pending.helper.hold(world.units_mut(), self.target, id)) {
-            (pending.helper.fields.mHelperID, Some(pending))
-        } else {
-            // No infection can reenter. Publish the empty or unchanged helper now.
-            (pending.finish(&mut world.contagions), None)
-        }
-    }
-
-    fn run<W: ContagionRuntime>(self, w: &mut ContagionSession<'_, W>) -> i32 {
-        let target = self.target;
-        let (id, pending) =
-            crate::units::step::UnitStep::for_owner(w.owner, target, |step| self.apply_in(step.world, step.key));
-        if let Some(pending) = pending {
-            w.infect(pending.helper.functor, target, pending.helper.calamity);
-            edit_in(w.owner, |edit| pending.finish(edit.contagions()));
-        }
-        id
-    }
-}
-
 /// The cast already holds the target generation during Reset. Admit it
 /// before releasing the world, but leave the helper hidden until infection
 /// callbacks have returned.
@@ -328,26 +310,17 @@ pub(super) fn create_in(
     flags: u32,
     target: u64,
 ) -> (i32, Option<ActiveHelper>) {
-    let key = world.units().id_of_handle(target);
-    Admission { origin: Origin::New(source, flags), target }.apply_in(world, key)
-}
-
-/// Reserve an ID before infection and expose the helper after callbacks.
-pub fn create<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, source: InfectionSource, target: u64) -> i32 {
-    let flags = w.io.class_flags(source.calamity);
-    Admission { origin: Origin::New(source, flags), target }.run(w)
+    Origin::New(source, flags).admit(world, target)
 }
 
 /// Hold a selected unit in the same world that checked its allegiance.
 /// Finish the helper after infection and before selecting any later unit.
 pub(super) fn admit_target(world: &mut crate::World, id: i32, target: u64) -> Option<ActiveHelper> {
-    let key = world.units().id_of_handle(target);
-    Admission { origin: Origin::Existing(id), target }.apply_in(world, key).1
+    Origin::Existing(id).admit(world, target).1
 }
 
-pub fn add_target<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, id: i32, target: u64) {
-    Admission { origin: Origin::Existing(id), target }.run(w);
-}
+#[cfg(test)]
+pub(super) use tests::{add_target, create};
 
 /// A cure may reenter unit management. Remove the helper before running it.
 pub fn destroy<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, id: i32) -> bool {
@@ -580,10 +553,6 @@ impl EeContagionHelper {
 
     fn add_in(&mut self, units: &mut crate::world::unit::Units, unit: u64) -> bool {
         let Some(id) = units.id_of_handle(unit) else { return false };
-        self.hold(units, unit, id)
-    }
-
-    fn hold(&mut self, units: &mut crate::world::unit::Units, unit: u64, id: crate::ids::UnitId) -> bool {
         let Some(record) = units.get(id) else { return false };
         if self.units.contains(&unit) || record.unit.mHitPoints <= 0 {
             return false;

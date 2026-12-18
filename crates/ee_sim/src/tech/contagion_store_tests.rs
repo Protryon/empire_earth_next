@@ -38,6 +38,41 @@ struct Log {
     text: String,
 }
 
+// Fixture callbacks only append to the replay log. Exercise the live admission
+// paths and commit the helper while the fixture still owns the arena.
+fn finish_admission<W: ContagionRuntime>(
+    world: &mut crate::World,
+    io: &mut W,
+    unit: u64,
+    pending: Option<ActiveHelper>,
+) {
+    if let Some(active) = pending {
+        let id = unit_in(world, unit).id / 0x11;
+        io.log().push(format!("infect {id}"));
+        active.finish(&mut world.contagions);
+    }
+}
+
+pub(in crate::tech) fn create<W: ContagionRuntime>(
+    w: &mut ContagionSession<'_, W>,
+    source: InfectionSource,
+    target: u64,
+) -> i32 {
+    let flags = w.io.class_flags(source.calamity);
+    w.owner.update(|world| {
+        let (id, pending) = create_in(world, source, flags, target);
+        finish_admission(world, &mut w.io, target, pending);
+        id
+    })
+}
+
+pub(in crate::tech) fn add_target<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, id: i32, target: u64) {
+    w.owner.update(|world| {
+        let pending = admit_target(world, id, target);
+        finish_admission(world, &mut w.io, target, pending);
+    });
+}
+
 fn number(owner: &dyn GameWorld, unit: u64) -> u32 {
     owner.inspect(|world| unit_in(world, unit).id / 0x11)
 }
@@ -715,4 +750,24 @@ fn a_live_spell_needs_only_the_runtime_for_its_entire_lifetime() {
     assert_eq!(held(&arena, a), (1, 0));
     assert_eq!(held(&arena, b), (1, 0));
     assert!(arena.inspect(|w| w.contagions.helpers().next().is_none()));
+}
+
+#[test]
+fn admission_publishes_rejected_targets_but_keeps_new_infections_pending() {
+    let (store, units) = world();
+    store.update(|world| {
+        let source = InfectionSource { functor: 50, calamity: 9 };
+        let (empty, rejected) = create_in(world, source, 0, units[2]);
+        assert!(rejected.is_none());
+        assert!(world.contagions.helper(empty).unwrap().units.is_empty());
+        let (id, admitted) = create_in(world, source, 0, units[0]);
+        assert!(world.contagions.helper(id).is_none());
+        admitted.unwrap().finish(&mut world.contagions);
+        assert!(admit_target(world, id, units[0]).is_none());
+        assert_eq!(world.contagions.helper(id).unwrap().units, [units[0]]);
+        let pending = admit_target(world, id, units[1]).unwrap();
+        assert!(world.contagions.helper(id).unwrap().units.is_empty());
+        pending.finish(&mut world.contagions);
+        assert_eq!(world.contagions.helper(id).unwrap().units, &units[..2]);
+    });
 }
