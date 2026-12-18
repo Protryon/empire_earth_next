@@ -828,3 +828,46 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         assert!(UnitArchive::capture(w).is_err());
     });
 }
+
+#[test]
+fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
+    use ee_sim::{
+        units::{
+            gather::gather_units_in,
+            goal_calls,
+            group_host::GameGroups,
+            group_obj::{self, GroupHost, GroupList},
+        },
+        world::group::GroupKind,
+    };
+    let source = registered();
+    update_active_units(&source);
+    let (owner, [actor, farm]) = source.inspect(|w| {
+        (w.player_handle(slot()), [A, B].map(|id| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle()))
+    });
+    let mut host = GameGroups::for_owner(&source);
+    let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
+    group_obj::add_member(&mut host, group, actor, false);
+    let goal = goal_calls::gather_in(&source, true, farm, farm);
+    group_obj::set_goal(&mut host, group, goal, false);
+    host.player_groups_push(owner, GroupList::Pending, group as u64);
+    let bytes = save(&source);
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = empty();
+    archive.install(&mut dest).unwrap();
+    let installed = WorldStore::new(dest);
+    for store in [&source, &installed] {
+        store.update(|w| archive.restore(w)).unwrap();
+        assert_eq!(save(store), bytes);
+        check(store, [vec![A, B], vec![], vec![]], [4, 5]);
+        let key = store.inspect(|w| {
+            let key = w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0];
+            let farm = w.units().get_by_saved(SavedUnitId::new(B)).unwrap().as_handle();
+            let goal = w.groups().get_raw(key).unwrap().goal;
+            assert_eq!(gather_units_in(w, goal), (farm, farm));
+            key
+        });
+        group_obj::clear_goal(&mut GameGroups::for_owner(store), key as group_obj::G);
+        check(store, [vec![A, B], vec![], vec![]], [4, 3]);
+    }
+}
