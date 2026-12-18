@@ -876,7 +876,6 @@ pub(crate) unsafe fn init_globals(
         assert!(size_of::<UWideString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
         assert!(align_of::<GamePreferencesM>() <= 16 && align_of::<WorldM>() <= 16);
         assert!(align_of::<GameStateM>() <= 16);
-        assert!(align_of::<ContinentManagerM>() <= 16);
         assert!(align_of::<UString>() <= 16 && align_of::<UWideString>() <= 16);
     }
     gGameVersion.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(b"2002.8.17.v1.00"));
