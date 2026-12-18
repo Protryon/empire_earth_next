@@ -3,6 +3,7 @@
 //! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
 //! original's never set).
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -13,7 +14,6 @@ use crate::gfx::effect_orbit::EeGfxOrbitals;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile, OK};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
 
 /// `kEffect2DVortex`.
 pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
@@ -80,8 +80,8 @@ pub fn vortex<H: Effect2DHost>(
         EeGfxEffect3DOp::DrawPass5 => {
             let model = h.object_model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestAndWrite);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Unit);
             let s = r.sprite;

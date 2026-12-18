@@ -4,6 +4,7 @@
 //! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
 //! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -14,7 +15,6 @@ use crate::gfx::effect_shot::{load_line, save_line};
 use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// The citizen beam.
 pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: EffectKind = EffectKind(0x33);
@@ -82,9 +82,9 @@ pub(crate) fn beam<H: Effect3DHost>(
             }
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
+            x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_shading_source(0);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.lighting(EeGfxLighting::White);
             let texture = h.texture();
             x.model_own_texture(model, texture);

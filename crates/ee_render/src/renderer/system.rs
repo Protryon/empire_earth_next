@@ -1,23 +1,10 @@
-//! The graphics system: the [`Renderer`] and the old display it still shares the device with (GX, the
-//! DirectDraw/Direct3D emulation the old UI's 2D and the present go through until `iced` Phase 3), behind one lock
-//! on the graphics thread. Not in `cargo test` (GX's display imports the platform layer).
-//!
-//! docs/progress/renderer-simplification-plan.md "The target": the renderer owns the device, surface and frame
-//! targets; this is the owner the display moves into, piece by piece ("Design note: the graphics system without a
-//! global" is the way off the global).
-//!
-//! The lock is not re-entrant: a call holding the system (a renderer closure, a display call, a pass) borrows the
-//! parts it needs from the one guard and calls nothing that locks again. Locking twice on one thread is a bug, and
-//! [`lock`] panics on it rather than deadlock.
+//! The game run owns the renderer, display and presenter. The headless driver need not construct a display.
+use std::sync::Arc;
 
-use std::cell::Cell;
-use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, OnceLock};
-
-use parking_lot::{Mutex, MutexGuard};
+use parking_lot::Mutex;
 
 use crate::gx::ffi::Display;
-use crate::gx::gx::{OverlayTarget, PresentRequest, PresentedFrame};
+use crate::gx::gx::{DisplaySettings, OverlayTarget, PresentRequest, PresentedFrame};
 use crate::gx::plat::gx_log;
 use crate::renderer::present::{Present, Presenter};
 use crate::renderer::{FrameTargets, Renderer};
@@ -30,55 +17,53 @@ pub struct System {
     pub(crate) presenter: Presenter,
 }
 
-static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
-
-thread_local! {
-    /// Whether this thread holds the system.
-    static HELD: Cell<bool> = const { Cell::new(false) };
+/// The graphics worker retains its run's owner. Startup, shutdown and legacy callbacks without a worker
+/// borrow the same owner through a weak registration. The registration never retains media or GPU resources.
+pub struct Graphics {
+    system: Mutex<Option<System>>,
+    media: crate::media::GameMedia,
+    settings: Arc<DisplaySettings>,
 }
 
-/// The system, locked by this thread.
-pub(crate) struct SystemGuard(MutexGuard<'static, System>);
-
-impl Deref for SystemGuard {
-    type Target = System;
-    fn deref(&self) -> &System {
-        &self.0
+impl Graphics {
+    pub fn new(media: crate::media::GameMedia) -> Self {
+        Self { system: Mutex::new(None), media, settings: Arc::default() }
     }
-}
 
-impl DerefMut for SystemGuard {
-    fn deref_mut(&mut self) -> &mut System {
-        &mut self.0
+    pub fn settings(&self) -> &DisplaySettings {
+        &self.settings
     }
-}
 
-impl Drop for SystemGuard {
-    fn drop(&mut self) {
-        HELD.set(false);
+    pub fn media(&self) -> &crate::media::GameMedia {
+        &self.media
     }
-}
 
-fn guard(system: &'static Mutex<System>) -> SystemGuard {
-    assert!(
-        !HELD.replace(true),
-        "the graphics system is locked again on the thread that holds it (a renderer or display call inside another)"
-    );
-    SystemGuard(system.lock())
-}
-
-/// The system (made on first use).
-pub(crate) fn lock() -> SystemGuard {
-    guard(SYSTEM.get_or_init(|| {
-        Mutex::new(System {
-            renderer: Renderer::with_textures(Arc::clone(&crate::media::current().textures)),
-            display: Display::new(),
+    pub fn access<R>(&self, f: impl FnOnce(&mut System) -> R) -> R {
+        thread_local! {
+            static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                HELD.set(false);
+            }
+        }
+        assert!(!HELD.replace(true), "the graphics system is locked again on this thread");
+        let _reset = Reset;
+        let mut slot = self.system.lock();
+        f(slot.get_or_insert_with(|| System {
+            renderer: Renderer::with_media(self.media.clone()),
+            display: Display::new(self.settings.clone()),
             presenter: Presenter::new(gx_log),
-        })
-    }))
+        }))
+    }
 }
 
 impl System {
+    pub fn settings(&self) -> &DisplaySettings {
+        &self.display.gx.settings
+    }
+
     /// The renderer.
     pub fn renderer(&mut self) -> &mut Renderer {
         &mut self.renderer
@@ -95,19 +80,6 @@ impl System {
     pub fn draw_overlay(&mut self, draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
         self.display.gx.draw_overlay(draw)
     }
-}
-
-/// `f` on the graphics system, locked: a top-level caller's way in until the frame driver owns the system and hands
-/// it down (design note "the graphics system without a global", step (c); deleted in (d)). Nothing `f` calls may lock
-/// it again.
-pub fn with_system<R>(f: impl FnOnce(&mut System) -> R) -> R {
-    f(&mut lock())
-}
-
-/// The renderer, on the graphics thread. `f` must not call the display's entry points except through
-/// [`System::draw_into_frame`].
-pub fn with_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> R {
-    f(&mut lock().renderer)
 }
 
 /// A frame for its window: the capture hook sees it first (it may read the frame back), then the display makes it

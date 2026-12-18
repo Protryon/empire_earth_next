@@ -296,7 +296,9 @@ fn camera_direction() -> GeVector {
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed.visible(ee_render::model_cache::cache(), &super::rast::game_viewport(), orthographic()).unwrap_or(false)
+    placed
+        .visible(&crate::graphics_owner::media().models, &super::rast::game_viewport(), orthographic())
+        .unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
@@ -426,6 +428,7 @@ pub fn restart_frame_clocks(now: u32) {
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).
 pub fn frame_clocks_and_camera(
+    g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
 ) {
@@ -458,9 +461,9 @@ pub fn frame_clocks_and_camera(
     let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as i32 as f32;
     let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as i32 as f32;
     let bars = scene::letterbox(step.zoom, height);
-    let clear = |top: f32, bottom: f32| {
+    let mut clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
-        rast().clear_black(&r);
+        rast().clear_black_on(&mut g.gx(), &r);
     };
     if step.clear_bars {
         clear(0.0, bars.top_bar_end);
@@ -488,8 +491,8 @@ pub fn frame_clocks_and_camera(
         *game
     });
     super::rast::publish_projection(camera, &game);
-    rast().set_viewport(&game);
-    ee_render::renderer::system::with_renderer(|r| super::rast::scene_viewport(r, &game));
+    rast().set_viewport_in(g, &game);
+    super::rast::scene_viewport(g.renderer(), &game);
     camera.frame.publish(game);
     let direction = camera_direction();
     let wind = crate::gamecpp::records::world_fields().mWindDirection;
@@ -537,11 +540,12 @@ pub fn frame_clocks_and_camera(
     if (changed || step.fade_changed) && camera.following() {
         let ops = lighting_ops(EeGfxLighting::Terrain);
         let rows = world_render_terrain(owner).visible_rows().len();
-        let lights = ee_render::renderer::system::with_renderer(|r| {
+        let lights = {
+            let r = g.renderer();
             apply_lighting(r, &ops);
             super::rast::light_terrain(r, rows)
-        });
-        super::ro_views::te_terrain_lights(lights);
+        };
+        super::ro_views::te_terrain_lights(g, lights);
     }
     let hidden = super::global_objects::with_settings(|p| p.mL5BC);
     with_env(|e| e.env.show_hidden_units = hidden);
@@ -550,7 +554,11 @@ pub fn frame_clocks_and_camera(
 
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
 /// visible terrain and its lighting, then the camera transform (at most every 100 ms while the camera follows).
-pub fn terrain_setup(owner: &crate::sim_world::WorldCell, camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn terrain_setup(
+    g: &mut ee_render::renderer::system::System,
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
     let last = {
         let mut s = TERRAIN_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
@@ -559,7 +567,7 @@ pub fn terrain_setup(owner: &crate::sim_world::WorldCell, camera: &ee_sim::world
     let now = now();
     let elapsed = now.wrapping_sub(last);
     if !camera.following() {
-        frame_clocks_and_camera(owner, camera);
+        frame_clocks_and_camera(g, owner, camera);
         if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
             && world_render_terrain(owner).space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
@@ -576,16 +584,18 @@ pub fn terrain_setup(owner: &crate::sim_world::WorldCell, camera: &ee_sim::world
         drop(render);
         let ops = lighting_ops(EeGfxLighting::Terrain);
         let rows = world_render_terrain(owner).visible_rows().len();
-        let lights = ee_render::renderer::system::with_renderer(|r| {
+        let lights = {
+            let r = g.renderer();
             apply_lighting(r, &ops);
             super::rast::light_terrain(r, rows)
-        });
-        super::ro_views::te_terrain_lights(lights);
+        };
+        super::ro_views::te_terrain_lights(g, lights);
     }
     if !camera.following() || elapsed >= 100 {
         let following = camera.following();
-        let ripple = super::rast::transform_to_camera(&world_render_terrain(owner), elapsed as f32 / 1000.0, following);
-        super::ro_views::te_terrain_ripple(ripple);
+        let ripple =
+            super::rast::transform_to_camera(g, &world_render_terrain(owner), elapsed as f32 / 1000.0, following);
+        super::ro_views::te_terrain_ripple(g, ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
     camera.set_following(true);
@@ -626,8 +636,10 @@ pub fn queue_effects(
     // Release the mesh before replacing the queues, which can reenter rendering.
     let rows = world_render_terrain(owner).visible_rows().to_vec();
     let resources = session.effect_resources();
+    let models = g.renderer().media().models.clone();
     crate::sim_world::WorldScope::with_current(|scope| {
-        let token = ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session: resources };
+        let token =
+            ee_render::gfx::effect_reads::EffectScope { models: &models, world: scope.token(), session: resources };
         ee_render::gfx::effect_obj::queues_fill(g, token, &rows)
     });
 }
@@ -1393,7 +1405,11 @@ fn drawn_unit(
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn fill_render_lists(
+    g: &mut ee_render::renderer::system::System,
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
@@ -1410,7 +1426,7 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
         SWAY_LAST.store(sway.last, Relaxed);
     }
     let camera = &session.camera;
-    terrain_setup(owner, camera);
+    terrain_setup(g, owner, camera);
     unload_render_objects();
     unload_render_units();
     with_pools(|p| p.lines.clear());

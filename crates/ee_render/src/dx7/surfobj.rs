@@ -244,13 +244,13 @@ fn pixels_skip_padding_and_reject_short_or_overflowing_rows() {
 #[cfg(not(test))]
 impl EeDx7Surface {
     /// Snapshot the current lock. The caller can drop the lock before processing pixels.
-    pub fn locked_pixels32(&self) -> Option<Vec<u32>> {
+    pub fn locked_pixels32(&self, gx: &mut crate::dx7::gx::SystemGx<'_>) -> Option<Vec<u32>> {
         if !self.locked || self.desc.mPixelDepth != 32 {
             return None;
         }
         let copy =
             |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        crate::dx7::gx::with_surface_bytes(self.surface(), copy)
+        gx.with_surface_bytes(self.surface(), copy)
     }
 }
 

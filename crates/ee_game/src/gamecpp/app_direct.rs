@@ -80,7 +80,7 @@ pub(crate) fn dump_textures_and_models(file: ee_base::fs::FileHandle) {
         if let Some(manager) = super::texture_manager::current() {
             manager.dump(file);
         }
-        file.write_stream(&ee_render::model_cache::cache().dump_text());
+        file.write_stream(&crate::graphics_owner::media().models.dump_text());
     });
 }
 

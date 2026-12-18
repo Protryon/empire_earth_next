@@ -5,7 +5,7 @@
 
 #[cfg(test)]
 use super::game_hooks::GameWorld;
-use super::graphic_effects::GraphicKind;
+use super::graphic_effects::{GraphicEffectId, GraphicKind};
 #[cfg(test)]
 use super::outputs::MediaRequest;
 use super::outputs::Output;
@@ -126,11 +126,16 @@ pub struct AreaIcon {
     pub source: crate::ids::UnitId,
     pub unit: u64,
     pub kind: GraphicKind,
-    pub graphic_effect: usize,
+    pub graphic_effect: GraphicEffectId,
     pub reserved: Option<EffectHandle>,
 }
 
 impl EffectRequest<'_> {
+    /// Resolve the request's optional legacy handle at the simulation boundary.
+    pub fn graphic_id(&self) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(self.graphic_effect as usize)
+    }
+
     pub fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
         self.prepare(world, false).map(|(plan, _)| plan)
     }
@@ -178,7 +183,7 @@ impl EffectRequest<'_> {
             source: source.and_then(|view| view.unit_id()).expect("admitted icon source"),
             unit: from,
             kind,
-            graphic_effect: self.graphic_effect as usize,
+            graphic_effect: self.graphic_id().expect("an admitted icon has a graphic effect"),
             reserved: None,
         });
         Some((plan, icon))
@@ -309,7 +314,13 @@ mod tests {
         let (replacement, reused) = world.units_mut().insert(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
-        let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };
+        let icon = AreaIcon {
+            unit,
+            source: id,
+            kind: GraphicKind(0xf),
+            graphic_effect: GraphicEffectId::from_handle(graphic_effect).unwrap(),
+            reserved: None,
+        };
         assert_eq!(
             world.take_outputs().unwrap(),
             [Output::AreaIcon(icon), Output::AreaIcon(AreaIcon { reserved: Some(retained), ..icon })]

@@ -1,3 +1,73 @@
+# Render R4 handoff after batches 11?13
+
+Local `rust` includes upstream through `58c4ab85ac`, both lobby PRs and the corrections through `ce58be67dd`.
+The batch 10 handoff below is historical. Its worktree cleanup and next-lane instructions applied to that batch.
+
+## What changed
+
+- **11** (`1b07a4ca3c`). The game takes the world lock first and borrows one graphics system for the frame.
+  Terrain, water, units, effects, UI and presentation use that borrow. Restore and deferred drops happen after it.
+  Volcano generation uses the effect operation's draw list.
+- **12** (`1427d819f2`). The run owns the display settings, capture hook and lazily initialized system. The graphics
+  worker retains the owner. Startup, mode changes, capture and releases borrow a `SystemGx`. The old `RawGx`,
+  `with_lent_gx`, global system lock and renderer entry points are gone.
+- **13**. The renderer and loaders share the run's model cache and texture library. Effects retain their originating
+  cache for release. Draw lists and scene state use GE enums for culling, blend factors, depth mode and comparisons.
+  The library entry retains its graphics owner on the embedded world. Scenario and linked projectile inputs still
+  convert raw handles at the simulation boundary.
+- **Lobby**. PRs [19](https://github.com/Protryon/empire_earth_next/pull/19) and
+  [20](https://github.com/Protryon/empire_earth_next/pull/20) were merged locally. The merged code uses the
+  current world and slot accessors, clears transient difficulty when reusing a slot and reads the 0.287 native
+  lock byte after the map name. The standalone archive uses flag bit 3 for a locked difficulty. Older unlocked
+  archives keep their encoding.
+
+## Verification
+
+| Batch | Rust tests passed | Seed 2, same inputs | Core render comparison against batch 10 |
+|---|---:|---|---|
+| 11 | 10,057 | 7,879 identical lines | 27/27 within tolerance |
+| 12 | 10,059 | 7,879 identical lines | 27/27 after repeating stone |
+| 13 | 10,148 | 7,879 identical lines | 27/27 after repeating revealed and nano |
+
+All three batches passed the unsafe ratchet, both builds, the tour, AI game and LAN game. The repeats cleared
+the known row-814 strip. Batch 13's model gate matched 7,104/7,104 digests. The new scene reference is
+`build/render_compare/runs/batch13` in the main checkout.
+
+For batch 13, the reference executable and original AI files came from `58c4ab85ac`. With the merged AI files
+the folder hash on the first trace line changes from `3ac7d2ad` to `673db156`. All 7,878 following lines match.
+The old executable logs three extra warnings if given the new manifest because it predates `lobby_difficulties`.
+
+### Iced visual checks remain red
+
+Both live and blank-glyph exercises passed. The frozen-reference comparison in `tools/gates.sh --iced` failed.
+The control was the batch 10 test executable in sharp-canyon. No limits, masks or frozen images were changed.
+
+| Exercise | Control failures | Batch 13 failures | Newly failing views |
+|---|---:|---:|---|
+| Tour | 1/8 | 1/8 | None |
+| Iced | 22/70 | 22/70 | None |
+| Lobby | 8/24 | 11/24 | host-staging-host, host-staging-ready, joiner-staging-joiner |
+
+PR 20 changes the staging controls. Diplomacy already failed and its total drift increased from 0.35% to
+0.67% with the new computer selector. The editor tab body measured 8.54% on the control and 8.55% on batch 13
+against a 5% limit. Review the new controls separately from the existing HUD and editor reference differences.
+Reports are under `build/gates/iced_compare/{tour,iced,won}`, with the controls under
+`.dev/worktree/sharp-canyon/build/iced_r4base_{tour,iced,won}`.
+
+The initial combined check also caught an old player offset assertion and missing startup ownership for embedded
+sessions. Both were fixed and the Rust gate rerun. The scene and UI runs use the same executable driver paths as
+the final builds. The later startup fix is specific to library callers. The final seed 2 comparison and traces are
+in `build/r4-validation/ref13`.
+
+## Remaining ownership work
+
+The legacy game callbacks still locate the active run through a weak registration in `ee_game::graphics_owner`.
+Only one registered game run is supported. Pass the owner through the remaining platform, startup and simulation
+callbacks before removing that registration. Keep the nested-access tests and exercise a real map and lobby on
+changes to acquisition order.
+
+---
+
 # Render R4 lanes: handoff (2026-12-17)
 
 This is where the next coordinator of the idiomatic-renderer work starts. The work follows `docs/idiomatic.md` on
@@ -21,7 +91,7 @@ This is where the next coordinator of the idiomatic-renderer work starts. The wo
 
   | Lane | Tip | What |
   |---|---|---|
-  | p0-gamecpp | `459247ac2a` | Save chunks, checksum sets and the save header behind their own locks (`with_header` / `edit_header`); `at_head_mut` users 79 → 46. The last slice (`2c4b49eb52`..`459247ac2a`) passed the lane gate only |
+  | p0-gamecpp | `459247ac2a` | Save chunks, checksum sets and the save header behind their own locks (`with_header` / `edit_header`); `at_head_mut` users 79 Ã¢â€ â€™ 46. The last slice (`2c4b49eb52`..`459247ac2a`) passed the lane gate only |
   | r4-dx7 | `e2bce81786` | `GameMedia { models, textures }` behind one temporary static; gobj_media, effect_reads and raster_direct take the model cache as a parameter |
   | r4-ge | `f065c8762c` | Typed GE surfaces and rasterizers end to end: no `from_handle` left, GE has 0 unsafe fns |
   | r4-gfx | `35ff8059b7` | Effect-queue draw, queue fill and units passes run in the held `System`; typed effect batches, tag kinds, decals and goals |

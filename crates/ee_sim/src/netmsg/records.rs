@@ -62,7 +62,7 @@ const fn select_units(message_type: u8, label: &'static str) -> RecordType {
 
 /// The record types, by codec class (a `rec` row: the class's one message type in `TYPES`; a `rec_type` row names
 /// its type).
-pub static RECORD_TYPES: [RecordType; 108] = [
+pub static RECORD_TYPES: [RecordType; 109] = [
     rec(EE_NETMSG_ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources\0"),
     rec(EE_NETMSG_ATTACK_PLAYERS, 0, "Attack Players\0"),
     rec(EE_NETMSG_CAMERA_LOCATION_INFO, 0, "Camera Location\0"),
@@ -187,6 +187,8 @@ pub static RECORD_TYPES: [RecordType; 108] = [
         ..rec(EE_NETMSG_LOAD_OR_SAVE_GAME, PAUSED | WHEN_OUT, "Load or Save\0")
     },
     rec(EE_NETMSG_START_LOADING, PAUSED, "Start Loading\0"),
+    // port
+    rec(EE_NETMSG_COMPUTER_AI, 0, "Computer AI\0"),
 ];
 
 /// The record type of a message type, if it is one: a row naming the type, else the row of the type's class.
@@ -641,7 +643,7 @@ mod tests {
             (0x88, 0, 9, 0),
             (0x89, 0, 9, 0),
             (0x79, 0, 5, 0),
-            (0xa9, 1, 53, 0),
+            (0xa9, 1, 53, 1), // port: + Lock Difficulty (1)
             (0x60, 1, 13, 0),
             (0x91, 0, 5, 0),
             (0x5f, 0, 9, 0),
@@ -674,7 +676,7 @@ mod tests {
             (0x4d, 0, 21, 0),
             (0x73, 0, 9, 0),
             (0x44, 0, 26, 0),
-            (0x5b, 1, 17, 23),
+            (0x5b, 1, 17, 27), // port: + the computer difficulty (4)
             (0xaa, 0, 21, 0),
             (0x6a, 1, 8, 0),
             (0x6d, 0, 6, 0),

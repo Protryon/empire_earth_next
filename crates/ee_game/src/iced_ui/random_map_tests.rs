@@ -3,6 +3,7 @@
 //! snapshots against the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
+use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
 use crate::screens::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;

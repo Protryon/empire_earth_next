@@ -22,6 +22,9 @@ use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, ShareRefusal};
 use super::problem;
 
+/// port: "Lock Difficulty" (Language.rc; the lobby's resources name no such option).
+const IDS_LOCK_DIFFICULTY: u16 = 33179;
+
 /// The service's ids as the screens' numbers: index + 1 (0 is no one).
 #[derive(Clone, Debug, Default)]
 pub struct Ids(Vec<Id>);
@@ -680,7 +683,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     ws::SlotKind::Reserved { name: slot.reserved_name.clone().unwrap_or_default() }
                 }
                 ApiSlotKind::Closed => ws::SlotKind::Closed,
-                ApiSlotKind::Computer => ws::SlotKind::Computer,
+                // port: the computer's AI and own difficulty (none: the classic at the game's)
+                ApiSlotKind::Computer => ws::SlotKind::Computer(crate::computer_menu::ComputerChoice {
+                    engine: slot.computer_engine.unwrap_or(crate::cp_engine::CHOICE_CLASSIC as u8),
+                    difficulty: slot.computer_difficulty,
+                }),
                 ApiSlotKind::Human => match human(self) {
                     Some((player_id, name, is_local, is_host)) => {
                         ws::SlotKind::Human { player_id, name, ping_ms: 0, is_host, is_local }
@@ -727,6 +734,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             lock_speed: flag("lock_speed", d.lock_speed),
             custom_civs_allowed: flag("custom_civs_allowed", d.custom_civs_allowed),
             victory_allowed: flag("victory_allowed", d.victory_allowed),
+            lock_difficulty: flag("lock_difficulty", d.lock_difficulty),
         };
         let cleared = self.staging_chat_cleared;
         let chat = state
@@ -759,6 +767,12 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             .collect();
         let me_number = me.as_ref().map_or(0, |id| client_number(self.users.number(id)));
         let file_transfer = self.file_transfer(staging, me.as_ref(), &state);
+        // port: "Lock Difficulty" (Language.rc; the lobby's resources name no such option)
+        let mut texts = texts;
+        if texts.lock_difficulty.is_empty() {
+            texts.lock_difficulty =
+                ee_base::util::strings::resource_string(IDS_LOCK_DIFFICULTY).unwrap_or_default().to_owned();
+        }
         let mut snap = ws::Snapshot {
             texts,
             map_types,
@@ -767,6 +781,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             local_player_name: state.my_name().unwrap_or_default().to_owned(),
             is_host: me.as_ref() == Some(&host),
             slots,
+            // port: the AIs the host's slot menu offers, each at its difficulties
+            computer_ais: crate::computer_menu::ais(),
             observers,
             settings,
             file_transfer,
@@ -808,13 +824,21 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let one = |v: usize| Some(u16::try_from(v).unwrap_or(u16::MAX));
         let action = match action {
             A::SetSlotKind { slot, kind } => {
-                let kind = match kind {
+                let api_kind = match kind {
                     ws::SlotKind::Open => ApiSlotKind::Open,
                     ws::SlotKind::Closed => ApiSlotKind::Closed,
-                    ws::SlotKind::Computer => ApiSlotKind::Computer,
+                    ws::SlotKind::Computer(_) => ApiSlotKind::Computer,
                     ws::SlotKind::Human { .. } | ws::SlotKind::Reserved { .. } => return StagingCommand::None,
                 };
-                self.slot(slot, SlotPatch { kind: Some(kind), ..Default::default() })
+                // port: a computer's AI and own difficulty go with it
+                let (computer_engine, computer_difficulty) = match kind {
+                    ws::SlotKind::Computer(choice) => (Some(choice.engine), choice.difficulty),
+                    _ => (None, None),
+                };
+                self.slot(
+                    slot,
+                    SlotPatch { kind: Some(api_kind), computer_engine, computer_difficulty, ..Default::default() },
+                )
             }
             A::SetObserverKind { slot, kind } => {
                 let kind = match kind {

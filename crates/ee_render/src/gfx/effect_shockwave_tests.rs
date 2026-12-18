@@ -53,9 +53,6 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint {
         self.calls.push(format!("spawn {}", kind.0));
         Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }

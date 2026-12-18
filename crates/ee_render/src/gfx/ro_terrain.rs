@@ -7,15 +7,13 @@
 //!
 //! Drawn only (the renderer's thread).
 
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{
-    EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS,
-    COMPARE_LESS_EQUAL, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
-};
+use crate::gfx::raster::{EeGfxTexture, EeGfxTextureLoad};
 use crate::gfx::ro_media;
 use crate::gfx::terrain::{cloud_layer, sky_frame};
 use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, SkyLight, SkyMesh, SkyVertex};
@@ -27,10 +25,6 @@ pub const HIGHLIGHT_OPACITY: f32 = 0.5;
 const STAR_U: f32 = 6.0;
 /// `kSkyRearClipping` (0x441b94): the sky's rear clipping distance.
 const SKY_REAR_CLIPPING: f32 = 20000.0;
-/// `kCullNone`, `kCullCCW`; `kZBufferDisabled`.
-const CULL_NONE: u32 = 0;
-const CULL_CCW: u32 = 2;
-const ZBUFFER_DISABLED: u32 = 0;
 /// `kMipFilterNone`, `kMipFilterLinear`; `kAddressingWrap`.
 const MIP_FILTER_NONE: u32 = 0;
 const MIP_FILTER_LINEAR: u32 = 2;
@@ -85,8 +79,9 @@ fn texture(x: &DrawList, i: usize) -> EeGfxTexture {
 }
 
 /// The renderer's sky cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
-pub fn sky_textures() -> (EeGfxTexture, EeGfxTexture) {
-    ro_media::live(|m| (m.terrain_textures[CLOUD_TEXTURE], m.terrain_textures[STAR_TEXTURE]))
+pub fn sky_textures(g: &mut crate::gfx::raster::System) -> (EeGfxTexture, EeGfxTexture) {
+    let m = g.renderer().raster_tables().media;
+    (m.terrain_textures[CLOUD_TEXTURE], m.terrain_textures[STAR_TEXTURE])
 }
 fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
     x.media(|m| m.terrain_textures[i] = t);
@@ -178,8 +173,8 @@ pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrain
 
 /// `ReleaseSkyModels` (0x5138d2): the textures forgotten (the renderer's, kept by it: the original's texture
 /// dereferences have nothing to drop).
-pub fn release_sky_models() {
-    ro_media::live(forget_sky_textures);
+pub fn release_sky_models(x: &DrawList) {
+    x.media(forget_sky_textures);
 }
 
 fn forget_sky_textures(media: &mut ro_media::RoMedia) {
@@ -250,39 +245,39 @@ pub fn render_scene<C>(
     drawn(cx, true, &mut |l| {
         alpha_ref = l.get_alpha_ref();
         alpha_testing = l.get_alpha_testing();
-        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        l.set_zbuffer(ZBufferMode::TestAndWrite);
+        l.set_zcompare(CompareFunction::LessEqual);
         l.set_alpha_testing(0);
         l.set_shading_source(1);
-        l.set_culling(CULL_NONE);
+        l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
         l.set_fog(0);
-        l.set_blending(BLEND_ONE, BLEND_ZERO);
-        l.set_zbuffer(ZBUFFER_TEST_ONLY);
+        l.set_blending(BlendFactor::One, BlendFactor::Zero);
+        l.set_zbuffer(ZBufferMode::TestOnly);
         l.lighting(EeGfxLighting::White);
         l.depth_range(1.0, 1.0);
         l.depth_range(0.0, 1.0);
-        l.set_culling(CULL_CCW);
-        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_culling(CullMode::Ccw);
+        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        l.set_zbuffer(ZBufferMode::TestAndWrite);
+        l.set_zcompare(CompareFunction::LessEqual);
         l.set_alpha_testing(0);
         l.set_shading_source(1);
-        l.set_culling(CULL_NONE);
+        l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
     });
     (s.draw_terrain)(cx);
     drawn(cx, false, &mut |l| {
-        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        l.set_zbuffer(ZBUFFER_DISABLED);
+        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        l.set_zbuffer(ZBufferMode::Disabled);
         l.depth_range(0.0, 0.0);
-        l.set_blending(BLEND_ONE, BLEND_ZERO);
-        l.set_zbuffer(ZBUFFER_TEST_ONLY);
-        l.set_zcompare(COMPARE_LESS);
-        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_blending(BlendFactor::One, BlendFactor::Zero);
+        l.set_zbuffer(ZBufferMode::TestOnly);
+        l.set_zcompare(CompareFunction::Less);
+        l.set_zcompare(CompareFunction::LessEqual);
     });
     (s.draw_effects)(cx);
     drawn(cx, false, &mut |l| {

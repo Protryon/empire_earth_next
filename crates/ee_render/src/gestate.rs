@@ -67,9 +67,10 @@ pub enum CompareFunction {
 /// GERasterizer::SetCulling / mCulling: DX7Rasterizer::SetCulling 0x1000b7e7 maps 1 -> D3DCULL_CW, 2 -> D3DCULL_CCW, anything else -> D3DCULL_NONE.
 /// The variants are the original's `kCull...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CullMode {
     /// DX7Rasterizer::SetCulling 0x1000b7e7: default -> D3DCULL_NONE
+    #[default]
     None = 0,
     /// DX7Rasterizer::SetCulling 0x1000b7e7: 1 -> D3DCULL_CW
     Cw = 1,

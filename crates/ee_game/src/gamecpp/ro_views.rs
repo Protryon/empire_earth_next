@@ -6,6 +6,7 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
+use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -20,10 +21,7 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::map::world_terrain;
-use super::rast::{
-    frame_viewport, rast, scene_in, world_render_terrain_mut, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL,
-    CULL_NONE, Z_BUFFER_TEST_ONLY,
-};
+use super::rast::{frame_viewport, rast, scene_in, world_render_terrain_mut};
 use super::render_object::apply_lighting;
 use super::ro_lists::{Layer, RenderMap};
 use super::ro_raster::raster_table as raster;
@@ -93,11 +91,11 @@ pub fn water_render_scene(g: &mut System, owner: &crate::sim_world::WorldCell) {
     let alpha_ref = scene_in(g, |s| {
         let alpha_ref = s.alpha_ref;
         s.alpha_ref = 0.0;
-        s.blending = (BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        s.z_buffer = Z_BUFFER_TEST_ONLY;
-        s.z_compare = COMPARE_LESS_EQUAL;
+        s.blending = (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        s.z_buffer = ZBufferMode::TestOnly;
+        s.z_compare = CompareFunction::LessEqual;
         s.shading_color_source = 1;
-        s.culling = CULL_NONE;
+        s.culling = CullMode::None;
         alpha_ref
     });
     let (off, fog) = (
@@ -246,9 +244,13 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-pub fn terrain_frame_starting(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn terrain_frame_starting(
+    g: &mut System,
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let camera = &session.camera;
-    super::render_object::frame_clocks_and_camera(owner, camera);
+    super::render_object::frame_clocks_and_camera(g, owner, camera);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let dimensions = crate::gamecpp::records::world_map_rts();
     let frame = EeGfxTerrainFrame {
@@ -260,12 +262,12 @@ pub fn terrain_frame_starting(owner: &crate::sim_world::WorldCell, session: &ee_
         media: te_media(),
     };
     #[cfg(not(test))]
-    te_sky_meshes(&frame);
-    let out = raster().drawn(false, |l| ro_terrain::frame(l, &frame));
+    te_sky_meshes(g, &frame);
+    let out = raster().drawn_in(g, false, |l| ro_terrain::frame(l, &frame));
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
-        super::render_object::terrain_setup(owner, camera);
+        super::render_object::terrain_setup(g, owner, camera);
         let all_seen = super::records::presented_player(current).rts.mSeesAll || camera.free();
         world_render_terrain_mut(owner).update_fog_of_war(world_terrain(), all_seen);
         crate::rts::map::map(super::map::world_map())
@@ -278,7 +280,7 @@ pub fn terrain_frame_starting(owner: &crate::sim_world::WorldCell, session: &ee_
     snapshot().grid_runs = runs;
     sn_take_terrain();
     #[cfg(not(test))]
-    te_terrain_frame(&frame, &super::rast::world_render_terrain(owner));
+    te_terrain_frame(g, &frame, &super::rast::world_render_terrain(owner));
 }
 
 /// The texture pack's file and load a loaded texture's first frame was decoded from (owner-approved 2026-12-10), for
@@ -314,12 +316,13 @@ pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 /// The wgpu renderer's sky this frame (docs/progress/renderer-simplification-plan.md R3.1): the
 /// meshes built from the sky facts, and their textures, into the frame's description.
 #[cfg(not(test))]
-fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
+fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
     use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
     use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad};
     // the sky's textures (the renderer's media: read before the renderer is borrowed)
-    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
-    ee_render::gx::ffi::with_renderer(|r| {
+    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures(g);
+    {
+        let r = g.renderer();
         if r.frame_mut().is_none() {
             return;
         }
@@ -345,7 +348,7 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
         if let Some(f) = r.frame_mut() {
             f.sky = Some(SkyDraw::new(meshes));
         }
-    });
+    }
 }
 
 /// The wgpu renderer's terrain this frame (docs/progress/renderer-simplification-plan.md R3.2), after frame start
@@ -353,13 +356,13 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
 /// window's fog of war and ripple, the visible plan's polygons material by
 /// material with their textures.
 #[cfg(not(test))]
-fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
+fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
     use ee_render::renderer::terrain::{
         corners_by_material, grid_corners, grid_line_corners, highlight_corners, material_order, plan_polygons,
         plan_window, LineDraw, TerrainDraw, TerrainPoints, TerrainSampler,
     };
     use ee_render::renderer::textures::TextureLoad;
-    if ee_render::gx::ffi::with_renderer(|r| r.frame_mut().is_none()) {
+    if g.renderer().frame_mut().is_none() {
         return;
     }
     let terrain = world_terrain();
@@ -381,7 +384,8 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
         frame.media.trilinear,
         super::global_objects::with_settings(|p| p.mTextureFiltering) as u32,
     );
-    ee_render::gx::ffi::with_renderer(|r| {
+    {
+        let r = g.renderer();
         let (ripple, time) = r.terrain_ripple();
         let points = mesh.points(terrain);
         let size = points.size();
@@ -475,7 +479,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
         if let Some(f) = r.frame_mut() {
             f.terrain = Some(draw);
         }
-    });
+    }
 }
 
 /// A file a pass decodes: its name, its load and whether it is the texture pack's.
@@ -487,7 +491,8 @@ type PassFile = (String, ee_render::renderer::textures::TextureLoad, bool);
 #[cfg(not(test))]
 pub(crate) fn te_texture_named(texture: Option<ee_render::renderer::textures::AnimatedTextureId>) -> Option<PassFile> {
     let texture = texture?;
-    let a = ee_render::media::current().textures.animated();
+    let media = crate::graphics_owner::media();
+    let a = media.textures.animated();
     match a.packed_as(texture) {
         Some((file, load)) => Some((file.to_owned(), load, true)),
         None => a.loaded_as(texture).map(|(name, load)| (name.to_owned(), load, false)),
@@ -496,22 +501,22 @@ pub(crate) fn te_texture_named(texture: Option<ee_render::renderer::textures::An
 
 /// The lights the classic `Light` gathered, to the new renderer's terrain (its points are lit with them until the
 /// next; None: none gathered, the last stay).
-pub(crate) fn te_terrain_lights(lights: Option<ee_render::renderer::terrain::TerrainLights>) {
+pub(crate) fn te_terrain_lights(g: &mut System, lights: Option<ee_render::renderer::terrain::TerrainLights>) {
     #[cfg(not(test))]
     if let Some(lights) = lights {
-        ee_render::gx::ffi::with_renderer(|r| r.set_terrain_lights(lights));
+        g.renderer().set_terrain_lights(lights);
     }
     #[cfg(test)]
-    let _ = lights;
+    let _ = (g, lights);
 }
 
 /// The water's ripple and clock as `TransformToCamera` left them, to the new renderer's terrain (the underwater
 /// points' heights).
-pub(crate) fn te_terrain_ripple(ripple: (ee_render::renderer::terrain::Ripple, f32)) {
+pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::terrain::Ripple, f32)) {
     #[cfg(not(test))]
-    ee_render::gx::ffi::with_renderer(|r| r.set_terrain_ripple(ripple));
+    g.renderer().set_terrain_ripple(ripple);
     #[cfg(test)]
-    let _ = ripple;
+    let _ = (g, ripple);
 }
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
@@ -560,15 +565,15 @@ pub fn te_place_sky(g: &mut System) {
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
 /// ro_terrain.rs).
-pub fn create_sky_model() {
+pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) {
     let media = te_media();
-    let textures = raster().drawn(false, |l| ro_terrain::create_sky_model(l, &media));
+    let textures = ro_terrain::create_sky_model(l, &media);
     *area_textures() = Some(textures);
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
-pub fn release_sky_models() {
-    ro_terrain::release_sky_models();
+pub fn release_sky_models(l: &mut ee_render::gfx::draw_list::DrawList) {
+    ro_terrain::release_sky_models(l);
     *area_textures() = None;
 }
 
@@ -753,7 +758,7 @@ pub(super) fn rc_fill(
             unit_count,
             ..lists
         };
-        rfil::write(&classes, &f);
+        rfil::write(&crate::graphics_owner::media().models, &classes, &f);
     });
 }
 

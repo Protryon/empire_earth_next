@@ -7,6 +7,7 @@
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
@@ -19,7 +20,7 @@ use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
 use crate::gfx::quake::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
-use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
+use crate::gfx::raster::EeGfxModel;
 use crate::renderer::built_models::ModelCounts;
 
 /// `kEffect3DEarthquake`
@@ -228,8 +229,8 @@ pub fn quake<H: Effect3DHost>(
         // 0x4ed384: alpha blended, z tested only, under the terrain's light
         EeGfxEffect3DOp::DrawPass2 => {
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Terrain);
             x.model_draw(r.quake.model, 1.0)

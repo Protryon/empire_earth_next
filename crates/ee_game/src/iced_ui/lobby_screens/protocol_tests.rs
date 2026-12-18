@@ -373,6 +373,7 @@ fn staging(b: &mut FakeBackend, host: &UserSummary) {
         kind: ApiSlotKind::Human,
         user: Some(u.clone()),
         computer_difficulty: None,
+        computer_engine: None,
         team,
         color: Some(index),
         civilization: None,
@@ -414,7 +415,7 @@ fn staging_maps_slots_teams_colours_ready_and_settings() {
     );
     assert_eq!(snap.slots[0].team, ws::TeamChoice::Numbered(1));
     assert!(snap.slots[0].ready && !snap.slots[1].ready);
-    assert_eq!(snap.slots[2].kind, ws::SlotKind::Computer);
+    assert_eq!(snap.slots[2].kind, ws::SlotKind::Computer(Default::default()), "the classic at the game's difficulty");
     assert_eq!(snap.slots[3].kind, ws::SlotKind::Closed);
     assert_eq!(snap.observers.len(), 1);
     assert_eq!((snap.settings.map_type_idx, snap.settings.unit_limit, snap.settings.reveal_map), (3, 600, true));

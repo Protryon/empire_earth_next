@@ -375,6 +375,7 @@ fn match_rules_preserve_native_limits_without_recounting_or_overwriting_the_ledg
         mVictory: true,
         mLockTeams: false,
         mLockSpeed: true,
+        mLockDifficulty: true,
         mRevealMap: false,
         mCheatCodes: true,
         mRecordGames: false,
@@ -413,10 +414,18 @@ fn match_rules_preserve_native_limits_without_recounting_or_overwriting_the_ledg
 
     // One flags byte, eleven numeric options, ten booleans and thirteen population bytes.
     let start = bytes.len() - 68;
+    // An older checkpoint has the same options and population payload, with no lock bit.
+    assert_eq!(bytes[start], 3 | 8);
+    let mut unlocked = bytes.clone();
+    unlocked[start] = 3;
+    let mut world = World::new();
+    MatchArchive::decode(&unlocked).unwrap().install_rules(&mut world);
+    assert_eq!(world.standalone_options, Some(EeAppOptionsFields { mLockDifficulty: false, ..options }));
+
     for end in start..bytes.len() {
         assert!(MatchArchive::decode(&bytes[..end]).is_err());
     }
-    for (offset, value) in [(0, 0), (0, 7), (0, 0x80), (45, 2), (54, 2), (59, 2), (32, 0xff), (58, 0xff)] {
+    for (offset, value) in [(0, 0), (0, 7), (0, 8), (0, 0x80), (45, 2), (54, 2), (59, 2), (32, 0xff), (58, 0xff)] {
         let mut bad = bytes.clone();
         bad[start + offset] = value;
         assert!(MatchArchive::decode(&bad).is_err());

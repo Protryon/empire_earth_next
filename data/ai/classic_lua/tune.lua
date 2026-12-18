@@ -97,13 +97,14 @@ M.COUNTED = {
     {key = "space_turret", num = 0x302, per = "units_per_tower", max = "tower_max", space_turret = true},
 }
 
--- reads the seat's tuning into memory once
+-- reads the seat's tuning into memory once, and again when its difficulty changes in the game (port: ai.difficulty();
+-- the difficulty's values and cheats then follow the new one)
 function M.load(memory)
-    if memory.t ~= nil then
-        return memory.t
+    local t = memory.t
+    if t == nil or (ai.difficulty ~= nil and ai.difficulty() ~= t.difficulty) then
+        t = ai.tuning()
+        memory.t = t
     end
-    local t = ai.tuning()
-    memory.t = t
     return t
 end
 

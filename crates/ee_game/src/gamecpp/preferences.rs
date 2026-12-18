@@ -346,20 +346,20 @@ pub fn init_defaults() {
 #[cfg(not(test))]
 mod sys {
 
-    use ee_render::gx::ffi::settings;
+    use crate::graphics_owner::active;
     pub fn render_percent(percent: u32) {
-        settings().set_render_percent(percent)
+        active().settings().set_render_percent(percent)
     }
     pub fn frame_limit(frames_per_second: i32) {
-        settings().set_frame_limit(i64::from(frames_per_second))
+        active().settings().set_frame_limit(i64::from(frames_per_second))
     }
     pub fn brightness(gamma: f32) {
-        settings().set_brightness(gamma)
+        active().settings().set_brightness(gamma)
     }
     /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
     pub fn render_stats() {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        settings().set_stats_every(every);
+        active().settings().set_stats_every(every);
     }
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::real::SPIMSetMasterVolume(volume)

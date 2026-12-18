@@ -189,6 +189,24 @@ fn entries_and_problems() {
 }
 
 #[test]
+fn lobby_difficulties_name_the_menu_s_difficulties() {
+    let m = read_all(
+        r#"{"ais": [
+            {"id": "a", "script": "a", "lobby_difficulties": ["easy", "hard"]},
+            {"id": "b", "script": "b"},
+            {"id": "c", "script": "c", "lobby_difficulties": "hard"},
+            {"id": "d", "script": "d", "lobby_difficulties": ["hard", 2]}
+        ]}"#,
+    );
+    assert_eq!(m.entries.len(), 2);
+    assert_eq!(m.entries[0].lobby_difficulties, [b"easy".to_vec(), b"hard".to_vec()]);
+    assert!(m.entries[1].lobby_difficulties.is_empty(), "none: not in the menu");
+    let log: Vec<String> = m.log.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
+    assert_eq!(log[0], "Data\\ai\\ais.json: ais[2]: lobby_difficulties must be an array of difficulty ids: skipped");
+    assert_eq!(log[1], "Data\\ai\\ais.json: ais[3]: lobby_difficulties must be an array of difficulty ids: skipped");
+}
+
+#[test]
 fn whole_document_errors() {
     let m = read_all("[]");
     assert_eq!(m.log.len(), 1);

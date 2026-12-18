@@ -6,6 +6,7 @@
 //! the hit at the end (7); a shell draws alpha blended in pass 5 as well. All on `EEE3DRust` like
 //! `effect_rising.rs`, the record reached through its raw pointer field by field as there.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -16,7 +17,6 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost
 use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// The tracers, the shells (a tracer with a pass-5 draw) and the pulse cannon ball.
 pub const EE_GFX_EFFECT_KIND_TRACERS: EffectKind = EffectKind(0x21);
@@ -134,8 +134,8 @@ pub(crate) fn shot<H: Effect3DHost>(
             let scale = g.size;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             if ball || !g.flag1 {
@@ -175,8 +175,8 @@ pub(crate) fn shot<H: Effect3DHost>(
             let (mut t, s) = (r.transformation, r.shot);
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Unit);
             let texture = h.texture();

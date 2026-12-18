@@ -7,6 +7,7 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
+mod graphics_owner;
 /// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
 pub mod records;
 pub mod rts;
@@ -105,6 +106,8 @@ pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world
 pub fn init_with_owner(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
+    #[cfg(not(test))]
+    sim_world::init_embedded();
     let (owner, session) = init_game(log);
     session.ai.configure_modules(cp_engine::lua_modules());
     (owner, session)
@@ -167,6 +170,8 @@ pub mod game_log;
 pub mod iced_ui;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
+// port: the computer player menu (the LAN lobby's and Diplomacy's)
+pub mod computer_menu;
 // the game's own bodies over one-statement C++ cases (EEGameOps.cpp): the calamity classes' world steps, ...
 pub mod gamecpp;
 // the tech tree classes' bodies (EEPlayer.h's EETechTree, EETechTreeEpoch and EETechTreeNode call them inline:
@@ -207,7 +212,7 @@ pub mod test_fixture;
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
-    ee_render::media::install(ee_render::media::GameMedia::new());
+    let _graphics = graphics_owner::start();
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
         return gamecpp::posix_main::run(args);
@@ -231,7 +236,7 @@ fn run_windowed(args: &[String]) -> i32 {
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
 pub fn run_sim(args: &[String]) -> i32 {
     // the headless session's own media (its model cache; it never draws)
-    ee_render::media::install(ee_render::media::GameMedia::new());
+    let _graphics = graphics_owner::start();
     #[cfg(windows)]
     {
         sim_driver::ffi::sim_main(args)

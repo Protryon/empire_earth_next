@@ -6,6 +6,8 @@
 //!
 //! Drawn only (the renderer's thread).
 
+#[cfg(test)]
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 
 use crate::gfx::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
@@ -13,34 +15,18 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 #[cfg(test)]
 use crate::gfx::raster_direct;
-use crate::gfx::raster_direct::scene;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
-#[cfg(not(test))]
-pub(crate) use crate::renderer::system::with_system;
 /// The graphics system a replay holds.
 #[cfg(not(test))]
-pub use crate::renderer::system::System;
+pub use crate::renderer::system::{Graphics, System};
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
 use crate::renderer::world2d::BarSlot;
 use ee_sim::geom::model_handle::ModelHandle;
 pub use ee_sim::world::unit::ModelVolumes;
 #[cfg(test)]
-pub(crate) use no_system::{with_system, System};
+pub(crate) use no_system::{Graphics, System};
 
-/// `kZBufferTestOnly`, `kZBufferTestAndWrite` (rust/render/gestate.h).
-pub(crate) const ZBUFFER_TEST_ONLY: u32 = 2;
-pub(crate) const ZBUFFER_TEST_AND_WRITE: u32 = 3;
-/// `kBlendOne`, `kBlendSrcAlpha`, `kBlendInvSrcAlpha`.
-pub(crate) const BLEND_ZERO: u32 = 0;
-pub(crate) const BLEND_ONE: u32 = 1;
-pub(crate) const BLEND_SRC_ALPHA: u32 = 4;
-pub(crate) const BLEND_INV_SRC_ALPHA: u32 = 5;
-/// `kCompareLess`, `kCompareLessEqual` (the z compare).
-pub(crate) const COMPARE_LESS: u32 = 1;
-pub(crate) const COMPARE_LESS_EQUAL: u32 = 2;
-/// `kCullCW` (the culling).
-pub(crate) const CULL_CW: u32 = 1;
 /// The effect quads of `sprite`: `AddGlowSprite` (the camera batch), `AddGroundSprite`, `AddBlendedSprite`.
 pub const EE_GFX_SPRITE_GLOW: u32 = 0;
 pub const EE_GFX_SPRITE_GROUND: u32 = 1;
@@ -221,6 +207,8 @@ impl EeGfxTextureLoad {
 /// holds (`DrawList::replay`) and lock nothing; the reads and the texture loads stay plain (a list takes them while
 /// it is made, outside the system).
 pub struct EeGfxRaster {
+    /// The game's graphics owner for work initiated outside a frame.
+    pub graphics: fn() -> std::sync::Arc<Graphics>,
     /// one of the capture's lighting set-ups (`SetWhiteLighting` ...)
     pub lighting: fn(system: &mut System, kind: EeGfxLighting),
     /// `Draw(model, screen, opacity, gOrthographicView)`
@@ -309,11 +297,6 @@ pub struct EeGfxScreenLine {
 }
 
 impl EeGfxRaster {
-    /// What a draw list answers, taken now (the scene's draw state locking the graphics system for the read).
-    pub fn scene_reads(&self) -> SceneReads {
-        self.scene_reads_from(scene(|s| s.clone()))
-    }
-
     /// What a draw list answers, taken now, over the scene's draw state `state`.
     fn scene_reads_from(&self, state: crate::renderer::scene_state::SceneState) -> SceneReads {
         SceneReads {
@@ -335,33 +318,26 @@ impl EeGfxRaster {
 
     /// How a draw list builds models and loads textures.
     pub fn resources(&self) -> Resources {
-        Resources::Live { load_texture: self.load_texture, texture_32bit: self.texture_32bit }
+        Resources::Live { graphics: self.graphics, load_texture: self.load_texture, texture_32bit: self.texture_32bit }
     }
 
-    /// A list for a draw (`draws`: answering the reads taken now) or for an operation that draws nothing (a step, a
-    /// load, a build: no reads).
-    pub fn list(&self, draws: bool) -> DrawList<'static> {
-        if draws {
-            DrawList::new(self.resources(), self.scene_reads())
+    /// An effect operation outside the frame. Its host may itself need graphics access, so borrow the
+    /// owner's system only for table operations and replay. Most steps produce no items at all.
+    pub(crate) fn effect<T>(&self, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
+        let mut list = if draws {
+            let state = (self.graphics)().access(|g| g.renderer().scene_state_mut().clone());
+            DrawList::new(self.resources(), self.scene_reads_from(state))
         } else {
             DrawList::unread(self.resources())
-        }
-    }
-
-    /// `f`'s list (made as [`EeGfxRaster::list`] makes it) replayed into the table; `f`'s result. The list is made
-    /// outside the graphics system (its builds and reads still take it per call) and replayed under one lock: a
-    /// top-level caller's way in until the frame hands the system down.
-    pub fn drawn<T>(&self, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
-        let mut list = self.list(draws);
+        };
         let result = f(&mut list);
         if !list.items().is_empty() {
-            with_system(|system| list.replay(self, system));
+            (self.graphics)().access(|system| list.replay(self, system));
         }
         result
     }
 
-    /// [`EeGfxRaster::drawn`] in the graphics system the caller holds: the list's reads, builds and replay all go to
-    /// `system`, and nothing locks it.
+    /// Build, read and replay in the graphics system the caller holds.
     pub fn drawn_in<T>(&self, system: &mut System, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
         let reads = draws.then(|| self.scene_reads_from(system.renderer().scene_state_mut().clone()));
         let mut list = DrawList::held(self.resources(), reads, system);
@@ -405,7 +381,7 @@ pub(crate) mod no_system {
         f(&mut System { renderer: crate::renderer::Renderer::new() })
     }
 
-    /// The lock's way in (`with_system`, `raster_direct::with_live` and `scene`): fails the test.
+    /// A graphics owner requested by a test fails the test.
     pub(crate) fn locked() -> ! {
         assert!(
             !HELD.get(),
@@ -414,8 +390,12 @@ pub(crate) mod no_system {
         unreachable!("the tests have no graphics system")
     }
 
-    pub fn with_system<R>(_: impl FnOnce(&mut System) -> R) -> R {
-        locked()
+    pub enum Graphics {}
+
+    impl Graphics {
+        pub fn access<R>(&self, _: impl FnOnce(&mut System) -> R) -> R {
+            match *self {}
+        }
     }
 }
 
@@ -428,7 +408,7 @@ pub struct LogRaster {
     pub ambient: EeGfxColor,
     pub fog_value: f32,
     pub camera: GeTransformation,
-    pub culling: u32,
+    pub culling: CullMode,
     /// vertex array 0's points
     pub vertices: Vec<ee_base::math::types::Ge3DPoint>,
     /// the alpha reference `get_alpha_ref` answers
@@ -485,9 +465,9 @@ impl LogRaster {
         state.culling = self.culling;
         state.alpha_ref = self.alpha_ref;
         state.alpha_testing = self.alpha_testing;
-        state.blending = (7, 8);
-        state.z_buffer = 0;
-        state.z_compare = 0;
+        state.blending = (BlendFactor::InvDestAlpha, BlendFactor::DestColor);
+        state.z_buffer = ZBufferMode::Disabled;
+        state.z_compare = CompareFunction::Never;
         let f = self.fog_attributes;
         state.fog = crate::renderer::scene_state::FogAttributes {
             kind: f.kind,

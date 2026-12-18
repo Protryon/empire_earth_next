@@ -6,7 +6,7 @@ use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxModel, LogRaster};
 
 #[derive(Default)]
 struct Host {
@@ -49,9 +49,6 @@ impl Effect2DHost for Host {
     }
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
-    }
-    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
     }
     fn object_media(&mut self) -> i32 {
         self.calls.push("media".into());

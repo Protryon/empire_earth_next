@@ -119,7 +119,7 @@ fn sample_slots(local_is_host: bool, client_ready: bool) -> Vec<PlayerSlot> {
     };
     slots[2] = PlayerSlot {
         slot_index: 2,
-        kind: SlotKind::Computer,
+        kind: SlotKind::Computer(ComputerChoice::default()),
         team: TeamChoice::Numbered(2),
         color_idx: 2,
         citizens: 5,
@@ -189,6 +189,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
         lock_speed: true,
         custom_civs_allowed: true,
         victory_allowed: false,
+        lock_difficulty: false,
     };
     if !with_transfer {
         settings.selected_file = None;
@@ -201,6 +202,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
         local_player_name: "Caesar".into(),
         is_host: true,
         slots: sample_slots(true, client_ready),
+        computer_ais: Vec::new(),
         observers: sample_observers(),
         settings,
         file_transfer: with_transfer.then(|| sample_transfer(64, TransferStatus::Transferring)),
@@ -239,6 +241,7 @@ fn sample_client_snapshot(client_ready: bool, transfer: Option<FileTransferState
         local_player_name: "Hannibal".into(),
         is_host: false,
         slots: sample_slots(false, client_ready),
+        computer_ais: Vec::new(),
         observers: sample_observers(),
         settings: GameSettings {
             game_name: "Mediterranean Conquest 2v2".into(),
@@ -299,12 +302,133 @@ fn snapshot_read_pads_slots_and_keeps_the_hosts_observers() {
     assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::NotEnoughPlayers));
 }
 
+/// port: a slot menu as the shipped AI manifest makes it: the classic at three difficulties, Age of AI and Boom at one.
+fn computer_ais() -> Vec<ComputerAi> {
+    vec![
+        ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: 3, name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: 2, name: Some("Boom".into()), difficulties: vec![0] },
+    ]
+}
+
+/// A computer of engine choice `engine` at difficulty `difficulty` (None: the game's).
+fn computer(engine: u8, difficulty: Option<u8>) -> SlotKind {
+    SlotKind::Computer(ComputerChoice { engine, difficulty })
+}
+
+#[test]
+fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
+    let snap = Snapshot { computer_ais: computer_ais(), ..sample_host_snapshot(false, true) };
+    let mut host = LobbyStagingScreen::new(Assets::synthetic(), snap);
+    let mut kinds = Vec::new();
+    for _ in 0..7 {
+        let actions = host.update(Message::CycleSlotKind(3));
+        let [Action::SetSlotKind { slot: 3, kind }] = actions.as_slice() else { panic!("{actions:?}") };
+        kinds.push(kind.clone());
+    }
+    let menu = [
+        computer(0, Some(0)),
+        computer(0, Some(1)),
+        computer(0, Some(2)),
+        computer(3, Some(2)),
+        computer(2, Some(0)),
+        SlotKind::Closed,
+        SlotKind::Open,
+    ];
+    assert_eq!(kinds, menu);
+    let labels: Vec<String> = menu.iter().map(|k| host.snapshot().slot_label(k)).collect();
+    assert_eq!(
+        labels,
+        [
+            "Computer (Easy)",
+            "Computer (Medium)",
+            "Computer (Hard)",
+            "Age of AI (Hard)",
+            "Boom (Easy)",
+            "Closed",
+            "Open"
+        ]
+    );
+}
+
+#[test]
+fn a_computer_the_menu_does_not_offer_shows_the_game_s_difficulty_and_steps_to_its_first() {
+    let snap = Snapshot { computer_ais: computer_ais(), ..sample_host_snapshot(false, true) };
+    // the sample game's difficulty is Hard
+    assert_eq!(snap.slot_label(&computer(0, None)), "Computer (Hard)");
+    assert_eq!(snap.slot_label(&computer(3, Some(0))), "Age of AI (Easy)");
+    assert_eq!(snap.next_slot_kind(&computer(0, None)), computer(0, Some(0)));
+    assert_eq!(snap.next_slot_kind(&computer(3, Some(0))), computer(0, Some(0)));
+}
+
+#[test]
+fn with_the_ai_menu_the_game_s_difficulty_is_not_offered() {
+    let keys = |computer_ais: Vec<ComputerAi>| {
+        let screen = LobbyStagingScreen::new(
+            Assets::synthetic(),
+            Snapshot { computer_ais, ..sample_host_snapshot(false, true) },
+        );
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        ee_iced::probe::probe(screen.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer)
+            .into_iter()
+            .map(|p| p.key)
+            .collect::<Vec<&str>>()
+    };
+    assert!(keys(Vec::new()).contains(&"ws_difficulty"));
+    let with_menu = keys(computer_ais());
+    assert!(!with_menu.contains(&"ws_difficulty"));
+    assert!(with_menu.contains(&"ws_game_speed"));
+}
+
+#[test]
+fn with_the_ai_menu_lock_difficulty_sits_below_lock_speed() {
+    // (key, top) of each option checkbox, in a scenario game (Victory shown)
+    let tops = |computer_ais: Vec<ComputerAi>| {
+        let screen =
+            LobbyStagingScreen::new(Assets::synthetic(), Snapshot { computer_ais, ..sample_host_snapshot(true, true) });
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        ee_iced::probe::probe(screen.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer)
+            .into_iter()
+            .filter(|p| matches!(p.key, "ws_lock_speed" | "ws_lock_difficulty" | "ws_victory"))
+            .map(|p| (p.key, p.bounds.y))
+            .collect::<std::collections::HashMap<&str, f32>>()
+    };
+    let without = tops(Vec::new());
+    assert!(!without.contains_key("ws_lock_difficulty"));
+    let step = without["ws_victory"] - without["ws_lock_speed"];
+    assert!(step > 0.0);
+    let with_menu = tops(computer_ais());
+    assert!((with_menu["ws_lock_difficulty"] - with_menu["ws_lock_speed"] - step).abs() < 0.5);
+    assert!((with_menu["ws_victory"] - with_menu["ws_lock_difficulty"] - step).abs() < 0.5);
+    // the host's toggle is the room's option
+    let mut host = LobbyStagingScreen::new(
+        Assets::synthetic(),
+        Snapshot { computer_ais: computer_ais(), ..sample_host_snapshot(false, true) },
+    );
+    assert_eq!(
+        host.update(Message::ToggleLockDifficulty),
+        vec![Action::SetFlag { name: "lock_difficulty", value: true }]
+    );
+}
+
+#[test]
+fn without_ais_the_menu_is_the_lobby_s_own() {
+    let snap = sample_host_snapshot(false, true);
+    let computer = SlotKind::Computer(ComputerChoice::default());
+    assert_eq!(snap.slot_label(&computer), "Computer");
+    assert_eq!(snap.next_slot_kind(&SlotKind::Open), computer);
+    assert_eq!(snap.next_slot_kind(&computer), SlotKind::Closed);
+}
+
 #[test]
 fn host_vs_client_permissions_for_slots_and_settings() {
     // Host can cycle empty/AI slots, observers, and change all game settings
     let mut host = LobbyStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
     // the lobby's order (`PlayerOptionsCtrl.UserNameCombo1..3`): open, computer, closed
-    assert_eq!(host.update(Message::CycleSlotKind(3)), vec![Action::SetSlotKind { slot: 3, kind: SlotKind::Computer }]);
+    assert_eq!(
+        host.update(Message::CycleSlotKind(3)),
+        vec![Action::SetSlotKind { slot: 3, kind: SlotKind::Computer(ComputerChoice::default()) }]
+    );
     assert_eq!(host.update(Message::CycleSlotKind(3)), vec![Action::SetSlotKind { slot: 3, kind: SlotKind::Closed }]);
     assert_eq!(host.update(Message::CycleSlotKind(3)), vec![Action::SetSlotKind { slot: 3, kind: SlotKind::Open }]);
 
@@ -1238,6 +1362,6 @@ fn observer_still_needs_to_ready_but_is_not_a_playing_team() {
     snap.slots[2].team = snap.slots[0].team;
     assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::AllSameTeam));
     snap.slots[0].observing = true;
-    snap.slots[3].kind = SlotKind::Computer;
+    snap.slots[3].kind = SlotKind::Computer(ComputerChoice::default());
     assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::NotEnoughPlayers));
 }

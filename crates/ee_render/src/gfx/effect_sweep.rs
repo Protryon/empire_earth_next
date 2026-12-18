@@ -196,7 +196,7 @@ pub fn sweep(world: &ee_sim::world::WorldRead) {
     let w = mgr::mworld();
     let Some(m) = (w.current)() else { return };
     let session = m.session();
-    let token = EffectScope { world, session: &session };
+    let token = EffectScope { models: &m.models, world, session: &session };
     let tags = [EFSW, EFST, EFMU];
     let recording = &session.recording;
     recording.only(&tags);
@@ -231,7 +231,7 @@ pub fn sweep(world: &ee_sim::world::WorldRead) {
                 let count = token.session.graphic_effects.count();
                 let mut row = 0u32;
                 while row < count && rows < 2 {
-                    let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(row));
+                    let g = token.session.graphic_effects.id(row);
                     if g.is_none() || EffectKind(token.graphic(g).fields().mKind) != case.source() {
                         row += 1;
                         continue;
@@ -316,7 +316,7 @@ fn sweep_case(
     if let Some(made) = made {
         let first = (w.memory_file)();
         made.save(token, &first, w.save_version);
-        let copy = obj::EffectId::new_loaded(obj::effect_units(made), kind);
+        let copy = obj::EffectId::new_loaded(obj::effect_units(made), token.models.clone(), kind);
         let second = (w.memory_file)();
         if let Some(copy) = copy {
             (w.memory_file_rewind)(first.context);

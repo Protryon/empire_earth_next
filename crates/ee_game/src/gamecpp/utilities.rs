@@ -193,7 +193,7 @@ pub fn enumerate_display_devices() {
     display_clear();
     for i in 0..list::count() as i64 {
         let rasterizer = list::get(i as usize);
-        if crate::rts::graphics::with_lent_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
+        if crate::graphics_owner::with_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
             continue;
         }
         let name = super::rast::rast_of(rasterizer, 0).name();
@@ -216,7 +216,7 @@ pub fn enumerate_display_devices() {
             screens.push(screen);
         }
         display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as u32 }));
-        crate::rts::graphics::with_lent_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
+        crate::graphics_owner::with_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
     }
 }
 
@@ -322,11 +322,11 @@ pub fn make_click_effect(
 ) {
     let mut at = *location;
     let graphic = if u == 0 {
-        let graphic = session.graphic_effects.get(EFFECT_CLICK_NO_UNIT as u32);
+        let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
         at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
         graphic
     } else {
-        let graphic = session.graphic_effects.get(EFFECT_CLICK_UNIT as u32);
+        let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
             crate::gamecpp::gameops_direct::un_position(
                 crate::gamecpp::records::complex_of_in(owner, u),

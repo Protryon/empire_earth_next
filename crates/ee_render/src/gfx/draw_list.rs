@@ -14,6 +14,7 @@
 //!
 //! Drawn only (the renderer's thread).
 
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::geval::viewport::GeViewport;
@@ -27,6 +28,7 @@ use crate::gfx::raster::{
     EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
     EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
+#[cfg(test)]
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::ModelCounts;
@@ -76,9 +78,13 @@ pub struct SceneReads {
 /// How a list builds models and loads textures, and reads models' geometry.
 #[derive(Clone, Debug)]
 pub enum Resources {
-    /// The renderer's: the built models in its tables (`raster_direct::with_live`), textures loaded by
+    /// The renderer's: the built models in its tables, textures loaded by
     /// `load_texture`, the screen's 32-bit texture support.
-    Live { load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture, texture_32bit: fn() -> bool },
+    Live {
+        graphics: fn() -> std::sync::Arc<crate::gfx::raster::Graphics>,
+        load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture,
+        texture_32bit: fn() -> bool,
+    },
     /// The tests' rasterizer's: models built in its `tables`, but neither referenced nor bounded (only logged); a
     /// loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity. A loaded model's
     /// vertices are the log's `vertices`.
@@ -274,12 +280,12 @@ pub enum DrawItem {
     AlphaRef(f32),
     Fog(u32),
     Ambient(EeGfxColor),
-    ZBuffer(u32),
-    ZCompare(u32),
-    Blending(u32, u32),
+    ZBuffer(ZBufferMode),
+    ZCompare(CompareFunction),
+    Blending(BlendFactor, BlendFactor),
     ShadingSource(u32),
     AlphaTesting(u32),
-    Culling(u32),
+    Culling(CullMode),
     /// one of the capture's lighting set-ups
     Lighting(EeGfxLighting),
     /// `GetFogFactor` at a point: its answer was the list's; the rasterizer's fog is turned off when `fog` is 1
@@ -401,26 +407,10 @@ impl<'s> DrawList<'s> {
         DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
-    /// A held list's items replayed into the table in its system (a list not made held: in the system locked once,
-    /// when it has items).
-    pub fn replay_held(self, table: &EeGfxRaster) {
-        match self.held {
-            Some(Held(system)) => {
-                let system = system.into_inner();
-                for item in self.items {
-                    replay_item(table, system, item);
-                }
-            }
-            None if !self.items.is_empty() => {
-                let items = self.items;
-                crate::gfx::raster::with_system(|system| {
-                    for item in items {
-                        replay_item(table, system, item);
-                    }
-                })
-            }
-            None => {}
-        }
+    /// Consume the same borrow used for the list's reads and builds.
+    pub(crate) fn replay_held(mut self, table: &EeGfxRaster) {
+        let Held(system) = self.held.take().expect("held list");
+        self.replay(table, system.into_inner());
     }
 }
 
@@ -571,9 +561,9 @@ impl DrawList<'_> {
     /// log's (tests).
     fn tables<R>(&self, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
         match &self.resources {
-            Resources::Live { .. } => match &self.held {
+            Resources::Live { graphics, .. } => match &self.held {
                 Some(Held(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
-                None => raster_direct::with_live(f),
+                None => graphics().access(|g| f(&mut g.renderer().raster_tables())),
             },
             #[cfg(test)]
             Resources::Log { tables, .. } => f(&mut tables.borrow_mut().tables()),
@@ -618,24 +608,24 @@ impl DrawList<'_> {
         self.track(|s| s.set_ambient_color([color.red, color.green, color.blue]));
         self.push(DrawItem::Ambient(color));
     }
-    pub fn get_zbuffer(&mut self) -> u32 {
+    pub fn get_zbuffer(&mut self) -> ZBufferMode {
         self.reads().state.z_buffer
     }
-    pub fn set_zbuffer(&mut self, mode: u32) {
+    pub fn set_zbuffer(&mut self, mode: ZBufferMode) {
         self.track(|s| s.z_buffer = mode);
         self.push(DrawItem::ZBuffer(mode));
     }
-    pub fn get_zcompare(&mut self) -> u32 {
+    pub fn get_zcompare(&mut self) -> CompareFunction {
         self.reads().state.z_compare
     }
-    pub fn set_zcompare(&mut self, mode: u32) {
+    pub fn set_zcompare(&mut self, mode: CompareFunction) {
         self.track(|s| s.z_compare = mode);
         self.push(DrawItem::ZCompare(mode));
     }
-    pub fn get_blending(&mut self) -> (u32, u32) {
+    pub fn get_blending(&mut self) -> (BlendFactor, BlendFactor) {
         self.reads().state.blending
     }
-    pub fn set_blending(&mut self, source: u32, destination: u32) {
+    pub fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
         self.track(|s| s.blending = (source, destination));
         self.push(DrawItem::Blending(source, destination));
     }
@@ -650,10 +640,10 @@ impl DrawList<'_> {
         self.track(|s| s.alpha_testing = state);
         self.push(DrawItem::AlphaTesting(state));
     }
-    pub fn get_culling(&mut self) -> u32 {
+    pub fn get_culling(&mut self) -> CullMode {
         self.reads().state.culling
     }
-    pub fn set_culling(&mut self, mode: u32) {
+    pub fn set_culling(&mut self, mode: CullMode) {
         self.track(|s| s.culling = mode);
         self.push(DrawItem::Culling(mode));
     }
@@ -1132,12 +1122,12 @@ impl DrawItem {
             DrawItem::AlphaRef(v) => format!("alpharef {v}"),
             DrawItem::Fog(v) => format!("fog {v}"),
             DrawItem::Ambient(c) => format!("ambient {} {} {}", c.red, c.green, c.blue),
-            DrawItem::ZBuffer(v) => format!("zbuffer {v}"),
-            DrawItem::ZCompare(v) => format!("zcompare {v}"),
-            DrawItem::Blending(source, destination) => format!("blend {source} {destination}"),
+            DrawItem::ZBuffer(v) => format!("zbuffer {}", *v as u32),
+            DrawItem::ZCompare(v) => format!("zcompare {}", *v as u32),
+            DrawItem::Blending(source, destination) => format!("blend {} {}", *source as u32, *destination as u32),
             DrawItem::ShadingSource(v) => format!("shading {v}"),
             DrawItem::AlphaTesting(v) => format!("alphatest {v}"),
-            DrawItem::Culling(v) => format!("culling {v}"),
+            DrawItem::Culling(v) => format!("culling {}", *v as u32),
             DrawItem::Lighting(kind) => format!("lighting {kind:?}"),
             DrawItem::FogFactor { at: l, fog } => format!("fogfactor {} {} {} {fog}", l.x, l.y, l.z),
             DrawItem::DepthRange { near, far } => format!("depth {near} {far}"),

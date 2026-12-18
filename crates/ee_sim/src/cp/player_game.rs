@@ -209,11 +209,16 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 // ---------------------------------------------------------------------------------------------------------------
 // The construction and destruction
 
-fn lobby_difficulty(world: &crate::World) -> u32 {
+pub(crate) fn lobby_difficulty(world: &crate::World) -> u32 {
     WorldView::from_world(world).map_or_else(
         || world.population_rules.map_or(0, |rules| rules.lobby_difficulty),
         |view| view.lobby_options().get().mDifficulty,
     )
+}
+
+/// port: the difficulty of a computer player's rules (its cheats): its own (crate::cp::difficulty), else the game's.
+fn rules_difficulty(world: &crate::World, player: &crate::world::Player) -> u32 {
+    super::difficulty::own(player).map_or_else(|| lobby_difficulty(world), u32::from)
 }
 
 /// Install the controller in the same edit as its reset and technology-tree binding.
@@ -232,8 +237,7 @@ pub(crate) fn construct_at_difficulty(
     let pl = world.player_by_handle_mut(player).expect("registered player");
     let player_id = pl.raw_id();
     let session = pl.ai_session();
-    let level =
-        data.rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32);
+    let level = super::init::ai_level(&data.rules, difficulty);
     crate::ai::personality::initialize_trace(session);
     let cheat =
         session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
@@ -364,7 +368,9 @@ impl PlayerMutation for RecountPopulation<'_> {
             || {
                 ctx.session.switches_for(world.data().clone()).cheat_on(
                     ctx.player_id as u64,
-                    rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty),
+                    super::difficulty::own(player)
+                        .map(u32::from)
+                        .unwrap_or_else(|| rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty)),
                     ev::CP_CHEAT_POP_BAND,
                 )
             },
@@ -526,7 +532,7 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
     if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
         return false;
     }
-    let difficulty = lobby_difficulty(world);
+    let difficulty = rules_difficulty(world, player);
     player.ai_session().switches_for(world.data().clone()).cheat_on(
         player.raw_id() as u64,
         difficulty,
@@ -956,7 +962,7 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
         if epoch
             && session.switches_for(world.data().clone()).cheat_on(
                 u64::from(id),
-                lobby_difficulty(world),
+                rules_difficulty(world, buyer),
                 ops::CHEAT_EPOCHS as i32,
             )
         {
@@ -1357,7 +1363,7 @@ fn trace_start(
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
     };
     let settings = ctx.session.switches_for(world.data().clone());
-    let cheats = settings.cheats(id, lobby_difficulty(world));
+    let cheats = settings.cheats(id, rules_difficulty(world, player));
     let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
     let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
@@ -1455,7 +1461,7 @@ impl<'t> Update<'t> {
         let cheat = |world: &crate::World, mask: i64| {
             self.cp.session().switches_for(world.data().clone()).cheat_on(
                 u64::from(self.cp.ctx.player_id),
-                lobby_difficulty(world),
+                world.player_by_handle(player).map_or_else(|| lobby_difficulty(world), |p| rules_difficulty(world, p)),
                 mask as i32,
             )
         };

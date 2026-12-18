@@ -197,6 +197,8 @@ impl Drop for EffectMedia {
 
 /// An effect: its head, its plain state (`effect_state.rs`), its 2D parts and the marching line's regions.
 pub(crate) struct Effect {
+    /// Keep the originating cache alive through deferred destruction.
+    models: std::sync::Arc<crate::model_cache::ModelCache>,
     pub head: EeGfxEffectHead,
     pub record: EeGfxEffectRecord,
     pub parts: Vec<Part>,
@@ -324,13 +326,7 @@ pub struct EeGfxEffectAnswers3D {
     pub animation_sound: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, frame: u32, changed: bool),
     pub wall_gate_posts: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(Ge3DPoint, Ge3DPoint)>,
     pub wall_piece: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32) -> Option<f32>,
-    pub volcano_build: fn(
-        token: crate::gfx::effect_reads::EffectScope<'_>,
-        ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        r: &mut EeGfxEffectRecord,
-        points: &mut [Ge3DPoint],
-        heights: &mut [f32],
-    ) -> i32,
+    pub volcano_build: crate::gfx::effect_rising::VolcanoBuild,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
     pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(i32, i32)>,
@@ -413,8 +409,9 @@ pub fn with_record<R>(e: EffectId, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) 
 impl EffectId {
     /// A new effect (zeroed: the port's `operator new`), its record a new one's (`Init`'s values, kind 0), one
     /// reference.
-    pub fn new(units: &'static EffectOwner) -> EffectId {
+    pub fn new(units: &'static EffectOwner, models: std::sync::Arc<crate::model_cache::ModelCache>) -> EffectId {
         arena::insert(Effect {
+            models,
             units,
             queued_draws: 0,
             head: EeGfxEffectHead { references: 1, ..EeGfxEffectHead::default() },
@@ -449,21 +446,25 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
     );
     let model = crate::gfx::effect_batch::plane_model(!ground);
     fx.head.model = model;
-    if !model.is_null() {
-        crate::gfx::raster_direct::reference(model);
+    match model {
+        EeGfxModel::None => {}
+        EeGfxModel::Loaded(h) => fx.models.reference(h),
+        EeGfxModel::Built(_) => (world().raster.graphics)().access(|g| g.renderer().raster_tables().reference(model)),
     }
     if kind == kind::PARTICLE_2D {
         effect_state::particle_clear(&mut fx.record);
     }
 }
 
-/// A model's `Dereference` (none: nothing): a GE model through the world (its C++ call), a built one in the
+/// A model's `Dereference` (none: nothing): a loaded model through its originating cache, a built one in the
 /// renderer: the held graphics system's (`system`), else the renderer's, locked for the call.
-fn release_model(m: EeGfxModel, system: Option<&mut System>) {
+fn release_model(models: &crate::model_cache::ModelCache, m: EeGfxModel, system: Option<&mut System>) {
     match (m, system) {
-        (EeGfxModel::Loaded(h), _) => crate::model_cache::cache().dereference(h),
+        (EeGfxModel::Loaded(h), _) => models.dereference(h),
         (EeGfxModel::Built(id), Some(g)) => g.renderer().raster_tables().dereference_built(id),
-        (EeGfxModel::Built(id), None) => crate::gfx::raster_direct::dereference_built(id),
+        (EeGfxModel::Built(id), None) => {
+            (world().raster.graphics)().access(|g| g.renderer().raster_tables().dereference_built(id))
+        }
         (EeGfxModel::None, _) => {}
     }
 }
@@ -606,7 +607,7 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>) {
     }
     for i in 0..2 {
         if i == 0 {
-            release_model(models[0], system.as_deref_mut());
+            release_model(&fx.models, models[0], system.as_deref_mut());
         }
         let object = if i == 0 { &mut fx.head.graphic_object } else { &mut fx.head.unit_model };
         if *object != 0 {
@@ -616,14 +617,14 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>) {
     }
     let h = &mut fx.head;
     release_targets(units, h);
-    release_model(std::mem::take(&mut h.volcano_model), system.as_deref_mut());
+    release_model(&fx.models, std::mem::take(&mut h.volcano_model), system.as_deref_mut());
     for &m in &models[1..] {
-        release_model(m, system.as_deref_mut());
+        release_model(&fx.models, m, system.as_deref_mut());
     }
     for p in &fx.parts {
         (w.media_unload)(p.object);
     }
-    release_model(std::mem::take(&mut fx.head.model), system);
+    release_model(&fx.models, std::mem::take(&mut fx.head.model), system);
     release_base(e, fx);
 }
 
@@ -687,7 +688,7 @@ impl EffectId {
                 for p in std::mem::take(&mut fx.parts) {
                     (w.media_unload)(p.object);
                 }
-                release_model(std::mem::take(&mut fx.head.model), None);
+                release_model(&fx.models, std::mem::take(&mut fx.head.model), None);
             }
             release_base(self, fx);
             fx.record.tile_x = -1;
@@ -1103,7 +1104,7 @@ impl EffectId {
         let mut loaded = EeGfxEffectLoaded::default();
         arena::with(self, |fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
         if loaded.has_graphic_effect {
-            let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(loaded.graphic_effect_id));
+            let g = token.session.graphic_effects.id(loaded.graphic_effect_id);
             let media = g.map(|g| EffectMedia::retain(token, g.handle()));
             let replaced = arena::with(self, |fx| {
                 fx.head.graphic_effect = g;
@@ -1316,7 +1317,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 for i in 0..list.len() {
                     let object = media.select() as u64;
                     (w.media_load)(object);
-                    let point = effect_reads::tag_point(list, i, frame, &t, None);
+                    let point = effect_reads::tag_point_in(token.models, list, i, frame, &t, None);
                     let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
                     ask.parts.borrow_mut().push(Part {
                         position: point,
@@ -1360,7 +1361,7 @@ fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGf
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
         let model = Gobj((world().unit_graphic)(ask.owner, complex) as usize).shared_model();
-        offset = crate::gfx::effect_reads::model_tag_point(model, tag as usize, p.frame as usize);
+        offset = crate::gfx::effect_reads::model_tag_point(token.models, model, tag as usize, p.frame as usize);
     }
     EeGfx2DPoint { has: true, point: p.location.apply_point(offset) }
 }
@@ -1862,7 +1863,7 @@ pub(crate) fn with_ask<R>(
 }
 
 /// One operation at `tick`; its draw list in the held graphics system (`system`: the queue pass's), else made
-/// outside it and replayed under one lock ([`EeGfxRaster::drawn`]).
+/// outside it and replayed under one lock ([`EeGfxRaster::effect`]).
 fn call_at(
     token: EffectScope<'_>,
     e: EffectId,
@@ -1908,7 +1909,7 @@ fn call_at(
 }
 
 /// `f`'s list in the held graphics system ([`EeGfxRaster::drawn_in`]), else in the table's locking way
-/// ([`EeGfxRaster::drawn`]).
+/// ([`EeGfxRaster::effect`]).
 fn drawn_by<T>(
     raster: &EeGfxRaster,
     system: Option<&mut System>,
@@ -1917,7 +1918,7 @@ fn drawn_by<T>(
 ) -> T {
     match system {
         Some(g) => raster.drawn_in(g, draws, f),
-        None => raster.drawn(draws, f),
+        None => raster.effect(draws, f),
     }
 }
 
@@ -2143,8 +2144,6 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
 struct DrawQueuedHost<'a> {
     queued: &'a QueuedEffect,
     ground_cursor: usize,
-    /// the command confirmation textures, read from the held system before the pass
-    command_textures: &'a [EeGfxTexture; 3],
 }
 
 impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
@@ -2194,9 +2193,6 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
     fn terrain_z(&mut self, _: f32, _: f32) -> f32 {
         debug_assert!(false, "DrawPass2..6 invoked 2D terrain_z");
         0.0
-    }
-    fn command_texture(&mut self, index: u32) -> EeGfxTexture {
-        self.command_textures[(index as usize).min(2)]
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
@@ -2306,15 +2302,9 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
     EeGfxTexture::loaded(texture)
 }
 
-fn draw_queued_effect(
-    system: &mut System,
-    queued: &QueuedEffect,
-    op: EeGfxEffect3DOp,
-    raster: &EeGfxRaster,
-    command_textures: &[EeGfxTexture; 3],
-) {
+fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffect3DOp, raster: &EeGfxRaster) {
     let mut record = queued.record.clone();
-    let mut host = DrawQueuedHost { queued, ground_cursor: 0, command_textures };
+    let mut host = DrawQueuedHost { queued, ground_cursor: 0 };
     raster.drawn_in(system, op.draws(), |l| {
         if queued.is_2d {
             effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
@@ -2340,16 +2330,12 @@ pub fn queues_draw(system: &mut System, pass: u32) {
     let entries: Vec<(u64, Vec<Arc<QueuedEffect>>)> =
         QUEUES.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
     let raster = world().raster;
-    let command_textures = {
-        let tables = system.renderer().raster_tables();
-        [0, 1, 2].map(|i| crate::gfx::ro_units::command_texture_in(tables.media, i))
-    };
     for (texture, effects) in entries {
         if pass != 3 {
             crate::gfx::effect_batch::begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
         }
         for queued in &effects {
-            draw_queued_effect(system, queued, op, raster, &command_textures);
+            draw_queued_effect(system, queued, op, raster);
         }
         if pass != 3 {
             crate::gfx::effect_batch::BatchRecorder::new(raster, system).flush_all();

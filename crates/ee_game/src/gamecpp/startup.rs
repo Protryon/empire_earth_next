@@ -248,13 +248,13 @@ fn render_states(screen: i64, projection: bool) {
         s.set_ambient_color([1.0; 3]);
         s.set_ambient_intensity(0.0);
         s.color_keying = 1;
-        s.culling = CullMode::Cw as u32;
+        s.culling = CullMode::Cw;
         s.lighting = 1;
         s.specular = 0;
-        s.z_buffer = ZBufferMode::Disabled as u32;
-        s.z_compare = CompareFunction::LessEqual as u32;
+        s.z_buffer = ZBufferMode::Disabled;
+        s.z_compare = CompareFunction::LessEqual;
         s.alpha_testing = 1;
-        s.alpha_compare = CompareFunction::Greater as u32;
+        s.alpha_compare = CompareFunction::Greater;
         s.alpha_ref = 0.0;
         let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
         s.ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };
@@ -407,8 +407,7 @@ fn shutdown_persistents(_: bool) {
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::create_planes);
+    super::ro_raster::media(ee_render::gfx::effect_batch::create_planes);
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -416,11 +415,10 @@ pub(super) fn create_plane_models() {
 pub fn ee_gamecpp_startup_load_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::load();
-    create_plane_models();
-    super::ro_units::ee_gamecpp_ru_load_media();
-    super::ro_views::create_sky_model();
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, |l| {
+    super::ro_raster::media(|l| {
+        ee_render::gfx::effect_batch::create_planes(l);
+        super::ro_units::ee_gamecpp_ru_load_media(l);
+        super::ro_views::create_sky_model(l);
         ee_render::gfx::shadows::create_shadow_model(l);
     });
 }
@@ -429,12 +427,12 @@ pub fn ee_gamecpp_startup_load_media() {
 pub fn ee_gamecpp_startup_unload_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
-    // SAFETY: the render objects' rasterizer
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::release_planes);
-    super::ro_units::ee_gamecpp_ru_release_media();
-    super::ro_views::release_sky_models();
-    // SAFETY: the same
-    super::ro_raster::raster_table().drawn(false, ee_render::gfx::shadows::release_shadow_model);
+    super::ro_raster::media(|l| {
+        ee_render::gfx::effect_batch::release_planes(l);
+        ee_render::gfx::ro_units::release_media(l);
+        super::ro_views::release_sky_models(l);
+        ee_render::gfx::shadows::release_shadow_model(l);
+    });
 }
 
 /// The game's data search path (`gDataPath`). The managers it is handed to keep their own references; searches and
@@ -711,7 +709,7 @@ pub fn ee_gamecpp_startup_menu_screen(
 /// destroyed, the render objects and the texture and model managers deleted.
 pub fn ee_gamecpp_startup_graphics_shutdown() {
     // a root someone still holds stays cached
-    let _ = ee_render::model_cache::cache().remove_all();
+    let _ = crate::graphics_owner::media().models.remove_all();
     super::texture_manager::clear();
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
     super::app_direct_ops::screen_release_window();
@@ -719,10 +717,10 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
-    crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
+    crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
-    let _ = ee_render::model_cache::cache().remove_all();
+    let _ = crate::graphics_owner::media().models.remove_all();
 }
 
 /// `kThreadMessageQuit`: every thread's message loop stops on it.
@@ -796,9 +794,9 @@ pub fn ee_gamecpp_startup_change_screen(
         super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
         super::app_direct_ops::screen_release_window();
         ee_render::gfx::effect_batch::release_vertices();
-        crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().deactivate(gx));
+        crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
     }
-    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
+    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 2978);
     let r = super::app_direct_ops::screen_capture();
     verify(r == KESE_OK, 2987);
@@ -879,7 +877,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         select_rasterizer(0);
         super::app_direct_ops::pref_set_rasterizer_name();
     }
-    let r = crate::rts::graphics::with_lent_gx(|gx| super::rast::rast().activate(gx));
+    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 3402);
     let screens = super::rast::rast().screen_count() as i64;
     let screen_id = crate::gamecpp::records::with_settings_mut(|s| {

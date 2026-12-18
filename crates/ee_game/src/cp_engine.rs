@@ -30,7 +30,8 @@ pub enum EECPEngineKind {
 pub enum EECPEngineChoice {
     kEECPChoiceClassic = 0,
 }
-const CHOICE_CLASSIC: u64 = EECPEngineChoice::kEECPChoiceClassic as u64;
+/// The lobby's engine choice of the classic (`EEGameOptionsPlayer::mEngine` 0; 2 + k: the manifest's entry k).
+pub const CHOICE_CLASSIC: u64 = EECPEngineChoice::kEECPChoiceClassic as u64;
 const CHOICE_RANDOM: u64 = 1;
 const CHOICE_FIRST_AI: u64 = 2;
 /// The manifest's entries past this are not offered to the resolve (`kEECPMaxAIs`).
@@ -204,6 +205,12 @@ pub fn by_id(id: &[u8]) -> Option<usize> {
     manifest::find_id(ais(), id)
 }
 
+/// port: the lobby choice that plays AI `id` (the classic: 0; another: 2 + its entry); None for an id not listed.
+pub fn choice_of(id: &[u8]) -> Option<u64> {
+    let k = by_id(id)?;
+    Some(if Some(k) == classic() { CHOICE_CLASSIC } else { CHOICE_FIRST_AI + k as u64 })
+}
+
 /// Safe manifest entry lookup by index.
 pub fn entry_at(k: usize) -> Option<&'static Entry> {
     ais().get(k)
@@ -222,6 +229,25 @@ pub fn entry_by_choice(choice: u64) -> Option<&'static Entry> {
 /// Safe manifest entry for the "classic" AI.
 pub fn classic_entry() -> Option<&'static Entry> {
     classic().and_then(entry_at)
+}
+
+/// port: the AIs the LAN lobby's player menu offers ([`lobby_menu`] of the manifest).
+pub fn lobby_ais() -> Vec<(u64, &'static Entry)> {
+    lobby_menu(ais(), classic())
+}
+
+/// port: the entries with "lobby_difficulties", each with its lobby choice: the classic first (choice 0, the lobby's
+/// Computer), then the others by name. The menu's order is its own: the choices (2 + k, saved with the game options of
+/// saved games and scenarios) keep the manifest's.
+fn lobby_menu(entries: &[Entry], classic: Option<usize>) -> Vec<(u64, &Entry)> {
+    let mut others: Vec<usize> = (0..entries.len()).filter(|&k| Some(k) != classic).collect();
+    others.sort_by_cached_key(|&k| entries[k].name.to_ascii_lowercase());
+    classic
+        .into_iter()
+        .chain(others)
+        .map(|k| (if Some(k) == classic { CHOICE_CLASSIC } else { CHOICE_FIRST_AI + k as u64 }, &entries[k]))
+        .filter(|(_, ai)| !ai.lobby_difficulties.is_empty())
+        .collect()
 }
 
 /// `EECPEngineChoiceText`'s AI branch: the manifest entry a choice names, its lobby text (the id when it has none).
@@ -412,6 +438,26 @@ mod tests {
         let keys: Vec<&[u8]> = order.iter().map(|(k, _)| k.as_slice()).collect();
         assert_eq!(keys, [&b"ais.json"[..], b"b.lua", b"lib/a.lua"]);
         assert_eq!(order[2].1, b"Lib\\A.lua");
+    }
+
+    #[test]
+    fn the_lobby_menu_has_the_classic_first_then_the_others_by_name() {
+        let ai = |id: &[u8], name: &[u8], difficulties: &[&[u8]]| Entry {
+            id: id.to_vec(),
+            name: name.to_vec(),
+            lobby_difficulties: difficulties.iter().map(|d| d.to_vec()).collect(),
+            ..Entry::default()
+        };
+        let entries = [
+            ai(b"boom", b"Boom", &[b"easy"]),
+            ai(b"ageofai", b"Age of AI", &[b"hard"]),
+            ai(b"classic_lua", b"Classic (Lua)", &[b"easy", b"medium", b"hard"]),
+            ai(b"hidden", b"Aardvark", &[]),
+        ];
+        let menu: Vec<(u64, &[u8])> =
+            lobby_menu(&entries, Some(2)).into_iter().map(|(choice, e)| (choice, e.id.as_slice())).collect();
+        assert_eq!(menu, [(0, &b"classic_lua"[..]), (3, b"ageofai"), (2, b"boom")]);
+        assert_eq!(lobby_menu(&entries, None).len(), 3, "no classic: the classic's entry by its name");
     }
 
     #[test]

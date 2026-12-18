@@ -10,6 +10,7 @@
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::random::float_to_long;
@@ -18,7 +19,6 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
 use crate::gfx::volcano::{sizes, EeGfxVolcanoArea};
 
 /// `kEffect3DVolcano`
@@ -69,12 +69,12 @@ impl Default for EeGfxEffectVolcano {
 }
 
 /// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
-fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> i32 {
+fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) -> i32 {
     let n = sizes(r.volcano.area.right - r.volcano.area.left).vertices.max(0) as usize;
     let mut m = r.volcano.mesh.take().unwrap_or_default();
     m.points.resize(n, Ge3DPoint::default());
     m.heights.resize(n, 0.0);
-    let result = h.volcano_build(r, &mut m.points, &mut m.heights);
+    let result = h.volcano_build(r, &mut m.points, &mut m.heights, x);
     r.volcano.mesh = Some(m);
     result
 }
@@ -109,13 +109,13 @@ pub fn volcano<H: Effect3DHost>(
         EeGfxEffect3DOp::SetUp => {
             let result = h.load_media();
             if result == OK {
-                build(r, h)
+                build(r, h, x)
             } else {
                 result
             }
         }
         // 0x500be2: after the base's pointers (`EEE3DRust::RepairPointers`), the model again
-        EeGfxEffect3DOp::Repair => build(r, h),
+        EeGfxEffect3DOp::Repair => build(r, h, x),
         // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), render queue 2
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue(r);
@@ -175,14 +175,14 @@ pub fn volcano<H: Effect3DHost>(
         EeGfxEffect3DOp::DrawPass4 => {
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.depth_range(0.0, 1.0);
-            x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestAndWrite);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(1);
             x.lighting(EeGfxLighting::Terrain);
             let model = h.volcano_model();
             let result = x.model_draw(model, 1.0);
             x.depth_range(0.0, 1.0);
-            x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+            x.set_zbuffer(ZBufferMode::TestAndWrite);
             result
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out

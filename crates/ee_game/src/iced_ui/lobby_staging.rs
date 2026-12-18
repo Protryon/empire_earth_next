@@ -13,6 +13,7 @@
 //! state machine over [`LobbyStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
 use super::lobby_screens::chat::{parse_chat_commands, with_history, ChatInput, ParsedChat, Recall};
+use crate::computer_menu;
 use crate::lobby::types::{GameWhisper, InternetTab, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
@@ -228,6 +229,8 @@ pub struct Texts {
     pub lock_speed: String,
     pub custom_civs: String,
     pub victory_allowed: String,
+    /// port: Lock Difficulty's label, the game's string (the original's lobby resources have none; the host sets it)
+    pub lock_difficulty: String,
     /// `LobbyGlobal.Lan`, `.DirectConnect`, `.Game`, `.Options`, `.Help`, `RootScreen.Logout`
     pub lan_tab: String,
     pub quick_play_tab: String,
@@ -320,6 +323,7 @@ impl Texts {
             lock_speed: get("GameOptionsCtrl", "LockSpeed"),
             custom_civs: get("GameOptionsCtrl", "UseCustomCivs"),
             victory_allowed: get("GameOptionsCtrl", "VictoryAllowed"),
+            lock_difficulty: String::new(),
             quick_play_tab: get("LobbyGlobal", "QuickPlay"),
             lobby_tab: get("LobbyGlobal", "Lobby"),
             news_tab: get("LobbyGlobal", "News"),
@@ -383,16 +387,7 @@ impl Texts {
         crate::lobby::strings::fill(&self.transfer_percent, &[&pct.to_string()])
     }
 
-    /// A slot's or an observer's occupant as the slot list names it.
-    fn slot_label(&self, kind: &SlotKind) -> String {
-        match kind {
-            SlotKind::Open => self.slot_open.clone(),
-            SlotKind::Closed => self.slot_closed.clone(),
-            SlotKind::Computer => self.slot_computer.clone(),
-            SlotKind::Human { name, .. } | SlotKind::Reserved { name } => name.clone(),
-        }
-    }
-
+    /// An observer's occupant as the slot list names it.
     fn observer_label(&self, kind: &ObserverKind) -> String {
         match kind {
             ObserverKind::Open => self.observe.clone(),
@@ -439,13 +434,16 @@ pub fn chat_text_with(markup: &str, name: &str, said: Option<&str>) -> String {
     out
 }
 
+/// port: a computer slot's AI and difficulty, and an AI the host's slot menu offers (the shared computer menu).
+pub use crate::computer_menu::{ComputerAi, ComputerChoice};
+
 /// Kind of occupant in a player slot (`EELobbyPlayerSlot` option 0: open, computer, closed; or a client).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum SlotKind {
     #[default]
     Open,
     Closed,
-    Computer,
+    Computer(ComputerChoice),
     Human {
         player_id: u16,
         name: String,
@@ -465,7 +463,7 @@ impl SlotKind {
     }
 
     pub fn is_active_player(&self) -> bool {
-        matches!(self, SlotKind::Human { .. } | SlotKind::Computer)
+        matches!(self, SlotKind::Human { .. } | SlotKind::Computer(_))
     }
 
     pub fn is_host(&self) -> bool {
@@ -480,16 +478,6 @@ impl SlotKind {
         match self {
             SlotKind::Human { player_id, .. } => Some(*player_id),
             _ => None,
-        }
-    }
-
-    /// Next non-human slot kind when the host cycles an empty or computer slot (`UserNameCombo`'s order).
-    pub fn next_non_human(&self) -> SlotKind {
-        match self {
-            SlotKind::Open | SlotKind::Reserved { .. } => SlotKind::Computer,
-            SlotKind::Computer => SlotKind::Closed,
-            SlotKind::Closed => SlotKind::Open,
-            SlotKind::Human { .. } => self.clone(),
         }
     }
 }
@@ -644,6 +632,8 @@ pub struct GameSettings {
     pub custom_civs_allowed: bool,
     /// option 15 (`VictoryCheck`, `GameOptionsCtrl.VictoryAllowed`)
     pub victory_allowed: bool,
+    /// port: option 16 (Lock Difficulty: no computer's AI or difficulty changes in the game)
+    pub lock_difficulty: bool,
 }
 
 impl Default for GameSettings {
@@ -667,6 +657,7 @@ impl Default for GameSettings {
             lock_speed: false,
             custom_civs_allowed: true,
             victory_allowed: false,
+            lock_difficulty: false,
         }
     }
 }
@@ -802,6 +793,10 @@ pub trait LobbyStagingHost {
     fn local_player_name(&mut self) -> String;
     fn is_host(&mut self) -> bool;
     fn slots(&mut self) -> Vec<PlayerSlot>;
+    /// port: the AIs the host's slot menu offers (none: the lobby's one plain Computer).
+    fn computer_ais(&mut self) -> Vec<ComputerAi> {
+        Vec::new()
+    }
     /// The observers (none: the lobby has no observer slots, and the room shows none).
     fn observers(&mut self) -> Vec<ObserverSlot>;
     fn settings(&mut self) -> GameSettings;
@@ -824,6 +819,8 @@ pub struct Snapshot {
     pub local_player_name: String,
     pub is_host: bool,
     pub slots: Vec<PlayerSlot>,
+    /// port: the AIs the host's slot menu offers ([`WonStagingHost::computer_ais`])
+    pub computer_ais: Vec<ComputerAi>,
     pub observers: Vec<ObserverSlot>,
     pub settings: GameSettings,
     pub file_transfer: Option<FileTransferState>,
@@ -845,6 +842,7 @@ impl Default for Snapshot {
             local_player_name: String::new(),
             is_host: true,
             slots: (0..MAX_PLAYER_SLOTS as u8).map(PlayerSlot::open).collect(),
+            computer_ais: Vec::new(),
             observers: Vec::new(),
             settings: GameSettings::default(),
             file_transfer: None,
@@ -916,6 +914,7 @@ impl Snapshot {
             local_player_name: host.local_player_name(),
             is_host: host.is_host(),
             slots,
+            computer_ais: host.computer_ais(),
             observers,
             settings: host.settings(),
             file_transfer: host.file_transfer(),
@@ -936,6 +935,47 @@ impl Snapshot {
     /// Player colour `idx` (grey when the lobby has none).
     pub fn color(&self, idx: u8) -> Color {
         self.colors.get(idx as usize).map_or(MUTED_TEXT, |&[r, g, b]| Color::from_rgb8(r, g, b))
+    }
+
+    /// A slot's occupant as the slot list names it.
+    fn slot_label(&self, kind: &SlotKind) -> String {
+        let t = &self.texts;
+        match kind {
+            SlotKind::Open => t.slot_open.clone(),
+            SlotKind::Closed => t.slot_closed.clone(),
+            SlotKind::Computer(computer) => self.computer_label(*computer),
+            SlotKind::Human { name, .. } | SlotKind::Reserved { name } => name.clone(),
+        }
+    }
+
+    /// port: a computer as the slot list names it: the lobby's plain Computer, or with an AI menu
+    /// "<AI> (<difficulty>)" (the classic's AI is the lobby's Computer; no own difficulty: the game's).
+    fn computer_label(&self, computer: ComputerChoice) -> String {
+        let t = &self.texts;
+        if self.computer_ais.is_empty() {
+            return t.slot_computer.clone();
+        }
+        let difficulty = computer.difficulty.map_or(self.settings.difficulty_idx, usize::from);
+        computer_menu::label(&self.computer_ais, computer.engine, &t.slot_computer, entry(&t.difficulties, difficulty))
+    }
+
+    /// The kinds the host's slot menu steps through (`UserNameCombo`'s order): open, each computer the menu offers
+    /// (port: each AI at each of its difficulties; without AIs the lobby's one plain Computer), closed.
+    fn slot_menu(&self) -> Vec<SlotKind> {
+        let mut computers = computer_menu::choices(&self.computer_ais);
+        if computers.is_empty() {
+            computers.push(ComputerChoice::default());
+        }
+        let computers = computers.into_iter().map(SlotKind::Computer);
+        std::iter::once(SlotKind::Open).chain(computers).chain(std::iter::once(SlotKind::Closed)).collect()
+    }
+
+    /// The slot menu's kind after `kind` when the host cycles an empty or computer slot (a computer the menu does not
+    /// offer: its first computer).
+    fn next_slot_kind(&self, kind: &SlotKind) -> SlotKind {
+        let menu = self.slot_menu();
+        let next = menu.iter().position(|k| k == kind).map_or(1, |i| (i + 1) % menu.len());
+        menu[next].clone()
     }
 
     pub fn map_type_label(&self) -> &str {
@@ -1089,6 +1129,7 @@ pub enum Message {
     ToggleRevealMap,
     ToggleLockTeams,
     ToggleLockSpeed,
+    ToggleLockDifficulty,
     ToggleCustomCivs,
     ToggleVictory,
     // File transfer progress update
@@ -1407,7 +1448,7 @@ impl LobbyStagingScreen {
                 if slot.kind.is_human() {
                     return Vec::new();
                 }
-                let next = slot.kind.next_non_human();
+                let next = self.snapshot.next_slot_kind(&slot.kind);
                 self.update(Message::SetSlotKind(idx, next))
             }
             Message::SetSlotKind(idx, kind) => {
@@ -1418,7 +1459,7 @@ impl LobbyStagingScreen {
                 if slot.kind.is_host() || slot.kind == kind {
                     return Vec::new();
                 }
-                let activating = kind == SlotKind::Computer;
+                let activating = matches!(kind, SlotKind::Computer(_)) && !matches!(slot.kind, SlotKind::Computer(_));
                 self.snapshot.slots[idx].kind = kind.clone();
                 if activating {
                     self.ensure_distinct_color_for(idx);
@@ -1587,6 +1628,7 @@ impl LobbyStagingScreen {
             Message::ToggleRevealMap => self.toggle_flag("reveal_map", |s| &mut s.reveal_map),
             Message::ToggleLockTeams => self.toggle_flag("lock_teams", |s| &mut s.lock_teams),
             Message::ToggleLockSpeed => self.toggle_flag("lock_speed", |s| &mut s.lock_speed),
+            Message::ToggleLockDifficulty => self.toggle_flag("lock_difficulty", |s| &mut s.lock_difficulty),
             Message::ToggleCustomCivs => self.toggle_flag("custom_civs_allowed", |s| &mut s.custom_civs_allowed),
             Message::ToggleVictory => self.toggle_flag("victory_allowed", |s| &mut s.victory_allowed),
             Message::UpdateTransferProgress { player_id, percent, status } => {
@@ -2186,15 +2228,18 @@ impl LobbyStagingScreen {
             unit_limit_index(g.unit_limit),
             Message::UnitLimitSelected,
         );
-        push_combo(
-            c1,
-            oy + 5.0 * step,
-            &t.difficulty,
-            "ws_difficulty",
-            &t.difficulties,
-            g.difficulty_idx,
-            Message::DifficultySelected,
-        );
+        // port: with the AI menu each computer has its own difficulty (the slot menu's): the game's is not offered
+        if self.snapshot.computer_ais.is_empty() {
+            push_combo(
+                c1,
+                oy + 5.0 * step,
+                &t.difficulty,
+                "ws_difficulty",
+                &t.difficulties,
+                g.difficulty_idx,
+                Message::DifficultySelected,
+            );
+        }
 
         // Column 2 (`GameOptionsCtrl.cfg`)
         push_combo(
@@ -2243,7 +2288,8 @@ impl LobbyStagingScreen {
             Message::GameSpeedSelected,
         );
 
-        // Column 3 checkboxes (`GameOptionsCtrl.cfg`: RevealMapCheck .. VictoryCheck; Victory hidden in Random Map)
+        // Column 3 checkboxes (`GameOptionsCtrl.cfg`: RevealMapCheck .. VictoryCheck; Victory hidden in Random Map);
+        // port: Lock Difficulty below Lock Speed while the slots offer the computer menu
         let cy0 = st.options_check_y0;
         let cstep = st.options_check_step;
         let mut checks = vec![
@@ -2252,9 +2298,18 @@ impl LobbyStagingScreen {
             (cy0 + 2.0 * cstep, "ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
             (cy0 + 3.0 * cstep, "ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
         ];
-        if g.game_mode != GameMode::RandomMap {
+        if !self.snapshot.computer_ais.is_empty() {
             checks.push((
                 cy0 + 4.0 * cstep,
+                "ws_lock_difficulty",
+                &t.lock_difficulty,
+                g.lock_difficulty,
+                Message::ToggleLockDifficulty,
+            ));
+        }
+        if g.game_mode != GameMode::RandomMap {
+            checks.push((
+                cy0 + checks.len() as f32 * cstep,
                 "ws_victory",
                 &t.victory_allowed,
                 g.victory_allowed,
@@ -2357,7 +2412,7 @@ impl LobbyStagingScreen {
             ));
 
             // Player Name / Slot Kind combo (`x = 605..755`)
-            let slot_label = t.slot_label(&slot.kind);
+            let slot_label = self.snapshot.slot_label(&slot.kind);
             let show_kind_btn = is_host && idx > 0;
             let kind_msg = if is_host && !slot.kind.is_human() { Some(Message::CycleSlotKind(idx)) } else { None };
             let kind_combo: Element<'a, Message, R> =

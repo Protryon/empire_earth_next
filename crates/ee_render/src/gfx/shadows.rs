@@ -7,6 +7,7 @@
 //!
 //! Drawn only (the renderer's thread).
 
+use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -15,7 +16,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::ro_media;
 use crate::renderer::built_models::ModelCounts;
 
@@ -25,8 +26,6 @@ const SHADOW_HEIGHT: f32 = 0.01;
 const SHADOW_FADE: f32 = 0.1;
 /// `kUnitCategorySubmergedNaval`: casts no shadow.
 const CATEGORY_SUBMERGED_NAVAL: i32 = 0xa;
-/// `kCullNone`
-const CULL_NONE: u32 = 0;
 
 /// One placed object's shadow (`EERenderLists::mShadows2`: its texture key and `EERenderShadow`).
 #[derive(Clone, Copy, Debug)]
@@ -126,10 +125,10 @@ pub fn render_scene<C>(
         l.lighting(EeGfxLighting::SceneFog);
         alpha_ref = l.get_alpha_ref();
         l.set_alpha_ref(0.0);
-        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        l.set_zbuffer(ZBUFFER_TEST_ONLY);
+        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        l.set_zbuffer(ZBufferMode::TestOnly);
         l.set_shading_source(0);
-        l.set_culling(CULL_NONE);
+        l.set_culling(CullMode::None);
         if s.draw_shadows {
             draw_shadows(l, quad, shadows);
             draw_unit_shadows(l, quad, units, |p| over_space(s, p));
@@ -206,8 +205,8 @@ fn over_space<C>(s: &EeGfxShadowScene<'_, C>, p: &Ge3DPoint) -> bool {
 }
 
 /// The renderer's shared quad (0x529098: null before `create_shadow_model`).
-pub fn shadow_model() -> EeGfxModel {
-    ro_media::live(|m| ro_media::model(m.shadow_model))
+pub fn shadow_model(g: &mut crate::gfx::raster::System) -> EeGfxModel {
+    ro_media::model(g.renderer().raster_tables().media.shadow_model)
 }
 
 #[cfg(test)]

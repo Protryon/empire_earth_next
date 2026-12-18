@@ -9,6 +9,7 @@
 //!
 //! Drawn only (the renderer's thread): nothing here is simulation state.
 
+use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -18,10 +19,7 @@ use crate::gfx::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKin
 use crate::gfx::effects::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::System;
-use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxRaster, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA,
-    ZBUFFER_TEST_ONLY,
-};
+use crate::gfx::raster::{BuiltSlot, EeGfxModel, EeGfxRaster, EeGfxTexture};
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 use crate::renderer::scene_state::SceneState;
@@ -29,8 +27,6 @@ use crate::renderer::scene_state::SceneState;
 /// A batch's vertices (0x200 quads: its polygon array holds two triangles a quad).
 pub const EE_GFX_BATCH_VERTICES: u32 = 0x800;
 
-/// `kCullNone`.
-const CULL_NONE: u32 = 0;
 /// `SetShadingColorSource(1)`.
 const SHADING_VERTEX: u32 = 1;
 
@@ -176,9 +172,9 @@ impl<'a> BatchRecorder<'a> {
         let _ = line;
     }
 
-    fn set_culling(&mut self, mode: u32) {
+    fn set_culling(&mut self, mode: CullMode) {
         self.scene(|s| s.culling = mode);
-        self.line(|| format!("culling {mode}"));
+        self.line(|| format!("culling {}", mode as u32));
     }
     fn set_fog(&mut self, state: u32) {
         self.scene(|s| s.fog_state = state);
@@ -188,17 +184,17 @@ impl<'a> BatchRecorder<'a> {
         self.scene(|s| s.alpha_ref = value);
         self.line(|| format!("alpharef {value}"));
     }
-    fn set_zbuffer(&mut self, mode: u32) {
+    fn set_zbuffer(&mut self, mode: ZBufferMode) {
         self.scene(|s| s.z_buffer = mode);
-        self.line(|| format!("zbuffer {mode}"));
+        self.line(|| format!("zbuffer {}", mode as u32));
     }
     fn set_shading_source(&mut self, source: u32) {
         self.scene(|s| s.shading_color_source = source);
         self.line(|| format!("shading {source}"));
     }
-    fn set_blending(&mut self, source: u32, destination: u32) {
+    fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
         self.scene(|s| s.blending = (source, destination));
-        self.line(|| format!("blend {source} {destination}"));
+        self.line(|| format!("blend {} {}", source as u32, destination as u32));
     }
     fn lighting(&mut self, kind: EeGfxLighting) {
         match &mut self.target {
@@ -246,7 +242,7 @@ impl<'a> BatchRecorder<'a> {
     pub fn flush(&mut self, kind: EffectBatchKind) {
         let b = get(kind);
         let culling = self.scene(|s| s.culling);
-        self.set_culling(CULL_NONE);
+        self.set_culling(CullMode::None);
         let camera = kind == EffectBatchKind::CameraAdditive;
         let fog = if camera {
             let fog = self.scene(|s| s.fog_state);
@@ -256,13 +252,13 @@ impl<'a> BatchRecorder<'a> {
             0
         };
         self.set_alpha_ref(b.alpha_ref);
-        self.set_zbuffer(ZBUFFER_TEST_ONLY);
+        self.set_zbuffer(ZBufferMode::TestOnly);
         self.set_shading_source(SHADING_VERTEX);
         if camera {
-            self.set_blending(BLEND_ONE, BLEND_ONE);
+            self.set_blending(BlendFactor::One, BlendFactor::One);
             self.lighting(EeGfxLighting::White);
         } else {
-            self.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            self.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             self.lighting(EeGfxLighting::Prelit);
         }
         self.batch_draw(kind, b.count, b.texture);
@@ -443,7 +439,7 @@ mod tests {
     #[test]
     fn the_camera_batch_draws_additive_without_fog() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut log = LogRaster { fog: 1, culling: 2, ..LogRaster::default() };
+        let mut log = LogRaster { fog: 1, culling: CullMode::Ccw, ..LogRaster::default() };
         log.fog_attributes.start = 100.0;
         let mut calls = Vec::new();
         let mut x = BatchRecorder::log(&mut calls, scene_of(&log));

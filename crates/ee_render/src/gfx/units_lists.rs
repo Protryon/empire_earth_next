@@ -25,7 +25,11 @@ fn color(c: [f32; 3]) -> EeGfxColor {
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
-fn unit_record<'a>(graphics: Option<&GraphicLibrary>, unit: &'a EeGfxListUnit) -> EeGfxRenderUnit<'a> {
+fn unit_record<'a>(
+    models: &crate::model_cache::ModelCache,
+    graphics: Option<&GraphicLibrary>,
+    unit: &'a EeGfxListUnit,
+) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
     let object = u.source as usize;
     let animation = u.animation as usize;
@@ -33,7 +37,8 @@ fn unit_record<'a>(graphics: Option<&GraphicLibrary>, unit: &'a EeGfxListUnit) -
     let (model, texture, bar, fields) = with_object(graphics, object, |o| {
         (o.mModels.get(animation).copied().flatten(), o.mTextures.get(animation).copied().flatten(), o.mBar, o.fields)
     });
-    let center = if model.is_some() { crate::gfx::effect_reads::model_center(model) } else { Ge3DPoint::default() };
+    let center =
+        if model.is_some() { crate::gfx::effect_reads::model_center(models, model) } else { Ge3DPoint::default() };
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),
@@ -134,14 +139,15 @@ pub fn draw_lists(
     s: EeGfxUnitsScene<'_>,
     labels: bool,
 ) {
-    let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(f.graphics, u)).collect();
+    let models = &system.renderer().media().models;
+    let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(models, f.graphics, u)).collect();
     let ghosts: Vec<EeGfxGhostRecord<'_>> = f
         .ghosts
         .iter()
         .map(|record| {
             let u = record.unit.head;
             EeGfxGhostRecord {
-                unit: unit_record(f.graphics, &record.unit),
+                unit: unit_record(models, f.graphics, &record.unit),
                 heights: record.heights,
                 cells: record.cells,
                 tile_x: record.tile_x as i32,

@@ -40,10 +40,17 @@ impl Opacity<'_> {
 
 impl OpacityHost for Opacity<'_> {
     fn model_center(&mut self, unit: UnitId, index: u32) -> Ge3DPoint {
-        ee_render::gfx::effect_reads::model_center(self.unit_model_part(unit, index))
+        ee_render::gfx::effect_reads::model_center(
+            &crate::graphics_owner::media().models,
+            self.unit_model_part(unit, index),
+        )
     }
     fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32) -> f32 {
-        ee_render::gfx::effect_reads::model_radius(self.unit_model_part(unit, index), frame as usize)
+        ee_render::gfx::effect_reads::model_radius(
+            &crate::graphics_owner::media().models,
+            self.unit_model_part(unit, index),
+            frame as usize,
+        )
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         crate::gamecpp::map::world_terrain().mesh_z(x, y)
@@ -137,16 +144,9 @@ pub fn ee_gamecpp_ru_frame_done(g: &mut System, session: &ee_sim::world::game_ho
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
-pub fn ee_gamecpp_ru_load_media() {
-    // SAFETY: the raster table
+pub fn ee_gamecpp_ru_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
     let detail = super::global_objects::with_settings(|p| p.mModelDetail);
-    raster().drawn(false, |l| ro_units::load_media(l, detail));
-}
-
-/// EEROUnits::ReleaseMedia: ee_gfx's textures, ring and selection models.
-pub fn ee_gamecpp_ru_release_media() {
-    // SAFETY: the raster table
-    raster().drawn(false, ro_units::release_media);
+    ro_units::load_media(l, detail);
 }
 
 #[cfg(test)]

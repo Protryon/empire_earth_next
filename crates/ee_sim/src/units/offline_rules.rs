@@ -11,6 +11,8 @@ use crate::{
 const OPTIONS: u8 = 1;
 const POPULATION: u8 = 2;
 const VARIANT_ONLY: u8 = 4;
+// Keep older checkpoints byte-identical for games with unlocked difficulty.
+const LOCK_DIFFICULTY: u8 = 8;
 
 #[derive(Clone, Copy)]
 pub(super) struct Rules {
@@ -53,8 +55,11 @@ impl Rules {
 
     pub(super) fn encode(self) -> Vec<u8> {
         let mut flags = if self.population.is_some() { POPULATION } else { 0 };
-        if self.options.is_some() {
+        if let Some(options) = self.options {
             flags |= OPTIONS;
+            if options.mLockDifficulty {
+                flags |= LOCK_DIFFICULTY;
+            }
         } else if self.variant != 0 {
             flags |= VARIANT_ONLY;
         }
@@ -106,7 +111,8 @@ impl Rules {
         let mut input = NativeFields(bytes);
         let [flags] = input.take().ok_or("missing match rules")?;
         if flags == 0
-            || flags & !(OPTIONS | POPULATION | VARIANT_ONLY) != 0
+            || flags & !(OPTIONS | POPULATION | VARIANT_ONLY | LOCK_DIFFICULTY) != 0
+            || flags & LOCK_DIFFICULTY != 0 && flags & OPTIONS == 0
             || flags & OPTIONS != 0 && flags & VARIANT_ONLY != 0
         {
             return Err("invalid match rule flags");
@@ -127,6 +133,7 @@ impl Rules {
                 mVictory: input.flag()?,
                 mLockTeams: input.flag()?,
                 mLockSpeed: input.flag()?,
+                mLockDifficulty: flags & LOCK_DIFFICULTY != 0,
                 mRevealMap: input.flag()?,
                 mCheatCodes: input.flag()?,
                 mRecordGames: input.flag()?,

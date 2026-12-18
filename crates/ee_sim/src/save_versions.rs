@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 285);
+pub const CURRENT: (u32, u32) = (0, 287);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -171,6 +171,18 @@ pub fn EESaveHasGhostScale(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 285
 }
 
+/// port: from 0.286 a save holds each computer player's own difficulty after its other port blocks (a byte, 0xff for
+/// none: the game's; crate::cp::difficulty)
+pub fn EESaveHasComputerDifficulty(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 286
+}
+
+/// port: from 0.287 the game's options end with Lock Difficulty (a bool after the map name; EEGameOptions::Load, app
+/// game_options.rs): an older save's game had none, off
+pub fn EESaveHasLockDifficulty(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 287
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +221,11 @@ mod tests {
         assert!(EESaveHasGoalPathAttempts(1, 0));
         assert!(!EESaveHasGhostScale(0, 284) && EESaveHasGhostScale(0, 285) && EESaveHasGhostScale(1, 0));
         assert!(!EESaveHasTileTypes(0, 282) && EESaveHasTileTypes(0, 283) && EESaveHasTileTypes(1, 0));
+        assert!(
+            !EESaveHasComputerDifficulty(0, 285)
+                && EESaveHasComputerDifficulty(0, 286)
+                && EESaveHasComputerDifficulty(1, 0)
+        );
+        assert!(!EESaveHasLockDifficulty(0, 286) && EESaveHasLockDifficulty(0, 287) && EESaveHasLockDifficulty(1, 0));
     }
 }

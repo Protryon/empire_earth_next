@@ -143,7 +143,8 @@ pub fn set_minimap_transformation(t: ee_base::math::types::GeTransformation) {
 /// intelligence files, main's next engine state block (EESaveHasLuaOnlyComputers); 282 the players' tech nodes that
 /// are not allowed (EESaveHasTechAllowed), the location goals' group path state; 283 every map tile's terrain type
 /// (EESaveHasTileTypes); 284 the base goal's path attempt count (EESaveHasGoalPathAttempts),
-/// 285 the model scale of complex units retained as ghosts (EESaveHasGhostScale).
+/// 285 the model scale of complex units retained as ghosts (EESaveHasGhostScale); port: 286 each computer player's own
+/// difficulty (EESaveHasComputerDifficulty); port: 287 the game options' Lock Difficulty (EESaveHasLockDifficulty).
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -1156,7 +1157,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
         assert_eq!(core::mem::align_of::<Storage<8>>(), 16);
-        assert_eq!(kSaveGameMinorVersion, 285);
+        assert_eq!(kSaveGameMinorVersion, 287);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;
@@ -1184,6 +1185,17 @@ mod tests {
             }
         }
         layout
+    }
+
+    // A standalone player and a slot in the options array use the same field accessors.
+    // The optional computer difficulty moves the aligned name from byte 40 to byte 48.
+    #[test]
+    fn player_slot_and_standalone_player_share_the_name_offset_and_stride() {
+        use crate::gamecpp::OptPlayerObj;
+        let offset = opt_slot_name(0, 1) - opt_slot(0, 1);
+        assert_eq!(offset, 48);
+        assert_eq!(offset, offset_of!(OptPlayerObj, name));
+        assert_eq!(opt_slot(0, 2) - opt_slot(0, 1), core::mem::size_of::<OptPlayerObj>());
     }
 
     /// The Windows build's record layouts (tools/harness/layout_gen.py: build/clang/layout.json), when a build left
@@ -1224,7 +1236,6 @@ mod tests {
                 assert_eq!(size(class), bytes as u64, "{class}");
             }
         }
-        assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
         if layout.contains_key("EEGameOptions") {
             assert_eq!(size("EEGameOptions"), core::mem::size_of::<GameOptionsM>() as u64);
             assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));

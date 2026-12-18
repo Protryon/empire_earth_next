@@ -688,12 +688,6 @@ impl PlacedModel {
     }
 }
 
-/// The game's model cache (was `gModelManager`): the session's media's ([`crate::media::current`]), until its callers
-/// are handed it. The tests' threads each have their own.
-pub fn cache() -> &'static ModelCache {
-    &crate::media::current().models
-}
-
 #[cfg(test)]
 #[path = "model_cache_tests.rs"]
 pub(crate) mod tests;

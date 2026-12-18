@@ -122,6 +122,9 @@ impl Game {
         if patch.computer_difficulty.is_some() && slot.occupant != Occupant::Computer {
             return Err(RoomError::with_detail(ProblemCode::Invalid, "computerDifficulty: only for a computer"));
         }
+        if patch.computer_engine.is_some() && slot.occupant != Occupant::Computer {
+            return Err(RoomError::with_detail(ProblemCode::Invalid, "computerEngine: only for a computer"));
+        }
         if let Some(team) = patch.team {
             slot.team = team;
         }
@@ -130,6 +133,9 @@ impl Game {
         }
         if let Some(difficulty) = patch.computer_difficulty {
             slot.computer_difficulty = Some(difficulty);
+        }
+        if let Some(engine) = patch.computer_engine {
+            slot.computer_engine = Some(engine);
         }
         if let Some(civilization) = &patch.civilization {
             slot.civilization.clone_from(civilization);

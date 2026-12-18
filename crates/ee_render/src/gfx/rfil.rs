@@ -341,9 +341,9 @@ fn object_name(graphics: Option<&GraphicLibrary>, object: usize) -> u32 {
     with_object(graphics, object, |o| o.file_name_hash)
 }
 
-fn model_name(model: Option<ModelHandle>) -> u32 {
+fn model_name(models: &crate::model_cache::ModelCache, model: Option<ModelHandle>) -> u32 {
     let Some(model) = model else { return 0 };
-    text32(Some(&crate::gfx::effect_reads::model_info(Some(model)).name))
+    text32(Some(&crate::gfx::effect_reads::model_info_in(models, Some(model)).name))
 }
 
 /// Class type names from the same arena that supplied this frame's world
@@ -377,6 +377,7 @@ fn transformation_bytes(t: &GeTransformation) -> Vec<u8> {
 }
 
 struct Ctx<'a> {
+    models: &'a crate::model_cache::ModelCache,
     classes: &'a ClassNames,
     graphics: Option<&'a GraphicLibrary>,
 }
@@ -390,7 +391,7 @@ impl Ctx<'_> {
         d.u32(v.len() as u32);
         for &m in v {
             // (a model's identity: its handle, as the original's address)
-            d.pointer(ModelHandle::raw_of(m) as usize, model_name(m));
+            d.pointer(ModelHandle::raw_of(m) as usize, model_name(self.models, m));
         }
     }
     fn unit_digest(&self, w: &mut Writer, unit: &EeGfxListUnit) -> u64 {
@@ -509,8 +510,8 @@ fn shadow_digest(graphics: Option<&GraphicLibrary>, w: &mut Writer, s: &EeGfxFil
 }
 
 /// The frame's record (its bytes after the tag and length).
-pub fn record(classes: &ClassNames, f: &EeGfxRfilFrame<'_>) -> Vec<u8> {
-    let c = Ctx { classes, graphics: f.graphics };
+pub fn record(models: &crate::model_cache::ModelCache, classes: &ClassNames, f: &EeGfxRfilFrame<'_>) -> Vec<u8> {
+    let c = Ctx { models, classes, graphics: f.graphics };
     let unit_stride = std::mem::size_of::<EeGfxListUnit>();
     let shadow_stride = std::mem::size_of::<EeGfxFillObject>();
     let (units, shadows) = (f.units.as_ptr() as usize, f.shadows.as_ptr() as usize);
@@ -593,10 +594,10 @@ pub fn active() -> bool {
 }
 
 /// Writes the frame's record (tag, length, bytes) and flushes it.
-pub fn write(classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
+pub fn write(models: &crate::model_cache::ModelCache, classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
     let mut file = file().lock().unwrap();
     let Some(out) = file.as_mut() else { return };
-    let data = record(classes, frame);
+    let data = record(models, classes, frame);
     let mut bytes = Vec::with_capacity(data.len() + 8);
     bytes.extend_from_slice(&EE_GFX_RFIL_TAG.to_le_bytes());
     bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());

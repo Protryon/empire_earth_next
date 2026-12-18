@@ -950,3 +950,16 @@ fn browsing_a_joined_lan_game_enables_return_and_blocks_replacement() {
     s.refresh_snapshot(browser());
     assert!(s.update(Message::SelectTab(LanTab::Game)).is_empty());
 }
+
+#[test]
+fn the_host_form_s_name_is_seen_in_every_status_of_its_field() {
+    // the overlay sends no redraw requests, so the field is drawn with the status `Disabled` while it is typed into
+    for status in [
+        text_input::Status::Disabled,
+        text_input::Status::Active,
+        text_input::Status::Hovered,
+        text_input::Status::Focused { is_hovered: false },
+    ] {
+        assert_eq!(name_input_style(&Theme::Dark, status).value, Color::WHITE, "{status:?}");
+    }
+}

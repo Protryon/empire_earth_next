@@ -37,7 +37,7 @@ pub(crate) fn check_capture(
 
 fn owned_world() -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
-    let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
+    let mut world = World::with_models(crate::graphics_owner::media().models.model_reader());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -133,6 +133,9 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
+    // The library entry has no window loop or sim driver to retain the run for its callbacks.
+    #[cfg(not(test))]
+    embedded_graphics: Option<std::sync::Arc<ee_render::renderer::system::Graphics>>,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
@@ -225,6 +228,8 @@ impl WorldCell {
             gate: RwGate::new(),
             #[cfg(not(test))]
             llm: Default::default(),
+            #[cfg(not(test))]
+            embedded_graphics: None,
             voices: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
@@ -269,6 +274,17 @@ impl WorldCell {
 }
 
 static WORLD: OnceLock<WorldCell> = OnceLock::new();
+
+/// The library entry owns its graphics resources for the same lifetime as its published world.
+#[cfg(not(test))]
+pub(super) fn init_embedded() {
+    WORLD.get_or_init(|| {
+        let graphics = crate::graphics_owner::start();
+        let mut owner = WorldCell::new();
+        owner.embedded_graphics = Some(graphics);
+        owner
+    });
+}
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct LockCounts {
@@ -662,12 +678,20 @@ impl WorldCell {
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
                 Output::Effect { request, reserved } => {
-                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    let token = EffectScope {
+                        models: &crate::graphics_owner::media().models,
+                        world: &effect_world(),
+                        session: self.shared.effect_resources(),
+                    };
                     RenderEffects::create(token, &request, reserved);
                 }
                 #[cfg(not(test))]
                 Output::AreaIcon(icon) => {
-                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    let token = EffectScope {
+                        models: &crate::graphics_owner::media().models,
+                        world: &effect_world(),
+                        session: self.shared.effect_resources(),
+                    };
                     RenderEffects::create_icon(token, icon);
                 }
                 Output::Contagion(event) => {

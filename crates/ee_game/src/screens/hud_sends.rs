@@ -11,7 +11,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::screens::chat::EE_SCREENS_GAME_CH_CHAT_TYPE;
-use crate::screens::diplomacy::{EE_SCREENS_GAME_DS_CHAT, EE_SCREENS_GAME_DS_RESOURCES, EE_SCREENS_GAME_DS_STANCE};
+use crate::screens::diplomacy::{
+    EE_SCREENS_GAME_DS_CHAT, EE_SCREENS_GAME_DS_COMPUTER, EE_SCREENS_GAME_DS_RESOURCES, EE_SCREENS_GAME_DS_STANCE,
+};
 use crate::screens::game_actions::{
     EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_INT, EE_SCREENS_GA_VALUE_POINT,
 };
@@ -61,6 +63,8 @@ const MSG_PACK_UNPACK: u8 = 0xab;
 const MSG_GO_FANATIC: u8 = 0xac;
 const MSG_JIT_MANUFACTURING: u8 = 0xad;
 const MSG_EXCHANGE_RESOURCES: u8 = 0xae;
+/// port: `EEMComputerAI` (ee_sim netmsg)
+const MSG_COMPUTER_AI: u8 = 0xaf;
 
 /// One record message: its kind and its members in wire order.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,6 +126,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32, current: impl FnO
         EE_SCREENS_GAME_DS_RESOURCES => msg(MSG_ADD_REMOVE_RESOURCES, &[int(c), int(a), long(b), byte(d)]),
         EE_SCREENS_GAME_DS_STANCE => msg(MSG_SET_DIPLOMATIC_STANCE, &[long(a), long(b)]),
         EE_SCREENS_GAME_DS_CHAT => msg(MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, &[long(a), flag(b)]),
+        EE_SCREENS_GAME_DS_COMPUTER => msg(MSG_COMPUTER_AI, &[long(a), long(b), long(c)]),
         EE_SCREENS_GAME_GO_RESIGN => msg(MSG_RESIGN, &[]),
         _ => None,
     }

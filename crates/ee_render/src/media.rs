@@ -1,6 +1,4 @@
-//! The game's media: the model cache and the texture library, one object the session owns (plan "the model cache as
-//! owned state", agreed with r4-gx). ee_game makes it at start-up and hands it down; [`current`] is the transitional
-//! way in for the callers not yet handed it (ee_render's gfx and texture callers), deleted with its last caller.
+//! The game session shares its model cache and texture library with its renderer.
 
 use std::sync::Arc;
 
@@ -20,28 +18,21 @@ impl GameMedia {
     }
 }
 
-/// The session's media for the callers not yet handed it: the installed one (made at first use until the start-up
-/// installs it). Under `cargo test` each thread has its own.
-#[cfg(not(test))]
-pub fn current() -> &'static GameMedia {
-    CURRENT.get_or_init(GameMedia::new)
-}
-
-#[cfg(not(test))]
-static CURRENT: std::sync::OnceLock<GameMedia> = std::sync::OnceLock::new();
-
-/// Installs the session's media as [`current`]. Panics when one is already in use (installed or made at a first use).
-#[cfg(not(test))]
-pub fn install(media: GameMedia) {
-    if CURRENT.set(media).is_err() {
-        panic!("the game's media is installed once, before any use");
-    }
-}
-
 #[cfg(test)]
-pub fn current() -> &'static GameMedia {
-    thread_local! {
-        static CURRENT: &'static GameMedia = Box::leak(Box::new(GameMedia::new()));
+mod tests {
+    use super::*;
+    use crate::renderer::Renderer;
+
+    #[test]
+    fn renderer_and_raster_tables_share_only_their_own_sessions_media() {
+        let first = GameMedia::new();
+        let second = GameMedia::new();
+        let mut a = Renderer::with_media(first.clone());
+        let mut b = Renderer::with_media(second.clone());
+        assert!(Arc::ptr_eq(a.texture_library(), &first.textures));
+        assert!(Arc::ptr_eq(b.texture_library(), &second.textures));
+        assert!(std::ptr::eq(a.raster_tables().models, first.models.as_ref()));
+        assert!(std::ptr::eq(b.raster_tables().models, second.models.as_ref()));
+        assert!(!Arc::ptr_eq(&a.media().models, &b.media().models));
     }
-    CURRENT.with(|c| *c)
 }
