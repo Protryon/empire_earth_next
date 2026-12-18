@@ -967,3 +967,15 @@ fn spacing_walk_keeps_row_order_and_duplicate_region_members() {
     });
     assert_eq!(list, [0, 0, 0, 1, 0, 2, 0, 10, 0, 11, 0, 12, 0, 20, 0, 21, 0, 22]);
 }
+
+#[test]
+fn submarine_placement_resolves_the_part_while_motion_uses_the_supplied_unit() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (key, parent) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (part, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    assert_eq!(Dive::Placement(parent).unit(&world), 0);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(part);
+    assert_eq!(Dive::Placement(parent).unit(&world), complex);
+    assert_eq!(Dive::Motion(complex).unit(&world), complex);
+}

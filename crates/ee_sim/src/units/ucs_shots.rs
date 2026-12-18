@@ -160,6 +160,7 @@ pub(crate) trait ShotHost: PlacementHost {
             self.edit_unit(unit, edit);
         }
     }
+    #[cfg(test)]
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn unload_first(&mut self, unit: u64) -> u64;
     fn launch_cargo(&mut self, launch: CargoLaunch);
@@ -300,10 +301,21 @@ impl BombBlink {
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
 pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let s = UnitContext { h, class, unit };
-    if s.h.passenger_count(unit) == 0 {
+    #[cfg(not(test))]
+    let Some((target, location)) =
+        crate::combat::cg_context::with_stored_query_for(s.h.action_owner(), unit, 0, |query| {
+            crate::combat::leaves::DropPlan::stored_missile(query, unit)
+        })
+    else {
         return;
-    }
-    let (target, location) = s.h.find_drop(unit);
+    };
+    #[cfg(test)]
+    let (target, location) = {
+        if s.h.passenger_count(unit) == 0 {
+            return;
+        }
+        s.h.find_drop(unit)
+    };
     let cargo = s.h.unload_first(unit);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo });
     s.h.play_animation(cargo, ANIMATION_FLIGHT);
@@ -374,11 +386,6 @@ mod game {
                     edit.apply_in(step.world, unit);
                 }
             });
-        }
-        fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
-            let mut at = [0.; 3];
-            let target = crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, &mut at);
-            (target, at)
         }
         fn unload_first(&mut self, unit: u64) -> u64 {
             crate::units::cu_cargo::unload_stored(self.records.owner, unit)

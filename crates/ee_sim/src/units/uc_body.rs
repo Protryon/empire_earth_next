@@ -1088,6 +1088,7 @@ pub trait UcHost {
     fn class_of_unit(&mut self, unit: u64) -> u64 {
         panic!("unexpected class lookup for {unit}")
     }
+    #[cfg(test)]
     fn passenger_count(&self, unit: u64) -> u32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
             .unwrap_or_default()
