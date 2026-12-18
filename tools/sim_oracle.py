@@ -8,6 +8,7 @@
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE]
   python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N] [--require-tape]
+                                      [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py selftest
 
 `run` plays a 2-AI Hard game of 2700 game seconds per seed (no cheats) and keeps its EE-AI trace. `compare` checks the
@@ -93,8 +94,11 @@ def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix=
     tag = f"{seed}{suffix}"
     trace, report = d / f"trace-{tag}.txt", d / f"report-{tag}.json"
     extra = (["--checksum-trace", str(d / f"ct-{tag}.txt")] if checksums else []) + list(extra)
+    # Never pair fresh saves with a recording left by an older run of the same name.
+    tape = d / f"inputs-{tag}.eeib"
+    tape.unlink(missing_ok=True)
     if input_tape:
-        extra += ["--input-tape", str(d / f"inputs-{tag}.eeib")]
+        extra += ["--input-tape", str(tape)]
     if autosave_ms:
         extra += ["--autosave-ms", str(autosave_ms)]
     slot = f"oracle-{name}-{tag}"
@@ -349,6 +353,12 @@ def selftest():
         checks.append(("expect end", expect_check(exp, {"x": {(1, 1): "40"}}, out) == 1))
         saves = [a / "save-2-1000.ees", b / "save-2-1000.ees", a / "save-2-1900.ees"]
         (a / "inputs-2.eeib").touch()
+        full = native_saves(b, "trial")
+        checks.append(("eight native saves", len(full) == len(set(full)) == 8))
+        checks.append(("focused native save", native_saves(b, "trial", "late", 1900)
+                       == [b / "rust_oracle" / "trial-late" / "save-2-1900.ees"] == [full[5]]))
+        checks.append(("one profile", native_saves(b, "trial", "next") == [full[3], full[7]]))
+        checks.append(("one time", native_saves(b, "trial", at=1000) == full[:4]))
         checks.append(("optional tapes", not missing_native_tapes(saves, False)))
         checks.append(("missing required tape", missing_native_tapes(saves, True) == [b / "inputs-2.eeib"]))
         (b / "inputs-2.eeib").touch()
@@ -452,6 +462,16 @@ def expect_check(path, outcomes, out=sys.stdout):
     return bad
 
 
+NATIVE_SETTINGS = ("oracle", "late", "space", "next")
+NATIVE_TIMES = (1000, 1900)
+
+
+def native_saves(build, name, setting=None, at=None):
+    return [build / "rust_oracle" / f"{name}-{profile}" / f"save-2-{second}.ees"
+            for second in NATIVE_TIMES if at is None or second == at
+            for profile in NATIVE_SETTINGS if setting is None or profile == setting]
+
+
 def missing_native_tapes(saves, required):
     """A continued run shares one tape across both save times. Rust verifies its markers against the saved PTs."""
     if not required:
@@ -464,8 +484,9 @@ def native(a):
     """Exercise native reconstruction on the eight retained seed-2 archives."""
     build = a.root.resolve() / "build"
     data = a.data_root.resolve() if a.data_root else build / "data-root" / "Data"
-    saves = [build / "rust_oracle" / f"{a.name}-{setting}" / f"save-2-{second}.ees"
-             for second in (1000, 1900) for setting in ("oracle", "late", "space", "next")]
+    saves = native_saves(build, a.name, a.setting, a.at)
+    if not saves:
+        sys.exit("native: no saves selected")
     if a.batches < 1:
         sys.exit("native: --batches must be positive")
     for path in [data / "ai" / "ais.json", *saves, *(save.with_name("ct-2.txt") for save in saves)]:
@@ -520,6 +541,8 @@ def main():
     n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
     n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
+    n.add_argument("--setting", choices=NATIVE_SETTINGS, help="limit replay to one profile of the eight-save set")
+    n.add_argument("--at", choices=NATIVE_TIMES, type=int, help="limit replay to one save time in game seconds")
     n.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
     n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
