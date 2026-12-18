@@ -174,6 +174,19 @@ impl SearchTerrain for World {
     }
 }
 
+impl crate::units::uu::UnitEdits for World {
+    fn set_animation(&mut self, complex: u64, animation: i32) {
+        self.acts.push(format!("animation {} {animation}", h_of(complex)));
+    }
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
+        self.acts.push(format!("frame {}", h_of(complex)));
+        m.m
+    }
+    fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
+        (x, y)
+    }
+}
+
 impl UuHost for World {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
         self.placement_reads += 1;
@@ -300,13 +313,7 @@ impl UuHost for World {
         m.m[2][3] = l[2];
         m
     }
-    fn set_animation(&mut self, complex: u64, animation: i32) {
-        self.acts.push(format!("animation {} {animation}", h_of(complex)));
-    }
-    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
-        self.acts.push(format!("frame {}", h_of(complex)));
-        m.m
-    }
+
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true
     }
@@ -324,9 +331,6 @@ impl UuHost for World {
     }
     fn stats_range(&mut self, _unit: u64) -> f32 {
         0.0
-    }
-    fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
-        (x, y)
     }
 
     fn part_left_out(&mut self, _piece: u64) -> bool {

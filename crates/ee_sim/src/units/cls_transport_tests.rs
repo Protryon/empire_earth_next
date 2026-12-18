@@ -99,6 +99,10 @@ impl TransportMap for Mock {
         let t = Un(self.unit(unit)).tile();
         ring_tiles(t[0], t[1]).to_vec()
     }
+    fn line_blocked(&mut self, _from: Tile, to: Tile) -> bool {
+        self.checks.push(("line", to));
+        false
+    }
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
         (self.unit(unit).tile, Default::default())
     }
@@ -228,9 +232,6 @@ fn can_load(m: &mut Mock, cls: Cls, t: u64, u: u64) -> bool {
 fn can_unload_near(m: &mut Mock, cls: Cls, t: u64, u: u64, unload: Tile, first: Tile, destination: Tile) -> bool {
     Trial::read(m, cls, t, u, unload, first, destination).is_some_and(|trial| trial.run(m))
 }
-fn landing_tile(m: &mut Mock, cls: Cls, t: u64, unload: Tile, target: Tile) -> Option<Tile> {
-    Landing::read(m, cls, t, unload, target).finish(m)
-}
 fn unload_tiles(m: &mut Mock, cls: Cls, t: u64, dest: Tile, out: &mut [Tile; 3]) -> bool {
     let Some(plan) = Unload::read(m, cls, t, dest, out) else { return false };
     plan.finish(m, out);
@@ -238,26 +239,15 @@ fn unload_tiles(m: &mut Mock, cls: Cls, t: u64, dest: Tile, out: &mut [Tile; 3])
 }
 
 impl TrHost for Mock {
-    fn retry_load(&mut self, plan: &Boarding) -> LoadCheck {
+    fn retry_load(&mut self, plan: &Boarding) -> bool {
         self.resumes += 1;
         plan.recheck(self)
-    }
-    fn next_open(&mut self, ring: &mut LandingRing) -> Option<Tile> {
-        self.resumes += 1;
-        ring.next(self)
-    }
-    fn finish_meeting(&mut self, cls: Cls, (t, u): (u64, u64), a: &mut Tile, b: &mut Tile) {
-        self.resumes += 1;
-        meeting_tiles(self, cls, t, u, a, b);
     }
     fn cargo_trial(&mut self, route: &mut Route, line: bool) -> Option<Trial> {
         self.resumes += 1;
         route.trial(self, line)
     }
-    fn line_blocked(&mut self, _from: Tile, to: Tile) -> bool {
-        self.checks.push(("line", to));
-        false
-    }
+
     fn path_length(&mut self, unit: u64, _tile: &mut Tile, _walls: bool) -> f32 {
         if let Some(position) = self.move_after_path.take() {
             self.u(unit).location = position;
@@ -535,7 +525,7 @@ fn the_land_rendezvous_splits_the_line_by_speed() {
     let s = soldier(&mut m, 11, 5);
     let cls = m.cls(t);
     let (mut a, mut b) = ([0, 0], [0, 0]);
-    assert!(rendezvous_tiles(&mut m, cls, &[s], t, &mut a, &mut b).is_none());
+    rendezvous_tiles(&mut m, cls, &[s], t, &mut a, &mut b);
     assert_eq!(m.resumes, 0, "the entire land rendezvous shares a single borrow");
     // ten line tiles, the transport's share 2 / 3: index 6
     assert_eq!(a, [8, 5]);
@@ -614,7 +604,7 @@ fn a_reachable_destination_still_runs_the_second_cargo_trial() {
 }
 
 #[test]
-fn naval_rendezvous_resumes_at_the_shore_after_line_checks() {
+fn naval_rendezvous_checks_the_shore_in_one_borrow() {
     let mut m = Mock::map(10, 10, 0, 1);
     m.set(4, 4, TR_TERRAIN_DEEP_WATER, 3);
     m.categories.insert(3, TR_CONTINENT_WATER);
@@ -624,11 +614,9 @@ fn naval_rendezvous_resumes_at_the_shore_after_line_checks() {
     let passenger = soldier(&mut m, 8, 4);
     let cls = m.cls(ship);
     let (mut berth, mut shore) = ([0, 0], [0, 0]);
-    let meeting = rendezvous_tiles(&mut m, cls, &[passenger], ship, &mut berth, &mut shore)
-        .expect("the ship needs a line check to land");
+    rendezvous_tiles(&mut m, cls, &[passenger], ship, &mut berth, &mut shore);
     assert_eq!(berth, [4, 4]);
-    assert_eq!(shore, [0, 0]);
-    meeting.finish(&mut m, &mut berth, &mut shore);
+    assert_eq!(m.resumes, 0);
     assert!(m.checks.contains(&("line", [5, 4])));
     assert_eq!(shore, [5, 4]);
 }

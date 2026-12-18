@@ -71,16 +71,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool {
         crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit)
     }
-    fn enemies_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uu_cases::read_records_in(self.owner, |view| {
-            crate::units::ucn_noted::gate_near_in(view, class, unit, false)
-        })
-    }
-    fn passer_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uu_cases::read_records_in(self.owner, |view| {
-            crate::units::ucn_noted::gate_near_in(view, class, unit, true)
-        })
-    }
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game<'_> {

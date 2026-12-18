@@ -310,6 +310,19 @@ impl FarmScan for Mock {
     }
 }
 
+impl crate::units::uu::UnitEdits for Mock {
+    fn set_animation(&mut self, complex: u64, animation: i32) {
+        let i = (complex / 0x100 - 1) as usize;
+        self.units[i].cx.mAnimation = animation as _;
+    }
+    fn set_transformation(&mut self, _complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
+        m.m
+    }
+    fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
+        (x + 0.5, y + 0.5)
+    }
+}
+
 impl UuHost for Mock {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
         self.reads += 1;
@@ -438,13 +451,7 @@ impl UuHost for Mock {
     fn location(&mut self, _complex: u64) -> GeTransformation {
         GeTransformation::IDENTITY
     }
-    fn set_animation(&mut self, complex: u64, animation: i32) {
-        let i = (complex / 0x100 - 1) as usize;
-        self.units[i].cx.mAnimation = animation as _;
-    }
-    fn set_transformation(&mut self, _complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
-        m.m
-    }
+
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true
     }
@@ -462,9 +469,6 @@ impl UuHost for Mock {
     }
     fn stats_range(&mut self, _unit: u64) -> f32 {
         0.0
-    }
-    fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
-        (x + 0.5, y + 0.5)
     }
 
     fn part_left_out(&mut self, _piece: u64) -> bool {

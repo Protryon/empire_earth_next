@@ -1967,7 +1967,10 @@ impl GatherHost for OpHost<'_> {
         read_unit_for(self.owner, unit, |world, u| u.tile_in(world).expect("a unit's tile").height())
     }
     fn at_resource_spot(&mut self, unit: u64, resource: u64) -> bool {
-        crate::units::gather_world::at_resource_spot(self, unit, resource)
+        resource != 0
+            && read_unit_for(self.owner, unit, |mut world, _| {
+                super::gather_world::at_resource_spot(&mut world, unit, resource)
+            })
     }
     fn next_farm(&mut self, unit: u64, resource: u64) {
         crate::units::gather_world::next_farm(self, unit, resource);
@@ -2390,15 +2393,6 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     }
     fn assign_mine(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> bool {
         goals::WorkerOrder::Mine { search, resource }.assign(self.owner)
-    }
-    fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
-        crate::units::unit_geom::distance_squared_to_unit_of_for(self.owner, complex, other)
-    }
-    fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::resource_spots(self.owner, resource).into_iter().map(|t| (t[0], t[1])).collect()
-    }
-    fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool {
-        crate::units::uu_direct::place_on_tile(self.owner, unit, class, [x, y])
     }
 }
 

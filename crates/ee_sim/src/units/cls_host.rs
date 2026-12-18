@@ -10,7 +10,6 @@ use crate::units::cls_air::{self as air, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::uu::EeUnitsUuUnit;
-use crate::units::uu::SearchHost;
 use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
@@ -81,6 +80,9 @@ impl tr::TransportMap for TransportView<'_> {
         let mut tiles = Vec::new();
         super::ucn_noted::surrounding_tiles_in(self.world, (class, unit), &mut tiles, 0, false);
         tiles
+    }
+    fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
+        super::uu::SearchHost::line_blocked(&mut self.world, x1, y1, x2, y2)
     }
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
         let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
@@ -228,23 +230,13 @@ impl tr::TransportMap for TransportView<'_> {
 }
 
 impl TrHost for ClsGame<'_> {
-    fn retry_load(&mut self, plan: &tr::Boarding) -> tr::LoadCheck {
+    fn retry_load(&mut self, plan: &tr::Boarding) -> bool {
         super::uu_cases::read_records_in(self.owner, |v| plan.recheck(&mut TransportView::from_records(v)))
-    }
-    fn next_open(&mut self, ring: &mut tr::LandingRing) -> Option<Tile> {
-        super::uu_cases::read_records_in(self.owner, |v| ring.next(&mut TransportView::from_records(v)))
-    }
-    fn finish_meeting(&mut self, cls: Cls, (transport, first): (u64, u64), a: &mut Tile, b: &mut Tile) {
-        super::uu_cases::read_records_in(self.owner, |v| {
-            tr::meeting_tiles(&mut TransportView::from_records(v), cls, transport, first, a, b)
-        })
     }
     fn cargo_trial(&mut self, route: &mut tr::Route, line: bool) -> Option<tr::Trial> {
         super::uu_cases::read_records_in(self.owner, |v| route.trial(&mut TransportView::from_records(v), line))
     }
-    fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
-        self.queries.line_blocked(x1, y1, x2, y2)
-    }
+
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
         // EEGetPathLengthTo(unit, tile, 0x10, walls) (its note included)
         let mut at = [tile[0], tile[1]];

@@ -49,6 +49,7 @@ enum Trace {
     Crusader,
     SunkTopZ,
     Member,
+    GateNear,
     Launch,
     QueuedGoal,
     MineDepleted,
@@ -130,6 +131,11 @@ impl Mock {
 }
 
 impl TriggerRecords for Mock {
+    fn gate_near(&mut self, source: &Condition, passers: bool) -> bool {
+        let key = (Trace::GateNear, source.unit, source.class, i64::from(passers));
+        self.log.push((key.0, key.3));
+        self.answers.get(&key).copied().unwrap_or_default() != 0
+    }
     fn landing(&mut self, source: &Condition, _animal: bool) -> Option<Landing> {
         assert_eq!((source.class, source.unit), (CLASS, UNIT));
         self.landing
@@ -828,9 +834,13 @@ fn the_gate_and_the_mine() {
     assert_eq!(answer(&mut m, TRIGGER_LOCKED), 1);
     assert_eq!(answer(&mut m, TRIGGER_NOT_LOCKED), 0);
     assert_eq!(m.reads, 4, "each gate check reads its class and state together");
-    m.set(Trace::Member, UNIT, CLASS, Member::PasserNear as i64, 1);
+    m.set(Trace::GateNear, UNIT, CLASS, 1, 1);
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_OPENING_RANGE), 1);
     assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_NOT_IN_OPENING_RANGE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE), 0);
+    assert_eq!(m.reads, 8, "each proximity check uses the same trigger assessment");
+    assert!(!m.asked(Trace::Member));
     let mut m = with(category(EE_CLASS_KIND_MINING_BUILDING, 0));
     assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED), 0);
     m.set(Trace::MineDepleted, UNIT, 0, 0, 1);

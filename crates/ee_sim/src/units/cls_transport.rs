@@ -92,6 +92,7 @@ pub trait TransportMap {
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile>;
     /// `EEGetBlockingUnits(player, unit_type, tile, 0, out)`'s answer
     fn blocked(&mut self, player: u64, unit_type: u32, tile: u64) -> bool;
+    fn line_blocked(&mut self, from: Tile, to: Tile) -> bool;
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture);
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile>;
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile>;
@@ -110,11 +111,8 @@ pub trait TransportMap {
 
 /// Commands that may enter other simulation systems must release the map first.
 pub(super) trait TrHost {
-    fn retry_load(&mut self, plan: &Boarding) -> LoadCheck;
-    fn next_open(&mut self, ring: &mut LandingRing) -> Option<Tile>;
-    fn finish_meeting(&mut self, cls: Cls, pair: (u64, u64), a: &mut Tile, b: &mut Tile);
+    fn retry_load(&mut self, plan: &Boarding) -> bool;
     fn cargo_trial(&mut self, route: &mut Route, line: bool) -> Option<Trial>;
-    fn line_blocked(&mut self, from: Tile, to: Tile) -> bool;
     /// `EEGetPathLengthTo(unit, tile, 0x10, walls)` (it may move the tile: written back)
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32;
     /// `unit->SetLocation(point, false)`
@@ -462,11 +460,6 @@ enum BoardingRoute {
     Shore(Tile),
     OutOfRange,
 }
-pub(super) enum LoadCheck {
-    Done(bool),
-    Line(Tile, Tile),
-}
-
 impl Boarding {
     pub(super) fn read(map: &mut impl TransportMap, cls: Cls, transport: u64, unit: u64) -> Self {
         let range = cls.f().mLoadRange * cls.f().mLoadRange;
@@ -492,21 +485,15 @@ impl Boarding {
         plan(BoardingRoute::OutOfRange)
     }
 
-    pub(super) fn recheck(&self, map: &mut impl TransportMap) -> LoadCheck {
+    pub(super) fn recheck(&self, map: &mut impl TransportMap) -> bool {
         let (transport, unit) = (self.transport, self.unit);
         match self.route {
-            BoardingRoute::SameContinent(_) => {
-                LoadCheck::Done(map.surrounding_tiles(transport).contains(&Un(map.unit(unit)).tile()))
-            }
+            BoardingRoute::SameContinent(_) => map.surrounding_tiles(transport).contains(&Un(map.unit(unit)).tile()),
             BoardingRoute::Shore(_) => {
                 let (t, u) = (Un(map.unit(transport)), Un(map.unit(unit)));
-                if t.distance_squared_to(&u) < self.range {
-                    LoadCheck::Line(u.tile(), t.tile())
-                } else {
-                    LoadCheck::Done(false)
-                }
+                t.distance_squared_to(&u) < self.range && !map.line_blocked(u.tile(), t.tile())
             }
-            BoardingRoute::OutOfRange => LoadCheck::Done(false),
+            BoardingRoute::OutOfRange => false,
         }
     }
 
@@ -526,10 +513,7 @@ impl Boarding {
             }
             BoardingRoute::OutOfRange => return false,
         }
-        match h.retry_load(&self) {
-            LoadCheck::Done(ok) => ok,
-            LoadCheck::Line(a, b) => !h.line_blocked(a, b),
-        }
+        h.retry_load(&self)
     }
 }
 
@@ -591,78 +575,40 @@ impl Trial {
     }
 }
 
-/// A landing search yields only when it actually needs a line check.
-/// Standing-unit captures for rejected candidates stay in ring order.
-pub(super) struct LandingRing {
-    tiles: std::array::IntoIter<Tile, 8>,
-    continent: u64,
-    player: u64,
-    unit_type: u32,
-}
-impl LandingRing {
-    pub(super) fn next(&mut self, map: &mut impl TransportMap) -> Option<Tile> {
-        self.tiles.find(|it| {
-            let tile = map.map_tile(it[0], it[1]);
-            let id = map.continent_number(self.continent);
-            tile != 0
-                && !matches!(map.tile_terrain(tile), TR_TERRAIN_DEEP_WATER | TR_TERRAIN_CLIFF | TR_TERRAIN_SPACE)
-                && map.next_to_area(it[0], it[1], id)
-                && !map.blocked(self.player, self.unit_type, tile)
-        })
+/// The map, standing-unit checks and sight lines share one terrain view.
+/// Keep the original ring order, including captures for rejected candidates.
+fn landing_tile(map: &mut impl TransportMap, cls: Cls, transport: u64, unload: Tile, target: Tile) -> Option<Tile> {
+    let tile = map.map_tile(unload[0], unload[1]);
+    if tile == 0 {
+        return None;
     }
-}
-
-pub(super) enum Landing {
-    Direct(Option<Tile>),
-    Search { ring: LandingRing, first: Tile, unload: Tile, target: Tile },
-}
-
-impl Landing {
-    pub(super) fn read(map: &mut impl TransportMap, cls: Cls, transport: u64, unload: Tile, target: Tile) -> Self {
-        let tile = map.map_tile(unload[0], unload[1]);
-        if tile == 0 {
-            return Self::Direct(None);
-        }
-        match map.tile_terrain(tile) {
-            TR_TERRAIN_DEEP_WATER | TR_TERRAIN_SPACE => {
-                let mut ring = LandingRing {
-                    continent: map.continent_at(unload[0], unload[1]),
-                    player: Un(map.unit(transport)).player(),
-                    unit_type: cls.unit_type(),
-                    tiles: ring_tiles(unload[0], unload[1]).into_iter(),
-                };
-                if let Some(first) = ring.next(map) {
-                    Self::Search { ring, first, unload, target }
-                } else {
-                    Self::Direct(Some(unload))
+    match map.tile_terrain(tile) {
+        TR_TERRAIN_DEEP_WATER | TR_TERRAIN_SPACE => {
+            let continent = map.continent_at(unload[0], unload[1]);
+            let player = Un(map.unit(transport)).player();
+            let mut best = 0.0;
+            let mut out = unload;
+            for it in ring_tiles(unload[0], unload[1]) {
+                let tile = map.map_tile(it[0], it[1]);
+                let id = map.continent_number(continent);
+                if tile == 0
+                    || matches!(map.tile_terrain(tile), TR_TERRAIN_DEEP_WATER | TR_TERRAIN_CLIFF | TR_TERRAIN_SPACE)
+                    || !map.next_to_area(it[0], it[1], id)
+                    || map.blocked(player, cls.unit_type(), tile)
+                    || map.line_blocked(unload, it)
+                {
+                    continue;
                 }
-            }
-            TR_TERRAIN_CLIFF => Self::Direct(Some(Un(map.unit(transport)).tile())),
-            _ => Self::Direct(Some(unload)),
-        }
-    }
-    pub(super) fn finish(self, h: &mut impl TrHost) -> Option<Tile> {
-        let (mut ring, mut it, unload, target) = match self {
-            Self::Direct(at) => return at,
-            Self::Search { ring, first, unload, target } => (ring, first, unload, target),
-        };
-        let mut best = 0.0;
-        let mut out = unload;
-        loop {
-            if !h.line_blocked(unload, it) {
                 let d = tile_distance_squared(it, target);
                 if d <= best || best == 0.0 {
                     best = d;
                     out = it;
                 }
             }
-            if ring.tiles.as_slice().is_empty() {
-                break;
-            }
-            let Some(next) = h.next_open(&mut ring) else { break };
-            it = next;
+            Some(out)
         }
-        Some(out)
+        TR_TERRAIN_CLIFF => Some(Un(map.unit(transport)).tile()),
+        _ => Some(unload),
     }
 }
 
@@ -907,7 +853,7 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
     transport: u64,
     out_transport: &mut Tile,
     out_unit: &mut Tile,
-) -> Option<Meeting> {
+) {
     let kinds = cls.kinds();
     if kinds & EE_CLASS_KIND_FORTRESS != 0 {
         own_rendezvous(h, transport, out_transport, out_unit);
@@ -939,30 +885,13 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
             own_rendezvous(h, transport, out_transport, out_unit);
         } else {
             shore_tile(h, transport, from, unit_tile, from, true, out_transport);
-            match Landing::read(h, cls, transport, *out_transport, unit_tile) {
-                Landing::Direct(Some(t)) => *out_unit = t,
-                Landing::Direct(None) => {}
-                landing => return Some(Meeting { cls, pair: (transport, first), landing }),
+            if let Some(t) = landing_tile(h, cls, transport, *out_transport, unit_tile) {
+                *out_unit = t;
             }
         }
         meeting_tiles(h, cls, transport, first, out_transport, out_unit);
     } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
         own_rendezvous(h, transport, out_transport, out_unit);
-    }
-    None
-}
-
-pub(super) struct Meeting {
-    cls: Cls,
-    pair: (u64, u64),
-    landing: Landing,
-}
-impl Meeting {
-    pub(super) fn finish(self, h: &mut impl TrHost, out_transport: &mut Tile, out_unit: &mut Tile) {
-        if let Some(t) = self.landing.finish(h) {
-            *out_unit = t;
-        }
-        h.finish_meeting(self.cls, self.pair, out_transport, out_unit);
     }
 }
 
@@ -972,10 +901,9 @@ fn own_rendezvous<H: TransportMap + ?Sized>(h: &mut H, transport: u64, out_trans
     *out_unit = *out_transport;
 }
 
-/// Resolve the initial shore and first available landing before the
-/// first line check. No live map references survive a trial cargo move.
+/// Resolve shore and landing before the first trial cargo move.
 pub(super) struct Unload {
-    region: Option<(Landing, Route)>,
+    region: Option<Route>,
 }
 
 pub(super) struct Route {
@@ -1006,10 +934,12 @@ impl Unload {
         } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_SPACE_TRANSPORT) != 0 {
             let (from, capture) = map.unload_origin(transport);
             shore_tile(map, transport, from, destination, destination, true, &mut out[0]);
-            let landing = Landing::read(map, cls, transport, out[0], destination);
+            if let Some(t) = landing_tile(map, cls, transport, out[0], destination) {
+                out[1] = t;
+            }
             let route =
                 Route { cls, transport, unload: out[0], first: out[1], destination, capture, line: None, index: 0 };
-            return Some(Self { region: Some((landing, route)) });
+            return Some(Self { region: Some(route) });
         } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
             *out = [destination; 3];
         } else {
@@ -1019,11 +949,7 @@ impl Unload {
     }
 
     pub(super) fn finish(self, h: &mut impl TrHost, out: &mut [Tile; 3]) {
-        let Some((landing, mut route)) = self.region else { return };
-        if let Some(t) = landing.finish(h) {
-            out[1] = t;
-            route.first = t;
-        }
+        let Some(mut route) = self.region else { return };
         let range = route.range();
         if tile_distance_squared(route.unload, route.destination) < range
             && h.cargo_trial(&mut route, false).is_some_and(|trial| trial.run(h))

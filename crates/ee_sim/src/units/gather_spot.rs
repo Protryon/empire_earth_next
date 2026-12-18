@@ -185,10 +185,6 @@ mod game {
     use crate::units::{rec, uu_cases::View as Map};
     use crate::world::game_hooks::GameWorld;
 
-    struct World<'t> {
-        owner: &'t dyn crate::world::game_hooks::GameWorld,
-    }
-
     impl SpotMap for Map<'_> {
         fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
             let u = crate::world::UnitView::from_world_handle(self.0, unit).expect("a live gatherer");
@@ -228,18 +224,18 @@ mod game {
         }
     }
 
-    impl SpotWorld for World<'_> {
+    impl SpotWorld for Map<'_> {
         type Map<'w> = Map<'w>;
         fn read<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
-            crate::units::uu_cases::read_records_in(self.owner, f)
+            f(self)
         }
         fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
-            crate::units::uu_ffi::resource_spots_in(self.owner, resource, &mut tiles);
+            crate::units::uu_ffi::resource_spots_in(self.0, resource, &mut tiles);
             tiles
         }
         fn place_on_tile(&mut self, unit: u64, site: &Placement, io: &mut [f32; 3]) -> bool {
-            crate::units::uu_ffi::find_place_on_tile_in(self.owner, (unit, site.class), site.tile, 1, site.tile, 1, io)
+            crate::units::uu_ffi::find_place_on_tile_in(self.0, (unit, site.class), site.tile, 1, site.tile, 1, io)
         }
     }
 
@@ -284,7 +280,7 @@ mod game {
 
     /// The goal host's `GATHER_SPOT`.
     pub fn game_find_spot(owner: &dyn GameWorld, unit: u64, resource: u64) -> Option<[f32; 3]> {
-        find_spot(&mut World { owner }, unit, resource)
+        crate::units::uu_cases::read_records_in(owner, |map| find_spot(map, unit, resource))
     }
 
     /// The goal host's `ACCESSIBLE`.

@@ -50,6 +50,11 @@ pub trait GatherWorldHost: WorldHost {
     fn find_mine(&mut self, search: &MineSearch, taken: &[u64]) -> (u64, Option<u64>);
     /// Check capacity before replacing the worker's front order.
     fn assign_mine(&mut self, search: &mut MineSearch, resource: u64) -> bool;
+}
+
+/// A worker's distance, current tile and candidate placements must agree.
+pub(super) trait ResourceSite {
+    fn worker_tile(&mut self, unit: u64) -> (u64, (i32, i32));
     /// `complex->DistanceSquaredToUnit(other)`
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32;
     /// `EEGetResourceSpots(resource, tiles)`
@@ -318,18 +323,34 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64)
     h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA);
 }
 
+impl ResourceSite for &crate::World {
+    fn worker_tile(&mut self, unit: u64) -> (u64, (i32, i32)) {
+        let worker = crate::world::UnitView::from_world_handle(self, unit).expect("a live gatherer");
+        let (x, y) = worker.tile_xy();
+        (worker.class_in(self).map_or(0, |c| c.handle()), (x as i32, y as i32))
+    }
+    fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
+        super::unit_geom::distance_squared_to_unit_of_in(self, complex, other)
+    }
+    fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)> {
+        super::uu_direct::resource_spots(self, resource).into_iter().map(|[x, y]| (x, y)).collect()
+    }
+    fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool {
+        super::uu_direct::place_on_tile(self, unit, class, [x, y])
+    }
+}
+
 /// 0x622271 `IsAtResourceSpot`: within 4 tiles of the resource, on one of its gather spots with room to stand.
-pub fn at_resource_spot(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -> bool {
+pub(super) fn at_resource_spot(h: &mut impl ResourceSite, unit: u64, resource: u64) -> bool {
     if resource == 0 || h.squared_distance_to_unit(unit, resource) > GATHER_RANGE_SQUARED {
         return false;
     }
     let spots = h.resource_spots(resource);
-    let u = h.build_unit(unit);
-    let tile = (u.tile_x, u.tile_y);
+    let (class, tile) = h.worker_tile(unit);
     if !spots.contains(&tile) {
         return false;
     }
-    h.place_on_tile(unit, u.unit_class, tile.0, tile.1)
+    h.place_on_tile(unit, class, tile.0, tile.1)
 }
 
 /// 0x622593 `SendToNextFarm`: the first free farm around the drop sites of the gatherer's farm is worked.
@@ -430,6 +451,13 @@ mod tests {
             }
             self.assign_gather(search.worker, resource, search.storage);
             true
+        }
+    }
+
+    impl ResourceSite for World {
+        fn worker_tile(&mut self, unit: u64) -> (u64, (i32, i32)) {
+            let u = self.unit(unit);
+            (u.unit_class, (u.tile_x, u.tile_y))
         }
         fn squared_distance_to_unit(&mut self, _c: u64, _o: u64) -> f32 {
             9.0
