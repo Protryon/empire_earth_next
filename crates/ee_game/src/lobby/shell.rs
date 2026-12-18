@@ -292,6 +292,15 @@ pub fn launch_external(hosted: bool) -> bool {
     true
 }
 
+/// Convert a system cursor in client pixels to the scene's back-buffer coordinates.
+/// Minimized windows and surfaces being resized can have no usable extent.
+fn lobby_pointer([x, y]: [i32; 2], [cw, ch]: [i32; 2], [w, h]: [i32; 2]) -> Option<ee_base::math::types::Ge2DPoint> {
+    if cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
+        return None;
+    }
+    Some(ee_base::math::types::Ge2DPoint { x: x as f32 * w as f32 / cw as f32, y: y as f32 * h as f32 / ch as f32 })
+}
+
 /// Input before the screens see it: the window's close leaves the lobby.
 pub fn observe_input(event: &ee_base::plat_ui::event::Event) {
     use ee_base::plat_ui::event::Event;
@@ -445,15 +454,15 @@ mod game {
         if !SHOWN.load(Ordering::Acquire) || !have!(gMouse) {
             return;
         }
-        let [cw, ch] = client_size();
-        // the back buffer now (a lobby page may lay out at another size than when the lobby was shown)
-        let [w, h] = back_buffer_size().unwrap_or([WIDTH.load(Ordering::Relaxed), HEIGHT.load(Ordering::Relaxed)]);
-        if cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
-            return;
+        update_pointer([x, y], client_size());
+    }
+
+    fn update_pointer(pointer: [i32; 2], client: [i32; 2]) {
+        // A lobby page can change the back-buffer size after the lobby opens.
+        let size = back_buffer_size().unwrap_or([WIDTH.load(Ordering::Relaxed), HEIGHT.load(Ordering::Relaxed)]);
+        if let Some(at) = super::lobby_pointer(pointer, client, size) {
+            crate::rts::mouse::with(|m| m.set_position(at));
         }
-        let at =
-            ee_base::math::types::Ge2DPoint { x: x as f32 * w as f32 / cw as f32, y: y as f32 * h as f32 / ch as f32 };
-        crate::rts::mouse::with(|m| m.set_position(at));
     }
 
     /// The game's window back: its input resumed, its pointer where the system pointer is.
@@ -472,12 +481,7 @@ mod game {
         plat::reset_cursor();
         plat::show_cursor(false);
         if have!(gMouse) {
-            let mut at = [0.0f32; 2];
-            if size[0] > 0 && size[1] > 0 {
-                at[0] = pointer[0] as f32 * WIDTH.load(Ordering::Relaxed) as f32 / size[0] as f32;
-                at[1] = pointer[1] as f32 * HEIGHT.load(Ordering::Relaxed) as f32 / size[1] as f32;
-            }
-            crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x: at[0], y: at[1] }));
+            update_pointer(pointer, size);
             set_pointer(0);
         }
         // a joining player's start of loading that came before the launch's end
@@ -566,6 +570,24 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lobby_pointer_tracks_each_axis_after_a_resize() {
+        let at = lobby_pointer([200, 150], [800, 600], [1280, 720]).unwrap();
+        assert_eq!([at.x, at.y], [320.0, 180.0]);
+        let resized = lobby_pointer([200, 150], [800, 600], [1024, 768]).unwrap();
+        assert_eq!([resized.x, resized.y], [256.0, 192.0]);
+        let subpixel = lobby_pointer([1, 1], [800, 600], [1200, 750]).unwrap();
+        assert_eq!([subpixel.x, subpixel.y], [1.5, 1.25]);
+    }
+
+    #[test]
+    fn lobby_pointer_ignores_unusable_client_and_buffer_sizes() {
+        for size in [[0, 600], [800, 0], [-1, 600], [800, -1]] {
+            assert!(lobby_pointer([20, 10], size, [1280, 720]).is_none());
+            assert!(lobby_pointer([20, 10], [800, 600], size).is_none());
+        }
+    }
 
     #[test]
     fn a_run_ends_once_and_a_launch_returns_once() {
