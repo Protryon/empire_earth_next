@@ -245,6 +245,7 @@ pub enum Query {
     #[cfg(test)]
     GatheredValid,
     PreviousNext,
+    #[cfg(test)]
     HasClass,
     Collidable,
     Deletable,
@@ -727,6 +728,7 @@ impl Query {
             Self::PreviousNext => {
                 linked(cx.mPreviousPart.and_then(|id| units.get(id)).and_then(|p| p.complex.mNextPart))
             }
+            #[cfg(test)]
             Self::HasClass => i64::from(x.unit.mUnitClass.is_some()),
             Self::Collidable => i64::from(cx.mIsCollidable != 0),
             Self::Deletable => i64::from(cx.mIsDeletable),

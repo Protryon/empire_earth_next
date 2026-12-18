@@ -153,7 +153,7 @@ enum StatusTick {
     Turrets(Option<[f32; 2]>),
 }
 enum StatusPause {
-    Camouflage(u64, st::Camouflage, Output),
+    Camouflage(u64, st::Camouflage, Box<Output>),
     Location(u64),
 }
 impl StatusTick {
@@ -161,7 +161,7 @@ impl StatusTick {
         let mut step = UnitStep::for_tick(world, unit);
         match self {
             Self::Camouflage(class, phase) => {
-                phase.advance(&mut step, class).map(|(phase, out)| StatusPause::Camouflage(class, phase, out))
+                phase.advance(&mut step, class).map(|(phase, out)| StatusPause::Camouflage(class, phase, Box::new(out)))
             }
             Self::Turrets(point) => step.aim_turrets(point).map(StatusPause::Location),
         }
@@ -170,7 +170,7 @@ impl StatusTick {
         while let Some(pause) = owner.update(|world| self.advance(world, unit)) {
             self = match pause {
                 StatusPause::Camouflage(class, next, out) => {
-                    match out {
+                    match *out {
                         Output::Map(dot, movement) => dot.apply(movement),
                         Output::Graphic(graphic) => graphic.show(owner),
                     }

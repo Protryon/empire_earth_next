@@ -418,8 +418,9 @@ pub(super) enum ConditionAction {
     Launch(bool),
     Select(u64),
 }
+type AttackSearch = (u8, Option<super::uu_search::game::PreparedSearch>);
 enum ConditionEffect {
-    Attack(u64, Option<(u8, Option<super::uu_search::game::PreparedSearch>)>),
+    Attack(u64, Option<Box<AttackSearch>>),
     Launch(uai_cond::Departure),
     Select(super::ucn_noted::Selection),
 }
@@ -430,7 +431,7 @@ impl ConditionAction {
             Self::Attack(request) => {
                 let source = step.key.and_then(|key| step.world.units().get(key));
                 let plan = request.plan(step.world, source);
-                ConditionEffect::Attack(request.goal, plan.map(|plan| plan.prepare(step)))
+                ConditionEffect::Attack(request.goal, plan.map(|plan| Box::new(plan.prepare(step))))
             }
             Self::Launch(clearance) => ConditionEffect::Launch(step.departure(clearance)),
             Self::Select(class) => {
@@ -441,7 +442,10 @@ impl ConditionAction {
     pub(super) fn run(self, h: &mut ClsGame<'_>, unit: u64) -> bool {
         match h.owner.update(|world| self.advance(world, unit)) {
             ConditionEffect::Attack(goal, search) => {
-                let result = search.map(|(kind, search)| (kind, search.map_or(0, |plan| plan.run(h.owner, unit))));
+                let result = search.map(|plan| {
+                    let (kind, search) = *plan;
+                    (kind, search.map_or(0, |plan| plan.run(h.owner, unit)))
+                });
                 uai_cond::attack_nearby(h, unit, goal, result)
             }
             ConditionEffect::Launch(next) => next.finish(h.owner, unit),
