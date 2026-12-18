@@ -1876,14 +1876,7 @@ pub(crate) mod game {
         /// Only goals with dynamic locations need a callback. Re-resolve
         /// the model and current angles on return, keeping the goal's point.
         pub(crate) fn update_turrets(&mut self, unit: u64) {
-            let mut point = None;
-            while let Some(goal) =
-                crate::units::step::UnitStep::with_world(self.records.owner, unit, |step| step.aim_turrets(point))
-            {
-                let mut target = [0.; 3];
-                self.read_goal_location(goal, &mut target);
-                point = Some([target[0], target[1]]);
-            }
+            crate::units::cls_status_host::turn_turrets(self.records.owner, unit);
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {

@@ -960,14 +960,16 @@ impl Projectile {
         shot: u64,
         point: [f32; 3],
     ) -> u64 {
-        use super::step::{StepUnit, UnitStep};
         let mut arming = Arming { projectile: self, source, shot, point, ground: None };
         let mut stage = ArmStage::Launcher;
-        let mut recipient = StepUnit::ComplexOf(shot);
+        let mut recipient = None;
         loop {
-            let (complex, next) =
-                UnitStep::with_world(owner, recipient, |step| (step.handle, arming.advance(step, stage)));
-            recipient = StepUnit::Handle(complex);
+            // Resolve the launcher's complex link only at entry. Keep the
+            // original recipient across order and final-release callbacks.
+            let (complex, next) = owner.update(|world| {
+                let complex = *recipient.get_or_insert_with(|| super::rec::complex_handle_in(world, shot));
+                (complex, arming.advance(super::step::UnitStep::for_tick(world, complex), stage))
+            });
             stage = match next {
                 ArmResult::Release(link, last) => {
                     #[cfg(not(test))]

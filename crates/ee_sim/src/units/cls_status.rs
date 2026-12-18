@@ -473,19 +473,40 @@ impl DamageRoll {
 
 /// Tracer impacts have no hit settlement phase.
 pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
-    let mut roll: Option<DamageRoll> = None;
-    loop {
-        let pending = UnitStep::with_world(owner, step::StepUnit::Retained(victim), |step| {
-            if let Some(roll) = roll.take() {
-                roll.apply_in(step.world);
-                return None;
+    use crate::world::game_hooks::DrawStep::{Done, Wait};
+    // A tracer has no hit-settlement outputs after recoil. Admit each
+    // observed draw only after pending outputs and validate the session
+    // before using the result. Keep quiet draws in the original borrow.
+    owner.draw_phase(|world, resume: Option<(Recoil, f32)>| {
+        let (mut recoil, direction) = match resume {
+            Some((recoil, draw)) => {
+                if let Some(direction) = recoil.direction {
+                    recoil.sample(direction, draw).apply_in(world);
+                    return Done(());
+                }
+                (recoil, draw)
             }
-            let victim = step.world.units().get(step.key?)?;
-            Recoil::prepare(step.world, victim)?.try_apply(step.world).err()
-        });
-        let Some(drawn) = pending.and_then(|recoil| recoil.finish(owner)) else { return };
-        roll = Some(drawn);
-    }
+            None => {
+                let Some(recoil) = world.units().get(victim).and_then(|u| Recoil::prepare(world, u)) else {
+                    return Done(());
+                };
+                match world.try_gameplay_draw() {
+                    Ok(draw) => (recoil, draw),
+                    Err(wait) => return Wait(recoil, wait),
+                }
+            }
+        };
+        match world.try_gameplay_draw() {
+            Ok(magnitude) => {
+                recoil.sample(direction, magnitude).apply_in(world);
+                Done(())
+            }
+            Err(wait) => {
+                recoil.direction = Some(direction);
+                Wait(recoil, wait)
+            }
+        }
+    });
 }
 
 #[cfg(test)]
