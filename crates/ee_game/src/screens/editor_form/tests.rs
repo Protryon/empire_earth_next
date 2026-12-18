@@ -129,6 +129,7 @@ fn trigger_report_object_conditions_and_empty() {
 /// `0x1000 + id` with cargo for ids at least 100.
 #[derive(Default)]
 struct Rec {
+    loader_preview: Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>>,
     log: Vec<String>,
     next: usize,
     keys: Vec<(i32, i32)>,
@@ -167,7 +168,8 @@ impl EditorFormHost for Rec {
     fn preview_placement(&mut self, _session: &ee_sim::world::game_hooks::SharedWorld) {
         self.log.push("preview placement".into());
     }
-    fn load_thread(&mut self, _session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize {
+    fn load_thread(&mut self, preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>) -> usize {
+        self.loader_preview = Some(preview);
         self.next += 1;
         self.log.push(format!("LoadThread {:?} -> {:#x}", [0; 4], 0x200 + self.next));
         0x200 + self.next
@@ -618,4 +620,20 @@ fn replay_groups_follow_editor_tabs_player_pages_and_trigger_visibility() {
     state.trigger_screen_enabled = false;
     assert_eq!(enabled(&state), [0]);
     assert!(!state.group_enabled(EDITOR_GROUP_COUNT));
+}
+
+#[test]
+fn loader_keeps_the_original_preview_after_form_teardown() {
+    use std::sync::Arc;
+    let form = EditorForm::new(0x50, Default::default());
+    let session = Arc::downgrade(&form.session);
+    let mut host = Rec::default();
+    form.build(&mut host);
+    form.open(&mut host);
+    let preview = host.loader_preview.unwrap();
+    assert!(Arc::ptr_eq(&preview, &form.session.ghost_units));
+    drop(form);
+    assert!(session.upgrade().is_none());
+    let replacement = EditorForm::new(0x50, Default::default());
+    assert!(!Arc::ptr_eq(&preview, &replacement.session.ghost_units));
 }

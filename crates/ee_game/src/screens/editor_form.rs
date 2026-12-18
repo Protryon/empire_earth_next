@@ -382,7 +382,7 @@ pub trait EditorFormHost: SeplHost {
     fn load_thread(
         &mut self,
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
-        session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+        preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
     ) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>) -> usize;
     fn scenario_text(
@@ -764,7 +764,7 @@ impl EditorForm {
             let t = h.load_thread(
                 #[cfg(not(test))]
                 self.owner,
-                self.session.clone(),
+                self.session.ghost_units.clone(),
             );
             self.set(EE_SCREENS_SEFM_LOAD_THREAD, t);
         }

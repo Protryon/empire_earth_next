@@ -45,9 +45,9 @@ impl EditorFormHost for Host {
     fn load_thread(
         &mut self,
         owner: &'static crate::sim_world::WorldCell,
-        session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+        preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
     ) -> usize {
-        super::editor_selt_direct::new(owner, session)
+        super::editor_selt_direct::new(owner, preview)
     }
     fn handle(&mut self, request: EditorHandle<'_>) -> usize {
         super::editor_sefmx::handle(&mut super::editor_sefmx::cpp, request)

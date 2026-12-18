@@ -298,7 +298,7 @@ pub(crate) fn post_localization(job: Localization) {
 pub(crate) fn run_worker(
     inbox: queue::Inbox,
     owner: &'static crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
+    preview: &ee_sim::app::ghosts::GhostPreview,
 ) {
     main(
         &mut |op, p, a, transfer| {
@@ -363,7 +363,7 @@ pub(crate) fn run_worker(
                     0.0
                 };
                 ee_sim::units::ghost_make::create(
-                    &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
+                    &mut crate::gamecpp::ghost_preview::footprint(owner, preview),
                     a[0],
                     p[1] as u64,
                     rot,
