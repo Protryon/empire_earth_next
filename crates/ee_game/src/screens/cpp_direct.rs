@@ -90,7 +90,7 @@ pub fn ug_restart_units() {
 pub fn ug_apply_engines(owner: &crate::sim_world::WorldCell, seed: u32) {
     // TestScenario can restart the edited map without rebuilding its roster.
     owner.update(std::panic::Location::caller(), |arena| arena.set_ai_seed(seed));
-    crate::gamecpp::world::apply_engines(owner, world() as usize, seed);
+    crate::gamecpp::world::apply_engines(owner, world() as usize, seed, crate::gamecpp::state::Start::New);
 }
 
 /// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).
