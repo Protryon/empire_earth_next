@@ -86,7 +86,9 @@ pub fn pass(
         }
     }
     match (kind, which) {
-        (Effects, FrameStarting) => render_object::queue_effects(owner, session),
+        (Effects, FrameStarting) => {
+            ee_render::renderer::system::with_system(|g| render_object::queue_effects(g, owner, session))
+        }
         (Effects, SceneStarting) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
         (Terrain, FrameStarting) => ro_views::terrain_frame_starting(owner, session),
         (Terrain, RenderScene) => ro_views::terrain_render_scene(),

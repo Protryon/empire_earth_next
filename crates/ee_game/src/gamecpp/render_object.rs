@@ -294,29 +294,6 @@ fn camera_direction() -> GeVector {
     t.apply_vector(GeVector::new(0.0, 1.0, 0.0))
 }
 
-enum RoCmd<'a> {
-    EffectQueuesClear(bool),
-    EffectQueuesFill(&'a ee_sim::world::game_hooks::EffectResources, &'a [[i32; 3]]),
-}
-
-fn exec_ro(cmd: RoCmd<'_>) -> usize {
-    match cmd {
-        RoCmd::EffectQueuesClear(all) => {
-            ee_render::gfx::effect_obj::queues_clear(all);
-            0
-        }
-        RoCmd::EffectQueuesFill(session, rows) => {
-            crate::sim_world::WorldScope::with_current(|scope| {
-                ee_render::gfx::effect_obj::queues_fill(
-                    ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session },
-                    rows,
-                )
-            });
-            0
-        }
-    }
-}
-
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
     placed.visible(ee_render::model_cache::cache(), &super::rast::game_viewport(), orthographic()).unwrap_or(false)
@@ -340,7 +317,7 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     with_env(SceneEnvironment::reset_scene);
     super::gfxops_direct::light_set_style(1);
     super::gfxops_direct::light_set_attenuation(2, 0.0);
-    effect_queues_clear(false);
+    ee_render::gfx::effect_obj::queues_clear(false);
     super::globals::set!(gB529066, false);
     camera.set_following(false);
     super::globals::set!(gB529068, false);
@@ -353,10 +330,6 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     SCENE_INITIALISED.store(true, Relaxed);
 }
 
-fn effect_queues_clear(all: bool) {
-    exec_ro(RoCmd::EffectQueuesClear(all));
-}
-
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
 pub fn release_scene() {
@@ -364,7 +337,7 @@ pub fn release_scene() {
         return;
     }
     super::world_read_lock(true);
-    effect_queues_clear(true);
+    ee_render::gfx::effect_obj::queues_clear(true);
     unload_render_objects();
     unload_render_units();
     clear_lists();
@@ -643,11 +616,20 @@ fn load_cliff_textures() {
     }
 }
 
-/// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-pub fn queue_effects(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
+/// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs),
+/// in the graphics system the caller holds (`g`).
+pub fn queue_effects(
+    g: &mut ee_render::renderer::system::System,
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     // Release the mesh before replacing the queues, which can reenter rendering.
     let rows = world_render_terrain(owner).visible_rows().to_vec();
-    exec_ro(RoCmd::EffectQueuesFill(session.effect_resources(), &rows));
+    let resources = session.effect_resources();
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let token = ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session: resources };
+        ee_render::gfx::effect_obj::queues_fill(g, token, &rows)
+    });
 }
 
 // ---------------------------------------------------------------------------------------------- the lighting
