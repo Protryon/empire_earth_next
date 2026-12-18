@@ -49,6 +49,7 @@ impl UnitArchive {
         if self.player.is_none() {
             self.herds.preflight(world, self, None)?;
         }
+        self.check_retired_tiles(world)?;
         let flight_controls = self.flight_controls(world, true)?;
         let locks = self.production_locks(world)?;
         if self.patrols.present() {
@@ -147,9 +148,11 @@ impl UnitArchive {
                 // The base reference was temporary during native load.
                 // Rebuild only the incoming references validated above.
                 units.set_holders(key, 0);
-                let unit = units.get_mut(key).unwrap();
-                unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
-                unit.tile_node = Some(Default::default());
+                if complex {
+                    let unit = units.get_mut(key).unwrap();
+                    unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+                    unit.tile_node = Some(Default::default());
+                }
                 world.unit_ids.register(id.raw(), handle as usize);
                 continue;
             }

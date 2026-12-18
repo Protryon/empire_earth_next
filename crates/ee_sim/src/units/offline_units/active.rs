@@ -50,6 +50,10 @@ impl Activity {
         Ok(Self(lists))
     }
 
+    pub(super) fn deactivating(&self, id: SavedUnitId) -> bool {
+        self.0[2].contains(&id.raw())
+    }
+
     pub(super) fn holders(&self) -> BTreeMap<SavedUnitId, u32> {
         let mut holders = BTreeMap::new();
         for (kind, list) in StepList::SAVE_ORDER.into_iter().zip(&self.0) {
@@ -71,7 +75,7 @@ impl Activity {
                 let row = archive.rows.get(&SavedUnitId::new(id)).ok_or("unknown active unit")?;
                 if !seen.insert(id)
                     || row.idle.is_none()
-                    || !row.binding.stored
+                    || !(row.binding.stored || row.retired)
                     || row
                         .binding
                         .class
@@ -86,9 +90,9 @@ impl Activity {
     }
 
     pub(super) fn restore(&self, world: &mut World) {
-        // Both rosters were validated before mutation. Each removed entry
-        // still has its roster reference, so there can be no final release.
-        assert!(StepRestore::new(self.0.clone()).advance(world, String::new()).is_none(), "validated unit lists");
+        // In-place restores keep retired actors in exactly the same lists.
+        // Every other removed entry still has its roster reference.
+        StepRestore::portable(world, &self.0);
     }
 
     pub(super) fn write(&self, file: &mut MemoryBuffer) -> Result<(), &'static str> {
