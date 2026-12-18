@@ -462,7 +462,12 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
         &TracerTick { duration: 4, impact_age: 0.25, has_impact: true, hit_age: 0.9, ..Default::default() },
     ))
     .bind(None, Some(w.unit_ids[0]))
-    .with_impact(22, Default::default(), Default::default(), Ge3DPoint::new(4., 5., 6.));
+    .with_impact(
+        GraphicEffectId::from_handle(22),
+        Default::default(),
+        Default::default(),
+        Ge3DPoint::new(4., 5., 6.),
+    );
     let mut store = EffectStore::new();
     store.admit(1, true, 0, Some(beam));
     let mut update = EffectUpdate::new(EffectTick { tick_time: 2., ..Default::default() });

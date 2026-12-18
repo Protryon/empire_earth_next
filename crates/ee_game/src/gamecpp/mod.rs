@@ -798,15 +798,15 @@ static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWind
 /// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
+    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|window| window.shell())
 }
 
 /// Installs the game window (None: none), with its address in `gGameWindow`; the previous owner is returned.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_game_window(
-    window: Option<ee_render::ge::game_hosts::OwnedWindow>,
+    mut window: Option<ee_render::ge::game_hosts::OwnedWindow>,
 ) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
-    let address = window.as_ref().map_or(core::ptr::null_mut(), |window| window.shell().as_ptr().cast());
+    let address = window.as_mut().map_or(core::ptr::null_mut(), |window| window.shell().as_ptr().cast());
     let mut owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
     globals::set!(gGameWindow, address);
     std::mem::replace(&mut *owner, window)

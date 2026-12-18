@@ -70,7 +70,7 @@ fn new_window(
 pub fn create_game_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> Option<OwnedWindow> {
     let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
     crate::dx7::scrobj::create_platform_window(sim, x, y, width, height, title, style, new_window, dx7_window_error)
-        .map(OwnedWindow::new)
+        .map(OwnedWindow)
 }
 
 /// The DX7 screen's 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`),
@@ -81,31 +81,16 @@ pub fn create_probe_window() -> Option<Box<crate::ge::smallobj::GameWindow>> {
     crate::dx7::scrobj::create_platform_window(sim, 0.0, 0.0, 16, 16, "", 2, new_window, dx7_window_error)
 }
 
-/// The game window (`GEWindow`), boxed, owned here: the screen and the game reach it by its
-/// [`WindowShell`](crate::ge::cppobj::WindowShell). Dropping it deletes the window. The owner makes and drops it
-/// on the game's app thread (`app_direct_ops`); the readers on other threads copy its shell (the box's address,
-/// published once).
+/// The game owns the window behind its app-thread publication lock. The allocation stays in place while
+/// the screen and the game hold its shell. The owner drops the box after the screen releases it.
 #[cfg(not(test))]
-#[derive(Debug)]
-pub struct OwnedWindow(std::sync::atomic::AtomicPtr<crate::ge::smallobj::GameWindow>);
+pub struct OwnedWindow(Box<crate::ge::smallobj::GameWindow>);
 
 #[cfg(not(test))]
 impl OwnedWindow {
-    fn new(window: Box<crate::ge::smallobj::GameWindow>) -> Self {
-        Self(std::sync::atomic::AtomicPtr::new(Box::into_raw(window)))
-    }
-
-    /// The window's shell (the `GEWindow*`).
-    pub fn shell(&self) -> crate::ge::cppobj::WindowShell {
-        let boxed = self.0.load(std::sync::atomic::Ordering::Acquire);
-        crate::ge::cppobj::WindowShell::of(std::ptr::NonNull::new(boxed).expect("the owner's box"))
-    }
-}
-
-#[cfg(not(test))]
-impl Drop for OwnedWindow {
-    fn drop(&mut self) {
-        // SAFETY: the box `new` leaked, given back once: the owner is the only one to drop it
-        drop(unsafe { Box::from_raw(*self.0.get_mut()) });
+    /// Borrow the allocation's address without forming an exclusive reference to the window.
+    pub fn shell(&mut self) -> crate::ge::cppobj::WindowShell {
+        let address = std::ptr::NonNull::new(Box::as_mut_ptr(&mut self.0)).expect("a boxed window");
+        crate::ge::cppobj::WindowShell::of(address)
     }
 }

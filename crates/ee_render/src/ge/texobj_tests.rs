@@ -127,26 +127,24 @@ struct Replay {
 }
 
 thread_local! {
-    /// The replay the mock host serves (the one running on this thread), and its manager (made by its `new` call,
-    /// freed by its `free` call). The manager is re-entered from its own calls out, as the C++ driver's fakes did
-    /// (a texture's load or dereference calling it again), so it is reached by its pointer.
-    static REPLAY: RefCell<(Option<Replay>, *mut EeGeTextureManager<Mock>)> =
-        const { RefCell::new((None, std::ptr::null_mut())) };
+    static REPLAY: RefCell<Option<Replay>> = const { RefCell::new(None) };
+    /// The driver can call back into this manager while replaying a texture load or dereference.
+    /// Keep the allocation until the corresponding free, outside the borrow of the replay log.
+    static MANAGER: RefCell<Option<Box<EeGeTextureManager<Mock>>>> = const { RefCell::new(None) };
     /// The shells the manager holds for the replay's screens and surfaces, by token.
     static SHELLS: RefCell<(Map<usize, ScreenShell>, Map<usize, SurfaceShell>)> = RefCell::default();
 }
 
 /// `f` on the running replay (no call into the manager is made while it runs).
 fn replay<R>(f: impl FnOnce(&mut Replay) -> R) -> R {
-    REPLAY.with_borrow_mut(|(replay, _)| f(replay.as_mut().expect("a running replay")))
+    REPLAY.with_borrow_mut(|replay| f(replay.as_mut().expect("a running replay")))
 }
 
 /// The replay's manager, re-entered from its own calls out (the driver's nested calls).
 fn manager<'a>() -> &'a mut EeGeTextureManager<Mock> {
-    let manager = REPLAY.with_borrow(|(_, manager)| *manager);
-    assert!(!manager.is_null(), "a made manager");
-    // SAFETY: the manager `new` leaked, live until `free`; the driver's calls reach it one statement at a time, a
-    // nested call only inside the trace line that made it
+    let manager = MANAGER.with_borrow_mut(|slot| Box::as_mut_ptr(slot.as_mut().expect("a made manager")));
+    // SAFETY: the replay owns the allocation through the final call. Nested calls run synchronously
+    // on this thread while the caller is suspended in its mock host.
     unsafe { &mut *manager }
 }
 
@@ -447,8 +445,8 @@ fn call() {
     if t[1] == b"new" {
         let pack = replay(|r| r.pack.clone());
         // the textures know their manager by a number (the replay's one manager)
-        let made = Box::into_raw(EeGeTextureManager::new(&MOCK, Some(1), MockPath::of(t[2]).as_ref(), pack));
-        REPLAY.with_borrow_mut(|(_, manager)| *manager = made);
+        let made = EeGeTextureManager::new(&MOCK, Some(1), MockPath::of(t[2]).as_ref(), pack);
+        MANAGER.with_borrow_mut(|manager| *manager = Some(made));
         replay(|r| r.expect(b"ret"));
         return;
     }
@@ -457,9 +455,8 @@ fn call() {
     let code = |r: Result<(), i32>| r.err().unwrap_or(OK).to_string().into_bytes();
     let ret: Vec<u8> = match t[1] {
         b"free" => {
-            let made = REPLAY.with_borrow_mut(|(_, manager)| std::mem::replace(manager, std::ptr::null_mut()));
-            // SAFETY: the box `new` leaked, at its last use
-            unsafe { Box::from_raw(made) }.destroy(&mut crate::ge::cppobj::outer_gx());
+            let made = MANAGER.with_borrow_mut(Option::take).expect("a made manager");
+            made.destroy(&mut crate::ge::cppobj::outer_gx());
             Vec::new()
         }
         b"load" | b"reload" => {
@@ -735,9 +732,9 @@ fn the_texture_managers_golden_sequences_replay() {
     for (n, lines) in seqs {
         let count = lines.len();
         let r = Replay { lines, at: 0, world: World::default(), last_dump: 0, pack };
-        REPLAY.with_borrow_mut(|(replay, _)| *replay = Some(r));
+        REPLAY.with_borrow_mut(|replay| *replay = Some(r));
         let result = std::panic::catch_unwind(sequence);
-        let r = REPLAY.with_borrow_mut(|(replay, _)| replay.take()).expect("the replay");
+        let r = REPLAY.with_borrow_mut(|replay| replay.take()).expect("the replay");
         pack = r.pack;
         if let Err(e) = result {
             let what = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));

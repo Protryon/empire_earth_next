@@ -29,7 +29,7 @@ impl Projectile {
             _ => return None,
         };
         let kind =
-            world.shared.graphic_effects.read(request.graphic_effect as usize, |r| GraphicKind(r.fields.mKind))?;
+            world.shared.graphic_effects.read(request.graphic_id()?.handle(), |r| GraphicKind(r.fields.mKind))?;
         let from = UnitView::from_world_handle(world, source)?;
         let to = UnitView::from_world_handle(world, target);
         from.complex_unit_in(world)?;
@@ -52,8 +52,8 @@ impl ProjectileLaunch {
             _ => 0,
         };
         let table = &world.shared.graphic_effects;
-        let graphic = request.graphic_effect as usize;
-        let (fields, linked) = table.read(graphic, |r| (r.fields, r.linked[0] as u64))?;
+        let graphic = request.graphic_id()?.handle();
+        let (fields, linked) = table.read(graphic, |r| (r.fields, r.linked_id(0)))?;
         match self {
             Self::Shot { target, color } => {
                 let EffectPlace::BetweenUnits { from, to } = request.place else { return None };
@@ -85,12 +85,9 @@ impl ProjectileLaunch {
                 };
                 let mut beam = Tracer::default();
                 beam.set_up(fields.mFlag1, fields.mParam4);
-                let projectile = ProjectileClock::beam(&beam, &fields, linked != 0).bind(None, victim).with_impact(
-                    linked,
-                    Default::default(),
-                    Default::default(),
-                    point,
-                );
+                let projectile = ProjectileClock::beam(&beam, &fields, linked.is_some())
+                    .bind(None, victim)
+                    .with_impact(linked, Default::default(), Default::default(), point);
                 Some((projectile, ProjectileView::Beam { tag, point }))
             }
         }
@@ -139,7 +136,7 @@ mod tests {
         assert!(Projectile::from_request(&world, request(1, 0)).is_none());
         let mut timed = Projectile::from_request(&world, request(1, unit)).unwrap();
         let mut continuous = Projectile::from_request(&world, request(2, unit)).unwrap();
-        let linked = table.get(3) as u64;
+        let linked = table.id(3).unwrap();
         assert_eq!(timed.advance(5.).2, None);
         let (frame, hit, child) = timed.advance(6.);
         assert!(frame.finished());

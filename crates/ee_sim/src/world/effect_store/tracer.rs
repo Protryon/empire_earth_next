@@ -1,6 +1,7 @@
 //! Tracer beam geometry, saved state and tick events. The caller supplies the
 //! endpoints before each step and applies impact before hit, even on expiry.
 
+use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -288,7 +289,7 @@ pub enum ProjectileFrame {
 /// in-flight position; a beam uses the target's current transform.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinkedImpact {
-    pub graphic: u64,
+    pub graphic: GraphicEffectId,
     point: Ge3DPoint,
     target: Option<crate::ids::UnitId>,
 }
@@ -308,7 +309,7 @@ impl LinkedImpact {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ImpactPath {
-    graphic: u64,
+    graphic: GraphicEffectId,
     point: Ge3DPoint,
     path: Ge3DLine,
 }
@@ -330,12 +331,18 @@ impl Projectile {
 
     /// Seed from the loaded transform as well as the path. A shot can
     /// cross its endpoint on its first tick after load.
-    pub fn with_impact(mut self, graphic: u64, path: Ge3DLine, position: Ge3DPoint, target: Ge3DPoint) -> Self {
+    pub fn with_impact(
+        mut self,
+        graphic: Option<GraphicEffectId>,
+        path: Ge3DLine,
+        position: Ge3DPoint,
+        target: Ge3DPoint,
+    ) -> Self {
         let point = match self.clock {
             ProjectileClock::Shot(_) => position,
             ProjectileClock::Beam(_) => target,
         };
-        self.impact = (graphic != 0).then_some(ImpactPath { graphic, point, path });
+        self.impact = graphic.map(|graphic| ImpactPath { graphic, point, path });
         self
     }
 
@@ -396,13 +403,15 @@ impl ProjectileClock {
         shot: ShotFlight,
         beam: &Tracer,
         table: &crate::world::graphic_effects::GraphicEffects,
-        graphic: usize,
+        graphic: Option<GraphicEffectId>,
     ) -> Option<Self> {
         match kind.0 {
             0x21 | 0x26 => Some(Self::Shot(shot)),
             0x40 => Some(
-                table
-                    .read(graphic, |row| Self::beam(beam, &row.fields, row.linked[0] != 0))
+                graphic
+                    .and_then(|id| {
+                        table.read(id.handle(), |row| Self::beam(beam, &row.fields, row.linked_id(0).is_some()))
+                    })
                     .unwrap_or_else(|| Self::Beam(BeamClock::new(beam, &TracerTick::default()))),
             ),
             _ => None,

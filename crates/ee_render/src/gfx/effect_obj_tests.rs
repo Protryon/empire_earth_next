@@ -23,15 +23,8 @@ pub(crate) fn take() -> Vec<String> {
     std::mem::take(&mut *LOG.lock().unwrap())
 }
 
-fn never() {
+pub(crate) fn never() -> ! {
     panic!("an answer the tests do not reach");
-}
-
-/// A function pointer of any answer's type that the tests never call.
-pub(crate) fn unused<F: Copy>() -> F {
-    assert_eq!(std::mem::size_of::<F>(), std::mem::size_of::<fn()>());
-    // SAFETY: a function pointer of another signature, never called
-    unsafe { std::mem::transmute_copy(&(never as fn())) }
 }
 
 pub trait MockEffectOwner: ee_sim::world::game_hooks::GameWorld {
@@ -127,7 +120,7 @@ fn world_once() {
             media_unload,
             sound_release,
             sound_object_unload,
-            sound_object_load: unused(),
+            sound_object_load: |_| never(),
             loading_saved_game: loading,
             regions,
             tile_seen,
@@ -140,51 +133,51 @@ fn world_once() {
             // a raster table of answers never called (the tests draw nothing)
             raster: Box::leak(Box::new(EeGfxRaster {
                 graphics: || crate::gfx::raster::no_system::locked(),
-                lighting: unused(),
-                model_draw: unused(),
-                camera: unused(),
-                depth_range: unused(),
-                camera_yaw: unused(),
-                frame_view: unused(),
-                draw_text: unused(),
-                load_texture: unused(),
-                screen_line: unused(),
-                texture_32bit: unused(),
-                bar_set: unused(),
-                bar_draw: unused(),
-                screen_lines: unused(),
-                label: unused(),
-                camera_inverse: unused(),
-                camera_pitch: unused(),
-                batch_draw: unused(),
-                can_modulate_alpha: unused(),
-                lighting_inputs: unused(),
+                lighting: |_, _| never(),
+                model_draw: |_, _, _| never(),
+                camera: || never(),
+                depth_range: |_, _, _| never(),
+                camera_yaw: || never(),
+                frame_view: || never(),
+                draw_text: |_, _, _, _, _| never(),
+                load_texture: |_, _| never(),
+                screen_line: |_, _, _, _, _, _, _| never(),
+                texture_32bit: || never(),
+                bar_set: |_, _, _, _| never(),
+                bar_draw: |_, _| never(),
+                screen_lines: |_, _, _, _| never(),
+                label: |_, _| never(),
+                camera_inverse: || never(),
+                camera_pitch: || never(),
+                batch_draw: |_, _, _, _| never(),
+                can_modulate_alpha: || never(),
+                lighting_inputs: || never(),
             })),
             unit_graphic: crate::gfx::effect_reads::tests::unit_graphic,
-            storm: crate::gfx::effect_common::EeGfxStormHost { is_water: unused(), ground_z: unused() },
+            storm: crate::gfx::effect_common::EeGfxStormHost { is_water: |_, _| never(), ground_z: |_, _| never() },
             answers3d: EeGfxEffectAnswers3D {
-                animation_sound: unused(),
-                wall_gate_posts: unused(),
-                wall_piece: unused(),
-                volcano_build: unused(),
+                animation_sound: |_, _, _| never(),
+                wall_gate_posts: |_| never(),
+                wall_piece: |_, _, _| never(),
+                volcano_build: |_, _, _, _, _, _| never(),
                 farm_terrain: &crate::gfx::effect_farm::FlatTerrain,
-                farm_drop_site: unused(),
-                farm_set_variant: unused(),
-                farm_doppelganger_any: unused(),
-                farm_doppelganger: unused(),
-                farm_opacity: unused(),
-                ground_point: unused(),
-                rain_sounds: unused(),
-                emitter_sound: unused(),
+                farm_drop_site: |_| never(),
+                farm_set_variant: |_, _| never(),
+                farm_doppelganger_any: |_| never(),
+                farm_doppelganger: |_| never(),
+                farm_opacity: |_, _, _| never(),
+                ground_point: |_| never(),
+                rain_sounds: |_, _, _, _| never(),
+                emitter_sound: |_, _, _, _| never(),
             },
             answers2d: EeGfxEffectAnswers2D {
-                confirm_goal: unused(),
-                animation_sound: unused(),
-                effect_visibility: unused(),
-                tile_blocked: unused(),
-                ground_point: unused(),
-                glow_area: unused(),
-                glow_rows: unused(),
+                confirm_goal: |_, _, _| never(),
+                animation_sound: |_, _, _, _, _| never(),
+                effect_visibility: || never(),
+                tile_blocked: |_, _| never(),
+                ground_point: |_| never(),
+                glow_area: |_| never(),
+                glow_rows: || never(),
             },
         }));
         register_effect_world(w);

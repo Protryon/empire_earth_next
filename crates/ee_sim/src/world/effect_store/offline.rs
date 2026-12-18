@@ -12,7 +12,7 @@ use crate::units::{step::UnitStep, FinalRelease};
 use crate::world::{
     effects::{AreaIcon, EffectHandle, EffectPlace, EffectRequest},
     game_hooks::GameWorld,
-    graphic_effects::{GraphicEffects, GraphicKind},
+    graphic_effects::{GraphicEffectId, GraphicEffects, GraphicKind},
     outputs::{Output, UnitSwap},
     unit::Units,
 };
@@ -21,12 +21,12 @@ use std::{collections::BTreeMap, sync::Arc};
 #[derive(Debug)]
 struct Graphic {
     table: Arc<GraphicEffects>,
-    handle: usize,
+    id: GraphicEffectId,
 }
 
 impl Drop for Graphic {
     fn drop(&mut self) {
-        self.table.release(self.handle);
+        self.table.release(self.id.handle());
     }
 }
 
@@ -41,7 +41,7 @@ enum Attachment {
 }
 
 impl Attachment {
-    fn expired(&mut self, world: &mut crate::World, unit: UnitId, graphic: usize, tick: EffectTick) -> bool {
+    fn expired(&mut self, world: &mut crate::World, unit: UnitId, graphic: GraphicEffectId, tick: EffectTick) -> bool {
         let Some(owner) = world.units().get(unit) else { return true };
         match self {
             Self::Glow => owner.unit.mHitPoints == 0,
@@ -62,7 +62,7 @@ impl Attachment {
                         next = part.complex.mPreviousPart;
                     }
                 }
-                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.mParam2) else {
+                let Some(param2) = world.shared.graphic_effects.read(graphic.handle(), |row| row.fields.mParam2) else {
                     return true;
                 };
                 // We need only the transition to zero damage tags. Any
@@ -96,7 +96,9 @@ impl Attachment {
                 changes.expired
             }
             Self::Emitter { time } => {
-                let Some(fields) = world.shared.graphic_effects.read(graphic, |row| row.fields) else { return true };
+                let Some(fields) = world.shared.graphic_effects.read(graphic.handle(), |row| row.fields) else {
+                    return true;
+                };
                 let complex = owner.unit.mComplexUnit.and_then(|id| world.units().get(id));
                 let unit = super::emitter::EmitterUnit {
                     has_unit: true,
@@ -303,8 +305,9 @@ impl crate::World {
             }
             return;
         }
+        let Some(graphic) = request.graphic_id() else { return };
         if let Some((unit, binding)) = binding {
-            self.hold_effect(request.graphic_effect as usize, unit, None, reserved, None, binding);
+            self.hold_effect(graphic, unit, None, reserved, None, binding);
             return;
         }
         let Some(projectile) = Projectile::from_request(self, request) else { return };
@@ -314,26 +317,19 @@ impl crate::World {
             EffectPlace::UnitToPoint { unit, .. } => (unit, None),
             _ => unreachable!(),
         };
-        self.hold_effect(
-            request.graphic_effect as usize,
-            attachment,
-            target,
-            reserved,
-            Some(projectile),
-            Binding::default(),
-        );
+        self.hold_effect(graphic, attachment, target, reserved, Some(projectile), Binding::default());
     }
 
     pub(crate) fn attach_offline_icon(&mut self, icon: AreaIcon) {
         if self.offline_projectiles.is_none() || self.units().handle_of(icon.source) != Some(icon.unit) {
             return;
         }
-        self.hold_effect(icon.graphic_effect.handle(), icon.unit, None, icon.reserved, None, Binding::default());
+        self.hold_effect(icon.graphic_effect, icon.unit, None, icon.reserved, None, Binding::default());
     }
 
     fn hold_effect(
         &mut self,
-        graphic_effect: usize,
+        graphic_effect: GraphicEffectId,
         attachment: u64,
         target: Option<u64>,
         reserved: Option<EffectHandle>,
@@ -347,8 +343,8 @@ impl crate::World {
             id
         };
         let attachment = retain(attachment);
-        let graphic = Graphic { table, handle: graphic_effect };
-        graphic.table.retain(graphic.handle);
+        let graphic = Graphic { table, id: graphic_effect };
+        graphic.table.retain(graphic.id.handle());
         let target = target.map(retain);
         let session = self.offline_projectiles.as_mut().unwrap();
         session.admit(
@@ -391,7 +387,7 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
             EffectAction::Step(key, tick) => {
                 let held = projectiles.holders.get_mut(&key).expect("indexed effect");
                 if let Some(mut lifetime) = held.binding.attachment.take() {
-                    let (unit, handle, graphic) = (held.attachment, held.handle, held.graphic.handle);
+                    let (unit, handle, graphic) = (held.attachment, held.handle, held.graphic.id);
                     let expired = lifetime.expired(world, unit, graphic, tick);
                     let held = world.offline_projectiles.as_mut()?.holders.get_mut(&key).expect("indexed effect");
                     held.binding.attachment = Some(lifetime);
@@ -401,7 +397,7 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
                 if let Some(child) = tick.linked_impact {
                     if let Some(at) = child.position_in(world) {
                         world.emit_effect(EffectRequest {
-                            graphic_effect: child.graphic,
+                            graphic_effect: child.graphic.handle() as u64,
                             place: EffectPlace::Placed { at },
                         });
                     }

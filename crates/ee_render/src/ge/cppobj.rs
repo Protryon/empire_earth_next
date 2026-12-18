@@ -322,7 +322,7 @@ impl WindowShell {
         Self(owned)
     }
 
-    /// The window's `GEWindow*`, for the game's `gGameWindow` and its owner's `delete`.
+    /// The window's `GEWindow*`, for the game's `gGameWindow`.
     pub fn as_ptr(self) -> *mut crate::ge::smallobj::GameWindow {
         self.0.as_ptr()
     }

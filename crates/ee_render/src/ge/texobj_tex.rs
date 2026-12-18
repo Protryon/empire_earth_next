@@ -107,9 +107,6 @@ pub struct TextureStage {
     pub mip_map_bias: f32,
 }
 
-/// The name the DX7 plug-in reads a stage by.
-pub type EeGeTStage = TextureStage;
-
 /// One stage setting (each `SetStage...` setter), with its value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StageSetting {

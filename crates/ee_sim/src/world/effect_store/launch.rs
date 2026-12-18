@@ -256,7 +256,7 @@ mod tests {
             Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
         ]);
         let graphic_effect = table.get(1) as u64;
-        let impact = table.get(2) as u64;
+        let impact = table.id(2).unwrap();
         let request =
             EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: from.handle(), to: to.handle() } };
         let mut store = EffectStore::new();
