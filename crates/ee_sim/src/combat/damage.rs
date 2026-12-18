@@ -215,7 +215,6 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         }
     }
     fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep {
-        use super::capture_units::game::ActionSample;
         let class = self.combat_class();
         let owner = self.host.action_session();
         let (unit, target) = (plan.unit, plan.target);
@@ -228,41 +227,11 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         }
 
         let mut roll = None;
-        let mut area = None;
-        let mut action = None;
+        let mut sample = HitCapture::default();
         let next = loop {
-            let result: Result<HitStep, crate::units::cls_status::Recoil> =
-                crate::units::step::UnitStep::with_world(owner, unit, |step| {
-                    let world = step.world;
-                    // An observed recoil resumes settlement without delivering the hit again.
-                    if let Some(strike) = &strike {
-                        if !strike.settle(world, step.key, roll.take())? {
-                            return Ok(HitStep::Done(HitResult::Complete));
-                        }
-                    }
-                    if scan {
-                        let trace =
-                            self.trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&world.shared));
-                        let next = plan.scan_in(world, class);
-                        if next != HitStep::Direct {
-                            return Ok(next);
-                        }
-                        if let Some(scan) = &plan.scan {
-                            area = trace.recording().map(|recording| {
-                                let snapshot =
-                                    super::world_views::AreaSnapshot::read(world, unit, target, &scan.victims);
-                                (recording, snapshot)
-                            });
-                        }
-                        if world.has_outputs() || plan.needs_delivery() {
-                            return Ok(HitStep::Direct);
-                        }
-                    }
-                    action = ActionSample::read(world, unit, target);
-                    let idle =
-                        plan.kind == HitKind::CapitalSpecial && !super::retaliation::can_attack_in(world, unit, target);
-                    Ok(HitStep::Done(if idle { HitResult::Idle } else { HitResult::Complete }))
-                });
+            let result = owner.update(|world| {
+                sample.advance(world, plan, &mut self.trace, class, (scan, strike.as_ref()), roll.take())
+            });
             match result {
                 Ok(next) => break next,
                 Err(recoil) => {
@@ -271,7 +240,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
                 }
             }
         };
-        if let Some((recording, snapshot)) = area {
+        if let Some((recording, snapshot)) = sample.area {
             snapshot.commit(recording, plan.tile, plan.class.radius, plan.class.friendly_factor > 0.);
         }
         // An ineffective direct hit still records its formula after the area
@@ -282,10 +251,59 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
                 debug_assert!(hit.is_none());
             }
         }
-        if let Some(sample) = action {
+        if let Some(sample) = sample.action {
             sample.commit(super::world_views::XA_APPLY_HIT, 0);
         }
         next
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Default)]
+struct HitCapture {
+    area: Option<(std::sync::Arc<crate::app::capture::Recording>, super::world_views::AreaSnapshot)>,
+    action: Option<super::capture_units::game::ActionSample>,
+}
+
+#[cfg(not(test))]
+impl HitCapture {
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        plan: &mut HitPlan,
+        trace: &mut Option<super::captured::FormulaTrace>,
+        class: u64,
+        phase: (bool, Option<&Strike>),
+        roll: Option<crate::units::cls_status::DamageRoll>,
+    ) -> Result<HitStep, crate::units::cls_status::Recoil> {
+        let (unit, target) = (plan.unit, plan.target);
+        let (scan, strike) = phase;
+        // An observed recoil resumes settlement without delivering the hit again.
+        if let Some(strike) = strike {
+            let key = world.units().id_of_handle(unit);
+            if !strike.settle(world, key, roll)? {
+                return Ok(HitStep::Done(HitResult::Complete));
+            }
+        }
+        if scan {
+            let trace = trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&world.shared));
+            let next = plan.scan_in(world, class);
+            if next != HitStep::Direct {
+                return Ok(next);
+            }
+            if let Some(scan) = &plan.scan {
+                self.area = trace.recording().map(|recording| {
+                    let snapshot = super::world_views::AreaSnapshot::read(world, unit, target, &scan.victims);
+                    (recording, snapshot)
+                });
+            }
+            if world.has_outputs() || plan.needs_delivery() {
+                return Ok(HitStep::Direct);
+            }
+        }
+        self.action = super::capture_units::game::ActionSample::read(world, unit, target);
+        let idle = plan.kind == HitKind::CapitalSpecial && !super::retaliation::can_attack_in(world, unit, target);
+        Ok(HitStep::Done(if idle { HitResult::Idle } else { HitResult::Complete }))
     }
 }
 

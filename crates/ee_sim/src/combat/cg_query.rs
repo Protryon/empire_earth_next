@@ -605,9 +605,7 @@ impl ReachRequest<'_> {
         use std::ops::ControlFlow::{Break, Continue};
         let mut completed = None;
         loop {
-            let result = crate::units::step::UnitStep::with_world(owner, unit, |step| {
-                self.advance(step, target, completed.take())
-            });
+            let result = owner.update(|world| self.advance(world, [unit, target], completed.take()));
             match result {
                 Break(reachable) => return reachable,
                 Continue(search) => completed = Some(search.run(owner)),
@@ -618,23 +616,18 @@ impl ReachRequest<'_> {
     /// leaving the scan. A completed path resumes here with a fresh unit.
     pub(super) fn advance(
         &mut self,
-        step: crate::units::step::UnitStep<'_>,
-        target: u64,
+        world: &mut crate::World,
+        [unit, target]: [u64; 2],
         completed: Option<super::world::AttackRoute>,
     ) -> std::ops::ControlFlow<bool, super::world::AttackSearch> {
         use super::capture_units::game::{ReadCapture, ReadSample};
         use crate::units::goal_obj::GoalMutation;
         use std::ops::ControlFlow::{Break, Continue};
-        let unit = step.handle;
-        let world = step.world;
+        let id = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
         let record = |world: &crate::World, func, result: bool, extra| {
-            if let Some(sample) = ReadSample::read(world, step.id, || ReadCapture {
-                which: 1,
-                func,
-                target,
-                result: i32::from(result),
-                extra,
-            }) {
+            if let Some(sample) =
+                ReadSample::read(world, id, || ReadCapture { which: 1, func, target, result: i32::from(result), extra })
+            {
                 sample.commit();
             }
         };
