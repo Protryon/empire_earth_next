@@ -328,16 +328,21 @@ impl NativePlayers {
             {
                 return Err("native setup player mismatch");
             }
+            let seat_difficulty = computer.as_ref().and_then(|ai| ai.own_difficulty).map_or(difficulty, u32::from);
             if player.computer
                 && (world.data().cp_behaviors[4].mIndex != 4
-                    || world.data().rules.game_options.difficulties.get(difficulty as usize).is_none())
+                    || world.data().rules.game_options.difficulties.get(seat_difficulty as usize).is_none())
             {
                 return Err("missing native controller inputs");
             }
-            let handle = state.install(&mut world, difficulty)?;
+            let handle = state.install(&mut world, seat_difficulty)?;
             seats.push(handle as usize);
             if let Some(ai) = computer {
                 crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
+                // Preserve the saved AI level, including scenario overrides.
+                let cp =
+                    world.player_mut(player.player).and_then(|p| p.computer_mut()).ok_or("missing native computer")?;
+                cp.objects.mOwnDifficulty = ai.own_difficulty;
             }
         }
         // EE-SIM resumes the saved local player as the server. Even a
