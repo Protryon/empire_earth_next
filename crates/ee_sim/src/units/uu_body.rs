@@ -719,7 +719,9 @@ pub trait UbHost {
     fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]);
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
-    fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
+    type Nearby;
+    fn prepare_nearby(records: &Self::Site, unit: u64, target: u64, site: TargetSite) -> Self::Nearby;
+    fn search_near_old(&mut self, unit: u64, search: Self::Nearby);
     fn ignores_part(&mut self, unit: u64, part: u64) -> bool;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
@@ -1217,24 +1219,35 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
     h.ignore_target(unit, target);
     let mut previous = None;
     loop {
-        // The targetability callback may detach or replace the next part.
-        // Re-read the link and its class together after every rejection.
-        let (site, candidate) = h.read_site(|r| {
-            let site = match previous {
+        use std::ops::ControlFlow::{Break, Continue};
+        // Excluded pieces require no callback. Resolve the entire skip and
+        // the final search rectangle under one borrow. A targetability
+        // check can change the chain, so resume from the live successor.
+        let next = h.read_site(|r| {
+            let mut site = match previous {
                 None => r.target_site(target),
                 Some(link) => TargetSite::Linked(r.placement(link).next),
             };
-            let candidate = match site {
-                TargetSite::Linked(link) if r.placement(link).next != 0 => Some((link, r.part_left_out(link))),
-                _ => None,
-            };
-            (site, candidate)
+            while let TargetSite::Linked(link) = site {
+                let next = r.placement(link).next;
+                if next == 0 {
+                    break;
+                }
+                if !r.part_left_out(link) {
+                    return Continue(link);
+                }
+                site = TargetSite::Linked(next);
+            }
+            Break(H::prepare_nearby(r, unit, target, site))
         });
-        let Some((link, omitted)) = candidate else {
-            h.search_near_old(unit, target, site);
-            return;
+        let link = match next {
+            Continue(link) => link,
+            Break(search) => {
+                h.search_near_old(unit, search);
+                return;
+            }
         };
-        if !omitted && !h.ignores_part(unit, link) {
+        if !h.ignores_part(unit, link) {
             let (goal, old) = h.read_site(|r| {
                 let goal = r.attack_goal(unit);
                 (goal, r.attack_target(goal))
@@ -1971,13 +1984,16 @@ pub mod game {
                 target,
             );
         }
-        fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
-            use crate::units::uu_search;
-            let (search, target, goal) = self.read_site(|world| {
-                let (target, [x, y], radius, goal) = site.search(world, unit, target);
-                (uu_search::game::ScreenedSearch::around(world, (x, y), i32::from(radius)), target, goal)
-            });
-            search.run(self.owner, uu_search::TargetScreen::NearOld { target, range: 25.0 }, goal, unit, true);
+        type Nearby = (crate::units::uu_search::game::ScreenedSearch, crate::units::uu_search::TargetScreen, u64);
+
+        fn prepare_nearby(world: &Self::Site, unit: u64, target: u64, site: TargetSite) -> Self::Nearby {
+            use crate::units::uu_search::{game::ScreenedSearch, TargetScreen};
+            let (target, [x, y], radius, goal) = site.search(world, unit, target);
+            let search = ScreenedSearch::around(world, (x, y), i32::from(radius));
+            (search, TargetScreen::NearOld { target, range: 25.0 }, goal)
+        }
+        fn search_near_old(&mut self, unit: u64, (search, screen, goal): Self::Nearby) {
+            search.run(self.owner, screen, goal, unit, true);
         }
         fn ignores_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small};

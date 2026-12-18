@@ -24,6 +24,7 @@ struct Mock {
     ignored: Vec<(u64, u64)>,
     searches: Vec<(u64, u64, [i32; 2], u8)>,
     excluded: Vec<u64>,
+    relink_on_rejection: Option<u64>,
     ends: [u64; 2],
     distances: BTreeMap<u64, f32>,
     placements: BTreeMap<u64, Placement>,
@@ -281,20 +282,28 @@ impl UbHost for Mock {
     fn ignore_target(&mut self, unit: u64, target: u64) {
         self.ignored.push((unit, target));
     }
-    fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
-        let (selected, tile, radius) = site.center(
+    type Nearby = (u64, [i32; 2], u8);
+    fn prepare_nearby(records: &Self, _unit: u64, target: u64, site: TargetSite) -> Self::Nearby {
+        site.center(
             target,
             |_| {
-                (self.unit_class(target).category == CATEGORY_GATE)
-                    .then(|| self.ends.map(|end| (end, self.distances[&end])))
+                (records.unit_class(target).category == CATEGORY_GATE)
+                    .then(|| records.ends.map(|end| (end, records.distances[&end])))
             },
-            |u| self.placement(u).tile,
-        );
+            |u| records.placement(u).tile,
+        )
+    }
+
+    fn search_near_old(&mut self, unit: u64, (selected, tile, radius): Self::Nearby) {
         self.searches.push((unit, selected, tile, radius));
     }
 
     fn ignores_part(&mut self, _unit: u64, part: u64) -> bool {
         assert!(!self.excluded.contains(&part));
+        if let Some(next) = self.relink_on_rejection.take() {
+            self.placements.get_mut(&part).unwrap().next = next;
+            return true;
+        }
         false
     }
 
@@ -873,6 +882,19 @@ fn skipped_gate_part_searches_around_the_closer_end_preferring_first_on_ties() {
     h.distances.insert(72, 4.);
     find_new_target_near_old(&mut h, UNIT, 60);
     assert_eq!(h.searches, [(UNIT, 72, [3, 4], 1), (UNIT, 71, [1, 2], 1)]);
+    assert_eq!(h.site_reads.get(), 2);
+}
+
+#[test]
+fn rejected_target_reloads_the_link_before_preparing_the_search() {
+    let mut h = Mock { relink_on_rejection: Some(63), ..Default::default() }
+        .place(60, |p| p.next = 61)
+        .place(61, |p| p.next = 62)
+        .place(62, |p| p.tile = [2, 3])
+        .place(63, |p| p.tile = [7, 8]);
+    find_new_target_near_old(&mut h, UNIT, 60);
+    assert_eq!(h.searches, [(UNIT, 63, [7, 8], 1)]);
+    assert_eq!(h.site_reads.get(), 2);
 }
 
 #[test]
