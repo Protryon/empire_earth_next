@@ -5,6 +5,14 @@ fn no_models(_: &mut System, _: bool) {}
 
 fn no_effects(_: &mut System) {}
 
+fn test_object() -> Gobj {
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(Default::default()), &session.collision);
+    session.graphics.replace(rows, |_| {});
+    Gobj::of(&session.graphics, handle).unwrap()
+}
+
 fn unit() -> EeGfxRenderUnit<'static> {
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 10.0;
@@ -14,7 +22,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         transformation: t,
         player_color: c(0.5, 0.25, 0.125),
         tint_color: c(0.0, 0.5, 1.0),
-        object: Some(Gobj(0x10)),
+        object: Some(test_object()),
         model: EeGfxModel::test_loaded(0x20),
         texture: EeGfxTexture::for_test(0x30),
         center: Ge3DPoint::default(),
@@ -182,7 +190,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
-    u.object2 = Some(Gobj(0x40));
+    u.object2 = Some(test_object());
     u.model2 = EeGfxModel::test_loaded(0x50);
     u.drawn2 = true;
     u.second_full_opacity = true;
@@ -191,7 +199,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let models = [Some(ee_sim::geom::model_handle::ModelHandle::new(0x60, std::num::NonZeroU32::MIN))];
     u.wheel_angles = &angles;
     u.wheel_models = &models;
-    let mut f = Frame::new(vec![u]);
+    let mut f = Frame::new(vec![u.clone()]);
     let mut s = f.scene();
     s.model_detail = 1;
     let mut x = LogRaster::default();
@@ -202,7 +210,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let want = [
         "alpharef 0.5",
         "zbuffer 2",
-        "group 16 0.5 0.25 0.125 2",
+        &format!("group {} 0.5 0.25 0.125 2", u.object.as_ref().unwrap().handle()),
         "opacity 0.5",
         "own texture",
         "frame textures 32 48",
@@ -210,7 +218,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
         "frame 4",
         "draw 0.4",
         "texture",
-        "group 64 0.5 0.25 0.125 0",
+        &format!("group {} 0.5 0.25 0.125 0", u.object2.as_ref().unwrap().handle()),
         "transform 10 20 1",
         "opacity 1",
         "draw 0.8",

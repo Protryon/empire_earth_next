@@ -771,7 +771,7 @@ impl FillHost for GameFill<'_> {
         crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
     }
     fn model_frames(&mut self, object: u64, index: u64) -> u64 {
-        super::gfxops_direct::gobj_frame_count(&self.0.shared.models, object as P, index as usize) as u64
+        super::gfxops_direct::gobj_frame_count(&self.0.shared, object as P, index as usize) as u64
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         crate::gamecpp::map::world_terrain().is_water_tile(x as u32, y as u32)
@@ -825,8 +825,8 @@ impl FillHost for GameFill<'_> {
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
-        let object = Gobj(ru.head.source as usize);
-        object.with_parts(&self.0.shared.graphics, |parts| {
+        let Some(object) = Gobj::of(&self.0.shared.graphics, ru.head.source as usize) else { return };
+        object.with_parts(|parts| {
             ru.turret_angles.resize(parts.turrets.len(), 0.0);
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
@@ -1019,6 +1019,7 @@ fn fill_live(
         Some(Filled::Unit { fighting: r.fighting, circle_draw, is_foundation })
     })
     .expect("a live render candidate");
+    let graphic = Gobj::of(&owner.shared().graphics, source);
     match filled {
         Filled::Tree { selected, transformation } => {
             if selected {
@@ -1026,9 +1027,9 @@ fn fill_live(
             }
             let head = fill_object_at(out);
             let (index, opacity) = (head.model_index, head.opacity);
-            insert(RenderMap::Objects(layer), Gobj(source).texture(index as usize), out);
+            insert(RenderMap::Objects(layer), graphic.as_ref().and_then(|g| g.texture(index as usize)), out);
             picker_add(owner, camera, unit, &transformation, opacity);
-            insert(RenderMap::Objects(Layer::Shadow), Gobj(source).shadow_texture(), out);
+            insert(RenderMap::Objects(Layer::Shadow), graphic.as_ref().and_then(|g| g.shadow_texture()), out);
             set_object_count(pool_index + 1);
         }
         Filled::Unit { fighting, circle_draw, is_foundation } => {
@@ -1043,9 +1044,9 @@ fn fill_live(
                 super::media_load(source2, true);
             }
             picker_add(owner, camera, unit, &transformation, opacity);
-            insert(RenderMap::Units(layer), Gobj(source).texture(animation as usize), out);
+            insert(RenderMap::Units(layer), graphic.as_ref().and_then(|g| g.texture(animation as usize)), out);
             if complex != 0 && !is_foundation {
-                insert(RenderMap::Units(Layer::Shadow), Gobj(source).shadow_texture(), out);
+                insert(RenderMap::Units(Layer::Shadow), graphic.as_ref().and_then(|g| g.shadow_texture()), out);
             }
             set_unit_count(pool_index + 1);
         }
@@ -1078,7 +1079,8 @@ fn fill_doppelganger_object(
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[place.0, place.1]) as f32;
     let t = placed(info.yaw, place.0, place.1, z);
-    let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
+    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
+    let model = graphic.model(image.animation() as usize);
     if object_count() >= RO_OBJECT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1103,7 +1105,7 @@ fn fill_doppelganger_object(
     let image = dop::image(owner, d);
     let index = image.animation() as u32;
     let frame = image.frame();
-    let frames = super::gfxops_direct::gobj_frame_count(&owner.shared().models, object, index as usize);
+    let frames = super::gfxops_direct::gobj_frame_count(&owner.shared(), object, index as usize);
     {
         let head = fill_object_at(out);
         head.scale = shadow_scale;
@@ -1121,9 +1123,9 @@ fn fill_doppelganger_object(
     if info.ambient {
         super::ambient_io::game_count_tree(owner, unit);
     }
-    insert(RenderMap::Objects(Layer::Solid), Gobj(object).texture(0), out);
+    insert(RenderMap::Objects(Layer::Solid), graphic.texture(0), out);
     picker_add(owner, camera, unit, &t, 1.0);
-    insert(RenderMap::Objects(Layer::Shadow), Gobj(object).shadow_texture(), out);
+    insert(RenderMap::Objects(Layer::Shadow), graphic.shadow_texture(), out);
     set_object_count(object_count() + 1);
 }
 
@@ -1163,7 +1165,8 @@ fn fill_doppelganger_unit(
     if class.faces_camera {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
+    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
+    let model = graphic.model(image.animation() as usize);
     if unit_count() >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1228,8 +1231,8 @@ fn fill_doppelganger_unit(
         head.command_type = 0;
     }
     picker_add(owner, camera, unit, &t, 1.0);
-    insert(RenderMap::Units(layer), Gobj(source).texture(0), out);
-    insert(RenderMap::Units(Layer::Shadow), Gobj(source).shadow_texture(), out);
+    insert(RenderMap::Units(layer), graphic.texture(0), out);
+    insert(RenderMap::Units(Layer::Shadow), graphic.shadow_texture(), out);
     set_unit_count(unit_count() + 1);
 }
 
@@ -1323,10 +1326,11 @@ impl DrawnHost for DrawnAsk<'_> {
     fn model_in_view(&mut self, x: f32, y: f32) -> bool {
         let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32;
         let t = placed(camera_yaw(), x, y, z);
-        let model = ee_render::gfx::effect_reads::Gobj(
+        let model = ee_render::gfx::effect_reads::Gobj::of(
+            &self.owner.shared().graphics,
             crate::gamecpp::gameops_direct::un_get_model(self.unit, &[], &[]) as usize,
         )
-        .model(0);
+        .and_then(|g| g.model(0));
         model_in_view(self.owner, model, &t, self.scale)
     }
 }

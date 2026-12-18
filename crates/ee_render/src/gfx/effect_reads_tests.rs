@@ -91,7 +91,6 @@ struct World<'a> {
     _command: Box<FCommand>,
     graphic: usize,
     saved_table: GraphicTable,
-    _effect_object: Box<FGobj>,
     effect: TestEffect,
     kept: u64,
     unit_model: u64,
@@ -118,6 +117,15 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
     t.m[1][3] = y;
     t.m[2][3] = z;
     t.m
+}
+
+pub(crate) fn graphic_allocation(mut record: FGobj) -> ee_sim::geom::graphic_store::GraphicAllocation {
+    record.fields.mMediaIndex = 1;
+    ee_sim::geom::graphic_store::GraphicAllocation {
+        record,
+        parts: Default::default(),
+        names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())),
+    }
 }
 
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
@@ -160,13 +168,16 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         &ee_sim::world::game_hooks::test_shared().collision,
     );
     let graphic = *table.indices().keys().next().unwrap();
+    let effect_object = table.push(
+        graphic_allocation(FGobj { mModel: h(0x7400), ..Default::default() }),
+        &ee_sim::world::game_hooks::test_shared().collision,
+    );
     let saved_table = ee_sim::world::game_hooks::test_shared().graphics.replace(table, |_| {});
     stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(graphic);
-    let effect_object = Box::new(FGobj { mModel: h(0x7400), ..Default::default() });
     let effect = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
-        addr(&*effect_object),
+        effect_object,
     );
     let class_id = ee_sim::ids::ClassId::new(500);
     let player_id = ee_sim::ids::PlayerId::new(3).unwrap();
@@ -216,7 +227,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         _player: player,
         _command: command,
         graphic,
-        _effect_object: effect_object,
         effect,
         saved_table,
         kept,
@@ -270,9 +280,9 @@ fn the_kept_objects_members_and_records() {
     assert_eq!(a.orbital_count(), 1);
     assert_eq!(a.orbital(0), EeGfxOrbital { model: ge(0x9100), speed: 2.0, angle: 0.25 });
     let graphics = &w.session.graphics;
-    assert_eq!(Gobj(w.graphic).turret_part(graphics, || h(0x8200).unwrap()), Some(Some(1)));
-    assert_eq!(Gobj(w.graphic).turret_part(graphics, || h(0x8300).unwrap()), Some(None));
-    assert_eq!(Gobj(0).turret_part(graphics, || unreachable!()), None);
+    assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8200).unwrap()), Some(Some(1)));
+    assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8300).unwrap()), Some(None));
+    assert!(Gobj::of(graphics, 0).is_none());
     assert_eq!(a.default_point(), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
 }
 

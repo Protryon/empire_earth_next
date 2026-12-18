@@ -128,8 +128,8 @@ pub(crate) fn geometry(
     }
 }
 
-fn graphic(e: EffectId, unit: u64) -> Gobj {
-    Gobj((world().unit_graphic)(obj::effect_units(e), unit) as usize)
+fn graphic(token: EffectScope<'_>, e: EffectId, unit: u64) -> Option<Gobj> {
+    Gobj::of(&token.session.graphics, (world().unit_graphic)(obj::effect_units(e), unit) as usize)
 }
 
 fn launch_projectile(
@@ -326,9 +326,9 @@ fn between_units(
     attach(token, e, 0, g, kind, false);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
         let mut t = physical.location;
-        let mouths = graphic(e, from).tag_points(animation, effect_reads::TagKind::MOUTH);
+        let mouths = graphic(token, e, from).and_then(|g| g.tag_points(animation, effect_reads::TagKind::MOUTH));
         crate::gfx::tags::scale(&mut t, physical.scale);
-        let at = match mouths {
+        let at = match mouths.as_ref() {
             Some(list) => effect_reads::tag_point_in(&token.graphics.media().models, list, 0, physical.frame, &t, None),
             None => mouth_point(unit_type, &t),
         };
@@ -351,7 +351,7 @@ fn between_units(
         if projectile { WeaponSite::ProjectileBetweenUnits } else { WeaponSite::BlastBetweenUnits },
     );
     crate::gfx::tags::scale(&mut t, target.scale);
-    let mut end = t.apply_point(graphic(e, to).default_point());
+    let mut end = t.apply_point(graphic(token, e, to).map(|g| g.default_point()).unwrap_or_default());
     if high_arc {
         end.z += TARGET_LIFT;
     }

@@ -24,7 +24,7 @@ const PARTS: usize = 14;
 
 /// One tag point: the model it is tagged on (referenced while the point lives) and the index of the tag point in
 /// that model's per-frame arrays (`EETagPoint`).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EeGfxTagPoint {
     pub model: ModelHandle,
     pub index: u32,
@@ -37,6 +37,12 @@ pub struct EeGfxTagList {
 }
 
 impl EeGfxTagList {
+    /// Copy point IDs for calculations after dropping the row lock.
+    /// The snapshot owns no media references.
+    pub fn snapshot(&self) -> Self {
+        Self { points: self.points.clone() }
+    }
+
     /// Number of points in the list.
     pub fn len(&self) -> usize {
         self.points.len()
