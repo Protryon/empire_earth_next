@@ -159,6 +159,54 @@ impl ReplacementWalk {
     }
 }
 
+/// Advance from each player-owned complex unit directly to its first
+/// replacement. A goal callback can rewrite the queue and cargo edits may
+/// remove the unit, so only keep the handles and walk positions between them.
+#[cfg(not(test))]
+pub(super) fn replace_player_units(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    pairs: &[(u64, u64)],
+) -> u64 {
+    use super::group_obj::GroupRecords;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut selection = None;
+    let mut previous = 0;
+    let mut current = None;
+    let mut walk = ReplacementWalk::default();
+    let mut host = super::cu_body::game::Game::for_owner(owner);
+    while let Some(next) = owner.inspect(|world| {
+        selection.get_or_insert_with(|| world.selection_pair(player).active);
+        if pairs.is_empty() {
+            return None;
+        }
+        let unit = *current.get_or_insert_with(|| super::player_body::next_complex_unit(world, player, previous));
+        if unit == 0 {
+            return None;
+        }
+        let source = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let Some((goal, pair)) = walk.next(source.unit(), pairs) else {
+            let cargo = Query::CargoCount.get(world, unit) > 0 || Query::Container.get(world, unit) != 0;
+            return Some(Break((unit, cargo)));
+        };
+        let record = super::goal_obj::GoalRecord::in_world(world, goal);
+        let call = record.prepare(goal, super::rust_goal::GoalAction::ReplaceUnit).2;
+        Some(Continue((unit, call, pair)))
+    }) {
+        match next {
+            Continue((unit, call, pair)) => call.replace_for(owner, unit, pair),
+            Break((unit, cargo)) => {
+                finish_replacement(&mut host, unit, pairs, cargo);
+                previous = unit;
+                current = None;
+                walk = ReplacementWalk::default();
+            }
+        }
+    }
+    selection.expect("player selection sampled before replacement")
+}
+
+#[cfg(test)]
 /// `ReplaceUnits(pairs)`: the replaced units (old -> new) swapped in the goals, the cargo and parts, and the build
 /// queue. Each build target uses the first matching pair.
 pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)]) {
@@ -166,31 +214,17 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
         return;
     }
     let mut walk = ReplacementWalk::default();
-    #[cfg(not(test))]
-    let cargo = loop {
-        use std::ops::ControlFlow::{Break, Continue};
-        let owner = h.world_owner();
-        let source = super::unit_queries::UnitQueries { unit, class: 0 };
-        let next = source.inspect_target_for(owner, |t| {
-            let Some((goal, pair)) = walk.next(t.unit(), pairs) else {
-                return Break(Query::CargoCount.get(t.world, unit) > 0 || Query::Container.get(t.world, unit) != 0);
-            };
-            let record = super::goal_obj::GoalRecord::in_world(t.world, goal);
-            let call = record.prepare(goal, super::rust_goal::GoalAction::ReplaceUnit).2;
-            Continue((call, pair))
-        });
-        match next {
-            Break(cargo) => break cargo,
-            Continue((call, pair)) => call.replace_for(owner, unit, pair),
-        }
-    };
-    #[cfg(test)]
     let cargo = {
         while let Some((goal, pair)) = walk.next((&mut *h, unit), pairs) {
             h.goal_replace(unit, goal, pair);
         }
         h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0
     };
+
+    finish_replacement(h, unit, pairs, cargo);
+}
+
+fn finish_replacement<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)], cargo: bool) {
     if cargo {
         for &(old, new) in pairs {
             #[cfg(not(test))]

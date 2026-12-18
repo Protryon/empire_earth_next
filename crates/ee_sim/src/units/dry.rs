@@ -879,11 +879,8 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_has_tile_node(&mut self, unit: u32) -> bool {
         self.game.unit_has_tile_node(unit)
     }
-    fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64> {
-        self.game.rally_member_category(unit, building_type)
-    }
-    fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
-        self.game.unit_num_goal_queues(unit)
+    fn next_rally_member(&mut self, units: &mut std::vec::IntoIter<u32>, building_type: i64) -> Option<(u32, i64)> {
+        self.game.next_rally_member(units, building_type)
     }
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
         self.log(&[CLEAR_QUEUE, unit, queue as u32]);

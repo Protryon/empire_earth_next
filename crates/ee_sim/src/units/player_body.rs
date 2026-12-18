@@ -64,6 +64,7 @@ pub trait PlayerBodyHost: SelectionHost {
     type MediaOwner;
     fn delete_town(&mut self, town: u64);
     fn delete_herd(&mut self, herd: u64);
+    #[cfg(test)]
     fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64;
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
@@ -80,8 +81,10 @@ pub trait PlayerBodyHost: SelectionHost {
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
     fn apply_camouflage(&mut self, player: u64, on: bool);
+    #[cfg(test)]
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
+    #[cfg(test)]
     fn next_entry(&mut self, player: u64, list: PlayerList, walk: &mut ListWalk) -> Option<u64>;
     /// Apply an edit to the player's lists.
     fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
@@ -217,6 +220,7 @@ impl LocalSelection {
 
 /// Capture the active selection once alongside the first complex unit.
 /// Re-read the successor after every replacement.
+#[cfg(test)]
 #[derive(Default)]
 pub struct SwapWalk {
     pub(super) previous: u64,
@@ -228,16 +232,21 @@ pub struct SwapWalk {
 /// the old one's player), the interface is told for the local player, an unbuilt wall becomes a construction site
 /// and a wonder is replaced.
 pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)]) {
-    let mut walk = SwapWalk::default();
-    loop {
-        let unit = h.next_complex(p, &mut walk);
-        if unit == 0 {
-            break;
+    #[cfg(not(test))]
+    let group = super::cu_world::replace_player_units(h.world_owner(), p, swaps) as G;
+    #[cfg(test)]
+    let group = {
+        let mut walk = SwapWalk::default();
+        loop {
+            let unit = h.next_complex(p, &mut walk);
+            if unit == 0 {
+                break;
+            }
+            h.replace_complex(unit, swaps);
+            walk.previous = unit;
         }
-        h.replace_complex(unit, swaps);
-        walk.previous = unit;
-    }
-    let group = walk.active as G;
+        walk.active as G
+    };
     h.replace_air_traffic(p, swaps);
     for &(old, new) in swaps {
         if old == 0 || new == 0 {
@@ -521,18 +530,45 @@ fn reset_records(world: &mut crate::World, player: u64) -> Option<super::player_
     super::player_events::EventBatch::reset(pl)
 }
 
+/// Area destructors and pointer repair may change the remaining list.
+/// Teardown clears its plain handles in the last scan. Repair keeps them.
+#[cfg(not(test))]
+fn visit_areas(h: &mut impl PlayerBodyHost, player: u64, list: PlayerList, version: Option<(u32, u32)>) {
+    let mut walk = if version.is_some() { ListWalk::Live(0) } else { ListWalk::Forward { next: 0, limit: None } };
+    while let Some(area) = h.world_owner().update(|world| {
+        let lists =
+            world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
+        let area = walk.next(&lists[list]);
+        if area.is_none() && version.is_none() {
+            lists[list] = Vec::new();
+        }
+        area
+    }) {
+        match version {
+            Some(v) => h.herd_repair(area, v),
+            None if list == PlayerList::Towns => h.delete_town(area),
+            None => h.delete_herd(area),
+        }
+    }
+}
+
 /// The towns' (`towns`) or the herds' `EEDeletePointers`: each area deleted in order, then the list cleared.
 fn delete_areas<H: PlayerBodyHost>(h: &mut H, p: u64, towns: bool) {
     let list = if towns { PlayerList::Towns } else { PlayerList::Herds };
-    let mut walk = ListWalk::Forward { next: 0, limit: None };
-    while let Some(area) = h.next_entry(p, list, &mut walk) {
-        if towns {
-            h.delete_town(area);
-        } else {
-            h.delete_herd(area);
+    #[cfg(not(test))]
+    visit_areas(h, p, list, None);
+    #[cfg(test)]
+    {
+        let mut walk = ListWalk::Forward { next: 0, limit: None };
+        while let Some(area) = h.next_entry(p, list, &mut walk) {
+            if towns {
+                h.delete_town(area);
+            } else {
+                h.delete_herd(area);
+            }
         }
+        h.list_clear(p, list, false);
     }
-    h.list_clear(p, list, false);
 }
 
 /// The private lists, the towns, the herds, the off-map records and the patrols dropped (the destructor's and
@@ -939,9 +975,14 @@ impl PlayerRepair {
         for index in 0..20 {
             go::repair_pointers(h, go::GroupSource::Saved { player: p, index });
         }
-        let mut walk = ListWalk::Live(0);
-        while let Some(herd) = h.next_entry(p, PlayerList::Herds, &mut walk) {
-            h.herd_repair(herd, version);
+        #[cfg(not(test))]
+        visit_areas(h, p, PlayerList::Herds, Some(version));
+        #[cfg(test)]
+        {
+            let mut walk = ListWalk::Live(0);
+            while let Some(herd) = h.next_entry(p, PlayerList::Herds, &mut walk) {
+                h.herd_repair(herd, version);
+            }
         }
         h.register_herds(p);
         h.repair_events_and_selection(p, version)
@@ -1386,7 +1427,7 @@ pub(crate) fn record_damage(world: &mut crate::World, player: u64, from: usize, 
 
 /// `GetNextComplexUnit(unit)`: the next unit after `unit` (the first for 0) with a complex unit, its complex unit (0
 /// at the end, or for a player whose last unit is none).
-fn next_complex_unit(world: &crate::World, player: u64, mut previous: u64) -> u64 {
+pub(super) fn next_complex_unit(world: &crate::World, player: u64, mut previous: u64) -> u64 {
     if world.player_by_handle(player).is_none_or(|pl| pl.objects.mLastUnit.is_null()) {
         return 0;
     }
@@ -2111,14 +2152,6 @@ pub mod game {
                 fn delete_herd(&mut self, herd: u64) {
                     crate::cp::herd_game::delete_herd_in(self.world_owner(), herd);
                 }
-                fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64 {
-                    self.inspect(|world, records| {
-                        if walk.previous == 0 {
-                            walk.active = records.selection_pair(player).active;
-                        }
-                        next_complex_unit(world, player, walk.previous)
-                    })
-                }
                 fn swap_player_lists(&mut self,player:u64,old:u64,new:u64) {
                     if self.update_world(|world|swap_player_lists(world,player,old,new)) {
                         self.dereference_unit(old);
@@ -2127,7 +2160,7 @@ pub mod game {
                 }
                 fn unregister_doppelgangers(&mut self, player: u64) {
                     use crate::units::dm_body;
-                    let sweep = self.inspect(|world,_| dm_body::ImageSweep::prepare(world,player));
+                    let sweep = self.world_owner().inspect(|world| dm_body::ImageSweep::prepare(world,player));
                     sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()));
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
@@ -2144,12 +2177,6 @@ pub mod game {
                     self.deliver_events(player_events::EventBatch::repair(player), Some(player));
                     0
                 }
-                fn next_entry(&mut self, player: u64, list: PlayerList, walk: &mut ListWalk) -> Option<u64> {
-                    self.inspect(|world, _| {
-                        player_lists::with_player_lists_in(world, player, |lists| walk.next(&lists[list]))
-                            .expect("live player for mLists")
-                    })
-                }
                 fn keep_mobile(&mut self, group: u64) {
                     crate::units::ag_host::ee_units_ag_keep_mobile(self.world_owner(),group);
                 }
@@ -2164,13 +2191,6 @@ pub mod game {
                             Camouflage {player,on}.apply_in(world);
                         }
                     });
-                }
-                fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
-                    crate::units::cu_world::replace_units(
-                        &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
-                        unit,
-                        swaps,
-                    );
                 }
                 fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
                     crate::units::atc::replace_player_units(self.world_owner(), player, swaps);

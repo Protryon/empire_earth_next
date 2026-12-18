@@ -355,10 +355,9 @@ pub fn set_rally_goal(
     if !selection.0.is_null() {
         let mut ids = Vec::new();
         host.group_ids(selection, &mut ids);
-        for &unit in &ids {
-            let Some(category) = host.rally_member_category(unit, building_type) else {
-                continue;
-            };
+        let first = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
+        let mut members = ids.into_iter();
+        while let Some((unit, category)) = host.next_rally_member(&mut members, building_type) {
             if building_type == UNIT_TYPE_AIRPORT {
                 if !queued {
                     host.unit_clear_all_goal_queues(unit);
@@ -390,11 +389,6 @@ pub fn set_rally_goal(
                     host.unit_start_action(unit, action);
                 }
             } else {
-                // a unit with a single goal queue (a ship that can set a rally point, e.g. a carrier) has no rally
-                // queue: queue 1 would be past the end of its queues
-                if host.unit_num_goal_queues(unit) < 2 {
-                    continue;
-                }
                 if !queued || rally.clear {
                     host.unit_clear_goal_queue(unit, 1);
                 }
@@ -405,13 +399,19 @@ pub fn set_rally_goal(
         }
         if rally.command != 0 {
             host.send_group_command(selection, rally.target, player, rally.command, 1);
-            let first = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
             host.acknowledge_unit(player, first);
         }
     }
     if let Some(g) = rally.goal.take() {
         host.goal_release(g);
     }
+}
+
+/// Ordinary rally points need queue 1. A single-queue ship has no rally
+/// queue. Airports, navy yards and aircraft use their own queue rules.
+pub(super) fn needs_rally_queue(building_type: i64, category: i64) -> bool {
+    !matches!(building_type, UNIT_TYPE_AIRPORT | UNIT_TYPE_NAVY_YARD)
+        && !matches!(category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)
 }
 
 /// `unit->QueueGoal(goal->Clone(), queue)` (a listed goal that was never made is not queued)

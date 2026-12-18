@@ -18,7 +18,7 @@ const OTHER_PLAYER: u64 = 0x5100;
 
 #[derive(Default)]
 struct World {
-    arena: std::cell::RefCell<Box<crate::World>>,
+    arena: std::sync::Arc<crate::world::game_hooks::TestOwner>,
     areas_shown: bool,
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
@@ -232,13 +232,25 @@ impl GroupRecords for World {
     }
 }
 
+impl super::group_host::GroupWorld for World {
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.arena.as_ref()
+    }
+}
+
+impl World {
+    fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self) -> R) -> R {
+        read(&self.arena.0.try_lock().unwrap(), self)
+    }
+}
+
 impl GroupHost for World {
     type Records = Self;
-    fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
-        read(&self.arena.borrow(), self)
+    fn records<'a>(&'a self, _world: &'a crate::World) -> &'a Self {
+        self
     }
     fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        f(&mut self.arena.borrow_mut())
+        f(&mut self.arena.0.try_lock().unwrap())
     }
     fn unlink_active(&mut self, group: G, count: usize) -> Option<u64> {
         for index in 0..count {
@@ -1154,6 +1166,44 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
 }
 
 #[test]
+fn active_group_writer_freezes_only_the_group_currently_being_written() {
+    struct Writer {
+        arena: std::sync::Arc<crate::world::game_hooks::TestOwner>,
+        groups: [u64; 2],
+        file: File,
+    }
+    impl SaveIo for Writer {
+        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            // The file header and running count have been written. Change
+            // both groups while writing the first group's member count.
+            if self.file.values.len() == 2 {
+                let mut world = self.arena.0.try_lock().expect("writer runs outside the world borrow");
+                for group in self.groups {
+                    world.groups_mut().get_raw_mut(group).unwrap().fields.mAction = 72;
+                }
+            }
+            self.file.transfer(field)
+        }
+    }
+    impl SavedPaths for Writer {
+        fn save_path(&mut self, path: &RequestRecord) {
+            self.file.save_path(path);
+        }
+        fn load_path(&mut self) -> Result<RequestRecord, i32> {
+            self.file.load_path()
+        }
+    }
+    let mut w = World::default();
+    let groups = [0, 1].map(|index| new(&mut w, GroupKind::Active, PLAYER, index) as u64);
+    w.lists.insert((PLAYER, GroupList::Running), groups.to_vec());
+    w.update_world(|world| world.groups_mut().get_raw_mut(groups[0]).unwrap().fields.mAction = 71);
+    let mut writer = Writer { arena: w.arena.clone(), groups, file: File::default() };
+    save_all(&mut w, &mut writer);
+    let lists = load_all(&mut writer.file).unwrap();
+    assert_eq!((lists[0][0].action, lists[0][1].action), (71, 72));
+}
+
+#[test]
 fn active_groups_save_load_and_restore() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0b1);
@@ -1420,9 +1470,7 @@ fn a_resource_can_still_be_viewed_after_its_hit_points_run_out() {
 #[test]
 fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     fn acknowledge(w: &mut World, group: u64) {
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(*w.arena.take()));
-        let speaker = sel::acknowledgement_member(&owner, group, |_, speaker| speaker);
-        w.arena.replace(Box::new(owner.0.into_inner().unwrap()));
+        let speaker = sel::acknowledgement_member(w.arena.as_ref(), group, |_, speaker| speaker);
         if let Some(speaker) = speaker {
             speaker.play(w, PLAYER);
         }
@@ -1452,16 +1500,14 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
 
 #[test]
 fn group_acknowledgement_cancels_when_a_draw_observer_replaces_the_world() {
-    use crate::world::game_hooks::TestOwner;
-    use std::sync::{Arc, Mutex};
     let mut w = World::default();
     let unit = w.unit(0x10, 1, 7, 0);
     let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
     add(&mut w, group, unit);
-    let owner = Arc::new(TestOwner(Mutex::new(*w.arena.take())));
+    let owner = w.arena;
     let session = owner.0.lock().unwrap().shared.clone();
     let observer = owner.clone();
-    session.random.set_trace(Some(Arc::new(move |stream, _| {
+    session.random.set_trace(Some(std::sync::Arc::new(move |stream, _| {
         stream.set_trace(None);
         *observer.0.try_lock().expect("observer runs after release") = crate::World::new();
     })));
