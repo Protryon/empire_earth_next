@@ -309,3 +309,81 @@ fn improvements_reject_bad_order_ids_and_malformed_lengths() {
     bad[end - 8..end - 4].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(Roster::decode(&bad).is_err());
 }
+
+#[test]
+fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_history() {
+    use ee_base::math::types::GeColor;
+    use ee_sim::{units::player_objects::CivilizationFile, wide_text::WideText};
+    let mut world = World::new();
+    scenario().install(&mut world).unwrap();
+    let human = world.player_mut(id(1)).unwrap();
+    human.rts.mSaveVisMap = true;
+    human.objects.mColor = GeColor { red: 0.75, green: 0.5, blue: -0.0 };
+    human.objects.mShadeColor = GeColor { red: 0.4, green: 0.125, blue: 0.25 };
+    human.names.mName = WideText::from_bytes("Åsa".as_bytes());
+    human.names.mHumanName = WideText::new();
+    human.names.mCivilizationFile = CivilizationFile::allocated();
+    human.names.mCivilizationFile.assign_bytes(b"my.civ");
+    human.statistics.mName = WideText::from_bytes(b"First seat");
+    human.statistics.mEndTime = 901;
+    human.stats_store.series[3].keep = true;
+    human.stats_store.set(3, 12, 250, 0);
+    human.stats_store.set(3, 9, 800, 0);
+    human.stats_store.series[30].points.clear();
+    world.player_mut(id(2)).unwrap().names.mCivilizationFile = CivilizationFile::allocated();
+
+    let archive = Roster::capture(&world).unwrap();
+    let bytes = archive.encode().unwrap();
+    assert!(bytes.starts_with(b"EERS\x07"));
+    let mut dest = World::new();
+    Roster::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    assert_eq!(Roster::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let restored = dest.player_mut(id(1)).unwrap();
+    assert!(restored.rts.mSaveVisMap);
+    assert_eq!(restored.objects.mShadeColor.green, 0.125);
+    assert!(restored.objects.mColor.blue.is_sign_negative());
+    assert_eq!(restored.names.mName.bytes(), "Åsa".as_bytes());
+    assert_eq!(restored.names.mCivilizationFile.bytes_vec(), b"my.civ");
+    assert_eq!(restored.statistics.mName.bytes(), b"First seat");
+    assert_eq!(restored.statistics.mEndTime, 901);
+    assert!(restored.stats_store.series[30].points.is_empty());
+    restored.stats_store.set(3, 8, 902, 0);
+    assert_eq!(restored.stats_store.max(3), 12);
+    assert_eq!(restored.stats_store.series[3].points.len(), 4);
+    assert_eq!(restored.stats_store.series[3].points[2].time, 800);
+    restored.names.mHumanName.assign_bytes(b"new");
+    assert_eq!(restored.names.mHumanName.bytes(), b"new");
+    let computer = dest.player_mut(id(2)).unwrap();
+    computer.names.mHumanName.assign_bytes(b"ignored");
+    assert!(computer.names.mHumanName.is_null());
+    computer.names.mCivilizationFile.assign_bytes(b"next.civ");
+    assert_eq!(computer.names.mCivilizationFile.bytes_vec(), b"next.civ");
+    assert_eq!(world.player(id(1)).unwrap().stats_store.last(3), 9);
+}
+
+#[test]
+fn corrupt_identity_flags_names_colors_and_statistics_are_rejected() {
+    let mut seat = Seat::human(id(1));
+    seat.identity.name = ee_sim::wide_text::WideText::from_bytes(b"abc");
+    seat.identity.statistics.set(1, 18, 17, 0);
+    let mut roster = Roster { seats: vec![seat], teams: vec![] };
+    let bytes = roster.encode().unwrap();
+    // Visibility, two colors, four allocation flags, length-prefixed
+    // name, end time, changed-series mask, one series, team count.
+    let start = bytes.len() - (1 + 24 + 4 + 7 + 4 + 4 + 17 + 1);
+    for end in start..bytes.len() {
+        assert!(Roster::decode(&bytes[..end]).is_err());
+    }
+    for (offset, value) in [(0, 2), (25, 2), (31, 0), (43, 128), (48, 2)] {
+        let mut bad = bytes.clone();
+        bad[start + offset] = value;
+        assert!(Roster::decode(&bad).is_err());
+    }
+    for (offset, value) in [(1, f32::NAN.to_bits()), (26, u32::MAX), (49, u32::MAX)] {
+        let mut bad = bytes.clone();
+        bad[start + offset..start + offset + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(Roster::decode(&bad).is_err());
+    }
+    roster.seats[0].identity.statistics.series.pop();
+    assert!(roster.install(&mut World::new()).is_err());
+}

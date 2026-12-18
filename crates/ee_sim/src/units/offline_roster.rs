@@ -2,11 +2,14 @@
 //! controller inputs, the player's scalar ledger and team ordering. Units,
 //! technology trees, script state, schedules and the turn are separate.
 //! EERS stores little-endian fields, never group, AI or player addresses.
+//! Version 7 adds per-seat names, colors, visibility and statistics.
 //! Version 6 adds the ordered class improvement queues and active timers.
 //! Version 5 allows Gaia and a reserved server slot with the version 4 layout.
 //! Version 4 preserves command mode, damage history and production counts.
 //! Version 3 adds player modifiers for scenarios, civilizations and commands.
 //! Version 2 adds the next unit number. Version 1 starts every seat at zero.
+#[path = "offline_identity.rs"]
+mod identity;
 use super::sections::Reader;
 use crate::{
     app::teams_ffi,
@@ -23,9 +26,11 @@ use crate::{
     },
     World,
 };
+pub use identity::SeatIdentity;
 use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EERS\x01";
+const WITH_IDENTITY: &[u8] = b"EERS\x07";
 const WITH_IMPROVEMENTS: &[u8] = b"EERS\x06";
 const WITH_NATIVE_SEATS: &[u8] = b"EERS\x05";
 const WITH_ACTIVITY: &[u8] = b"EERS\x04";
@@ -83,6 +88,7 @@ pub struct Seat {
     pub activity: SeatActivity,
     pub saved: EeUnitsPlayerSaved,
     pub improvements: EeUnitsQueued,
+    pub identity: SeatIdentity,
 }
 
 impl Seat {
@@ -99,6 +105,7 @@ impl Seat {
             activity: SeatActivity::default(),
             saved: Default::default(),
             improvements: Default::default(),
+            identity: SeatIdentity::default(),
         }
     }
 
@@ -114,6 +121,7 @@ impl Seat {
         player.rts.mSeesAll = self.sees_all;
         player.rts.mObserverMode = self.observer;
         player.saved = self.saved;
+        self.identity.install(player);
         player.fields.mQueued.clone_from(&self.improvements);
         player.fields.mHealsUnits = self.heals_units;
         player.fields.mConversionFactor = self.modifiers.conversion_factor;
@@ -174,6 +182,7 @@ impl Roster {
             }
             previous = Some(seat.id.raw());
             seat.improvements.validate_saved()?;
+            seat.identity.validate()?;
             if seat.next_unit > 0xff_ffff {
                 return Err("invalid next unit number");
             }
@@ -305,6 +314,7 @@ impl Roster {
                 },
                 saved: p.saved,
                 improvements: p.fields.mQueued.clone(),
+                identity: SeatIdentity::capture(p),
             });
         }
         let mut teams = Vec::new();
@@ -323,7 +333,9 @@ impl Roster {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         self.validate()?;
         // Preserve negative zero even when all other modifiers are zero.
-        let improvements = self.seats.iter().any(|seat| !seat.improvements.map.is_empty());
+        let initial = SeatIdentity::default();
+        let identity = self.seats.iter().any(|seat| seat.identity != initial);
+        let improvements = identity || self.seats.iter().any(|seat| !seat.improvements.map.is_empty());
         let native = improvements || self.seats.iter().any(|seat| seat.id.raw() == 0 || seat.slot == SLOT_SERVER);
         let activity = native || self.seats.iter().any(|seat| seat.activity != SeatActivity::default());
         let modifiers = activity
@@ -333,7 +345,9 @@ impl Roster {
                     || seat.modifiers.conversion_factor.is_sign_negative()
             });
         let cursors = modifiers || self.seats.iter().any(|seat| seat.next_unit != 0);
-        let mut out = if improvements {
+        let mut out = if identity {
+            WITH_IDENTITY
+        } else if improvements {
             WITH_IMPROVEMENTS
         } else if native {
             WITH_NATIVE_SEATS
@@ -396,6 +410,9 @@ impl Roster {
                     out.extend(orders.iter().map(|&index| index as u8));
                 }
             }
+            if identity {
+                seat.identity.write(&mut out, &initial)?;
+            }
         }
         out.push(self.teams.len() as u8);
         for team in &self.teams {
@@ -406,12 +423,15 @@ impl Roster {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        let improvements = bytes.starts_with(WITH_IMPROVEMENTS);
+        let identity = bytes.starts_with(WITH_IDENTITY);
+        let improvements = identity || bytes.starts_with(WITH_IMPROVEMENTS);
         let native = improvements || bytes.starts_with(WITH_NATIVE_SEATS);
         let activity = native || bytes.starts_with(WITH_ACTIVITY);
         let modifiers = activity || bytes.starts_with(WITH_MODIFIERS);
         let cursors = modifiers || bytes.starts_with(WITH_CURSORS);
-        let magic = if improvements {
+        let magic = if identity {
+            WITH_IDENTITY
+        } else if improvements {
             WITH_IMPROVEMENTS
         } else if native {
             WITH_NATIVE_SEATS
@@ -492,6 +512,7 @@ impl Roster {
                 },
                 saved: read_ledger(&mut input)?,
                 improvements: if improvements { read_improvements(&mut input)? } else { Default::default() },
+                identity: if identity { SeatIdentity::read(&mut input)? } else { SeatIdentity::default() },
             });
         }
         let [count] = input.read()?;

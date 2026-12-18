@@ -44,7 +44,7 @@ define_player_handle! {
 
 /// A player's owned narrow civilization filename. A missing record in an
 /// unconstructed player ignores writes and consumes no file data.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CivilizationFile(Option<Vec<u8>>);
 
 impl CivilizationFile {
@@ -63,6 +63,12 @@ impl CivilizationFile {
             text.clear();
             text.extend_from_slice(bytes.split(|b| *b == 0).next().unwrap_or_default());
         }
+    }
+
+    /// A null filename ignores assignments. Keep it distinct from an empty
+    /// allocated filename when moving a seat between simulations.
+    pub fn bytes(&self) -> Option<&[u8]> {
+        self.0.as_deref()
     }
 
     pub fn bytes_vec(&self) -> Vec<u8> {
