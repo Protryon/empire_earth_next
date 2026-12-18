@@ -865,8 +865,8 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true);
     if loaded {
-        let checksum = *super::records::at_head_mut::<*mut ErrorChecksum>(st, super::global_objects::STATE_CHECKSUM);
-        super::utilities::report_load_failure(c"Game loaded.", false, Some(super::records::ref_of(checksum)));
+        let checksum = super::records::with_state_checksum(st, ErrorChecksum::clone);
+        super::utilities::report_load_failure(c"Game loaded.", false, Some(&checksum));
     } else {
         super::utilities::report_load_failure(c"Game initialized.", false, None);
     }

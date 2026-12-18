@@ -197,10 +197,10 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     });
     super::teams::state_clear();
     lists(|l| l.loaded.clear());
-    let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(st, gobj::STATE_CHECKSUM);
-    let c = super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(c as P, 0);
-    c.clear();
-    c.verbose = false;
+    super::records::edit_state_checksum(st, |c| {
+        c.clear();
+        c.verbose = false;
+    });
 }
 
 /// EEGameState::Reset: the map, the managers and the player list forgotten (not deleted).

@@ -74,7 +74,7 @@ fn minor() -> i64 {
 pub fn build_chunks() -> Vec<P> {
     let mut list = Vec::new();
     let checksum = super::persistent::new_checksum(false);
-    super::utilities::world_checksum(super::records::ref_mut(super::persistent::checksum_rust(checksum)));
+    super::persistent::with_checksum(checksum, super::utilities::world_checksum);
     list.push(checksum);
     let ui = super::records::user_interface();
     list.push(super::persistent::new_seed(ui.seed()));
@@ -856,15 +856,9 @@ fn restore_persistents(
         match super::persistent::tag_of(item) as i64 {
             PS_TAG_CHECKSUM => {
                 // `st->mChecksum = *chunk` (ESChecksum's operator=)
-                let dst = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(
-                    st,
-                    super::global_objects::STATE_CHECKSUM,
-                );
-                let src = super::persistent::checksum_rust(c);
-                if !std::ptr::eq(dst, src) {
-                    super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(dst as P, 0)
-                        .clone_from(super::records::at_head_mut(src as P, 0));
-                }
+                // (the chunk owns its set: never the state's)
+                let set = super::persistent::with_checksum(c, |src| src.clone());
+                super::records::edit_state_checksum(st, |dst| dst.clone_from(&set));
             }
             PS_TAG_SEED => {
                 let value = super::persistent::seed_value(c) as i32;

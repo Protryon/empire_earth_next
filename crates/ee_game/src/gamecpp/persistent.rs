@@ -9,7 +9,8 @@
 
 use ee_sim::world::game_hooks::SharedWorld;
 use std::ffi::c_void;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
@@ -130,26 +131,29 @@ impl Pf {
 
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // (player/tech round 10: was EESaveLoad.cpp's EEPersistentCall, a C++ switch on the tag over these bodies)
+//
+// A chunk is a Rust allocation reached by its handle, only through [`chunk`]: a shared reference. What a load or
+// a restore changes in it is an atomic or behind a lock.
 
 /// `EEPTGeneric<unsigned long>` (ee/EEPersistentTemplates.h): the seed chunk.
 #[repr(C)]
 struct SeedChunk {
     tag: i32,
-    value: u32,
+    value: AtomicU32,
 }
 
 /// `EEPTRestorable<GE3DPoint>`: the camera chunk.
 #[repr(C)]
 struct CameraChunk {
     tag: i32,
-    value: Ge3DPoint,
+    value: Mutex<Ge3DPoint>,
 }
 
-/// `EEPChecksum` (EEPersistent, ESChecksum; player/tech round 13: a Rust allocation): the tag, the Rust set.
+/// `EEPChecksum` (EEPersistent, ESChecksum; player/tech round 13: a Rust allocation): the tag, the Rust set (owned).
 #[repr(C)]
 struct ChecksumChunk {
     tag: i32,
-    rust: *mut ee_base::error::checksum::ErrorChecksum,
+    rust: Mutex<ee_base::error::checksum::ErrorChecksum>,
 }
 
 /// `EEPTPRestorable<T>`: a chunk holding a restorable game object (the map, scenario, effects, environment; player/
@@ -158,7 +162,7 @@ struct ChecksumChunk {
 struct ObjectChunk {
     tag: i32,
     object: *mut c_void,
-    owned: bool,
+    owned: AtomicBool,
     // Borrowed map saves use the session that supplied the map.
     world_owner: Option<&'static crate::sim_world::WorldCell>,
 }
@@ -178,10 +182,10 @@ struct WorldChunk {
 /// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; live camera when saving, empty when loading) and the
 /// multiplayer (`EEPMultiplayerHelper`: its tag alone).
 pub fn new_seed(value: u32) -> P {
-    Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as i32, value })) as P
+    Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as i32, value: AtomicU32::new(value) })) as P
 }
 pub fn new_camera(value: Ge3DPoint) -> P {
-    Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value })) as P
+    Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value: Mutex::new(value) })) as P
 }
 pub fn new_world(
     source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::camera_targets::CameraTargets)>,
@@ -210,13 +214,18 @@ pub fn new_multiplayer() -> P {
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
 pub fn new_checksum(verbose: bool) -> P {
-    let rust = Box::into_raw(Box::new(ee_base::error::checksum::ErrorChecksum::new(verbose)));
+    let rust = Mutex::new(ee_base::error::checksum::ErrorChecksum::new(verbose));
     Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as i32, rust })) as P
 }
 
-/// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`).
-pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::ErrorChecksum {
-    super::records::at_head_mut::<ChecksumChunk>(p, 0).rust
+/// A live chunk of this module's (or persist_parts.rs') kind `T` by its handle, shared.
+fn chunk<'a, T>(p: P) -> &'a T {
+    super::records::ref_of(core::ptr::with_exposed_provenance::<T>(p))
+}
+
+/// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`), for one operation.
+pub fn with_checksum<R>(p: P, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
+    f(&mut chunk::<ChecksumChunk>(p).rust.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// The delete op of the object a template chunk of tag `tag` holds.
@@ -265,6 +274,7 @@ fn owned_map(object: P, owner: &'static crate::sim_world::WorldCell) -> P {
 }
 
 fn object_chunk(tag: i64, object: P, owned: bool, world_owner: Option<&'static crate::sim_world::WorldCell>) -> P {
+    let owned = AtomicBool::new(owned);
     Box::into_raw(Box::new(ObjectChunk { tag: tag as i32, object: object as *mut c_void, owned, world_owner })) as P
 }
 
@@ -353,40 +363,40 @@ pub fn tag_of(p: P) -> i32 {
     if p == 0 {
         0
     } else {
-        *super::records::at_head_mut::<i32>(p, 0)
+        *chunk::<i32>(p)
     }
 }
 
 /// A seed chunk's value (`EEPTGeneric<unsigned long>::mValue`).
 pub fn seed_value(p: P) -> u32 {
-    super::records::at_head_mut::<SeedChunk>(p, 0).value
+    chunk::<SeedChunk>(p).value.load(Ordering::Relaxed)
 }
 
 /// A camera chunk's point (`EEPTRestorable<GE3DPoint>::mValue`).
 pub fn camera_value(p: P) -> Ge3DPoint {
-    super::records::at_head_mut::<CameraChunk>(p, 0).value
+    *chunk::<CameraChunk>(p).value.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A template chunk's object (`EEPTPRestorable<T>::mObject`).
 pub fn chunk_object(p: P) -> P {
-    super::records::at_head_mut::<ObjectChunk>(p, 0).object as P
+    chunk::<ObjectChunk>(p).object as P
 }
 
 /// A template chunk lets its object go (`mOwned = false`: its delete keeps the object).
 pub fn chunk_unown(p: P) {
-    super::records::at_head_mut::<ObjectChunk>(p, 0).owned = false;
+    chunk::<ObjectChunk>(p).owned.store(false, Ordering::Relaxed);
 }
 
 /// `EEPTGeneric<unsigned long>`'s Load or Save: the value as 4 bytes; 0xe for a short read or write.
 fn seed_io(p: *mut c_void, file: FileHandle, save: bool) -> i32 {
-    let chunk = super::records::at_head_mut::<SeedChunk>(p as P, 0);
-    let mut bytes = (chunk.value as u32).to_le_bytes();
+    let seed = &chunk::<SeedChunk>(p as P).value;
+    let mut bytes = seed.load(Ordering::Relaxed).to_le_bytes();
     let f = Pf(file);
     let (r, n) = if save {
         f.write_chars_count(&bytes)
     } else {
         let (r, read) = f.read_chars(&mut bytes);
-        chunk.value = u32::from_le_bytes(bytes);
+        seed.store(u32::from_le_bytes(bytes), Ordering::Relaxed);
         (r, read)
     };
     if r == PF_OK && n != 4 {
@@ -440,12 +450,10 @@ fn persistent_io(
         PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file)),
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file)),
         PS_TAG_SEED => seed_io(p, file, save),
-        PS_TAG_CAMERA if save => {
-            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file }).code()
-        }
-        PS_TAG_CAMERA => {
-            point_3d_load(&mut { file }).map(|v| super::records::at_head_mut::<CameraChunk>(p as P, 0).value = v).code()
-        }
+        PS_TAG_CAMERA if save => point_3d_save(&camera_value(p as P), &mut { file }).code(),
+        PS_TAG_CAMERA => point_3d_load(&mut { file })
+            .map(|v| *chunk::<CameraChunk>(p as P).value.lock().unwrap_or_else(|e| e.into_inner()) = v)
+            .code(),
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
@@ -515,18 +523,13 @@ pub(crate) fn delete_handle(p: P) {
     }
     let tag = tag_of(p) as i64;
     match tag {
-        PS_TAG_CHECKSUM => {
-            let chunk = super::take_boxed::<ChecksumChunk>(p);
-            if !chunk.rust.is_null() {
-                drop(super::take_boxed::<ee_base::error::checksum::ErrorChecksum>(chunk.rust as P));
-            }
-        }
+        PS_TAG_CHECKSUM => drop(super::take_boxed::<ChecksumChunk>(p)),
         PS_TAG_SEED => drop(super::take_boxed::<SeedChunk>(p)),
         PS_TAG_CAMERA => drop(super::take_boxed::<CameraChunk>(p)),
         PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
             // `~EEPTPRestorable`: the object deleted when the chunk owns it
             let chunk = super::take_boxed::<ObjectChunk>(p);
-            if chunk.owned && !chunk.object.is_null() {
+            if chunk.owned.into_inner() && !chunk.object.is_null() {
                 delete_object_for_tag(tag, chunk.object as P, chunk.world_owner);
             }
         }
@@ -734,6 +737,32 @@ mod tests {
             let owner = super::super::weather::owner(chunk_object(item)).unwrap();
             assert!(Arc::ptr_eq(&owner, &session.environment));
             delete_handle(item);
+        }
+    }
+
+    #[test]
+    fn chunks_are_borrowed_shared_and_changed_from_two_threads() {
+        let checksum = new_checksum(false);
+        let camera = new_camera(Ge3DPoint::default());
+        let seed = new_seed(5);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    for i in 0..500 {
+                        with_checksum(checksum, |set| set.push(b"tick", 1));
+                        *chunk::<CameraChunk>(camera).value.lock().unwrap() = Ge3DPoint { x: i as f32, y: 0.0, z: 0.0 };
+                        assert_eq!(seed_value(seed), 5);
+                    }
+                });
+            }
+        });
+        // nested reads of one chunk are the same shared object
+        assert!(std::ptr::eq(chunk::<SeedChunk>(seed), chunk::<SeedChunk>(seed)));
+        assert_eq!(with_checksum(checksum, |set| set.entries.len()), 1000);
+        assert_eq!(camera_value(camera).x, 499.0);
+        assert_eq!((tag_of(checksum), tag_of(seed)), (PS_TAG_CHECKSUM as i32, PS_TAG_SEED as i32));
+        for p in [checksum, camera, seed] {
+            delete_handle(p);
         }
     }
 
