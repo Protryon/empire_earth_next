@@ -470,7 +470,7 @@ pub(crate) fn naval_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 fn sink(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, submarine: bool) {
     let mut t = c.h.location(u.obj);
     let l = position(&t);
-    let mut rate = c.h.angular_velocity(u.obj);
+    let mut rate = rd!(c, u, mAngularVelocity);
     let class = c.h.class(u.obj);
     let step = c.t.tick_seconds;
     let r = forward(&t);
@@ -881,7 +881,7 @@ pub(crate) fn sea_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let step = c.t.tick_seconds;
     let mut l = position(&t);
     let old_z = l.z;
-    let o = c.h.orientation(u.obj);
+    let o = rd!(c, u, mOrientation);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     c.h.set_location(u.obj, &t);
     let mut target;
@@ -929,8 +929,7 @@ pub(crate) fn circling_turn(
     let step = c.t.tick_seconds;
     let stats = c.h.stats(u.obj);
     let (accel, max) = (stats.angular_acceleration, stats.max_angular_velocity);
-    let state = rd!(c, u, mCurrentPhysicsOrder);
-    let rate = c.h.angular_velocity(u.obj).yaw;
+    let (state, rate) = read_cx(c, u, |cx| (cx.mCurrentPhysicsOrder, cx.mAngularVelocity.yaw));
     if state == 5 {
         return turn_toward_base(c, u, from, to, facing);
     }
@@ -1015,7 +1014,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
     if distance > 0.5 {
         limit = 0.5;
     }
-    let mut slide = c.h.angular_velocity(u.obj).yaw * (limit * 0.5) * step;
+    let mut slide = sample.angular_velocity.yaw * (limit * 0.5) * step;
     if slide < 0.0 {
         slide = -slide;
     }

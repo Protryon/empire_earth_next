@@ -105,6 +105,7 @@ pub struct AirRoute {
     pub carrier: u64,
     pub carrier_pose: GeTransformation,
     pub carrier_speed: f32,
+    pub yaw_rate: f32,
     pub location: GeTransformation,
     pub traffic: i32,
     pub command: u32,
@@ -126,6 +127,7 @@ impl AirRoute {
             carrier: carrier.map_or(0, |c| c.as_handle()),
             carrier_pose: carrier.map_or_else(GeTransformation::default, |c| c.physical_model.location),
             carrier_speed: carrier.map_or(0., |c| c.complex.mVelocity),
+            yaw_rate: u.complex.mAngularVelocity.yaw,
             location: u.physical_model.location,
             traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
             command: view.as_ref().map_or(0, |u| u.command_type()),
@@ -548,6 +550,7 @@ pub struct Rates {
 /// A callback may change the active group before the next decision.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MotionSample {
+    pub angular_velocity: GeOrientation,
     pub speed: f32,
     pub linear: Rates,
     pub angular: Rates,
@@ -565,6 +568,7 @@ impl MotionSample {
     ) -> Self {
         let rates = crate::units::pm_flight::rates_in(world, unit);
         Self {
+            angular_velocity: unit.complex.mAngularVelocity,
             speed: unit.complex.mVelocity,
             linear: rates.linear,
             angular: rates.angular,
@@ -654,16 +658,17 @@ pub trait PmHost {
     fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult;
     /// `EEUpdateUnitTile(&t, unit, ...)`
     fn update_tile(&mut self, obj: u64, t: &GeTransformation);
-    /// `mPhysicalModel.SetScale(s)`
-    fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool);
-    fn angular_velocity(&mut self, obj: u64) -> GeOrientation;
-    fn orientation(&mut self, obj: u64) -> GeOrientation;
+    /// Read the pose after any deck movement and scale from its altitude.
+    fn carrier_pose(&mut self, obj: u64, animal: bool) -> GeTransformation;
     fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
         let stats = self.stats(obj);
-        let rate = self.angular_velocity(obj).yaw;
+        let mut rate = 0.;
         let mut order = 0;
-        self.with_cx(obj, &mut |cx| order = cx.mCurrentPhysicsOrder);
+        self.with_cx(obj, &mut |cx| {
+            rate = cx.mAngularVelocity.yaw;
+            order = cx.mCurrentPhysicsOrder;
+        });
         SteadyTurnInputs {
             accel: stats.angular_acceleration,
             max: stats.max_angular_velocity,
@@ -676,8 +681,9 @@ pub trait PmHost {
     /// The instantaneous inputs for one turn. The tick and target come from the caller.
     fn turn_input(&mut self, obj: u64, source: TurnSource) -> TurnSample {
         let facing = source.facing();
-        let Rates { accel, max, inverse_accel } = self.motion(obj).angular;
-        let rate = self.angular_velocity(obj).yaw;
+        let sample = self.motion(obj);
+        let Rates { accel, max, inverse_accel } = sample.angular;
+        let rate = sample.angular_velocity.yaw;
         let class = self.class(obj);
         let input = EeUnitsTurnIn {
             accel,
@@ -700,7 +706,7 @@ pub trait PmHost {
             max_speed: motion.linear.max,
             accel: motion.linear.accel,
             inverse_accel: motion.linear.inverse_accel,
-            yaw_rate: self.angular_velocity(obj).yaw,
+            yaw_rate: motion.angular_velocity.yaw,
             slope_penalty: if helicopter { 0. } else { motion.slope_penalty },
             waypoints: leg.map_or(0, |l| l.count),
             ..Default::default()
@@ -1247,7 +1253,7 @@ pub(crate) fn turn_toward(
 }
 
 pub(crate) fn approach_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, current: f32, target: f32) -> (f32, f32) {
-    let rate = c.h.angular_velocity(u.obj).pitch;
+    let rate = rd!(c, u, mAngularVelocity).pitch;
     let mode = pitch_mode(c, k, u, rate, target - current);
     // EEPMNaval's own: the class's rates; every other kind's the base's over its PitchMode
     approach_pitch_with(c, u, k == Kind::Naval, mode, current, target)
@@ -1429,11 +1435,13 @@ fn spin_down_from(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation, in
 }
 
 fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
-    let Rates { accel, max, inverse_accel } = if naval {
+    let (Rates { accel, max, inverse_accel }, rate) = if naval {
         let class = c.h.class(u.obj);
-        Rates { accel: class.angular_acceleration, max: class.max_angular_velocity, inverse_accel: 0. }
+        let rates = Rates { accel: class.angular_acceleration, max: class.max_angular_velocity, inverse_accel: 0. };
+        (rates, rd!(c, u, mAngularVelocity).pitch)
     } else {
-        c.h.motion(u.obj).angular
+        let sample = c.h.motion(u.obj);
+        (sample.angular, sample.angular_velocity.pitch)
     };
     EeUnitsPitchIn {
         tick_seconds: c.t.tick_seconds,
@@ -1441,7 +1449,7 @@ fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
         accel,
         max,
         inverse_accel,
-        rate: c.h.angular_velocity(u.obj).pitch,
+        rate,
         naval: u8::from(naval),
     }
 }
