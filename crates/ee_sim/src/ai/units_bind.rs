@@ -154,6 +154,34 @@ impl<'a> StateRef<'a> {
         state
     }
 
+    /// Trade, tribute, and diplomacy do not take a selection. Keep the
+    /// previous one on budget failure, but clear it before reading arguments.
+    fn direct_command(l: LuaCtx<'a>, player: CpHandle) -> Self {
+        let admitted = crate::ai::lua_host::debit(l, COST_COMMAND);
+        let (state, _) = Self::enter(l, player, BindingInput::DirectCommand { admitted });
+        if !admitted {
+            crate::ai::lua_host::over_budget(l);
+        }
+        state
+    }
+
+    /// For bindings with plain scalar arguments only. Never run a Lua
+    /// getter or raise a budget error while the command owns the world.
+    fn charged_query<Q: PlayerMutation>(
+        l: LuaCtx<'a>,
+        player: CpHandle,
+        amount: i64,
+        prepare: impl FnOnce() -> Option<Q>,
+    ) -> Option<Q::Output> {
+        let admitted = crate::ai::lua_host::debit(l, amount);
+        let query = if admitted { prepare() } else { None };
+        let result = CommandState::new(l.token(), l.owner(), player).state().notify(BindingQuery { player, query });
+        if !admitted {
+            crate::ai::lua_host::over_budget(l);
+        }
+        result
+    }
+
     fn with<R>(&self, f: impl FnOnce(&UnitsState) -> R) -> R {
         self.read(|_, st| f(st))
     }

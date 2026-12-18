@@ -2687,12 +2687,12 @@ pub(super) enum SiteTarget {
 }
 
 /// Validate the resource before creating any strategy state.
-pub(super) struct SiteCheck<'a, 't>(pub &'a Seat<'t>, pub SiteTarget);
+pub(super) struct SiteCheck<'t>(pub Seat<'t>, pub SiteTarget);
 
-impl crate::units::player::PlayerMutation for SiteCheck<'_, '_> {
+impl crate::units::player::PlayerMutation for SiteCheck<'_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
-        let Self(g, target) = self;
+        let Self(ref g, target) = self;
         // A micro-only installation can omit the danger lists. Never
         // send workers into a site whose safety cannot be established.
         if g.t.view().is_none() && g.me.player().computer().is_none_or(|cp| cp.fields.mLists.is_none()) {
@@ -2721,12 +2721,12 @@ impl crate::units::player::PlayerMutation for SiteCheck<'_, '_> {
     }
 }
 
-pub(super) struct NearbyEnemy<'a, 't>(pub &'a Seat<'t>, pub [i32; 2]);
+pub(super) struct NearbyEnemy<'t>(pub Seat<'t>, pub [i32; 2]);
 
-impl crate::units::player::PlayerMutation for NearbyEnemy<'_, '_> {
+impl crate::units::player::PlayerMutation for NearbyEnemy<'_> {
     type Output = bool;
     fn apply_in(self, world: &mut crate::World) -> bool {
-        let Self(g, [x, y]) = self;
+        let Self(ref g, [x, y]) = self;
         if g.t.view().map_or_else(|| world.map().is_none(), |view| view.map().is_none()) {
             return false;
         }
