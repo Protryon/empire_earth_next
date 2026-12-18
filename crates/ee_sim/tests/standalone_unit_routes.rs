@@ -154,6 +154,8 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"GatherResource",
         b"RepairBuilding",
         b"WaitForTransport",
+        b"ResourcesRotting",
+        b"ResourcesDepleting",
     ] {
         let action = script::action_id(name);
         script.actions.insert(action, Box::new(script::Action::new(action as u32)));
@@ -1685,5 +1687,37 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
             PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
         assert!(archive.install(&mut wrong).is_err());
         assert!(wrong.units().get_by_saved(saved()).is_none());
+    }
+}
+
+#[test]
+fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{script, step::resources_rot},
+    };
+    for (name, time) in [(b"ResourcesRotting".as_slice(), 4000), (b"ResourcesDepleting", 0)] {
+        let (mut source, key) = actor();
+        worker_content(&mut source, true);
+        let action = script::action_id(name);
+        let handle = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        unit.complex.mCommand = ActionHandle::from_u64(handle);
+        unit.complex.mRottingAwayTime = time;
+        unit.unit.mResourceAmount = 17;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut target = prepared();
+        worker_content(&mut target, true);
+        UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        let peer = target.units().get_by_saved(saved()).unwrap();
+        assert_eq!(script::registered_command(&target, peer.complex.mCommand), Some(action as u32));
+        assert_ne!(peer.complex.mCommand, ActionHandle::from_u64(handle));
+        assert_eq!(peer.complex.mRottingAwayTime, time);
+        if time == 4000 {
+            assert_eq!(resources_rot(time.into(), peer.unit.mResourceAmount.into(), 1), (1, Some(16)));
+        }
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        source.units_mut().get_mut(key).unwrap().complex.mRottingAwayTime = time + 1;
+        assert!(UnitArchive::capture(&source).is_err());
     }
 }

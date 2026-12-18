@@ -25,6 +25,7 @@ const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Worker {
     command: Option<(u32, u64)>,
+    rot_time: i32,
     action: u32,
     order: u32,
     velocity: f32,
@@ -148,6 +149,7 @@ impl Worker {
         let mut value = Self {
             contact: contact.present().then_some(contact),
             command,
+            rot_time: cx.mRottingAwayTime,
             action: cx.mCurrentPhysicsAction,
             order: cx.mCurrentPhysicsOrder,
             velocity: cx.mVelocity,
@@ -208,7 +210,10 @@ impl Worker {
                         [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
                             .into_iter()
                             .any(|id| id as u32 == kind)
-                            || (matches!(category, LAND | SHIP) && kind == kActionGetNextPatrolPoint as u32)
+                            || (matches!(category, LAND | SHIP)
+                                && [kActionGetNextPatrolPoint, kActionResourcesRotting, kActionResourcesDepleting]
+                                    .iter()
+                                    .any(|&action| action as u32 == kind))
                             || (category == TRANSPORT && kind == kActionUnloadTransport as u32)
                     })
             }
@@ -291,9 +296,15 @@ impl Worker {
         .into_iter()
         .any(|id| id as u32 == kind)
     }
+    fn rotting(&self) -> bool {
+        self.command.is_some_and(|(kind, _)| kind == EEUnitActionID::kActionResourcesRotting as u32)
+    }
+
     fn validate(&self) -> Result<()> {
         use EEUnitActionID::*;
         let actions = [
+            kActionResourcesRotting,
+            kActionResourcesDepleting,
             kActionIdle,
             kActionAdvance,
             kActionPrepareToMove,
@@ -317,6 +328,8 @@ impl Worker {
         .map(|a| a as u32);
         if self.command.is_some_and(|(kind, _)| !actions.contains(&kind) && !Self::gather_action(kind))
             || self.contact.as_ref().is_some_and(|c| !c.valid())
+            || !(0..=4000).contains(&self.rot_time)
+            || (self.rot_time != 0 && !self.rotting())
             || self.action > 6
             || self.ship.as_ref().is_some_and(|s| {
                 !(0..=3).contains(&s.water_state)
@@ -372,6 +385,7 @@ impl Worker {
     }
 
     pub(super) fn apply(&self, cx: &mut Fields) {
+        cx.mRottingAwayTime = self.rot_time;
         if let Some(ship) = &self.ship {
             cx.mWaterState = ship.water_state;
             cx.mF220 = ship.bob_phase;
@@ -475,6 +489,11 @@ impl Worker {
             f.write_u8(ship.water_state as u8)?;
             f.write_f32(ship.bob_phase)?;
         }
+        // Only the resource rot action accumulates the remainder of a
+        // four-second interval. Existing movement rows keep their layout.
+        if self.rotting() {
+            f.write_i32(self.rot_time)?;
+        }
         Ok(())
     }
 
@@ -510,6 +529,7 @@ impl Worker {
             path_requests,
             contact,
             command,
+            rot_time: 0,
             action: f.read_u32()?,
             order: f.read_u32()?,
             velocity: f.read_f32()?,
@@ -547,6 +567,9 @@ impl Worker {
         worker.variables = (0..count).map(|_| f.read_i32()).collect::<Result<_>>()?;
         if flags & 0x80 != 0 {
             worker.ship = Some(ShipMotion { water_state: i32::from(f.read_u8()?), bob_phase: f.read_f32()? });
+        }
+        if worker.rotting() {
+            worker.rot_time = f.read_i32()?;
         }
         if worker == Self::default() {
             return Err(Error::Failed);
