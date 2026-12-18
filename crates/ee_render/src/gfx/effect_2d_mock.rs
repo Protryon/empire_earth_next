@@ -1,7 +1,7 @@
 //! A scripted `Effect2DHost` and an in-memory effect file for the twenty-first round's 2D effects' tests
 //! (`effect_icons.rs`, `effect_glow.rs`, `effect_decal.rs`): every call logged, the answers set by the test.
 
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
@@ -81,9 +81,9 @@ impl Effect2DHost for Host {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.unit
     }
-    fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
-        self.calls.push(format!("area {kind} {x} {y} {player}"));
-        self.covered.iter().any(|&(a, b)| (a - x).abs() < 1e-4 && (b - y).abs() < 1e-4)
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
+        self.calls.push(format!("area {area_type} {} {} {player}", at.x, at.y));
+        self.covered.iter().any(|&(a, b)| (a - at.x).abs() < 1e-4 && (b - at.y).abs() < 1e-4)
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint { has: at.x >= 0.0, point: Ge3DPoint { z: at.z - 1.0, ..at } }

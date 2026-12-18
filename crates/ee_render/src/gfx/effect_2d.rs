@@ -11,7 +11,7 @@
 //! the host calls, so no Rust reference to it lives across one.
 
 use crate::gfx::effect_state::SaveVersion;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::EeGfxParticleGround;
@@ -179,7 +179,8 @@ pub trait Effect2DHost {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         EeGfxIconUnit::default()
     }
-    fn area_effect(&mut self, _kind: i32, _x: f32, _y: f32, _player: u32) -> bool {
+    /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
+    fn area_effect(&mut self, _area_type: i32, _at: Ge2DPoint, _player: u32) -> bool {
         false
     }
     fn ground_point(&mut self, _at: Ge3DPoint) -> EeGfx2DPoint {
@@ -346,7 +347,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.ask().icon_unit()
     }
-    fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
         self.unit.with_views(|views| {
             let exclude = views
                 .source()
@@ -355,8 +356,8 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
             views
                 .world
                 .area_effects
-                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
-                .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
+                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(area_type), player, exclude)
+                .find_in(views.world, at)
                 .is_some()
         })
     }
