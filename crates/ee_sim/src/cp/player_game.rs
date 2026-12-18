@@ -401,28 +401,65 @@ impl PlayerMutation for RecountPopulation<'_> {
     }
 }
 
-fn regroup(cp: &Cp<'_>) {
-    let s = cp.scope(cpev::REGROUP);
-    pg::regroup_in(cp);
-    s.close_in(cp.owner);
+/// Capture the input before scanning nature and keep CPEV open while
+/// centre operations can call back into the player. No roster borrow escapes.
+struct GroupPass<'a> {
+    scope: Scope<'a>,
+    resources: Option<super::events::Resources>,
+    rebuild: bool,
 }
 
-fn update_groups(cp: &Cp<'_>) {
-    let s = cp.scope(cpev::UPDATE_GROUPS);
-    pg::update_groups_in(cp);
-    s.close_in(cp.owner);
+impl<'a> GroupPass<'a> {
+    fn scan(
+        world: &crate::World,
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        player: &crate::world::Player,
+        recording: &Arc<crate::app::capture::Recording>,
+        capture: bool,
+        rebuild: bool,
+    ) -> Self {
+        let method = if rebuild { cpev::REGROUP } else { cpev::UPDATE_GROUPS };
+        let event = pc::event_in(world, recording, player.as_handle(), method);
+        let resources = pg::group_resources(world, player, recording, capture);
+        let scope = Scope { owner, s: std::cell::RefCell::new(event), events: true };
+        Self { scope, resources, rebuild }
+    }
+
+    fn scheduled(world: &crate::World, cp: &Cp<'a>, rebuild: bool) -> Self {
+        let player = world.player_by_handle(cp.me()).expect("registered player");
+        Self::scan(world, cp.owner, player, &cp.session().shared.recording, cp.ctx.capture, rebuild)
+    }
+
+    fn apply(&mut self, cp: &Cp<'_>) {
+        if let Some(resources) = self.resources.take() {
+            pg::apply_groups(cp, resources, self.rebuild);
+        }
+    }
 }
 
 pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    let (cp, empty) =
-        Cp::with_inputs(owner, player, |_, p| p.computer().expect("computer player").fields.lists().centers.is_empty());
-    if empty {
-        regroup(&cp);
-    } else {
-        update_groups(&cp);
-    }
-    if cp.read_fields(|f| f.lists().centers.is_empty()) {
-        regroup(&cp);
+    let (cp, mut pass) = Cp::with_inputs(owner, player, |world, p| {
+        let empty = p.computer().expect("computer player").fields.lists().centers.is_empty();
+        let recording = &p.ai_session().shared.recording;
+        GroupPass::scan(world, owner, p, recording, recording.active(), empty)
+    });
+    pass.apply(&cp);
+    // A callback may have removed every centre. Read the current roster
+    // only after closing the previous event, and retry at most once.
+    let retry = cp
+        .select(super::Owner::Player(player), |world, p| {
+            pass.scope.finish_event(world);
+            p.computer()
+                .expect("computer player")
+                .fields
+                .lists()
+                .centers
+                .is_empty()
+                .then(|| GroupPass::scan(world, owner, p, &cp.session().shared.recording, cp.ctx.capture, true))
+        })
+        .expect("registered player");
+    if let Some(mut retry) = retry {
+        retry.apply(&cp);
     }
 }
 
@@ -1468,6 +1505,7 @@ pub(crate) struct Update<'t> {
     saved: &'static str,
     start: ops::Start,
     choice: Option<CivilizationChoice<'t>>,
+    groups: Option<GroupPass<'t>>,
     cursor: ops::TurnCursor,
     strategy_scope: Option<&'static str>,
 }
@@ -1489,6 +1527,7 @@ impl<'t> Update<'t> {
             saved,
             start: ops::Start::new(starting),
             choice: None,
+            groups: None,
             cursor: Default::default(),
             strategy_scope: None,
             strategy: None,
@@ -1503,6 +1542,9 @@ impl<'t> Update<'t> {
         time: u32,
         scripts: crate::ai::next_game::ScriptInputs<'t>,
     ) -> Option<ops::TurnAction> {
+        if let Some(pass) = self.groups.take() {
+            pass.scope.finish_event(world);
+        }
         let player = self.cp.me();
         let cheat = |world: &crate::World, mask: i64| {
             self.cp.session().switches_for(world.data().clone()).cheat_on(
@@ -1520,7 +1562,8 @@ impl<'t> Update<'t> {
             let now = clock(world);
             let p = world.player_by_handle_mut(player).expect("registered player");
             if self.start.islands(&mut p.computer_mut().expect("computer player").fields, now) {
-                return Some(ops::TurnAction::InitialRegroup);
+                self.groups = Some(GroupPass::scheduled(world, &self.cp, true));
+                return Some(ops::TurnAction::Regroup);
             }
         }
         if self.start == ops::Start::Select {
@@ -1564,7 +1607,9 @@ impl<'t> Update<'t> {
             if let Some(strategy) = &mut self.strategy {
                 strategy.advance_in(world, self.cp.session(), time);
             }
-        } else if !matches!(action, Some(ops::TurnAction::Regroup)) {
+        } else if matches!(action, Some(ops::TurnAction::Regroup)) {
+            self.groups = Some(GroupPass::scheduled(world, &self.cp, false));
+        } else {
             // A missing placement or technology tree skips the engine entirely.
             if let Some(outer) = self.strategy_scope.take() {
                 trace_manager(&self.cp, outer);
@@ -1581,9 +1626,8 @@ impl<'t> Update<'t> {
     ) -> Option<TurnPause> {
         let cp = &self.cp;
         match action {
-            ops::TurnAction::InitialRegroup => regroup(cp),
             ops::TurnAction::Civilization(path) => return Some(TurnPause::Civilization(path)),
-            ops::TurnAction::Regroup => update_groups(cp),
+            ops::TurnAction::Regroup => self.groups.as_mut().expect("prepared resources").apply(cp),
             ops::TurnAction::Engine { .. } => {
                 if let Some(strategy) = &mut self.strategy {
                     if !strategy.issue(cp) {
