@@ -77,35 +77,130 @@ impl ProjectileOrder {
         };
         Some(order.begin(world, actor))
     }
+}
 
-    pub(super) fn launch(self, owner: &dyn GameWorld, at: Ge3DPoint) -> Option<()> {
-        use std::ops::ControlFlow::{Break, Continue};
-        let key = match self {
-            Self::Drop { part, .. } => part,
-            Self::Meteor { key, .. } => key,
+/// Creation notifications, SetOwner, replacing a goal and SetLocation can
+/// all reenter gameplay. Carry keys and copied orders across those boundaries.
+pub(super) enum Launch {
+    Meteor {
+        part: u64,
+        class: u64,
+        point: Ge3DPoint,
+        retained: Option<crate::ids::UnitId>,
+    },
+    Drop {
+        unit: u64,
+        class: u64,
+        target: u64,
+    },
+    Install(ProjectileOrder),
+    Fly(ProjectileOrder),
+    #[cfg(not(test))]
+    Orient(ProjectileOrder),
+}
+
+enum Event {
+    Creation(Launch),
+    Attached(ProjectileOrder, u64),
+    Replace(ProjectileOrder, crate::units::goals::PendingCombatOrder),
+    Launched(ProjectileOrder),
+    #[cfg(not(test))]
+    Tile(ProjectileOrder, ee_base::math::types::GeTransformation),
+}
+
+impl Launch {
+    fn advance(self, world: &mut crate::World, at: Ge3DPoint) -> Option<Event> {
+        let order = match self {
+            Self::Meteor { part, class, point, retained } => {
+                use crate::world::effects::{EffectPlace, EffectRequest};
+                let source = retained.map_or(StepUnit::ComplexOf(part), StepUnit::Retained);
+                return UnitStep::with_world(world, source, |step| {
+                    let key = step.key?;
+                    let actor = step.handle;
+                    if retained.is_none() {
+                        let graphic_effect =
+                            step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
+                        if graphic_effect != 0 {
+                            let place =
+                                EffectPlace::Unit { unit: actor, keeps_unit: false, tag_point: 0, goal_index: 0 };
+                            step.world.emit_effect(EffectRequest { graphic_effect, place });
+                        }
+                        if step.world.has_outputs() {
+                            return Some(Event::Creation(Self::Meteor { part, class, point, retained: Some(key) }));
+                        }
+                    }
+                    let launcher = step.world.unit_classes().id_of_handle(class);
+                    step.world.units_mut().get_mut(key)?.complex.mLauncherClass = launcher;
+                    Some(Event::Attached(ProjectileOrder::Meteor { key, actor, point }, actor))
+                });
+            }
+            Self::Drop { unit, class, target } => {
+                let part = UnitStep::for_tick(world, unit).key?;
+                let id = Dropped(part).complex(world)?;
+                let launcher = world.unit_classes().id_of_handle(class);
+                let complex = world.units_mut().get_mut(id)?;
+                complex.complex.mLauncherClass = launcher;
+                return Some(Event::Attached(ProjectileOrder::Drop { part, target }, complex.as_handle()));
+            }
+            Self::Install(order) => {
+                let pending = order.begin(world)?;
+                if pending.needs_callback() || world.has_outputs() {
+                    return Some(Event::Replace(order, pending));
+                }
+                order
+            }
+            Self::Fly(order) => order,
+            #[cfg(not(test))]
+            Self::Orient(order) => {
+                let ProjectileOrder::Meteor { key, .. } = order else { unreachable!() };
+                let pose = super::calamity_meteor::orient(UnitStep::retained(world, key), at.z)?;
+                return Some(Event::Tile(order, pose));
+            }
         };
-        let mut installing = true;
+        match order {
+            ProjectileOrder::Drop { part, .. } => Dropped(part).launch(world, at),
+            ProjectileOrder::Meteor { key, .. } => {
+                super::calamity_meteor::set_speed(UnitStep::retained(world, key), 1.)?.complex.mProjectileStart = at
+            }
+        }
+        Some(Event::Launched(order))
+    }
+
+    pub(super) fn run(mut self, owner: &dyn GameWorld, at: Ge3DPoint) -> Option<ProjectileOrder> {
+        #[cfg(not(test))]
+        use crate::units::{cu_body::game::Game, u12a_small, uu_body};
         loop {
-            let phase = UnitStep::with_world(owner, StepUnit::Retained(key), |step| {
-                if installing {
-                    let pending = self.begin(step.world)?;
-                    if pending.needs_callback() || step.world.has_outputs() {
-                        return Some(Continue(pending));
+            self = match owner.update(|world| self.advance(world, at))? {
+                Event::Creation(next) => next,
+                Event::Attached(order, actor) => {
+                    #[cfg(test)]
+                    {
+                        assert_ne!(actor, 0);
+                        return Some(order);
+                    }
+                    #[cfg(not(test))]
+                    {
+                        u12a_small::set_owner(&mut Game::for_owner(owner), actor, actor);
+                        Self::Install(order)
                     }
                 }
-                match self {
-                    Self::Drop { part, .. } => Dropped(part).launch(step.world, at),
-                    Self::Meteor { .. } => super::calamity_meteor::set_speed(step, 1.)?.complex.mProjectileStart = at,
-                }
-                Some(Break(()))
-            })?;
-            match phase {
-                Continue(pending) => {
-                    installing = false;
+                Event::Replace(order, pending) => {
                     pending.finish(owner);
+                    Self::Fly(order)
                 }
-                Break(()) => return Some(()),
-            }
+                #[cfg(not(test))]
+                Event::Launched(order @ ProjectileOrder::Meteor { actor, .. }) => {
+                    u12a_small::set_location(&mut Game::for_owner(owner), actor, [at.x, at.y, at.z], true);
+                    Self::Orient(order)
+                }
+                Event::Launched(order) => return Some(order),
+                #[cfg(not(test))]
+                Event::Tile(order, pose) => {
+                    let ProjectileOrder::Meteor { actor, .. } = order else { unreachable!() };
+                    uu_body::game::update_tile(owner, actor, &pose.m);
+                    return Some(order);
+                }
+            };
         }
     }
 }
@@ -116,22 +211,10 @@ pub(super) fn perform(
     links: &EeCalamityLinks,
     class: &super::calamity_class::ClassSnapshot,
 ) {
-    use crate::units::{cu_body::game::Game, u12a_small, uck_dispatch};
+    use crate::units::uck_dispatch;
 
     let Some((created, drop)) = uck_dispatch::game::create_drop(owner, links, class.unit_class) else { return };
-    let unit = created.unit;
-    let Some((dropped, complex)) = UnitStep::with_world(owner, unit, |step| {
-        let dropped = Dropped(step.key?);
-        let id = dropped.complex(step.world)?;
-        let launcher = step.world.unit_classes().id_of_handle(created.class);
-        let complex = step.world.units_mut().get_mut(id)?;
-        complex.complex.mLauncherClass = launcher;
-        Some((dropped, complex.as_handle()))
-    }) else {
-        return;
-    };
-    u12a_small::set_owner(&mut Game::for_owner(owner), complex, complex);
-    let _ = ProjectileOrder::Drop { part: dropped.0, target: drop.target }.launch(owner, drop.at);
+    let _ = Launch::Drop { unit: created.unit, class: created.class, target: drop.target }.run(owner, drop.at);
 }
 
 #[cfg(test)]
@@ -174,7 +257,7 @@ mod tests {
     #[test]
     fn a_retired_complex_link_skips_allocation_but_a_rebound_link_uses_the_current_actor() {
         let mut world = crate::World::new();
-        let (part, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (part, handle_part) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (first, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(first);
         world.goals_mut().enable_fixture_orders();
@@ -188,7 +271,9 @@ mod tests {
         crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(second).unwrap(), 1);
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let at = Ge3DPoint::new(1., 2., 3.);
-        attack.launch(owner, at).unwrap();
+        let rebound = Launch::Drop { unit: handle_part, class: 0, target: 0 }.run(owner, at);
+        assert!(matches!(rebound,Some(ProjectileOrder::Drop{part:key,..}) if key==part));
+        Launch::Install(attack).run(owner, at).unwrap();
         owner.inspect(|world| {
             let row = world.units().get(second).unwrap();
             assert_eq!(row.complex.mProjectileStart, at);
