@@ -26,6 +26,7 @@ struct Group {
     owner: PlayerId,
     animal: [u32; 23],
     serial: u32,
+    graze_bound: bool,
     area: Vec<u8>,
     // Player and animal handles cleared. Media values are source tags.
     fields: EeHerdFields,
@@ -120,6 +121,10 @@ impl Herds {
         self.counter != 0 || !self.groups.is_empty()
     }
 
+    pub(super) fn seats(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        self.groups.iter().map(|g| g.owner)
+    }
+
     pub(super) fn targets(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
         self.groups.iter().flat_map(Group::targets)
     }
@@ -184,7 +189,8 @@ impl Herds {
                 }
                 f.mPlayer = 0;
                 f.mAnimal = 0;
-                groups.push(Group { owner, animal: animal(data), serial, area, fields: f });
+                let graze_bound = terrain.is_some_and(|t| t.tables().area(f.mGrazeAreaID) != 0);
+                groups.push(Group { owner, animal: animal(data), serial, graze_bound, area, fields: f });
             }
         }
         if seen.len() != world.areas().herd_count()
@@ -258,8 +264,16 @@ impl Herds {
         {
             return Err("destination herds occupied");
         }
+        let serials = self.groups.iter().map(|g| g.serial).filter(|&id| id != 0).collect::<BTreeSet<_>>();
         for group in &self.groups {
             group.check(world, archive)?;
+            // A missing graze area falls back to the unit's tile, which
+            // changes both the next goal and the random draws it consumes.
+            let graze = group.fields.mGrazeAreaID;
+            let bound = serials.contains(&graze) || search_terrain(world).is_some_and(|t| t.tables().area(graze) != 0);
+            if bound != group.graze_bound {
+                return Err("herd graze area mismatch");
+            }
             if group.serial != 0
                 && search_terrain(world).is_none_or(|t| t.tables().areas.iter().any(|e| e.serial == group.serial))
             {
@@ -327,7 +341,7 @@ impl Herds {
             let f = &group.fields;
             file.write_u16(f.mID)?;
             file.write_u16(f.mContinent)?;
-            file.write_u8(u8::from(f.mBreeds) | u8::from(f.mIsActive) << 1)?;
+            file.write_u8(u8::from(f.mBreeds) | u8::from(f.mIsActive) << 1 | u8::from(group.graze_bound) << 2)?;
             for v in [
                 f.mBounds2.mBottom,
                 f.mBounds2.mLeft,
@@ -387,7 +401,7 @@ impl Herds {
             }
             let mut f = EeHerdFields { mID: file.read_u16()?, mContinent: file.read_u16()?, ..Default::default() };
             let flags = file.read_u8()?;
-            if flags > 3 {
+            if flags > 7 {
                 return Err(Failed);
             }
             f.mBreeds = flags & 1 != 0;
@@ -445,7 +459,7 @@ impl Herds {
             let mut area = vec![0; size];
             file.read_value(&mut area)?;
             let serial = cm_io::herd_serial(&area).ok_or(Failed)?;
-            groups.push(Group { owner, animal, serial, area, fields: f });
+            groups.push(Group { owner, animal, serial, graze_bound: flags & 4 != 0, area, fields: f });
         }
         Ok(Self { counter, groups })
     }

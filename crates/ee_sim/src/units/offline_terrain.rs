@@ -417,7 +417,7 @@ impl<'a> TerrainArchive<'a> {
     /// the same borrow that supplies the terrain before omitting those lists.
     pub fn save_with_units(world: &World, units: &UnitArchive) -> Result<Vec<u8>> {
         let occupied = units.placement_dimensions().is_some();
-        if occupied && units.recapture(world)? != *units {
+        if (occupied || world.areas().herd_count() != 0) && units.recapture(world)? != *units {
             return Err("occupied terrain requires a matching full unit archive");
         }
         Self::save_grid(world, Some(units))
@@ -698,6 +698,7 @@ impl<'a> TerrainArchive<'a> {
             || world.map().is_some()
             || world.path_manager.is_some()
             || !world.areas().is_empty()
+            || world.areas().herd_count() != 0
         {
             return Err("terrain destination already in use");
         }

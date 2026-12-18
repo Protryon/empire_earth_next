@@ -229,6 +229,7 @@ impl UnitArchive {
         }
         if self.player.is_some_and(|id| !seats[id.index()])
             || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+            || self.herds.seats().any(|id| !seats[id.index()])
             || self.patrols.seats().any(|id| !seats[id.index()])
             || self.selections.seats().any(|id| !seats[id.index()])
         {

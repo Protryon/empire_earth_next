@@ -747,7 +747,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             herd.mTarget = NO_UNIT;
             herd.mRadiusSquared = 25;
             herd.mHuntTime = 114;
-            herd.mGrazeAreaID = 0;
+            herd.mGrazeAreaID = 75;
             herd.mMaxUnits = 9;
             herd.mBirthTimer = 54321;
             herd.mBounds2.mTop = -2;
