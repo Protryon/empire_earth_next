@@ -733,7 +733,7 @@ fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture()
             })
             .unwrap()
     };
-    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.push(7);
+    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items.push(7);
     let crate::scenario::objeval::Evaluation { start: snapshot, scan, boundary, inputs } = start(&mut world, Some(51));
     assert_eq!(inputs, 1);
     assert_eq!(scan.area, snapshot.fields.mArea);
