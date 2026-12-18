@@ -126,8 +126,8 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let first = owner.update(|world| {
         let store = world.scenario_mut();
         assert!(release.resume(store).is_none());
-        let step = startup.resume(store).expect("empty media scan starts replay");
-        assert_eq!(store.manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
+        let step = startup.resume(world).expect("empty media scan starts replay");
+        assert_eq!(world.scenario().manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
         step
     });
     startup.apply(first);
@@ -143,7 +143,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         fields.mIsOn = true;
         store.manager_mut(id).unwrap().lists.list_mut(Pending).push(appended);
     });
-    while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
+    while let Some(step) = owner.update(|world| startup.resume(world)) {
         startup.apply(step);
     }
     assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);

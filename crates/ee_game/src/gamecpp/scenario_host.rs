@@ -332,7 +332,7 @@ pub(crate) fn prepare_and_apply_pending(
     if prepare {
         release_media(owner, startup.prepare_media());
     }
-    while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world.scenario_mut())) {
+    while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world)) {
         startup.apply(step);
     }
 }

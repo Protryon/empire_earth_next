@@ -1872,11 +1872,17 @@ impl<'w> ScenarioContext<'w> {
     /// shuffling. Published games use the player links, standalone sessions
     /// use the controller kind installed on each simulation player.
     pub(super) fn player_choice(self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
-        use super::condition::PlayerChoice;
         if self.offline.is_some() {
-            return self.records(|r| PlayerChoice::installed(r.world, kind));
+            return self.records(|r| r.player_choice(kind));
         }
         published_choice(self.view, kind)
+    }
+    pub(super) fn player_choice_in(
+        self,
+        world: &crate::World,
+        kind: super::condition::PlayerSelector,
+    ) -> super::condition::PlayerChoice {
+        ScenarioRecords { world, view: self.view, offline: self.offline }.player_choice(kind)
     }
     pub fn players(self) -> usize {
         if self.offline.is_some() {
@@ -1886,12 +1892,6 @@ impl<'w> ScenarioContext<'w> {
     }
     pub(super) fn roster_slot(self, index: usize) -> Option<RosterSlot> {
         RosterSlot::select(self.view, self.offline.is_some(), index)
-    }
-    pub fn player(self, index: usize) -> Option<u64> {
-        match self.roster_slot(index)? {
-            RosterSlot::Published(handle) => Some(handle),
-            slot @ RosterSlot::Installed(_) => self.records(|r| slot.resolve(r.world)),
-        }
     }
     pub fn time_of_day(self) -> f32 {
         self.offline
