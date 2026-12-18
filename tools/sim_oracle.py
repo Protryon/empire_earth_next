@@ -447,10 +447,13 @@ def native(a):
     data = a.data_root.resolve() if a.data_root else build / "data-root" / "Data"
     saves = [build / "rust_oracle" / f"{a.name}-{setting}" / f"save-2-{second}.ees"
              for second in (1000, 1900) for setting in ("oracle", "late", "space", "next")]
-    for path in [data / "ai" / "ais.json", *saves]:
+    if a.batches < 1:
+        sys.exit("native: --batches must be positive")
+    for path in [data / "ai" / "ais.json", *saves, *(save.with_name("ct-2.txt") for save in saves)]:
         if not path.is_file():
             sys.exit(f"native: missing {path}")
-    env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data))
+    env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
+               EE_SIM_NATIVE_BATCHES=str(a.batches))
     env.setdefault("CARGO_TARGET_DIR", str(ROOT / "build" / "rust"))
     cmd = ["cargo", "test", "--locked", "-p", "ee_sim", "--test", "standalone_native_terrain", "--", "--nocapture"]
     # A renamed, filtered or skipped fixture must never produce a green archive check.
@@ -466,7 +469,7 @@ def native(a):
             return 1
     if seen != [str(path).encode() for path in saves]:
         sys.exit(f"native: expected all {len(saves)} saves in order, saw {len(seen)}")
-    print(f"native: PASS ({len(saves)} saves)")
+    print(f"native: PASS ({len(saves)} saves) through {a.batches} communications ticks per save")
     return 0
 
 
@@ -490,6 +493,7 @@ def main():
     n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
     n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
+    n.add_argument("--batches", type=int, default=2, help="consecutive packet-free communications ticks per save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")
     s.add_argument("name")

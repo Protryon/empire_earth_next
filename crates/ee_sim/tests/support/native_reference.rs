@@ -28,16 +28,22 @@ fn sidecar(path: &Path) -> Option<PathBuf> {
 
 /// Other save names and missing sidecars are valid for setup-only tests.
 /// When a continued trace exists, never silently skip an unmatched save.
-pub fn first_ct(path: &Path, saved: &EeUnitsPhysicsSaved, speed: f32) -> Result<Option<Expected>, String> {
+pub fn continued(
+    path: &Path,
+    saved: &EeUnitsPhysicsSaved,
+    speed: f32,
+    count: usize,
+) -> Result<Option<Vec<Expected>>, String> {
     let Some(log) = sidecar(path) else { return Ok(None) };
     let text = match std::fs::read_to_string(&log) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", log.display())),
     };
-    expected(&text, saved, speed).map(Some).map_err(|error| format!("{}: {error}", log.display()))
+    expected(&text, saved, speed, count).map(Some).map_err(|error| format!("{}: {error}", log.display()))
 }
 
+#[derive(Clone, Copy)]
 struct Row {
     ct: u32,
     pt: u32,
@@ -86,40 +92,48 @@ fn row(line: &str) -> Option<Row> {
     Some(Row { ct, pt, tick, ms, rng, oos, units, ai, inputs })
 }
 
-fn expected(text: &str, saved: &EeUnitsPhysicsSaved, speed: f32) -> Result<Expected, &'static str> {
+fn expected(text: &str, saved: &EeUnitsPhysicsSaved, speed: f32, count: usize) -> Result<Vec<Expected>, &'static str> {
     if saved.mTicksToProcess != 0 || saved.mNumTicksDone != saved.mCurrentTick {
         return Err("save has outstanding physics ticks");
     }
     let mut rows = text.lines().filter(|line| !line.trim().is_empty()).map(row);
-    let at = rows
+    let mut at = rows
         .find(|row| row.as_ref().is_none_or(|r| r.pt >= saved.mNumTicksDone))
         .flatten()
         .ok_or("missing or malformed saved CT")?;
     if (at.pt, at.tick, at.ms) != (saved.mNumTicksDone, saved.mCurrentTick, saved.mGameTime) {
         return Err("continued trace does not match save time");
     }
-    let next = rows.next().flatten().ok_or("missing or malformed next CT")?;
-    if at.ct.checked_add(1) != Some(next.ct) || next.pt != next.tick || next.ms <= at.ms {
-        return Err("nonconsecutive continued trace");
+    if count == 0 {
+        return Err("empty native continuation");
     }
-    if next.inputs != at.inputs {
-        return Err("first CT needs a packet tape");
+    let mut batches = Vec::new();
+    for _ in 0..count {
+        let next = rows.next().flatten().ok_or("missing or malformed next CT")?;
+        if at.ct.checked_add(1) != Some(next.ct) || next.pt != next.tick || next.ms <= at.ms {
+            return Err("nonconsecutive continued trace");
+        }
+        if next.inputs != at.inputs {
+            return Err("continued CT needs a packet tape");
+        }
+        let ticks = next
+            .pt
+            .checked_sub(at.pt)
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|&n| n != 0)
+            .ok_or("invalid physics batch length")?;
+        let ticks_per_second = saved.restored_tick_rate(speed);
+        let speed_divisor = u8::try_from(ticks_per_second).ok().filter(|&n| n != 0).ok_or("invalid saved rate")?;
+        batches.push(Expected {
+            ct: next.ct,
+            loaded: at.sample(),
+            resumed: next.sample(),
+            header: TickHeader { inputs: 0, ticks, speed_divisor },
+            ticks_per_second,
+        });
+        at = next;
     }
-    let ticks = next
-        .pt
-        .checked_sub(at.pt)
-        .and_then(|n| u8::try_from(n).ok())
-        .filter(|&n| n != 0)
-        .ok_or("invalid physics batch length")?;
-    let ticks_per_second = saved.restored_tick_rate(speed);
-    let speed_divisor = u8::try_from(ticks_per_second).ok().filter(|&n| n != 0).ok_or("invalid saved rate")?;
-    Ok(Expected {
-        ct: next.ct,
-        loaded: at.sample(),
-        resumed: next.sample(),
-        header: TickHeader { inputs: 0, ticks, speed_divisor },
-        ticks_per_second,
-    })
+    Ok(batches)
 }
 
 #[cfg(test)]
@@ -145,7 +159,7 @@ mod tests {
         assert_eq!(sidecar(Path::new("oracle/save-2-1000.ees")), Some(PathBuf::from("oracle/ct-2.txt")));
         assert_eq!(sidecar(Path::new("save-x-1000.ees")), None);
         assert_eq!(
-            expected(LOG, &clock(), 2.5).unwrap(),
+            expected(LOG, &clock(), 2.5, 1).unwrap().remove(0),
             Expected {
                 ct: 1144,
                 loaded: NativeSample {
@@ -173,13 +187,25 @@ mod tests {
     }
 
     #[test]
+    fn continuation_validates_every_boundary_and_batch_size() {
+        let trace = format!("{LOG}CT 1145 pt=16028 tick=16028 ms=1001750 rng=5f211294 oos=4a6fa8fd units=230/b2802574 ai=38ce3254 inputs=3\n");
+        let batches = expected(&trace, &clock(), 2.5, 2).unwrap();
+        assert_eq!(batches[0].resumed, batches[1].loaded);
+        assert_eq!(batches[1].header.ticks, 12);
+        assert!(expected(&trace, &clock(), 2.5, 3).is_err());
+        assert!(expected(&trace.replace("1145", "1146"), &clock(), 2.5, 2).is_err());
+        assert!(expected(&trace.replace("inputs=3\n", "inputs=4\n"), &clock(), 2.5, 2).is_err());
+        assert!(expected(&trace, &clock(), 2.5, 0).is_err());
+    }
+
+    #[test]
     fn rejects_unmatched_ticks_missing_packets_and_malformed_rows() {
         for (from, to) in
             [("1000125", "1000126"), ("1144", "1145"), ("16016", "16516"), ("70c4b58b", "?"), ("inputs=3", "inputs=4")]
         {
-            assert!(expected(&LOG.replacen(from, to, 1), &clock(), 2.5).is_err());
+            assert!(expected(&LOG.replacen(from, to, 1), &clock(), 2.5, 1).is_err());
         }
-        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5).is_err());
-        assert!(expected(LOG, &clock(), 0.).is_err());
+        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, 1).is_err());
+        assert!(expected(LOG, &clock(), 0., 1).is_err());
     }
 }

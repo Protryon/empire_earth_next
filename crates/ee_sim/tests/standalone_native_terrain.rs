@@ -620,7 +620,12 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         assert_eq!(&ready, chain);
         assert_eq!(&lists, steps);
         let mut session = prepared.into_session(Default::default()).unwrap();
-        if let Some(expected) = native_reference::first_ct(path, &clock.saved_physics(), header.speed).unwrap() {
+        let required = std::env::var("EE_SIM_NATIVE_BATCHES").ok().map(|s| s.parse::<usize>().unwrap());
+        let trace =
+            native_reference::continued(path, &clock.saved_physics(), header.speed, required.unwrap_or(1)).unwrap();
+        assert!(trace.is_some() || required.is_none(), "missing continuation for {}", path.display());
+        let mut replies = ee_sim::ai::llm::ReplyReplay::default();
+        for expected in trace.into_iter().flatten() {
             assert_eq!(
                 session.sample(),
                 expected.loaded,
@@ -628,7 +633,6 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 expected.ct,
                 path.display()
             );
-            let mut replies = ee_sim::ai::llm::ReplyReplay::default();
             for index in 0..expected.header.ticks {
                 let mut messages = [];
                 let batch = (index == 0).then_some(ee_sim::units::tick_driver::offline::Batch {
@@ -650,7 +654,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             assert_eq!(
                 session.sample(),
                 expected.resumed,
-                "first continued communications tick {} in {}",
+                "continued communications tick {} in {}",
                 expected.ct,
                 path.display()
             );
