@@ -207,7 +207,10 @@ pub mod game {
             );
         }
         fn copy_selection(&mut self, index: u32) {
-            v::copy_selection(self.scene, index)
+            let mut pending = None;
+            while let Some(last) = self.transition(|state| state.copy_selection(index as usize, &mut pending)) {
+                last.finish(self.scene.owner());
+            }
         }
     }
     impl objeval::ObjectHost for EeScenarioHost<'_> {

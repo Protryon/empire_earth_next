@@ -289,3 +289,34 @@ fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
     assert_eq!(world.units().get(unit).unwrap().complex.mCloaked, 20);
     assert_eq!(world.units().get(other).unwrap().complex.mCloaked, 7);
 }
+
+#[test]
+fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
+    use crate::world::{Player, Unit};
+    let Fixture { mut world, id } = Fixture::default();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::new(Player::new()));
+    world.initialize_player_groups(slot);
+    let links = &world.player(slot).unwrap().objects;
+    let (active, selected) = (links.mActiveGroup.raw() as u64, links.mSelectedGroup.raw() as u64);
+    let (old, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    world.groups_mut().get_raw_mut(selected).unwrap().units.push(handle);
+    let mut pending = None;
+    assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_some());
+    assert!(pending.is_some());
+    assert_eq!(world.units().holders(old), Some(0));
+
+    // The final release retired the unit and replaced the seat. Finish
+    // the already selected pair, reading the source after that callback.
+    world.units_mut().remove(old);
+    let (added, member) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    world.groups_mut().get_raw_mut(active).unwrap().units.push(member);
+    let _previous = world.set_player(slot, Box::new(Player::new()));
+    world.initialize_player_groups(slot);
+    assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_none());
+    assert!(pending.is_none());
+    assert_eq!(world.groups().get_raw(selected).unwrap().units, [member]);
+    assert_eq!(world.units().holders(added), Some(2));
+    let next = world.player(slot).unwrap().objects.mSelectedGroup.raw() as u64;
+    assert!(world.groups().get_raw(next).unwrap().units.is_empty());
+}

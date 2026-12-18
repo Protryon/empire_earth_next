@@ -456,10 +456,13 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     fixture_scene(Some(view)).records(|records| {
         assert!(records.current_lists().manager().is_none());
         assert!(records.lists().manager().is_some());
-        assert!(records.selection(0).is_none());
-        assert!(records.selection(1).is_some());
         assert_eq!(records.endpoints([None, Some(u32::MAX)]), [None; 2]);
         assert!(records.geography().tile(-1, -1).is_none());
+    });
+    fixture_scene(Some(view)).edit(|edit| {
+        let state = edit.transition(manager);
+        assert!(state.selection(0).is_none());
+        assert!(state.selection(1).is_some());
     });
     use crate::scenario::store::{ScenarioLists, ScenarioStore};
     let mut current = ScenarioStore::default();

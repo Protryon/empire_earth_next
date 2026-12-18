@@ -1809,14 +1809,14 @@ impl SelectionSource {
 
 /// Only the previous selection is frozen. Releasing an old reference can
 /// reenter gameplay and change the source membership before the copy.
-pub(super) struct SelectionCopy {
+pub(crate) struct SelectionCopy {
     pub(super) target: G,
     pub(super) source: G,
     pub(super) previous: std::vec::IntoIter<u64>,
 }
 
 impl SelectionCopy {
-    fn prepare(world: &World, target: G, source: G) -> Self {
+    pub(crate) fn prepare(world: &World, target: G, source: G) -> Self {
         Self { target, source, previous: units(world, target).into_iter() }
     }
 
@@ -1825,7 +1825,7 @@ impl SelectionCopy {
         Self::prepare(world, groups.selected as G, groups.active as G)
     }
 
-    pub(super) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
+    pub(crate) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
         for old in self.previous.by_ref() {
             if let Some(last) = super::cu_records::FinalRelease::take(world, old) {
                 return Some(last);

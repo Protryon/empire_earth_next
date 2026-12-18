@@ -24,6 +24,35 @@ impl<'a, 'view> Transition<'a, 'view> {
         self.world.scenario_mut().manager_mut(self.manager).expect("live cinematic manager")
     }
 
+    /// A published slot can refer to a staged player. Require that its
+    /// allocation still belongs to this world before following group links.
+    pub(super) fn selection(&self, index: usize) -> Option<[crate::units::player_objects::SelectedGroupHandle; 2]> {
+        let player = match self.view {
+            Some(view) => self.world.player_by_handle(view.player(index)?.handle())?,
+            None => self.world.player(crate::ids::PlayerId::from_index(index)?)?,
+        };
+        Some([player.objects.mSelectedGroup, player.objects.mActiveGroup])
+    }
+
+    /// A last reference can run gameplay. Keep the original pair across
+    /// those callbacks but read the active membership only after release.
+    pub(super) fn copy_selection(
+        &mut self,
+        index: usize,
+        pending: &mut Option<crate::units::group_obj::SelectionCopy>,
+    ) -> Option<crate::units::FinalRelease> {
+        let mut copy = match pending.take() {
+            Some(copy) => copy,
+            None => {
+                let [selected, active] = self.selection(index)?;
+                crate::units::group_obj::SelectionCopy::prepare(self.world, selected.cast(), active.cast())
+            }
+        };
+        let last = copy.advance(self.world)?;
+        *pending = Some(copy);
+        Some(last)
+    }
+
     fn prepare_end(&mut self, request: EndRequest) -> Option<(f32, bool)> {
         if let EndRequest::AfterDialogue(effect) = request {
             // The display belongs to the published manager. The timed entry
