@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 264, 2026-12-18. Simulation checkpoint `423f5c3698`. Fetch `origin/rust`
+Round 266, 2026-12-18. Simulation checkpoint `d523d89e6b`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -188,6 +188,7 @@ removed from the count before measuring round 65.
 | 259–260 (`d140759095`) | 0 | 0 | 0 | 0 | 0 |
 | 261–262 (`1bd31cc0da`) | 0 | 0 | 0 | 0 | 0 |
 | 263–264 (`423f5c3698`) | 0 | 0 | 0 | 0 | 0 |
+| 265–266 (`d523d89e6b`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -674,6 +675,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 259–260 | 24 | 47 | 71 | 1,127 |
 | 261–262 | 24 | 47 | 71 | 1,127 |
 | 263–264 | 23 | 47 | 70 | 1,127 |
+| 265–266 | 23 | 47 | 70 | 1,127 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1967,6 +1969,25 @@ Boarding and flee geometry use the same player
 and unit records as the action that needs them. Traced draws and line
 checks still have to return control without retaining a World borrow.
 
+## Rounds 265–266
+
+The [Learning campaign check](ee-sim-native-replay.md#campaign-reload-and-portable-continuation)
+exposed three independent assumptions in the standalone runner. Read the
+tile runs forward after the roster and validate the remaining chat and
+blink fields. Seek by PT 546 even though the saved clock reads tick 591.
+Keep the inactive third seat pending until activation. EEAI v6 admits an
+absent unit layer only for an inactive computer that has never started.
+Versions 1–5 still require a populated unit block.
+
+A separate bug affected the game. Reloading the first Learning save read
+the saved Lua memory and then discarded it because the game options
+retained the scenario load type. On the first scheduled update at 21,037
+ms, player 2 missed a gather order. Its acknowledgement would have drawn
+one random number before the scenario's two object shuffles. Unit and AI
+checksums alone missed the difference. Pass the archive source through
+startup so only fresh starts reset engines. Preserve the saved RNG stream
+without adding compensating draws.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2028,6 +2049,18 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
+**Rounds 265–266 evidence.** The Linux workspace gate passed 10,109 tests
+with eight ignored. Linux simulation tests passed 5,695 with
+one ignored. All eight skirmish saves passed the portable checks at the
+first advancing batch and resumed at batch 16 through batch 19. The
+unsafe ratchet, 23 scanner tests and oracle self-tests passed.
+Linux release `d523d89e6b` matched all 3,700 RNG trace lines from the
+original 20-second save to 80 seconds in Learning #0 on seed 2. Both the
+original and a fresh save passed the three-way trace check for 114
+communications ticks each, including portable restoration and an exact
+immediate resave. The editor passed 9,358 lines. Windows x64 cross-target
+Clippy passed. No native Windows execution was performed.
+
 **Rounds 263–264 evidence.** At `423f5c3698`, all eight saves passed
 `--resume-portable --checkpoint-at 16 --batches 19`. This includes
 byte-identical immediate resaves and three subsequent batches per tape.
@@ -2037,7 +2070,10 @@ queued projectile fix and passed on `423f5c3698`.
 The Linux simulation suite passed 5,693 with one ignored. The Linux
 workspace gate passed 10,106 with eight ignored, including both standalone
 4,096-tick fixtures. Release gameplay, LAN, editor, the 2,100-second
-save and all 28 scenario launches passed. Linux simulation
+save and all 28 scenario launches passed. The five-setting save/load
+matrix matched to the end for all ten saves. The round 264 release matched
+all 662 C++ digests across 12 seed-2 profiles and all 451 additional
+records compared with round 159. Linux simulation
 Clippy, Windows x64 cross-target workspace Clippy and the unsafe ratchet
 passed. The round 262 release also passed LAN, all 28 scenarios and all
 ten save/load comparisons. All 12 seed-2 profiles on the round 262

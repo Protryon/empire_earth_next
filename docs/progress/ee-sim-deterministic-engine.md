@@ -6,13 +6,13 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 264
+## Current implementation through round 266
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns the continent manager, active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. World owns the authoritative clock. Retained readers sample a published copy. | Complete the live command, AI and scenario paths without game services. |
-| Restoration | The [native runner](ee-sim-native-replay.md) can save after advancing a loaded match, rebuild a fresh world and continue from the same input tape. | Expand coverage to more seeds, later checkpoint positions, campaign saves and ordered events. Unsupported state must fail explicitly. |
+| Restoration | The [native runner](ee-sim-native-replay.md) can save after advancing a loaded match, rebuild a fresh world and continue from the same input tape. The first Learning save exercises a dormant computer and a nonzero starting clock. | Expand coverage to more seeds, later checkpoint positions, additional campaigns and ordered events. Unsupported state must fail explicitly. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
 
