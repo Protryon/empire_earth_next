@@ -1469,8 +1469,11 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
             }),
         );
     }
-    let mut file = vec![Item::U32(2)];
-    for (id, count) in [(3, 9), (7, 10)] {
+    // Two valid searches share the same saved ID. Only the first
+    // transfers a reference to the waiting group. The other retains
+    // just the node's reference until the pool is reset.
+    let mut file = vec![Item::U32(3)];
+    for (id, count) in [(3, 9), (7, 10), (7, 10)] {
         let mut search = SavedGraph {
             unit: -1,
             request: Some(RequestRecord { r: EePathRequestRecord { id, ..Default::default() }, ..Default::default() }),
@@ -1493,13 +1496,17 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
     assert!(manager.loaded_graphs.is_empty());
     let stale = batch.searches[0].1;
     let live = batch.searches[1].1;
+    let unmatched = batch.searches[2].1;
     assert_eq!(request::references(owner.as_ref(), stale), Some(1));
     assert_eq!(request::references(owner.as_ref(), live), Some(1));
     manager.resolve_graphs(&mut host, batch);
     assert_eq!(*got.lock().unwrap(), vec![(7, live), (1, 0), (3, 0)]);
     assert_eq!(request::references(owner.as_ref(), stale), None);
-    assert_eq!(manager.auto_paths.len(), 1);
+    let requests: Vec<_> = manager.auto_paths.iter().map(|&id| manager.node(id).request).collect();
+    assert_eq!(requests, [live, unmatched]);
+    assert_eq!(request::references(owner.as_ref(), unmatched), Some(1));
     manager.reset(&mut host);
+    assert_eq!(request::references(owner.as_ref(), unmatched), None);
     assert_eq!(request::references(owner.as_ref(), live), Some(1));
     request::dereference(owner.as_ref(), live);
 }
