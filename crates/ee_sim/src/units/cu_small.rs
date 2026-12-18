@@ -549,11 +549,11 @@ mod tests {
                 has_parent: false,
                 center: Default::default(),
                 lod_count: 0,
-                materials: vec![],
-                lod_indices: vec![],
-                vertex_arrays: vec![],
-                frames: vec![],
-                sub_models: vec![],
+                materials: Default::default(),
+                lod_indices: Default::default(),
+                vertex_arrays: Default::default(),
+                frames: Default::default(),
+                sub_models: Default::default(),
             },
         );
         let id = collision.id();

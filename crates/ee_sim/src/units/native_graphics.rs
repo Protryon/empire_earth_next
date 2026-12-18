@@ -150,7 +150,7 @@ impl World {
         for row in &graphics.rows {
             let mut allocation = GraphicAllocation {
                 record: Default::default(),
-                names: Box::new(Default::default()),
+                names: Box::default(),
                 parts: Default::default(),
             };
             let geometry = if let Some(row) = row {
