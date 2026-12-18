@@ -296,15 +296,18 @@ fn camera_direction(sim_world: &ee_sim::World) -> GeVector {
 }
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
-fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed
-        .visible(&crate::graphics_owner::media().models, &super::rast::game_viewport(), orthographic())
-        .unwrap_or(false)
+fn placed_visible(owner: &crate::sim_world::WorldCell, placed: &ee_render::model_cache::PlacedModel) -> bool {
+    placed.visible(&owner.graphics().media().models, &super::rast::game_viewport(), orthographic()).unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
-fn model_in_view(model: Option<ee_sim::geom::model_handle::ModelHandle>, t: &GeTransformation, scale: f32) -> bool {
-    placed_visible(&ee_render::model_cache::PlacedModel { location: *t, model, scale, frame: 0 })
+fn model_in_view(
+    owner: &crate::sim_world::WorldCell,
+    model: Option<ee_sim::geom::model_handle::ModelHandle>,
+    t: &GeTransformation,
+    scale: f32,
+) -> bool {
+    placed_visible(owner, &ee_render::model_cache::PlacedModel { location: *t, model, scale, frame: 0 })
 }
 
 // ---------------------------------------------------------------------------------------------- the scene
@@ -335,7 +338,7 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, s
 
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
-pub fn release_scene(sim_world: &mut ee_sim::World) {
+pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if !SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -348,7 +351,7 @@ pub fn release_scene(sim_world: &mut ee_sim::World) {
     set_object_count(0);
     unload_ghost_records();
     super::world_read_lock(false);
-    crate::gamecpp::sim_calls::picker_reset();
+    crate::gamecpp::sim_calls::picker_reset(owner);
     SCENE_INITIALISED.store(false, Relaxed);
 }
 
@@ -408,7 +411,7 @@ pub fn letterbox(out: bool, frames: u32) {
 /// TEST ONLY (the renderer's reference scenes, fixture/scene.rs): the frame clocks restarted at time `now` (the
 /// graphics thread's frozen clock): the grid, water, ripple, cloud and sway clocks at 0 and the last frame times at `now`,
 /// so the frames show the same phases whatever the run's history.
-pub fn restart_frame_clocks(now: u32) {
+pub fn restart_frame_clocks(system: &mut ee_render::renderer::system::System, now: u32) {
     *SCENE_LAST.lock().unwrap() = Some(now);
     *TERRAIN_LAST.lock().unwrap() = Some(now);
     with_env(|e| {
@@ -416,7 +419,7 @@ pub fn restart_frame_clocks(now: u32) {
         e.env.cloud_offset = 0.0;
     });
     super::globals::set!(gU4E9330, 0.0);
-    super::rast::scene(|s| {
+    super::rast::scene_in(system, |s| {
         s.restart_terrain_water();
         s.restart_water_time();
     });
@@ -575,7 +578,7 @@ pub fn terrain_setup(
             && owner.terrain_views.read(super::map::map_in(sim_world)).space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
         {
-            load_cliff_textures();
+            load_cliff_textures(&g.renderer().media().textures);
         }
         let need_cliffs = super::map::terrain_in(sim_world).is_space_map()
             && owner.terrain_views.read(super::map::map_in(sim_world)).space_cliff_texture_count() < 1;
@@ -610,7 +613,7 @@ pub fn terrain_setup(
 
 /// LoadCliffTextures: the space-cliff and cliff-edge textures loaded into gU4E8EF0 (16 bits with alpha and MIP
 /// levels, modulated; the renderer's: R4.5b step 5 part 2).
-fn load_cliff_textures() {
+fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) {
     let load = EeGfxTextureLoad {
         pixel_depth: 16,
         mip_levels_to_drop: 0,
@@ -629,7 +632,7 @@ fn load_cliff_textures() {
     };
     let mut textures = CLIFF_TEXTURES.lock().unwrap();
     for name in RO_CLIFF_TEXTURES {
-        textures.push(super::ro_models::load_animated(&name.to_string_lossy(), &load));
+        textures.push(super::ro_models::load_animated(library, &name.to_string_lossy(), &load));
     }
 }
 
@@ -644,10 +647,10 @@ pub fn queue_effects(
     // Release the mesh before replacing the queues, which can reenter rendering.
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
     let resources = session.effect_resources();
-    let models = g.renderer().media().models.clone();
+    let graphics = owner.graphics();
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let token =
-            ee_render::gfx::effect_reads::EffectScope { models: &models, world: scope.token(), session: resources };
+            ee_render::gfx::effect_reads::EffectScope { graphics: &graphics, world: scope.token(), session: resources };
         ee_render::gfx::effect_obj::queues_fill(g, token, &rows, sim_world)
     });
 }
@@ -776,7 +779,7 @@ impl FillHost for GameFill<'_> {
         terrain_in(self.0).mesh_z(x, y)
     }
     fn model_frames(&mut self, object: u64, index: u64) -> u64 {
-        super::gfxops_direct::gobj_frame_count(object as P, index as usize) as u64
+        super::gfxops_direct::gobj_frame_count(&self.0.shared.models, object as P, index as usize) as u64
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         terrain_in(self.0).is_water_tile(x as u32, y as u32)
@@ -1095,7 +1098,7 @@ fn fill_doppelganger_object(
     let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
     let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
-    if object_count() >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
+    if object_count() >= RO_OBJECT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
     let maximum = image.maximum.expect("live image upgrade");
@@ -1123,7 +1126,7 @@ fn fill_doppelganger_object(
     let image = dop::image(owner, d);
     let index = image.animation() as u32;
     let frame = image.frame();
-    let frames = super::gfxops_direct::gobj_frame_count(object, index as usize);
+    let frames = super::gfxops_direct::gobj_frame_count(&owner.shared().models, object, index as usize);
     {
         let head = fill_object_at(out);
         head.scale = shadow_scale;
@@ -1185,7 +1188,7 @@ fn fill_doppelganger_unit(
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
     let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
-    if unit_count() >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
+    if unit_count() >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
     let foundation = image.object.complex_fields().is_some_and(|c| c.mIsFoundation);
@@ -1317,6 +1320,7 @@ fn fill_ghost_records(
 /// A candidate owns the small model snapshot needed by the viewport. Neither
 /// the renderer nor the picker's callbacks need a borrowed simulation unit.
 struct DrawnAsk<'a> {
+    owner: &'a crate::sim_world::WorldCell,
     unit: P,
     scale: f32,
     drawn: &'a mut BTreeSet<P>,
@@ -1341,7 +1345,7 @@ impl DrawnHost for DrawnAsk<'_> {
                     orthographic(),
                 )
             }
-            None => placed_visible(placed),
+            None => placed_visible(self.owner, placed),
         }
     }
 
@@ -1355,7 +1359,7 @@ impl DrawnHost for DrawnAsk<'_> {
             sim_world,
         ) as usize)
         .model(0);
-        model_in_view(model, &t, self.scale)
+        model_in_view(self.owner, model, &t, self.scale)
     }
 }
 
@@ -1404,7 +1408,7 @@ struct DrawnUnit {
 /// Resolve the next part, its draw facts and its physical model together.
 /// A unit whose footprint spans several tiles counts once (`drawn`).
 fn drawn_unit(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     part: Part,
     tile: P,
     drawn: &mut BTreeSet<P>,
@@ -1435,7 +1439,7 @@ fn drawn_unit(
         },
         sim_world,
     )?;
-    let mut ask = DrawnAsk { unit, drawn, scale: facts.scale, physical };
+    let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, physical };
     let visible =
         ee_render::gfx::walk::unit_drawn(&facts, &mut ask, sim_world) && !super::picker::contains(facts.id as u32);
     Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
@@ -1529,7 +1533,7 @@ pub fn fill_render_lists(
         info.picked_unit = 0;
     }
     super::picker::lock_default(true);
-    crate::gamecpp::sim_calls::picker_reset();
+    crate::gamecpp::sim_calls::picker_reset(owner);
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
     for [y, first, last] in rows {
         for x in first..=last {

@@ -50,12 +50,18 @@ pub(crate) fn is_in_game() -> bool {
 /// follow-up events, even if an action replaces or closes the manager.
 pub(crate) struct SettingsSession {
     form: Form,
+    graphics: Option<Arc<ee_render::renderer::system::Graphics>>,
     effects: Option<Arc<ee_sim::world::graphic_effects::GraphicEffects>>,
 }
 
 impl SettingsSession {
     pub(crate) fn new() -> Self {
-        Self { form: Form::model(), effects: super::ui_objects::manager().map(|m| m.session.graphic_effects.clone()) }
+        let manager = super::ui_objects::manager();
+        Self {
+            form: Form::model(),
+            graphics: manager.as_ref().map(|m| m.owner.graphics()),
+            effects: manager.map(|m| m.session.graphic_effects.clone()),
+        }
     }
 }
 
@@ -235,6 +241,12 @@ impl SettingsHost for SettingsSession {
         self.form.op(EE_SCREENS_OP_POP, 0, 0, 0, 0, sim_world);
     }
     fn call(&mut self, op: u32, sim_world: &mut ee_sim::World) {
+        if op == EE_SCREENS_GAME_APPLY_PORT {
+            if let Some(graphics) = &self.graphics {
+                crate::gamecpp::preferences::apply_port(graphics);
+            }
+            return;
+        }
         self.form.op(op, 0, 0, 0, 0, sim_world);
     }
     fn call_with(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {

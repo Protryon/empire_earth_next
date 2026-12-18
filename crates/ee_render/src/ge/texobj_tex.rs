@@ -107,9 +107,6 @@ pub struct TextureStage {
     pub mip_map_bias: f32,
 }
 
-/// The name the DX7 plug-in reads a stage by.
-pub type EeGeTStage = TextureStage;
-
 /// One stage setting (each `SetStage...` setter), with its value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StageSetting {
@@ -316,7 +313,7 @@ mod game_host {
             s.surface().unlock(&mut gx, &mut RawHost)
         }
         fn with_locked_bytes(&self, s: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32)) {
-            let s = s.surface();
+            let mut s = s.surface();
             let bytes_per_row = s.bytes_per_row;
             f(s.locked_bytes(), bytes_per_row);
         }

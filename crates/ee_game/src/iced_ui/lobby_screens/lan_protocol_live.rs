@@ -264,8 +264,22 @@ pub fn lannet_line() -> String {
             .flat_map(|staging| staging.slots.iter())
             .filter(|slot| slot.kind == ee_lobby_api::SlotKind::Human && slot.user.is_some())
             .collect();
+        // Report the launch settings acknowledged by the lobby, including its defaults.
+        // The fixture must wait for those after a click, before cycling the same control again.
+        let settings = state.staging.as_ref().map_or_else(String::new, |room| {
+            let o = crate::lobby::launch::options(&room.settings);
+            format!(
+                " map_size {} resources {} unit_limit {} epoch_end {} variant {} wonders {}",
+                o.map_size.map_or(-1, i64::from),
+                o.resources,
+                o.unit_limit,
+                o.epoch_end,
+                o.variant,
+                o.wonders,
+            )
+        });
         format!(
-            " ingame {} hosting {} found {} direct {} staging {} ready {} chat {} file {} dialog {} launched {}",
+            " ingame {} hosting {} found {} direct {} staging {} ready {} chat {} file {} dialog {} launched {}{settings}",
             u8::from(state.staging.is_some()),
             u8::from(l.lobby.backend().service().hosted_lobby().is_some()),
             l.lobby.found().len(),

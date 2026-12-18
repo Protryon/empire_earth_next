@@ -5,17 +5,9 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::atomic::{AtomicPtr, Ordering};
-
 use super::*;
-use crate::gfx::effect_obj::tests::{setup, take, unused};
+use crate::gfx::effect_obj::tests::{never, setup, take};
 
-static CURRENT: AtomicPtr<EeGfxEffectManager> = AtomicPtr::new(std::ptr::null_mut());
-
-fn current_manager(_: &ee_sim::world::WorldRead<'_>) -> Option<&'static EeGfxEffectManager> {
-    // SAFETY: the test's manager, cleared before it is freed
-    unsafe { CURRENT.load(Ordering::Relaxed).as_ref() }
-}
 fn player_zero(_: &dyn ee_sim::world::game_hooks::GameWorld, _: &ee_sim::World) -> u32 {
     0
 }
@@ -30,20 +22,20 @@ fn world_once() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let w = Box::leak(Box::new(EeGfxManagerWorld {
-            damaged_tick: unused(),
-            current: current_manager,
+            damaged_tick: |_, _, _, _, _, _| never(),
+            current: |_| None,
             goals: EeGfxGoalHost {
                 player_count: player_zero,
                 player: no_units,
-                unit: unused(),
-                goal_count: unused(),
-                goal: unused(),
-                ground: unused(),
+                unit: |_, _, _, _| never(),
+                goal_count: |_, _, _, _, _| never(),
+                goal: |_, _, _, _| never(),
+                ground: |_, _| never(),
             },
-            memory_file: unused(),
-            memory_file_data: unused(),
-            memory_file_rewind: unused(),
-            memory_file_free: unused(),
+            memory_file: || never(),
+            memory_file_data: |_| never(),
+            memory_file_rewind: |_| never(),
+            memory_file_free: |_| never(),
             save_version: SaveVersion::minor(0x100),
         }));
         register_manager_world(w);
@@ -77,7 +69,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -90,7 +82,6 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     ));
     assert!(std::sync::Arc::ptr_eq(session.effect_resources(), &m.session()));
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
-    CURRENT.store(std::ptr::from_ref(&*m).cast_mut(), Ordering::Relaxed);
     // a kind the unit entry does not make: refused, nothing made
     token.graphic(g.id()).set_kind(ee_sim::world::graphic_effects::GraphicKind(0x50));
     let args = EeGfxEffectArgs { graphic_effect: g.id(), ..EeGfxEffectArgs::default() };
@@ -115,7 +106,6 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     assert_eq!(m.count(false), 1);
     m.clear(token.world, sim_world);
     assert_eq!(m.count(false), 0);
-    CURRENT.store(std::ptr::null_mut(), Ordering::Relaxed);
     m.free(token.world, sim_world);
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     take();

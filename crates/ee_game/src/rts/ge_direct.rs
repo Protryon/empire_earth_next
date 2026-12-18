@@ -30,7 +30,8 @@ pub(crate) fn desc(surface: SurfaceShell) -> SurfaceDescription {
 
 /// The surface locked (`lock`) or unlocked through the caller's GX.
 pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: SurfaceShell, lock: bool) {
-    let object = checked(surface).surface();
+    let surface = checked(surface);
+    let mut object = surface.surface();
     if lock {
         object.lock(&mut gx, &mut RawHost);
     } else {
@@ -65,10 +66,6 @@ pub fn raster_debug_mode(_rasterizer: Option<RasterizerId>, _on: bool, _screen: 
 pub fn raster_clear_view(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) {
     let r = rs(rasterizer, screen).view_rectangle();
     rs(rasterizer, screen).clear_black_on(&mut g.gx(), &r);
-}
-/// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
-pub fn raster_clear_rect(rasterizer: Option<RasterizerId>, right: f32, bottom: f32, screen: u32) {
-    rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
 }
 /// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
 pub fn raster_begin(
@@ -133,8 +130,8 @@ pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {
     let surface = checked(surface);
     [surface.logical_size(false), surface.logical_size(true)]
 }
-pub(crate) fn surf_pixels(surface: SurfaceShell) -> Option<Vec<u32>> {
-    crate::graphics_owner::with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
+pub(crate) fn surf_pixels(graphics: &ee_render::renderer::system::Graphics, surface: SurfaceShell) -> Option<Vec<u32>> {
+    graphics.with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
 }
 /// Copy the requested logical region between two live GE surfaces, through the caller's GX.
 pub fn surf_copy(
@@ -218,7 +215,7 @@ pub fn find_in_manager(
 pub fn surf_load_png(mut gx: &mut dyn Gx, surface: Option<SurfaceShell>, file: &TextureFile) -> i32 {
     let Some(surface) = surface else { return 9 };
     file.with_file(|f| {
-        ee_render::openformats::surface_file::load_surface_png(&mut gx, checked(surface).surface(), f)
+        ee_render::openformats::surface_file::load_surface_png(&mut gx, &mut checked(surface).surface(), f)
             .err()
             .unwrap_or(0)
     })
@@ -236,7 +233,7 @@ pub(crate) fn save_capture(
         use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
         let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
-        let _ = save_screenshot(&mut gx, checked(surface).surface(), file, format);
+        let _ = save_screenshot(&mut gx, &mut checked(surface).surface(), file, format);
     }
 }
 

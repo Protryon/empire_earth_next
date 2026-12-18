@@ -70,7 +70,7 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
 pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let Some(dir) = std::env::var("EE_TEST_UI").ok().filter(|d| !d.is_empty()) else { return };
     let _ = DIRECTORY.set(dir.clone());
-    crate::graphics_owner::active().settings().set_capture_hook(Some(present_hook));
+    worker.graphics().settings().set_capture_hook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go(worker, sim_world);
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     std::thread::spawn(move || {

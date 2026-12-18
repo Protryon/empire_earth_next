@@ -46,22 +46,23 @@ impl UnitKeys {
 }
 
 struct Definition {
-    handle: usize,
+    graphic: GraphicEffectId,
     fields: EeDataGraphicEffectFields,
-    linked: u64,
+    linked: Option<GraphicEffectId>,
     signature: [u32; 9],
 }
 
 impl Definition {
     fn read(table: &GraphicEffects, index: u32) -> Result<Self> {
-        let handle = table.get(index);
-        let (fields, linked) = table.read(handle, |row| (row.fields, row.linked[0])).ok_or(Error::Failed)?;
-        let (child, id) = if linked == 0 {
-            (NONE, NONE)
-        } else {
-            let child = table.index_of(linked);
+        let graphic = table.id(index).ok_or(Error::Failed)?;
+        let (fields, linked) =
+            table.read(graphic.handle(), |row| (row.fields, row.linked_id(0))).ok_or(Error::Failed)?;
+        let (child, id) = if let Some(linked) = linked {
+            let child = table.index_of(linked.handle());
             let id = table.fields(child).ok_or(Error::Failed)?.mID;
             (child, id)
+        } else {
+            (NONE, NONE)
         };
         let signature = [
             fields.mID,
@@ -74,7 +75,7 @@ impl Definition {
             id,
             fields.mDetailLevel as u32,
         ];
-        Ok(Self { handle, fields, linked: linked as u64, signature })
+        Ok(Self { graphic, fields, linked, signature })
     }
 }
 
@@ -83,7 +84,7 @@ struct Restored {
     handle: u32,
     attachment: UnitId,
     target: Option<UnitId>,
-    graphic: usize,
+    graphic: GraphicEffectId,
     projectile: Option<Projectile>,
 }
 
@@ -119,7 +120,7 @@ impl crate::World {
             if handle == 0 || handle > last || store.find(handle) != key || held.released_once {
                 return Err(Error::Failed);
             }
-            let index = table.index_of(held.graphic.handle);
+            let index = table.index_of(held.graphic.id.handle());
             let definition = Definition::read(table, index)?;
             file.write_u32(handle)?;
             file.write_u32(index)?;
@@ -263,7 +264,7 @@ impl crate::World {
             } else {
                 Some(Projectile::read_flight(&mut file, &definition.fields, definition.linked, attachment, target)?)
             };
-            pending.push(Restored { binding, handle, attachment, target, graphic: definition.handle, projectile });
+            pending.push(Restored { binding, handle, attachment, target, graphic: definition.graphic, projectile });
         }
         let mut session = Projectiles::default();
         for _ in 0..file.read_u32()? {
@@ -275,11 +276,11 @@ impl crate::World {
         // Admission prepends, so build the list from its oldest record.
         for r in pending.into_iter().rev() {
             self.units_mut().add_holder(r.attachment).expect("validated attachment");
-            table.retain(r.graphic);
+            table.retain(r.graphic.handle());
             if let Some(target) = r.target {
                 self.units_mut().add_holder(target).expect("validated target");
             }
-            let graphic = Graphic { table: table.clone(), handle: r.graphic };
+            let graphic = Graphic { table: table.clone(), id: r.graphic };
             session.admit(
                 Holders {
                     handle: r.handle,

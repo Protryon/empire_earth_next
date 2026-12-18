@@ -1345,6 +1345,20 @@ def capture_pointer(g, form, key=None):
     fixture_driver._command(g, f'pointer {form} {x} {y} 0', ('pointer-moved',), f'capture pointer {form}')
 
 
+def capture_game_tools(g, ms):
+    """Park outside the menu for the capture, then leave the pointer clear of editor edge scrolling."""
+    previous = g.pointer_at
+    if previous is None:
+        # Windows starts centered without a fixture pointer command. Save that position
+        # before capture_pointer records (0, 0) as the last explicit pointer.
+        width, height = fixture_driver.window_state(g)['window'] or (1024, 768)
+        previous = width // 2, height // 2
+    capture_pointer(g, EDITORS)
+    g.wait(lambda s: 'iced_help 0' in g.raw(), 'Game Tools help closed', 30)
+    ms('game-tools', EDITORS)
+    editor_pointer_back(g, EDITORS, 'game tools', previous)
+
+
 def editor_pointer_back(g, form, what, at=None):
     """Restore the pointer used in the frozen capture so the same hover and help text appear."""
     at = at or getattr(g, 'pointer_at', None)
@@ -1627,11 +1641,7 @@ def iced_tour(g, a, summary):
     # the game tools: the civilization builder, the scenario editor and its tabs, the campaign editor
     press(g, cov, MAIN, 'game_tools', (EDITORS,), 'game tools')
     # This view has no hovered tool. The menu's center pointer would open Scenario Editor help.
-    previous_pointer = g.pointer_at
-    capture_pointer(g, EDITORS)
-    g.wait(lambda s: 'iced_help 0' in g.raw(), 'Game Tools help closed', 30)
-    ms('game-tools', EDITORS)
-    editor_pointer_back(g, EDITORS, 'game tools', previous_pointer)
+    capture_game_tools(g, ms)
     press(g, cov, EDITORS, 'civ_builder', (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
     assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))

@@ -34,7 +34,7 @@ pub struct EeDx7Rasterizer {
 /// The rasterizer's calls on the screens, surfaces and windows it holds: each handle is its Rust object's
 /// (`ge::cppobj`: a `GEScreen` a [`ScreenShell`](crate::ge::cppobj::ScreenShell), a `GESurface` a
 /// [`SurfaceShell`](crate::ge::cppobj::SurfaceShell) over its [`EeDx7Surface`](crate::dx7::surfobj::EeDx7Surface),
-/// a `GEWindow` an `EeGeWin`).
+/// a `GEWindow` a [`WindowShell`](crate::ge::cppobj::WindowShell)).
 mod objects {
     use core::ffi::CStr;
 
@@ -109,7 +109,7 @@ mod objects {
     /// `surface->AttachSurface(attached)`.
     pub(super) fn surface_attach<G: Gx>(gx: &mut G, s: SurfaceShell, attached: SurfaceShell) -> i32 {
         let other = attached.surface();
-        s.surface().attach_surface(gx, &mut RawHost, other) as i32
+        s.surface().attach_surface(gx, &mut RawHost, &other) as i32
     }
 
     /// `(GXSurface*)*(DX7Surface*)surface`.

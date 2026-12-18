@@ -395,6 +395,8 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     let sampler = TerrainSampler::default();
     assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1);
     assert!(pass.holds(mesh) && meshes.take_data(mesh).is_none(), "uploaded once");
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 3);
+    pass.begin_frame();
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     // (0.25 + 0.5) x (1, 0.5, 0) = (0.75, 0.375, 0): (191, 96, 0)
     let p = pixel(&pixels, size, 2, 4);
@@ -409,6 +411,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 0, 4), [255, 0, 0, 255], "blended to the right: the left column uncovered");
     assert!(near(pixel(&pixels, size, 7, 4)[2], 191), "covered");
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 0, "same capacity");
 
     // unlit and added: the vertex colour (white) alone, added over what is there; no depth write
     let added = d.state(ModelState {
@@ -459,6 +462,20 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1, "one draw call");
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert!(near(pixel(&pixels, size, 1, 4)[2], 191) && near(pixel(&pixels, size, 6, 4)[2], 191));
+
+    // A later partial flush uses the second piece as local instance zero.
+    pass.begin_frame();
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    assert_eq!(pass.draw_range(&d, 1..2, sampler, &mut meshes, &mut textures, &targets), 1);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 1, 4), [255, 0, 0, 255]);
+    assert!(near(pixel(&pixels, size, 6, 4)[2], 191));
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 0, "shorter flush");
+
+    pass.retain_meshes(&[mesh].into_iter().collect());
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 3, "new map");
 
     // colour key: a textured piece with alpha == 0 discards even when alpha testing is off
     let tex_zero_alpha = textures.insert(

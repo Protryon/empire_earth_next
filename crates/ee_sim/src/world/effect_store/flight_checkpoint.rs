@@ -29,8 +29,8 @@ impl BeamClock {
 }
 
 impl Projectile {
-    fn check(&self, fields: &EeDataGraphicEffectFields, linked: u64) -> Result<()> {
-        if self.impact.map_or(0, |i| i.graphic) != linked || self.impact.is_some_and(|i| !finite(i.point)) {
+    fn check(&self, fields: &EeDataGraphicEffectFields, linked: Option<GraphicEffectId>) -> Result<()> {
+        if self.impact.map(|i| i.graphic) != linked || self.impact.is_some_and(|i| !finite(i.point)) {
             return Err(Error::Failed);
         }
         match (self.clock, fields.mKind) {
@@ -59,7 +59,7 @@ impl Projectile {
                     || (b.timed && b.duration == 0)
                     || b.hit_age != fields.mParam5
                     || b.impact_age != fields.mParam7
-                    || b.has_impact != (linked != 0)
+                    || b.has_impact != linked.is_some()
                     || (!b.timed && b.age != 0.)
                 {
                     return Err(Error::Failed);
@@ -74,7 +74,7 @@ impl Projectile {
         &self,
         file: &mut MemoryBuffer,
         fields: &EeDataGraphicEffectFields,
-        linked: u64,
+        linked: Option<GraphicEffectId>,
     ) -> Result<()> {
         self.check(fields, linked)?;
         match self.clock {
@@ -104,7 +104,7 @@ impl Projectile {
     pub(in crate::world::effect_store) fn read_flight(
         file: &mut MemoryBuffer,
         fields: &EeDataGraphicEffectFields,
-        linked: u64,
+        linked: Option<GraphicEffectId>,
         attachment: UnitId,
         target: Option<UnitId>,
     ) -> Result<Self> {
@@ -116,7 +116,7 @@ impl Projectile {
                 let age = file.read_f32()?;
                 let tag = file.read_u8()?;
                 let beam = Tracer { age, timed: !fields.mFlag1, impact_created: tag == 1, ..Default::default() };
-                let clock = ProjectileClock::beam(&beam, fields, linked != 0);
+                let clock = ProjectileClock::beam(&beam, fields, linked.is_some());
                 let ProjectileClock::Beam(b) = clock else { return Err(Error::Failed) };
                 if b.impact_tag()? != tag {
                     return Err(Error::Failed);
@@ -126,7 +126,7 @@ impl Projectile {
             _ => return Err(Error::Failed),
         };
         let mut flight = clock.bind(Some(attachment), target);
-        if linked != 0 {
+        if linked.is_some() {
             let at = point(file)?;
             let path = if flight.is_beam() {
                 Ge3DLine::default()

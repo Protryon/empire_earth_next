@@ -96,6 +96,10 @@ impl UiHost for GameHost<'_> {
             }
             return 0;
         }
+        if op == ui_game::EE_SCREENS_UG_OP_UNLOAD_MEDIA {
+            crate::gamecpp::startup::ee_gamecpp_startup_unload_media(&self.0.owner.graphics());
+            return 0;
+        }
         if op == ui_game::EE_SCREENS_UG_OP_WAIT_PRELOAD {
             crate::preload::ee_preload_wait_for_queue(
                 &self.0.session.preload,

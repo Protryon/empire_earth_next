@@ -196,7 +196,7 @@ pub fn sweep(world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
     let w = mgr::mworld();
     let Some(m) = (w.current)(world) else { return };
     let session = m.session();
-    let token = EffectScope { models: &m.models, world, session: &session };
+    let token = EffectScope { graphics: &m.graphics, world, session: &session };
     let tags = [EFSW, EFST, EFMU];
     let recording = &session.recording;
     recording.only(&tags);
@@ -323,7 +323,7 @@ fn sweep_case(
         let copy = obj::EffectId::new_loaded(
             (obj::world().regions)(token),
             obj::effect_units(made),
-            token.models.clone(),
+            token.graphics.clone(),
             kind,
         );
         let second = (w.memory_file)();

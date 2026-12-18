@@ -63,7 +63,7 @@ pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
 pub fn ui_scene_starting(g: &mut System, camera: &ee_sim::world::camera_targets::CameraTargets) {
-    let zero = frame_viewport().view_rectangle;
+    let zero = frame_viewport(g).view_rectangle;
     if camera.free() || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS {
         return;
     }
@@ -135,7 +135,7 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
     if !r.frame_mut().is_some_and(|f| f.terrain.is_some()) {
         return;
     }
-    let named: Vec<_> = mesh.water_textures().into_iter().map(te_texture_named).collect();
+    let named: Vec<_> = mesh.water_textures().into_iter().map(|t| te_texture_named(r, t)).collect();
     {
         let textures: Vec<_> = named
             .iter()
@@ -374,8 +374,11 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
     }
     let terrain = crate::rts::map::terrain(map);
     // the materials' textures by name, with their loads (read outside the renderer)
-    let map: Vec<(Option<PassFile>, u32)> =
-        mesh.material_map_in_order().into_iter().map(|(texture, index)| (te_texture_named(texture), index)).collect();
+    let map: Vec<(Option<PassFile>, u32)> = mesh
+        .material_map_in_order()
+        .into_iter()
+        .map(|(texture, index)| (te_texture_named(g.renderer(), texture), index))
+        .collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
     let (highlights, grid_runs) = {
         let s = snapshot();
@@ -496,9 +499,12 @@ type PassFile = (String, ee_render::renderer::textures::TextureLoad, bool);
 /// A terrain or water texture's file and load as the new renderer decoded it (the pack's when it decoded the pack's
 /// file) and whether it is the pack's (None: no texture).
 #[cfg(not(test))]
-pub(crate) fn te_texture_named(texture: Option<ee_render::renderer::textures::AnimatedTextureId>) -> Option<PassFile> {
+pub(crate) fn te_texture_named(
+    renderer: &ee_render::renderer::Renderer,
+    texture: Option<ee_render::renderer::textures::AnimatedTextureId>,
+) -> Option<PassFile> {
     let texture = texture?;
-    let media = crate::graphics_owner::media();
+    let media = renderer.media();
     let a = media.textures.animated();
     match a.packed_as(texture) {
         Some((file, load)) => Some((file.to_owned(), load, true)),
@@ -530,7 +536,7 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 #[cfg(not(test))]
 pub fn te_place_terrain(g: &mut System) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
-    let viewport = super::rast::frame_viewport();
+    let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog();
     let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
@@ -563,7 +569,7 @@ pub fn te_place_terrain(g: &mut System) {
 #[cfg(not(test))]
 pub fn te_place_sky(g: &mut System) {
     let (fade, cloud) = super::render_object::sky_lights();
-    let viewport = super::rast::frame_viewport();
+    let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     if let Some(sky) = g.renderer().frame_mut().and_then(|f| f.sky.as_mut()) {
         ee_render::gfx::ro_terrain::place_sky(sky, &viewport, orthographic, fade, cloud);
@@ -766,7 +772,7 @@ pub(super) fn rc_fill(
             unit_count,
             ..lists
         };
-        rfil::write(&crate::graphics_owner::media().models, &classes, &f);
+        rfil::write(&owner.graphics().media().models, &classes, &f);
     });
 }
 

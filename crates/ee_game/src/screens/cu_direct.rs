@@ -124,11 +124,17 @@ pub(crate) fn execute_fields(
 
 /// The form owns one reference to the arrow resources. A render snapshot
 /// can finish drawing after the UI thread has closed the form.
-#[derive(Debug)]
 pub(crate) struct Arrow {
+    graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
     camera: std::sync::Arc<CameraTargets>,
     model: EeGfxModel,
     texture: Option<AnimatedTextureId>,
+}
+
+impl std::fmt::Debug for Arrow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Arrow").field("model", &self.model).field("texture", &self.texture).finish_non_exhaustive()
+    }
 }
 
 impl PartialEq for Arrow {
@@ -140,11 +146,14 @@ impl PartialEq for Arrow {
 }
 
 impl Arrow {
-    pub fn new(camera: std::sync::Arc<CameraTargets>) -> Self {
-        let model = crate::screens::ui15a_direct::arrow_mesh_model();
-        obj_direct::reference_arrow(model);
-        let texture = AnimatedTextureId::from_raw(obj_direct::cu_load_texture());
-        Self { camera, model, texture }
+    pub fn new(
+        graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
+        camera: std::sync::Arc<CameraTargets>,
+    ) -> Self {
+        let model = crate::screens::ui15a_direct::arrow_mesh_model(&graphics);
+        obj_direct::reference_arrow(&graphics, model);
+        let texture = AnimatedTextureId::from_raw(obj_direct::cu_load_texture(&graphics.media().textures));
+        Self { graphics, camera, model, texture }
     }
 
     pub fn project(&self, at: Ge2DPoint, height: f32) -> Ge3DPoint {
@@ -167,9 +176,9 @@ impl Arrow {
 
 impl Drop for Arrow {
     fn drop(&mut self) {
-        obj_direct::release_arrow(self.model);
+        obj_direct::release_arrow(&self.graphics, self.model);
         if let Some(texture) = self.texture.take() {
-            crate::gamecpp::ro_models::release_loaded(texture);
+            crate::gamecpp::ro_models::release_loaded(&self.graphics.media().textures, texture);
         }
     }
 }

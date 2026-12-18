@@ -39,14 +39,20 @@ fn post(g: GraphicsId, message: u32) {
 /// EEGraphics::FrameStarting: the frame's data copied under the world lock
 /// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
 #[cfg(not(test))]
-pub fn lock_frame(g: GraphicsId) {
+pub fn try_lock_frame(g: GraphicsId) -> bool {
     let mode = lock_mode(g);
     if mode == 0 || mode == 1 {
-        crate::frame::enter();
-        super::world_read_lock(true);
+        // UI commands can own the writer while updating the frame. Never
+        // wait here with the other lock held. Return to the message pump.
+        let Some(frame) = crate::frame::FrameGuard::try_hold() else { return false };
+        if crate::sim_world::is_lock_ready() && !crate::sim_world::try_read_lock() {
+            return false;
+        }
+        std::mem::forget(frame); // released in FrameStarting or FrameDone
     } else {
         super::world_write_lock(true);
     }
+    true
 }
 
 pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &mut System, g: GraphicsId) {
@@ -104,7 +110,7 @@ pub fn ee_gamecpp_gfx_handle_message(
             owner.command(|sim_world| super::render_object::initialise_scene(&session.camera, sim_world));
         }
         0x504 => {
-            owner.command(super::render_object::release_scene);
+            owner.command(|world| super::render_object::release_scene(owner, world));
         }
         0x50b => crate::frame::request_redraw(),
         0x505 => owner.command(|sim_world| screenshot(owner, g, p1, session, sim_world)),
@@ -180,7 +186,7 @@ fn screenshot(
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
         file.handle().with(|file| {
-            crate::graphics_owner::with_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
+            owner.graphics().with_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
         });
     }
     capture.complete(id);

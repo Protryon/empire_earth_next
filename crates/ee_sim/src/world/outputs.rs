@@ -4,17 +4,18 @@
 use super::effects::{EffectHandle, EffectRequest};
 use crate::ids::UnitId;
 use crate::units::ag::GroupMarker;
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// Scenario graphics refer to the issuing session's media table and live units.
 /// Deliver each synchronously before the script resolves its next target.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScenarioGraphic {
-    Load(usize),
-    Unload(usize),
-    Weather(usize, Vec<[i32; 2]>),
-    Placed(usize, ee_base::math::types::Ge3DPoint),
-    Between(usize, [u64; 2]),
-    Unit(usize, u64),
+    Load(GraphicEffectId),
+    Unload(GraphicEffectId),
+    Weather(GraphicEffectId, Vec<[i32; 2]>),
+    Placed(GraphicEffectId, ee_base::math::types::Ge3DPoint),
+    Between(GraphicEffectId, [u64; 2]),
+    Unit(GraphicEffectId, u64),
 }
 
 /// Both generations are held by the swap queue until the two notifications

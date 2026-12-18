@@ -891,7 +891,7 @@ mod tests {
                         linked: [0; 3],
                     }),
                 ]);
-                let clock = ProjectileClock::admit(GraphicKind(kind), shot, &beam, table, table.get(1)).unwrap();
+                let clock = ProjectileClock::admit(GraphicKind(kind), shot, &beam, table, table.id(1)).unwrap();
                 let mut store = EffectStore::new();
                 // The complex unit has no class. Only the correct retained
                 // generation from these two can trigger a roll.

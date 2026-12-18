@@ -211,9 +211,9 @@ impl<'a> BatchRecorder<'a> {
             Target::Log(..) => (0.25, 0.0),
         }
     }
-    fn camera_inverse(&self) -> GeTransformation {
-        match &self.target {
-            Target::Live { table, .. } => (table.camera_inverse)(),
+    fn camera_inverse(&mut self) -> GeTransformation {
+        match &mut self.target {
+            Target::Live { table, system } => (table.camera_inverse)(system.renderer().media()),
             #[cfg(test)]
             Target::Log(..) => GeTransformation::IDENTITY,
         }

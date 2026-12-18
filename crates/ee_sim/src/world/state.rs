@@ -258,21 +258,13 @@ impl World {
         Self::with_resources(super::game_hooks::SharedWorld { models, ..Default::default() })
     }
 
-    /// Bind the renderer's media at session creation. Drawing and loading can then
-    /// use those handles without borrowing the simulation.
+    /// The renderer supplies its models and camera. Keep the environment,
+    /// graphics, effects and audio catalogs together as constructed by SharedWorld.
     pub fn with_render_resources(
         models: crate::geom::model_library::ModelReader,
         camera: std::sync::Arc<super::camera_targets::CameraTargets>,
-        graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
-        environment: std::sync::Arc<super::environment::Environment>,
     ) -> Self {
-        Self::with_resources(super::game_hooks::SharedWorld {
-            models,
-            camera,
-            graphics,
-            environment,
-            ..Default::default()
-        })
+        Self::with_resources(super::game_hooks::SharedWorld { models, camera, ..Default::default() })
     }
 
     fn with_resources(resources: super::game_hooks::SharedWorld) -> Self {

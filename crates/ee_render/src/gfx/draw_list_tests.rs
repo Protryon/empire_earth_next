@@ -118,22 +118,21 @@ fn replayed_texts_end_at_their_first_nul() {
 /// A raster table whose replay calls do nothing and whose reads answer defaults.
 fn quiet_table() -> EeGfxRaster {
     EeGfxRaster {
-        graphics: || crate::gfx::raster::no_system::locked(),
         lighting: |_, _| {},
         model_draw: |_, _, _| {},
         camera: || GeTransformation::IDENTITY,
         depth_range: |_, _, _| {},
         camera_yaw: || 0.0,
-        frame_view: || (GeViewport::default(), false),
+        frame_view: |_| (GeViewport::default(), false),
         draw_text: |_, _, _, _, _| {},
-        load_texture: |_, _| EeGfxTexture::NONE,
+        load_texture: |_, _, _| EeGfxTexture::NONE,
         screen_line: |_, _, _, _, _, _, _| 0,
         texture_32bit: || true,
         bar_set: |_, _, _, _| {},
         bar_draw: |_, _| {},
         screen_lines: |_, _, _, _| {},
         label: |_, _| {},
-        camera_inverse: || GeTransformation::IDENTITY,
+        camera_inverse: |_| GeTransformation::IDENTITY,
         camera_pitch: || 0.0,
         batch_draw: |_, _, _, _| {},
         can_modulate_alpha: || true,
@@ -182,6 +181,21 @@ fn replay_keeps_typed_states_and_their_device_values() {
 }
 
 #[test]
+fn frame_texture_load_uses_the_held_library() {
+    let mut table = quiet_table();
+    table.load_texture = |library, name, _| {
+        assert_eq!(format!("{library:p}"), name);
+        EeGfxTexture::NONE
+    };
+    crate::gfx::raster::no_system::held(|system| {
+        let expected = format!("{:p}", system.renderer().media().textures.as_ref());
+        table.drawn_in(system, false, |list| {
+            let _ = list.load_texture(&expected, &Default::default());
+        });
+    });
+}
+
+#[test]
 fn frame_media_is_read_from_the_held_renderer() {
     use crate::gfx::{ro_terrain, shadows};
 
@@ -199,5 +213,5 @@ fn frame_media_is_read_from_the_held_renderer() {
 #[test]
 #[should_panic(expected = "locked again")]
 fn a_lock_inside_a_held_system_fails_the_test() {
-    crate::gfx::raster::no_system::held(|_| quiet_table().effect(true, |_| ()));
+    crate::gfx::raster::no_system::held(|_| quiet_table().effect(&Default::default(), true, |_| ()));
 }

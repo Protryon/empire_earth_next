@@ -291,14 +291,19 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
         1,
         true,
         0,
-        Some(clock.bind(None, None).with_impact(0x77, r.shot.path, Ge3DPoint::default(), Ge3DPoint::default())),
+        Some(clock.bind(None, None).with_impact(
+            crate::gfx::effect_reads::GraphicEffectId::from_handle(0x77),
+            r.shot.path,
+            Ge3DPoint::default(),
+            Ge3DPoint::default(),
+        )),
     );
     r.shot.speed = 0.0;
     for result in [0, 7] {
         let mut update = EffectUpdate::new(EffectTick { tick_time: 1., ..Default::default() });
         assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
         let Some(EffectAction::Step(1, tick)) = update.advance(&mut store) else { panic!("shot") };
-        assert_eq!(tick.linked_impact.map(|i| i.graphic), (result == 7).then_some(0x77));
+        assert_eq!(tick.linked_impact.map(|i| i.graphic.handle()), (result == 7).then_some(0x77));
         if let Some(impact) = tick.linked_impact {
             assert_eq!(impact.fixed_position(), Some(Ge3DPoint::new(1., 12., 3.)));
         }

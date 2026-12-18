@@ -331,10 +331,16 @@ impl Renderer {
         self.stats_every = frames;
     }
 
+    /// Snapshot for the opt-in frame profiler. Counting live mesh bytes walks the mesh table.
+    pub fn model_upload_stats(&self) -> model_pass::UploadStats {
+        self.models.upload_stats()
+    }
+
     /// A frame begins: its description, empty, at `size` game pixels.
     pub fn begin_frame(&mut self, size: (u32, u32)) -> &mut FrameDesc {
         self.current = FrameStats { frames: 1, ..FrameStats::default() };
         self.terrain_drawn = false;
+        self.models.begin_frame();
         self.frame.insert(FrameDesc::new(size))
     }
 

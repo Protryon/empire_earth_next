@@ -327,7 +327,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     if !ee_base::util::system::shutdown_in_progress() && map(sim_world) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random, sim_world);
         super::picker::lock_default(true);
-        crate::gamecpp::sim_calls::picker_reset();
+        crate::gamecpp::sim_calls::picker_reset(owner);
         super::picker::lock_default(false);
     }
     if crate::gamecpp::globals::have!(gUIManager) && super::editor_form() != 0 {
@@ -617,7 +617,7 @@ pub fn ee_gamecpp_world_gaia_stances(owner: &crate::sim_world::WorldCell, sim_wo
 
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
 pub fn ee_gamecpp_world_dump_media(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     file: ee_base::fs::FileHandle,
     leaks: bool,
     sim_world: &mut ee_sim::World,
@@ -638,7 +638,7 @@ pub fn ee_gamecpp_world_dump_media(
     crate::preload_media::dump_sounds(file);
     super::db_media::button_dump(file, sim_world);
     super::db_media::terrain_dump(file, sim_world);
-    super::app_direct::dump_textures_and_models(file);
+    super::app_direct::dump_textures_and_models(owner, file);
     if leaks {
         super::unit_complex_host::dump_unit_leaks(file, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n", sim_world);
@@ -1084,7 +1084,7 @@ pub(crate) fn ee_gamecpp_world_start_game(
     #[cfg(not(test))]
     super::scenario_host::graphics_post(0x503, 0);
     super::picker::lock_default(true);
-    crate::gamecpp::sim_calls::picker_reset();
+    crate::gamecpp::sim_calls::picker_reset(owner);
     super::picker::lock_default(false);
     super::minimap::ee_gamecpp_minimap_refresh(sim_world);
     super::app_direct::path_manager_call(5, sim_world, owner);

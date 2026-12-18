@@ -281,8 +281,47 @@ impl CopyPass {
     }
 }
 
+/// CPU wall times in microseconds for a profiled frame. Completion waits are for
+/// the oldest in-flight submission, not necessarily the frame being shown.
+#[derive(Default)]
+pub struct PresentStats {
+    pub readbacks: u32,
+    pub hook: u64,
+    pub prepare: u64,
+    pub acquire: u64,
+    pub submit: u64,
+    pub swap: u64,
+    pub wait: u64,
+    pub limit: u64,
+    pub shown: u32,
+    pub textures: isize,
+    pub texture_bytes: isize,
+    pub buffers: isize,
+    pub buffer_bytes: isize,
+}
+
+pub(super) struct Profile {
+    pub stats: PresentStats,
+    since: Instant,
+}
+
+impl Profile {
+    #[cfg(not(test))]
+    pub fn start() -> Self {
+        Self { stats: PresentStats::default(), since: Instant::now() }
+    }
+
+    pub fn lap(&mut self) -> u64 {
+        let now = Instant::now();
+        let us = now.duration_since(self.since).as_micros() as u64;
+        self.since = now;
+        us
+    }
+}
+
 /// The game's presents: one swap chain per window, the capture hook, the frame pacing.
 pub struct Presenter {
+    pub(super) profile: Option<Profile>,
     swaps: HashMap<GameWindow, Swap>,
     copy: Option<CopyPass>,
     /// the GPU work of the last presented frames, oldest first
@@ -299,6 +338,7 @@ pub struct Presenter {
 impl Presenter {
     pub fn new(log: fn(&str)) -> Self {
         Presenter {
+            profile: None,
             swaps: HashMap::new(),
             copy: None,
             frames: VecDeque::new(),
@@ -361,11 +401,14 @@ impl Presenter {
                 return false;
             }
         };
+        if let Some(p) = &mut self.profile {
+            p.stats.acquire += p.lap();
+        }
         let view = image.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let (width, height) = (image.texture.width(), image.texture.height());
         let linear = (width, height) != present.frame_size;
         let copy = self.copy.get_or_insert_with(|| CopyPass::new(&gpu.device));
-        gpu.queue.write_buffer(&copy.uniform, 0, &[present.gamma.to_ne_bytes(), [0; 4], [0; 4], [0; 4]].concat());
+        gpu.queue.write_buffer(&copy.uniform, 0, [present.gamma.to_ne_bytes(), [0; 4], [0; 4], [0; 4]].as_flattened());
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &copy.layout,
@@ -407,17 +450,35 @@ impl Presenter {
         let signal = done.clone();
         gpu.queue.on_submitted_work_done(move || signal.store(true, Ordering::SeqCst));
         drop(view);
+        if let Some(p) = &mut self.profile {
+            p.stats.submit += p.lap();
+        }
         image.present();
+        if let Some(p) = &mut self.profile {
+            p.stats.swap += p.lap();
+        }
         self.frames.push_back(done);
         while self.frames.len() > MAX_FRAMES_IN_FLIGHT {
             let oldest = self.frames.pop_front().expect("more than two");
             self.wait_for(gpu, &oldest);
+        }
+        if let Some(p) = &mut self.profile {
+            p.stats.wait += p.lap();
         }
         if present.frame_limit > 0 {
             let now = self.started.elapsed().as_micros() as u64;
             if let Some(wait) = self.limiter.delay(now, present.frame_limit as u64) {
                 std::thread::sleep(Duration::from_micros(wait));
             }
+        }
+        if let Some(p) = &mut self.profile {
+            p.stats.limit += p.lap();
+            p.stats.shown += 1;
+            let hal = gpu.device.get_internal_counters().hal;
+            p.stats.textures = hal.textures.read();
+            p.stats.texture_bytes = hal.texture_memory.read();
+            p.stats.buffers = hal.buffers.read();
+            p.stats.buffer_bytes = hal.buffer_memory.read();
         }
         true
     }

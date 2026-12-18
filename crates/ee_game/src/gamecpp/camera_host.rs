@@ -26,7 +26,7 @@ const CAMERA_FIELD_OF_VIEW: f32 = 0.017453292f32 * 30.0f32;
 enum Focus {
     Tile(i32, i32),
     Model {
-        model: Option<ee_sim::geom::model_handle::ModelHandle>,
+        model: Option<std::sync::Arc<ee_sim::geom::model_info::ModelInfo>>,
         volumes: Option<ee_sim::world::unit::ModelVolumes>,
         scale: f32,
         focus: f32,
@@ -41,7 +41,7 @@ fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option
     let pm = &complex.physical_model;
     let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
     Some(Focus::Model {
-        model: pm.model,
+        model: pm.model.and_then(|id| world.shared.models.info(id)),
         volumes: pm.built_volumes,
         scale: pm.scale,
         focus: stats.fields.mCameraFocus,
@@ -62,8 +62,7 @@ fn resolve_focus_point(focus: Option<Focus>, sim_world: &ee_sim::World) -> Ge3DP
             let (mut offset, height) = match volumes {
                 Some(v) => (v.center, v.bbox.height),
                 None => {
-                    let info =
-                        ee_render::gfx::effect_reads::model_info_in(&crate::graphics_owner::media().models, model);
+                    let info = model.unwrap_or_else(ee_sim::geom::model_info::ModelInfo::constructed);
                     (info.center, info.bounding_box(0).unwrap_or_default().height)
                 }
             };

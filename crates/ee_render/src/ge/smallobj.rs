@@ -68,9 +68,6 @@ pub struct GameWindow {
     full_screen: bool,
 }
 
-/// The name the DX7 plug-in and the game's glue read a window by.
-pub type EeGeWin = GameWindow;
-
 impl GameWindow {
     /// `GEWindow(window, width, height, depth, full screen)` held by the game as `owner`; its size published.
     pub fn new(

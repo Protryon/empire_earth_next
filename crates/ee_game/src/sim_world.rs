@@ -31,11 +31,10 @@ pub(crate) fn check_capture(
     }
 }
 
-fn owned_world() -> WorldStore {
+fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
-    let media = crate::graphics_owner::media();
-    let mut world =
-        World::with_render_resources(media.models.model_reader(), media.camera, media.graphics, media.environment);
+    let media = graphics.media();
+    let mut world = World::with_render_resources(media.models.model_reader(), media.camera.clone());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -131,9 +130,7 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
-    // The library entry has no window loop or sim driver to retain the run for its callbacks.
-    #[cfg(not(test))]
-    embedded_graphics: Option<std::sync::Arc<ee_render::renderer::system::Graphics>>,
+    pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
@@ -202,16 +199,19 @@ impl WorldCell {
             .clone()
     }
 
-    pub(super) fn new() -> Self {
+    pub(crate) fn graphics(&self) -> std::sync::Arc<ee_render::renderer::system::Graphics> {
+        self.graphics_run.retain()
+    }
+
+    pub(super) fn new(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> Self {
         #[cfg(not(test))]
-        let world = owned_world();
+        let world = owned_world(&graphics);
         #[cfg(not(test))]
         let shared = world.shared();
         Self {
             #[cfg(not(test))]
             llm: Default::default(),
-            #[cfg(not(test))]
-            embedded_graphics: None,
+            graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
@@ -235,7 +235,11 @@ impl WorldCell {
 
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
-        let access = WorldStore::new(World::new());
+        let graphics = crate::graphics_owner::start();
+        let access = WorldStore::new(World::with_render_resources(
+            graphics.media().models.model_reader(),
+            graphics.media().camera.clone(),
+        ));
         let shared = access.shared();
         Self {
             voices: Default::default(),
@@ -245,6 +249,7 @@ impl WorldCell {
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
+            graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             world: Some(access),
             shared: Some(shared),
             enforce_guard: AtomicBool::new(false),
@@ -259,21 +264,6 @@ static LOCK_READY: AtomicBool = AtomicBool::new(false);
 
 #[cfg(test)]
 static WORLD: OnceLock<WorldCell> = OnceLock::new();
-
-impl WorldCell {
-    /// Library callers keep the graphics resources alive with the owner.
-    pub(super) fn embedded() -> Self {
-        #[cfg(not(test))]
-        {
-            let graphics = crate::graphics_owner::start();
-            let mut owner = Self::new();
-            owner.embedded_graphics = Some(graphics);
-            owner
-        }
-        #[cfg(test)]
-        Self::new()
-    }
-}
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct LockCounts {
@@ -290,7 +280,7 @@ thread_local! {
 
 #[cfg(test)]
 pub(crate) fn cell() -> &'static WorldCell {
-    WORLD.get_or_init(WorldCell::new)
+    WORLD.get_or_init(|| WorldCell::new(crate::graphics_owner::start()))
 }
 
 #[cfg(test)]
@@ -751,8 +741,9 @@ impl WorldCell {
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
                 Output::Effect { request, reserved } => {
+                    let graphics = self.graphics();
                     let token = EffectScope {
-                        models: &crate::graphics_owner::media().models,
+                        graphics: &graphics,
                         world: &ee_sim::world::WorldRead::for_outputs(sim_world),
                         session: self.shared.effect_resources(),
                     };
@@ -760,8 +751,9 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::AreaIcon(icon) => {
+                    let graphics = self.graphics();
                     let token = EffectScope {
-                        models: &crate::graphics_owner::media().models,
+                        graphics: &graphics,
                         world: &ee_sim::world::WorldRead::for_outputs(sim_world),
                         session: self.shared.effect_resources(),
                     };
@@ -889,7 +881,10 @@ impl WorldCell {
                 }
                 Output::ProposeReplant { unit_id } => {
                     if let Some(sender) = &batch.transport {
-                        sender.propose_replant(unit_id);
+                        // Local recording calls filter_player_input synchronously.
+                        // Capture the current route now, then release the edit first.
+                        let sender = sender.clone();
+                        self.tick_store().after_edit(move || sender.propose_replant(unit_id));
                     }
                 }
                 Output::MayNotUnpack => {
@@ -961,6 +956,21 @@ pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
 mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn renderer_and_environment_use_their_own_sessions_catalogs() {
+        let first = WorldCell::isolated();
+        let second = WorldCell::isolated();
+        for cell in [&first, &second] {
+            let session = cell.shared();
+            assert!(Arc::ptr_eq(&cell.graphics().media().camera, &session.camera));
+            assert!(std::ptr::eq(session.environment.graphics(), session.graphics.as_ref()));
+            assert!(Arc::ptr_eq(session.environment.graphic_effects(), &session.graphic_effects));
+            assert!(Arc::ptr_eq(&session.environment.areas, &session.areas));
+        }
+        assert!(!Arc::ptr_eq(&first.shared().graphics, &second.shared().graphics));
+        assert!(!Arc::ptr_eq(&first.shared().camera, &second.shared().camera));
+    }
 
     #[test]
     fn heap_units_require_a_leading_zero() {
@@ -1239,7 +1249,7 @@ mod tests {
     fn a_world_rejects_nested_reads_and_writes_and_recovers_after_unwind() {
         use std::panic::{catch_unwind, AssertUnwindSafe};
 
-        let world = owned_world();
+        let world = owned_world(&crate::graphics_owner::start());
         let outer = Location::caller();
         let inner = Location::caller();
         for write in [false, true] {

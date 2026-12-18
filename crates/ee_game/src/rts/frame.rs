@@ -32,8 +32,8 @@ pub fn end(g: &mut System) {
 }
 
 /// The active map is destroyed: the graphics thread's next frame drops the dynamic meshes it made ([`begin`]).
-pub fn release_map() {
-    crate::graphics_owner::active().settings().release_map();
+pub fn release_map(owner: &crate::sim_world::WorldCell) {
+    owner.graphics().settings().release_map();
 }
 
 /// Runs `pass` on the wgpu renderer into the current frame's targets.

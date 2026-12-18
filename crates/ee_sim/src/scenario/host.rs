@@ -3,6 +3,8 @@
 
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
+use crate::world::graphic_effects::GraphicEffectId;
+
 /// The inputs to a single scenario query. No query holds a world borrow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ScenarioRead {
@@ -205,14 +207,14 @@ pub trait Host {
         &mut self,
         _index: u32,
         _sim_world: &mut crate::World,
-    ) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
+    ) -> Option<(GraphicEffectId, crate::scenario::effect::GraphicKind)> {
         None
     }
-    fn unload_graphic(&mut self, _graphic: usize, _sim_world: &mut crate::World) {}
-    fn weather(&mut self, _graphic: usize, _tiles: &[[i32; 2]], _sim_world: &mut crate::World) {}
+    fn unload_graphic(&mut self, _graphic: GraphicEffectId, _sim_world: &mut crate::World) {}
+    fn weather(&mut self, _graphic: GraphicEffectId, _tiles: &[[i32; 2]], _sim_world: &mut crate::World) {}
     fn place_graphic(
         &mut self,
-        _graphic: usize,
+        _graphic: GraphicEffectId,
         _placement: super::effect::GraphicPlacement,
         _sim_world: &mut crate::World,
     ) {
@@ -378,26 +380,24 @@ impl Host for EeScenarioHost<'_> {
         &mut self,
         index: u32,
         sim_world: &mut crate::World,
-    ) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
+    ) -> Option<(GraphicEffectId, crate::scenario::effect::GraphicKind)> {
         // Resolve the same definition with or without a presentation sink.
         // Keep the table alive across a potentially reentrant media load.
         let table = self.scene.session().shared.environment.graphic_effects();
-        let graphic = table.get(index);
-        if graphic == 0 {
-            return None;
-        }
+        let graphic = table.id(index)?;
+
         self.graphic(crate::world::outputs::ScenarioGraphic::Load(graphic), sim_world);
         Some((graphic, crate::scenario::world_views::graphic_kind(table, graphic)))
     }
-    fn unload_graphic(&mut self, graphic: usize, sim_world: &mut crate::World) {
+    fn unload_graphic(&mut self, graphic: GraphicEffectId, sim_world: &mut crate::World) {
         self.graphic(crate::world::outputs::ScenarioGraphic::Unload(graphic), sim_world)
     }
-    fn weather(&mut self, graphic: usize, tiles: &[[i32; 2]], sim_world: &mut crate::World) {
+    fn weather(&mut self, graphic: GraphicEffectId, tiles: &[[i32; 2]], sim_world: &mut crate::World) {
         self.graphic(crate::world::outputs::ScenarioGraphic::Weather(graphic, tiles.to_vec()), sim_world)
     }
     fn place_graphic(
         &mut self,
-        graphic: usize,
+        graphic: GraphicEffectId,
         placement: super::effect::GraphicPlacement,
         sim_world: &mut crate::World,
     ) {

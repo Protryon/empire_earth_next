@@ -67,6 +67,7 @@ pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(
 /// the game screen at the menus' size.
 pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(
     c: &mut C,
+    owner: &crate::sim_world::WorldCell,
     rasterizer: i32,
     screen: i32,
     sim_world: &mut ee_sim::World,
@@ -74,11 +75,11 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(
     c.game_window_client_origin(sim_world);
     let mut i = 0;
     while i < c.rasterizer_screen_count() {
-        c.rasterizer_release_screen(i, sim_world);
+        c.rasterizer_release_screen(owner, i, sim_world);
         i += 1;
     }
     c.delete_effect_batch_buffers();
-    let r = c.rasterizer_deactivate();
+    let r = c.rasterizer_deactivate(owner);
     c.verify_rasterizer_deactivated(r);
     c.rasterizer_select(rasterizer);
     c.gfx_post_set_rasterizer(screen);

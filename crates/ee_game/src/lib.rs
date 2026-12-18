@@ -108,7 +108,7 @@ pub fn init_with_owner(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
     static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
-    let owner = OWNER.get_or_init(sim_world::WorldCell::embedded);
+    let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));
     let (owner, session) = init_game(owner, log);
     crate::cp_engine::load_manifest(&session.shared.log);
     session.ai.configure_modules(cp_engine::lua_modules());
@@ -217,9 +217,9 @@ pub mod test_fixture;
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
-    let _graphics = graphics_owner::start();
     static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
-    let owner = OWNER.get_or_init(sim_world::WorldCell::new);
+    let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));
+    let _driver = owner.graphics_run.driver();
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
         return gamecpp::posix_main::run(owner, args);
@@ -243,9 +243,9 @@ fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
 pub fn run_sim(args: &[String]) -> i32 {
     // the headless session's own media (its model cache; it never draws)
-    let _graphics = graphics_owner::start();
     static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
-    let owner = OWNER.get_or_init(sim_world::WorldCell::new);
+    let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));
+    let _driver = owner.graphics_run.driver();
     #[cfg(windows)]
     {
         sim_driver::ffi::sim_main(owner, args)

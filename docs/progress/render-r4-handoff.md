@@ -1,4 +1,152 @@
-# Render R4 handoff after batches 11?13
+# Render R4 handoff after batches 18 through 21
+
+The integrated code on `rust` is `3eff5059cf`, based on the pushed merge `23b19171a9`.
+The previous handoffs below record earlier validation runs.
+
+## Changes
+
+- **18**. Removed all nine direct `cell().graphics()` lookups in the game. UI dispatch supplies the owner,
+  the graphic catalog supplies media for its rows, and releases only enter a worker queue for the same
+  display. The HUD drops replaced command arrows after unlocking the mailbox. The game still publishes
+  one world per process.
+- **19**. Counted headers now own texture and surface allocations, surface edits use checked borrows,
+  and the screen owner holds its box until teardown. The [unsafe audit](render-r4-unsafe-audit.md)
+  tracks the 12 remaining production blocks and one test block in `ee_render`.
+- **20**. The capture fixture cycles the actual staging controls and waits for both clients to acknowledge
+  the six original match settings. Defaults in ordinary games are unchanged. Failed comparisons link
+  the frozen and live Iced frames as well as the toolkit comparison. See the
+  [capture investigation](iced-r4-investigation.md).
+- **21**. Each model pass reuses three GPU upload destinations, binds only the written prefix, and drops
+  them on map teardown. Partial draws borrow the selected pieces and use local instance indices.
+  Every flush submits before the next queue write. Preserve this ordering when changing batching.
+  The profiler separates readback frames and records hook, preparation, acquisition, submission, swap,
+  completion wait and frame limiting time, with wgpu memory counters.
+
+## Windows validation
+
+The pushed baseline passed 10,250 Rust tests on retry. A loopback discovery test timed out once and
+passed unchanged on subsequent runs. The integrated build passed 10,254 Rust tests, standalone replays,
+Clippy, formatting, the unsafe ratchet, 34 harness tests and 50 Iced comparison tests. The tour, AI game,
+LAN game and two-game restart passed. All 27 integrated core captures matched the batch 17 reference
+within tolerance on the first run. The separate baseline comparison still showed the known row-814
+strip in two industrial captures after one repeat.
+
+The restart run showed 67 model frames, eight model upload destination creations, eight mesh uploads
+and four peak resident meshes. The peak wgpu counters were 77 textures (52,035,584 bytes) and 541
+buffers (85,131,264 bytes) across the device. The destination count excludes transient queue staging.
+These are software-renderer observations. Defer frame-rate conclusions to real hardware. To inspect a
+new two-game run, pass its `two-games/game.log` to `python -I tools/render_profile.py`.
+
+Both builds passed. Seed 2 matched all 7,879 normalized lines against the pushed baseline. The model
+gate matched all 7,104 digests. The final Rust change gated the profile constructor alongside its
+non-test caller. The workspace gate tested this change. It has no effect on either game binary.
+
+### Frozen UI comparison
+
+| Exercise | Pushed baseline | Integrated |
+|---|---:|---:|
+| Tour | 8/8 | 8/8 |
+| Iced | 68/70 | 68/70 |
+| Lobby | 13/24 | 14/24 |
+
+All six normal and blank-glyph exercises completed. The reference ratchet and region checks passed.
+The visual gate remains red. The multiplayer pause view passed and no new failures appeared.
+The 12 remaining views have paired review images in `build/batch21-live/iced_compare/{iced,won}/review`.
+Their report links were checked. Baseline evidence is under `build/r4-validation/base21/gates`.
+No frozen reference, threshold or mask changed.
+
+## Next ownership work
+
+The [workspace scan](../idiomatic.md) at `3eff5059cf` found 108 explicit unsafe blocks, 851 raw
+pointer matches and 30 potentially unconstrained mutable return lifetimes, including tests. These
+patterns identify review targets. They do not establish soundness. Six lifetime matches are in
+`ee_game/src/gamecpp/records.rs`. Four more are shell getters in `ee_render/src/ge/cppobj.rs`.
+
+Start by retaining a graphic row or owned draw payload at queue insertion. Looking up a numeric
+address during replay can miss a retired row. Replace the static reference in `Gobj::record` with
+short reads or snapshots. Avoid locking storage again in the model callback from `turret_part`.
+Exercise catalog replacement before replay and retirement after the last queued draw. Then review
+exclusive rasterizer borrows and scope writable pixel slices to the surface lock.
+
+---
+
+# Render R4 handoff after batches 14 through 17
+
+The integrated code on `rust` is `4a2bbe6ffd`, based on `81aa335bc1`. The older handoffs below are historical.
+
+- **14**. Each driver creates the graphics owner and publishes its world before the first callback.
+  EE-SIM reaches that world when setting scenario dialog switches, before the game entry point.
+  The worker, effects and texture manager retain their own references. Driver exit detaches the world's
+  reference. Embedded sessions retain theirs for the process lifetime. The weak graphics registration is gone.
+  Nine legacy call sites still obtain graphics through the published world. The game supports one published
+  world per process. Tests cover isolated owners, nested access and worker lifetime.
+- **15**. Scenario and projectile paths carry typed graphic effect IDs through admission, dispatch and
+  checkpoint restore. Numeric boundaries and the remaining 15 production unsafe blocks in the renderer are
+  described in the [audit](render-r4-unsafe-audit.md).
+- **16**. Restored the centered pointer before entering the editor and shared the HUD refresh timer across
+  the UI and graphics threads. The LAN fixture uses a loopback server-info response to exercise the real
+  login and registration pages and waits for the dialog widgets before capture.
+- **17**. Frame uniforms use a stack array. Model pieces and states pack directly into reusable byte vectors.
+  Map teardown drops their capacity. A shorter draw cannot upload trailing words from an earlier draw.
+
+## Verification on Windows
+
+Both builds passed. The final Rust gate passed 10,221 tests, standalone replay, Clippy and formatting.
+All 30 harness self-tests, the unsafe ratchet and 7,104 model digests passed. Seed 2 matched all 7,879
+normalized trace lines against batch 13. The baseline is archived under `build/r4-validation/ref17`
+and the candidate trace under `build/rust_oracle/sim17fix`.
+
+The tour, AI game and LAN game passed on the final executable. For core rendering, the batch 13 HUD
+displayed zeros, so comparing to it directly also measures the HUD repair. The control used batch 13 with
+the visual lane and measurement code (`0d831c3eec` plus `739850283b`). All 27 captures matched within
+tolerance after repeating the middle-age session for the known row-814 strip. Compare
+`build/render_compare/runs/hudonly` with `build/render_compare/runs/driver17`.
+
+### Frozen UI comparisons
+
+| Exercise | Batch 13 passed | Batch 17 passed |
+|---|---:|---:|
+| Tour | 7/8 | 8/8 |
+| Iced | 48/70 | 68/70 |
+| Lobby | 13/24 | 13/24 |
+
+All six live and blank-glyph runs completed. The combined visual gate remains red with no newly failing views.
+The [capture investigation](iced-r4-investigation.md) describes all 13 remaining failures.
+No frozen references, masks or thresholds changed. The old JSON reports are under `build/r17-prior`
+and the new ones under `build/gates/iced_compare`.
+
+### Two-game profile
+
+Run `python -I tools/render_profile.py` with the two `two-games/game.log` paths under
+`build/render_compare/runs/{quiet-before,quiet-after}`. Both sessions passed. The control included the
+HUD fix and instrumentation. The runs were sequential with builds idle. Times are CPU wall time in
+microseconds for frames with model uploads.
+
+| Metric | Control | Integrated |
+|---|---:|---:|
+| Model frames | 84 | 87 |
+| Staging buffer growths | 504 | 6 |
+| Frames with growth | 84 | 2 |
+| Model bytes per frame, median | 3,360 | 3,360 |
+| Mesh uploads | 8 | 8 |
+| Peak resident meshes | 4 | 4 |
+| Peak resident mesh bytes | 943,448 | 943,448 |
+| World acquisition p95 / p99 | 15 / 18,915 | 1 / 16,910 |
+| Graphics acquisition p95 / p99 | 0 / 1 | 0 / 1 |
+| Scene median / p95 | 3,514 / 15,516 | 3,070 / 8,533 |
+| UI median / p95 | 954 / 2,544 | 801 / 5,167 |
+| Present median / p95 | 392,910 / 1,162,000 | 364,495 / 1,081,056 |
+| Frame median / p95 | 398,547 / 1,179,890 | 376,010 / 1,086,322 |
+
+Growth counts cover the CPU byte buffers for uniforms, pieces and states. Mesh bytes cover resident
+vertex and index buffers. Per-draw GPU storage buffers and textures are outside that count. One pair
+of fixture runs cannot establish a frame-rate gain. Profile presentation and capture readback separately
+before changing lock order or scheduling. Check the multiplayer pause match settings before reviewing
+the other UI changes for reference approval.
+
+---
+
+# Render R4 handoff after batches 11 through 13
 
 Local `rust` includes upstream through `58c4ab85ac`, both lobby PRs and the corrections through `ce58be67dd`.
 The batch 10 handoff below is historical. Its worktree cleanup and next-lane instructions applied to that batch.
@@ -91,7 +239,7 @@ This is where the next coordinator of the idiomatic-renderer work starts. The wo
 
   | Lane | Tip | What |
   |---|---|---|
-  | p0-gamecpp | `459247ac2a` | Save chunks, checksum sets and the save header behind their own locks (`with_header` / `edit_header`); `at_head_mut` users 79 Ã¢â€ â€™ 46. The last slice (`2c4b49eb52`..`459247ac2a`) passed the lane gate only |
+  | p0-gamecpp | `459247ac2a` | Save chunks, checksum sets and the save header behind their own locks (`with_header` / `edit_header`); `at_head_mut` users 79 ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ 46. The last slice (`2c4b49eb52`..`459247ac2a`) passed the lane gate only |
   | r4-dx7 | `e2bce81786` | `GameMedia { models, textures }` behind one temporary static; gobj_media, effect_reads and raster_direct take the model cache as a parameter |
   | r4-ge | `f065c8762c` | Typed GE surfaces and rasterizers end to end: no `from_handle` left, GE has 0 unsafe fns |
   | r4-gfx | `35ff8059b7` | Effect-queue draw, queue fill and units passes run in the held `System`; typed effect batches, tag kinds, decals and goals |

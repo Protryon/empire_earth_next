@@ -8,11 +8,6 @@
 use crate::screens::game_cpp::Ffi;
 use crate::screens::ui_calls;
 
-/// `EEUserInterface::ChangeRasterizer`.
-pub fn ee_screens_ui_change_rasterizer(rasterizer: i32, screen: i32, sim_world: &mut ee_sim::World) {
-    ui_calls::change_rasterizer(&mut Ffi, rasterizer as i32, screen as i32, sim_world);
-}
-
 /// `EEUserInterface::ResizeGameScreen`.
 pub fn ee_screens_ui_resize_game_screen(
     width: u32,

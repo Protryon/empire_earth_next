@@ -96,8 +96,9 @@ fn decal_hosts_draw_from_their_own_effect_session() {
     let token = ee_sim::world::WorldRead::unpublished();
     let first = ee_sim::World::new();
     let second = ee_sim::World::new();
-    let models = Default::default();
-    let host = &decal_host(EffectScope { models: &models, world: &token, session: first.shared.effect_resources() });
+    let graphics = Default::default();
+    let host =
+        &decal_host(EffectScope { graphics: &graphics, world: &token, session: first.shared.effect_resources() });
     first.shared.effect_random.set_random_seed(712);
     let mut expected = ee_base::random::URandom::new(712);
     assert_eq!(host.rng().random(), expected.generate());

@@ -1025,7 +1025,7 @@ def parse_size(spec):
 
 def run(exercise, data, extra, owner, size=DEFAULT_SIZE, blank=False):
     if exercise == 'won':
-        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--password-join',
+        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--login-captures', '--password-join',
                       '--launch-holds', '--timeout', '1200']
     else:
         driver_cmd = [sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']
@@ -1609,11 +1609,22 @@ def reference_gate(exercise, ev_b, ev_b_blank, out, root=None, manifest_path=Non
             lines.append(f'| {name} | - | - | - | - | - | - | FAIL | {notes} |')
             print(f'{name:28} FAIL  [{notes}]', flush=True)
             continue
+        links = ''
+        if m['issues']:
+            # The standard comparison image shows toolkit A. Also export the two iced
+            # frames for review, with the live frame at its original size even on a size failure.
+            review = out / 'review'
+            review.mkdir(exist_ok=True)
+            before = ref.load_reference(frozen[name], root, frozen)[2]
+            write_png(review / f'{name}.frozen.png', *before)
+            write_png(review / f'{name}.live.png', *read_bmp(bmps_b[name]))
+            links = (f' [frozen B](review/{name}.frozen.png) [live B](review/{name}.live.png)'
+                     f' [toolkit comparison]({name}.png)')
         p, d = m['parity'], m['drift']
         world = f'{p["world_pct"]:.2f}%' if m['ui_regions'] else '-'
         lines.append(f'| {name} | {p["total_pct"]:.2f}% | {p["text_pct"]:.2f}% | {p["non_text_pct"]:.2f}% '
                      f'({m["non_text_ceiling"]:.2f}) | {d["text_pct"]:.2f}% | {d["non_text_pct"]:.2f}% | {world} | '
-                     f'{m["status"]} | {notes} |')
+                     f'{m["status"]} | {notes}{links} |')
         print(f'{name:28} {p["total_pct"]:6.2f}% non-text {p["non_text_pct"]:5.2f}% drift {d["text_pct"]:5.2f}/'
               f'{d["non_text_pct"]:5.2f}%  {m["status"]}' + (f'  [{notes}]' if m['issues'] else ''), flush=True)
     passed = sum(1 for m in report['milestones'].values() if m['status'] == 'PASS')

@@ -18,6 +18,8 @@ pub(crate) struct RustMainGameForm {
     wall: Placement<EeScreensBuildWallFields>,
     pub(super) gate: Placement<EeScreensBuildGateFields>,
     fields: Mutex<EeScreensMainFormFields>,
+    // The UI starts the status timer. CopyData polls it from the graphics thread.
+    poll: Mutex<Option<ee_base::time::TimePoll>>,
     shortcuts: Mutex<Option<Box<super::hud_shortcuts::Groups>>>,
     group: Mutex<Option<EEUIFMGMainGroup>>,
     pub(super) group_key: AtomicUsize,
@@ -34,6 +36,7 @@ impl RustMainGameForm {
             wall: Placement::new(EeScreensBuildWallFields::new(false)),
             gate: Placement::new(EeScreensBuildGateFields::new(false)),
             fields: Default::default(),
+            poll: Default::default(),
             shortcuts: Default::default(),
             group: Default::default(),
             group_key: Default::default(),
@@ -69,6 +72,12 @@ pub(super) fn with_registered_fields<R>(
     Some(f(&mut fields, hud.owner, &hud.session))
 }
 
+pub(super) fn with_poll<R>(form: usize, f: impl FnOnce(&mut Option<ee_base::time::TimePoll>) -> R) -> Option<R> {
+    let state = super::world_form::get_by_key(form)?;
+    let mut poll = state.hud.as_ref()?.poll.lock().unwrap_or_else(|e| e.into_inner());
+    Some(f(&mut poll))
+}
+
 /// A local-player simulation update can rebuild command shortcuts.
 pub(crate) fn with_shortcuts<R>(
     form: usize,
@@ -80,7 +89,7 @@ pub(crate) fn with_shortcuts<R>(
 }
 
 thread_local! {
-    // Actions, timers and the debug tool belong to the UI thread. Simulation
+    // Actions and the debug tool belong to the UI thread. Simulation
     // and render callbacks access the shared fields and group above.
     static OBJECTS: RefCell<BTreeMap<usize, Rc<RefCell<EeScreensMainFormObjects>>>> = const { RefCell::new(BTreeMap::new()) };
 }
@@ -158,13 +167,11 @@ pub struct EeScreensMainFormFields {
     pub mIsButtonBlinking: bool,
 }
 
-/// Timers and actions owned by the HUD's UI thread.
+/// Actions owned by the HUD's UI thread.
 #[derive(Debug, Default)]
 pub struct EeScreensMainFormObjects {
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
     pub(crate) mUnitHack: Option<Box<crate::screens::unit_hack_calls::UnitHackState>>,
-    /// The HUD owns the 200 ms timer between construction and teardown.
-    pub(crate) mPoll: Option<Box<ee_base::time::TimePoll>>,
     /// Each action slot holds the initial reference until released or replaced.
     pub(crate) mScroll: crate::gamecpp::game_actions_cpp_host::GameAction,
     pub(crate) mMouseClick: crate::gamecpp::game_actions_cpp_host::GameAction,
@@ -350,6 +357,46 @@ mod tests {
     }
 
     #[test]
+    fn graphics_thread_polls_the_hud_timer_started_on_the_ui_thread() {
+        use ee_base::time::{Clock, TimePoll, TimeState, TimeUnit};
+        struct Millis(u32);
+        impl Clock for Millis {
+            fn counter_frequency(&self) -> i64 {
+                0
+            }
+            fn counter_ticks(&self) -> i64 {
+                unreachable!()
+            }
+            fn milliseconds(&self) -> u32 {
+                self.0
+            }
+        }
+        let form = super::super::world_form::register_hud(
+            super::super::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::sim_world::cell(),
+            Default::default(),
+        );
+        let address = form as usize;
+        let time = TimeState::new();
+        with_poll(address, |slot| {
+            assert!(slot.is_none());
+            *slot = Some(TimePoll::new(&time, &Millis(10), 200, TimeUnit::Milliseconds, true));
+        })
+        .unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for (now, expected) in [(209, 0), (210, 1), (610, 2)] {
+                    assert_eq!(with_poll(address, |p| p.as_mut().unwrap().poll(&time, &Millis(now))), Some(expected));
+                }
+            });
+        });
+        assert_eq!(with_poll(address, |p| p.unwrap().start_time), Some(610));
+        super::super::world_form::get(form).unwrap().unregister();
+        remove_objects(address);
+        assert!(with_poll(address, |_| ()).is_none());
+    }
+
+    #[test]
     fn replaced_and_removed_groups_never_resolve_to_a_new_panel() {
         let sim_world = &mut ee_sim::World::new();
         let session = std::sync::Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
@@ -434,7 +481,6 @@ mod tests {
     fn hud_starts_without_registered_actions() {
         let hud = EeScreensMainFormObjects::default();
         assert!(hud.mUnitHack.is_none());
-        assert!(hud.mPoll.is_none());
         for action in [&hud.mScroll, &hud.mMouseClick, &hud.mLasso, &hud.mBuild, &hud.mCalamity] {
             assert_eq!(action.handle(), 0);
         }

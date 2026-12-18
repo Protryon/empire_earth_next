@@ -274,19 +274,24 @@ pub fn ee_gamecpp_fx_volcano_build(
         mPixelDepth: 32,
         mNoAlpha: false,
     };
-    let (created, held) = super::gfxops_direct::create_surface(None, &mut description);
+    let (created, held) = super::gfxops_direct::create_surface(token.graphics, None, &mut description);
     crate::gamecpp::gameops_direct::verify(0, &[(created == 0) as i64, 233], &[]);
-    let loaded = super::gfxops_direct::load_texture(held.as_ref().map(|held| held.shell()), c"textures\\Volcano.png");
+    let loaded = super::gfxops_direct::load_texture(
+        token.graphics,
+        held.as_ref().map(|held| held.shell()),
+        c"textures\\Volcano.png",
+    );
     crate::gamecpp::gameops_direct::verify(0, &[loaded.is_ok() as i64, 238], &[]);
     crate::gamecpp::gameops_direct::verify(0, &[loaded.is_ok() as i64, 239], &[]);
     // BuildModel historically returns the lookup status even when decoding fails.
     let result = loaded.err().unwrap_or(0);
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 241], &[]);
-    let pixels = held.as_ref().and_then(|held| super::db_media::locked_pixels(held.shell())).unwrap_or_default();
+    let pixels =
+        held.as_ref().and_then(|held| super::db_media::locked_pixels(token.graphics, held.shell())).unwrap_or_default();
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
     ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
     if let Some(held) = held {
-        super::release_surface(held);
+        super::release_surface(token.graphics, held);
     }
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(

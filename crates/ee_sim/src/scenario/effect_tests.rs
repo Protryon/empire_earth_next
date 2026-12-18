@@ -3,6 +3,7 @@
 use crate::scenario::effect_trace::Trace;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
+use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
 use super::*;
@@ -121,15 +122,15 @@ impl Host for World {
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)
     }
-    fn load_graphic(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<(usize, GraphicKind)> {
+    fn load_graphic(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<(GraphicEffectId, GraphicKind)> {
         self.log.push(format!("load {index}"));
-        (index != 0).then_some((43, GraphicKind::Weather))
+        (index != 0).then_some((GraphicEffectId::from_handle(43).unwrap(), GraphicKind::Weather))
     }
-    fn weather(&mut self, graphic: usize, tiles: &[[i32; 2]], _sim_world: &mut crate::World) {
-        self.log.push(format!("weather {graphic} {tiles:?}"));
+    fn weather(&mut self, graphic: GraphicEffectId, tiles: &[[i32; 2]], _sim_world: &mut crate::World) {
+        self.log.push(format!("weather {} {tiles:?}", graphic.handle()));
     }
-    fn unload_graphic(&mut self, graphic: usize, _sim_world: &mut crate::World) {
-        self.log.push(format!("unload {graphic}"));
+    fn unload_graphic(&mut self, graphic: GraphicEffectId, _sim_world: &mut crate::World) {
+        self.log.push(format!("unload {}", graphic.handle()));
     }
     fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
         self.log.push(if index == 0 { "6".into() } else { format!("6 {index}") });

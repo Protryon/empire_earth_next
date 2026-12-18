@@ -807,7 +807,7 @@ mod tests {
         let mut store = EffectStore::new();
         let path = Ge3DLine { start: Ge3DPoint::new(0., 2., 0.), direction: GeVector { x: 0., y: 8., z: 0. } };
         let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.75 }).bind(None, None).with_impact(
-            11,
+            crate::world::graphic_effects::GraphicEffectId::from_handle(11),
             path,
             path.start,
             Default::default(),
@@ -817,7 +817,12 @@ mod tests {
             &TracerTick { duration: 4, impact_age: 0.25, has_impact: true, hit_age: 0.9, ..Default::default() },
         ))
         .bind(None, Some(id))
-        .with_impact(22, Default::default(), Default::default(), Ge3DPoint::new(1., 2., 0.));
+        .with_impact(
+            crate::world::graphic_effects::GraphicEffectId::from_handle(22),
+            Default::default(),
+            Default::default(),
+            Ge3DPoint::new(1., 2., 0.),
+        );
         store.admit(1, true, 0, Some(shot));
         store.admit(2, true, 0, Some(beam));
         let mut seen = Vec::new();
@@ -829,7 +834,11 @@ mod tests {
             while let Some(action) = update.advance(&mut store) {
                 if let EffectAction::Step(_, tick) = action {
                     if let Some(impact) = tick.linked_impact {
-                        seen.push((pass, impact.graphic, impact.position_in(&owner.0.lock().unwrap()).unwrap()));
+                        seen.push((
+                            pass,
+                            impact.graphic.handle(),
+                            impact.position_in(&owner.0.lock().unwrap()).unwrap(),
+                        ));
                     }
                     (&owner as &dyn crate::world::game_hooks::GameWorld)
                         .update(|world| update.finish_step(&owner, None, world));

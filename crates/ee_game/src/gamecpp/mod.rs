@@ -250,7 +250,11 @@ pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld,
 enum HostCmd<'a> {
     FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
-    RastClear(Option<ee_render::ge::cppobj::SurfaceShell>, ee_base::math::types::GeRectangle),
+    RastClear(
+        &'a ee_render::renderer::system::Graphics,
+        Option<ee_render::ge::cppobj::SurfaceShell>,
+        ee_base::math::types::GeRectangle,
+    ),
     #[cfg(not(test))]
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
@@ -262,10 +266,11 @@ fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
     match cmd {
         HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
         #[cfg(not(test))]
-        HostCmd::RastClear(surf, rect) => {
+        HostCmd::RastClear(graphics, surf, rect) => {
             use ee_render::dx7::gx::RawHost;
-            let surface = surf.expect("a surface").surface();
-            crate::graphics_owner::with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
+            let surface = surf.expect("a surface");
+            let surface = surface.surface();
+            graphics.with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
             0
         }
         #[cfg(not(test))]
@@ -307,8 +312,11 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32
     rng.generate_int(lo, hi)
 }
 /// A held surface's reference given back (`surface->Dereference()`), on the graphics thread's terms.
-pub(crate) fn release_surface(surface: ee_render::ge::cppobj::HeldSurface) {
-    crate::rts::graphics::release(crate::rts::graphics::Release::Surface(surface));
+pub(crate) fn release_surface(
+    graphics: &ee_render::renderer::system::Graphics,
+    surface: ee_render::ge::cppobj::HeldSurface,
+) {
+    crate::rts::graphics::release(graphics, crate::rts::graphics::Release::Surface(surface));
 }
 
 /// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
@@ -731,6 +739,7 @@ pub(crate) fn screen_supports_32(target: ColorTarget, sid: u32) -> bool {
 
 /// Clears the primary (`secondary=false`) or secondary (`secondary=true`) surface of `screen` to black.
 pub(crate) fn rast_clear(
+    graphics: &ee_render::renderer::system::Graphics,
     secondary: bool,
     screen: u32,
     rect: &ee_base::math::types::GeRectangle,
@@ -740,10 +749,10 @@ pub(crate) fn rast_clear(
     {
         let r = rast::rast_on(screen);
         let surf = if secondary { r.secondary_surface() } else { r.primary_surface() };
-        exec_host(HostCmd::RastClear(surf, *rect), sim_world);
+        exec_host(HostCmd::RastClear(graphics, surf, *rect), sim_world);
     }
     #[cfg(test)]
-    let _ = (secondary, screen, rect);
+    let _ = (graphics, secondary, screen, rect);
 }
 
 /// Loads or unloads a player's unit-class upgrade media.
@@ -792,15 +801,15 @@ static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWind
 /// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
+    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|window| window.shell())
 }
 
 /// Installs the game window (None: none), with its address in `gGameWindow`; the previous owner is returned.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_game_window(
-    window: Option<ee_render::ge::game_hosts::OwnedWindow>,
+    mut window: Option<ee_render::ge::game_hosts::OwnedWindow>,
 ) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
-    let address = window.as_ref().map_or(core::ptr::null_mut(), |window| window.shell().as_ptr().cast());
+    let address = window.as_mut().map_or(core::ptr::null_mut(), |window| window.shell().as_ptr().cast());
     let mut owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
     globals::set!(gGameWindow, address);
     std::mem::replace(&mut *owner, window)
@@ -992,14 +1001,17 @@ pub(crate) fn goal_cast(
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.
-pub(crate) fn surface_pixels(surface: ee_render::ge::cppobj::SurfaceShell) -> Option<Vec<u32>> {
+pub(crate) fn surface_pixels(
+    graphics: &ee_render::renderer::system::Graphics,
+    surface: ee_render::ge::cppobj::SurfaceShell,
+) -> Option<Vec<u32>> {
     #[cfg(not(test))]
     {
-        crate::rts::ge_direct::surf_pixels(surface)
+        crate::rts::ge_direct::surf_pixels(graphics, surface)
     }
     #[cfg(test)]
     {
-        let _ = surface;
+        let _ = (graphics, surface);
         None
     }
 }

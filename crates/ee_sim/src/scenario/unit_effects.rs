@@ -1141,6 +1141,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
             0,
         )
     });
+    let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(graphic).unwrap();
     assert_eq!(GraphicKind::from_id(0x10), GraphicKind::AreaIcon);
     let mut icons = 0;
     let placement = GraphicPlacement::Object { object: 0, kind: GraphicKind::AreaIcon };
@@ -1150,7 +1151,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     ));
     let outputs = owner.update(crate::World::take_outputs).unwrap();
     assert!(matches!(outputs.as_slice(), [crate::world::outputs::Output::AreaIcon(icon)]
-        if icon.source == id && icon.unit == first && icon.reserved.is_none()));
+        if icon.source == id && icon.unit == first && icon.graphic_effect == graphic && icon.reserved.is_none()));
     owner.update(|w| {
         let store = w.scenario_mut();
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();

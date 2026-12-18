@@ -22,11 +22,11 @@ fn camera_yaw() -> f32 {
     super::ro_views::snapshot().camera_yaw
 }
 /// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
-fn frame_view() -> (ee_render::geval::viewport::GeViewport, bool) {
-    (rast::frame_viewport(), super::orthographic())
+fn frame_view(media: &ee_render::media::GameMedia) -> (ee_render::geval::viewport::GeViewport, bool) {
+    (media.camera.frame.snapshot(), super::orthographic())
 }
 fn depth_range(g: &mut System, near: f32, far: f32) {
-    let viewport = crate::graphics_owner::active().media().camera.frame.set_depth_range(near, far);
+    let viewport = g.renderer().media().camera.frame.set_depth_range(near, far);
     rast::rast().set_viewport_in(g, &viewport);
     rast::scene_viewport(g.renderer(), &viewport);
 }
@@ -42,7 +42,7 @@ fn draw_text(g: &mut System, x: f32, y: f32, text: &[u8], color: EeGfxColor) {
 /// form's `view` and `strip`, or the scenario editor's `view`.
 fn label(g: &mut System, l: &EeGfxLabel<'_>) {
     let EeGfxLabel { text, x, y, color, font, view, strip, bottom } = *l;
-    let free_camera = crate::graphics_owner::active().media().camera.free();
+    let free_camera = g.renderer().media().camera.free();
     let est_height = match font {
         1 => 12.0,
         2 => 16.0,
@@ -67,8 +67,8 @@ fn texture_32bit() -> bool {
     let screen = super::global_objects::with_settings(|p| p.mScreenID as u32);
     super::screen_supports_32(super::ColorTarget::Texture, screen)
 }
-fn camera_inverse() -> GeTransformation {
-    rast::frame_viewport().camera_inverse
+fn camera_inverse(media: &ee_render::media::GameMedia) -> GeTransformation {
+    media.camera.frame.snapshot().camera_inverse
 }
 fn camera_pitch() -> f32 {
     super::ro_views::snapshot().camera_pitch
@@ -79,7 +79,6 @@ fn can_modulate_alpha() -> bool {
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
 static RASTER: EeGfxRaster = EeGfxRaster {
-    graphics: crate::graphics_owner::active,
     lighting: super::render_object::apply_lighting_kind_in,
     model_draw,
     camera,
@@ -107,8 +106,11 @@ pub fn raster_table() -> &'static EeGfxRaster {
 }
 
 /// Run a media operation outside a frame, keeping its builds and replay in the same renderer.
-pub(crate) fn media<T>(f: impl FnOnce(&mut ee_render::gfx::draw_list::DrawList) -> T) -> T {
-    (RASTER.graphics)().access(|g| RASTER.drawn_in(g, false, f))
+pub(crate) fn media<T>(
+    graphics: &ee_render::renderer::system::Graphics,
+    f: impl FnOnce(&mut ee_render::gfx::draw_list::DrawList) -> T,
+) -> T {
+    graphics.access(|g| RASTER.drawn_in(g, false, f))
 }
 
 #[cfg(test)]

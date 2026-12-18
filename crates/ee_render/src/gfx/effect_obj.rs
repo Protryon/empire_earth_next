@@ -198,7 +198,7 @@ impl Drop for EffectMedia {
 /// An effect: its head, its plain state (`effect_state.rs`), its 2D parts and the marching line's regions.
 pub(crate) struct Effect {
     /// Keep the originating cache alive through deferred destruction.
-    models: std::sync::Arc<crate::model_cache::ModelCache>,
+    graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
     pub head: EeGfxEffectHead,
     pub record: EeGfxEffectRecord,
     pub parts: Vec<Part>,
@@ -435,10 +435,10 @@ impl EffectId {
     pub fn new(
         region_table: Option<EffectRegionsId>,
         units: &'static EffectOwner,
-        models: std::sync::Arc<crate::model_cache::ModelCache>,
+        graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
     ) -> EffectId {
         arena::insert(Effect {
-            models,
+            graphics,
             units,
             queued_draws: 0,
             head: EeGfxEffectHead { references: 1, ..EeGfxEffectHead::default() },
@@ -475,8 +475,8 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
     fx.head.model = model;
     match model {
         EeGfxModel::None => {}
-        EeGfxModel::Loaded(h) => fx.models.reference(h),
-        EeGfxModel::Built(_) => (world().raster.graphics)().access(|g| g.renderer().raster_tables().reference(model)),
+        EeGfxModel::Loaded(h) => fx.graphics.media().models.reference(h),
+        EeGfxModel::Built(_) => fx.graphics.access(|g| g.renderer().raster_tables().reference(model)),
     }
     if kind == kind::PARTICLE_2D {
         effect_state::particle_clear(&mut fx.record);
@@ -485,13 +485,11 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
 
 /// A model's `Dereference` (none: nothing): a loaded model through its originating cache, a built one in the
 /// renderer: the held graphics system's (`system`), else the renderer's, locked for the call.
-fn release_model(models: &crate::model_cache::ModelCache, m: EeGfxModel, system: Option<&mut System>) {
+fn release_model(graphics: &crate::gfx::raster::Graphics, m: EeGfxModel, system: Option<&mut System>) {
     match (m, system) {
-        (EeGfxModel::Loaded(h), _) => models.dereference(h),
+        (EeGfxModel::Loaded(h), _) => graphics.media().models.dereference(h),
         (EeGfxModel::Built(id), Some(g)) => g.renderer().raster_tables().dereference_built(id),
-        (EeGfxModel::Built(id), None) => {
-            (world().raster.graphics)().access(|g| g.renderer().raster_tables().dereference_built(id))
-        }
+        (EeGfxModel::Built(id), None) => graphics.access(|g| g.renderer().raster_tables().dereference_built(id)),
         (EeGfxModel::None, _) => {}
     }
 }
@@ -635,7 +633,7 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
     }
     for i in 0..2 {
         if i == 0 {
-            release_model(&fx.models, models[0], system.as_deref_mut());
+            release_model(&fx.graphics, models[0], system.as_deref_mut());
         }
         let object = if i == 0 { &mut fx.head.graphic_object } else { &mut fx.head.unit_model };
         if *object != 0 {
@@ -645,14 +643,14 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
     }
     let h = &mut fx.head;
     release_targets(units, h, sim_world);
-    release_model(&fx.models, std::mem::take(&mut h.volcano_model), system.as_deref_mut());
+    release_model(&fx.graphics, std::mem::take(&mut h.volcano_model), system.as_deref_mut());
     for &m in &models[1..] {
-        release_model(&fx.models, m, system.as_deref_mut());
+        release_model(&fx.graphics, m, system.as_deref_mut());
     }
     for p in &fx.parts {
         (w.media_unload)(p.object);
     }
-    release_model(&fx.models, std::mem::take(&mut fx.head.model), system);
+    release_model(&fx.graphics, std::mem::take(&mut fx.head.model), system);
     release_base(e, fx, sim_world);
 }
 
@@ -716,7 +714,7 @@ impl EffectId {
                 for p in std::mem::take(&mut fx.parts) {
                     (w.media_unload)(p.object);
                 }
-                release_model(&fx.models, std::mem::take(&mut fx.head.model), None);
+                release_model(&fx.graphics, std::mem::take(&mut fx.head.model), None);
             }
             release_base(self, fx, sim_world);
             fx.record.tile_x = -1;
@@ -1371,7 +1369,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_wor
                 for i in 0..list.len() {
                     let object = media.select() as u64;
                     (w.media_load)(object);
-                    let point = effect_reads::tag_point_in(token.models, list, i, frame, &t, None);
+                    let point = effect_reads::tag_point_in(&token.graphics.media().models, list, i, frame, &t, None);
                     let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
                     ask.parts.borrow_mut().push(Part {
                         position: point,
@@ -1415,7 +1413,12 @@ fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_wor
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
         let model = Gobj((world().unit_graphic)(ask.owner, complex, sim_world) as usize).shared_model();
-        offset = crate::gfx::effect_reads::model_tag_point(token.models, model, tag as usize, p.frame as usize);
+        offset = crate::gfx::effect_reads::model_tag_point(
+            &token.graphics.media().models,
+            model,
+            tag as usize,
+            p.frame as usize,
+        );
     }
     EeGfx2DPoint { has: true, point: p.location.apply_point(offset) }
 }
@@ -1971,11 +1974,15 @@ fn call_at(
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
             let mut h = host2d(&ask, unit, is_confirm);
             h.world = Some(sim_world);
-            drawn_by(w.raster, system, op.draws(), |l| effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l))
+            drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
+                effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l)
+            })
         } else {
             let mut h = host3d(&ask, unit);
             h.world = Some(sim_world);
-            drawn_by(w.raster, system, op.draws(), |l| effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l))
+            drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
+                effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l)
+            })
         };
         let impact_at = ask.impact_at.get();
         let pending = restore(fx, ask);
@@ -1998,13 +2005,14 @@ fn call_at(
 /// ([`EeGfxRaster::effect`]).
 fn drawn_by<T>(
     raster: &EeGfxRaster,
+    graphics: &crate::gfx::raster::Graphics,
     system: Option<&mut System>,
     draws: bool,
     f: impl FnOnce(&mut DrawList<'_>) -> T,
 ) -> T {
     match system {
         Some(g) => raster.drawn_in(g, draws, f),
-        None => raster.effect(draws, f),
+        None => raster.effect(graphics, draws, f),
     }
 }
 

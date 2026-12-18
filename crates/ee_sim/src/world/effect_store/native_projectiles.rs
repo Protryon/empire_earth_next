@@ -2,6 +2,7 @@
 //! Consume other visual records by their saved layouts so they keep their
 //! handle slots without requiring a renderer.
 use super::{Attachment, Binding, EffectHandle, GraphicKind, Projectiles};
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     app::storm::archive::SavedFootprint,
     ids::SavedUnitId,
@@ -148,7 +149,7 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind) -> Result<()> {
 struct Admission {
     binding: Binding,
     handle: EffectHandle,
-    graphic: usize,
+    graphic: GraphicEffectId,
     unit: u64,
     target: Option<u64>,
     flight: Option<Projectile>,
@@ -157,7 +158,7 @@ struct Admission {
 struct SavedEffect {
     keeps_unit: bool,
     kind: GraphicKind,
-    graphic: usize,
+    graphic: GraphicEffectId,
     unit: u32,
     handle: EffectHandle,
     at: Ge3DPoint,
@@ -183,7 +184,7 @@ fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) ->
             let duration = world
                 .shared
                 .graphic_effects
-                .read(graphic, |row| row.fields.mDuration)
+                .read(graphic.handle(), |row| row.fields.mDuration)
                 .ok_or("missing native particle definition")?;
             binding.attachment = Some(Attachment::Particle { age, last_time, duration });
         }
@@ -226,7 +227,7 @@ fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) ->
     }
     let table = &world.shared.graphic_effects;
     let (detail, linked) = table
-        .read(graphic, |row| (row.fields.mDetailLevel as u32, row.linked[0]))
+        .read(graphic.handle(), |row| (row.fields.mDetailLevel as u32, row.linked_id(0)))
         .ok_or("missing native effect definition")?;
     if !kind.is_area_icon() && detail > table.detail() {
         return Ok(None);
@@ -240,8 +241,8 @@ fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) ->
         let Some(key) = world.units().id_by_saved(SavedUnitId::new(target)) else { return Ok(None) };
         Some(key)
     };
-    let flight = ProjectileClock::admit(kind, shot, &beam, table, graphic)
-        .map(|clock| clock.bind(Some(source), target).with_impact(linked as u64, path, at, beam.target_point));
+    let flight = ProjectileClock::admit(kind, shot, &beam, table, Some(graphic))
+        .map(|clock| clock.bind(Some(source), target).with_impact(linked, path, at, beam.target_point));
     Ok(Some(Admission {
         binding,
         handle,
@@ -305,7 +306,7 @@ impl World {
                         visual(&mut input, kind)?;
                         continue;
                     }
-                    let graphic = self.shared.graphic_effects.get(index);
+                    let graphic = self.shared.graphic_effects.id(index).ok_or("missing native effect definition")?;
                     let saved = SavedEffect { keeps_unit, kind, graphic, unit, handle: EffectHandle(handle), at };
                     if let Some(effect) = admission(self, &mut input, saved)? {
                         pending.push(effect);

@@ -175,7 +175,9 @@ fn load_game(
     crate::screens::ui_objects::ui_set_load_progress(0.0);
     crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GLOBAL_MEDIA);
     if !skip_game_media {
-        crate::gamecpp::with_world_read_lock(crate::gamecpp::startup::ee_gamecpp_startup_load_media);
+        crate::gamecpp::with_world_read_lock(|| {
+            crate::gamecpp::startup::ee_gamecpp_startup_load_media(&owner.graphics())
+        });
     }
     let scope = crate::sim_world::WorldScope::write_guard();
     let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;

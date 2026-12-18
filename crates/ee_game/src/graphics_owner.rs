@@ -1,43 +1,43 @@
-//! Graphics lifetime shared by the window loop and its workers.
+//! The driver lends its graphics resources to the game for one run.
+//! The published WorldCell outlives the driver. Detach before returning from
+//! the driver, including early returns from initialization.
 use ee_render::renderer::system::Graphics;
-use std::sync::Arc;
-
-// Legacy startup and platform callbacks have no graphics record. Keep only a weak registration
-// here so the driver and its worker determine the lifetime of the display and caches.
-static ACTIVE: std::sync::Mutex<std::sync::Weak<Graphics>> = std::sync::Mutex::new(std::sync::Weak::new());
+use std::sync::{Arc, Mutex};
 
 pub(crate) fn start() -> Arc<Graphics> {
-    let media = ee_render::media::GameMedia::new();
-    let owner = Arc::new(Graphics::new(media));
-    let mut slot = ACTIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    assert_eq!(slot.strong_count(), 0, "a graphics run is already active");
-    *slot = Arc::downgrade(&owner);
-    owner
+    Arc::new(Graphics::new(ee_render::media::GameMedia::new()))
 }
 
-#[cfg(not(test))]
-pub(crate) fn active() -> Arc<Graphics> {
-    ACTIVE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .upgrade()
-        .expect("graphics callback outside the game run")
-}
+pub(crate) struct RunGraphics(Mutex<Option<Arc<Graphics>>>);
 
-#[cfg(test)]
-pub(crate) fn active() -> Arc<Graphics> {
-    thread_local! {
-        static OWNER: Arc<Graphics> = Arc::new(Graphics::new(ee_render::media::GameMedia::new()));
+impl RunGraphics {
+    pub(crate) fn new(owner: Arc<Graphics>) -> Self {
+        Self(Mutex::new(Some(owner)))
     }
-    OWNER.with(Arc::clone)
+
+    pub(crate) fn retain(&self) -> Arc<Graphics> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .expect("graphics after driver shutdown")
+            .clone()
+    }
+
+    pub(crate) fn driver(&self) -> Driver<'_> {
+        Driver { run: self }
+    }
 }
 
-pub(crate) fn media() -> ee_render::media::GameMedia {
-    active().media().clone()
+pub(crate) struct Driver<'a> {
+    run: &'a RunGraphics,
 }
 
-pub(crate) fn with_gx<R>(f: impl FnOnce(&mut ee_render::dx7::gx::SystemGx<'_>) -> R) -> R {
-    active().access(|system| f(&mut system.gx()))
+impl Drop for Driver<'_> {
+    fn drop(&mut self) {
+        let owner = self.run.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        drop(owner);
+    }
 }
 
 #[cfg(test)]
@@ -46,12 +46,15 @@ mod tests {
 
     #[test]
     fn worker_retains_its_display_and_media_only_for_its_run() {
-        let owner = Arc::new(Graphics::new(ee_render::media::GameMedia::new()));
+        let run = RunGraphics::new(start());
+        let driver = run.driver();
+        let owner = run.retain();
         let models = Arc::downgrade(&owner.media().models);
         let textures = Arc::downgrade(&owner.media().textures);
         owner.settings().release_map();
-        let worker = owner.clone();
+        let worker = run.retain();
         drop(owner);
+        drop(driver);
         std::thread::spawn(move || {
             worker.access(|g| {
                 assert!(g.settings().take_map_released());
@@ -64,6 +67,22 @@ mod tests {
         .unwrap();
         assert!(models.upgrade().is_none());
         assert!(textures.upgrade().is_none());
+    }
+
+    #[test]
+    fn isolated_worlds_only_retain_their_own_display() {
+        let a = crate::sim_world::WorldCell::isolated();
+        let b = crate::sim_world::WorldCell::isolated();
+        let driver = a.graphics_run.driver();
+        let owner = a.graphics();
+        let weak = Arc::downgrade(&owner);
+        owner.settings().release_map();
+        assert!(!b.graphics().settings().take_map_released());
+        assert!(a.graphics().settings().take_map_released());
+        drop(owner);
+        drop(driver);
+        assert!(weak.upgrade().is_none());
+        assert!(Arc::ptr_eq(&b.graphics(), &b.graphics()));
     }
 
     #[test]

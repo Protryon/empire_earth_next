@@ -79,6 +79,7 @@ pub struct EeGameTerrainMembers {
 /// by shared reference ([`with_terrain`]): the record and the names are fixed, the textures and the texture set
 /// change through a lock and an atomic.
 pub struct EeGameTerrain {
+    library: std::sync::Arc<ee_render::renderer::textures::TextureLibrary>,
     pub fields: EeDataTerrainFields,
     pub usage: MediaUse,
     pub members: EeGameTerrainMembers,
@@ -102,7 +103,7 @@ pub struct EeGameButton {
     usage: MediaUse,
     name: CString,
     /// The button's reference to its texture (None while unloaded).
-    texture: Mutex<Option<HeldTexture>>,
+    texture: Mutex<Option<ButtonTexture>>,
 }
 
 /// An `EETerrainColorTable` (one colour of the terrain palette).
@@ -192,10 +193,15 @@ fn use_count(usage: &MediaUse) -> u32 {
 
 // ---- the textures and surfaces (their C++ objects' Rust parts)
 
-/// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
-pub(crate) fn tex_dereference(texture: HeldTexture) {
+/// A button may outlive the manager that loaded its GE texture.
+struct ButtonTexture {
+    graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
+    held: HeldTexture,
+}
+
+fn tex_dereference(texture: ButtonTexture) {
     // a live GE texture held by the database media tables
-    crate::rts::graphics::release(crate::rts::graphics::Release::Texture(texture));
+    crate::rts::graphics::release(&texture.graphics, crate::rts::graphics::Release::Texture(texture.held));
 }
 
 /// `gTexturePixelDepth`.
@@ -391,9 +397,10 @@ fn ambient_classes(extra: &EeDataTerrainExtra) -> Box<[i32]> {
 }
 
 /// `new EETerrainTable`: the record's defaults, no textures, no classes (owned until [`publish`]).
-fn terrain_new() -> Box<EeGameTerrain> {
+fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLibrary>) -> Box<EeGameTerrain> {
     let fields = terrain_default();
     Box::new(EeGameTerrain {
+        library,
         fields,
         usage: MediaUse::default(),
         members: EeGameTerrainMembers {
@@ -435,7 +442,7 @@ fn texture_at(t: TerrainIndex, i: i32) -> Option<AnimatedTextureId> {
 
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
-pub fn terrain_load(file: FileHandle) -> i32 {
+pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::renderer::textures::TextureLibrary>) -> i32 {
     super::globals::set!(gDefaultTerrain, -1);
     let base = Cell::new(0 as i32);
     // the terrain being read: owned by the load until its record is in, then published
@@ -449,7 +456,7 @@ pub fn terrain_load(file: FileHandle) -> i32 {
             true
         },
         &mut |_| {
-            let mut t = terrain_new();
+            let mut t = terrain_new(library.clone());
             let m = &mut t.members;
             m.mFirstTexture = base.get();
             if m.mTextureName.is_allocated() {
@@ -493,7 +500,7 @@ pub fn terrain_unload() {
         }
         with_published(t, |terrain| {
             for texture in textures(terrain).iter().flatten() {
-                super::ro_models::release_loaded(*texture);
+                super::ro_models::release_loaded(&terrain.library, *texture);
             }
         });
         terrain_delete(t);
@@ -569,7 +576,7 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
                 }
                 let taken = std::mem::take(&mut *textures(terrain));
                 for texture in taken.into_iter().flatten() {
-                    super::ro_models::release_loaded(texture);
+                    super::ro_models::release_loaded(&terrain.library, texture);
                 }
                 true
             };
@@ -613,7 +620,7 @@ pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedText
         mip_bias: -1.0,
         addressing: DB_ADDRESSING_CLAMP as u32,
     };
-    super::ro_models::load_animated(name, &load)
+    with_terrain(terrain, |row| super::ro_models::load_animated(&row.library, name, &load))
 }
 
 /// A terrain texture's file: the terrain's texture name numbered _n before its extension (the original's 256-byte
@@ -834,11 +841,12 @@ fn button_load_texture(b: &EeGameButton) -> Result<(), MissingTexture> {
         create_mipmaps: false,
         use_texture_pack: true,
     };
-    let Some(texture) = super::texture_manager::load(&b.name, &description) else {
+    let Some((texture, graphics)) = super::texture_manager::load(&b.name, &description) else {
         *b.texture.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return Err(MissingTexture);
     };
-    *b.texture.lock().unwrap_or_else(|e| e.into_inner()) = Some(HeldTexture::reference(texture));
+    *b.texture.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(ButtonTexture { graphics, held: HeldTexture::reference(texture) });
     set_texture_stages(
         texture,
         &[
@@ -953,7 +961,7 @@ fn verify(ok: bool, line: u32) {
 
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette texture (16 per row; each
 /// component / 255); the texture load status.
-pub fn colors_load() -> i32 {
+pub fn colors_load(graphics: &ee_render::renderer::system::Graphics) -> i32 {
     let mut description = SurfaceDescription {
         mType: ee_render::gestate::SurfaceType::SystemMemory,
         mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
@@ -962,19 +970,19 @@ pub fn colors_load() -> i32 {
         mPixelDepth: 32,
         ..Default::default()
     };
-    let (created, held) = super::gfxops_direct::create_surface(None, &mut description);
+    let (created, held) = super::gfxops_direct::create_surface(graphics, None, &mut description);
     verify(created == 0, 76);
     // the original's .tga as PNG (RUST_PLAN D9)
-    let loaded = super::gfxops_direct::load_texture(held.as_ref().map(|held| held.shell()), DB_PALETTE);
+    let loaded = super::gfxops_direct::load_texture(graphics, held.as_ref().map(|held| held.shell()), DB_PALETTE);
     verify(loaded.is_ok(), 81);
     verify(loaded.is_ok(), 82);
     let result = loaded.unwrap_or_else(|error| error) as i64;
     verify(result == DB_OK, 84);
-    let pixels = held.as_ref().and_then(|held| locked_pixels(held.shell()));
+    let pixels = held.as_ref().and_then(|held| locked_pixels(graphics, held.shell()));
     if result == DB_OK {
         let Some(pixels) = pixels else {
             if let Some(held) = held {
-                super::release_surface(held);
+                super::release_surface(graphics, held);
             }
             verify(false, 84);
             return 1;
@@ -991,16 +999,19 @@ pub fn colors_load() -> i32 {
         *TERRAIN_COLORS.write().unwrap_or_else(|e| e.into_inner()) = colors.collect();
     }
     if let Some(held) = held {
-        super::release_surface(held);
+        super::release_surface(graphics, held);
     }
     result as i32
 }
 
 /// The pixels of `surface`, locked for the read (the loaders' palette and volcano reads).
-pub(crate) fn locked_pixels(surface: ee_render::ge::cppobj::SurfaceShell) -> Option<Vec<u32>> {
-    super::gfxops_direct::surface_lock(surface, true);
-    let pixels = super::surface_pixels(surface);
-    super::gfxops_direct::surface_lock(surface, false);
+pub(crate) fn locked_pixels(
+    graphics: &ee_render::renderer::system::Graphics,
+    surface: ee_render::ge::cppobj::SurfaceShell,
+) -> Option<Vec<u32>> {
+    super::gfxops_direct::surface_lock(graphics, surface, true);
+    let pixels = super::surface_pixels(graphics, surface);
+    super::gfxops_direct::surface_lock(graphics, surface, false);
     pixels
 }
 
@@ -1071,7 +1082,7 @@ mod tests {
 
     #[test]
     fn terrain_snapshot_preserves_class_order_and_bounds_after_teardown() {
-        let mut terrain = terrain_new();
+        let mut terrain = terrain_new(Default::default());
         terrain.fields.mNameID = 57;
         terrain.fields.mAmbientUnitChance = 12;
         terrain.fields.mIsAmbientsOnly = true;
@@ -1089,7 +1100,7 @@ mod tests {
 
     #[test]
     fn a_terrain_is_made_with_its_defaults_and_freed() {
-        let mut terrain = terrain_new();
+        let mut terrain = terrain_new(Default::default());
         assert_eq!(terrain.fields.mColorType, -1);
         let m = &mut terrain.members;
         assert_eq!((m.mColor.red, m.mColor.green, m.mColor.blue), (1.0, 1.0, 1.0));
@@ -1106,7 +1117,7 @@ mod tests {
 
     #[test]
     fn a_published_terrain_is_borrowed_shared_nested_and_from_two_threads() {
-        let mut terrain = terrain_new();
+        let mut terrain = terrain_new(Default::default());
         terrain.fields.mRows = 2;
         let t = publish(terrain);
         // A nested borrow is the same shared terrain and sees the outer one's writes: neither is a `&mut`.
@@ -1133,7 +1144,7 @@ mod tests {
 
     #[test]
     fn terrain_owns_ordered_ambient_ranges_including_repeated_classes() {
-        let mut terrain = terrain_new();
+        let mut terrain = terrain_new(Default::default());
         let ranges = EeDataTerrainExtra { first: [7, 2, 8], last: [9, 2, 9], ..Default::default() };
         let classes = &mut terrain.members.mUnitClasses;
         *classes = ambient_classes(&ranges);

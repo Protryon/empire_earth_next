@@ -340,7 +340,7 @@ fn between_units(
         let mouths = graphic(e, from, sim_world).tag_points(animation, effect_reads::TagKind::MOUTH);
         crate::gfx::tags::scale(&mut t, physical.scale);
         let at = match mouths {
-            Some(list) => effect_reads::tag_point_in(token.models, list, 0, physical.frame, &t, None),
+            Some(list) => effect_reads::tag_point_in(&token.graphics.media().models, list, 0, physical.frame, &t, None),
             None => mouth_point(unit_type, &t),
         };
         let flag = mouths.is_some();
@@ -386,7 +386,7 @@ pub(crate) fn construct(
     sim_world: &mut ee_sim::World,
 ) -> (EffectId, Option<Projectile>) {
     let kind = EffectKind(fields.mKind as i32);
-    let e = obj::EffectId::new((world().regions)(token), units, token.models.clone());
+    let e = obj::EffectId::new((world().regions)(token), units, token.graphics.clone());
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
         return (e, Some(launch_projectile(token, e, a, fields, launch, sim_world)));

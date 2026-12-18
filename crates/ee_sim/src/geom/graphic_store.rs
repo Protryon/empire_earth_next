@@ -114,7 +114,15 @@ impl Default for EeGameGraphicObject {
     }
 }
 
+/// Media work is supplied by the game that publishes the catalog. A pending
+/// request must still target that catalog after replacement or retirement.
+pub trait GraphicMediaLoader: Send + Sync {
+    fn load(&self, row: &GraphicRow) -> i32;
+    fn unload(&self, row: &GraphicRow) -> bool;
+}
+
 pub struct GraphicRow {
+    pub media: Option<Arc<dyn GraphicMediaLoader>>,
     /// Fixed for the lifetime of this row, independent of renderer residency.
     geometry: GraphicGeometry,
     targets: super::graphic::TargetPoints,
@@ -176,11 +184,16 @@ impl GraphicRow {
 
 #[derive(Default)]
 pub struct GraphicTable {
+    media: Option<Arc<dyn GraphicMediaLoader>>,
     rows: Vec<Option<Arc<GraphicRow>>>,
     indices: BTreeMap<usize, usize>,
 }
 
 impl GraphicTable {
+    pub fn with_media(media: Arc<dyn GraphicMediaLoader>) -> Self {
+        Self { media: Some(media), ..Default::default() }
+    }
+
     /// Snapshot a definition supplied with its parts already populated.
     pub fn push(&mut self, owner: GraphicAllocation, collision: &super::collision::CollisionStore) -> usize {
         let mounts = owner
@@ -219,6 +232,7 @@ impl GraphicTable {
             return 0;
         }
         let row = Arc::new(GraphicRow {
+            media: self.media.clone(),
             targets: geometry.targets.points(&owner.record),
             geometry,
             usage: MediaUse::default(),
@@ -259,7 +273,7 @@ impl std::fmt::Debug for GraphicLibrary {
 impl GraphicLibrary {
     pub const fn new() -> Self {
         Self {
-            active: Mutex::new(GraphicTable { rows: Vec::new(), indices: BTreeMap::new() }),
+            active: Mutex::new(GraphicTable { media: None, rows: Vec::new(), indices: BTreeMap::new() }),
             retired: Mutex::new(Vec::new()),
             pending: AtomicBool::new(false),
         }

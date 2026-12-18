@@ -70,7 +70,7 @@ pub(crate) fn screen_index() -> u32 {
 /// 16 or 32 bits with alpha and MIP maps, no texture pack; then its stage: the texture's colour and alpha, bilinear
 /// with point MIP filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0
 /// when its file is not found).
-pub(crate) fn cu_load_texture() -> u64 {
+pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLibrary) -> u64 {
     let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.mTextureBitDepth as u32);
     let load = ee_render::gfx::raster::EeGfxTextureLoad {
         pixel_depth,
@@ -88,7 +88,7 @@ pub(crate) fn cu_load_texture() -> u64 {
         mip_bias: -1.0,
         addressing: ADDRESSING_CLAMP,
     };
-    crate::gamecpp::ro_models::load_animated("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
+    crate::gamecpp::ro_models::load_animated(library, "textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
 }
 
 // ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
@@ -152,14 +152,20 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
-pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
+pub(crate) fn reference_arrow(
+    graphics: &ee_render::renderer::system::Graphics,
+    model: ee_render::gfx::raster::EeGfxModel,
+) {
     if !model.is_null() {
-        crate::gamecpp::ro_raster::media(|x| x.model_reference(model));
+        crate::gamecpp::ro_raster::media(graphics, |x| x.model_reference(model));
     }
 }
-pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
+pub(crate) fn release_arrow(
+    graphics: &ee_render::renderer::system::Graphics,
+    model: ee_render::gfx::raster::EeGfxModel,
+) {
     if !model.is_null() {
-        crate::gamecpp::ro_raster::media(|x| x.model_dereference(model));
+        crate::gamecpp::ro_raster::media(graphics, |x| x.model_dereference(model));
     }
 }
 /// The main game form's events and actions released (its destructor's).

@@ -80,13 +80,13 @@ pub(crate) fn mesh_reference_tile(sim_world: &ee_sim::World, x: i32, y: i32, der
 }
 
 /// Append the texture manager and model cache reports to the same stream.
-pub(crate) fn dump_textures_and_models(file: ee_base::fs::FileHandle) {
+pub(crate) fn dump_textures_and_models(owner: &crate::sim_world::WorldCell, file: ee_base::fs::FileHandle) {
     file.with(|dump| {
         let file = dump.spec_mut();
         if let Some(manager) = super::texture_manager::current() {
             manager.dump(file);
         }
-        file.write_stream(&crate::graphics_owner::media().models.dump_text());
+        file.write_stream(&owner.graphics().media().models.dump_text());
     });
 }
 

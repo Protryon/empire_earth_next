@@ -207,8 +207,6 @@ impl EeGfxTextureLoad {
 /// holds (`DrawList::replay`) and lock nothing; the reads and the texture loads stay plain (a list takes them while
 /// it is made, outside the system).
 pub struct EeGfxRaster {
-    /// The game's graphics owner for work initiated outside a frame.
-    pub graphics: fn() -> std::sync::Arc<Graphics>,
     /// one of the capture's lighting set-ups (`SetWhiteLighting` ...)
     pub lighting: fn(system: &mut System, kind: EeGfxLighting),
     /// `Draw(model, screen, opacity, gOrthographicView)`
@@ -220,7 +218,7 @@ pub struct EeGfxRaster {
     /// the camera's yaw (`gRenderSnapshot.mCameraYaw`)
     pub camera_yaw: fn() -> f32,
     /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
-    pub frame_view: fn() -> (crate::geval::viewport::GeViewport, bool),
+    pub frame_view: fn(&crate::media::GameMedia) -> (crate::geval::viewport::GeViewport, bool),
     /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the UTF-8
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
@@ -228,7 +226,8 @@ pub struct EeGfxRaster {
     /// the renderer's texture `name` (a game texture name) loaded as `load` asks, sampled with its stage (the
     /// texture manager's `LoadTexture(name, description)` and stage settings, made by the renderer: R4.5b step 5);
     /// none when its file is not found
-    pub load_texture: fn(name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture,
+    pub load_texture:
+        fn(library: &crate::renderer::textures::TextureLibrary, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture,
     /// a `GELine` from (`x0`, `y0`) to (`x1`, `y1`) on the screen, its opacity `opacity0` to `opacity1`
     /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
     pub screen_line: fn(system: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32,
@@ -246,7 +245,7 @@ pub struct EeGfxRaster {
     /// form's `view` and `strip`, or the scenario editor's `view`
     pub label: fn(system: &mut System, label: &EeGfxLabel<'_>),
     /// the main viewport's camera inverse (`gU4E8F08.GetCameraInverse()`), the render snapshot's camera pitch
-    pub camera_inverse: fn() -> GeTransformation,
+    pub camera_inverse: fn(&crate::media::GameMedia) -> GeTransformation,
     pub camera_pitch: fn() -> f32,
     /// an effect batch (`effect_batch.rs`: 0 the camera batch, 1 the ground batch) drawn: its vertices, a quad each
     /// four, in `texture` (the effects' pass records it)
@@ -298,18 +297,22 @@ pub struct EeGfxScreenLine {
 
 impl EeGfxRaster {
     /// What a draw list answers, taken now, over the scene's draw state `state`.
-    fn scene_reads_from(&self, state: crate::renderer::scene_state::SceneState) -> SceneReads {
+    fn scene_reads_from(
+        &self,
+        media: &crate::media::GameMedia,
+        state: crate::renderer::scene_state::SceneState,
+    ) -> SceneReads {
         SceneReads {
             state,
             camera: (self.camera)(),
-            camera_inverse: (self.camera_inverse)(),
+            camera_inverse: (self.camera_inverse)(media),
             camera_yaw: (self.camera_yaw)(),
             camera_pitch: (self.camera_pitch)(),
             standing_plane: crate::gfx::effect_batch::plane_model(true),
             lighting: (self.lighting_inputs)(),
             fog: FogAnswer::Computed,
             screen: {
-                let (viewport, orthographic) = (self.frame_view)();
+                let (viewport, orthographic) = (self.frame_view)(media);
                 ScreenAnswer::Viewport { viewport: Box::new(viewport), orthographic }
             },
             can_modulate_alpha: (self.can_modulate_alpha)(),
@@ -318,28 +321,30 @@ impl EeGfxRaster {
 
     /// How a draw list builds models and loads textures.
     pub fn resources(&self) -> Resources {
-        Resources::Live { graphics: self.graphics, load_texture: self.load_texture, texture_32bit: self.texture_32bit }
+        Resources::Live { load_texture: self.load_texture, texture_32bit: self.texture_32bit }
     }
 
     /// An effect operation outside the frame. Its host may itself need graphics access, so borrow the
     /// owner's system only for table operations and replay. Most steps produce no items at all.
-    pub(crate) fn effect<T>(&self, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
-        let mut list = if draws {
-            let state = (self.graphics)().access(|g| g.renderer().scene_state_mut().clone());
-            DrawList::new(self.resources(), self.scene_reads_from(state))
-        } else {
-            DrawList::unread(self.resources())
-        };
+    pub(crate) fn effect<T>(&self, graphics: &Graphics, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
+        let reads = draws.then(|| {
+            let state = graphics.access(|g| g.renderer().scene_state_mut().clone());
+            self.scene_reads_from(graphics.media(), state)
+        });
+        let mut list = DrawList::outside_frame(self.resources(), reads, graphics);
         let result = f(&mut list);
         if !list.items().is_empty() {
-            (self.graphics)().access(|system| list.replay(self, system));
+            graphics.access(|system| list.replay(self, system));
         }
         result
     }
 
     /// Build, read and replay in the graphics system the caller holds.
     pub fn drawn_in<T>(&self, system: &mut System, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-        let reads = draws.then(|| self.scene_reads_from(system.renderer().scene_state_mut().clone()));
+        let reads = draws.then(|| {
+            let state = system.renderer().scene_state_mut().clone();
+            self.scene_reads_from(system.renderer().media(), state)
+        });
         let mut list = DrawList::held(self.resources(), reads, system);
         let result = f(&mut list);
         list.replay_held(self);
@@ -390,11 +395,15 @@ pub(crate) mod no_system {
         unreachable!("the tests have no graphics system")
     }
 
-    pub enum Graphics {}
+    #[derive(Default)]
+    pub struct Graphics(crate::media::GameMedia);
 
     impl Graphics {
+        pub fn media(&self) -> &crate::media::GameMedia {
+            &self.0
+        }
         pub fn access<R>(&self, _: impl FnOnce(&mut System) -> R) -> R {
-            match *self {}
+            locked()
         }
     }
 }

@@ -76,7 +76,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
             c.uim_main_rust(main, EE_SCREENS_MF_DO_ICON_BAR, 0, sim_world);
             c.uim_icon_bar_posted_clear(ui);
         }
-        EE_SCREENS_UI_OP_CHANGE_RASTERIZER => c.uim_change_rasterizer(ui, a, b, sim_world),
         EE_SCREENS_UI_OP_INFORMATION => {
             let main = main_form(c);
             c.uim_main_rust(main, EE_SCREENS_MF_DO_INFO_PAUSE, (a != 0) as i64, sim_world);

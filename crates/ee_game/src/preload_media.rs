@@ -36,7 +36,7 @@ pub use ee_sim::geom::graphic_store::EeGameGraphicObject;
 #[cfg(test)]
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart};
 use ee_sim::geom::graphic_store::{
-    GraphicAllocation, GraphicLibrary, GraphicParts, GraphicRow, GraphicTable, GRAPHIC_NAMES,
+    GraphicAllocation, GraphicLibrary, GraphicMediaLoader, GraphicParts, GraphicRow, GraphicTable, GRAPHIC_NAMES,
 };
 /// A song shared by the epoch catalog and the music thread. The media kind
 /// stays first so an EEMedia handle also identifies this song.
@@ -54,14 +54,15 @@ use ee_sim::geom::collision::CollisionStore;
 /// Media I/O lives entirely on the game side. The row is pinned through the
 /// entire operation, including callbacks which replace the active table.
 fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
+    let loader = row.media.as_ref().expect("game graphic without a media loader");
     if load {
-        let load = || match graphic_load_step(row, &row.collision) {
+        let load = || match loader.load(row) {
             0 => Ok(()),
             status => Err(status),
         };
         ee_data::media::acquire(&row.usage, &RustMediaLock, load, || {}, false).err().unwrap_or(0)
     } else {
-        ee_data::media::release(&row.usage, &RustMediaLock, || graphic_unload_step(row));
+        ee_data::media::release(&row.usage, &RustMediaLock, || loader.unload(row));
         0
     }
 }
@@ -87,17 +88,46 @@ pub(crate) fn effect_graphic(graphics: &GraphicLibrary, row: Arc<GraphicRow>, lo
     graphic_request(graphics, row, load);
 }
 
-fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
-    crate::graphics_owner::active().media().graphics.lookup(handle)
+// Legacy media callbacks only carry a row handle. Resolve the library that
+// published that row, even if a different session has loaded its own table.
+// Hold neither the index lock nor a world borrow during a media callback.
+#[derive(Clone)]
+struct MediaRows {
+    graphics: std::sync::Weak<GraphicLibrary>,
+    effects: std::sync::Weak<ee_sim::world::graphic_effects::GraphicEffects>,
 }
 
-fn replace_graphics(session: &ee_sim::world::game_hooks::SharedWorld, file: Option<FileHandle>) -> i32 {
+static MEDIA_ROWS: Mutex<BTreeMap<usize, MediaRows>> = Mutex::new(BTreeMap::new());
+
+fn register_rows(session: &ee_sim::world::game_hooks::SharedWorld, handles: impl Iterator<Item = usize>) {
+    let owner =
+        MediaRows { graphics: Arc::downgrade(&session.graphics), effects: Arc::downgrade(&session.graphic_effects) };
+    let mut rows = MEDIA_ROWS.lock().unwrap();
+    rows.retain(|_, entry| entry.graphics.strong_count() != 0 || entry.effects.strong_count() != 0);
+    for handle in handles.filter(|&h| h != 0) {
+        rows.insert(handle, owner.clone());
+    }
+}
+
+fn media_rows(handle: usize) -> Option<MediaRows> {
+    MEDIA_ROWS.lock().unwrap().get(&handle).cloned()
+}
+
+fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
+    media_rows(handle)?.graphics.upgrade()?.lookup(handle)
+}
+
+fn replace_graphics(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    file: Option<(FileHandle, ee_render::media::GameMedia)>,
+) -> i32 {
     let (result, table) = match file {
-        Some(file) => read_graphics(file, &session.collision),
+        Some((file, media)) => read_graphics(file, &session.collision, media),
         None => (0, Some(GraphicTable::default())),
     };
     let Some(table) = table else { return result };
     let old = session.graphics.replace(table, |next| {
+        register_rows(session, next.indices().iter().map(|(&handle, _)| handle));
         media().resize(0);
         media().resize(next.row_count());
         for (&handle, &index) in next.indices() {
@@ -244,46 +274,56 @@ fn edit_graphic<T>(object: &GraphicRow, edit: impl FnOnce(&mut GraphicMedia<'_>,
     edit(&mut view, parts)
 }
 
-const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
-    sound_load: |sound| {
-        let _ = sound_load_media(sound);
-    },
-    sound_unload: |sound| {
-        sound_unload_media(sound);
-    },
-    load_texture: crate::gamecpp::ro_models::load_animated,
-    release_texture: crate::gamecpp::ro_models::release_loaded,
-};
+struct Loader(ee_render::media::GameMedia);
 
-fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
-    #[cfg(not(test))]
-    {
-        let data_path = crate::gamecpp::startup::data_path();
-        let media = crate::graphics_owner::media();
-        let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
-            collision,
-            data_path: data_path.as_deref(),
-            pixel_depth: p.mTextureBitDepth as u32,
-            mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
-            trilinear: p.mTrilinearFilter,
-            host: &GOBJ_HOST,
-            models: &media.models,
-        });
-        edit_graphic(object, |view, parts| view.load_media(parts, &load))
-    }
-    #[cfg(test)]
-    {
-        let _ = (object, collision);
-        panic!("no graphics in the tests")
+impl Loader {
+    fn host(&self) -> gobj_media::EeGfxGobjHost<'_> {
+        gobj_media::EeGfxGobjHost {
+            textures: &self.0.textures,
+            sound_load: |sound| {
+                let _ = sound_load_media(sound);
+            },
+            sound_unload: |sound| {
+                sound_unload_media(sound);
+            },
+            load_texture: crate::gamecpp::ro_models::load_animated,
+            release_texture: crate::gamecpp::ro_models::release_loaded,
+        }
     }
 }
 
-fn graphic_unload_step(object: &GraphicRow) -> bool {
-    edit_graphic(object, |view, parts| {
-        view.unload_media(&GOBJ_HOST, &crate::graphics_owner::media().models);
-        *parts = GraphicParts::default();
-    });
-    true
+impl GraphicMediaLoader for Loader {
+    fn load(&self, object: &GraphicRow) -> i32 {
+        #[cfg(not(test))]
+        {
+            let data_path = crate::gamecpp::startup::data_path();
+            let host = self.host();
+            let collision = &object.collision;
+            let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
+                collision,
+                data_path: data_path.as_deref(),
+                pixel_depth: p.mTextureBitDepth as u32,
+                mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
+                trilinear: p.mTrilinearFilter,
+                host: &host,
+                models: &self.0.models,
+            });
+            edit_graphic(object, |view, parts| view.load_media(parts, &load))
+        }
+        #[cfg(test)]
+        {
+            let _ = object;
+            panic!("no graphics in the tests")
+        }
+    }
+
+    fn unload(&self, object: &GraphicRow) -> bool {
+        edit_graphic(object, |view, parts| {
+            view.unload_media(&self.host(), &self.0.models);
+            *parts = GraphicParts::default();
+        });
+        true
+    }
 }
 
 #[cfg(not(test))]
@@ -898,16 +938,24 @@ fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
 }
 
 /// A graphic is published only after its record and sound links are complete.
-pub(crate) fn load_graphic_objects(session: &ee_sim::world::game_hooks::SharedWorld, file: FileHandle) -> i32 {
-    replace_graphics(session, Some(file))
+pub(crate) fn load_graphic_objects(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    file: FileHandle,
+    media: ee_render::media::GameMedia,
+) -> i32 {
+    replace_graphics(session, Some((file, media)))
 }
 
 // Keep the registry that owns this table's model IDs through deferred loads.
-fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<GraphicTable>) {
+fn read_graphics(
+    file: FileHandle,
+    collision: &CollisionStore,
+    media: ee_render::media::GameMedia,
+) -> (i32, Option<GraphicTable>) {
     use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
     let path = crate::gamecpp::startup::data_path();
     let mut definitions = GraphicDefinitions::new(FsPathHost(path.as_deref()));
-    let mut next = GraphicTable::default();
+    let mut next = GraphicTable::with_media(Arc::new(Loader(media)));
     let mut started = false;
     let result = read_table(
         file,
@@ -968,7 +1016,9 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
             }));
         },
     );
+    let count = rows.len() as u32;
     session.graphic_effects.replace(rows);
+    register_rows(session, (0..count).map(|index| session.graphic_effects.get(index)));
     result
 }
 
@@ -1091,26 +1141,27 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if handle == 0 {
         return 0;
     }
-    let graphic = media().contains(handle as u64);
-    if !graphic {
-        if let Some(row) = sound_obj(handle) {
-            if load {
-                return row.load_with(load_sample).map_or(NoSample::STATUS, |()| 0);
-            }
-            row.unload_with(unload_sample);
-            return 0;
+    if let Some(row) = sound_obj(handle) {
+        if load {
+            return row.load_with(load_sample).map_or(NoSample::STATUS, |()| 0);
         }
-        let song = catalog().songs.get(&handle).cloned();
-        if let Some(song) = song {
-            return result_code(if load { song.load() } else { song.unload() });
+        row.unload_with(unload_sample);
+        return 0;
+    }
+    let song = catalog().songs.get(&handle).cloned();
+    if let Some(song) = song {
+        return result_code(if load { song.load() } else { song.unload() });
+    }
+    let Some(rows) = media_rows(handle) else { return 0 };
+    let Some(graphics) = rows.graphics.upgrade() else { return 0 };
+    if let Some(row) = graphics.lookup(handle) {
+        return graphic_request(&graphics, row, load);
+    }
+    if let Some(effects) = rows.effects.upgrade() {
+        for row in effects.media_rows(&graphics, handle, load, false) {
+            effect_graphic(&graphics, row, load);
         }
     }
-    let environment = crate::graphics_owner::active().media().environment.clone();
-    if graphic {
-        let graphics = environment.graphics();
-        return graphics.lookup(handle).map_or(0, |row| graphic_request(graphics, row, load));
-    }
-    effect_media(&environment, handle, load);
     0
 }
 
@@ -1291,7 +1342,7 @@ mod tests {
     fn effect_batches_resolve_the_originating_environment() {
         use ee_sim::world::graphic_effects::EffectRow;
         let env = Environment::default();
-        let mut table = GraphicTable::default();
+        let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
         let row = graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
         let object = table.push(row, &CollisionStore::new());
         drop(env.graphics().replace(table, |_| {}));
@@ -1307,6 +1358,39 @@ mod tests {
         effect_batch(&env, [1], false);
         assert_eq!(graphic.usage.count(), 1);
         graphic.usage.set_count(0);
+    }
+
+    #[test]
+    fn legacy_media_handles_keep_their_own_catalog_without_retaining_the_match() {
+        fn install() -> (ee_sim::World, usize, usize) {
+            use ee_sim::world::graphic_effects::EffectRow;
+            let world = ee_sim::World::new();
+            let session = &world.shared;
+            let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
+            let object = table.push(graphic_new(Box::new(Default::default())), &session.collision);
+            drop(session.graphics.replace(table, |_| {}));
+            session.graphics.lookup(object).unwrap().usage.set_count(1);
+            session
+                .graphic_effects
+                .replace(vec![None, Some(EffectRow { fields: Default::default(), object, linked: [0; 3] })]);
+            let effect = session.graphic_effects.get(1);
+            register_rows(session, [object, effect].into_iter());
+            (world, object, effect)
+        }
+
+        let (a, first, effect) = install();
+        let (b, second, _) = install();
+        let released = Arc::downgrade(&a.shared.graphics);
+        media_load_inner(effect, true);
+        assert_eq!(graphic_row(first).unwrap().usage.count(), 2);
+        assert_eq!(graphic_row(second).unwrap().usage.count(), 1);
+        media_load_inner(first, false);
+        assert_eq!(graphic_row(first).unwrap().usage.count(), 1);
+        drop(a);
+        assert!(released.upgrade().is_none());
+        assert!(graphic_row(first).is_none());
+        media_load_inner(effect, false);
+        assert_eq!(b.shared.graphics.lookup(second).unwrap().usage.count(), 1);
     }
 
     #[test]
@@ -1376,11 +1460,12 @@ mod tests {
 
     #[test]
     fn absent_graphic_has_no_model_tags_or_parts() {
-        let part = crate::graphics_owner::active().media().graphics.part(0, 0, Tags::WeaponWithTurrets);
+        let graphics = GraphicLibrary::new();
+        let part = graphics.part(0, 0, Tags::WeaponWithTurrets);
         assert!(part.model.is_none());
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
-        assert!(crate::graphics_owner::active().media().graphics.turret(0, 0).is_none());
+        assert!(graphics.turret(0, 0).is_none());
     }
 
     #[test]
@@ -1398,7 +1483,7 @@ mod tests {
             mModel: Some(model),
         });
         let graphics = GraphicLibrary::new();
-        let mut table = GraphicTable::default();
+        let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
         row.record.fields.mMediaIndex = 1;
         let handle = table.push(row, &CollisionStore::new()) as u64;
         drop(graphics.replace(table, |_| {}));
@@ -1420,7 +1505,7 @@ mod tests {
 
     #[test]
     fn graphic_handles_expire_without_invalidating_an_in_flight_reader() {
-        let mut table = GraphicTable::default();
+        let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
         let registry = CollisionStore::new();
         let make = || graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
         let mut skipped = make();
@@ -1476,7 +1561,9 @@ mod tests {
     #[test]
     fn a_final_media_request_collects_a_row_retired_while_it_was_in_flight() {
         let library = GraphicLibrary::new();
-        let mut table = GraphicTable::default();
+        let media = ee_render::media::GameMedia::new();
+        let retained = Arc::downgrade(&media.textures);
+        let mut table = GraphicTable::with_media(Arc::new(Loader(media)));
         let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
         object.record.fields.mMediaIndex = 1;
         let registry = CollisionStore::new();
@@ -1489,7 +1576,9 @@ mod tests {
         library.retire(library.replace(GraphicTable::default(), |_| {}));
         release_retired(&library);
         assert!(weak.upgrade().is_some());
+        assert!(retained.upgrade().is_some());
         assert_eq!(graphic_request(&library, request, false), 0);
+        assert!(retained.upgrade().is_none());
         assert!(weak.upgrade().is_none());
         assert!(library.take_retired().is_empty());
     }

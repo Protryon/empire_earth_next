@@ -76,7 +76,8 @@ pub(crate) struct HudModel {
 /// The game can temporarily leave the drawn stack while behind a toolkit dialog.
 #[cfg(not(test))]
 pub(crate) fn close() {
-    super::mailbox::mailbox(|m| m.hud = HudModel::default());
+    // Dropping the last arrow can take the graphics lock. Frames read the mailbox while holding it.
+    drop(super::mailbox::mailbox(|m| std::mem::take(&mut m.hud)));
 }
 
 #[cfg(not(test))]
@@ -230,7 +231,7 @@ pub(crate) fn command_drag() -> crate::screens::command_units::gesture::Gesture 
 
 #[cfg(not(test))]
 pub(crate) fn publish_drag(drag: crate::screens::command_units::gesture::Gesture) {
-    super::mailbox::mailbox(|m| m.hud.command_drag = drag);
+    drop(super::mailbox::mailbox(|m| std::mem::replace(&mut m.hud.command_drag, drag)));
 }
 
 pub(crate) fn world_selection() -> crate::screens::editor_object::selection::Selection {

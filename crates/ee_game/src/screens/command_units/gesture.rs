@@ -21,13 +21,14 @@ impl Gesture {
         slot: u32,
         view: GeRectangle,
         _camera: &std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>,
+        #[cfg(not(test))] graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
     ) -> Self {
         let rect = GeRectangle::new(view.left, view.top, view.left + 1.0, view.top + 1.0);
         Self {
             slot: Some(slot),
             rect,
             #[cfg(not(test))]
-            arrow: Some(std::sync::Arc::new(crate::screens::cu_direct::Arrow::new(_camera.clone()))),
+            arrow: Some(std::sync::Arc::new(crate::screens::cu_direct::Arrow::new(graphics, _camera.clone()))),
             ..Self::default()
         }
     }

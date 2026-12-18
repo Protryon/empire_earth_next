@@ -250,7 +250,7 @@ fn dims(m: P) -> EeAppMapDims {
 /// EEMap::~EEMap: the region tables and tiles freed, the terrain textures unloaded.
 pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
     if map_in(sim_world) == m {
-        crate::rts::frame::release_map();
+        crate::rts::frame::release_map(owner);
     }
     free_unit_regions(m);
     free_effect_regions(m);

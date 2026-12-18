@@ -5,6 +5,7 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::scenario::host::ScenarioRead;
+use crate::world::graphic_effects::GraphicEffectId;
 
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 use crate::scenario::effect::*;
@@ -472,7 +473,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     pub(super) fn place_graphic(
         self,
         placement: GraphicPlacement,
-        graphic: usize,
+        graphic: GraphicEffectId,
         index: &mut usize,
     ) -> Option<GraphicTarget> {
         use crate::world::effects::{EffectPlace, EffectRequest};
@@ -481,7 +482,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             (placement, &target)
         {
             self.world.emit_effect(EffectRequest {
-                graphic_effect: graphic as u64,
+                graphic_effect: graphic.handle() as u64,
                 place: EffectPlace::Unit { unit: *unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
             Some(GraphicTarget::IconQueued)
@@ -547,8 +548,11 @@ pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_bas
     Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
 }
 
-pub(super) fn graphic_kind(table: &crate::world::graphic_effects::GraphicEffects, handle: usize) -> GraphicKind {
-    let kind = table.active_fields(handle as u64).map_or(0, |f| f.mKind);
+pub(super) fn graphic_kind(
+    table: &crate::world::graphic_effects::GraphicEffects,
+    graphic: GraphicEffectId,
+) -> GraphicKind {
+    let kind = table.active_fields(graphic.handle() as u64).map_or(0, |f| f.mKind);
     GraphicKind::from_id(kind)
 }
 

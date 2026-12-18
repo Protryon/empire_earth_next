@@ -2544,7 +2544,8 @@ impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
         use ee_sim::world::outputs::{Output, ScenarioGraphic::*};
         for output in batch.into_records() {
             let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
-            let index = |handle| self.store.shared().graphic_effects.index_of(handle);
+            use ee_sim::world::graphic_effects::GraphicEffectId;
+            let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id.handle());
             let saved = |handle| world.units().get_by_handle(handle).unwrap().rts.mUnitID;
             let event = match request {
                 Load(handle) => GraphicEvent::Load(index(handle)),

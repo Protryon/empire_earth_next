@@ -84,19 +84,6 @@ fn borrow_for_call<T, R>(object: *mut T, f: impl FnOnce(&mut T) -> R) -> R {
 }
 
 impl Rast {
-    /// The DX7 rasterizer, borrowed for one call, with the GX it calls (each GX call locks the graphics system until
-    /// the frame driver hands it down: design note "the graphics system without a global", step (c)).
-    fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut SystemGx<'_>) -> R) -> R {
-        crate::graphics_owner::with_gx(|gx| borrow_for_call(self.dx7, |d| f(d, gx)))
-    }
-
-    /// The DX7 rasterizer and its GE base (two objects), borrowed for one call, with the GX it calls.
-    fn with_dx7_base<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut EeGeRasterizer, &mut SystemGx<'_>) -> R) -> R {
-        crate::graphics_owner::with_gx(|gx| {
-            borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| f(d, base, gx)))
-        })
-    }
-
     /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be
     /// kept across a deactivation).
     fn with_base<R>(self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {
@@ -138,12 +125,7 @@ impl Rast {
     pub(crate) fn set_wait_for_vsync(self, state: bool) {
         self.set_screen_state(EeGeRastState::WaitForVSync, state as isize)
     }
-    /// `ShowScene`.
-    pub(crate) fn show_scene(self) -> i32 {
-        self.with_dx7_base(|d, base, gx| d.show_scene(gx, base, self.screen))
-    }
     /// `ShowScene` on the GX of a caller that holds the graphics system.
-    #[cfg(not(test))]
     pub(crate) fn show_scene_on(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
         borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| d.show_scene(gx, base, self.screen)))
     }
@@ -201,8 +183,8 @@ impl Rast {
         self.read_screen(|state| state.render_target)
     }
     /// `GetTotalVideoMemory(screen)`: the bytes, None when the card's memory cannot be read.
-    pub(crate) fn total_video_memory(self) -> Option<u32> {
-        self.with_dx7(|d, gx| d.total_video_memory(gx, self.screen).ok())
+    pub(crate) fn total_video_memory(self, gx: &mut SystemGx<'_>) -> Option<u32> {
+        borrow_for_call(self.dx7, |d| d.total_video_memory(gx, self.screen).ok())
     }
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
@@ -212,10 +194,6 @@ impl Rast {
     /// `ClearZBuffer(z, rectangle)` on the GX of a caller that holds the graphics system.
     pub(crate) fn clear_z_on(self, gx: &mut impl ee_render::dx7::api::Gx, z: f32, rectangle: &GeRectangle) {
         borrow_for_call(self.dx7, |d| d.clear_z(gx, clear_rect(rectangle), z, self.screen));
-    }
-    /// `Clear(GEColor(0, 0, 0), rectangle)`.
-    pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        self.with_dx7(|d, gx| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)` on the GX of a caller that holds the graphics system.
     pub(crate) fn clear_black_on(self, gx: &mut impl ee_render::dx7::api::Gx, rectangle: &GeRectangle) {
@@ -243,8 +221,8 @@ impl Rast {
 /// The 3D scene's draw state, to read or set: the render states, ambient, fog, viewport and water clock the 3D draws
 /// set (the lighting set-ups, the render objects' scenes, the command units' arrow) and the renderer's recorders read.
 /// The `Rast` setters above write GE's screen records and DX7's device: the old UI's 2D draws' state.
-pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
-    crate::graphics_owner::active().access(|g| scene_in(g, f))
+pub(crate) fn scene<R>(graphics: &ee_render::renderer::system::Graphics, f: impl FnOnce(&mut SceneState) -> R) -> R {
+    graphics.access(|g| scene_in(g, f))
 }
 
 /// [`scene`] for a caller that holds the graphics system.
@@ -293,8 +271,8 @@ pub(crate) fn update_game_viewport<R>(change: impl FnOnce(&mut GeViewport) -> R)
 }
 
 /// Copy the frame's settings without holding its lock across draw calls.
-pub(crate) fn frame_viewport() -> GeViewport {
-    crate::graphics_owner::active().media().camera.frame.snapshot()
+pub(crate) fn frame_viewport(g: &mut ee_render::renderer::system::System) -> GeViewport {
+    g.renderer().media().camera.frame.snapshot()
 }
 
 /// A `GERectangle` (bottom, left, right, top) as the rasterizer's clears take it: left, top, right, bottom.
