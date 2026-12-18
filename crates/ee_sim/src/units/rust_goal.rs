@@ -1219,6 +1219,42 @@ impl OpHost<'_> {
     }
 }
 
+/// Read the goal's resource, classify it and gather the inputs to the
+/// fish search together. Facing the target and drawing both allow reentry.
+struct StartNavalSearch {
+    unit: u64,
+    goal: u64,
+}
+
+impl goal_obj::GoalMutation for StartNavalSearch {
+    type Pending = std::ops::ControlFlow<super::world::NavalAction, (u64, crate::world::game_hooks::PendingDraw)>;
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use super::world::NavalAction;
+        use std::ops::ControlFlow::{Break, Continue};
+        let Self { unit, goal } = self;
+        let resource = super::gather::resource_of_in(world, goal);
+        if resource == 0 {
+            return Break(NavalAction::Idle);
+        }
+        let target = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
+        let kind = target.class_in(world).map_or(0, |class| class.unit_type() as i32);
+        let worker =
+            (unit != 0).then(|| crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle"));
+        let computer = worker.as_ref().and_then(|w| w.player_in(world)).is_some_and(|p| p.has_computer_player());
+        if let Some(action) = NavalAction::immediate(resource, kind, computer, || {
+            let range =
+                crate::units::physics::lrintf(unit_line_of_sight(worker.as_ref().expect("a naval worker")) * 5.);
+            (target.resource_type() as u32, range)
+        }) {
+            return Break(action);
+        }
+        let wait = world.defer_gameplay_draw();
+        UnitEdit::PhysicsAction(4).apply_in(world, unit);
+        Continue((resource, wait))
+    }
+}
+
 impl crate::units::world::GatheringHost for OpHost<'_> {
     fn harvest(&mut self, unit: u64, resource: u64) -> super::world::Harvest {
         use super::world::Harvest;
@@ -1275,50 +1311,24 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn adopt_resource(&mut self, unit: u64, resource: u64, work: super::world::AdoptResource) {
         self.gather(unit, resource, super::world::GatherStep::Adopt(work));
     }
-    fn find_fish(&mut self, unit: u64, fish: u64) -> u64 {
-        // the naval citizen's FindResourceOfKind around the fish: five times its sight, the fish's type
-        let (range, kind) = read_unit_for(self.owner, unit, |world, u| {
-            let range = crate::units::physics::lrintf(unit_line_of_sight(u) * 5.0);
-            let fish = crate::world::UnitView::from_world_handle(world, fish).expect("a unit handle");
-            (range, fish.resource_type() as i32)
-        });
+    fn find_fish(&mut self, unit: u64, fish: u64, kind: u32, range: i32) -> u64 {
         #[cfg(not(test))]
         {
-            ResourceSearch { unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
-                .around(self.owner, fish, range)
-                .0
+            ResourceSearch { unit, resource: fish, kind, taken: &[], farms: true }.around(self.owner, fish, range).0
         }
         #[cfg(test)]
         {
-            let _ = (range, kind);
+            let _ = (unit, fish, range, kind);
             0
         }
     }
-    fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
+    fn naval_start(&mut self, unit: u64, goal: u64) -> super::world::NavalAction {
         use super::world::NavalAction;
+        use goal_obj::GoalMutation;
         use std::ops::ControlFlow::{Break, Continue};
-        let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let kind = crate::world::UnitView::from_world_handle(step.world, resource)
-                .expect("a unit handle")
-                .class_in(step.world)
-                .map_or(0, |class| class.unit_type() as i32);
-            let computer = unit != 0
-                && crate::world::UnitView::from_world_handle(step.world, unit)
-                    .expect("a unit handle")
-                    .player_in(step.world)
-                    .is_some_and(|p| p.has_computer_player());
-            if let Some(action) = NavalAction::immediate(kind, computer) {
-                return Break(action);
-            }
-            let wait = step.world.defer_gameplay_draw();
-            if let Some(worker) = step.goal_unit() {
-                worker.complex.mCurrentPhysicsAction = 4;
-            }
-            Continue(wait)
-        });
-        match action {
+        match (StartNavalSearch { unit, goal }).commit_for(self.owner) {
             Break(done) => done,
-            Continue(wait) => {
+            Continue((resource, wait)) => {
                 self.face_target(unit, resource);
                 wait.finish(self.owner).map_or(NavalAction::Idle, NavalAction::Wait)
             }
@@ -2119,8 +2129,8 @@ impl GatherHost for OpHost<'_> {
     fn gather_work(&mut self, unit: u64, resource: u64) {
         crate::units::world::gather_work(self, unit, resource);
     }
-    fn naval_search(&mut self, unit: u64, resource: u64) -> (i64, u64) {
-        crate::units::world::naval_search(self, unit, resource)
+    fn naval_search(&mut self, unit: u64, goal: u64) -> (i64, u64) {
+        crate::units::world::naval_search(self, unit, goal)
     }
     fn reset_active_path(&mut self, unit: u64, finished: Option<u64>) {
         use crate::units::dop_records::RecordUpdate;
@@ -2794,6 +2804,39 @@ mod work_site_tests {
     }
 
     #[test]
+    fn naval_search_reads_the_goals_fish_and_the_workers_sight_without_waiting() {
+        use super::super::{
+            gather,
+            world::{GatheringHost, NavalAction},
+        };
+        let mut world = crate::World::new();
+        let class = crate::ids::ClassId::new(42);
+        let mut row = crate::world::UnitClass::new();
+        row.fields.mUnitType = 0x13b;
+        world.unit_classes_mut().insert(class, row);
+        let mut target = Box::new(crate::world::Unit::new(false));
+        target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        target.unit.mUnitClass = Some(class);
+        target.unit.mResourceType = 3;
+        let (_, target) = world.units_mut().insert(target, false);
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.complex.mSight = 7.;
+        worker.complex.mCurrentPhysicsAction = 6;
+        let (key, worker) = world.units_mut().insert(worker, false);
+        let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0).to_raw();
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        assert!(matches!(host.naval_start(worker, goal), NavalAction::Idle));
+        gather::Edit::Resource(Held::Object(target)).apply_in(session.0.lock().unwrap().goals_mut(), goal);
+        assert!(
+            matches!(host.naval_start(worker, goal), NavalAction::FindFish { fish, kind: 3, range: 35 } if fish == target)
+        );
+        assert_eq!(session.0.lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 6);
+    }
+
+    #[test]
     fn naval_wait_commits_physics_before_the_animation_draw() {
         use super::super::world::{GatheringHost, NavalAction};
         let mut world = crate::World::new();
@@ -2803,6 +2846,8 @@ mod work_site_tests {
         let mut resource = Box::new(crate::world::Unit::new(false));
         resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         let (_, resource) = world.units_mut().insert(resource, false);
+        let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0).to_raw();
+        crate::units::gather::Edit::Resource(Held::Object(resource)).apply_in(world.goals_mut(), goal);
         let random = world.shared.random.clone();
         random.set_seed(8000);
         let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
@@ -2812,7 +2857,7 @@ mod work_site_tests {
         })));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, session.as_ref());
-        let NavalAction::Wait(draw) = host.naval_start(worker, resource) else { panic!("worker must wait") };
+        let NavalAction::Wait(draw) = host.naval_start(worker, goal) else { panic!("worker must wait") };
         random.set_trace(None);
         let mut expected = ee_base::random::URandom::new(8000);
         assert_eq!(draw, expected.generate());
