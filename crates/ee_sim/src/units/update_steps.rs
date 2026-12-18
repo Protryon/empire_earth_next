@@ -10,7 +10,7 @@ use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
-use super::update::{Action, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
+use super::update::{Action, Completion, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
 use super::update_views::{UnitStore, UpdateTrace};
 
 use crate::units::ucp_people::game as people;
@@ -90,7 +90,23 @@ impl LiveUpdate<'_> {
     }
 }
 
+impl Completion for LiveUpdate<'_> {
+    fn done(&mut self) {
+        self.note(38, 0, 0);
+    }
+}
+
+impl Completion for LiveTick<'_> {
+    fn done(&mut self) {
+        self.timer_note(38);
+    }
+}
+
 impl TickData for LiveTick<'_> {
+    fn regenerate_power(&mut self) {
+        self.timer_note(31);
+        super::step::UnitStep::for_tick(self.world, self.queries.unit).regenerate_power(self.queries.class);
+    }
     fn fanaticism_color(&mut self) -> Option<super::cu_life::PulseSample> {
         self.timer_note(32);
         super::cu_life::PulseSample::live(super::step::UnitStep::for_tick(self.world, self.queries.unit))
@@ -356,15 +372,8 @@ impl UpdateSteps for LiveUpdate<'_> {
             self.queries.unit,
         );
     }
-    fn done(&mut self) {
-        self.note(38, 0, 0);
-    }
     fn goal_work(&mut self, heal: Self::Heal) {
         heal.invoke_in(self.owner, (self.queries.unit, 0));
-    }
-    fn regenerate_power(&mut self) {
-        self.note(31, 0, 0);
-        crate::units::cls_status_host::ee_units_st_power_in(self.owner, self.queries.class, self.queries.unit);
     }
     fn refresh_sound(&mut self) {
         self.note(30, 0, 0);

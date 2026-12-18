@@ -38,7 +38,8 @@ pub enum TickStart {
 }
 
 #[derive(Clone, Copy)]
-pub enum Decay {
+pub enum CommandTick {
+    Priest { class: u64 },
     Body,
     BodyOrResources,
 }
@@ -832,23 +833,30 @@ pub trait UcHost {
         panic!("unexpected advance_orbitals for {unit}")
     }
 
-    /// Read the command after callbacks and advance any decay timer in
-    /// that same generation. Firing and conversion run after release.
+    /// After callbacks, regenerate priest power and sample the command
+    /// alongside any decay timer. Firing and conversion run after release.
     #[cfg(not(test))]
-    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32;
+    fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32;
     #[cfg(test)]
-    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+    fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32 {
+        if let CommandTick::Priest { class } = policy {
+            self.regenerate_power(class, unit);
+        }
         let command = self.unit_command(unit);
         match command {
             ACTION_UNIT_ROTTING => {
                 self.advance_rot(unit);
             }
-            ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => self.decay_resources(unit),
+            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => self.decay_resources(unit),
             _ => {}
         }
         command
     }
 
+    #[cfg(test)]
+    fn regenerate_power(&mut self, class: u64, unit: u64) {
+        panic!("unexpected priest power for class {class}, unit {unit}")
+    }
     #[cfg(test)]
     fn advance_rot(&mut self, unit: u64) -> i32 {
         panic!("unexpected advance_rot for {unit}")
@@ -1806,7 +1814,7 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let result = crate::units::uc_anim::animate(h, class, unit);
     refresh_sound(h, class, unit);
     if matches!(
-        h.advance_decay(unit, Decay::BodyOrResources),
+        h.advance_command(unit, CommandTick::BodyOrResources),
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
     ) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
@@ -2100,15 +2108,18 @@ pub(crate) mod game {
         fn advance_orbitals(&mut self, unit: u64) {
             crate::units::uc_rest::update_orbitals(self, unit)
         }
-        fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+        fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32 {
             use crate::units::ucp_people::game::{resources_rotting, rotting_time};
             self.records.records(|world| {
+                if let CommandTick::Priest { class } = policy {
+                    crate::units::step::UnitStep::for_tick(world, unit).regenerate_power(class);
+                }
                 let command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
                 match command {
                     ACTION_UNIT_ROTTING => {
                         rotting_time(world, unit);
                     }
-                    ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => {
+                    ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
                         resources_rotting(world, unit)
                     }
                     _ => {}
