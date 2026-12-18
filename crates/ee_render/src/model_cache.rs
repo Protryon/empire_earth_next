@@ -477,6 +477,10 @@ impl ModelCache {
         self.table.reader()
     }
 
+    pub(crate) fn tag_models(&self) -> &ModelReader {
+        self.table.owner()
+    }
+
     /// The node's meshes; None for a stale handle.
     pub fn mesh(&self, h: ModelHandle) -> Option<Arc<NodeMesh>> {
         self.table.read().get(h)?;
