@@ -101,16 +101,45 @@ impl RetiringEffect {
         }
     }
 
-    pub(super) fn finish(mut self, owner: &dyn GameWorld, capture: bool) {
-        if capture {
-            if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
-                if *effect != 0 {
-                    super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner);
+    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool) {
+        self.finish_after(owner, || capture, None);
+    }
+
+    pub(super) fn finish_after(
+        mut self,
+        owner: &dyn GameWorld,
+        capture: impl Fn() -> bool,
+        mut bomb: Option<(u64, super::calamity_bomb::Restore)>,
+    ) {
+        let mut observed = false;
+        while bomb.is_some() || self.pending.is_some() || self.cast.is_some() {
+            if bomb.is_none() && !observed {
+                observed = true;
+                if capture() {
+                    if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
+                        if *effect != 0 {
+                            super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner);
+                        }
+                    }
                 }
             }
-        }
-        while self.pending.is_some() || self.cast.is_some() {
-            owner.update(|world| self.advance(world));
+            let callback = owner.update(|world| {
+                if let Some((target, stage)) = bomb.take() {
+                    if let Some(pause) = stage.advance(world, target) {
+                        return Some((target, pause));
+                    }
+                    // Deliver any wonder notifications and capture before
+                    // destroying the visual. A quiet restore can retire now.
+                    if world.has_outputs() || capture() {
+                        return None;
+                    }
+                }
+                self.advance(world);
+                None
+            });
+            if let Some((target, pause)) = callback {
+                bomb = Some((target, pause.resume(owner)));
+            }
         }
     }
 }
