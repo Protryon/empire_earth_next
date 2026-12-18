@@ -222,3 +222,30 @@ fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
     assert!(archive.install(&mut mismatch).is_err());
     assert!(mismatch.units().is_empty());
 }
+
+#[test]
+fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
+    use ee_sim::{units::pm, world::unit_class_fields::PhysicsModelHandle};
+    fn projectile(mut world: World) -> World {
+        let shot = world.class_mut(CLASS).unwrap();
+        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
+        shot.fields.mUnitType = 98;
+        shot.fields.mIsComplex = 1;
+        shot.fields.mIsProjectile = true;
+        shot.links.mPhysicsModel =
+            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+        world
+    }
+
+    let source = projectile(actor(b"arrow", ROT, 4916));
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let mut target = projectile(definitions(b"arrow", ROT, false));
+    UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    let restored = &target.units().get_by_saved(ID).unwrap().complex;
+    assert_eq!(restored.mRottingAwayTime, 4916);
+    assert_eq!(script::registered_command(&target, restored.mCommand), Some(ROT));
+    assert_ne!(restored.mCommand, source.units().get_by_saved(ID).unwrap().complex.mCommand);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let invalid = projectile(actor(b"arrow", EEUnitActionID::kActionResourcesRotting as u32, 1000));
+    assert!(UnitArchive::capture(&invalid).is_err());
+}

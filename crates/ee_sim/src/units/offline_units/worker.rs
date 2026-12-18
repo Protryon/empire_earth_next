@@ -807,25 +807,6 @@ fn list_count(file: &mut MemoryBuffer, stride: usize) -> Result<usize> {
 }
 
 #[test]
-fn impacted_projectile_keeps_its_unit_rotting_countdown() {
-    use EEUnitActionID::{kActionResourcesRotting, kActionUnitRotting};
-    let mut projectile = Worker {
-        command: Some((kActionUnitRotting as u32, 1)),
-        rot_time: 4916,
-        action: 6,
-        order: 5,
-        ..Default::default()
-    };
-    assert!(projectile.accepts_class(98, PROJECTILE));
-    let mut bytes = MemoryBuffer::new(256, true, 1);
-    projectile.write(&mut bytes).unwrap();
-    let restored = Worker::read(&mut MemoryBuffer::over(bytes.contents().into(), 256, true)).unwrap();
-    assert_eq!(restored, projectile);
-    projectile.command = Some((kActionResourcesRotting as u32, 1));
-    assert!(!projectile.accepts_class(98, PROJECTILE));
-}
-
-#[test]
 fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     use EEUnitActionID::kActionGetNextPatrolPoint;
     let worker = Worker { command: Some((kActionGetNextPatrolPoint as u32, 1)), ..Default::default() };
