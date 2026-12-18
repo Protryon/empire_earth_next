@@ -482,4 +482,22 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     invalid[last..].copy_from_slice(&99u32.to_le_bytes());
     assert!(TerrainArchive::decode_with_units(&invalid, &units).is_err());
     assert!(TerrainArchive::decode_with_units(&bytes[..last], &units).is_err());
+
+    // This fixture has no source class. Deriving a footprint from the
+    // source would leave all five aliases pointing at retired generations.
+    let (first, second) = (*first, *second);
+    target.set_standalone_rate(4, 1.);
+    let store = WorldStore::new(target);
+    use ee_sim::units::dm_body::{game::Game, ImageSweep};
+    let sweep = store.inspect(|w| ImageSweep::prepare(w, w.player_handle(slot)));
+    sweep.apply(&mut Game::for_owner(&store));
+    store.inspect(|w| {
+        assert!(w.doppelganger(first).is_none() && w.doppelganger(second).is_none());
+        for index in [2, 9, 143] {
+            assert!(w.map().unwrap().tile_by_array_index(index).unwrap().doppelgangers().is_empty());
+        }
+        assert_eq!(w.units().first_placed().unwrap().reference_count, 2);
+        let empty = TerrainArchive::save_with_units(w, &units).unwrap();
+        assert_ne!(&empty[..5], b"EETM\x05");
+    });
 }

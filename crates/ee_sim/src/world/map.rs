@@ -227,6 +227,9 @@ pub struct Map {
     pub fields: EeUnitsMapFields,
     /// Dense tile array (`mTileArray`), allocated once per `reserve_tiles(count)`.
     tiles: Vec<Tile>,
+    /// EETM stores exact tile memberships. They can differ from the
+    /// source's current class footprint, including after upgrades.
+    restored_images: std::collections::BTreeMap<crate::ids::DoppelgangerId, Vec<u32>>,
     /// Row-major `size * size` grid mapping `(x, y)` to an index into `tiles` (`None` outside the diamond).
     grid: Vec<Option<u32>>,
     /// Number of visibility words per tile (`(players + 1) / 2`).
@@ -267,6 +270,7 @@ impl Map {
             rts,
             fields: EeUnitsMapFields::default(),
             tiles: Vec::new(),
+            restored_images: Default::default(),
             grid: Vec::new(),
             words_per_tile: 0,
             unit_regions: None,
@@ -390,10 +394,27 @@ impl Map {
         self.tiles.get_mut(idx)
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn link_restored_image(&mut self, index: u32, id: crate::ids::DoppelgangerId) {
+        self.tiles[index as usize].add_doppelganger(id);
+        self.restored_images.entry(id).or_default().push(index);
+    }
+
+    /// Detach every recorded alias before the source is released or
+    /// callbacks can inspect the tiles. New images use their live footprint.
+    pub(crate) fn unlink_restored_image(&mut self, id: crate::ids::DoppelgangerId) -> bool {
+        let Some(tiles) = self.restored_images.remove(&id) else { return false };
+        for index in tiles {
+            self.tiles[index as usize].remove_doppelganger(id);
+        }
+        true
+    }
+
     /// Clears all tile unit lists and drops the tile array and grid.
     pub fn clear_tiles(&mut self) {
         self.standalone_influence = None;
         debug_assert!(self.tiles.iter().all(Tile::is_units_empty), "release tile holders before clearing the grid");
+        self.restored_images.clear();
         self.tiles.clear();
         self.grid.clear();
         self.fields.mNextTile = 0;
