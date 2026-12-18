@@ -5,7 +5,7 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use crate::combat::walks::{EeCombatHandle, TargetCheck};
+use crate::combat::walks::EeCombatHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 
@@ -76,6 +76,12 @@ pub struct EeCombatSearchTarget {
     pub max_velocity: f32,
 }
 
+impl EeCombatSearchIn {
+    pub(crate) fn contains_tile(&self, (x, y): (i32, i32)) -> bool {
+        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
+    }
+}
+
 /// The world a search walks. `EESearchTarget` asks the regions, `EESearchTargetAlongList` and `EEGetPursuerOf` the
 /// unit list.
 pub trait SearchHost {
@@ -87,21 +93,16 @@ pub trait SearchHost {
     fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle;
     /// The unit's tile.
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
-    /// The unit's location's x and y.
-    fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32);
+    /// The initial near-region pass checks the tile, then eligibility, then position.
+    fn region_position(&mut self, unit: EeCombatHandle, area: &EeCombatSearchIn) -> Option<(f32, f32)>;
+    /// Sorted candidates recheck eligibility without repeating the original tile test.
+    fn region_target(&mut self, unit: EeCombatHandle, area: Option<&EeCombatSearchIn>) -> Option<EeCombatSearchTarget>;
     /// Both tile-node links in x order, [previous, next]. A missing link is zero.
     fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
     /// `RTSDummyHead(unit) != NULL`: the list's head, not a unit.
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
-    /// `IsCandidate`: an enemy's live unit (not disabled unless protected).
-    fn candidate(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's owner is player 0 (nature).
-    fn nature(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EEIsAttackedBy(unit, candidate)`.
-    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's class is a wall and not a tower.
-    fn wall(&mut self, unit: EeCombatHandle) -> bool;
-    /// Targetable, built and visible, including the search-specific health or continent check.
+    /// Nature, wall or list technology restrictions, then targetability,
+    /// foundation, visibility and the mode-specific part check.
     fn visible_target(&mut self, unit: EeCombatHandle, list: bool) -> bool;
     /// The unit's (`EESearchTargetAlongList`) or the candidate's (`EESearchTarget`) class `IsPriest`.
     fn priest(&mut self, unit: EeCombatHandle) -> bool;
@@ -113,8 +114,6 @@ pub trait SearchHost {
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate's goal attacks the unit.
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
-    /// Check enemy status and technology in the candidate's tree.
-    fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
     /// The candidate's own values.
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget;
     /// `EEGetHitDistanceSquared(unit, candidate, x, y)`.
@@ -271,8 +270,13 @@ impl Search {
 
     /// `EEUUTargetSearch::Score`: one candidate against the targeting table row of the search's mode; the best so
     /// far (reachable) becomes `best`, a score at the row's threshold (or the preferred type) ends the search.
-    fn score(&mut self, i: &EeCombatSearchIn, host: &mut dyn SearchHost, unit: EeCombatHandle) {
-        let t = host.target(unit);
+    fn score(
+        &mut self,
+        i: &EeCombatSearchIn,
+        host: &mut dyn SearchHost,
+        unit: EeCombatHandle,
+        t: EeCombatSearchTarget,
+    ) {
         if t.multiple != 0 {
             if self.scratch.contains(&unit) {
                 return host.trace(unit, EE_COMBAT_SEARCH_TRACE_SCORED, 0);
@@ -281,8 +285,6 @@ impl Search {
         }
         let distance = self.distance(i, host, unit);
         let rejected = distance > self.reach_squared
-            || (host.nature(unit) && !host.attacked_by(unit))
-            || host.wall(unit)
             || !host.visible_target(unit, false)
             || (host.priest(unit) && !host.can_priest_convert(unit) && !host.can_attack_class(unit))
             || host.ignored(unit);
@@ -321,10 +323,6 @@ impl Search {
         }
     }
 
-    fn inside(i: &EeCombatSearchIn, (x, y): (i32, i32)) -> bool {
-        x >= i.left && x <= i.right && y >= i.top && y <= i.bottom
-    }
-
     /// The regions of the area: the nine around the unit's region (`inner`) and the others, column by column.
     fn regions(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> (Vec<Region>, Vec<Region>) {
         let (left, top, right, bottom) = host.regions(i.left, i.top, i.right, i.bottom);
@@ -352,8 +350,8 @@ impl Search {
             let mut j = host.region_len(x, y).wrapping_sub(1);
             while j >= 0 {
                 let unit = host.region_unit(x, y, j);
-                if Self::inside(i, host.unit_tile(unit)) && host.candidate(unit) {
-                    self.score(i, host, unit);
+                if let Some(t) = host.region_target(unit, Some(i)) {
+                    self.score(i, host, unit, t);
                 }
                 if self.done {
                     return false;
@@ -400,10 +398,7 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
                 while len >= 0 && j >= 0 {
                     let unit = host.region_unit(x, y, j);
                     j -= 1;
-                    if !Search::inside(i, host.unit_tile(unit)) || !host.candidate(unit) {
-                        continue;
-                    }
-                    let (px, py) = host.unit_position(unit);
+                    let Some((px, py)) = host.region_position(unit, i) else { continue };
                     let key = position.distance_to_squared(Ge2DPoint { x: px, y: py });
                     // `multimap::insert`: after every element whose key is not greater
                     let at = near.partition_point(|&(k, _)| !(key < k));
@@ -417,8 +412,8 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
         x = x.wrapping_add(1);
     }
     for &(_, unit) in &near {
-        if host.candidate(unit) {
-            s.score(i, host, unit);
+        if let Some(t) = host.region_target(unit, None) {
+            s.score(i, host, unit, t);
         }
         if s.done {
             return s.out();
@@ -494,10 +489,7 @@ impl Search {
         forward: bool,
         row: &[i32],
     ) -> bool {
-        // the technology's kind is read before the tests, as the original did
-        let check = host.list_target(unit);
-        let passes = check.acceptable(|| host.attacked_by(unit))
-            && host.visible_target(unit, true)
+        let passes = host.visible_target(unit, true)
             && (!host.priest(unit) || host.can_priest_convert(unit) || host.can_attack_class(unit))
             && !host.ignored(unit);
         if !passes {

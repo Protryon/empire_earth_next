@@ -103,8 +103,12 @@ impl SearchHost for World {
         assert_ne!(unit, 99, "the dummy head's tile is never read");
         self.unit(unit).tile
     }
-    fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32) {
-        self.unit(unit).position
+    fn region_position(&mut self, unit: EeCombatHandle, area: &EeCombatSearchIn) -> Option<(f32, f32)> {
+        (area.contains_tile(self.unit_tile(unit)) && self.check("candidate", unit)).then(|| self.unit(unit).position)
+    }
+    fn region_target(&mut self, unit: EeCombatHandle, area: Option<&EeCombatSearchIn>) -> Option<EeCombatSearchTarget> {
+        (area.is_none_or(|area| area.contains_tile(self.unit_tile(unit))) && self.check("candidate", unit))
+            .then(|| self.target(unit))
     }
     fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2] {
         self.link_reads.push(unit);
@@ -114,19 +118,18 @@ impl SearchHost for World {
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool {
         unit == 99
     }
-    fn candidate(&mut self, t: u64) -> bool {
-        self.check("candidate", t)
-    }
-    fn nature(&mut self, t: u64) -> bool {
-        self.check("nature", t)
-    }
-    fn attacked_by(&mut self, t: u64) -> bool {
-        self.check("attacked_by", t)
-    }
-    fn wall(&mut self, t: u64) -> bool {
-        self.check("wall", t)
-    }
     fn visible_target(&mut self, t: u64, list: bool) -> bool {
+        if list {
+            let kind_six = self.check("tech_kind_6", t);
+            let enemy = !self.check("not_enemy", t);
+            let nature = enemy && self.check("nature", t);
+            let check = TargetCheck { kind_six, enemy, nature };
+            if !check.acceptable(|| self.check("attacked_by", t)) {
+                return false;
+            }
+        } else if (self.check("nature", t) && !self.check("attacked_by", t)) || self.check("wall", t) {
+            return false;
+        }
         self.check("can_target_class", t)
             && !self.check("foundation", t)
             && (!list || self.check("alive", t))
@@ -148,12 +151,6 @@ impl SearchHost for World {
     }
     fn attacks_unit(&mut self, t: u64) -> bool {
         self.check("attacks_unit", t)
-    }
-    fn list_target(&mut self, t: u64) -> TargetCheck {
-        let kind_six = self.check("tech_kind_6", t);
-        let enemy = !self.check("not_enemy", t);
-        let nature = enemy && self.check("nature", t);
-        TargetCheck { kind_six, enemy, nature }
     }
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
         self.unit(unit).target

@@ -31,6 +31,22 @@ struct Mock {
 }
 
 impl SearchData for Mock {
+    fn tile(&self, _t: u64) -> (i32, i32) {
+        (2, 3)
+    }
+    fn position(&self, _t: u64) -> (f32, f32) {
+        (2.25, 3.5)
+    }
+    fn target(&self, t: u64) -> EeCombatSearchTarget {
+        EeCombatSearchTarget { unit_type: t as i32, ..Default::default() }
+    }
+    fn nature(&self, _t: u64) -> bool {
+        self.candidate.nature
+    }
+    fn wall(&self, _t: u64) -> bool {
+        false
+    }
+
     fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
         self.candidate_reads += 1;
         let kind_six = match technology {
@@ -164,7 +180,7 @@ fn region_candidates_require_a_live_enemy_that_is_not_disabled() {
         [(true, 10, true, false), (false, 10, false, false), (true, 0, false, false), (true, 10, false, true)]
     {
         let mut m = Mock { candidate: Candidate { enemy, hp, disabled, ..Default::default() }, ..Default::default() };
-        assert_eq!(search(&mut m, Kind::Regions, UNIT).candidate(5), expected);
+        assert_eq!(search(&mut m, Kind::Regions, UNIT).region_target(5, None).is_some(), expected);
     }
 }
 
@@ -239,8 +255,11 @@ fn list_tech_kind_and_pursues() {
     let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT)), ..Default::default() };
     m.complex.insert(5, 55);
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(s.list_target(5).kind_six);
-    assert!(!s.list_target(6).kind_six);
+    s.h.candidate.enemy = true;
+    s.h.complex.insert(6, 66);
+    assert!(!s.visible_target(5, true));
+    assert!(s.visible_target(6, true));
+    assert_eq!(s.h.reads, 2);
     assert!(!s.attacks_unit(5));
     m.complex.insert(7, 55);
     assert_eq!(pursuer_of(&mut m, UNIT), 55);
@@ -462,4 +481,23 @@ fn nested_search_keeps_each_trace_with_its_source() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].tag, TAG_CBSL);
     assert_eq!(&rows[0].payload[16..20], &1i32.to_le_bytes());
+}
+
+#[test]
+fn region_checks_share_one_borrow_and_revalidate_after_sorting() {
+    let mut m = Mock { candidate: Candidate { enemy: true, hp: 10, ..Default::default() }, ..Default::default() };
+    let mut s = search(&mut m, Kind::Regions, UNIT);
+    let mut area = EeCombatSearchIn { left: 2, right: 2, top: 3, bottom: 3, ..Default::default() };
+    assert_eq!(s.region_position(5, &area), Some((2.25, 3.5)));
+    assert_eq!(s.h.reads, 1);
+    area.left = 3;
+    assert!(s.region_target(5, Some(&area)).is_none());
+    assert_eq!(s.h.candidate_reads, 1);
+    assert_eq!(s.region_target(5, None).unwrap().unit_type, 5);
+    s.h.candidate.hp = 0;
+    assert!(s.region_target(5, None).is_none());
+    assert_eq!((s.h.reads, s.h.candidate_reads), (4, 3));
+    s.h.candidate.nature = true;
+    assert!(!s.visible_target(5, false));
+    assert_eq!(s.h.reads, 5);
 }
