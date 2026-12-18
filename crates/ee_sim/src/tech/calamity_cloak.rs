@@ -55,53 +55,76 @@ pub(super) fn activate(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandl
 
 /// Keep the area linked during its destructor and the cloak active until
 /// the sound observer returns. Only the unlink follows the retained generation.
-pub(super) fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
-    enum Phase {
-        Find,
-        Unlink(UnitId, AreaEffectHandle),
-        Clear,
+pub(super) struct Stop {
+    caster: u64,
+    handle: usize,
+    phase: Phase,
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Find,
+    Unlink(UnitId, AreaEffectHandle),
+    Clear,
+}
+
+pub(super) enum Callback {
+    Release(Arc<AreaRecords>, AreaEffectHandle),
+    Sound(usize),
+}
+
+impl Callback {
+    pub(super) fn deliver(self, owner: &dyn GameWorld) {
+        match self {
+            Self::Release(records, effect) => records.release(owner, effect),
+            Self::Sound(handle) => OrderMedia::StopPrimary { handle }.emit(owner),
+        }
     }
-    let mut phase = Phase::Find;
-    loop {
-        let release = owner.update(|world| {
-            let (key, effect) = match phase {
-                Phase::Find => {
-                    let (key, unit) = rec::UnitKey::Handle(caster).resolve(world)?;
-                    let records = &world.area_effects;
+}
+
+impl Stop {
+    pub(super) fn new(caster: u64, handle: usize) -> Self {
+        Self { caster, handle, phase: Phase::Find }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<Callback> {
+        let link = match self.phase {
+            Phase::Find => {
+                let link = rec::UnitKey::Handle(self.caster).resolve(world).and_then(|(key, unit)| {
                     let effect = unit
                         .complex
                         .mAreaEffects
                         .items
                         .iter()
                         .copied()
-                        .find(|e| records.fields(e.raw()).mKind == EE_AREA_EFFECT_CLOAKING)?;
+                        .find(|e| world.area_effects.fields(e.raw()).mKind == EE_AREA_EFFECT_CLOAKING)?;
+                    Some((key, effect))
+                });
+                if let Some((key, effect)) = link {
                     if !world.area_effects.release_if_shared(effect) {
-                        return Some((key, world.shared.areas.clone(), effect));
+                        self.phase = Phase::Unlink(key, effect);
+                        return Some(Callback::Release(world.shared.areas.clone(), effect));
                     }
-                    (key, effect)
                 }
-                Phase::Unlink(key, effect) => (key, effect),
-                Phase::Clear => {
-                    let key = rec::unit_id_in(world, caster)?;
-                    world.units_mut().get_mut(key)?.complex.mCloaked = 0;
-                    return None;
+                link
+            }
+            Phase::Unlink(key, effect) => Some((key, effect)),
+            Phase::Clear => {
+                if let Some(unit) = rec::unit_mut_in(world, self.caster) {
+                    unit.complex.mCloaked = 0;
                 }
-            };
-            let items = &mut world.units_mut().get_mut(key)?.complex.mAreaEffects.items;
+                return None;
+            }
+        };
+        if let Some((unit, effect)) = link.and_then(|(key, effect)| world.units_mut().get_mut(key).map(|u| (u, effect)))
+        {
+            let items = &mut unit.complex.mAreaEffects.items;
             if let Some(index) = items.iter().position(|&item| item == effect) {
                 items.remove(index);
             }
-            None
-        });
-        if let Some((key, records, effect)) = release {
-            records.release(owner, effect);
-            phase = Phase::Unlink(key, effect);
-        } else if matches!(phase, Phase::Clear) {
-            return;
-        } else {
-            OrderMedia::StopPrimary { handle }.emit(owner);
-            phase = Phase::Clear;
         }
+        self.phase = Phase::Clear;
+        Some(Callback::Sound(self.handle))
     }
 }
 
@@ -112,6 +135,13 @@ mod tests {
         tech::area_effect::EeAreaEffectTemplateFields,
         world::{game_hooks::TestOwner, outputs::Output, Unit},
     };
+
+    fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
+        let mut stop = Stop::new(caster, handle);
+        while let Some(callback) = owner.update(|world| stop.advance(world)) {
+            callback.deliver(owner);
+        }
+    }
 
     fn add_template(world: &mut crate::World) {
         let records = &world.shared.areas;

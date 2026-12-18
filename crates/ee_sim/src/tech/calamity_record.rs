@@ -1435,8 +1435,6 @@ impl Calamities {
         } else if kind == kind::TELEPORT {
             super::calamity_teleport::stop(owner, links.mCasterUnit as u64);
             OrderMedia::StopSounds { handle }.emit(owner);
-        } else if kind == kind::CLOAKING {
-            super::calamity_cloak::stop(owner, links.mCasterUnit as u64, handle);
         } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT | kind::MORALE) {
             let cast = Some((slot, handle));
             if kind == kind::MORALE {
@@ -1520,7 +1518,7 @@ impl Calamities {
                 }
                 let Some(pass) = &mut pass else { return Break(false) };
                 #[cfg(not(test))]
-                if let Some(stop) = pass.next_stop(&world.active_casts, self.recording.active()) {
+                if let Some(stop) = pass.advance_stop(world, self.recording.active()) {
                     if let StopEvent::Dispatch { slot, snapshot: (_, kind, _, links), .. } = stop {
                         use super::calamity_update::kind;
                         if kind == kind::TIME_WARP || INFECTIONS.contains(&kind) {
@@ -1564,6 +1562,10 @@ impl Calamities {
             });
             match next {
                 Break(found) => return found,
+                #[cfg(not(test))]
+                Continue(Pause::Stop(StopEvent::Cloak(callback))) => callback.deliver(owner),
+                #[cfg(not(test))]
+                Continue(Pause::Stop(StopEvent::Stopped(handle))) => OrderObservation::Stopped { handle }.emit(owner),
                 #[cfg(not(test))]
                 Continue(Pause::Stop(StopEvent::Observe(handle))) => OrderObservation::Stopping { handle }.emit(owner),
                 #[cfg(not(test))]
@@ -1611,15 +1613,40 @@ struct ReleasePass {
     stops: std::ops::Range<usize>,
     links: std::ops::Range<usize>,
     observed: Option<OrderSnapshot>,
+    cloak: Option<(usize, super::calamity_cloak::Stop)>,
 }
 
-#[derive(Clone, Copy)]
 enum StopEvent {
+    Cloak(super::calamity_cloak::Callback),
+    Stopped(usize),
     Observe(usize),
     Dispatch { slot: usize, snapshot: OrderSnapshot, observe: bool },
 }
 
 impl ReleasePass {
+    // Resolve a cloak with its slot, then continue directly to the next
+    // stop or link release once the sound observer has seen the old flag.
+    fn advance_stop(&mut self, world: &mut crate::World, capture: bool) -> Option<StopEvent> {
+        use super::calamity_update::kind;
+        loop {
+            if let Some((handle, mut stop)) = self.cloak.take() {
+                if let Some(callback) = stop.advance(world) {
+                    self.cloak = Some((handle, stop));
+                    return Some(StopEvent::Cloak(callback));
+                }
+                if capture {
+                    return Some(StopEvent::Stopped(handle));
+                }
+            }
+            let next = self.next_stop(&world.active_casts, capture)?;
+            if let StopEvent::Dispatch { snapshot: (handle, kind::CLOAKING, _, links), .. } = next {
+                self.cloak = Some((handle, super::calamity_cloak::Stop::new(links.mCasterUnit as u64, handle)));
+            } else {
+                return Some(next);
+            }
+        }
+    }
+
     fn next_stop(&mut self, casts: &ActiveCasts, capture: bool) -> Option<StopEvent> {
         use super::calamity_update::kind;
         while !self.stops.is_empty() {
@@ -1630,7 +1657,10 @@ impl ReleasePass {
             let observe = capture && observed.is_none();
             // These spells resample live data after Stopping. Retain the
             // original snapshot for the handle and class through reentry.
-            if observe && (matches!(kind, kind::TIME_WARP | kind::LINE_OF_SIGHT) || INFECTIONS.contains(&kind)) {
+            if observe
+                && (matches!(kind, kind::TIME_WARP | kind::LINE_OF_SIGHT | kind::CLOAKING)
+                    || INFECTIONS.contains(&kind))
+            {
                 self.observed = Some(snapshot);
                 return Some(StopEvent::Observe(handle));
             }
@@ -1659,7 +1689,7 @@ impl ReleaseScope<'_> {
             Self::Pending { .. } | Self::Keep(_) => 0..0,
             Self::Retire { .. } | Self::Replace { .. } => links.clone(),
         };
-        Some(ReleasePass { stops, links, observed: None })
+        Some(ReleasePass { stops, links, observed: None, cloak: None })
     }
 
     fn finish(&mut self, db: &Calamities, casts: &mut ActiveCasts) {
