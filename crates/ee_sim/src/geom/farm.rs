@@ -325,15 +325,17 @@ impl Surface {
             materials: vec![CollisionMaterial {
                 vertex_start: 0,
                 lod_ranges: vec![(0, (self.indices.len() / 3) as u32)],
-            }],
-            lod_indices: vec![self.indices.clone()],
-            vertex_arrays: vec![self.points.clone()],
+            }]
+            .into(),
+            lod_indices: vec![self.indices.clone()].into(),
+            vertex_arrays: vec![self.points.clone()].into(),
             frames: vec![CollisionFrame {
                 internal_transform: ee_base::math::types::GeTransformation::IDENTITY,
                 radius,
                 bbox,
                 vertex_slot: Some(0),
-            }],
+            }]
+            .into(),
             sub_models: child.into_iter().collect(),
         };
         let old = self.live.as_ref().map_or(CollisionModelId::NULL, |r| r.volumes.collision_model);

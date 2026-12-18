@@ -522,10 +522,10 @@ mod tests {
                     has_parent: false,
                     center: Ge3DPoint::default(),
                     lod_count: 1,
-                    materials: vec![],
-                    lod_indices: vec![],
-                    vertex_arrays: vec![],
-                    frames: vec![],
+                    materials: vec![].into(),
+                    lod_indices: vec![].into(),
+                    vertex_arrays: vec![].into(),
+                    frames: vec![].into(),
                     sub_models: vec![],
                 });
                 self.inserted_models.push(extra);
@@ -647,19 +647,21 @@ mod tests {
             has_parent: false,
             center: Ge3DPoint::new(0.0, 0.0, 0.0),
             lod_count: 1,
-            materials: vec![CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 1)] }],
-            lod_indices: vec![vec![0, 1, 2]],
+            materials: vec![CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 1)] }].into(),
+            lod_indices: vec![vec![0, 1, 2]].into(),
             vertex_arrays: vec![vec![
                 Ge3DPoint::new(-1.0, -1.0, 0.0),
                 Ge3DPoint::new(1.0, -1.0, 0.0),
                 Ge3DPoint::new(0.0, 1.0, 0.0),
-            ]],
+            ]]
+            .into(),
             frames: vec![CollisionFrame {
                 internal_transform: GeTransformation::IDENTITY,
                 radius: 2.0,
                 bbox: GeBoundingBox::new(Ge3DPoint::new(-1.0, -1.0, -1.0), Ge3DPoint::new(1.0, 1.0, 1.0)),
                 vertex_slot: Some(0),
-            }],
+            }]
+            .into(),
             sub_models: vec![],
         });
 

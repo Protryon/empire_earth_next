@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+#[path = "model_tree.rs"]
+mod model_tree;
+pub use model_tree::{cem_to_collision_model, ModelTree, PreparedModel};
+
 /// Geometry must be removed from the same registry that issued its ID.
 pub struct ModelCollision {
     store: CollisionStore,
@@ -193,6 +197,26 @@ impl ModelReader {
 
     pub fn info(&self, handle: ModelHandle) -> Option<Arc<ModelInfo>> {
         self.0.table.read().unwrap().get(handle).map(|n| Arc::clone(&n.info))
+    }
+
+    /// `GetParentModel()`.
+    pub fn parent(&self, h: ModelHandle) -> Option<ModelHandle> {
+        self.0.table.read().unwrap().get(h).and_then(|n| n.parent)
+    }
+
+    /// `mSubModels`: the sub-model slots (none for an empty one).
+    pub fn sub_models(&self, h: ModelHandle) -> Vec<Option<ModelHandle>> {
+        self.0.table.read().unwrap().get(h).map(|n| n.subs.clone()).unwrap_or_default()
+    }
+
+    /// `GetSubModel(i)`.
+    pub fn sub_model(&self, h: ModelHandle, i: u32) -> Option<ModelHandle> {
+        self.0.table.read().unwrap().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
+    }
+
+    /// The node's collision geometry in the world's store (NULL for none or a stale handle).
+    pub fn collision_id(&self, h: ModelHandle) -> CollisionModelId {
+        self.0.table.read().unwrap().get(h).map_or(CollisionModelId::NULL, ModelNode::collision_id)
     }
 
     pub fn reference(&self, h: ModelHandle) -> CollisionModelId {
