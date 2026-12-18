@@ -162,7 +162,7 @@ enum GoalAnswer {
 pub enum Focus {
     CurrentGoal,
     ActiveGoal,
-    Evaluate,
+    Evaluate(u32),
     Herd,
     Unit,
     Terrain,
@@ -328,7 +328,7 @@ impl TriggerState {
             ..Default::default()
         };
         match focus {
-            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate(_) => {
                 let id = match focus {
                     Focus::CurrentGoal => cx.mGoalState,
                     _ => cx.mActiveGoal,
@@ -336,8 +336,8 @@ impl TriggerState {
                 if let Some(id) = id {
                     let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
                     state.goal = Some(Goal::from_record(link.handle, link.record));
-                    if matches!(focus, Focus::Evaluate) {
-                        state.evaluation = Some(link.prepare(crate::units::rust_goal::GoalAction::Evaluate));
+                    if let Focus::Evaluate(event) = focus {
+                        state.evaluation = Some(link.evaluate(u.as_handle(), event));
                     }
                 }
             }
@@ -465,7 +465,7 @@ pub trait TriggerRecords {
     fn altitude(&mut self, unit: u64) -> f32;
     fn unit_snap(&mut self, obj: u64) -> CondUnit;
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal>;
-    fn active(&mut self, unit: u64, flags: bool) -> TriggerState;
+    fn active(&mut self, unit: u64, event: u32, flags: bool) -> TriggerState;
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool;
     fn path_ready(&mut self, unit: u64, require_done: bool) -> bool;
     fn state(&mut self, unit: u64, focus: Focus) -> TriggerState;
@@ -497,8 +497,8 @@ impl TriggerRecords for &crate::World {
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
         self.state(unit, if state { Focus::CurrentGoal } else { Focus::ActiveGoal }).goal
     }
-    fn active(&mut self, unit: u64, _flags: bool) -> TriggerState {
-        self.state(unit, Focus::Evaluate)
+    fn active(&mut self, unit: u64, event: u32, _flags: bool) -> TriggerState {
+        self.state(unit, Focus::Evaluate(event))
     }
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
         self.state(unit, Focus::GoalClock(goal)).elapsed >= ms
@@ -833,7 +833,7 @@ type PendingGoal = std::ops::ControlFlow<GoalAnswer, (Goal, TriggerState)>;
 
 fn prepare_goal(r: &mut impl TriggerRecords, x: &Condition, base: bool) -> PendingGoal {
     use std::ops::ControlFlow::{Break, Continue};
-    let state = r.active(x.unit, base);
+    let state = r.active(x.unit, x.event, base);
     if let Some(goal) = state.goal {
         return Continue((goal, state));
     }

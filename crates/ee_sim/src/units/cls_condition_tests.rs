@@ -164,7 +164,7 @@ impl TriggerRecords for Mock {
             ..Default::default()
         };
         match focus {
-            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate | Focus::GoalClock(_) => {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate(_) | Focus::GoalClock(_) => {
                 unreachable!("mock supplies goal answers directly")
             }
             Focus::DeathAnimation => {
@@ -250,7 +250,7 @@ impl TriggerRecords for Mock {
     }
 
     /// Citizens ask only for a match. The base path needs goal flags as well.
-    fn active(&mut self, unit: u64, flags: bool) -> TriggerState {
+    fn active(&mut self, unit: u64, _event: u32, flags: bool) -> TriggerState {
         let goal = if flags {
             self.goal_info(unit, false)
         } else {
@@ -992,13 +992,13 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let (foe, attacker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().complex.mLastAttacker = Some(foe);
     world.units_mut().get_mut(key).unwrap().complex.mPower = -17;
-    let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate);
+    let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate(0));
     assert!(idle.goal.is_none() && idle.evaluation.is_none());
     assert_eq!(idle.last_attacker, attacker);
     assert_eq!(idle.power, -17);
     let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
     world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
-    let ready = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate);
+    let ready = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate(0));
     assert!(ready.evaluation.is_some());
     assert_eq!(ready.goal.unwrap().kind, GOAL_ATTACK_UNIT);
     assert!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::CurrentGoal).goal.is_none());

@@ -254,9 +254,13 @@ impl<'a> GoalRecord<'a> {
         }
     }
 
-    /// Checksums consume the linked records now, before releasing the arena.
-    /// A dump may append text later, using only owned identifiers.
     pub(super) fn prepare(self, goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
+        self.prepare_targeted(goal, action, None)
+    }
+
+    /// A trigger can supply its actor and event alongside the linked record.
+    /// Other callers may only know the targets when invoking the prepared call.
+    fn prepare_targeted(self, goal: u64, action: GoalAction, targets: Option<(u64, u64)>) -> (u8, u32, GoalCall) {
         use super::build::{BuildIdentity, GOAL_BUILD_REPAIR};
         use super::rust_goal::GOAL_PATROL;
         let (kind, id) = self.base.map_or((0, 0), |g| (g.kind, g.id));
@@ -267,10 +271,13 @@ impl<'a> GoalRecord<'a> {
         if let Some(answer) = crate::combat::goal_dispatch::prepare_read(self, action) {
             return (kind, id, GoalCall { goal, action, dispatch: Dispatch::Combat(answer) });
         }
-        let dispatch = match (kind, action) {
-            (GOAL_BUILD_REPAIR, GoalAction::Checksum) => Dispatch::Checksum(BuildIdentity::read(self).checksum()),
-            (GOAL_BUILD_REPAIR, GoalAction::Dump) => Dispatch::BuildDump(BuildIdentity::read(self)),
-            (GOAL_PATROL, GoalAction::Checksum) => Dispatch::Checksum(super::patrol::checksum_in(self)),
+        let dispatch = match (kind, action, targets) {
+            (super::rust_goal::GOAL_CAST_CALAMITY, GoalAction::Evaluate, Some((unit, event))) => {
+                Dispatch::CastCondition(super::calamity::CastCondition::read(self, unit, event as i64))
+            }
+            (GOAL_BUILD_REPAIR, GoalAction::Checksum, _) => Dispatch::Checksum(BuildIdentity::read(self).checksum()),
+            (GOAL_BUILD_REPAIR, GoalAction::Dump, _) => Dispatch::BuildDump(BuildIdentity::read(self)),
+            (GOAL_PATROL, GoalAction::Checksum, _) => Dispatch::Checksum(super::patrol::checksum_in(self)),
             _ => self.order().dispatch(action),
         };
         (kind, id, GoalCall { goal, action, dispatch })
@@ -643,6 +650,7 @@ pub(super) fn initialize_for_owner(
 }
 
 enum Dispatch {
+    CastCondition(super::calamity::CastCondition),
     Combat(crate::combat::goal_dispatch::CombatAnswer),
     Checksum(i64),
     BuildDump(super::build::BuildIdentity),
@@ -784,6 +792,12 @@ impl<'w> GoalLink<'w> {
         self.record.and_then(crate::units::location::movement_of)
     }
 
+    pub(super) fn evaluate(&self, unit: u64, event: u32) -> GoalCall {
+        GoalRecord::from_base(self.world, self.handle, self.record)
+            .prepare_targeted(self.handle, GoalAction::Evaluate, Some((unit, u64::from(event))))
+            .2
+    }
+
     pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
         GoalRecord::from_base(self.world, self.handle, self.record).prepare(self.handle, action).2
     }
@@ -828,7 +842,7 @@ impl GoalCall {
         action: GoalAction,
     ) -> (u8, Self) {
         debug_assert!(matches!(action, GoalAction::Save | GoalAction::Load));
-        let (kind, _, call) = prepare_call(owner, goal, action);
+        let (kind, _, call) = prepare_call(owner, goal, action, None);
         (kind, call)
     }
 
@@ -922,6 +936,7 @@ impl GoalCall {
         }
         let mut scoped = OpHost::with_owner(host, owner);
         match self.dispatch {
+            Dispatch::CastCondition(condition) => i64::from(condition.finish()),
             Dispatch::Combat(answer) => answer.apply(&mut io.f),
             Dispatch::Checksum(value) => value,
             Dispatch::BuildDump(summary) => {
@@ -942,13 +957,18 @@ impl GoalCall {
     }
 }
 
-fn prepare_call(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
-    read_goal(owner, goal, |record| record.prepare(goal, action))
+fn prepare_call(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    action: GoalAction,
+    targets: Option<(u64, u64)>,
+) -> (u8, u32, GoalCall) {
+    read_goal(owner, goal, |record| record.prepare_targeted(goal, action, targets))
 }
 
 /// Format a goal through its normal debug action, after releasing the arena borrow.
 pub(crate) fn debug_line(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> String {
-    let (_, _, call) = prepare_call(owner, goal, GoalAction::DebugLine);
+    let (_, _, call) = prepare_call(owner, goal, GoalAction::DebugLine, None);
     let host = EeUnitsGoalHost::default();
     call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), &host);
     host.context.dump.into_inner()
@@ -956,13 +976,13 @@ pub(crate) fn debug_line(owner: &dyn crate::world::game_hooks::GameWorld, goal: 
 
 /// Use the caller's diagnostic buffer with the arena that supplied the kind.
 pub fn dump_goal(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, host: &EeUnitsGoalHost) {
-    let (_, _, call) = prepare_call(owner, goal, GoalAction::Dump);
+    let (_, _, call) = prepare_call(owner, goal, GoalAction::Dump, None);
     call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), host);
 }
 
 #[cfg(not(test))]
 pub fn capture_location_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (u8, u32, [f32; 3]) {
-    let (kind, id, call) = prepare_call(owner, goal, GoalAction::Location);
+    let (kind, id, call) = prepare_call(owner, goal, GoalAction::Location, None);
     (kind, id, call.location_for_owner(owner))
 }
 
@@ -1014,7 +1034,7 @@ pub fn invoke_io_in(
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
-    let (_, _, call) = prepare_call(owner, goal, action);
+    let (_, _, call) = prepare_call(owner, goal, action, Some(targets));
     call.run_in(owner, targets, io, &EeUnitsGoalHost::default())
 }
 

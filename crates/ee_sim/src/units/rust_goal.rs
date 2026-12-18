@@ -951,69 +951,13 @@ impl CalamityHost for OpHost<'_> {
             cast.finish(self.owner);
         }
     }
-    fn can_cast_at(&mut self, goal: u64, unit: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            use crate::tech::calamity_cast_world::Cast;
-            goal_obj::read_goal(self.owner, goal, |record| {
-                let order = super::calamity::Cast::from_record(&record);
-                let technology = order.technology();
-                let tile = [order.x, order.y];
-                let world = record.world;
-                let Some(class) =
-                    super::tech_cases::Caster::read_in(world, unit, technology).and_then(|caster| caster.class)
-                else {
-                    return false;
-                };
-                class.handle != 0
-                    && Cast::prepare(world, [class.handle, unit, 0])
-                        .is_some_and(|cast| cast.check(&[0.; 3], tile.map(|v| v as u32), true) == 0)
-            })
-        }
-        #[cfg(test)]
-        {
-            let _ = (goal, unit);
-            false
-        }
-    }
-    fn facing(&mut self, goal: u64, unit: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            use crate::combat::cg_query::{Aim, AimAt};
-            let aim = goal_obj::read_goal(self.owner, goal, |record| {
-                let cast = super::calamity::Cast::from_record(&record);
-                let (caster, class) = super::rec::unit_and_class_in(record.world, unit).expect("a live unit");
-                let class = class.expect("a unit's class").as_handle();
-                let at = match cast.target {
-                    Held::Object(t) => AimAt::Target(t),
-                    _ => {
-                        let [x, y, _] = cast.goal_location_in(record.world);
-                        AimAt::Point([x, y])
-                    }
-                };
-                Aim::read(record.world, (class, unit), caster, at)
-            });
-            // Finish the capture after releasing the world borrow.
-            aim.faces(false)
-        }
-        #[cfg(test)]
-        {
-            let _ = (goal, unit);
-            false
-        }
-    }
-    fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool {
-        goal_obj::read_goal(self.owner, goal, |record| {
-            super::calamity::Cast::from_record(&record).in_range(record.world, unit)
-        })
+    fn evaluate_cast(&mut self, goal: u64, unit: u64, event: i64) -> bool {
+        // Fallback for actions dispatched without a prepared unit and event.
+        goal_obj::read_goal(self.owner, goal, |record| super::calamity::CastCondition::read(record, unit, event))
+            .finish()
     }
     fn unit_height(&mut self, unit: u64) -> f32 {
         read_unit_for(self.owner, unit, |_, u| u.height())
-    }
-    fn enemy_gone(&mut self, goal: u64, unit: u64, check_death: bool) -> bool {
-        goal_obj::read_goal(self.owner, goal, |record| {
-            super::calamity::Cast::from_record(&record).enemy_gone(record.world, unit, check_death)
-        })
     }
     fn complex_unit(&mut self, unit: u64) -> u64 {
         read_unit_for(self.owner, unit, |world, u| u.complex_unit_handle_in(world))
