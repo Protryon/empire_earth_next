@@ -14,40 +14,9 @@ pub fn tile_size() -> f32 {
     f32::from_bits(TILE_SIZE.load(Ordering::Relaxed))
 }
 
-/// Borrows the live [`Map`] at transitional handle `map`.
-///
-/// # Safety
-/// `map` is a live `Map` owned by `World`.
-#[inline]
-pub unsafe fn map_ref<'a>(map: usize) -> &'a Map {
-    crate::gamecpp::records::at_head_mut(map, 0)
+pub(crate) fn read_terrain<R>(handle: usize, read: impl FnOnce(&ee_sim::terrain::TerrainField) -> R) -> R {
+    crate::gamecpp::global_objects::with_map(handle, |map| read(&map.terrain))
 }
-
-/// Borrows the live [`Map`] at transitional handle `map`.
-#[inline]
-pub fn map<'a>(map: usize) -> &'a Map {
-    crate::gamecpp::records::at_head_mut(map, 0)
-}
-
-/// Mutably borrows the live [`Map`] at transitional handle `map`.
-#[inline]
-pub fn map_mut<'a>(map: usize) -> &'a mut Map {
-    crate::gamecpp::records::at_head_mut(map, 0)
-}
-
-/// The height field of the live [`Map`] at transitional handle `map`.
-#[inline]
-pub fn terrain<'a>(map: usize) -> &'a ee_sim::terrain::TerrainField {
-    &self::map(map).terrain
-}
-
-/// The height field of the live [`Map`] at transitional handle `map`, to edit
-/// (the simulation's and the editor's map edits).
-#[inline]
-pub fn terrain_mut<'a>(map: usize) -> &'a mut ee_sim::terrain::TerrainField {
-    &mut map_mut(map).terrain
-}
-
 /// Initialize the map and publish the tile size used by terrain edits.
 pub fn new_map(scale: f32) -> Box<Map> {
     let map = Box::new(Map::new(scale));

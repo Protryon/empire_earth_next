@@ -49,7 +49,8 @@ impl CheatHost for Host<'_> {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
         let map = super::map::map_in(sim_world);
-        let (tx, ty) = if map != 0 { crate::rts::map::terrain(map).closest_tile_to_point(point) } else { (0, 0) };
+        let (tx, ty) =
+            if map != 0 { crate::rts::map::read_terrain(map, |t| t.closest_tile_to_point(point)) } else { (0, 0) };
         if map != 0 && { super::map::map_tile(map, tx as i64, ty as i64) != 0 } {
             camera_to(self.1.expect("cheat session"), tx as f32, ty as f32, sim_world);
         }
@@ -72,7 +73,7 @@ pub(super) fn apply(
 ) {
     while let Some(output) = plan.advance(owner, sim_world) {
         match output {
-            CheatOutput::List => super::records::ref_of(game_cheats()).list(&mut Host(Some(recording), Some(owner))),
+            CheatOutput::List => game_cheats().list(&mut Host(Some(recording), Some(owner))),
             CheatOutput::MakeVisible { slot } => {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
@@ -86,11 +87,19 @@ pub(super) fn apply(
     }
 }
 
-/// `EECheatCodes()`: the table from the string resources.
-pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
-    Box::into_raw(Box::new(EeAppCheats::new(&mut Host(None, None))))
+static CHEATS: super::slots::Slots<EeAppCheats> = super::slots::Slots::new();
+pub(super) fn initialize() {
+    let key = CHEATS.insert(EeAppCheats::new(&mut Host(None, None)));
+    let old = super::globals::swap!(gCheatCodes, key as *mut std::ffi::c_void);
+    CHEATS.remove(old as usize);
 }
-
+pub(super) fn shutdown() {
+    let old = super::globals::swap!(gCheatCodes, core::ptr::null_mut());
+    CHEATS.remove(old as usize);
+}
+fn game_cheats() -> std::sync::Arc<EeAppCheats> {
+    CHEATS.get(super::globals::get!(gCheatCodes) as usize).expect("cheats initialized")
+}
 /// Parse the screen text up to the first terminator, preserving the original
 /// parameter when the line does not provide a number.
 pub(crate) fn parse(
@@ -101,16 +110,10 @@ pub(crate) fn parse(
     sim_world: &mut ee_sim::World,
 ) {
     let text = text.split(|&byte| byte == 0).next().unwrap_or_default();
-    super::records::ref_of(game_cheats()).parse(&mut Host(None, Some(owner)), text, code, parameter, sim_world);
+    game_cheats().parse(&mut Host(None, Some(owner)), text, code, parameter, sim_world);
 }
 
 // ---- the app profile's cheat sweep's C++ calls (TEST ONLY: ee_game app cheat_capture.rs)
-
-/// `gCheatCodes->mRust` (EECheatCodes has no vtable: its first member).
-pub(crate) fn game_cheats() -> *const EeAppCheats {
-    // SAFETY: the cheat codes global (made at start-up) and its first member
-    *super::records::at_head_mut::<*const EeAppCheats>(super::globals::get!(gCheatCodes) as usize, 0)
-}
 
 struct SweepHost<'a>(&'a Recording, &'a crate::sim_world::WorldCell);
 

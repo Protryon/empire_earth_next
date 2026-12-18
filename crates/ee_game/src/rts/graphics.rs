@@ -21,12 +21,12 @@ use ee_render::renderer::system::Graphics;
 use std::sync::{Arc, Mutex};
 
 use crate::rts::render_objects::{RenderObject, RenderPass};
-use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse};
+
 use core::num::NonZeroUsize;
 use ee_render::ge::cppobj::SurfaceShell;
 use ee_render::ge::rastobj::RasterizerId;
 
-/// The graphics object (`gGraphics`): the address of its [`EeRtsGraphicsFields`] record, never null.
+/// The graphics object (`gGraphics`): the key of its [`EeRtsGraphicsFields`] record, never null.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GraphicsId(NonZeroUsize);
 
@@ -41,7 +41,7 @@ impl GraphicsId {
         Self::from_raw(crate::gamecpp::globals::get!(gGraphics) as usize)
     }
 
-    /// The record's address.
+    /// The record's key.
     pub fn raw(self) -> usize {
         self.0.get()
     }
@@ -237,8 +237,7 @@ pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
 }
 
 /// Worker-owned graphics data. The queue shares only the synchronization state.
-#[derive(Default)]
-#[repr(C)]
+#[derive(Clone, Default)]
 #[allow(non_snake_case)]
 pub struct EeRtsGraphicsFields {
     /// the rasterizer's screen
@@ -253,10 +252,10 @@ pub struct EeRtsGraphicsFields {
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// (named by the ctor's asserts)
     mThread: Option<Arc<ee_base::ts::MessageThread>>,
-    pub mRasterizer: *mut EeCxxGeRasterizer,
-    pub mMouse: *mut EeCxxRtsMouse,
+    pub mRasterizer: usize,
+    pub mMouse: usize,
     /// the screen's secondary surface
-    pub mSurface: *mut EeCxxGeSurface,
+    pub mSurface: usize,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
     /// changed by the messages 0x404..0x406)
     pub mRenderObjects: [u8; 16],
@@ -353,16 +352,11 @@ mod rust {
     use super::*;
     use crate::gamecpp::graphics as game;
 
-    /// The record's address: the object is the record.
     pub fn fields(graphics: GraphicsId) -> usize {
         graphics.raw()
     }
-    fn g<'a>(graphics: GraphicsId) -> &'a mut EeRtsGraphicsFields {
-        gf(&mut Ffi, graphics)
-    }
     pub fn game_handle_message(graphics: GraphicsId, message: u32, first: usize, second: usize) {
-        let &(owner, ref shared) = gf(&mut Ffi, graphics).session.as_ref().expect("graphics session");
-        let session = Arc::clone(shared);
+        let (owner, session) = gf(&mut Ffi, graphics).session.expect("graphics session");
         game::ee_gamecpp_gfx_handle_message(owner, &session, graphics, message, first, second)
     }
     pub fn render(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
@@ -372,7 +366,7 @@ mod rust {
         game::ee_gamecpp_gfx_restore_surfaces(graphics)
     }
     pub fn game_frame_starting(system: &mut FrameSystem, graphics: GraphicsId) {
-        let owner = g(graphics).session.as_ref().expect("graphics session").0;
+        let owner = edit(graphics.raw(), |g| g.session.as_ref().expect("graphics session").0);
         game::ee_gamecpp_gfx_frame_starting(owner, system, graphics)
     }
     pub fn scene_starting(system: &mut FrameSystem, graphics: GraphicsId) {
@@ -385,42 +379,42 @@ mod rust {
         game::ee_gamecpp_gfx_frame_done(system, graphics)
     }
     pub fn objects_size(graphics: GraphicsId) -> usize {
-        g(graphics).mRenderObjectCount
+        edit(graphics.raw(), |g| g.mRenderObjectCount)
     }
     pub fn object_at(graphics: GraphicsId, index: usize) -> usize {
-        g(graphics).mRenderObjects[index] as usize
+        edit(graphics.raw(), |g| g.mRenderObjects[index] as usize)
     }
     pub fn objects_push(graphics: GraphicsId, object: usize) {
-        let r = g(graphics);
-        if r.mRenderObjectCount < r.mRenderObjects.len() {
-            r.mRenderObjects[r.mRenderObjectCount] = object as u8;
-            r.mRenderObjectCount += 1;
-        }
+        edit(graphics.raw(), |r| {
+            if r.mRenderObjectCount < r.mRenderObjects.len() {
+                r.mRenderObjects[r.mRenderObjectCount] = object as u8;
+                r.mRenderObjectCount += 1;
+            }
+        })
     }
     pub fn objects_pop(graphics: GraphicsId) {
-        let r = g(graphics);
-        r.mRenderObjectCount = r.mRenderObjectCount.saturating_sub(1);
+        edit(graphics.raw(), |r| r.mRenderObjectCount = r.mRenderObjectCount.saturating_sub(1))
     }
     pub fn objects_clear(graphics: GraphicsId) {
-        g(graphics).mRenderObjectCount = 0;
+        edit(graphics.raw(), |r| r.mRenderObjectCount = 0)
     }
     pub fn rasterizer(graphics: GraphicsId) -> Option<RasterizerId> {
-        RasterizerId::from_address(g(graphics).mRasterizer as usize)
+        edit(graphics.raw(), |r| RasterizerId::from_address(r.mRasterizer))
     }
     pub fn set_rasterizer(graphics: GraphicsId, rasterizer: Option<RasterizerId>) {
-        g(graphics).mRasterizer = core::ptr::with_exposed_provenance_mut(rasterizer.map_or(0, RasterizerId::address));
+        edit(graphics.raw(), |r| r.mRasterizer = rasterizer.map_or(0, RasterizerId::address))
     }
     pub fn surface(graphics: GraphicsId) -> usize {
-        g(graphics).mSurface as usize
+        edit(graphics.raw(), |r| r.mSurface)
     }
     pub fn set_surface_field(graphics: GraphicsId, surface: usize) {
-        g(graphics).mSurface = core::ptr::with_exposed_provenance_mut(surface);
+        edit(graphics.raw(), |r| r.mSurface = surface)
     }
     pub fn mouse(graphics: GraphicsId) -> usize {
-        g(graphics).mMouse as usize
+        edit(graphics.raw(), |r| r.mMouse)
     }
     pub fn set_mouse(graphics: GraphicsId, mouse: usize) {
-        g(graphics).mMouse = core::ptr::with_exposed_provenance_mut(mouse);
+        edit(graphics.raw(), |r| r.mMouse = mouse)
     }
 }
 
@@ -429,8 +423,21 @@ const OK: i32 = 0;
 const FAILED: i32 = 9;
 const MESSAGE_QUIT: u32 = 0x401;
 
-fn gf<'a, C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) -> &'a mut EeRtsGraphicsFields {
-    crate::gamecpp::records::at_head_mut(c.fields(graphics), 0)
+static RECORDS: crate::gamecpp::slots::Slots<Mutex<EeRtsGraphicsFields>> = crate::gamecpp::slots::Slots::new();
+pub(crate) fn allocate() -> GraphicsId {
+    GraphicsId::from_raw(RECORDS.insert(Mutex::default())).unwrap()
+}
+pub(crate) fn release_record(key: usize) {
+    RECORDS.remove(key);
+}
+fn edit<R>(key: usize, f: impl FnOnce(&mut EeRtsGraphicsFields) -> R) -> R {
+    let owner = RECORDS.get(key).expect("live graphics record");
+    let mut fields = owner.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut fields)
+}
+// Never keep the record locked across a renderer call or a worker wait.
+fn gf(c: &mut impl GraphicsCpp, graphics: GraphicsId) -> EeRtsGraphicsFields {
+    edit(c.fields(graphics), |f| f.clone())
 }
 
 /// `RTSGraphics::RTSGraphics`: the events, the members, the thread (waited for).
@@ -461,17 +468,20 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let surface = c.raster_secondary(rasterizer, screen);
     set_surface(c, graphics, surface.map_or(0, SurfaceShell::handle));
     c.set_mouse(graphics, mouse);
-    let f = gf(c, graphics);
-    f.session = Some(session);
-    f.mScreen = screen;
-    f.signals = Arc::clone(&state);
-    f.mIsQuitting = false;
-    f.mIsSlowPlayback = false;
-    f.mShowOverdraw = false;
-    f.mRenderObjectCount = 0;
-    let r = p.thread_new(&mut f.mThread, graphics.raw());
+    let key = c.fields(graphics);
+    let (r, thread) = edit(key, |f| {
+        f.session = Some(session);
+        f.mScreen = screen;
+        f.signals = Arc::clone(&state);
+        f.mIsQuitting = false;
+        f.mIsSlowPlayback = false;
+        f.mShowOverdraw = false;
+        f.mRenderObjectCount = 0;
+        let r = p.thread_new(&mut f.mThread, graphics.raw());
+        (r, f.mThread.clone())
+    });
     p.verify(r == OK, 111, b"TSScheduler::CreateThread(this->mThread, RTSGraphics::Main, (void*)this) == keseOK");
-    let thread = f.mThread.clone().expect("registered graphics thread");
+    let thread = thread.expect("registered graphics thread");
     let r = p.thread_set_priority(&thread, priority);
     p.verify(r == OK, 112, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     if let Some(created) = &state.created {
@@ -493,10 +503,13 @@ fn destruct<C: GraphicsCpp>(
     graphics: GraphicsId,
     stop: impl FnOnce(Option<Arc<ee_base::ts::MessageThread>>),
 ) {
-    let f = gf(c, graphics);
-    f.signals = Arc::default();
-    stop(f.mThread.take());
-    gf(c, graphics).session = None;
+    let key = c.fields(graphics);
+    let thread = edit(key, |f| {
+        f.signals = Arc::default();
+        f.mThread.take()
+    });
+    stop(thread);
+    edit(key, |f| f.session = None);
 }
 
 /// `RTSGraphics::Main`'s start: the creation event set, single precision.
@@ -587,7 +600,7 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
     if !f.signals.pause.paused() {
         drain_releases(&f.signals);
     }
-    match next_frame(c, f, &REDRAW) {
+    match next_frame(c, &f, &REDRAW) {
         None => {}
         Some(Frame::Game) => {
             c.mouse_input_enter();
@@ -642,37 +655,38 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) {
 /// manager, the flags, the debug display modes (the original's 0x40c and 0x40d started and stopped a movie). The bool
 /// messages take the parameter's low bit pattern as the C++'s `(bool)` cast did (any non-zero is true).
 pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: u32, first: usize, second: usize) {
-    let f = gf(c, graphics);
+    let key = c.fields(graphics);
+    let (screen, signals) = edit(key, |f| (f.mScreen, f.signals.clone()));
     let on = first != 0;
     match message {
-        MESSAGE_QUIT => f.mIsQuitting = true,
+        MESSAGE_QUIT => edit(key, |f| f.mIsQuitting = true),
         0x40b => {
             let r = c.rasterizer(graphics);
-            c.raster_vsync(r, on, f.mScreen)
+            c.raster_vsync(r, on, screen)
         }
         0x402 => {
             // the other threads' releases made before they asked for the pause, while the graphics thread holds the
             // system
-            drain_releases(&f.signals);
-            f.signals.pause.acknowledge(true)
+            drain_releases(&signals);
+            signals.pause.acknowledge(true)
         }
-        0x403 => f.signals.pause.acknowledge(false),
+        0x403 => signals.pause.acknowledge(false),
         0x404 => c.objects_push(graphics, first),
         0x405 => c.objects_pop(graphics),
         0x406 => c.objects_clear(graphics),
         0x407 => {
             c.set_rasterizer(graphics, RasterizerId::from_address(first));
-            f.mScreen = second as u32;
+            edit(key, |f| f.mScreen = second as u32);
         }
-        0x40a => f.mIsSlowPlayback = on,
+        0x40a => edit(key, |f| f.mIsSlowPlayback = on),
         0x40e => {
             let r = c.rasterizer(graphics);
-            c.raster_overdraw(r, on, f.mScreen);
-            f.mShowOverdraw = on;
+            c.raster_overdraw(r, on, screen);
+            edit(key, |f| f.mShowOverdraw = on);
         }
         0x40f => {
             let r = c.rasterizer(graphics);
-            c.raster_no_texture(r, on, f.mScreen)
+            c.raster_no_texture(r, on, screen)
         }
         _ => {}
     }
@@ -1040,20 +1054,29 @@ mod tests {
             mIsQuitting: false,
             mIsSlowPlayback: false,
             mThread: None,
-            mRasterizer: core::ptr::null_mut(),
-            mMouse: core::ptr::null_mut(),
-            mSurface: core::ptr::null_mut(),
+            mRasterizer: 0,
+            mMouse: 0,
+            mSurface: 0,
             mRenderObjects: [0; 16],
             mRenderObjectCount: 0,
         })
     }
 
-    fn fake(f: &mut EeRtsGraphicsFields) -> Fake {
+    struct Registered(usize);
+    impl Drop for Registered {
+        fn drop(&mut self) {
+            release_record(self.0);
+        }
+    }
+    fn fake(f: &mut EeRtsGraphicsFields) -> (Fake, Registered) {
+        let mut value = f.clone();
+        value.session = f.session.take();
+        let key = RECORDS.insert(Mutex::new(value));
         let mut c = Fake::default();
-        c.answer("fields", &[f as *mut _ as i64; 64]);
+        c.answer("fields", &[key as i64; 64]);
         c.answer("surface", &[0x80; 64]);
         c.answer("mouse", &[0x90; 64]);
-        c
+        (c, Registered(key))
     }
 
     #[test]
@@ -1090,7 +1113,7 @@ mod tests {
     #[test]
     fn opposite_requests_wait_for_the_graphics_thread_to_acknowledge() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         let state = Arc::clone(&f.signals);
         let pause = &state.pause;
         assert!(pause.paused());
@@ -1108,7 +1131,7 @@ mod tests {
     #[test]
     fn changing_render_targets_only_updates_the_draw_surface() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         set_surface(&mut c, id(), 0x10);
         set_surface(&mut c, id(), 0);
         assert_eq!(c.calls(), "set_surface_field(GraphicsId(1), 16)\nset_surface_field(GraphicsId(1), 0)");
@@ -1117,7 +1140,7 @@ mod tests {
     #[test]
     fn a_lobby_frame_waits_for_resume_while_loading_replaces_the_rasterizer() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         let redraw = Redraw::new();
         c.answer("lobby_shown", &[1, 1, 0]);
         handle_message(&mut c, id(), 0x403, 0, 0);
@@ -1132,7 +1155,7 @@ mod tests {
     #[test]
     fn headless_passes_leave_the_window_redraw_pending() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         handle_message(&mut c, id(), 0x403, 0, 0);
         let redraw = Redraw::new();
         redraw.request();
@@ -1144,7 +1167,7 @@ mod tests {
     #[test]
     fn window_redraws_coalesce_and_survive_a_graphics_pause() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         c.answer("lobby_shown", &[0, 1, 0]);
         redraw_requested();
         redraw_requested();
@@ -1162,12 +1185,13 @@ mod tests {
     #[test]
     fn messages_set_the_flags_and_call_the_rasterizer() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         handle_message(&mut c, id(), 0x403, 0, 0);
         handle_message(&mut c, id(), 0x40e, 7, 0);
         handle_message(&mut c, id(), 0x407, 0x71, 5);
         handle_message(&mut c, id(), 0x401, 0, 0);
         assert!(!f.signals.pause.paused());
+        let f = edit(_registration.0, |f| f.clone());
         assert!(f.mShowOverdraw);
         assert_eq!(f.mScreen, 5);
         assert!(f.mIsQuitting);
@@ -1180,7 +1204,7 @@ mod tests {
     #[test]
     fn a_frame_draws_the_scene_and_shows() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         render(&mut c, id(), true, true);
         let order: Vec<&str> = c
             .log
@@ -1208,7 +1232,7 @@ mod tests {
             ]
         );
         // a lost surface: restored, nothing drawn
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         c.answer("raster_begin", &[9]);
         render(&mut c, id(), true, true);
         assert_eq!(c.count("restore_surfaces"), 1);
@@ -1219,7 +1243,7 @@ mod tests {
     fn capture_clears_overdraw_but_skips_present_and_restores_on_failed_end() {
         let mut f = record();
         f.mShowOverdraw = true;
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         c.answer("raster_end", &[FAILED as i64]);
         render(&mut c, id(), false, false);
         assert_eq!(c.count("raster_clear_view"), 1);
@@ -1245,7 +1269,7 @@ mod tests {
         let weak = Arc::downgrade(&session);
         f.session = Some((crate::sim_world::cell(), session));
         let waiter = Arc::clone(&f.signals);
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         destruct(&mut c, id(), |_| assert!(weak.upgrade().is_some()));
         assert!(weak.upgrade().is_none());
         drop(waiter);
@@ -1254,7 +1278,7 @@ mod tests {
     #[test]
     fn the_object_passes_call_each_object_in_order() {
         let mut f = record();
-        let mut c = fake(&mut f);
+        let (mut c, _registration) = fake(&mut f);
         c.answer("objects_size", &[2, 2, 2]);
         c.answer("object_at", &[4, 5]);
         let mut passes = Vec::new();

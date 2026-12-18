@@ -240,7 +240,7 @@ pub fn sweep(world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
                         continue;
                     }
                     rows += 1;
-                    sweep_case(token, m, case.kind, case.entry, g, row, [a, b], sim_world);
+                    sweep_case(token, &m, case.kind, case.entry, g, row, [a, b], sim_world);
                     row += 1;
                 }
             }

@@ -1025,7 +1025,9 @@ fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
 }
 
 /// The world's live effect manager (its Rust object is the first member).
-fn effect_manager(sim_world: &ee_sim::World) -> Option<&'static ee_render::gfx::manager_obj::EeGfxEffectManager> {
+fn effect_manager(
+    sim_world: &ee_sim::World,
+) -> Option<std::sync::Arc<ee_render::gfx::manager_obj::EeGfxEffectManager>> {
     crate::gamecpp::fx_world::current(sim_world)
 }
 

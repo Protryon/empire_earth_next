@@ -123,24 +123,27 @@ pub(super) fn tile_save(
 /// deep, else shallow water unless three of its corners are dry.
 pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P) {
     let mut kind = kind;
-    let terrain = crate::rts::map::terrain_mut(m);
-    terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
     let height = super::map::tile_height(t) as f64;
-    if height < 0.0 {
-        if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
-            kind = TL_DEEP_WATER;
-        } else {
-            let mut count: i32 = 0;
-            for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                if terrain.is_valid_point(cx as u32, cy as u32) && terrain.z(cx as u32, cy as u32) >= 0.0 {
-                    count += 1;
+    super::global_objects::edit_map(m, |map| {
+        let terrain = &mut map.terrain;
+        terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
+
+        if height < 0.0 {
+            if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
+                kind = TL_DEEP_WATER;
+            } else {
+                let mut count: i32 = 0;
+                for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
+                    if terrain.is_valid_point(cx as u32, cy as u32) && terrain.z(cx as u32, cy as u32) >= 0.0 {
+                        count += 1;
+                    }
+                }
+                if count < 3 {
+                    kind = TL_SHALLOW_WATER;
                 }
             }
-            if count < 3 {
-                kind = TL_SHALLOW_WATER;
-            }
         }
-    }
+    });
     super::map::tile_set_terrain_type(t, kind as i32);
 }
 

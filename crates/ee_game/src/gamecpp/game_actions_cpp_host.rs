@@ -16,7 +16,6 @@ use ee_net::net::{status_code, NetError};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
-use crate::gamecpp::P;
 
 #[derive(Debug, Default)]
 pub(crate) struct ActionData {
@@ -531,8 +530,7 @@ pub(crate) fn ga(
         }),
         EE_SCREENS_GAH_M_CLOSEST => {
             let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-            let (x, y) = crate::rts::map::terrain(crate::gamecpp::records::world_rts(&sim_world.shared).mMap as P)
-                .closest_tile_to_point(pt);
+            let (x, y) = crate::gamecpp::map::terrain_in(sim_world).closest_tile_to_point(pt);
             i[1] = i64::from(x);
             i[2] = i64::from(y);
             0

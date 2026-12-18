@@ -36,13 +36,16 @@ struct StormVisual {
 
 /// Only keys returned by the simulation for this manager are used here.
 /// The adapter releases a link after its last projection or explicit removal.
+static LINKS: super::slots::Slots<std::sync::Mutex<StormVisual>> = super::slots::Slots::new();
 fn with_link<T>(handle: P, read: impl FnOnce(&mut StormVisual) -> T) -> T {
-    read(super::records::at_head_mut(handle, 0))
+    let link = LINKS.get(handle).expect("live storm");
+    let mut guard = link.lock().unwrap_or_else(|e| e.into_inner());
+    read(&mut guard)
 }
 
 impl StormVisual {
     fn register(self, _world: &dyn GameWorld, manager: P, state: StormState, sim_world: &mut ee_sim::World) {
-        let handle = Box::into_raw(Box::new(self)).expose_provenance();
+        let handle = LINKS.insert(std::sync::Mutex::new(self));
         sim_world.storms.add_state(manager, handle, state);
     }
 
@@ -58,7 +61,7 @@ impl StormVisual {
     }
 
     fn release(handle: P, sim_world: &mut ee_sim::World) {
-        let link = super::take_boxed::<Self>(handle);
+        let link = LINKS.take(handle).into_inner().unwrap_or_else(|e| e.into_inner());
         if let Some(id) = link.effect {
             with_visual(id, |record| {
                 record.storm.sustained = false;
@@ -83,7 +86,7 @@ pub(super) fn restore_geometry(_world: &dyn GameWorld, manager: P, effects: P, s
     let source = super::fx_world::manager_in(effects);
     for s in sim_world.storms.storm_handles(manager) {
         let archive_handle = with_link(s, |link| link.archive_handle);
-        let archived = source.and_then(|m| m.find(archive_handle));
+        let archived = source.as_ref().and_then(|m| m.find(archive_handle));
         let footprint = archived.and_then(|archived| {
             ee_render::gfx::effect_obj::with_record(archived, |record| {
                 ee_render::gfx::effect_weather::is_weather(record.kind)
@@ -209,8 +212,7 @@ pub(crate) fn owner(m: P) -> Option<Arc<Environment>> {
     if m == 0 {
         return None;
     }
-    let manager = super::records::ref_of::<EeEnvironmentFields>(core::ptr::with_exposed_provenance(m));
-    Some(Arc::clone(&manager.environment))
+    Some(super::records::with_environment(m, |e| Arc::clone(&e.environment)))
 }
 
 /// A staged manager contributes no snow until installed.

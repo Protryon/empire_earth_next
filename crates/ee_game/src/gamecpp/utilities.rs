@@ -425,7 +425,7 @@ pub(super) fn point_unit_or_tile_on(
     *tile = core::ptr::with_exposed_provenance_mut(closest);
     let px = x as f32 + 0.5;
     let py = y as f32 + 0.5;
-    let pz = crate::rts::map::terrain(map).mesh_z(px, py);
+    let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py));
     *out = Ge3DPoint::new(px, py, pz);
     false
 }

@@ -15,7 +15,6 @@ use crate::app::world_capture::ee_app_capture_minimap_pixels;
 
 use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot};
 use ee_sim::app::minimap_state::MiniMap;
-use ee_sim::terrain::TerrainField;
 use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::camera_targets::CameraTargets;
 
@@ -54,10 +53,6 @@ impl<'a> MiniMapIoHost<'a> {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
         Self { map: world.map, player: world.current(), camera }
-    }
-
-    fn terrain(&self) -> &TerrainField {
-        crate::rts::map::terrain(self.map)
     }
 }
 
@@ -104,19 +99,19 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         [c.red, c.green, c.blue]
     }
     fn valid_point(&mut self, x: u32, y: u32) -> bool {
-        self.terrain().is_valid_point(x, y)
+        crate::rts::map::read_terrain(self.map, |t| t.is_valid_point(x, y))
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        self.terrain().is_valid_tile(x, y)
+        crate::rts::map::read_terrain(self.map, |t| t.is_valid_tile(x, y))
     }
     fn texture_set(&mut self, x: u32, y: u32) -> u32 {
-        self.terrain().tile(x, y).texture_set_id as u32
+        crate::rts::map::read_terrain(self.map, |t| t.tile(x, y).texture_set_id as u32)
     }
     fn vertex_color(&mut self, x: u32, y: u32) -> [f32; 3] {
-        self.terrain().vertex_color(x, y)
+        crate::rts::map::read_terrain(self.map, |t| t.vertex_color(x, y))
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
-        *self.terrain().point(x, y).normal.expect("a quantized normal")
+        crate::rts::map::read_terrain(self.map, |t| *t.point(x, y).normal.expect("a quantized normal"))
     }
 }
 
@@ -130,7 +125,7 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 
 /// Publish all coordinate transforms together before the screen recomputes its bounds.
 pub fn ee_gamecpp_minimap_set_map(map: P, sim_world: &ee_sim::World) {
-    let r = *super::map::rts(map);
+    let r = super::map::rts(map);
     let t = ee_render::gfx::minimap::transforms(ee_render::gfx::minimap::MapExtent {
         height: r.mL195610 as i32,
         width: r.mL195614 as i32,
@@ -165,7 +160,7 @@ fn redraw(world: PublishedWorld, minimap: &MiniMap, camera: &CameraTargets, sim_
     if world.map == 0 || !minimap.installed() {
         return;
     }
-    let r = *super::map::rts(world.map);
+    let r = super::map::rts(world.map);
     minimap.visit(|map| {
         let mut host = MiniMapIoHost::new(&world, camera);
         map.layers.width = r.mL195614;

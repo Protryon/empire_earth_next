@@ -38,7 +38,7 @@ use ee_base::ustring::UWideString;
 use ee_base::util::strings::resource_string_for_get;
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::records::{ref_mut, ref_of};
+
 use crate::hud::hud_direct::CppWide;
 use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::ui_host::scratch::{values, WideSlot as S};
@@ -62,7 +62,7 @@ pub(crate) fn scratch_handle(slot: S) -> *mut CppWide {
 
 /// `EEShimOut(out, wide)`: its first `GetTCHARLength()` bytes.
 pub(crate) fn out_wide(o: EeScreensShimOut, w: *const CppWide) {
-    o.0.extend_from_slice(ref_of(w).bytes());
+    o.0.extend_from_slice(&wstr::bytes(w as usize));
 }
 
 /// Device names are fixed-size settings fields. Never scan beyond the record, even without a terminator.
@@ -84,7 +84,7 @@ fn audio_device_output_stops_at_nul_or_the_end_of_the_field() {
 
 /// `x = UWideString()` empties the string while keeping its buffer.
 pub(crate) fn clear(w: *mut CppWide) {
-    ref_mut(w).clear();
+    wstr::with_handle(w as usize, |value| value.clear());
 }
 
 /// A missing resource leaves the destination unchanged and sets ERROR_RESOURCE_NAME_NOT_FOUND.
@@ -97,7 +97,7 @@ fn get_string(id: i32, w: *mut CppWide) -> i32 {
         ee_base::error::record_native_error(1814);
         return ErrorCode::NativeError as i32;
     };
-    ref_mut(w).assign_bytes(&text);
+    wstr::assign(w as usize, &text);
     ErrorCode::Ok as i32
 }
 
@@ -110,7 +110,7 @@ pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
 /// `x = EEShimText(text)`: the temporary `UWideString` made from the text, assigned (`operator=(const
 /// UWideString&)`), freed.
 pub(crate) fn assign_shim_text(w: *mut CppWide, t: EeScreensShimText) {
-    ref_mut(w).assign(&UWideString::from_bytes(&shim_c_text(t)));
+    wstr::with_handle(w as usize, |value| value.assign(&UWideString::from_bytes(&shim_c_text(t))));
 }
 
 /// Match the temporary's assignment semantics (including its capacity).
@@ -181,7 +181,7 @@ pub(crate) fn pdcs_name_reset() {
 }
 /// `EEScratch<UWideString>(kScratchLobbyMissing) = ""`.
 pub(crate) fn lobby_missing_clear() {
-    ref_mut(scratch(S::kScratchLobbyMissing)).assign_str("");
+    wstr::assign(scratch(S::kScratchLobbyMissing) as usize, b"");
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
@@ -252,7 +252,7 @@ pub(crate) fn tp_pgs_file_name(t: EeScreensShimText) {
     let mut whole = UWideString::with_characters(first.length() + ext.len() as u32 + 1);
     whole.assign(&first);
     whole.append_bytes(&ext);
-    ref_mut(scratch(S::kScratchPgsFileName)).assign(&whole);
+    wstr::with_handle(scratch(S::kScratchPgsFileName) as usize, |value| value.assign(&whole));
 }
 /// `EEScratch<UWideString>(kScratchPgsError) = UWideString()`.
 pub(crate) fn tp_pgs_error_clear() {
@@ -333,7 +333,7 @@ pub(crate) fn civc_name(o: EeScreensShimOut) {
 }
 /// `EEScratch<UWideString>(kScratchCivcName).GetLength()`.
 pub(crate) fn civc_name_length() -> u32 {
-    ref_of(scratch(S::kScratchCivcName)).length()
+    wstr::len(scratch(S::kScratchCivcName) as usize) as _
 }
 /// `gResource->GetString(IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH, EEScratch<UWideString>(kScratchCFFormat))`.
 pub(crate) fn civf_refuse_format() {
@@ -627,8 +627,8 @@ pub(crate) fn uim_motd(_ui: usize, _game: usize, _system: usize) {}
 
 /// `sprintf(*out, format, ...)`: the formatted text assigned to `out`.
 fn print_into(out: *mut CppWide, format: *const CppWide, args: &[PrintArg]) {
-    let text = c_print(ref_of(format).bytes(), args);
-    ref_mut(out).assign_bytes(&text);
+    let text = c_print(&wstr::bytes(format as usize), args);
+    wstr::assign(out as usize, &text);
 }
 
 /// Each portrait builds its own text. A nested HUD update cannot replace

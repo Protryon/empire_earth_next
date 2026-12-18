@@ -351,11 +351,7 @@ pub fn ee_preload_construct(
     };
     loader.thread.set_priority(priority);
     loader.created.wait();
-    let name: &ee_base::ustring::UString = crate::gamecpp::records::at_head_mut(
-        core::ptr::addr_of!(crate::gamecpp::global_objects::gDataPreLoadingThreadName) as usize,
-        0,
-    );
-    loader.thread.set_name(&String::from_utf8_lossy(name.bytes()));
+    loader.thread.set_name("DataPreLd");
     Arc::as_ptr(&loader).cast_mut().cast()
 }
 

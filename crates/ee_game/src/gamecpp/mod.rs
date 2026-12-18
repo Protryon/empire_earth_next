@@ -60,6 +60,7 @@ pub mod player_alloc;
 mod player_archive;
 pub mod player_hosts;
 pub mod records;
+pub(crate) mod slots;
 //
 //
 
@@ -590,13 +591,7 @@ pub(crate) fn delete_artificial_intelligence() {
 
 /// Frees `gCheatCodes`.
 pub(crate) fn delete_cheat_codes() {
-    let ptr = globals::swap!(gCheatCodes, core::ptr::null_mut());
-    if !ptr.is_null() {
-        let outer = take_boxed::<*mut ee_sim::app::cheats::EeAppCheats>(ptr as P);
-        if !(*outer).is_null() {
-            drop(take_boxed::<ee_sim::app::cheats::EeAppCheats>(*outer as P));
-        }
-    }
+    cheats::shutdown();
 }
 
 #[repr(C)]
@@ -681,7 +676,7 @@ pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
             if let Some(graphics) = crate::rts::graphics::GraphicsId::from_raw(ptr as usize) {
                 crate::rts::graphics::destruct_direct(graphics, sim_world);
             }
-            drop(take_boxed::<crate::rts::graphics::EeRtsGraphicsFields>(ptr as P));
+            crate::rts::graphics::release_record(ptr as P);
         }
     }
 }
@@ -778,9 +773,12 @@ pub(crate) fn window_os_op(op: u8) {
     let _ = op;
 }
 
-/// Returns a shared reference to a live `ReadWriteLock` handle.
-pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
-    records::at_head_mut::<ee_base::ts::ReadWriteLock>(lock, 0)
+static LOCKS: slots::Slots<ee_base::ts::ReadWriteLock> = slots::Slots::new();
+pub(super) fn new_lock() -> P {
+    LOCKS.insert(ee_base::ts::ReadWriteLock::new())
+}
+pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
+    LOCKS.get(lock).expect("live session lock")
 }
 
 /// The game window's owner: None before the window is made and after it is deleted. `gGameWindow` publishes its
@@ -950,14 +948,6 @@ pub(crate) fn complex_cast_in(u: P, sim_world: &ee_sim::World) -> P {
     } else {
         0
     }
-}
-
-/// `unit->GetUnitClass()`'s record.
-pub(crate) fn unit_class_of<'a>(
-    unit: P,
-    sim_world: &ee_sim::World,
-) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
-    records::uc(records::unit_class(unit, sim_world))
 }
 
 /// `cx->mGoalQueues[index].mGoals`.

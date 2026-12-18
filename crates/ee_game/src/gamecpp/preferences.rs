@@ -282,7 +282,7 @@ pub fn load_g_prefs(
     let epochs = sim_world.tech().epoch_count();
     read_settings(epochs, false);
     let korean = !is_not_korean();
-    let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);
+    let d = gobj::default_fields();
     let (loaded, rewrite) = gobj::with_settings_mut(|loaded| {
         let rewrite = settings::after_load(loaded, &d, korean);
         (*loaded, rewrite)

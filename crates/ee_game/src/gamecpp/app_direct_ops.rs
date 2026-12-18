@@ -138,11 +138,6 @@ mod imp {
         startup_path(directory)
     }
 
-    /// `gGamePreferences.GetSettings().mRasterizerName`.
-    fn preferred_rasterizer_name<'a>() -> &'a mut UString {
-        rec::at_head_mut(gobj::settings_addr(), gobj::SET_RASTERIZER_NAME)
-    }
-
     /// `gGameWindow`, which these calls need made.
     fn made_game_window() -> ee_render::ge::cppobj::WindowShell {
         super::super::game_window().expect("the game window")
@@ -264,12 +259,12 @@ mod imp {
                 0
             }
             AppCmd::PrefSetRasterizerName => {
-                rast_on(0).with_name(|name| preferred_rasterizer_name().assign_bytes(name.bytes()));
+                rast_on(0).with_name(|name| gobj::set_rasterizer_name(name.bytes()));
                 0
             }
             AppCmd::RasterizerIsPreferred => {
                 let eq = rast_on(0).with_name(|a| {
-                    let b = preferred_rasterizer_name();
+                    let b = gobj::rasterizer_name();
                     if a.is_allocated() && b.is_allocated() {
                         a.bytes() == b.bytes()
                     } else {
@@ -534,17 +529,17 @@ mod imp {
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
         let sid = gobj::with_settings(|p| p.mScreenID as u32);
-        let obj = Box::into_raw(Box::<crate::rts::graphics::EeRtsGraphicsFields>::default());
+        let obj = crate::rts::graphics::allocate();
         crate::rts::graphics::construct_direct(
             owner,
             shared.clone(),
-            crate::rts::graphics::GraphicsId::from_raw(obj as usize).expect("a boxed graphics record"),
+            obj,
             crate::gamecpp::rast::current(),
             sid,
             g::get!(gMouse) as usize,
             ee_base::ts::ThreadPriority::Normal,
         );
-        g::set!(gGraphics, obj.cast());
+        g::set!(gGraphics, obj.raw() as *mut c_void);
     }
 
     pub(crate) fn scenario_manager_new(

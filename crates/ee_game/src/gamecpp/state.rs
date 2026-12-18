@@ -184,7 +184,7 @@ pub(crate) fn initialize(state: StagedGame) {
     crate::gamecpp::records::edit_state(st, |t| {
         if t.mLock.is_null() {
             // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
-            t.mLock = Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new())).cast();
+            t.mLock = super::new_lock() as _;
         }
         t.mGameSpeed = 1.0;
         t.mMap = core::ptr::null_mut();
@@ -712,7 +712,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     };
     let environment = session.environment.clone();
     {
-        let value = Box::into_raw(super::persistent::new_effect_manager(owner, &session)).cast();
+        let value = super::persistent::new_effect_manager(owner, &session) as *mut _;
         crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = value)
     };
     {

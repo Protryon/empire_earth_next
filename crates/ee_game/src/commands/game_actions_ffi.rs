@@ -787,7 +787,6 @@ fn direct_case(
     use crate::commands::game_actions_host::*;
     use crate::gamecpp::calamity_objects as cal;
     use crate::gamecpp::globals::get;
-    use crate::gamecpp::records::rts;
 
     let (op, field) = (key >> 8, (key & 0xff) as i64);
     let terrain = || crate::gamecpp::map::terrain_in(sim_world);
@@ -848,7 +847,10 @@ fn direct_case(
             0
         }
         _ => match (op, field) {
-            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => {
+                crate::rts::units::unit_handle_id(&sim_world.units().get_by_handle(p as u64).expect("live unit").rts)
+                    as i64
+            }
             (
                 EE_SCREENS_GA_OP_UNIT,
                 EE_SCREENS_GA_U_ANIMAL_ON_MAP | EE_SCREENS_GA_U_FOOTPRINT_VISIBLE | EE_SCREENS_GA_U_RESOLVE,

@@ -96,39 +96,20 @@ fn world() -> EeGfxEffectWorld {
 
 // ---- the manager's world (ee_gfx manager_obj.rs EeGfxManagerWorld)
 
-/// An `EEEffectManager` slot's word: its Rust manager (the slot is the C++ shell's one member, `mRust`).
-pub(crate) type EffectSlot = Option<Box<EeGfxEffectManager>>;
-
-/// A new slot holding `manager`.
-pub(crate) fn new_slot(manager: EeGfxEffectManager) -> Box<EffectSlot> {
-    Box::new(Some(Box::new(manager)))
+static MANAGERS: super::slots::Slots<EeGfxEffectManager> = super::slots::Slots::new();
+pub(crate) fn new_slot(manager: EeGfxEffectManager) -> P {
+    MANAGERS.insert(manager)
 }
-
-/// The manager in the slot at `slot` (none: no slot, or an empty one).
-pub(crate) fn manager_in(slot: P) -> Option<&'static EeGfxEffectManager> {
-    if slot == 0 {
-        return None;
-    }
-    // SAFETY: a live slot (`new_slot`'s), alive while its manager is used
-    super::records::at_head_mut::<EffectSlot>(slot, 0).as_deref()
+pub(crate) fn manager_in(slot: P) -> Option<std::sync::Arc<EeGfxEffectManager>> {
+    MANAGERS.get(slot)
 }
-
-/// The slot at `slot` (null or a `new_slot` slot, not used again) freed, its manager first (`ee_gfx`'s
-/// destructor).
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &mut ee_sim::World) {
-    if slot == 0 {
-        return;
-    }
-    // SAFETY: a `new_slot` slot, given up by its holder
-    let boxed = unsafe { Box::from_raw(slot as *mut EffectSlot) };
-    if let Some(manager) = *boxed {
-        manager.free(world, sim_world);
+    if slot != 0 {
+        MANAGERS.take(slot).free(world, sim_world);
     }
 }
-
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
-pub(crate) fn current(sim_world: &ee_sim::World) -> Option<&'static EeGfxEffectManager> {
+pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
     manager_in(super::records::world_fields(&sim_world.shared).mEffectManager as P)
 }
 fn memory_file() -> EeGfxEffectFile {

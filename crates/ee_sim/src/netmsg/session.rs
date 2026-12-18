@@ -239,7 +239,7 @@ pub trait SessHost {
     fn player_id(&mut self, player: u64, sim_world: &crate::World) -> u32;
     fn set_slot(&mut self, player: u64, slot: u8, sim_world: &mut crate::World);
     fn set_firewall(&mut self, player: u64, behind: bool, sim_world: &mut crate::World);
-    fn set_player_name(&mut self, player: u64, m: u64);
+    fn set_player_name(&mut self, player: u64, m: u64, world: &mut crate::World);
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut crate::World);
     fn remove_player(&mut self, index: u32, sim_world: &mut crate::World);
     fn execute_selection(&mut self, m: u64, sim_world: &mut crate::World);
@@ -1017,7 +1017,7 @@ fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut c
     if p != 0 {
         s.h.set_slot(p, r.u8(2), sim_world);
         if s.h.human(p, sim_world) {
-            s.h.set_player_name(p, m);
+            s.h.set_player_name(p, m, sim_world);
             s.h.set_firewall(p, r.bool(3), sim_world);
         }
     }
@@ -1704,7 +1704,7 @@ mod tests {
         }
         fn set_slot(&mut self, _: u64, _: u8, _sim_world: &mut crate::World) {}
         fn set_firewall(&mut self, _: u64, _: bool, _sim_world: &mut crate::World) {}
-        fn set_player_name(&mut self, _: u64, _: u64) {}
+        fn set_player_name(&mut self, _: u64, _: u64, _: &mut crate::World) {}
         fn reconnect(&mut self, _: usize, _: u8, _sim_world: &mut crate::World) {}
         fn remove_player(&mut self, _: u32, _sim_world: &mut crate::World) {}
         fn execute_selection(&mut self, m: u64, _sim_world: &mut crate::World) {

@@ -340,7 +340,7 @@ fn put_ghosts(
         if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) != 0 {
             let map = h(owner, O::WorldMap, 0, &[], sim_world) as usize;
             // the tile under the point exists
-            pz = crate::rts::map::terrain(map).mesh_z(px, py);
+            pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py));
             if pz < 0.0 {
                 pz = 0.0;
             }

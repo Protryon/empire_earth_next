@@ -604,8 +604,7 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 
 /// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
 pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
-    let file = crate::gamecpp::records::ref_of(str_direct::scratch(S::kScratchPgsFileName));
-    let name = file.as_cstr().to_bytes().to_vec();
+    let name = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchPgsFileName) as usize);
     let err = str_direct::scratch_handle(S::kScratchPgsError);
     crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false, sim_world) as u32
 }
@@ -819,10 +818,10 @@ pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32, sim_worl
             let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             let class = world.class(up.class_id()?)?;
             let table = class.links.mImprovements;
-            let table = (!table.is_null()).then(|| r::ref_of(table.as_ptr()));
+            let table = world.data().upgrade_by_addr(table.raw());
             Some(ee_sim::units::improve::ee_units_improve_gain_records(
                 &class.fields,
-                table,
+                table.as_ref(),
                 &up.fields,
                 up.levels(),
                 level,
@@ -1323,8 +1322,8 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
 
 pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64, sim_world: &ee_sim::World) {
     let name = crate::gamecpp::player_name(player as usize, sim_world);
-    let fmt = crate::gamecpp::records::ref_of(str_direct::scratch(S::kScratchMFFormat));
-    let text = format_str_ulong(fmt.bytes(), &name, time as u32);
+    let fmt = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchMFFormat) as usize);
+    let text = format_str_ulong(&fmt, &name, time as u32);
     call.text.assign_bytes(&text);
 }
 

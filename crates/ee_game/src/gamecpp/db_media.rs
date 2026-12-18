@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
-use ee_data::db_tables::{animals, buttons, cliff_terrains, terrains, Animal};
+use ee_data::db_tables::{animals, buttons, terrains, Animal};
 use ee_data::media::{self, MediaLock, MediaUse};
 use ee_data::tables::{
     animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
@@ -368,19 +368,17 @@ pub(super) fn first_cliff_terrain() -> i32 {
 
 /// The cliff terrains' count (`EETerrainTable::GetNumCliffTerrains`).
 pub(super) fn cliff_count() -> u32 {
-    cliff_terrains().len() as u32
+    CLIFFS.read().unwrap().len() as u32
 }
 
-/// `EETerrainTable::GetCliff(i)`: the cliff terrain at an index.
-pub(super) fn cliff_get(i: u32) -> P {
-    cliff_terrains().at(i as usize) as P
-}
-
-/// A cliff terrain's record (`sCliffTable[i]`; None for an empty row or past the table).
+static CLIFFS: std::sync::RwLock<Vec<Option<EeGameCliff>>> = std::sync::RwLock::new(Vec::new());
 pub(super) fn cliff_fields(i: u32) -> Option<EeDataCliffTerrainFields> {
-    let c = cliff_terrains().at(i as usize);
-    // SAFETY: a listed cliff terrain (its record first)
-    (!c.is_null()).then(|| super::records::at_head_mut::<EeGameCliff>(c as P, 0).fields)
+    Some(CLIFFS.read().unwrap().get(i as usize)?.as_ref()?.fields)
+}
+pub(super) fn cliff_name(i: u32) -> Option<Vec<u8>> {
+    let rows = CLIFFS.read().unwrap();
+    let name = &rows.get(i as usize)?.as_ref()?.members.mName;
+    name.is_allocated().then(|| name.text_bytes().to_vec())
 }
 
 /// Each nonzero range is inclusive. Repeated classes affect the editor's
@@ -680,15 +678,15 @@ pub fn cliff_load(file: FileHandle) -> i32 {
         file,
         ee_data::tables::DbCliffTerrain::SIZE,
         &mut |count| {
-            cliff_terrains().resize(count as usize);
+            CLIFFS.write().unwrap().resize_with(count as usize, || None);
             true
         },
         &mut |_| {},
         &mut |i, record| {
-            let mut cliff = Box::new(EeGameCliff {
+            let mut cliff = EeGameCliff {
                 fields: EeDataCliffTerrainFields::default(),
                 members: EeGameCliffMembers { mName: new_string() },
-            });
+            };
             let record = DbCliffTerrain::from_bytes(record);
             let p = if let Some(fields) = cliff_terrain_fields(&record) {
                 cliff.fields = fields;
@@ -697,32 +695,19 @@ pub fn cliff_load(file: FileHandle) -> i32 {
                     super::globals::set!(gFirstCliffTerrain, i as i32);
                     found = true;
                 }
-                Box::into_raw(cliff).cast()
+                Some(cliff)
             } else {
-                cliff_delete(Box::into_raw(cliff) as P);
-                std::ptr::null_mut()
+                None
             };
-            cliff_terrains().set(i as usize, p);
+            CLIFFS.write().unwrap()[i as usize] = p;
         },
         false,
     ) as i32
 }
 
-/// `delete cliff` (NULL: nothing).
-fn cliff_delete(c: P) {
-    if c != 0 {
-        let mut c = super::take_boxed::<EeGameCliff>(c);
-        super::wstr::free_narrow(&mut c.members.mName);
-    }
-}
-
-/// EECliffTerrainTable::Unload: every cliff terrain destroyed, the table emptied; 0.
 pub fn cliff_unload() -> i32 {
-    let count = cliff_terrains().len();
-    for i in 0..count {
-        cliff_delete(cliff_terrains().at(i) as P);
-    }
-    cliff_terrains().resize(0);
+    CLIFFS.write().unwrap().clear();
+
     0
 }
 

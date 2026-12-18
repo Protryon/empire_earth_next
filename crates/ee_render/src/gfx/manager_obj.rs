@@ -16,7 +16,7 @@ use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::SaveVersion;
 use ee_sim::ids::UnitId;
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
-use std::cell::RefCell;
+use parking_lot::Mutex;
 use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -54,7 +54,7 @@ pub struct EeGfxManagerWorld {
     /// unit's retained generation and whether it finished
     pub damaged_tick: DamagedTick,
     /// the game's manager (`gEffectManager`'s Rust object; none between games)
-    pub current: fn(&ee_sim::world::WorldRead<'_>) -> Option<&'static EeGfxEffectManager>,
+    pub current: fn(&ee_sim::world::WorldRead<'_>) -> Option<std::sync::Arc<EeGfxEffectManager>>,
     /// the goal markers' questions (their effect calls are answered here)
     pub goals: &'static dyn GoalQueries,
     /// an `FSMemoryFile` as the effects' file (TEST ONLY: EFST and the sweep), its bytes, its rewind and its end
@@ -126,8 +126,8 @@ pub struct EeGfxEffectManager {
     pub(super) graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
     units: &'static obj::EffectOwner,
     session: Arc<EffectResources>,
-    store: RefCell<EffectStore>,
-    goals: RefCell<EeGfxGoalMarkers>,
+    store: Mutex<EffectStore>,
+    goals: Mutex<EeGfxGoalMarkers>,
 }
 
 struct Store<'m>(&'m EeGfxEffectManager);
@@ -135,7 +135,7 @@ struct Store<'m>(&'m EeGfxEffectManager);
 impl StoreAccess for Store<'_> {
     fn with<R>(&mut self, f: impl FnOnce(&mut EffectStore) -> R) -> R {
         // this borrow ends before any effect's call
-        f(&mut self.0.store.borrow_mut())
+        f(&mut self.0.store.lock())
     }
 }
 
@@ -246,7 +246,7 @@ impl ManagerHost for Objects<'_> {
         ep(e).save(self.token, file, self.version, sim_world)
     }
     fn goals_update(&mut self, sim_world: &mut ee_sim::World) {
-        self.m.goals.borrow_mut().update_in(self.token, mworld().goals, sim_world);
+        self.m.goals.lock().update_in(self.token, mworld().goals, sim_world);
     }
     fn goals_load<F: EffectFile>(&mut self, _file: &mut F) -> i32 {
         0
@@ -330,7 +330,7 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick, sim
 // ---- the goal markers' effects
 
 /// The game's manager (none between games).
-pub(crate) fn current(world: &ee_sim::world::WorldRead<'_>) -> Option<&'static EeGfxEffectManager> {
+pub(crate) fn current(world: &ee_sim::world::WorldRead<'_>) -> Option<std::sync::Arc<EeGfxEffectManager>> {
     (mworld().current)(world)
 }
 
@@ -409,15 +409,15 @@ impl EeGfxEffectManager {
             graphics,
             units,
             session,
-            store: RefCell::new(EffectStore::new()),
-            goals: RefCell::new(EeGfxGoalMarkers::new()),
+            store: Mutex::new(EffectStore::new()),
+            goals: Mutex::new(EeGfxGoalMarkers::new()),
         }
     }
 
     /// Publish the loaded counter only after retiring the old manager.
     /// Loading and discarding a staged save leaves the live counter alone.
     pub fn activate(&self) {
-        self.store.borrow_mut().activate(&self.session.effect_handles);
+        self.store.lock().activate(&self.session.effect_handles);
     }
 
     /// Copy the visual identity before any callback can alter the store.
@@ -448,7 +448,7 @@ impl EeGfxEffectManager {
         self.clear(world, sim_world);
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        self.goals.borrow_mut().clear_in(token, mworld().goals);
+        self.goals.lock().clear_in(token, mworld().goals);
     }
 
     /// The detail test and the living units an entry point's kind needs, then the effect made, set up and
@@ -564,27 +564,27 @@ impl EeGfxEffectManager {
         if handle == 0 {
             return None;
         }
-        EffectId::from_key(self.store.borrow().find(handle))
+        EffectId::from_key(self.store.lock().find(handle))
     }
 
     /// `DestroyEffect`: the handle queued for the next update.
     pub fn destroy(&self, handle: u32) {
-        self.store.borrow_mut().queue_destroy(handle)
+        self.store.lock().queue_destroy(handle)
     }
 
     /// The effect list's first effect (newest first).
     pub fn first(&self) -> Option<EffectId> {
-        EffectId::from_key(self.store.borrow().head())
+        EffectId::from_key(self.store.lock().head())
     }
 
     /// The effect after `e` in the list.
     pub fn next(&self, e: EffectId) -> Option<EffectId> {
-        EffectId::from_key(self.store.borrow().next(e.key()))
+        EffectId::from_key(self.store.lock().next(e.key()))
     }
 
     /// The index's size, or the destruction queue's.
     pub fn count(&self, destroyed: bool) -> u32 {
-        let store = self.store.borrow();
+        let store = self.store.lock();
         (if destroyed { store.destroyed_len() } else { store.count() }) as u32
     }
 
@@ -657,7 +657,7 @@ impl EeGfxEffectManager {
     fn refresh_attachment(&self, effect: EffectId) {
         let (kind, handle, attachment, target) =
             arena::with(effect, |fx| (fx.record.kind, fx.record.handle, fx.head.unit.id(), fx.head.target.id()));
-        let mut store = self.store.borrow_mut();
+        let mut store = self.store.lock();
         if ee_sim::world::graphic_effects::GraphicKind(kind.0).is_area_icon() {
             store.bind_icon(effect.key(), handle, attachment);
         } else {
@@ -700,7 +700,7 @@ impl EeGfxEffectManager {
             return;
         }
         let words =
-            crate::gfx::ffi_mesh::capture_words(&self.store.borrow(), &|e| record(e, |r| (r.kind.0 as u32, r.handle)));
+            crate::gfx::ffi_mesh::capture_words(&self.store.lock(), &|e| record(e, |r| (r.kind.0 as u32, r.handle)));
         recording.commit(EFMU, &capture_payload(&words, &[]));
     }
 
@@ -718,7 +718,7 @@ impl EeGfxEffectManager {
         let mut count = 0u32;
         let mut cursor = 0u64;
         loop {
-            let Some((handle, e)) = self.store.borrow().at_or_after(cursor) else { break };
+            let Some((handle, e)) = self.store.lock().at_or_after(cursor) else { break };
             cursor = u64::from(handle) + 1;
             let (kind, player, local_only, saved) = record(e, |r| (r.kind, r.player, r.local_only, r.saved));
             f.write_u32(handle);

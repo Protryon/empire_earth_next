@@ -1084,7 +1084,7 @@ pub(crate) fn start_game(
             let color = super::records::with_player(pl, |p| p.objects.mColor, sim_world);
             let idx = ee_data::tables::find_player_color(color.red, color.green, color.blue) as u32;
             let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
-            super::records::at_head_mut::<crate::app::game_options::EeAppOptionsPlayerFields>(slot, 0).mColor = idx;
+            super::records::edit_options_player(slot, |s| s.mColor = idx);
         }
     }
     if super::wstr::len(

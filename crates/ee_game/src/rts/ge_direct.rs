@@ -12,7 +12,6 @@ use ee_render::dx7::gx::RawHost;
 use ee_render::ge::cppobj::{HeldSurface, SurfaceShell};
 use ee_render::ge::rastobj::RasterizerId;
 
-use crate::gamecpp::records;
 use ee_base::math::types::GeRectangle;
 
 /// The surface a caller holds a counted GE reference to throughout the operation, its common header checked before
@@ -146,35 +145,26 @@ pub fn surf_copy(
 
 // ---- the mouse (`gMouse`: its record and input lock, made and deleted here)
 
-/// The live mouse, or `None` before it is made and after it is deleted.
-fn live_mouse_owner() -> Option<&'static MouseOwner> {
-    let address = crate::gamecpp::globals::get!(gMouse).cast::<MouseOwner>();
-    // SAFETY: `mouse_new` published a boxed owner that lives until `mouse_delete`, which runs after every thread
-    // that reads the mouse has stopped; the owner is only read through shared references.
-    (!address.is_null()).then(|| records::ref_of(address))
+static MICE: crate::gamecpp::slots::Slots<MouseOwner> = crate::gamecpp::slots::Slots::new();
+fn live_mouse_owner() -> Option<std::sync::Arc<MouseOwner>> {
+    MICE.get(crate::gamecpp::globals::get!(gMouse) as usize)
 }
-
-/// The live mouse's record (its desktop size and the shared cursor state).
-pub(crate) fn live_mouse() -> Option<&'static super::mouse::EeRtsMouseFields> {
-    live_mouse_owner().map(|owner| &owner.fields)
+pub(crate) fn mouse_signals() -> Option<std::sync::Arc<ee_render::gfx::input_views::MouseSignals>> {
+    live_mouse_owner().map(|m| m.fields.signals.clone())
 }
-
 /// `gMouse->Update()`.
 pub fn mouse_update() {
-    if let Some(mouse) = live_mouse() {
-        super::mouse::update_live(mouse);
+    if let Some(mouse) = live_mouse_owner() {
+        super::mouse::update_live(&mouse.fields);
     }
-}
-fn input_lock() -> &'static ee_base::ts::ReentrantMutex {
-    &live_mouse_owner().expect("a live mouse").input
 }
 /// `gMouse->mInputLock->Enter()`.
 pub fn mouse_input_enter() {
-    input_lock().enter();
+    live_mouse_owner().expect("a live mouse").input.enter();
 }
 /// `gMouse->mInputLock->Leave()`.
 pub fn mouse_input_leave() {
-    input_lock().leave();
+    live_mouse_owner().expect("a live mouse").input.leave();
 }
 
 // ---- texture files (the texture manager's search path; FSFileSpec's members: its record, ee_base fs cppfile.rs)
@@ -237,14 +227,8 @@ pub(crate) fn save_capture(
     }
 }
 
-fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::UString {
-    crate::gamecpp::records::at_head_mut(raw as usize, 0)
-}
-/// `gGraphicsThreadName` as a UTF-8 string slice.
 pub(crate) fn graphics_thread_name_str() -> &'static str {
-    let bytes =
-        global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).bytes();
-    core::str::from_utf8(bytes).unwrap_or("")
+    "Graphics"
 }
 /// `SIM_MODE != 0`.
 pub fn sim_mode() -> bool {
@@ -270,17 +254,11 @@ struct MouseOwner {
 pub(crate) fn mouse_new() {
     use ee_base::ts::ReentrantMutex;
     let desktop = ee_base::plat_winit::primary_display_size().unwrap_or_default();
-    let owner = Box::new(MouseOwner { fields: super::mouse::initial_fields(desktop), input: ReentrantMutex::new() });
-    let address = Box::into_raw(owner);
-    crate::gamecpp::globals::set!(gMouse, address.cast());
+    let owner = MICE.insert(MouseOwner { fields: super::mouse::initial_fields(desktop), input: ReentrantMutex::new() });
+    crate::gamecpp::globals::set!(gMouse, owner as *mut c_void);
 }
 
 pub(crate) fn mouse_delete() {
-    let address = crate::gamecpp::globals::swap!(gMouse, core::ptr::null_mut()).cast::<MouseOwner>();
-    if address.is_null() {
-        return;
-    }
-    // SAFETY: mouse_new installed this unique allocation and all registered
-    // field accesses have completed before we reclaim it and destroy the locks.
-    drop(unsafe { Box::from_raw(address) });
+    let key = crate::gamecpp::globals::swap!(gMouse, core::ptr::null_mut());
+    MICE.remove(key as usize);
 }

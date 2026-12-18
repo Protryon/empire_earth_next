@@ -8,7 +8,6 @@ use ee_sim::app::map as terrain;
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
 use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
 
-use crate::rts::map::{terrain as terrain_of, terrain_mut as terrain_of_mut};
 use ee_sim::world::map_fields::EeUnitsRtsMapFields;
 
 use super::map::{
@@ -31,8 +30,14 @@ const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
 fn scoped(m: P, kind: u32, args: [i32; 6], rect: [i32; 4], edit: impl FnOnce()) {
     let outer = crate::app::map_capture::ee_app_capture_map_enter();
     edit();
-    let map = (m != 0).then(|| crate::rts::map::map(m));
-    crate::app::map_capture::capture_map_leave(outer, map, kind, args, rect);
+    let finish = |map| crate::app::map_capture::capture_map_leave(outer, map, kind, args, rect);
+    if m == 0 {
+        finish(None)
+    } else {
+        super::global_objects::with_map(m, |map| {
+            crate::app::map_capture::capture_map_leave(outer, Some(map), kind, args, rect)
+        })
+    }
 }
 
 /// EEMap::UpdateWater: the four tiles around a vertex re-typed, the vertex's colour set.
@@ -114,8 +119,8 @@ fn cliff_or_first(cliff: i32, valid: impl FnOnce(u32) -> bool, first: impl FnOnc
 pub fn set_cliff_texture(owner: &crate::sim_world::WorldCell, map: P, cliff: i32) {
     let cliff = cliff_or_first(cliff, cliff_valid, super::db_media::first_cliff_terrain);
     scoped(map, MX_MAPC_SET_CLIFF_TEXTURE, [cliff, 0, 0, 0, 0, 0], [1, 0, 0, 0], || {
-        crate::rts::map::map_mut(map).fields.mU19565C = cliff as u32;
-        let size = crate::rts::map::map(map).rts.mSize;
+        super::global_objects::edit_map(map, |m| m.fields.mU19565C = cliff as u32);
+        let size = super::map::rts(map).mSize;
         update_cliffs(owner, map, [0, size, 0, size]);
     });
 }
@@ -192,25 +197,25 @@ struct RaiseTiles<'a>(P, &'a crate::sim_world::WorldCell);
 // terrain borrow inside the operation that uses it.
 impl Terrain for RaiseTiles<'_> {
     fn valid_point(&self, x: u32, y: u32) -> bool {
-        terrain_of(self.0).is_valid_point(x, y)
+        crate::rts::map::read_terrain(self.0, |t| t.is_valid_point(x, y))
     }
     fn valid_tile(&self, x: u32, y: u32) -> bool {
-        terrain_of(self.0).is_valid_tile(x, y)
+        crate::rts::map::read_terrain(self.0, |t| t.is_valid_tile(x, y))
     }
     fn z(&self, x: u32, y: u32) -> f32 {
-        terrain_of(self.0).z(x, y)
+        crate::rts::map::read_terrain(self.0, |t| t.z(x, y))
     }
     fn set_z(&mut self, x: u32, y: u32, z: f32) {
-        terrain_of_mut(self.0).set_z(x, y, z)
+        super::global_objects::edit_map(self.0, |m| m.terrain.set_z(x, y, z))
     }
     fn set_water(&mut self, x: u32, y: u32, water: bool) {
-        terrain_of_mut(self.0).set_is_water(x, y, water)
+        super::global_objects::edit_map(self.0, |m| m.terrain.set_is_water(x, y, water))
     }
     fn vertex_normal(&mut self, x: u32, y: u32) {
-        terrain_of_mut(self.0).compute_vertex_normal(x, y)
+        super::global_objects::edit_map(self.0, |m| m.terrain.compute_vertex_normal(x, y))
     }
     fn shorelines(&mut self, x: u32, y: u32) {
-        terrain_of_mut(self.0).compute_shorelines(x, y)
+        super::global_objects::edit_map(self.0, |m| m.terrain.compute_shorelines(x, y))
     }
 
     fn has_tile(&self, x: u32, y: u32) -> bool {
@@ -233,23 +238,25 @@ impl Terrain for RaiseTiles<'_> {
 /// A screen ray can intersect the mesh outside the playable tile grid.
 /// Preserve the intersection even when there is no tile at that point.
 pub(crate) fn pick_tile(map: P, point: Ge2DPoint, water: bool) -> (P, Option<(i32, i32)>) {
-    let map = crate::rts::map::map(map);
-    terrain_tile_on_line(
-        &map.terrain,
-        |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
-        &screen_line(point),
-        water,
-    )
+    super::global_objects::with_map(map, |map| {
+        terrain_tile_on_line(
+            &map.terrain,
+            |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
+            &screen_line(point),
+            water,
+        )
+    })
 }
 
 pub(crate) fn location_on_line(map: P, line: &Ge3DLine, water: bool) -> (P, Option<Ge3DPoint>) {
-    let map = crate::rts::map::map(map);
-    terrain_location_on_line(
-        &map.terrain,
-        |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
-        line,
-        water,
-    )
+    super::global_objects::with_map(map, |map| {
+        terrain_location_on_line(
+            &map.terrain,
+            |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
+            line,
+            water,
+        )
+    })
 }
 
 pub(crate) fn location_at(map: P, at: Ge2DPoint, water: bool) -> (P, Option<Ge3DPoint>) {
@@ -372,27 +379,27 @@ impl MapIo for MapTransfer {
                 y,
                 sim_world,
             );
-            crate::rts::map::map(self.ctx.map).array_index_of_handle(tile as u64)
+            super::global_objects::with_map(self.ctx.map, |m| m.array_index_of_handle(tile as u64))
         } else {
             None
         };
-        crate::rts::map::map_mut(self.ctx.map).set_grid_slot(x as usize, y as usize, idx);
+        super::global_objects::edit_map(self.ctx.map, |m| m.set_grid_slot(x as usize, y as usize, idx));
     }
     fn save_tile(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> i32 {
         map_save_tile(self.owner, self.ctx.map, self.ctx.file, x, y, sim_world)
     }
     fn load_mesh(&mut self) -> ee_base::fs::Result<()> {
         let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();
-        terrain_of_mut(self.ctx.map).load(&mut FileFieldIo(self.ctx.file), &valid)
+        super::global_objects::edit_map(self.ctx.map, |m| m.terrain.load(&mut FileFieldIo(self.ctx.file), &valid))
     }
     fn save_mesh(&mut self) -> ee_base::fs::Result<()> {
-        terrain_of(self.ctx.map).save(&mut FileFieldIo(self.ctx.file))
+        crate::rts::map::read_terrain(self.ctx.map, |t| t.save(&mut FileFieldIo(self.ctx.file)))
     }
     fn choose_default(&mut self, saved: bool) {
         self.ctx.default = super::map::pick_default_terrain(self.ctx.map, saved);
     }
     fn valid_tile(&self, [x, y]: [i32; 2]) -> bool {
-        terrain_of(self.ctx.map).is_valid_tile(x as u32, y as u32)
+        crate::rts::map::read_terrain(self.ctx.map, |t| t.is_valid_tile(x as u32, y as u32))
     }
     fn select_terrain(&mut self, [x, y]: [i32; 2]) -> Option<i32> {
         let table = super::map::tile_terrain(self.ctx.map, x, y);
@@ -400,7 +407,7 @@ impl MapIo for MapTransfer {
         table.map(|(_, kind)| kind)
     }
     fn space_tile(&self, [x, y]: [i32; 2]) -> bool {
-        terrain_of(self.ctx.map).is_space_tile(x as u32, y as u32)
+        crate::rts::map::read_terrain(self.ctx.map, |t| t.is_space_tile(x as u32, y as u32))
     }
     fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32) {
         map_set_terrain_type(self.ctx.map, x, y, terrain_type);

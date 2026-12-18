@@ -362,11 +362,11 @@ pub(crate) fn cbh_close_form() -> i32 {
 }
 
 fn print_builder_label(value: crate::civilization::civ_whole::LabelValue<'_>) {
-    use crate::gamecpp::records::{ref_mut, ref_of};
+    use crate::gamecpp::wstr;
     use crate::ui_host::scratch::WideSlot as S;
-    let format = ref_of(crate::ui_host::str_direct::scratch(S::kScratchCBFormat));
-    let bytes = crate::civilization::civ_whole::format_label(format.bytes(), value);
-    ref_mut(crate::ui_host::str_direct::scratch(S::kScratchCBString)).assign_bytes(&bytes);
+    let format = wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchCBFormat) as usize);
+    let bytes = crate::civilization::civ_whole::format_label(&format, value);
+    wstr::assign(crate::ui_host::str_direct::scratch(S::kScratchCBString) as usize, &bytes);
 }
 
 pub(crate) fn cbh_print_float(value: f32) {

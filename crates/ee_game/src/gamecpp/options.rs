@@ -112,7 +112,7 @@ fn slot_copy(o: P, src: P, i: u32) {
 
 /// The lock and the defaults' plain members.
 fn construct(epochs: i32, o: P) {
-    gobj::set_options_lock(o, Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new())));
+    gobj::set_options_lock(o, super::new_lock() as _);
     let fields = constructed_fields(epochs);
     crate::gamecpp::records::edit_options(o, |r| *r = fields);
 }
@@ -151,8 +151,7 @@ fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::UW
 #[cfg(not(test))]
 pub(crate) fn construct_in_place(o: P, sim_world: &ee_sim::World) {
     for s in strings_of(o) {
-        // SAFETY: the zeroed member of the caller's options
-        *super::records::at_head_mut(s as usize, 0) = ee_base::ustring::UWideString::new();
+        super::wstr::ensure(s as usize);
     }
     init(
         {

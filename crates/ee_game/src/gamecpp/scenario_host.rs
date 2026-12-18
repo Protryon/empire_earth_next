@@ -11,7 +11,7 @@ use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{player_at, rts};
+use crate::gamecpp::records::player_at;
 use crate::gamecpp::wstr;
 
 pub(crate) fn camera_move_to(
@@ -34,7 +34,7 @@ pub(crate) fn camera_move_to(
             if u == 0 {
                 EE_APP_CAMERA_NO_UNIT
             } else {
-                crate::rts::units::unit_handle_id(rts(u))
+                crate::rts::units::unit_handle_id(&sim_world.units().get_by_handle(u as u64).expect("live unit").rts)
             }
         };
         let m = EeAppCameraMove {

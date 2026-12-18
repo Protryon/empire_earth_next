@@ -132,8 +132,7 @@ pub(crate) fn apply_player_civilization(
     if player == 0 {
         return;
     }
-    let names = ee_sim::units::player_objects::names_of(player as u64);
-    let name = crate::gamecpp::records::ref_of(names).mCivilizationFile.bytes_vec();
+    let name = crate::gamecpp::records::with_player(player, |p| p.names.mCivilizationFile.bytes_vec(), sim_world);
     apply_civilization_file(owner, &name, player, sim_world);
 }
 

@@ -1446,7 +1446,7 @@ pub fn create_game_objects(
     }));
     super::globals::set!(gArtificialIntelligence, Box::into_raw(Box::new(0u8)).cast());
     verify(crate::gamecpp::globals::have!(gArtificialIntelligence), 0x514);
-    super::globals::set!(gCheatCodes, Box::into_raw(Box::new(super::cheats::ee_gamecpp_cheats_new())).cast());
+    super::cheats::initialize();
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
     *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
     register_shutdown(move |_| cell.command(|sim_world| delete_game_objects(cell, sim_world)));

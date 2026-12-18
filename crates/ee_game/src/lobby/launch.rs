@@ -265,11 +265,8 @@ pub(crate) mod session {
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
     /// The lobby options' lock (`TSReadWriteLock`).
-    fn options_lock<'a>(sim_world: &ee_sim::World) -> &'a ee_base::ts::ReadWriteLock {
-        crate::gamecpp::ts_lock(*crate::gamecpp::records::at_head_mut::<usize>(
-            lobby_options_ptr(&sim_world.shared) + gobj::OPT_LOCK,
-            0,
-        ))
+    fn options_lock(sim_world: &ee_sim::World) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
+        crate::gamecpp::ts_lock(gobj::options_lock(lobby_options_ptr(&sim_world.shared)))
     }
 
     /// The game's player name (the account's, or the LAN name).

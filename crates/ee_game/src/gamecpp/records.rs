@@ -6,13 +6,11 @@
 //! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
-use ee_sim::cp::town::EeTownFields;
 use ee_sim::world::heads::CalamityHead;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
-use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use ee_sim::world::unit::Unit;
-use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
+use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::P;
@@ -20,24 +18,6 @@ use super::P;
 /// The record at a head's `offset` in `object` (ee_sim world heads.rs: an `offset_of!`, checked at start-up).
 fn at_head<T>(object: P, offset: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(object + offset)
-}
-
-/// Mutable reference to the record at `offset` in live handle `object`.
-pub(crate) fn at_head_mut<'a, T>(object: P, offset: usize) -> &'a mut T {
-    // SAFETY: the caller holds a live object handle for the record's layout offset.
-    unsafe { &mut *at_head(object, offset) }
-}
-
-/// Borrows a live typed raw pointer as `&mut T` (type inferred from `ptr`).
-pub(crate) fn ref_mut<'a, T>(ptr: *mut T) -> &'a mut T {
-    at_head_mut(ptr as P, 0)
-}
-
-/// Borrows a live typed raw pointer as `&T` (type inferred from `ptr`).
-pub(crate) fn ref_of<'a, T>(ptr: *const T) -> &'a T {
-    // SAFETY: the caller supplies a live, aligned record for the read.
-    // Other readers may hold shared borrows of the same record.
-    unsafe { &*ptr }
 }
 
 /// A calamity's plain members (`EeCalamityFields`, its first base).
@@ -61,16 +41,6 @@ pub fn world_options(w: P) -> EeAppOptionsFields {
 /// Change the world's game options' plain members.
 pub fn edit_world_options<R>(w: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
     edit_options(world_options_ptr(w), f)
-}
-
-/// A unit's `RTSUnit` record.
-pub fn un_rts_mut<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    at_head_mut(u, core::mem::offset_of!(Unit, rts))
-}
-
-/// A unit class's record (mutable).
-pub fn uc_mut<'a>(uc: P) -> &'a mut EeUnitsUnitClassFields {
-    at_head_mut(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
 }
 
 // ---- Players: borrowed from the game's `World`, which owns every `Player` (placed or not yet placed)
@@ -331,14 +301,6 @@ pub fn uc_at_in(world: &ee_sim::World, k: usize) -> P {
 /// An `EEUnitClass`'s record.
 pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
-}
-
-// ---- round 18, fork B: the records as references, for readers that hold the object live across the read (no C++
-// call in between)
-
-/// A unit's `RTSUnit` record ([`un_rts`]).
-pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
-    un_rts_mut(u)
 }
 
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`] inside an already-held `Units` borrow.
@@ -635,11 +597,6 @@ pub fn player_is_human(p: P, sim_world: &ee_sim::World) -> bool {
     ee_sim::units::player_kind::kind_of(sim_world, p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
 }
 
-/// An `EEUnit`'s record ([`un_fields`]).
-pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    at_head_mut(u, core::mem::offset_of!(Unit, unit))
-}
-
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
 pub fn gate_is_side_part_in(world: &ee_sim::World, gate: &Unit) -> bool {
@@ -648,36 +605,6 @@ pub fn gate_is_side_part_in(world: &ee_sim::World, gate: &Unit) -> bool {
         && part
             .mNextPart
             .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none())
-}
-
-/// An `EEComplexUnit`'s record ([`cx_fields`]).
-pub fn cx<'a>(c: P) -> &'a mut EeUnitsComplexUnitFields {
-    at_head_mut(c, core::mem::offset_of!(Unit, complex))
-}
-
-/// A unit class's record ([`uc_fields`]).
-pub fn uc<'a>(c: P) -> &'a EeUnitsUnitClassFields {
-    uc_mut(c)
-}
-
-/// A unit class's pointer members (`EeUnitsUnitClassLinks`).
-pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
-    &at_head_mut::<ee_sim::world::UnitClass>(c, 0).links
-}
-
-/// An `EEUnitClassUpgrade`'s plain record (a unit's `mStats`).
-pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
-    &at_head_mut::<ee_sim::world::UnitClassUpgrade>(s, 0).fields
-}
-
-/// An `EEUnitClassUpgrade`'s pointer members.
-pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
-    &at_head_mut::<ee_sim::world::UnitClassUpgrade>(s, 0).links
-}
-
-/// An `EETown`'s record (`EeTownFields`).
-pub fn town<'a>(t: P) -> &'a EeTownFields {
-    &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
 }
 
 /// Driver, UI and log fields from one read. These callers can run during
@@ -729,7 +656,7 @@ pub fn lobby_options_ptr(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
 
 /// Snapshot the live map dimensions without lending a mutable record across callbacks.
 pub fn world_map_rts(sim_world: &ee_sim::World) -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
-    *super::map::rts(super::map::map_in(sim_world))
+    super::map::rts(super::map::map_in(sim_world))
 }
 
 /// A copy of a published terrain's record (`EETerrainTable`'s base).

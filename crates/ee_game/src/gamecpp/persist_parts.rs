@@ -62,14 +62,14 @@ struct Roster {
 /// A new players chunk: for saving, the world's players (`source`), else for loading (three slots, local
 /// player 0).
 pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) -> P {
-    let p = Box::into_raw(Box::new(PlayerChunk {
+    let p = super::persistent::register(PlayerChunk {
         tag: super::persist_save::PS_TAG_PLAYERS as i32,
         roster: std::sync::Mutex::new(Roster {
             players: Vec::new(),
             fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
         }),
         source,
-    })) as P;
+    });
     if let Some(owner) = source {
         pph_from_world(p, &owner.shared());
     }
@@ -81,12 +81,21 @@ pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) 
 /// # Safety
 /// `p` came from [`new_players`] and is not used again.
 pub(super) fn delete_players(p: P) {
-    drop(super::take_boxed::<PlayerChunk>(p));
+    drop(super::persistent::take::<PlayerChunk>(p));
 }
 
-/// A live players chunk, shared (made by [`new_players`]).
-fn chunk<'a>(helper: P) -> &'a PlayerChunk {
-    super::records::ref_of(core::ptr::with_exposed_provenance::<PlayerChunk>(helper))
+impl super::persistent::ChunkTag for PlayerChunk {
+    fn tag(&self) -> i32 {
+        self.tag
+    }
+}
+impl super::persistent::ChunkTag for PchChunk {
+    fn tag(&self) -> i32 {
+        self.tag
+    }
+}
+fn chunk(helper: P) -> std::sync::Arc<PlayerChunk> {
+    super::persistent::chunk(helper)
 }
 
 /// The players chunk's players and plain members, for one operation.
@@ -964,8 +973,9 @@ pub(crate) fn calamity_owner(helper: P) -> Option<std::sync::Arc<ee_sim::world::
 /// A live calamity chunk's members, for one operation (made by [`new_calamities`]; `f` must not reach the same
 /// chunk again).
 pub(super) fn with_pch<R>(helper: P, f: impl FnOnce(&mut PchRecord) -> R) -> R {
-    let chunk = super::records::ref_of(core::ptr::with_exposed_provenance::<PchChunk>(helper));
-    f(&mut chunk.record.lock().unwrap_or_else(|e| e.into_inner()))
+    let chunk = super::persistent::chunk::<PchChunk>(helper);
+    let mut record = chunk.record.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut record)
 }
 
 type ContagionManager = ee_sim::tech::contagion_store::EeContagionManager;
@@ -1010,14 +1020,14 @@ pub(super) fn new_calamities() -> P {
     let mut record = PchRecord { save_source: None, owner: None, staged: None, calamities: None, contagion: None };
     record.reset(false, true);
     let tag = super::persist_save::PS_TAG_CALAMITIES as i32;
-    Box::into_raw(Box::new(PchChunk { tag, record: std::sync::Mutex::new(record) })) as P
+    super::persistent::register(PchChunk { tag, record: std::sync::Mutex::new(record) })
 }
 
 /// `delete` of a calamity chunk [`new_calamities`] made (nothing for null).
 pub(super) fn delete_calamities(helper: P) {
     if helper != 0 {
         // SAFETY: made by `new_calamities`, freed once
-        let mut c = super::take_boxed::<PchChunk>(helper).record.into_inner().unwrap_or_else(|e| e.into_inner());
+        let mut c = super::persistent::take::<PchChunk>(helper).record.into_inner().unwrap_or_else(|e| e.into_inner());
         c.reset(true, false);
     }
 }
@@ -1325,7 +1335,8 @@ mod tests {
             })
         });
         let helper = new_players(None);
-        let mut guard = chunk(helper).roster.lock().unwrap();
+        let chunk = chunk(helper);
+        let mut guard = chunk.roster.lock().unwrap();
         let roster = &mut *guard;
         assert_eq!(
             (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
@@ -1382,7 +1393,7 @@ mod tests {
             }
         });
         // a shared borrow of the chunk, its members changed only under its lock
-        assert!(std::ptr::eq(chunk(players_chunk), chunk(players_chunk)));
+        assert!(std::sync::Arc::ptr_eq(&chunk(players_chunk), &chunk(players_chunk)));
         assert_eq!(players(players_chunk).len(), 1000);
         assert!(calamity_owner(calamities).is_none());
         delete_players(players_chunk);

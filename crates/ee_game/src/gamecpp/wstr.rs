@@ -13,8 +13,8 @@ use super::P;
 
 /// Only the legacy string operations below resolve game record addresses.
 /// Their results are copies. Never lend a reference past a string operation.
-fn with_handle<R>(s: P, edit: impl FnOnce(&mut UWideString) -> R) -> R {
-    edit(super::records::at_head_mut(s, 0))
+pub(crate) fn with_handle<R>(s: P, edit: impl FnOnce(&mut UWideString) -> R) -> R {
+    super::global_objects::edit_wide(s, edit)
 }
 
 /// `s.GetLength()` (characters).
@@ -132,7 +132,7 @@ pub(crate) mod narrow {
     use super::P;
 
     fn with_handle<R>(s: P, edit: impl FnOnce(&mut UString) -> R) -> R {
-        edit(super::super::records::at_head_mut(s, 0))
+        super::super::global_objects::edit_narrow(s, edit)
     }
 
     pub(crate) fn assign_record(s: P, source: &UString) {

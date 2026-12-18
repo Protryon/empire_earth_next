@@ -1259,7 +1259,9 @@ pub fn cl_read_ulong(mut file: FileHandle, value: crate::ui_host::game_cpp::EeSc
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(mut file: FileHandle) -> i32 {
-    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString)).load(&mut file).code()
+    crate::gamecpp::wstr::with_handle(str_direct::scratch(S::kScratchChatLogString) as usize, |value| {
+        value.load(&mut file).code()
+    })
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.

@@ -70,8 +70,9 @@ pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P, sim_
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
-pub(crate) fn mesh_reference_tile(sim_world: &ee_sim::World, x: i32, y: i32, dereference: bool) {
-    let terrain = crate::rts::map::terrain_mut(super::map::map_in(sim_world));
+pub(crate) fn mesh_reference_tile(sim_world: &mut ee_sim::World, x: i32, y: i32, dereference: bool) {
+    let key = super::map::map_in(sim_world);
+    let terrain = &mut sim_world.map_by_handle_mut(key as u64).expect("world terrain").terrain;
     if dereference {
         terrain.dereference_tile(x as u32, y as u32);
     } else {

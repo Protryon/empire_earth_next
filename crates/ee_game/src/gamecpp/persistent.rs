@@ -131,7 +131,7 @@ impl Pf {
 // A chunk is a Rust allocation reached by its handle, only through [`chunk`]: a shared reference. What a load or
 // a restore changes in it is an atomic or behind a lock.
 
-/// All single-value chunks expose the tag as their first word for `tag_of`.
+/// Save tag and payload of a single-value chunk.
 /// Only the payload's save routine determines the on-disk representation.
 #[repr(C)]
 struct TaggedChunk<T> {
@@ -171,8 +171,7 @@ struct ObjectChunk {
 
 impl ObjectKind {
     fn allocate(self, owner: &'static crate::sim_world::WorldCell, object: P, owned: bool) -> P {
-        Box::into_raw(Box::new(ObjectChunk { kind: self, object, owned: AtomicBool::new(owned), world_owner: owner }))
-            as P
+        register(ObjectChunk { kind: self, object, owned: AtomicBool::new(owned), world_owner: owner })
     }
 
     pub(super) fn borrowed(self, owner: &'static crate::sim_world::WorldCell, object: P) -> P {
@@ -220,10 +219,10 @@ pub(super) fn take_world(handle: P) -> SavedWorld {
 /// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; live camera when saving, empty when loading) and the
 /// multiplayer chunk with its session worker.
 pub fn new_seed(value: u32) -> P {
-    Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as i32, value: AtomicU32::new(value) })) as P
+    register(SeedChunk { tag: PS_TAG_SEED as i32, value: AtomicU32::new(value) })
 }
 pub fn new_camera(value: Ge3DPoint) -> P {
-    Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value: Mutex::new(value) })) as P
+    register(CameraChunk { tag: PS_TAG_CAMERA as i32, value: Mutex::new(value) })
 }
 pub fn new_world(
     source: Option<(
@@ -236,34 +235,67 @@ pub fn new_world(
         Some((owner, camera, world)) => (SavedWorld::capture(camera.zoom(), world), Some(owner)),
         None => (SavedWorld::default(), None),
     };
-    Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as i32, snapshot: Mutex::new(snapshot), source })) as P
+    register(WorldChunk { tag: PS_TAG_WORLD as i32, snapshot: Mutex::new(snapshot), source })
 }
 
 pub(super) fn new_multiplayer(physics: Option<crate::physics::Physics>) -> P {
-    Box::into_raw(Box::new(MultiplayerChunk { tag: PS_TAG_MULTIPLAYER as i32, value: physics })) as P
+    register(MultiplayerChunk { tag: PS_TAG_MULTIPLAYER as i32, value: physics })
 }
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
 pub fn new_checksum(verbose: bool) -> P {
     let rust = Mutex::new(ee_base::error::checksum::ErrorChecksum::new(verbose));
-    Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as i32, rust })) as P
+    register(ChecksumChunk { tag: PS_TAG_CHECKSUM as i32, rust })
 }
 
-/// A live chunk of this module's (or persist_parts.rs') kind `T` by its handle, shared.
-fn chunk<'a, T>(p: P) -> &'a T {
-    super::records::ref_of(core::ptr::with_exposed_provenance::<T>(p))
+// A key identifies a typed owner. Dispatch reads its saved tag without
+// interpreting the first word of an arbitrary allocation.
+struct Entry {
+    tag: i32,
+    value: Arc<dyn std::any::Any + Send + Sync>,
 }
-
+static CHUNKS: super::slots::Slots<Entry> = super::slots::Slots::new();
+pub(super) trait ChunkTag {
+    fn tag(&self) -> i32;
+}
+impl<T> ChunkTag for TaggedChunk<T> {
+    fn tag(&self) -> i32 {
+        self.tag
+    }
+}
+impl ChunkTag for ObjectChunk {
+    fn tag(&self) -> i32 {
+        self.kind as i32
+    }
+}
+impl ChunkTag for WorldChunk {
+    fn tag(&self) -> i32 {
+        self.tag
+    }
+}
+impl ChunkTag for ChecksumChunk {
+    fn tag(&self) -> i32 {
+        self.tag
+    }
+}
+pub(super) fn register<T: ChunkTag + Send + Sync + 'static>(value: T) -> P {
+    CHUNKS.insert(Entry { tag: value.tag(), value: Arc::new(value) })
+}
+pub(super) fn chunk<T: Send + Sync + 'static>(p: P) -> Arc<T> {
+    CHUNKS.get(p).expect("live save chunk").value.clone().downcast().expect("correct save chunk type")
+}
+pub(super) fn take<T: Send + Sync + 'static>(p: P) -> T {
+    let entry = CHUNKS.take(p);
+    Arc::try_unwrap(entry.value.downcast::<T>().expect("correct save chunk type"))
+        .unwrap_or_else(|_| panic!("save chunk still in use"))
+}
 /// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`), for one operation.
 pub fn with_checksum<R>(p: P, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
     f(&mut chunk::<ChecksumChunk>(p).rust.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// New games and loads both transfer an owning manager slot into the game record.
-pub(super) fn new_effect_manager(
-    owner: &'static crate::sim_world::WorldCell,
-    session: &SharedWorld,
-) -> Box<super::fx_world::EffectSlot> {
+pub(super) fn new_effect_manager(owner: &'static crate::sim_world::WorldCell, session: &SharedWorld) -> P {
     super::fx_world::new_slot(EeGfxEffectManager::new(owner, owner.graphics(), session.effect_resources().clone()))
 }
 
@@ -324,7 +356,7 @@ impl ChunkKind {
                 let object = match kind {
                     ObjectKind::Scenario => super::new_scenario_manager(owner, world),
                     ObjectKind::Map => super::map_more::map_new_empty(owner, world),
-                    ObjectKind::Effects => Box::into_raw(new_effect_manager(owner, destination.session)) as P,
+                    ObjectKind::Effects => new_effect_manager(owner, destination.session),
                     ObjectKind::Environment => super::weather::new_manager(destination.session.environment.clone()),
                 };
                 kind.owned(owner, object)
@@ -346,11 +378,7 @@ const _: () = assert!(
 
 /// A live (or NULL) saved-game persistent's tag.
 pub fn tag_of(p: P) -> i32 {
-    if p == 0 {
-        0
-    } else {
-        *chunk::<i32>(p)
-    }
+    CHUNKS.get(p).map_or(0, |e| e.tag)
 }
 
 /// A seed chunk's value (`EEPTGeneric<unsigned long>::mValue`).
@@ -437,7 +465,7 @@ impl ChunkKind {
                     }
                     ObjectKind::Effects => fx_world::save_effects(
                         owner,
-                        fx_world::manager_in(object),
+                        fx_world::manager_in(object).as_deref(),
                         file,
                         SaveVersion::new(major, minor),
                         world,
@@ -496,7 +524,7 @@ impl ChunkKind {
                         load_scenario_manager(scenario(object), file, (major, minor), destination.source, world)
                     }
                     ObjectKind::Effects => fx_world::load_effects(
-                        fx_world::manager_in(object),
+                        fx_world::manager_in(object).as_deref(),
                         file,
                         SaveVersion::new(major, minor),
                         world,
@@ -512,13 +540,13 @@ impl ChunkKind {
 pub(crate) fn delete_handle(p: P, world: &mut ee_sim::World) {
     let Some(kind) = ChunkKind::of(p) else { return };
     match kind {
-        ChunkKind::Checksum => drop(super::take_boxed::<ChecksumChunk>(p)),
-        ChunkKind::Seed => drop(super::take_boxed::<SeedChunk>(p)),
-        ChunkKind::Camera => drop(super::take_boxed::<CameraChunk>(p)),
-        ChunkKind::Object(_) => super::take_boxed::<ObjectChunk>(p).release(world),
+        ChunkKind::Checksum => drop(take::<ChecksumChunk>(p)),
+        ChunkKind::Seed => drop(take::<SeedChunk>(p)),
+        ChunkKind::Camera => drop(take::<CameraChunk>(p)),
+        ChunkKind::Object(_) => take::<ObjectChunk>(p).release(world),
         ChunkKind::Players => super::persist_parts::delete_players(p),
-        ChunkKind::World => drop(super::take_boxed::<WorldChunk>(p)),
-        ChunkKind::Multiplayer => drop(super::take_boxed::<MultiplayerChunk>(p)),
+        ChunkKind::World => drop(take::<WorldChunk>(p)),
+        ChunkKind::Multiplayer => drop(take::<MultiplayerChunk>(p)),
         ChunkKind::Calamities => super::persist_parts::delete_calamities(p),
     }
 }
@@ -810,7 +838,7 @@ mod tests {
             }
         });
         // nested reads of one chunk are the same shared object
-        assert!(std::ptr::eq(chunk::<SeedChunk>(seed), chunk::<SeedChunk>(seed)));
+        assert!(Arc::ptr_eq(&chunk::<SeedChunk>(seed), &chunk::<SeedChunk>(seed)));
         assert_eq!(with_checksum(checksum, |set| set.entries.len()), 1000);
         assert_eq!(camera_value(camera).x, 499.0);
         assert_eq!((tag_of(checksum), tag_of(seed)), (PS_TAG_CHECKSUM as i32, PS_TAG_SEED as i32));

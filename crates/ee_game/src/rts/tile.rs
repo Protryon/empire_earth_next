@@ -20,25 +20,22 @@ pub trait TileCpp {
 }
 
 #[cfg(not(test))]
-fn tile_mut<'a>(tile: usize) -> &'a mut ee_sim::world::Tile {
-    crate::gamecpp::records::at_head_mut(tile, 0)
-}
-
+use crate::gamecpp::global_objects::{edit_tile, with_tile};
 /// The calls [`TileCpp`] answers in Rust over [`ee_sim::world::Tile`], the C++ file through
 /// [`CppFile`], and the dump's lines through the game's shared file writer.
 #[cfg(not(test))]
 impl TileCpp for ee_base::seam::Live {
     fn terrain_type(&mut self, tile: usize) -> i32 {
-        tile_mut(tile).terrain_type() as i32
+        with_tile(tile, |t| t.terrain_type() as i32)
     }
     fn visibility_word(&mut self, tile: usize, index: usize) -> u32 {
-        tile_mut(tile).visibility_words()[index]
+        with_tile(tile, |t| t.visibility_words()[index])
     }
     fn height(&mut self, tile: usize) -> f32 {
-        tile_mut(tile).height
+        with_tile(tile, |t| t.height)
     }
     fn set_height(&mut self, tile: usize, value: f32) {
-        tile_mut(tile).height = value;
+        edit_tile(tile, |t| t.height = value);
     }
     fn read_float(&mut self, file: FileHandle, out: &mut f32) -> i32 {
         ee_base::fs::FsFile::read_f32(&mut { file }).store_in(out)
@@ -49,20 +46,25 @@ impl TileCpp for ee_base::seam::Live {
     fn read_visibility(&mut self, tile: usize, file: FileHandle, bytes: &u32) -> i32 {
         let mut buf = vec![0u8; *bytes as usize];
         let status = file.read_text(&mut buf).code();
-        let words = tile_mut(tile).visibility_words_mut();
-        let (chunks, _) = buf.as_chunks::<4>();
-        for (dst, chunk) in words.iter_mut().zip(chunks) {
-            *dst = u32::from_le_bytes(*chunk);
-        }
+        edit_tile(tile, |t| {
+            let words = t.visibility_words_mut();
+            let (chunks, _) = buf.as_chunks::<4>();
+            for (dst, chunk) in words.iter_mut().zip(chunks) {
+                *dst = u32::from_le_bytes(*chunk);
+            }
+        });
         status as i32
     }
     fn write_visibility(&mut self, tile: usize, file: FileHandle, bytes: &u32) -> i32 {
-        let words = tile_mut(tile).visibility_words();
-        let mut buf = Vec::with_capacity(*bytes as usize);
-        for &w in words {
-            buf.extend_from_slice(&w.to_le_bytes());
-        }
-        buf.truncate(*bytes as usize);
+        let buf = with_tile(tile, |t| {
+            let words = t.visibility_words();
+            let mut buf = Vec::with_capacity(*bytes as usize);
+            for &w in words {
+                buf.extend_from_slice(&w.to_le_bytes());
+            }
+            buf.truncate(*bytes as usize);
+            buf
+        });
         let status = file.write_text(&buf).code();
         status as i32
     }

@@ -1,7 +1,6 @@
 //! The map and media records used by a single random map attempt.
-use super::db_media::{self, EeGameCliff};
+use super::db_media;
 use super::map_more as mx;
-use super::records as rec;
 use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
 use ee_base::ustring::UString;
@@ -217,16 +216,7 @@ impl RmapWorld<'_> {
             .collect()
     }
     fn cliff_names(&self) -> Vec<(Vec<u8>, i32)> {
-        (0..db_media::cliff_count())
-            .filter_map(|i| {
-                let p = db_media::cliff_get(i);
-                if p == 0 {
-                    return None;
-                }
-                let name = &rec::at_head_mut::<EeGameCliff>(p, 0).members.mName;
-                Some((script_name(Some(name).filter(|s| s.is_allocated())?.text_bytes())?, i as i32))
-            })
-            .collect()
+        (0..db_media::cliff_count()).filter_map(|i| Some((script_name(&db_media::cliff_name(i)?)?, i as i32))).collect()
     }
 }
 

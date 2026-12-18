@@ -323,10 +323,7 @@ fn loaded_state(r: &mut Record, k: P) {
         crate::gamecpp::records::calamity_links(k).mRectangle,
         crate::gamecpp::records::calamity_links(k).mTargetLocation,
         crate::gamecpp::records::calamity_links(k).mShakeLocation,
-        *super::records::at_head_mut::<ee_sim::records::EeCalamityFields>(
-            crate::gamecpp::records::cal_fields(k) as P,
-            0,
-        ),
+        super::records::calamity_fields(k),
     );
     for v in [rect.left, rect.top, rect.right, rect.bottom, at.x, at.y, at.z, shake.x, shake.y, shake.z] {
         r.f32(v);
@@ -549,10 +546,7 @@ fn unit_id(u: P, sim_world: &ee_sim::World) -> u32 {
 /// The calamity's numeric state (no pointers: whether the units are set, and their ids).
 fn calamity_state(r: &mut Record, k: P, sim_world: &ee_sim::World) {
     let (f, at, shake, tile, handle) = (
-        *super::records::at_head_mut::<ee_sim::records::EeCalamityFields>(
-            crate::gamecpp::records::cal_fields(k) as P,
-            0,
-        ),
+        super::records::calamity_fields(k),
         crate::gamecpp::records::calamity_links(k).mTargetLocation,
         crate::gamecpp::records::calamity_links(k).mShakeLocation,
         super::records::cal_tile(k),
@@ -667,7 +661,7 @@ fn start_state(_owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record
     r.u32(count as u32);
     r.i32(next_id);
     let effects = super::fx_world::current(sim_world);
-    r.u32(effects.map_or(0, |m| m.count(false)));
+    r.u32(effects.as_ref().map_or(0, |m| m.count(false)));
     r.u32(effects.map_or(0, |m| m.count(true)));
 }
 
@@ -903,7 +897,7 @@ fn helper_state(
     r.f32(f.mTimeSinceLastSpread);
     r.f32(f.mTimeSinceLastUpdate);
     let k = helper.calamity as P;
-    let fields = (k != 0).then(|| super::records::ref_of(super::records::cal_fields(k)));
+    let fields = (k != 0).then(|| super::records::calamity_fields(k));
     r.f32(fields.map_or(0., |f| f.mTimeElapsedSinceLastUpdate));
     r.f32(fields.map_or(0., |f| f.mDiscreteUpdateTime));
     r.u32(helper.units.len() as u32);

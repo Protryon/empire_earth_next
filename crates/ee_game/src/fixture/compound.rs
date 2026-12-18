@@ -285,9 +285,11 @@ pub(super) fn run(
             crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mPatrolGroup, sim_world)
                 .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
         }
-        Op::FxTownPatrolGroup => {
-            gc::records::town(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
-        }
+        Op::FxTownPatrolGroup => sim_world
+            .towns()
+            .get(c.h)
+            .and_then(|obj| obj.town.mPatrolGroup)
+            .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxCommsValue => {
             use ee_net::net::ffi_comms::EeNetCommsField as N;
             use ee_net::net::ffi_server::EeNetSvGet as S;

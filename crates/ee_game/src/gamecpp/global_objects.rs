@@ -27,15 +27,12 @@ pub const EE_GAME_SIZE_gWorld: usize = 3712;
 pub const EE_GAME_SIZE_gTechTree: usize = 88;
 pub const EE_GAME_SIZE_gPathManager: usize = 16;
 pub const EE_GAME_SIZE_gGameState: usize = 1680;
-pub const EE_GAME_SIZE_gAmbientSoundManager: usize = 128;
 pub const EE_GAME_SIZE_gCampaignAOCRoman: usize = 8;
 pub const EE_GAME_SIZE_gCampaignAOCPacific: usize = 8;
 pub const EE_GAME_SIZE_gCampaignAOCAsian: usize = 8;
 pub const EE_GAME_SIZE_gCampaignEEDemo: usize = 8;
 pub const EE_GAME_SIZE_gCampaignEELearning: usize = 8;
 pub const EE_GAME_SIZE_gU52A280: usize = 8;
-pub const EE_GAME_SIZE_gGraphicsThreadName: usize = 8;
-pub const EE_GAME_SIZE_gDataPreLoadingThreadName: usize = 8;
 
 /// An object's storage: zeroed bytes, aligned to 16 (a compiler assumes that alignment for a global object of 16
 /// bytes or more: clang's movaps on the session's members).
@@ -82,15 +79,12 @@ ee_objects! {
     #[cfg(test)]
     gPathManager: EE_GAME_SIZE_gPathManager;
     gGameState: EE_GAME_SIZE_gGameState;
-    gAmbientSoundManager: EE_GAME_SIZE_gAmbientSoundManager;
     gCampaignAOCRoman: EE_GAME_SIZE_gCampaignAOCRoman;
     gCampaignAOCPacific: EE_GAME_SIZE_gCampaignAOCPacific;
     gCampaignAOCAsian: EE_GAME_SIZE_gCampaignAOCAsian;
     gCampaignEEDemo: EE_GAME_SIZE_gCampaignEEDemo;
     gCampaignEELearning: EE_GAME_SIZE_gCampaignEELearning;
     gU52A280: EE_GAME_SIZE_gU52A280;
-    gGraphicsThreadName: EE_GAME_SIZE_gGraphicsThreadName;
-    gDataPreLoadingThreadName: EE_GAME_SIZE_gDataPreLoadingThreadName;
     // "2002.8.17.v1.00" (was Empire Earth.cpp's UWideString gGameVersion)
     gGameVersion: EE_GAME_SIZE_gU530BC8;
 }
@@ -410,6 +404,8 @@ impl Drop for RecordAccess {
 }
 
 thread_local! {
+    static MAP_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static STRINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
@@ -421,6 +417,38 @@ thread_local! {
 }
 
 /// gGamePreferences.mSettings' plain members.
+// Legacy map callbacks run during the lifetime of the map published by the
+// world. A tile belongs to that same map, so both access paths share a lock.
+// Do not carry a handle across world replacement or call game code while editing.
+static MAP_RECORDS: RecordLock = RecordLock::new("map and tile records", &MAP_HELD);
+pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R) -> R {
+    read_record(&MAP_RECORDS, m, 0, read)
+}
+pub(crate) fn edit_map<R>(m: usize, edit: impl FnOnce(&mut ee_sim::world::Map) -> R) -> R {
+    edit_record(&MAP_RECORDS, m, 0, edit)
+}
+pub(crate) fn with_tile<R>(tile: usize, read: impl FnOnce(&ee_sim::world::Tile) -> R) -> R {
+    read_record(&MAP_RECORDS, tile, 0, read)
+}
+pub(crate) fn edit_tile<R>(tile: usize, edit: impl FnOnce(&mut ee_sim::world::Tile) -> R) -> R {
+    edit_record(&MAP_RECORDS, tile, 0, edit)
+}
+static STRINGS: RecordLock = RecordLock::new("legacy string operations", &STRINGS_HELD);
+pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut UWideStringM) -> R) -> R {
+    edit_record(&STRINGS, address, 0, f)
+}
+pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut UString) -> R) -> R {
+    edit_record(&STRINGS, address, 0, f)
+}
+pub(super) fn default_fields() -> EeAppSettingsFields {
+    read_record(&SETTINGS, default_settings(), 0, |s: &EeAppSettingsFields| *s)
+}
+pub(super) fn rasterizer_name() -> UString {
+    read_record(&SETTINGS, settings_addr(), SET_RASTERIZER_NAME, UString::clone)
+}
+pub(super) fn set_rasterizer_name(bytes: &[u8]) {
+    edit_record(&SETTINGS, settings_addr(), SET_RASTERIZER_NAME, |s: &mut UString| s.assign_bytes(bytes))
+}
 static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
 /// the session's `RTSWorld` record.
 static WORLD_RTS: RecordLock = RecordLock::new("the session's RTSWorld record", &WORLD_RTS_HELD);
@@ -852,7 +880,7 @@ pub(crate) fn delete_game_options(ptr: usize) {
     let mut opts = super::take_boxed::<GameOptionsM>(ptr);
     let lock = opts.mLock as usize;
     if lock != 0 {
-        drop(super::take_boxed::<ee_base::ts::ReadWriteLock>(lock));
+        super::LOCKS.remove(lock);
     }
     super::wstr::free_wide(&mut opts.mCampaignName);
     super::wstr::free_wide(&mut opts.mScenarioName);
@@ -975,9 +1003,6 @@ pub(crate) unsafe fn init_globals(
     ] {
         slot.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(text.as_bytes()));
     }
-    for (slot, text) in [(&gGraphicsThreadName, "Graphics"), (&gDataPreLoadingThreadName, "DataPreLd")] {
-        slot.as_mut_ptr().cast::<UString>().write(UString::from_bytes(text.as_bytes()));
-    }
 }
 
 /// The C++ class each storage holds, as build/clang/layout.json names it (the tests).
@@ -989,7 +1014,6 @@ fn class_of(object: &str) -> &'static str {
         "gGameState" => "EEGameState",
         "gWorld" => "EEWorld",
         "gTechTree" => "EETechTree",
-        "gAmbientSoundManager" => "EEAmbientSoundManager",
         _ => "",
     }
 }

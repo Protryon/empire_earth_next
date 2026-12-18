@@ -164,14 +164,14 @@ pub fn ee_gamecpp_calamity_io(
 ) -> i32 {
     let c = calamity as P;
     let mut io = CalamityIoCtx { db, calamity: c, file: Pf(file), loading };
-    let fields = super::records::ref_mut(crate::gamecpp::records::cal_fields(c));
+    let fields = super::records::calamity_fields(c);
     if loading {
-        let mut f = *fields;
+        let mut f = fields;
         let result = ee_sim::tech::calamity_record::load(&mut io, &mut f);
-        *fields = f;
+        super::records::edit_calamity(c, |h| h.fields = f);
         result
     } else {
-        let f = *fields;
+        let f = fields;
         ee_sim::tech::calamity_record::save(&mut io, &f, sim_world)
     }
 }

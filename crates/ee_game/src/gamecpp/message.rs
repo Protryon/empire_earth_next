@@ -249,12 +249,12 @@ pub(crate) fn civ_upgrades_requested(
             Ffi.civf_strings_clear();
             Ffi.civf_text_clear();
             Ffi.civf_refuse_format();
-            let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
+            let format = super::wstr::bytes(scratch(S::kScratchCFFormat) as usize);
             let names = [refusal.requester.as_slice(), name.as_ref(), refusal.local.as_slice()];
             use crate::editor::editor_selt::{c_format, EeScreensSeltArg};
             let args: Vec<EeScreensSeltArg> = names.into_iter().map(EeScreensSeltArg::Text).collect();
             let text = c_format(&format, &args);
-            super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
+            super::wstr::assign(scratch(S::kScratchCFText) as usize, &text);
             Ffi.civf_chat_type();
             Ffi.civf_chat();
             refusal.finish(owner, sim_world);

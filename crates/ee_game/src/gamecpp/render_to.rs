@@ -295,7 +295,7 @@ pub(crate) fn render_to(
         let mut transformation = world_transformation(sim_world);
         let orientation = transformation.orientation();
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
-        let map = *super::map::rts(super::map::map_in(sim_world));
+        let map = super::map::rts(super::map::map_in(sim_world));
         let aspect = map.mL195610 as f64 / map.mL195614 as f64;
         if aspect > RT_ONE {
             capture.width = (capture.width as f64 / (aspect * cos)) as i32;

@@ -24,19 +24,19 @@ pub struct EeRtsMouseFields {
 /// The live mouse's cursor state (its owner's, `ge_direct::live_mouse`): None before the mouse is made and after it
 /// is deleted.
 #[cfg(not(test))]
-pub fn signals() -> Option<&'static MouseSignals> {
-    super::ge_direct::live_mouse().map(|m| &*m.signals)
+pub fn signals() -> Option<Arc<MouseSignals>> {
+    super::ge_direct::mouse_signals()
 }
 
 // the test builds make no mouse
 #[cfg(test)]
-pub fn signals() -> Option<&'static MouseSignals> {
+pub fn signals() -> Option<Arc<MouseSignals>> {
     None
 }
 
 /// `f` on the live mouse's cursor state (None: no mouse).
 pub fn with<T>(f: impl FnOnce(&MouseSignals) -> T) -> Option<T> {
-    signals().map(f)
+    signals().as_deref().map(f)
 }
 
 /// `gMouse->mPosition` (the origin without a mouse).

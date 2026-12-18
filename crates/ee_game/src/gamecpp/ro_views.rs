@@ -17,6 +17,7 @@ use ee_render::gfx::rfil;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
 use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
 use ee_render::renderer::terrain_state::TerrainRender;
+#[cfg(not(test))]
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
@@ -156,11 +157,13 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
 fn gs_tile_water(x: u32, y: u32) -> i32 {
-    let terrain = snapshot().terrain();
-    if !terrain.is_valid_tile(x, y) {
-        return -1;
-    }
-    terrain.tile(x, y).water_info as i32
+    let key = snapshot().map;
+    crate::rts::map::read_terrain(key, |terrain| {
+        if !terrain.is_valid_tile(x, y) {
+            return -1;
+        }
+        terrain.tile(x, y).water_info as i32
+    })
 }
 
 fn gs_effects(g: &mut System) {
@@ -261,12 +264,12 @@ pub fn terrain_frame_starting(
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let published = super::records::PublishedWorld::from_world(sim_world);
     let map = published.map;
-    let dimensions = *super::map::rts(map);
+    let dimensions = super::map::rts(map);
     let frame = EeGfxTerrainFrame {
         time_of_day,
         size: dimensions.mSize,
         width: dimensions.mL195614,
-        space_map: crate::rts::map::terrain(map).is_space_map(),
+        space_map: super::map::terrain_in(sim_world).is_space_map(),
         cloud_offset,
         media: te_media(),
     };
@@ -278,18 +281,14 @@ pub fn terrain_frame_starting(
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
         super::render_object::terrain_setup(g, owner, camera, sim_world);
         let all_seen = super::records::presented_player(current).rts.mSeesAll || camera.free();
-        owner.terrain_views.write(map).update_fog_of_war(crate::rts::map::terrain(map), all_seen);
-        crate::rts::map::map(map)
-            .tile_runs
-            .as_slice()
-            .iter()
-            .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
-            .collect()
+        let live = sim_world.map_by_handle(map as u64).expect("frame map");
+        owner.terrain_views.write(map).update_fog_of_war(&live.terrain, all_seen);
+        live.tile_runs.as_slice().iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect()
     };
     snapshot().grid_runs = runs;
     sn_take_terrain(map);
     #[cfg(not(test))]
-    te_terrain_frame(g, &frame, &owner.terrain_views.read(map), map);
+    te_terrain_frame(g, &frame, &owner.terrain_views.read(map), super::map::terrain_in(sim_world));
 }
 
 /// The texture pack's file and load a loaded texture's first frame was decoded from (owner-approved 2026-12-10), for
@@ -365,7 +364,7 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
 /// window's fog of war and ripple, the visible plan's polygons material by
 /// material with their textures.
 #[cfg(not(test))]
-fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRender, map: usize) {
+fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRender, terrain: &TerrainField) {
     use ee_render::renderer::terrain::{
         corners_by_material, grid_corners, grid_line_corners, highlight_corners, material_order, plan_polygons,
         plan_window, LineDraw, TerrainDraw, TerrainPoints, TerrainSampler,
@@ -374,7 +373,7 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
     if g.renderer().frame_mut().is_none() {
         return;
     }
-    let terrain = crate::rts::map::terrain(map);
+
     // the materials' textures by name, with their loads (read outside the renderer)
     let map: Vec<(Option<PassFile>, u32)> = mesh
         .material_map_in_order()
@@ -653,13 +652,6 @@ pub(crate) struct Snapshot {
     grid_runs: Vec<[i32; 4]>,
 }
 
-impl Snapshot {
-    /// The frame's map's terrain.
-    fn terrain(&self) -> &'static TerrainField {
-        crate::rts::map::terrain(self.map)
-    }
-}
-
 /// The frame's snapshot (graphics thread only).
 pub(crate) fn snapshot() -> MutexGuard<'static, Snapshot> {
     static SNAPSHOT: OnceLock<Mutex<Snapshot>> = OnceLock::new();
@@ -690,13 +682,17 @@ pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>) {
     s.camera_pitch = pitch;
     s.in_cinematic = cinematic;
     s.map = map;
-    s.space_map = map != 0 && crate::rts::map::terrain(map).is_space_map();
+    s.space_map = map != 0 && crate::rts::map::read_terrain(map, |t| t.is_space_map());
 }
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
 /// opacity erases the element; the others are kept in that order) and the editor's brush highlight.
 fn sn_take_terrain(map: usize) {
-    let colored = if map == 0 { Vec::new() } else { crate::rts::map::map(map).colored_rectangle_snapshot() };
+    let colored = if map == 0 {
+        Vec::new()
+    } else {
+        super::global_objects::with_map(map, |map| map.colored_rectangle_snapshot())
+    };
     let mut brush = None;
     if !crate::ui_runtime::ui_objects::editor_form().is_null() {
         let r = super::gfxops_direct::brush_rectangle();
