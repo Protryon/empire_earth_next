@@ -42,9 +42,11 @@ pub const EE_SCREENS_OP_CH_KEYBOARD_EVENT: u32 = 0x246; // (code) SetFormKeyboar
 pub const EE_SCREENS_OP_CH_KEYBOARD_CAPTURED: u32 = 0x247; // -> GetIsKeyboardCaptured
 pub const EE_SCREENS_OP_CH_TAB_STOP: u32 = 0x248; // (stop) SetTabStop
 pub const EE_SCREENS_GAME_CH_CLOSE: u32 = 0x249; // -> CloseForm(the main game form)
+#[cfg(test)]
 pub const EE_SCREENS_OP_CH_MOUSE_INSIDE: u32 = 0x24a; // -> the form's rectangle holds its mouse location
 pub const EE_SCREENS_GAME_CH_CHEATS: u32 = 0x24b; // -> gWorld's cheats enabled
 pub const EE_SCREENS_GAME_CL_COUNT: u32 = 0x24d; // -> the chat log's entries
+#[cfg(test)]
 pub const EE_SCREENS_GAME_CL_UNPAUSE: u32 = 0x250; // gWorld.UnpauseGame()
 /// Texts in (ee_screenscpp_text) and out (ee_screenscpp_put_text).
 pub const EE_SCREENS_TEXT_CH_CHEAT: u32 = 0x75; // put: the cheat parser; its code (if any) to the local input

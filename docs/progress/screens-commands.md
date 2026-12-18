@@ -82,3 +82,13 @@ Save requests use a FIFO of `PendingMessage` owners shared with the network inpu
 The server queue now resides on its worker. The global address-indexed queue map has been removed. The existing reentrant server lock protects batch framing. Inside it, a worker-local mutex covers one push, pop or close. Closing takes the remaining queue in one operation. Message release happens outside the queue mutex. Late server inputs transfer their reference to the closed queue, which releases it immediately. Late direct save requests retain nothing after shutdown removes the save lock.
 
 The tests `late_server_input_releases_its_reference_without_reaching_a_new_queue` and `delayed_save_callback_cannot_reopen_a_retired_queue` cover delayed work and independent sessions. Scheduler tests exercise the real worker fields, including partial loads and the ten saved fields. Network and file calls still have test adapters.
+
+## Options and save/load game effects
+
+The in-game options controller now makes ten calls through eight named `OptionsHost` methods. The save/load controller makes seven calls through five named `SaveLoadHost` methods. Both hosts post events through the same helper. These 17 sites bypass the former game dispatcher. Navigation, model controls, text and game-view queries retain their existing adapters. The retired effect numbers are available only to test replay.
+
+Opening the options form pauses the game. After the first communications tick the host posts a user-pause action, while a client sends a pause request. Returning to the editor uses the active UI's session for the physics stop message. Play Scenario posts once before switching forms. Cancel restores the saved main form, queuing a resume only when the user has not explicitly paused.
+
+A running host sends the pending save to players. The editor and pre-game forms post a local save action. Existing files still require confirmation. Completion can dispatch another event inside the save call, so the controller releases the saved-state mutex before handing off work.
+
+The options and save/load golden drivers exercise the typed methods directly against their original 2,000-case recordings. The iced pause-menu host also checks that opening the form requests a pause. Focused test filters are `main_game_options`, `save_load` and `pause_menu`.

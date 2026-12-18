@@ -1,11 +1,6 @@
-//! The load and save screens whole: the in-game save screen (form 3) and load screen (form 4), the single player
-//! load screen (form 13) and the scenario load screen (form 20); the original `EEUIESaveLoadEvents.cpp`,
-//! `EEUIESinglePlayerLoadEvents.cpp` and `EEUIEScenarioLoadEvents.cpp` (and `EEUIESPLECancel` of `EEUIManager.cpp`)
-//! over a host ([`SaveLoadHost`]) whose methods are each one toolkit or game call (`UI Events/EEScreens.cpp`).
-//!
-//! The original events were parametric (a file extension and a directory, given by their creators); each pair they
-//! were ever made with is a code of its own here (the saved games' or the scenarios'). The one state is the save
-//! screen's "saved" flag (a save was handed on: the button is ignored until the screen opens again).
+//! In-game save and load forms, single-player saves and scenario selection.
+//! Once a pending save is handed off, subsequent presses are ignored until
+//! the save form activates again. Save completion can arrive synchronously.
 
 use std::sync::Mutex;
 
@@ -52,17 +47,22 @@ pub const EE_SCREENS_SCL_DELETE: u32 = 0x1405;
 
 pub const EE_SCREENS_OP_SWAP_FORM: u32 = 0x170; // (form) the manager's SwapForm
 pub const EE_SCREENS_OP_CURRENT_FORM_IS: u32 = 0x171; // (form) -> the manager's current form is it
+#[cfg(test)]
 pub const EE_SCREENS_OP_POST_EVENT: u32 = 0x172; // (code) gUserInterface->PostEvent(the code's event, NULL)
 pub const EE_SCREENS_OP_FORM_LIST_SELECTED: u32 = 0x173; // (form + 1 or 0: the event's, control) -> the selection, MAX: none
 pub const EE_SCREENS_GAME_FREE_CAMERA: u32 = 0x174; // -> gFreeCamera
 pub const EE_SCREENS_GAME_MULTIPLAYER_SESSION: u32 = 0x175; // -> gCommunications->GetIsMultiplayerSession()
 pub const EE_SCREENS_GAME_SCREEN_ACTIVE: u32 = 0x176; // -> gGameScreenActive
 pub const EE_SCREENS_GAME_IN_EDITOR: u32 = 0x177; // -> the manager's mInScenarioEditor
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PAUSE_SERVER: u32 = 0x178; // the local server, when running: PauseGame, the pause posted
 pub const EE_SCREENS_GAME_CTS_PROCESSED: u32 = 0x179; // -> gCommunications->GetNumberOfCTsProcessedInPhysics()
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SAVE_SEND: u32 = 0x17a; // the pending save message to every player (then SL_SAVED)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SAVE_POST: u32 = 0x17b; // the pending save action posted (then SL_SAVED)
 pub const EE_SCREENS_GAME_SAVED_MAIN_FORM: u32 = 0x17c; // -> gSavedMainGameForm is set
+#[cfg(test)]
 pub const EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM: u32 = 0x17d; // OpenForm(gSavedMainGameForm)
 /// Texts (ee_screenscpp_text / _put_text); `a\0b` joins a put's two texts.
 pub const EE_SCREENS_TEXT_SAVED_EXTENSION: u32 = 0x40; // gSavedGameExtension
@@ -123,6 +123,12 @@ pub struct SaveLoad {
 
 /// The toolkit's and the game's calls the load and save screens make. Texts are the game's UTF-8 bytes.
 pub trait SaveLoadHost {
+    fn pause_server(&mut self);
+    fn send_save_request(&mut self, world: &mut ee_sim::World);
+    fn post_save_action(&mut self, world: &mut ee_sim::World);
+    fn open_saved_main_form(&mut self, world: &mut ee_sim::World);
+    fn post_event(&mut self, event: u32, world: &mut ee_sim::World);
+
     #[cfg(not(test))]
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
     #[cfg(test)]
@@ -136,7 +142,7 @@ pub trait SaveLoadHost {
         self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, world);
     }
 
-    /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
+    /// Toolkit controls, navigation and game-view queries.
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
     fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A text into the game; the host's answer.
@@ -279,7 +285,7 @@ fn save<H: SaveLoadHost>(host: &mut H, state: &Mutex<SaveLoad>, scenario: bool, 
                 let text = host.string(SL_IDS_FILE_ALREADY_EXISTS, sim_world);
                 host.put_text(EE_SCREENS_TEXT_SAVE_QUESTION, 0, &text, sim_world);
             } else {
-                host.call(EE_SCREENS_GAME_SAVE_SEND, 0, 0, 0, sim_world);
+                host.send_save_request(sim_world);
             }
         }
     } else {
@@ -289,7 +295,7 @@ fn save<H: SaveLoadHost>(host: &mut H, state: &Mutex<SaveLoad>, scenario: bool, 
             let text = host.string(SL_IDS_FILE_ALREADY_EXISTS, sim_world);
             host.put_text(EE_SCREENS_TEXT_SAVE_QUESTION, 1, &text, sim_world);
         } else {
-            host.call(EE_SCREENS_GAME_SAVE_POST, 0, 0, 0, sim_world);
+            host.post_save_action(sim_world);
         }
     }
 }
@@ -337,7 +343,7 @@ pub fn dispatch<H: SaveLoadHost>(
                     host.call(crate::menu::menus::EE_SCREENS_OP_POP, 0, 0, 0, sim_world);
                 }
                 host.call(EE_SCREENS_OP_SWAP_FORM, SL_FORM_LOAD, 0, 0, sim_world);
-                host.call(EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
+                host.pause_server();
                 let name = last_name(host, sim_world);
                 fill(host, SL_FORM_LOAD, SL_LIST, event == EE_SCREENS_SL_LOAD_SCREEN_SCENARIO, &name, sim_world);
             }
@@ -350,7 +356,7 @@ pub fn dispatch<H: SaveLoadHost>(
             } else {
                 host.call(crate::menu::menus::EE_SCREENS_OP_PUSH, SL_FORM_SAVE, 0, 0, sim_world);
             }
-            host.call(EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
+            host.pause_server();
             let name = last_name(host, sim_world);
             fill(host, SL_FORM_SAVE, SL_LIST, event == EE_SCREENS_SL_SAVE_SCREEN_SCENARIO, &name, sim_world);
             state.lock().unwrap().saved = false;
@@ -369,10 +375,10 @@ pub fn dispatch<H: SaveLoadHost>(
             host.close_screen(sim_world);
         }
         EE_SCREENS_SPL_OPEN => {
-            host.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SPL_LOAD_SCREEN, 0, 0, sim_world);
+            host.post_event(EE_SCREENS_SPL_LOAD_SCREEN, sim_world);
         }
         EE_SCREENS_SCL_OPEN => {
-            host.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SCL_LOAD_SCREEN, 0, 0, sim_world);
+            host.post_event(EE_SCREENS_SCL_LOAD_SCREEN, sim_world);
         }
         EE_SCREENS_SPL_LOAD_SCREEN => {
             let name = last_name(host, sim_world);
@@ -402,7 +408,7 @@ pub fn dispatch<H: SaveLoadHost>(
         }
         EE_SCREENS_SCL_CANCEL => {
             if host.call(EE_SCREENS_GAME_SAVED_MAIN_FORM, 0, 0, 0, sim_world) != 0 {
-                host.call(EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0, sim_world);
+                host.open_saved_main_form(sim_world);
             } else {
                 host.call(crate::menu::menus::EE_SCREENS_OP_POP, 0, 0, 0, sim_world);
             }

@@ -8,7 +8,7 @@
 //!
 //! - `V <op> <a> <b> -> <answer>`: a read view op (`game_view::op`);
 //! - `T <which> <arg> -> "<text>"`: a read view text (`game_view::text`; bytes outside printable ASCII as `\xNN`);
-//! - `C <op> <a> <b> <c> <d> -> <answer>`: a world read of the screens' C++ host ([`HOST_WORLD_OPS`]);
+//! - `C <op> <a> <b> <c> <d> -> <answer>`: a world query recorded by its controller;
 //! - `HK <aircraft> <records>`, `DP <index> <record>`, `PH <record>`, `PR <index> <record>`: the hot keys' unit
 //!   snapshot, the diplomacy form's player, the post-game summary's history and record (their record fills);
 //! - `E <op> <i> <f> -> <i> <f> <answer>`: an editor tab host op among [`EDITOR_WORLD_OPS`] (`ee_screenscpp_sepl`,
@@ -22,12 +22,6 @@ use std::fmt::Write as _;
 
 use crate::editor::editor_players::*;
 use crate::editor::editor_unit::*;
-use crate::hud::main_game::{EE_SCREENS_GAME_MG_DIALOG_SHOWN, EE_SCREENS_GAME_MG_SELECTED_COMMAND};
-
-/// The screens' host ops that read the world (`ee_screenscpp_call`'s cases the views replace).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) const HOST_WORLD_OPS: [u32; 2] = [EE_SCREENS_GAME_MG_SELECTED_COMMAND, EE_SCREENS_GAME_MG_DIALOG_SHOWN];
-
 /// The editor tab hosts' ops that read (or read and write) the world, its players, units, classes and tech trees.
 pub(crate) const EDITOR_WORLD_OPS: [u32; 35] = [
     EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES,

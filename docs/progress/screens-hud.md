@@ -89,3 +89,16 @@ cargo test -p ee_game --lib hud::main_form_calls
 cargo test -p ee_game --lib hud::statistics
 cargo test -p ee_game --lib gamecpp::scenario_text
 ```
+
+## Main game event actions
+
+The [event controller](../../crates/ee_game/src/hud/main_game.rs) now requests 18 actions through named methods. The [live adapter](../../crates/ee_game/src/hud/main_game_ffi.rs) calls the shared helpers directly. It passes the original form key, including zero, for ghost cleanup, UI mode changes, entity group changes and the return to the editor. Media dumps, returning to the editor and the two camera actions resolve the active session owner at the call site. Actions reuse the event's world borrow.
+
+Behavior and formation changes read all nine selected commands before sending the action. Each read starts SGVW tracing before lookup and preserves the historical record, for example `C 566 2 0 0 0 -> 30`. A formation change sends the new formation, closes its menu, then hands the formation to the selected group. The first matching command button takes the new face.
+
+The [replay adapter](../../crates/ee_game/src/hud/main_game/replay.rs) keeps the historical operation numbers for recorded tests. Toolkit controls, game views and HUD messages still use their existing routes. The main event replay covers 2,000 cases. The camera replay covers formation selection. A focused test checks all nine reads, duplicate command slots and the SGVW record format.
+
+```sh
+cargo test -p ee_game --lib hud::main_game
+cargo test -p ee_game --lib input::camera
+```

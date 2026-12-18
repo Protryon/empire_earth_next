@@ -1,6 +1,5 @@
-//! The lobby's host over the C++ calls (`lobby_form.rs`; `UI Events/EEScreens.cpp`), its state and the functions the
-//! user interface thread calls (`EEUserInterface.cpp`'s posted lobby updates). The lobby's form (26) is model-backed
-//! (`setup_model.rs`): its controls are the iced runtime's model, its screen on the screen stack.
+//! The live lobby host applies setup controls to the iced model and sends
+//! game requests to typed helpers. Posted UI events update the same lobby.
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
@@ -11,16 +10,11 @@ use crate::lobby::lobby_form::*;
 use crate::lobby::setup_model::{check_label, ControlOp, LobbyAct, LobbyPage};
 
 use crate::menu::menus_ffi::Form;
-use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 
 use crate::ui_host::{game_calls, game_cpp::Ffi};
 
 /// The lobby's state (the UI thread's; locked only around its own reads and writes).
 static LOBBY: Mutex<LobbyForm> = Mutex::new(LobbyForm::new());
-
-/// The posted event that opens the lobby's form (the session's `OpenForm(kFormLobby)`: the top form swapped for it;
-/// the form is model-backed, so it has no form object to post).
-pub(crate) const EE_SCREENS_LE_OPEN_FORM: u32 = 0x1a28;
 
 /// The form's events' runs at most a call (a fired event may fire another).
 const FIRED_LIMIT: usize = 256;
@@ -73,18 +67,8 @@ pub(crate) fn set_open_event(event: u32) {
 }
 
 /// The session's `OpenForm(kFormLobby)`, posted to the UI thread (the form has no object to post).
-pub(crate) fn post_open(sim_world: &mut ee_sim::World) {
-    game_calls::call(
-        &mut Ffi,
-        0,
-        EE_SCREENS_OP_POST_EVENT,
-        EE_SCREENS_LE_OPEN_FORM,
-        0,
-        0,
-        0,
-        sim_world,
-        crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-    );
+pub(crate) fn post_open() {
+    crate::lobby::lobby_calls::post_open(&mut Ffi);
 }
 
 /// The single player server's `Push(kFormLobby)`: at once, as the manager's push was (the server's lobby updates
@@ -133,7 +117,7 @@ pub(crate) fn run_setup(command: Command, sim_world: &mut ee_sim::World) {
     }
 }
 
-/// Setup controls live in LobbyControls. The load screen and shared game operations use
+/// Setup controls live in LobbyControls. The load screen and shared reads use
 /// the common screen host without a toolkit form or entity.
 pub(crate) struct LobbyFormHost {
     game: Form,
@@ -156,7 +140,7 @@ impl LobbyHost for LobbyFormHost {
         }
     }
 
-    fn call(&mut self, form: u32, request: crate::lobby::lobby_form::LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
+    fn call(&mut self, form: u32, request: LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
         if request == LobbyCall::BootFree {
             self.boot = None;
             return 0;
@@ -178,7 +162,10 @@ impl LobbyHost for LobbyFormHost {
                 return crate::iced_ui::with_lobby(|m| m.apply(control_op));
             }
         }
-        let (op, [a, b, c, d]) = request.host_fields();
+        if let Some(result) = crate::lobby::lobby_calls::game_call(&mut Ffi, request, sim_world) {
+            return result;
+        }
+        let (op, [a, b, c, d]) = request.form_fields().expect("remaining lobby form operation");
         self.game.op(op, a, b, c, d, sim_world)
     }
     fn close_form(&mut self) {

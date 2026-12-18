@@ -1,7 +1,9 @@
 //! Unit tests (Levels 1–3) for the iced Scenario Intro / Briefing / Hints dialog (form 19).
 
 use super::*;
-use crate::menu::scenario_screens::scenario_intro_event_for;
+use crate::menu::scenario_screens::{
+    scenario_intro_event_for, EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND,
+};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 

@@ -51,3 +51,11 @@ The world, network and localized text queries still reach shared game services t
 The ten sliders and close button now issue typed commands. A drag carries its own range, and the same slider identifies both the selected sound and its value label. The adapter calls the sound methods with a native float and closes the top panel directly. This removes both debug sound operations from the shared dispatcher. The game still keeps the selected sound in its existing scratch storage.
 
 Queued events and the 2,000-case replay use the numeric decoder. A queued adjustment without a slider keeps its failure result and leaves the volume unchanged. The legacy label IDs now live only in the replay. The adapter emits the original SGVW lookup line for trace comparisons. Run `cargo test -p ee_game --lib debug_sound` to check the replay, all ten host sound lookups, missing selections and iced controls.
+
+## Milestone 3 — Settings engine actions
+
+The settings controller uses named methods for all 51 former numeric calls. The iced controls and text readers implement `SettingsHost`. The controller also requires `SettingsActions`, which covers preview, cancellation, display changes, sound tests and saving preferences. The live session calls 17 typed `ui_host::game_calls` helpers directly. Music volume and mouse sensitivity travel as floats. Resizing uses the current event's world. Random seeding and drawing remain separate operations.
+
+The controller no longer packs argument words. The existing game-view adapter still converts mixer and conductor levels to and from bits for traced audio calls. Display and rasterizer notifications still use the UI signal handler. Text queries and queued control event IDs remain shared. The session retains the graphics and effects handles captured when the event began.
+
+Only the test driver reconstructs the former settings engine calls for comparison with the historical trace. The replay covers 2,000 cases across all 19 event codes. Run `cargo test -p ee_game --lib settings` for controller replay, control tables, visibility, tab interaction and layout checks.

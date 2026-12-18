@@ -5,8 +5,7 @@
 //! manager (`EEUISCIFormManager`: the media strings and files) stay the game's, behind the host; the one state here is
 //! the intro's briefing sound.
 //!
-//! Every call names its form (the original used the event's form or the manager's by id: the same form in the game;
-//! the intro's posted events have no form).
+//! Control calls name their form. Intro events are posted without a form.
 
 use std::sync::Mutex;
 
@@ -17,10 +16,13 @@ use crate::menu::custom_campaign::{
     EE_SCREENS_OP_FORM_LIST_SELECTION, EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_ERROR,
     EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, EE_SCREENS_TEXT_FORM_LIST_APPEND, EE_SCREENS_TEXT_FORM_LIST_DATA,
 };
+#[cfg(test)]
+use crate::menu::menus::EE_SCREENS_GAME_SHOW_SINGLE_PLAYER;
 use crate::menu::menus::{
-    EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_TRIGGER, EE_SCREENS_TEXT_CAMPAIGN_LOAD,
-    EE_SCREENS_TEXT_CAMPAIGN_NAME, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_LABEL_LINES,
+    EE_SCREENS_OP_SHOW, EE_SCREENS_OP_TRIGGER, EE_SCREENS_TEXT_CAMPAIGN_LOAD, EE_SCREENS_TEXT_CAMPAIGN_NAME,
+    EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_LABEL_LINES,
 };
+#[cfg(test)]
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 use crate::menu::settings_form::{
     EE_SCREENS_GAME_MASTER_VOLUME, EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT,
@@ -68,23 +70,33 @@ pub const EE_SCREENS_OP_SLEEP: u32 = 0x186; // (ms) PlatSleep
 #[cfg(test)]
 pub const EE_SCREENS_OP_OPEN_MAIN_GAME_FORM: u32 = 0x187; // OpenForm(the manager's main game form)
 pub const EE_SCREENS_GAME_SI_FLAGS: u32 = 0x188; // -> the intro manager's flags (SI_FLAG_*)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_SET_FLAG: u32 = 0x189; // (flag, on) sets one
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_BLINK_OFF: u32 = 0x18a; // the intro manager's SetBlinking(false)
 pub const EE_SCREENS_GAME_SOUND_STOP: u32 = 0x18b; // (id) gSoundManager->Stop(id, false)
 pub const EE_SCREENS_GAME_SOUND_LATENCY: u32 = 0x18c; // (ms) gSoundManager->SetLatency
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_OPEN_MAP: u32 = 0x18d; // -> the intro manager's OpenMap()
                                                     // 0x18e: the original's OpenMovie (gone with the movies)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_OPEN_SOUND: u32 = 0x18f; // -> OpenSound()
                                                       // 0x190: the original's GetMovie and PostPlayMovie (gone with the movies)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_PLAY_SOUND: u32 = 0x191; // (id) GetSound, the briefing sound loaded and registered -> its id
 pub const EE_SCREENS_GAME_SI_MAP_BACKDROP: u32 = 0x192; // the form's map backdrop (-2) from GetMap, when it changed
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_GET_SCENARIO: u32 = 0x193; // -> GetScenario (the host keeps the spec)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_POST_LOAD: u32 = 0x194; // PostLoadSavedGame(that spec)
+#[cfg(test)]
 pub const EE_SCREENS_GAME_SI_START_GAME: u32 = 0x195; // (campaign) the options, a local server, start loading
+#[cfg(test)]
 pub const EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM: u32 = 0x196; // the campaign form manager's UpdateChecksum()
 pub const EE_SCREENS_GAME_CAMPAIGN_CHECKSUM: u32 = 0x197; // -> its mChecksum
 pub const EE_SCREENS_GAME_CS_MAP_BACKDROP: u32 = 0x198; // the campaign's background image as the form's backdrop
 pub const EE_SCREENS_GAME_DIFFICULTY: u32 = 0x199; // -> gDifficultyLevel
+#[cfg(test)]
 pub const EE_SCREENS_GAME_CS_SET_DIFFICULTY: u32 = 0x19a; // (level) the campaign's, the game's and the options'
 pub const EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET: u32 = 0x19b; // -> the campaign form manager's mAllScenariosOpen
 /// The intro manager's flags.
@@ -165,6 +177,91 @@ impl Default for ScenarioScreens {
 /// The toolkit's and the game's calls of the two forms. `form` names the form a call acts on. Texts are the game's
 /// UTF-8 bytes.
 pub trait ScenarioHost {
+    #[cfg(not(test))]
+    fn show_single_player(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn show_single_player(&mut self, world: &mut ee_sim::World) {
+        self.call(SC_FORM_SELECT, EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn update_campaign_checksum(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn update_campaign_checksum(&mut self, world: &mut ee_sim::World) {
+        self.call(SC_FORM_SELECT, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn set_campaign_difficulty(&mut self, level: i32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn set_campaign_difficulty(&mut self, level: i32, world: &mut ee_sim::World) {
+        self.call(SC_FORM_SELECT, EE_SCREENS_GAME_CS_SET_DIFFICULTY, level as u32, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn post_intro_event(&mut self, event: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn post_intro_event(&mut self, event: u32, world: &mut ee_sim::World) {
+        self.call(SC_FORM_INTRO, EE_SCREENS_OP_POST_EVENT, event, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn stop_intro_blinking(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn stop_intro_blinking(&mut self, world: &mut ee_sim::World) {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_BLINK_OFF, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn set_scroll_to_end(&mut self, enabled: bool, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn set_scroll_to_end(&mut self, enabled: bool, world: &mut ee_sim::World) {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_SCROLL, enabled as u32, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn clear_in_game(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn clear_in_game(&mut self, world: &mut ee_sim::World) {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_IN_GAME, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn clear_loading(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn clear_loading(&mut self, world: &mut ee_sim::World) {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn open_intro_map(&mut self, world: &mut ee_sim::World) -> bool;
+    #[cfg(test)]
+    fn open_intro_map(&mut self, world: &mut ee_sim::World) -> bool {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0, world) != 0
+    }
+    #[cfg(not(test))]
+    fn open_intro_sound(&mut self, world: &mut ee_sim::World) -> bool;
+    #[cfg(test)]
+    fn open_intro_sound(&mut self, world: &mut ee_sim::World) -> bool {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, world) != 0
+    }
+    #[cfg(not(test))]
+    fn play_intro_sound(&mut self, sound: u32, world: &mut ee_sim::World) -> u32;
+    #[cfg(test)]
+    fn play_intro_sound(&mut self, sound: u32, world: &mut ee_sim::World) -> u32 {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_PLAY_SOUND, sound, 0, 0, 0, world)
+    }
+    #[cfg(not(test))]
+    fn load_scenario_spec(&mut self, world: &mut ee_sim::World) -> bool;
+    #[cfg(test)]
+    fn load_scenario_spec(&mut self, world: &mut ee_sim::World) -> bool {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_GET_SCENARIO, 0, 0, 0, 0, world) != 0
+    }
+    #[cfg(not(test))]
+    fn post_load_saved_game(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn post_load_saved_game(&mut self, world: &mut ee_sim::World) {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_POST_LOAD, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn start_scenario(&mut self, campaign: bool, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn start_scenario(&mut self, campaign: bool, world: &mut ee_sim::World) {
+        self.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_START_GAME, campaign as u32, 0, 0, 0, world);
+    }
+
     #[cfg(not(test))]
     fn open_screen(&mut self, from: u32, id: u32, world: &mut ee_sim::World);
     #[cfg(test)]
@@ -285,7 +382,7 @@ fn append_scenario<H: ScenarioHost>(host: &mut H, text: &[u8], sim_world: &mut e
 /// open reports it and closes the form. `built_in` is the campaign's built-in number (its checksum must match).
 fn refresh<H: ScenarioHost>(host: &mut H, built_in: u32, show_map: bool, sim_world: &mut ee_sim::World) {
     let f = SC_FORM_SELECT;
-    host.call(f, EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, 0, 0, 0, 0, sim_world);
+    host.show_single_player(sim_world);
     host.call(f, EE_SCREENS_OP_FORM_LIST_CLEAR, f, SC_CS_SCENARIOS, 0, 0, sim_world);
     host.call(f, EE_SCREENS_OP_COMBO_CLEAR, SC_CS_DIFFICULTY, 0, 0, 0, sim_world);
     for id in SC_IDS_DIFFICULTIES {
@@ -303,7 +400,7 @@ fn refresh<H: ScenarioHost>(host: &mut H, built_in: u32, show_map: bool, sim_wor
     }
     let mut valid = true;
     if built_in != 0 {
-        host.call(f, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0, sim_world);
+        host.update_campaign_checksum(sim_world);
         if built_in != 1 && built_in != host.call(f, EE_SCREENS_GAME_CAMPAIGN_CHECKSUM, 0, 0, 0, 0, sim_world) {
             valid = false;
         }
@@ -317,7 +414,7 @@ fn refresh<H: ScenarioHost>(host: &mut H, built_in: u32, show_map: bool, sim_wor
         host.call(f, EE_SCREENS_GAME_CS_MAP_BACKDROP, 0, 0, 0, 0, sim_world);
     }
     let scenarios = list(&host.text(f, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world));
-    host.call(f, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0, sim_world);
+    host.update_campaign_checksum(sim_world);
     let completed = list(&host.text(f, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world));
     let suffix = completed_suffix(host, sim_world);
     let all_open = host.call(f, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0, sim_world) != 0;
@@ -445,7 +542,7 @@ pub fn dispatch<H: ScenarioHost>(
         }
         EE_SCREENS_CS_DIFFICULTY => {
             let level = host.combo_selection(f, SC_CS_DIFFICULTY);
-            host.call(f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, level, 0, 0, 0, sim_world);
+            host.set_campaign_difficulty(level as i32, sim_world);
         }
         EE_SCREENS_CS_START => {
             // the selected scenario's header into the intro form, which opens; one that does not open is reported
@@ -482,7 +579,7 @@ pub fn dispatch<H: ScenarioHost>(
                 if lines > 0 {
                     host.call(i, EE_SCREENS_OP_LABEL_START_LINE, SC_SI_TEXT, lines - 1, 0, 0, sim_world);
                 }
-                host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_SCROLL, 0, 0, 0, sim_world);
+                host.set_scroll_to_end(false, sim_world);
             }
         }
         EE_SCREENS_SI_HINTS => page(host, SC_IDS_MENU_HINTS, EE_SCREENS_TEXT_SI_HINTS, false, sim_world),
@@ -494,9 +591,9 @@ pub fn dispatch<H: ScenarioHost>(
         }
         EE_SCREENS_SI_CLOSE => {
             // the briefing's blinking and sound stopped, the map backdrop dropped
-            host.call(i, EE_SCREENS_GAME_SI_BLINK_OFF, 0, 0, 0, 0, sim_world);
-            host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_IN_GAME, 0, 0, 0, sim_world);
-            host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0, sim_world);
+            host.stop_intro_blinking(sim_world);
+            host.clear_in_game(sim_world);
+            host.clear_loading(sim_world);
             if let Some(sound) = state.lock().unwrap().sound {
                 host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0, sim_world);
                 host.call(i, EE_SCREENS_GAME_SOUND_LATENCY, 200, 0, 0, 0, sim_world);
@@ -506,7 +603,7 @@ pub fn dispatch<H: ScenarioHost>(
         }
         EE_SCREENS_SI_MOVIE => {
             // the sound at once (the original played the scenario's movie first when it had one)
-            host.call(i, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SI_SOUND_OVER, 0, 0, 0, sim_world);
+            host.post_intro_event(EE_SCREENS_SI_SOUND_OVER, sim_world);
         }
         EE_SCREENS_SI_SOUND_OVER => {
             // the briefing sound once, then the briefing page
@@ -515,12 +612,11 @@ pub fn dispatch<H: ScenarioHost>(
                 host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0, sim_world);
             }
             host.call(i, EE_SCREENS_OP_GROUP, 0, 1, 0, 0, sim_world);
-            if host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, sim_world) != 0 {
-                let sound =
-                    host.call(i, EE_SCREENS_GAME_SI_PLAY_SOUND, sound.unwrap_or(SC_NO_SOUND), 0, 0, 0, sim_world);
+            if host.open_intro_sound(sim_world) {
+                let sound = host.play_intro_sound(sound.unwrap_or(SC_NO_SOUND), sim_world);
                 state.lock().unwrap().sound = Some(sound).filter(|&s| s != SC_NO_SOUND);
             }
-            host.call(i, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SI_BRIEFING, 0, 0, 0, sim_world);
+            host.post_intro_event(EE_SCREENS_SI_BRIEFING, sim_world);
         }
         EE_SCREENS_SI_OPEN => {
             // the map backdrop, the buttons that apply (the movie button for the sound alone: no movie plays), then the
@@ -528,9 +624,9 @@ pub fn dispatch<H: ScenarioHost>(
             state.lock().unwrap().sound = None;
             host.call(i, EE_SCREENS_GAME_SI_MAP_BACKDROP, 0, 0, 0, 0, sim_world);
             host.call(i, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_81, 0, 0, 0, sim_world);
-            let map = host.call(i, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0, sim_world) != 0;
+            let map = host.open_intro_map(sim_world);
             host.call(i, EE_SCREENS_OP_SHOW, SC_SI_MAP_BUTTON, if map { SC_SHOWN } else { SC_HIDDEN }, 0, 0, sim_world);
-            let movie = host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, sim_world) != 0;
+            let movie = host.open_intro_sound(sim_world);
             host.call(
                 i,
                 EE_SCREENS_OP_SHOW,
@@ -555,40 +651,32 @@ pub fn dispatch<H: ScenarioHost>(
                 EE_SCREENS_SI_MOVIE
             } else {
                 if in_game {
-                    host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_SCROLL, 1, 0, 0, sim_world);
+                    host.set_scroll_to_end(true, sim_world);
                 }
                 EE_SCREENS_SI_BRIEFING
             };
             let start = host.text(i, EE_SCREENS_TEXT_SI_BRIEFING, 0, sim_world).is_empty()
                 && host.text(i, EE_SCREENS_TEXT_SI_HINTS, 0, sim_world).is_empty()
                 && host.text(i, EE_SCREENS_TEXT_SI_HISTORY, 0, sim_world).is_empty()
-                && host.call(i, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0, sim_world) == 0
-                && host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, sim_world) == 0;
+                && !host.open_intro_map(sim_world)
+                && !host.open_intro_sound(sim_world);
             if start {
                 host.call(i, EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_SI_START, 0, 0, 0, sim_world);
             } else {
-                host.call(i, EE_SCREENS_OP_POST_EVENT, next, 0, 0, 0, sim_world);
+                host.post_intro_event(next, sim_world);
             }
         }
         EE_SCREENS_SI_START => {
             // the saved game loaded, or a single player game of the scenario (or the campaign's) started
             host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0, sim_world);
-            if host.call(i, EE_SCREENS_GAME_SI_GET_SCENARIO, 0, 0, 0, 0, sim_world) != 0 {
+            if host.load_scenario_spec(sim_world) {
                 host.call(i, EE_SCREENS_GAME_MASTER_VOLUME, 0, 0, 0, 0, sim_world);
                 let flags = flags(host, sim_world);
                 if flags & EE_SCREENS_SI_FLAG_LOADING != 0 {
-                    host.call(i, EE_SCREENS_GAME_SI_POST_LOAD, 0, 0, 0, 0, sim_world);
-                    host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0, sim_world);
+                    host.post_load_saved_game(sim_world);
+                    host.clear_loading(sim_world);
                 } else if flags & EE_SCREENS_SI_FLAG_IN_GAME == 0 {
-                    host.call(
-                        i,
-                        EE_SCREENS_GAME_SI_START_GAME,
-                        (flags & EE_SCREENS_SI_FLAG_CAMPAIGN != 0) as u32,
-                        0,
-                        0,
-                        0,
-                        sim_world,
-                    );
+                    host.start_scenario(flags & EE_SCREENS_SI_FLAG_CAMPAIGN != 0, sim_world);
                 }
             }
         }

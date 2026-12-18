@@ -2,12 +2,10 @@
 //! civilization load can arrive while another screen is on top.
 
 use crate::civilization::civ_choice::{
-    self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_GAME_PDCS_PAUSE, EE_SCREENS_GAME_PDCS_REQUEST,
-    EE_SCREENS_PDCS_OPEN, EE_SCREENS_TEXT_PDCS_LOAD,
+    self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_PDCS_OPEN, EE_SCREENS_TEXT_PDCS_LOAD,
 };
 use crate::civilization::civ_whole_ffi::Host;
 use crate::menu::menus::EE_SCREENS_TEXT_MESSAGE;
-use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 use crate::ui_host::game_cpp::Ffi;
 use crate::ui_host::{game_calls, game_texts, texts_calls};
 
@@ -84,43 +82,14 @@ impl ChoiceCalls<Host> for Ffi {
         .expect("civilization load")
     }
     fn request(&mut self, sim_world: &mut ee_sim::World) {
-        game_calls::call(
-            self,
-            0,
-            EE_SCREENS_GAME_PDCS_REQUEST,
-            0,
-            0,
-            0,
-            0,
-            sim_world,
-            crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-        );
+        let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
+        game_calls::pdcs_request(self, sim_world, owner);
     }
-    fn pause(&mut self, sim_world: &mut ee_sim::World) {
-        game_calls::call(
-            self,
-            0,
-            EE_SCREENS_GAME_PDCS_PAUSE,
-            0,
-            0,
-            0,
-            0,
-            sim_world,
-            crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-        );
+    fn pause(&mut self, _: &mut ee_sim::World) {
+        game_calls::pause(self);
     }
-    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World) {
-        game_calls::call(
-            self,
-            0,
-            EE_SCREENS_OP_POST_EVENT,
-            event,
-            0,
-            0,
-            0,
-            sim_world,
-            crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-        );
+    fn post(&mut self, event: u32, _: &mut ee_sim::World) {
+        game_calls::post_event(self, event);
     }
     fn close(&mut self) {
         // OK closes asynchronously after sending the civilization request.

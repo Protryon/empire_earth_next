@@ -5,7 +5,6 @@ pub(crate) mod cpp_direct;
 #[cfg(not(test))]
 pub(crate) mod fs_direct;
 pub(crate) mod game_calls;
-pub(crate) mod game_calls_more;
 pub(crate) mod game_cpp;
 pub(crate) mod game_texts;
 pub mod game_view;
@@ -23,7 +22,6 @@ pub(crate) mod player_direct;
 pub(crate) mod scr_direct;
 pub(crate) mod scr_rec;
 pub mod scratch;
-pub(crate) mod screens_calls;
 pub(crate) mod screens_more_calls;
 pub(crate) mod sgvw;
 pub(crate) mod str_direct;

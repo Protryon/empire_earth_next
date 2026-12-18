@@ -10,6 +10,7 @@ use crate::iced_ui::{
 use crate::menu::chat::*;
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::{control_call, ControlCall, Form};
+use crate::ui_host::{game_calls, game_cpp::Ffi};
 
 /// One of the chat forms' events and its result; `None` for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
@@ -61,13 +62,22 @@ impl ChatHost for Form {
             ChatOp::Observer => self.op(EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0, 0, world),
             ChatOp::PlayerType => self.op(EE_SCREENS_GAME_CH_PLAYER_TYPE, 0, 0, 0, 0, world),
             ChatOp::Recipient(recipient) => self.op(EE_SCREENS_GAME_CH_CHAT_TYPE, recipient, 0, 0, 0, world),
-            ChatOp::MouseInside => self.op(EE_SCREENS_OP_CH_MOUSE_INSIDE, 0, 0, 0, 0, world),
+            ChatOp::MouseInside => game_calls::ch_mouse_inside(&mut Ffi, self.0 as usize),
             ChatOp::CloseInput => self.op(EE_SCREENS_GAME_CH_CLOSE, 0, 0, 0, 0, world),
             ChatOp::Cheats => self.op(EE_SCREENS_GAME_CH_CHEATS, 0, 0, 0, 0, world),
-            ChatOp::Pause => self.op(crate::menu::settings_form::EE_SCREENS_GAME_PAUSE, 0, 0, 0, 0, world),
+            ChatOp::Pause => {
+                game_calls::pause(&mut Ffi);
+                0
+            }
             ChatOp::LogCount => self.op(EE_SCREENS_GAME_CL_COUNT, 0, 0, 0, 0, world),
-            ChatOp::Unpause => self.op(EE_SCREENS_GAME_CL_UNPAUSE, 0, 0, 0, 0, world),
-            ChatOp::Post(event) => self.op(crate::menu::save_load::EE_SCREENS_OP_POST_EVENT, event, 0, 0, 0, world),
+            ChatOp::Unpause => {
+                game_calls::cl_unpause(&mut Ffi);
+                0
+            }
+            ChatOp::Post(event) => {
+                game_calls::post_event(&mut Ffi, event);
+                0
+            }
         }
     }
 

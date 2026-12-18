@@ -186,3 +186,7 @@ Remaining work includes integer dispatch in the UI host and simulation, address-
 The simulation passed 5,803 tests with one ignored. The game and renderer passed 3,227 with three ignored. Two overlapping Cargo invocations replaced the first run's test executable while two child-process tests and one symbol lookup still needed it. All three passed in the final full run. Keep builds of the same test target separate until the tests finish. Workspace checks including tests and examples, formatting, the unsafe ratchet, C interface classification and whitespace checks passed. Compiler warnings remain.
 
 The release run matched all 3,086 checksum records across 45 game minutes. Loading the ten-minute save matched all 2,400 remaining records. The editor replay matched all 9,358 lines from the version 287 comparison build. The [older fixture](screens-editor.md#thread-ownership-during-replay) still uses save version 285. The two-client LAN run passed staging chat both ways and 15 seconds of play at host tick 799 and joiner tick 798. The release run preceded removal of an unused UI pointer alias and an unused lobby helper. The final test run and workspace check include both deletions.
+
+## Retiring shared interfaces
+
+See the [ownership plan and results](ownership-plan.md#implementation-results) for the session worker, group identity, screen dispatch and remaining boundaries. The [operation inventory](screens-dispatch.md) maps the original calls to the controllers that emitted them.

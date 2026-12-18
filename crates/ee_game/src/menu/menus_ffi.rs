@@ -327,24 +327,8 @@ impl Form {
             let r = crate::hud::hud_sends::send(&m);
             return if crate::hud::hud_sends::screens_answers(op) { r as u32 } else { 0 };
         }
-        // the cases that are Rust's over the C++ shims (game_calls.rs), else the C++ host
-        let moved = crate::ui_host::game_calls::call(
-            &mut crate::ui_host::game_cpp::Ffi,
-            self.0 as usize,
-            op,
-            a,
-            b,
-            c,
-            d,
-            sim_world,
-            crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-        );
-        // (the original C++ host's cases are screens_calls.rs'; an op that is none of them answers 0)
-        let r = moved.unwrap_or(0);
-        if let Some(g) = begun.filter(|_| crate::ui_host::sgvw::HOST_WORLD_OPS.contains(&op)) {
-            crate::ui_host::sgvw::record(g, &format!("C {op} {a} {b} {c} {d} -> {r}"));
-        }
-        r
+        // Unknown toolkit and view requests retain their original zero response.
+        0
     }
     /// A text, `None` when the host says it is missing (`usize::MAX`).
     pub(crate) fn get_checked(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {

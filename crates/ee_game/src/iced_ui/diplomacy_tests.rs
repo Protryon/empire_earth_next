@@ -24,6 +24,9 @@ struct FakeDiplomacyHost {
 }
 
 impl DiplomacyHost for FakeDiplomacyHost {
+    fn shift_down(&mut self) -> bool {
+        false
+    }
     fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_DS_CURRENT => self.current,
@@ -393,6 +396,9 @@ struct ModelDiplomacyHost {
 }
 
 impl DiplomacyHost for ModelDiplomacyHost {
+    fn shift_down(&mut self) -> bool {
+        false
+    }
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::Trigger;
         use crate::menu::diplomacy::*;

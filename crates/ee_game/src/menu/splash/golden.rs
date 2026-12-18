@@ -7,7 +7,6 @@
 //! the same on seeds 2-4 at 20,000 cases.
 
 use super::*;
-use crate::menu::menus::EE_SCREENS_TEXT_LABEL;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_splash.txt");
 
@@ -29,31 +28,33 @@ fn bits_of(colour: [f32; 3]) -> String {
 }
 
 impl SplashHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_SS_LOCK => self.out.push(if a != 0 { "  readlock" } else { "  readunlock" }.into()),
-            EE_SCREENS_GAME_SS_HUMANS => return self.humans,
-            EE_SCREENS_GAME_SS_PLAYER => {
-                let (kind, _, local, _) = &self.slots[a as usize];
-                return (kind & 0xff) | (*local as u32) << 8;
-            }
-            EE_SCREENS_GAME_SS_LOCAL => self.local = a as i64,
-            EE_SCREENS_OP_SHOW => self.out.push(format!("  mode {a} {b}")),
-            EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR => {
-                let colour = self.slots[b as usize].1;
-                self.out.push(format!("  playercolor {colour}"));
-                let i = (colour & 15) as f32;
-                let rgb = [i * 0.0625, 1.0 - i * 0.0625, (colour & 15) as f32 % 3.0 * 0.5];
-                self.out.push(format!("  color {a} {}", bits_of(rgb)));
-            }
-            other => panic!("unexpected op {other:#x}"),
-        }
-        0
+    fn lock_options(&mut self, _: &mut ee_sim::World) {
+        self.out.push("  readlock".into());
     }
-    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, sim_world: &mut ee_sim::World) {
+    fn unlock_options(&mut self, _: &mut ee_sim::World) {
+        self.out.push("  readunlock".into());
+    }
+    fn human_count(&mut self, _: &mut ee_sim::World) -> u32 {
+        self.humans
+    }
+    fn slot(&mut self, index: u32, _: &mut ee_sim::World) -> SplashSlot {
+        let (kind, _, local, _) = &self.slots[index as usize];
+        SplashSlot { kind: (*kind as u8).into(), local: *local }
+    }
+    fn set_local_row(&mut self, row: u32, _: &mut ee_sim::World) {
+        self.local = row as i64;
+    }
+    fn show(&mut self, control: u32, _: &mut ee_sim::World) {
+        self.out.push(format!("  mode {control} 1"));
+    }
+    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, _: &mut ee_sim::World) {
         self.out.push(format!("  opacity {bar} {:08x}", 1.0f32.to_bits()));
         if let Some(slot) = player_slot {
-            self.call(EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR, bar, slot, 0, 0, sim_world);
+            let colour = self.slots[slot as usize].1;
+            self.out.push(format!("  playercolor {colour}"));
+            let i = (colour & 15) as f32;
+            let rgb = [i * 0.0625, 1.0 - i * 0.0625, (colour & 15) as f32 % 3.0 * 0.5];
+            self.out.push(format!("  color {bar} {}", bits_of(rgb)));
         } else {
             self.out.push(format!("  color {bar} {}", bits_of([1.0; 3])));
         }
@@ -73,21 +74,19 @@ impl SplashHost for World {
         }
         self.out.push(format!("  bgvisible {}", u8::from(last_label.is_some())));
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    fn text(&mut self, which: SplashText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         let decrypt = |out: &mut Vec<String>, text: &str| {
             out.push(format!("  decrypt '{text}'"));
             format!("D:{}", &text[..6]).into_bytes()
         };
         match which {
-            EE_SCREENS_TEXT_SS_TITLE => decrypt(&mut self.out, TITLE),
-            EE_SCREENS_TEXT_SS_COPYRIGHT => decrypt(&mut self.out, COPYRIGHT),
-            EE_SCREENS_TEXT_SS_SUFFIX => "Max \u{c9}".as_bytes().to_vec(),
-            EE_SCREENS_TEXT_SS_NAME => self.slots[arg as usize].3.clone().into_bytes(),
-            other => panic!("unexpected text {other:#x}"),
+            SplashText::Title => decrypt(&mut self.out, TITLE),
+            SplashText::Copyright => decrypt(&mut self.out, COPYRIGHT),
+            SplashText::RegisteredName => "Max \u{c9}".as_bytes().to_vec(),
+            SplashText::SlotName(arg) => self.slots[arg as usize].3.clone().into_bytes(),
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
-        assert_eq!(which, EE_SCREENS_TEXT_LABEL);
+    fn label(&mut self, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         self.out.push(format!("  text {arg} '{}' 1", String::from_utf8(text.to_vec()).unwrap()));
     }
 }
@@ -137,4 +136,18 @@ fn golden_splash() {
         assert_eq!(w.out, &case[2..], "case {n}");
     }
     assert!(rows > 5000);
+}
+
+#[test]
+fn observer_before_local_player_takes_a_row_and_no_player_colour() {
+    let mut session = World { humans: 2, slots: vec![Default::default(); 16], local: -1, ..Default::default() };
+    session.slots[1] = (2, 7, false, "watch".into());
+    session.slots[4] = (1, 3, true, "local".into());
+    dispatch(&mut session, EE_SCREENS_SS_OPEN, &mut ee_sim::World::new()).unwrap();
+    assert_eq!(session.local, 1);
+    assert_eq!(session.out.first().unwrap(), "  readlock");
+    assert_eq!(session.out.last().unwrap(), "  readunlock");
+    let colours: Vec<_> =
+        session.out.iter().filter(|line| line.starts_with("  playercolor")).map(String::as_str).collect();
+    assert_eq!(colours, ["  playercolor 3"]);
 }

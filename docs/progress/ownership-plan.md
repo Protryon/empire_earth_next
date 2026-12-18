@@ -29,7 +29,7 @@ The scheduler already retains an `Arc`. [Physics](../../crates/ee_game/src/physi
 
 ## 3. Retire the shared screen dispatcher
 
-Start at the seven direct `game_calls::call(` sites in five adapters under menu, civilization and lobby. Inventory indirect imports, macros and fallbacks before deleting anything. Trace [game_calls](../../crates/ee_game/src/ui_host/game_calls.rs) through [game_calls_more](../../crates/ee_game/src/ui_host/game_calls_more.rs) and [screens_calls](../../crates/ee_game/src/ui_host/screens_calls.rs). The 176 editor, 121 menu and 90 HUD integer-signature matches are search leads, not a count of reachable operations.
+Start at the seven direct `game_calls::call(` sites in five adapters under menu, civilization and lobby. Inventory indirect imports, macros and fallbacks before deleting anything. Trace [game_calls](../../crates/ee_game/src/ui_host/game_calls.rs) through the former `game_calls_more` and `screens_calls` modules. The 176 editor, 121 menu and 90 HUD integer-signature matches are search leads, not a count of reachable operations.
 
 1. Record the live caller, operation, payload, result and side effects for each reachable branch. Mark test-only and unreachable branches separately.
 2. Migrate one complete flow first, from the lobby's option change through network publication and loading. Cover both successful and rejected changes, host and joiner, and callback order. Remove that flow's fallback arms in the same change.
@@ -43,3 +43,29 @@ Start at the seven direct `game_calls::call(` sites in five adapters under menu,
 For each milestone, record the removed interface, remaining callers, ownership and lock changes, and evidence for the relevant failure cases. If deleting an interface exposes another owner, document that dependency and resolve it before taking on unrelated files.
 
 Run focused tests during development. Before accepting a milestone, run the [existing validation procedure](screens.md#reproducing-the-checks), workspace checks with tests and examples, formatting, the unsafe ratchet and C interface classification. Serialize builds that replace the same test executable. Compare the release simulation's 3,086 records, all 2,400 records after reload and the editor's 9,358 lines against the same-format reference. Exercise two-client LAN chat and play. Preserve fixtures and report any mismatch before changing the reference.
+
+## Implementation results
+
+The checkpoint is `413e1b53ad`. The earlier sections describe that starting point.
+
+1. **Session worker** · `d1ecad4215` removed the address constructor, global worker slot, lookup helpers and process-wide HUD time cache. The session holds the worker behind a mutex. A caller clones the handle and drops the slot guard before accessing the worker. Queue guards release before callbacks. The [lifetime and queue tests](screens-commands.md) cover delayed delivery, reentrant saves and shutdown. The two `with_physics` calls in the scenario host configure simulation builders. They do not fetch a worker. In `76a03dc232` the seed, camera and multiplayer save chunks share one generic tag layout. The multiplayer chunk retains the worker while saving. Its in-memory reference never enters the file.
+2. **Group identity** · `9b6da5aabb` removed the simulated pointer alias and `GroupRef::legacy`. [Selection, orders and membership](screens-sim.md#world-owned-group-ids) carry generational keys. Missing selections and dry-run indices stay distinct. Tests cover slot reuse, stale markers, absent selection and equal keys in different worlds. Two old tests compared a packed key to its bare slot number. They now compare against the key issued by the arena.
+3. **Shared screen dispatch** · The [inventory](screens-dispatch.md) identifies 88 operations with production callers and ten obsolete operations. All five entry adapters bypass the old chain. The two fallback modules are deleted. [Named operations](../../crates/ee_game/src/ui_host/game_calls.rs) receive the required arguments directly. [Screen recording](../../crates/ee_game/src/ui_host/screen_replay.rs) and [HUD replay](../../crates/ee_game/src/hud/main_game/replay.rs) decode old operations under `cfg(test)`. Live trace writers still emit the historical numeric records. See [lobby](screens-lobby.md), [menus](screens-menus.md), [HUD](screens-hud.md), [editor](screens-editor.md) and [input](screens-input.md) for individual contracts.
+
+### Remaining boundaries
+
+The next independent dispatch target is [editor effects](../../crates/ee_game/src/editor/editor_effects.rs). Trace the callers of its numeric `op` through editor tabs and their recordings before removing it. [Form controls](../../crates/ee_game/src/menu/menus_ffi.rs), toolkit, game view and HUD message handling still have their own dispatch. They no longer forward to the removed chain. The [record helpers](../../crates/ee_game/src/gamecpp/records.rs) still reconstruct references from raw addresses. Replacing those requires identifying the owner of each allocation and tying its borrow to that owner. Numeric group fields remain in view, game and persistence adapters.
+
+### Verification on December 18
+
+The game, renderer and simulation passed 9,045 tests with four ignored. Workspace checks including tests and examples, formatting, C interface classification and the unsafe ratchet against `413e1b53ad` passed. Compiler warnings remain. The game has 37 unsafe blocks, down from 38. The simulation has 13 and the renderer has 12. The game has 53 C-layout declarations, down from 54. The census still finds 576 game and 191 simulation integer dispatch signatures, including ordinary integer parameters. The three removed interfaces have no remaining production callers.
+
+The [release checks](screens.md#reproducing-the-checks) matched all 3,086 checksum records in 45 game minutes and all 2,400 after loading at minute ten. Both editor runs matched all 9,358 lines from the version 287 comparison. LAN chat and 15 seconds of play passed at ticks 787 and 786.
+
+The screen trace comparison used a release build before integrating the new controllers and a build after integration. Both include the session worker. The earlier build predates the final optional selection changes. The older C++ traces already disagree with that earlier Rust build, including the first editor lock marker. No fixtures were regenerated.
+
+On the first editor run a recurring view query straddled the version string read. The first reader gets thread number one, so the two threads traded numbers. After exchanging those labels all 25,312 records following startup matched. The repeat with the same binary passed the standard `tools/sgvw.py compare` check on all 25,315 lines.
+
+The first live tour timed out after the log reported the pause menu push, before publication of the options form. Two concurrent retries on the same binary with 60 and 12 seconds of play passed rendering, input and view checks, including opening and closing diplomacy, options and chat. Both matched all 54 distinct pre-migration Rust screen records with `tools/sgvw.py compare --set`. The timeout remains unexplained. If it recurs, capture the game and communications thread stacks between the push of form 28 and publication of the navigation stack.
+
+The initial game test build had started before the shared save layout change. A separate run against the final game sources passed all 2,410 enabled game tests with three ignored. This repeats the game portion of the total above.

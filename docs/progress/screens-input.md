@@ -70,3 +70,11 @@ The encoding test covers every variant, including signed values, booleans and th
 The game and editor pass their world owner to worker initialization, stop requests, timer polling and pending tick operations. The HUD button clock and shift timestamps read the supplied simulation's shared clock. A HUD timer with a zero argument uses that same session's elapsed game time. Positive timer values are split directly.
 
 A scenario dialog carries a weak reference to the worker that posted it. The receiving UI resolves its own queued message and hands the key and weak reference to the HUD timer together. Completion runs after releasing the mailbox. A retired worker can disappear while the message remains visible, and a late dismissal cannot reach its replacement. The UI queue and HUD timer tests cover message lifetime, replacement and worker release. The existing numeric stop and initialization messages remain at the worker queue boundary.
+
+## Chat, loading screen and tribute controls
+
+Chat sends pause, unpause and event requests directly through the game host. Its mouse check uses the originating event form, including zero. Posting retains the event until the UI queue has acquired its reference. The existing game view still answers player and session queries.
+
+The loading controller uses named lobby lock, slot, label and progress bar methods. The guard covers the initial text reads and the entire slot traversal. Observers get a white progress bar, and their rows count when computing the local player's index. The diplomacy controller reads Shift before the clicked control and uses a step of 500 only for a positive key value. The old lock, mouse, unpause and Shift operation numbers remain in the test replay.
+
+Run the chat, splash and diplomacy golden tests and the iced diplomacy tests. The extra loading screen test places an observer before a local human with empty slots between them, and checks the row, colour and lock boundaries.

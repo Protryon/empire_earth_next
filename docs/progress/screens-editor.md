@@ -91,3 +91,11 @@ The original script starts with tab selection and a blank map, then reaches plac
 The [reference digest](../../tools/sim_editor/expected.txt) includes save headers in the chunk hashes. To reproduce the first mismatch, pack the five little-endian 32-bit words `[0, minor, 2, 4, 0]` of the 20-byte seed chunk. Start with 1469598103934665603. For each byte, XOR it into the accumulator, multiply by 1099511628211 and wrap to 64 bits. Minor version 285 gives `f6e89fd7e7a0e2cf` in the reference. Minor version 287 gives `8c082d7dfec37e81` on both the earlier Rust build and the current save format. See [chunk serialization](../../crates/ee_base/src/fs/chunk.rs) and [digest generation](../../crates/ee_game/src/sim_driver/sed_digest.rs).
 
 Keep the original digest for historical comparisons. Use [the editor harness](../../tools/sim_editor.py) and its existing `digest_lines` normalization when reporting differences against that file. Compare the raw outputs directly for builds using the same save format on the same platform.
+
+## Campaign editor and scenario entry
+
+The campaign editor posts its save continuation and launches the scenario editor through named methods on `CampaignEditorHost`. The adapter in `menu/campaign_editor_ffi.rs` creates the editor before starting it. The controller still defers the save so the event queue can process the request after the current input handler returns. Campaign model operations and text routing remain separate.
+
+Campaign selection, briefing playback and game startup in `menu/scenario_screens.rs` use `ScenarioHost` methods. The iced intro snapshot reads map and sound availability through the same methods as the controller. The live adapter uses `IntroFlag` for individual flag changes. Saved games post their load and clear the loading flag. A fresh scenario starts only outside an existing game, with the campaign bit passed as a boolean.
+
+The scenario and campaign editor golden drivers record the former game operation IDs through test-only host methods. The iced intro tests use the same replay methods for media availability. Control IDs, queued event IDs and the remaining game view queries still have live consumers.

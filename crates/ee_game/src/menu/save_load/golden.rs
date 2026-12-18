@@ -148,7 +148,27 @@ impl Driver {
 }
 
 impl SaveLoadHost for Driver {
-    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, sim_world: &mut ee_sim::World) -> u32 {
+    fn pause_server(&mut self) {
+        if self.cast && !self.paused {
+            self.line("pausegame");
+            self.line("postpause 1");
+        }
+    }
+    fn send_save_request(&mut self, world: &mut ee_sim::World) {
+        self.send(world);
+    }
+    fn post_save_action(&mut self, world: &mut ee_sim::World) {
+        self.post(world);
+    }
+    fn open_saved_main_form(&mut self, _world: &mut ee_sim::World) {
+        self.line("openform 11");
+    }
+    fn post_event(&mut self, event: u32, world: &mut ee_sim::World) {
+        self.line(&format!("postevent {} 999", event_name(event)));
+        assert!(dispatch(self, &STATE, event, world));
+    }
+
+    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_FORM_LIST_SELECTED => {
                 let list = self.list(b).clone();
@@ -166,20 +186,7 @@ impl SaveLoadHost for Driver {
             EE_SCREENS_OP_PUSH => self.line(&format!("push {a}")),
             EE_SCREENS_OP_SWAP_FORM => self.line(&format!("swap {a}")),
             EE_SCREENS_OP_OPEN_FORM => self.line(&format!("openform {a}")),
-            EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM => self.line("openform 11"),
             EE_SCREENS_OP_CLOSE_FORM => self.line("closeform 999"),
-            EE_SCREENS_GAME_PAUSE_SERVER => {
-                if self.cast && !self.paused {
-                    self.line("pausegame");
-                    self.line("postpause 1");
-                }
-            }
-            EE_SCREENS_OP_POST_EVENT => {
-                self.line(&format!("postevent {} 999", event_name(a)));
-                assert!(dispatch(self, &STATE, a, sim_world));
-            }
-            EE_SCREENS_GAME_SAVE_SEND => self.send(sim_world),
-            EE_SCREENS_GAME_SAVE_POST => self.post(sim_world),
             _ => panic!("op {op:#x}"),
         }
         0

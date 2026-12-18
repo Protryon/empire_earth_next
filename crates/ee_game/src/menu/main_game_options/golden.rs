@@ -76,6 +76,39 @@ impl World {
 }
 
 impl OptionsHost for World {
+    fn pause(&mut self) {
+        self.line("  worldpause".into());
+    }
+    fn return_to_editor(&mut self) {
+        self.line("  threadpost 0x402 1".into());
+        self.line(format!("  posteditor {}", self.editor as i32));
+        self.line("  postpause 1".into());
+    }
+    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+        self.line("  postaction class EEAUserPauseGame".into());
+    }
+    fn request_pause(&mut self) {
+        self.line("  local 57 255".into());
+    }
+    fn open_scenario_load(&mut self, _world: &mut ee_sim::World) {
+        self.line("  pop".into());
+        self.line("  swap 20".into());
+        self.line("  serverpause".into());
+        self.line("  postpause 1".into());
+        self.flags = (false, true);
+        self.saved = 1;
+    }
+    fn show_briefing(&mut self, _world: &mut ee_sim::World) {
+        self.line("  displayintro".into());
+    }
+    fn exit_game(&mut self, _world: &mut ee_sim::World) {
+        self.line("  exitgame".into());
+    }
+    fn post_event(&mut self, event: u32) {
+        self.line(format!("  postevent {} 999", event_name(event)));
+        self.posted.push_back(event);
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_TRIGGER_HERE => {
@@ -83,7 +116,6 @@ impl OptionsHost for World {
                 self.triggers.insert((a, b), c);
             }
             EE_SCREENS_OP_SHOW => self.line(format!("  mode {a} {b}")),
-            EE_SCREENS_GAME_PAUSE => self.line("  worldpause".into()),
             EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF => self.line("  blinking 403 0".into()),
             EE_SCREENS_GAME_GO_USER_PAUSED => return self.paused as u32,
             EE_SCREENS_OP_CLOSE_EVENT => {
@@ -114,17 +146,6 @@ impl OptionsHost for World {
             }
             EE_SCREENS_GAME_GO_RESIGN => self.line("  local 163 255".into()),
             EE_SCREENS_GAME_GO_RESTART => self.line("  postrestart".into()),
-            EE_SCREENS_GAME_GO_TO_EDITOR => {
-                self.line("  threadpost 0x402 1".into());
-                self.line(format!("  posteditor {}", self.editor as i32));
-                self.line("  postpause 1".into());
-            }
-            EE_SCREENS_OP_POST_EVENT => {
-                self.line(format!("  postevent {} 999", event_name(a)));
-                self.posted.push_back(a);
-            }
-            EE_SCREENS_GAME_GO_USER_PAUSE => self.line("  postaction class EEAUserPauseGame".into()),
-            EE_SCREENS_GAME_GO_REQUEST_PAUSE => self.line("  local 57 255".into()),
             EE_SCREENS_OP_OPEN_FORM => {
                 self.line(format!("  openform {a} -> {}", self.open_result));
                 return self.open_result as u32;
@@ -133,18 +154,8 @@ impl OptionsHost for World {
                 assert_eq!(a, 19);
                 return self.intro as u32;
             }
-            EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD => {
-                self.line("  pop".into());
-                self.line("  swap 20".into());
-                self.line("  serverpause".into());
-                self.line("  postpause 1".into());
-                self.flags = (false, true);
-                self.saved = 1;
-            }
-            EE_SCREENS_GAME_GO_BRIEFING => self.line("  displayintro".into()),
             EE_SCREENS_OP_OPEN_EVENT => self.line(format!("  openevent {a} {}", event_name(b))),
             EE_SCREENS_GAME_GO_CANNOT_EXIT => return if self.server { self.migrating } else { self.playback } as u32,
-            EE_SCREENS_GAME_GO_EXIT => self.line("  exitgame".into()),
             _ => panic!("op {op:#x}"),
         }
         0

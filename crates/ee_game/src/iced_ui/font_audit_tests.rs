@@ -262,9 +262,8 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
     }
     fn question(&mut self, _text: &[u8], _sim_world: &mut ee_sim::World) {}
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
-    fn call(&mut self, _op: u32, _sim_world: &mut ee_sim::World) {}
-    fn call_with(&mut self, _op: u32, _a: u32, _b: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        1
+    fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+        true
     }
     fn settings(&mut self, _defaults: bool) -> crate::menu::settings_form::EeScreensSettingsRecord {
         crate::menu::settings_form::EeScreensSettingsRecord::default()
@@ -286,6 +285,15 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
 }
 
 impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
+    fn pause(&mut self) {}
+    fn return_to_editor(&mut self) {}
+    fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+    fn request_pause(&mut self) {}
+    fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
+    fn show_briefing(&mut self, _: &mut ee_sim::World) {}
+    fn exit_game(&mut self, _: &mut ee_sim::World) {}
+    fn post_event(&mut self, _: u32) {}
+
     fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         0
     }

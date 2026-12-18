@@ -40,29 +40,34 @@ impl PostGameHost for GameHost {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_PGS_PAGE => {
-                let begun = sgvw::begin();
-                let page = Ffi.gv_pgs_page() as u32;
-                if let Some(g) = begun {
-                    sgvw::record(g, &format!("V {op} {a} {b} -> {page}"));
-                }
-                page
-            }
-            _ => game_calls::call(
-                &mut Ffi,
-                0,
-                op,
-                a,
-                b,
-                c,
-                d,
-                sim_world,
-                crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-            )
-            .unwrap_or(0),
+    fn page(&mut self, _world: &mut ee_sim::World) -> u32 {
+        let begun = sgvw::begin();
+        let page = Ffi.gv_pgs_page() as u32;
+        if let Some(g) = begun {
+            sgvw::record(g, &format!("V {EE_SCREENS_GAME_PGS_PAGE} 0 0 -> {page}"));
         }
+        page
+    }
+    fn set_page(&mut self, page: u32, _world: &mut ee_sim::World) {
+        game_calls::pgs_set_page(&mut Ffi, page as i32);
+    }
+    fn start_protocol(&mut self, _world: &mut ee_sim::World) {
+        game_calls::pgs_protocol(&mut Ffi);
+    }
+    fn clear_scenario(&mut self, _world: &mut ee_sim::World) {
+        game_calls::pgs_sci_delete(&mut Ffi);
+    }
+    fn save_preferences(&mut self, _world: &mut ee_sim::World) {
+        game_calls::pgs_save(&mut Ffi);
+    }
+    fn rejoin(&mut self, _world: &mut ee_sim::World) {
+        game_calls::pgs_rejoin(&mut Ffi);
+    }
+    fn prepare_campaign(&mut self, _world: &mut ee_sim::World) {
+        game_calls::pgs_campaign_setup(&mut Ffi);
+    }
+    fn clear_campaign(&mut self, _world: &mut ee_sim::World) {
+        game_calls::pgs_campaign_clear(&mut Ffi);
     }
     fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         if matches!(which, EE_SCREENS_TEXT_PGS_CAMPAIGN | EE_SCREENS_TEXT_PGS_NAME) {

@@ -91,6 +91,6 @@ impl HotKeyHost for Shortcut<'_> {
                 )
             })
             .unwrap_or_default();
-        crate::ui_host::game_calls_more::center(&mut Ffi, self.camera, at, sim_world, self.owner);
+        crate::ui_host::game_calls::center(&mut Ffi, self.camera, at, sim_world, self.owner);
     }
 }

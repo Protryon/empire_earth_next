@@ -51,21 +51,28 @@ pub fn event_for_control(id: u32) -> u32 {
 // ---- the host's ops (ee_screenscpp_call on the summary's form; graphs are numbered PGS_GRAPH_*)
 
 /// (page) `gGamePreferences.mSettings.mLastOpenPostGameStatsPage = page`; -> the page with `EE_SCREENS_GAME_PGS_PAGE`.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_SET_PAGE: u32 = 0x2d0;
 pub const EE_SCREENS_GAME_PGS_PAGE: u32 = 0x2d1;
 /// `NEProtocol::GetProtocol(0)` for the reports.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_PROTOCOL: u32 = 0x2f6;
 /// Retained for the recorded C++ settings view and summary replay.
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_SCREENSHOTS: u32 = 0x2f7;
 /// `EEUISCIFormManager::Get()->DeleteObjects()`.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_SCI_DELETE: u32 = 0x2f9;
 /// `gGamePreferences.Save()`; WON's `RejoinRoom(false)` when there is WON.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_SAVE: u32 = 0x2fb;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_REJOIN: u32 = 0x2fc;
 /// The campaign manager's first scenario and description from its loaded campaign, and all its scenarios open for
 /// the demo and learning campaigns; (none) its name, first scenario and description cleared.
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP: u32 = 0x2fd;
+#[cfg(test)]
 pub const EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR: u32 = 0x2fe;
 /// Texts in: record `i`'s name; the history's campaign name; the stats server's file ("host\0port"), missing when it
 /// does not open or there are no communications.
@@ -156,6 +163,55 @@ struct GameReport {
 /// The calls of the post-game summary.
 pub trait PostGameHost {
     #[cfg(not(test))]
+    fn page(&mut self, world: &mut ee_sim::World) -> u32;
+    #[cfg(test)]
+    fn page(&mut self, world: &mut ee_sim::World) -> u32 {
+        self.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0, world)
+    }
+    #[cfg(not(test))]
+    fn set_page(&mut self, page: u32, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn set_page(&mut self, page: u32, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn start_protocol(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn start_protocol(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PGS_PROTOCOL, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn clear_scenario(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn clear_scenario(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PGS_SCI_DELETE, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn save_preferences(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn save_preferences(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PGS_SAVE, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn rejoin(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn rejoin(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PGS_REJOIN, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn prepare_campaign(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn prepare_campaign(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn clear_campaign(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn clear_campaign(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0, 0, 0, 0, world);
+    }
+
+    #[cfg(not(test))]
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
     #[cfg(test)]
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
@@ -168,7 +224,8 @@ pub trait PostGameHost {
         self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, world);
     }
 
-    /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to four arguments and an answer.
+    /// Replay the archived toolkit events for the historical post-game host.
+    #[cfg(test)]
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text of the game; `None` when it is missing.
     fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
@@ -243,6 +300,7 @@ impl HistoryGraphs {
     }
 }
 
+#[cfg(test)]
 fn op<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32, sim_world: &mut ee_sim::World) -> u32 {
     h.call(op, a, 0, 0, 0, sim_world)
 }
@@ -362,7 +420,7 @@ fn send_reports<H: PostGameHost + ?Sized>(
     let mut host = parts.next().unwrap_or_default().to_vec();
     host.push(0);
     let port = atoi(parts.next().unwrap_or_default()) as u32;
-    op(h, EE_SCREENS_GAME_PGS_PROTOCOL, 0, sim_world);
+    h.start_protocol(sim_world);
     let mut send = |message: Vec<u8>, sim_world: &mut ee_sim::World| {
         let mut payload = host.clone();
         payload.extend_from_slice(&message);
@@ -380,7 +438,7 @@ fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let campaign = h.text(EE_SCREENS_TEXT_PGS_CAMPAIGN, 0, sim_world).unwrap_or_default();
     if h.history(sim_world).is_campaign {
         if h.reload_campaign(&campaign, sim_world) {
-            op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0, sim_world);
+            h.prepare_campaign(sim_world);
             // OpenForm queues a nav swap for the model-backed scenario selector. nav_opened runs CS_OPEN,
             // and CS_CLOSE has no side effects. Only the original form needs to have the events attached.
             #[cfg(test)]
@@ -403,7 +461,7 @@ fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
             h.open_screen(PGS_FORM_CAMPAIGN_SELECT, sim_world);
             return;
         }
-        op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0, sim_world);
+        h.clear_campaign(sim_world);
     }
     h.close_screen(sim_world);
 }
@@ -418,20 +476,20 @@ pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32, sim_world: &
         EE_SCREENS_PGS_OPEN => {
             let history = h.history(sim_world);
             report_match(h, &history, sim_world);
-            let page = history.summary_page(op(h, EE_SCREENS_GAME_PGS_PAGE, 0, sim_world));
-            op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page, sim_world);
-            op(h, EE_SCREENS_GAME_PGS_SCI_DELETE, 0, sim_world);
+            let page = history.summary_page(h.page(sim_world));
+            h.set_page(page, sim_world);
+            h.clear_scenario(sim_world);
         }
         EE_SCREENS_PGS_CLOSE => {
-            op(h, EE_SCREENS_GAME_PGS_SAVE, 0, sim_world);
-            op(h, EE_SCREENS_GAME_PGS_REJOIN, 0, sim_world);
+            h.save_preferences(sim_world);
+            h.rejoin(sim_world);
         }
         EE_SCREENS_PGS_EXIT => exit(h, sim_world),
         e if e < EE_SCREENS_PGS_CHECKED => {
             let page = e - EE_SCREENS_PGS_TAB + 1;
             // A fixture can also dispatch a tab by control id, bypassing the visible widgets.
             if page != 4 || !h.history(sim_world).is_scenario {
-                op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page, sim_world);
+                h.set_page(page, sim_world);
             }
         }
         _ => {}

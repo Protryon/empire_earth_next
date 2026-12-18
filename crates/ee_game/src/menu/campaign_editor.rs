@@ -8,9 +8,10 @@
 
 use crate::iced_ui::nav::Model;
 use crate::menu::custom_campaign::{EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND};
-use crate::menu::menus::{
-    EE_SCREENS_GAME_CREATE_EDITOR, EE_SCREENS_GAME_START_EDITOR, EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_STRING,
-};
+#[cfg(test)]
+use crate::menu::menus::{EE_SCREENS_GAME_CREATE_EDITOR, EE_SCREENS_GAME_START_EDITOR};
+use crate::menu::menus::{EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_STRING};
+#[cfg(test)]
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
 
 // ---- the events (EEScreenEvent::mEvent; the editor is form 24)
@@ -336,6 +337,20 @@ pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> Control
 /// The toolkit's and the model's calls, on the event's form. Texts are the game's UTF-8 bytes.
 pub trait CampaignEditorHost {
     #[cfg(not(test))]
+    fn launch_scenario_editor(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn launch_scenario_editor(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, world);
+        self.call(EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, world);
+    }
+    #[cfg(not(test))]
+    fn post_save_continuation(&mut self, world: &mut ee_sim::World);
+    #[cfg(test)]
+    fn post_save_continuation(&mut self, world: &mut ee_sim::World) {
+        self.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_CE_SAVE_CONTINUED, 0, 0, world);
+    }
+
+    #[cfg(not(test))]
     fn close_screen(&mut self, world: &mut ee_sim::World);
     #[cfg(test)]
     fn close_screen(&mut self, world: &mut ee_sim::World) {
@@ -641,11 +656,6 @@ fn ask<H: CampaignEditorHost + ?Sized>(h: &mut H, string: u32, which: u32, sim_w
     h.put_text(EE_SCREENS_TEXT_CE_QUESTION, which, &text, sim_world);
 }
 
-fn show_editor<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    h.call(EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, sim_world);
-    h.call(EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, sim_world);
-}
-
 fn close_form<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     h.close_screen(sim_world);
 }
@@ -694,7 +704,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             // Please wait, and the save posted (it runs after the message shows)
             let text = h.text(EE_SCREENS_TEXT_STRING, IDS_PLEASE_WAIT, sim_world);
             h.put_text(EE_SCREENS_TEXT_MESSAGE, 0, &text, sim_world);
-            h.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_CE_SAVE_CONTINUED, 0, 0, sim_world);
+            h.post_save_continuation(sim_world);
             0
         }
         EE_SCREENS_CE_SAVE_CONTINUED => {
@@ -756,7 +766,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             if unsaved(h, sim_world) {
                 ask(h, IDS_SAVE_BEFORE_EXITING, EE_SCREENS_CE_ASK_EDITOR, sim_world);
             } else {
-                show_editor(h, sim_world);
+                h.launch_scenario_editor(sim_world);
             }
             0
         }
@@ -799,12 +809,12 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
         }
         EE_SCREENS_CE_SAVE_BEFORE_EDITOR => {
             if save_now(h, sim_world) == 0 {
-                show_editor(h, sim_world);
+                h.launch_scenario_editor(sim_world);
             }
             0
         }
         EE_SCREENS_CE_SHOW_EDITOR => {
-            show_editor(h, sim_world);
+            h.launch_scenario_editor(sim_world);
             0
         }
         EE_SCREENS_CE_DELETE_YES => {

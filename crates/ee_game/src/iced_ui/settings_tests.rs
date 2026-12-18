@@ -232,15 +232,8 @@ impl SettingsHost for FakeSettingsHost {
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {
         self.mutations += 1;
     }
-    fn call(&mut self, _: u32, _sim_world: &mut ee_sim::World) {
-        self.mutations += 1;
-    }
-    fn call_with(&mut self, op: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        if op == EE_SCREENS_GAME_NOT_KOREAN {
-            1
-        } else {
-            0
-        }
+    fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+        true
     }
     fn settings(&mut self, _: bool) -> EeScreensSettingsRecord {
         EeScreensSettingsRecord::default()

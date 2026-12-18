@@ -18,9 +18,9 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_GAME_PGS_PAGE,
-    EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT, EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB,
-    EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME, TIMELINE_GRAPH_IDS,
+    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT,
+    EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME,
+    TIMELINE_GRAPH_IDS,
 };
 
 /// The help banner's delay (`dbuiforms.csv` post_game_summary_screen: `mHelpTextTimeDelay` 800).
@@ -317,7 +317,7 @@ impl Texts {
         let current_result =
             if history.current_record >= 0 { host.record(history.current_record as u32).result } else { 0 };
         let victory = current_result == 1;
-        let page = host.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0, sim_world);
+        let page = host.page(sim_world);
         let initial_tab = Tab::from_page(history.summary_page(page));
 
         let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS, sim_world);

@@ -15,10 +15,9 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::scenario_screens::{
-    ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND,
-    EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME, EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY,
-    EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START, EE_SCREENS_TEXT_SI_BRIEFING, EE_SCREENS_TEXT_SI_HINTS,
-    EE_SCREENS_TEXT_SI_HISTORY, SC_FORM_INTRO,
+    ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME,
+    EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY, EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START,
+    EE_SCREENS_TEXT_SI_BRIEFING, EE_SCREENS_TEXT_SI_HINTS, EE_SCREENS_TEXT_SI_HISTORY, SC_FORM_INTRO,
 };
 
 /// Form ID (`dbuiforms.csv`).
@@ -171,8 +170,8 @@ impl Snapshot {
         let hints = String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_HINTS, 0, sim_world))
             .into_owned();
 
-        let has_map = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0, sim_world) != 0;
-        let has_sound = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, sim_world) != 0;
+        let has_map = host.open_intro_map(sim_world);
+        let has_sound = host.open_intro_sound(sim_world);
         let flags = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_FLAGS, 0, 0, 0, 0, sim_world);
         let in_game = (flags & EE_SCREENS_SI_FLAG_IN_GAME) != 0;
 

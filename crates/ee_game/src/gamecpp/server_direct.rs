@@ -153,11 +153,11 @@ pub(crate) fn ui_transfer(x: i64, y: i64) {
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
-pub(crate) fn ui_open_form(id: i64, sim_world: &mut ee_sim::World) {
+pub(crate) fn ui_open_form(id: i64, _sim_world: &mut ee_sim::World) {
     // the lobby's form is model-backed: it has no form object; its own posted event opens it
     #[cfg(not(test))]
     if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::post_open(sim_world);
+        crate::lobby::lobby_form_ffi::post_open();
         return;
     }
     UiSignal::OpenForm(form_by_id(id)).post();

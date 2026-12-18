@@ -12,7 +12,7 @@ use super::theme::{self, ControlSkins, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
-use crate::menu::settings_form::{SettingsHost, EE_SCREENS_GAME_NOT_KOREAN};
+use crate::menu::settings_form::SettingsHost;
 use crate::menu::settings_model::SettingsAct;
 
 // Control indices on form 5 (dbuicontrols and the port's settings controls).
@@ -440,7 +440,7 @@ impl Texts {
 
         let initial = InitialState {
             in_game,
-            show_blood_visible: host.call_with(EE_SCREENS_GAME_NOT_KOREAN, 0, 0, sim_world) != 0,
+            show_blood_visible: host.show_blood_allowed(sim_world),
             window_mode: combo_sel(host, CTL_WINDOW_MODE, window_modes.len()),
             ui_scale: combo_sel(host, CTL_UI_SCALE, ui_scales.len()),
             render_resolution: combo_sel(host, CTL_RENDER_RESOLUTION, render_resolutions.len()),

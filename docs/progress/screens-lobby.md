@@ -45,7 +45,13 @@ On 2026-12-18 the focused run of `iced_ui::random_map::`, `lobby::lobby_form::`,
 
 The second pass replaces the lobby's numeric call and text signatures with `LobbyCall`, `LobbyText` and `TextTarget`. These types carry the inputs for each operation. A type menu carries an optional line, a checkbox carries a Boolean and a trigger carries a `Fire` value. The live host translates model operations directly to `ControlOp`. Closing the form calls the UI runtime directly. Labels, list insertions and appends update the model without packing a control and a line together.
 
-The shared menu host still consumes numeric codes for forwarded game operations and for text outside the model. The controller still uses numeric form IDs, option indices, rule table IDs and legacy posted events. The original four-word decoder now serves as a test reference. `typed_model_operations_match_the_original_host_words` compares every model operation with that reference and verifies that a server query stays outside the model.
+The shared menu host still consumes numeric codes for controls outside the model, navigation, view reads and text. The controller still uses numeric form IDs, option indices, rule table IDs and legacy posted events. The original four-word decoder now serves as a test reference. `typed_model_operations_match_the_original_host_words` compares every model operation with that reference and verifies that a server query stays outside the model.
+
+### Direct lobby game calls
+
+The live lobby adapter sends 19 game operations directly to the typed helpers in `ui_host/game_calls.rs`. These cover option locks and changes, rules, player information, file transfers, random number generation, server startup and exit. A helper returning zero still handles the operation. The adapter handles boot answers, visibility and model-backed controls locally. Only the remaining form requests reach `Form::op`. Lobby opening posts its event directly and releases the caller’s reference.
+
+The original operation IDs and four-word game call encoder are compiled only for tests. Run `cargo test -p ee_game --lib lobby::lobby_calls::` to compare each direct operation with the recorded host path, including argument widths, return values and call order. The tests also check the lobby opening event and verify that the game helpers leave controls, view reads and boot answers alone.
 
 ## Lobby save checks and game loading
 

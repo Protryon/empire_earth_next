@@ -141,7 +141,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `game_actions_host` | [`commands::game_actions_host`](../../crates/ee_game/src/commands/game_actions_host.rs) |
 | `game_actions_tests` | [`commands::game_actions_tests`](../../crates/ee_game/src/commands/game_actions_tests.rs) |
 | `game_calls` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) |
-| `game_calls_more` | [`ui_host::game_calls_more`](../../crates/ee_game/src/ui_host/game_calls_more.rs) |
+| `game_calls_more` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) and [test replay](../../crates/ee_game/src/ui_host/screen_replay.rs) |
 | `game_cpp` | [`ui_host::game_cpp`](../../crates/ee_game/src/ui_host/game_cpp.rs) |
 | `game_event` | [`ui_runtime::game_event`](../../crates/ee_game/src/ui_runtime/game_event.rs) |
 | `game_texts` | [`ui_host::game_texts`](../../crates/ee_game/src/ui_host/game_texts.rs) |
@@ -214,7 +214,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `scr_direct` | [`ui_host::scr_direct`](../../crates/ee_game/src/ui_host/scr_direct.rs) |
 | `scr_rec` | [`ui_host::scr_rec`](../../crates/ee_game/src/ui_host/scr_rec.rs) |
 | `scratch` | [`ui_host::scratch`](../../crates/ee_game/src/ui_host/scratch.rs) |
-| `screens_calls` | [`ui_host::screens_calls`](../../crates/ee_game/src/ui_host/screens_calls.rs) |
+| `screens_calls` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) and [test replay](../../crates/ee_game/src/ui_host/screen_replay.rs) |
 | `screens_more_calls` | [`ui_host::screens_more_calls`](../../crates/ee_game/src/ui_host/screens_more_calls.rs) |
 | `select_units` | [`input::select_units`](../../crates/ee_game/src/input/select_units.rs) |
 | `select_units_ops` | [`input::select_units_ops`](../../crates/ee_game/src/input/select_units_ops.rs) |

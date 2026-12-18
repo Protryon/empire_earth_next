@@ -278,9 +278,9 @@ pub(crate) fn switch_to(id: u32) {
 }
 
 /// Opening the lobby must also reset its model and run its open event.
-pub(crate) fn open_form(id: u32, world: &mut ee_sim::World) -> u32 {
+pub(crate) fn open_form(id: u32, _world: &mut ee_sim::World) -> u32 {
     if id == crate::lobby::lobby_form::LE_FORM_LOBBY {
-        crate::lobby::lobby_form_ffi::post_open(world);
+        crate::lobby::lobby_form_ffi::post_open();
         0
     } else if crate::iced_ui::request_screen(id, true) {
         UiSignal::ScreenRequest.post();

@@ -22,33 +22,26 @@ const IDS_NONE: u32 = 20009;
 const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
 impl CampaignEditorHost for Editor {
+    fn launch_scenario_editor(&mut self, world: &mut ee_sim::World) {
+        game_calls::create_editor(&mut Ffi, world);
+        game_calls::start_editor(&mut Ffi, world);
+    }
+    fn post_save_continuation(&mut self, _world: &mut ee_sim::World) {
+        game_calls::post_event(&mut Ffi, EE_SCREENS_CE_SAVE_CONTINUED);
+    }
+
     fn close_screen(&mut self, _world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, sim_world: &mut ee_sim::World) -> u32 {
         if op == EE_SCREENS_GAME_CE_CHANGED {
             // the edit box's first line against the model's field (`UWideString` `!=`)
             let edit = self.control(a, ControlOp::EditText).text();
             let field = campaign_model_ffi::text(EE_SCREENS_TEXT_CE_FIELD, b, sim_world).unwrap_or_default();
             return (edit != field) as u32;
         }
-        // The posted save and the two scenario editor startup calls use the game's event queue.
-        campaign_model_ffi::call(op, sim_world)
-            .or_else(|| {
-                game_calls::call(
-                    &mut Ffi,
-                    0,
-                    op,
-                    a,
-                    b,
-                    c,
-                    0,
-                    sim_world,
-                    crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-                )
-            })
-            .unwrap_or(0)
+        campaign_model_ffi::call(op, sim_world).unwrap_or(0)
     }
     fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
         let mut bytes = Vec::new();

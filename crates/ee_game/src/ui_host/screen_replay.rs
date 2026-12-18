@@ -1,53 +1,31 @@
-//! The game screens' host calls that were the original's dispatcher chain under `ee_screenscpp_call`
-//! (`UI Events/EEScreens.cpp`: `_ChatCall`, `_MainGameCall`,
-//! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, and the root's
-//! multi-statement cases) in Rust over one-statement C++ shims (UI lane round 9; the shims are `ee_screenscpp_sc_*`
-//! in `EEScreens.cpp`). `game_calls_more.rs` asks [`call`] for the ops it does not have.
+//! Decode historical operation numbers only for the recording host.
+use super::*;
+use crate::civilization::civ_choice::*;
+use crate::hud::main_game::*;
+use crate::input::hot_keys::*;
+use crate::lobby::lobby_form::*;
+use crate::menu::{
+    chat::*, main_game_options::*, menus::*, post_game::*, save_load::*, scenario_screens::*, settings_form::*,
+    splash::*,
+};
+use crate::ui_host::game_cpp::Fake;
+/// The original chat form installed an edit trigger and a hot key together.
+/// Live chat binds Enter to the navigation model in menus_ffi.
+#[cfg(test)]
+fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32) {
+    const KEY_RETURN: u32 = 0x1c;
+    let key = c.hot_key_new();
+    let event = c.screen_event_new(a);
+    c.hot_key_set_key(key, KEY_RETURN);
+    c.hot_key_set_just_pressed(key, event);
+    c.chat_set_enter_trigger(form, event);
+    c.event_dereference(event);
+    c.form_add_hot_key(form, key);
+    c.hot_key_delete(key);
+}
 
-use crate::civilization::civ_choice::EE_SCREENS_GAME_PDCS_PAUSE;
-use crate::hud::main_game::{
-    EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, EE_SCREENS_GAME_MG_ENTITY_GROUP, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED,
-    EE_SCREENS_GAME_MG_POINTER, EE_SCREENS_GAME_MG_SET_CAMERA_MODE, EE_SCREENS_GAME_MG_SET_HIDDEN_MODE,
-    EE_SCREENS_GAME_MG_SET_UI_STATE, EE_SCREENS_GAME_MG_SHOW_DIALOG, EE_SCREENS_GAME_MG_ZOOM_STYLE,
-};
-use crate::input::hot_keys::EE_SCREENS_GAME_HK_SHIFT;
-use crate::lobby::lobby_form::{
-    EE_SCREENS_GAME_LE_DISCONNECT, EE_SCREENS_GAME_LE_PLAYER_INFO, EE_SCREENS_GAME_LE_RULE,
-    EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, EE_SCREENS_GAME_LE_SEND_OPTION, EE_SCREENS_GAME_LE_SET_OPTION,
-    EE_SCREENS_GAME_LE_START_LOADING,
-};
-use crate::menu::chat::{EE_SCREENS_GAME_CL_UNPAUSE, EE_SCREENS_OP_CH_MOUSE_INSIDE};
-use crate::menu::main_game_options::{
-    EE_SCREENS_GAME_GO_BRIEFING, EE_SCREENS_GAME_GO_EXIT, EE_SCREENS_GAME_GO_REQUEST_PAUSE,
-};
-use crate::menu::menus::{
-    EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, EE_SCREENS_GAME_CREATE_EDITOR, EE_SCREENS_GAME_DELETE_EDITOR,
-    EE_SCREENS_GAME_DELETE_WON, EE_SCREENS_GAME_EXTERNAL_LOBBY, EE_SCREENS_GAME_FORGET_MAIN_FORM,
-    EE_SCREENS_GAME_LOBBY_END, EE_SCREENS_GAME_MULTI, EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, EE_SCREENS_GAME_SINGLE,
-    EE_SCREENS_GAME_START_EDITOR,
-};
-use crate::menu::post_game::{
-    EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_GAME_PGS_SAVE, EE_SCREENS_GAME_PGS_SCI_DELETE,
-    EE_SCREENS_GAME_PGS_SET_PAGE,
-};
-use crate::menu::save_load::{
-    EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, EE_SCREENS_GAME_SAVE_POST, EE_SCREENS_GAME_SAVE_SEND,
-};
-use crate::menu::scenario_screens::{
-    EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, EE_SCREENS_GAME_SI_BLINK_OFF, EE_SCREENS_GAME_SI_GET_SCENARIO,
-    EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND, EE_SCREENS_GAME_SI_POST_LOAD,
-};
-use crate::menu::settings_form::{
-    EE_SCREENS_GAME_AMBIENT, EE_SCREENS_GAME_LEFT_HANDED, EE_SCREENS_GAME_MIP_FILTER,
-    EE_SCREENS_GAME_MOUSE_SENSITIVITY, EE_SCREENS_GAME_MUSIC_START, EE_SCREENS_GAME_MUSIC_STOP, EE_SCREENS_GAME_PAUSE,
-    EE_SCREENS_GAME_SAVE, EE_SCREENS_GAME_SCREEN_COUNT, EE_SCREENS_GAME_TEXTURE_RESOLUTION,
-    EE_SCREENS_GAME_UI_MUSIC_VOLUME, EE_SCREENS_OP_RAND, EE_SCREENS_OP_RESIZE_MENU, EE_SCREENS_OP_SRAND_TIME,
-};
-use crate::ui_host::game_cpp::Cpp;
-
-/// The case of `op` (its C++ arguments a..d), `None` for an op that is not here.
-pub(crate) fn call<C: Cpp + ?Sized>(
-    c: &mut C,
+pub(crate) fn call(
+    c: &mut Fake,
     form: usize,
     op: u32,
     a: u32,
@@ -55,178 +33,288 @@ pub(crate) fn call<C: Cpp + ?Sized>(
     cc: u32,
     _d: u32,
     sim_world: &mut ee_sim::World,
-    world_cell: &crate::sim_world::WorldCell,
+    world_cell: &'static crate::sim_world::WorldCell,
 ) -> Option<u32> {
     Some(match op {
-        EE_SCREENS_GAME_HK_SHIFT => c.key_shift_value() as u32,
-        // the chat forms' (chat.rs)
-        EE_SCREENS_OP_CH_MOUSE_INSIDE => c.sc_ch_mouse_inside(form) as u32,
-        EE_SCREENS_GAME_CL_UNPAUSE => {
-            c.sc_cl_unpause();
+        EE_SCREENS_GAME_LE_APPLY_SAVED => {
+            le_apply_saved(c, sim_world);
             0
         }
-        // the main game form's (main_game.rs)
+        EE_SCREENS_GAME_VIEW => {
+            reset_game_view(c);
+            0
+        }
+        EE_SCREENS_GAME_TEST_SOUND => {
+            test_sound(c, a);
+            0
+        }
+        EE_SCREENS_GAME_WINDOW_MODE => {
+            window_mode(c);
+            0
+        }
+        EE_SCREENS_GAME_CIV_BUILDER => {
+            new_civilization(c);
+            0
+        }
+        EE_SCREENS_GAME_LOBBY_BEGIN => {
+            begin_random_map(c, sim_world);
+            0
+        }
+        EE_SCREENS_OP_POST_EVENT => {
+            post_event(c, a);
+            0
+        }
+        EE_SCREENS_GAME_PAUSE_SERVER => {
+            pause_server(c);
+            0
+        }
+        EE_SCREENS_GAME_SI_SET_FLAG => {
+            si_set_flag(
+                c,
+                match a {
+                    1 => IntroFlag::InGame,
+                    2 => IntroFlag::LoadingFromGame,
+                    4 => IntroFlag::Campaign,
+                    8 => IntroFlag::ScrollToEnd,
+                    _ => return Some(0),
+                },
+                b != 0,
+            );
+            0
+        }
+        EE_SCREENS_GAME_SI_PLAY_SOUND => si_play_sound(c, a),
+        EE_SCREENS_GAME_SI_START_GAME => {
+            si_start_game(c, a != 0, sim_world, world_cell);
+            0
+        }
+        EE_SCREENS_GAME_CS_SET_DIFFICULTY => {
+            cs_set_difficulty(c, a as i32, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_LE_LOCK => {
+            le_lock(c, a, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS => {
+            le_difficulty_levels(c, a as i32);
+            0
+        }
+        EE_SCREENS_GAME_LE_REMOVE_HOST => {
+            le_remove_host(c, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_LE_LOBBY_REJOIN => le_lobby_rejoin(c),
+        EE_SCREENS_GAME_LE_START_SERVER => {
+            le_start_server(c, a as u8, b as u8);
+            0
+        }
+        EE_SCREENS_GAME_LE_FULL_PLAYER => {
+            le_full_player(c, a, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, a, sim_world),
+        EE_SCREENS_GAME_LE_XFER => le_xfer(c, a as u8, b),
+        EE_SCREENS_GAME_GO_TO_EDITOR => {
+            go_to_editor(c, world_cell);
+            0
+        }
+        EE_SCREENS_GAME_GO_USER_PAUSE => {
+            go_user_pause(c, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD => {
+            go_to_scenario_load(c, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_MG_CLEAR_GHOSTS => {
+            mg_clear_ghosts(c, form, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_MG_DUMP_MEDIA => mg_dump_media(c, a != 0, b != 0, sim_world, world_cell),
+        EE_SCREENS_GAME_MG_SHIFT => {
+            mg_shift(c, a != 0, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_MG_TO_EDITOR => mg_to_editor(c, form, sim_world, world_cell),
+        EE_SCREENS_GAME_MG_QUICK_SAVE => {
+            mg_quick_save(c);
+            0
+        }
+        EE_SCREENS_GAME_MG_FOLLOW_LEAD => {
+            mg_follow_lead(c, a != 0, sim_world, world_cell);
+            0
+        }
+        EE_SCREENS_GAME_MG_SELECTED_COMMAND => mg_selected_command(c, a, sim_world),
+        EE_SCREENS_GAME_MG_SET_FORMATION => {
+            mg_set_formation(c, a as i32, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_PGS_REJOIN => {
+            pgs_rejoin(c);
+            0
+        }
+        EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => {
+            pgs_campaign_setup(c);
+            0
+        }
+        EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => {
+            pgs_campaign_clear(c);
+            0
+        }
+        EE_SCREENS_GAME_SS_LOCK => {
+            ss_lock(c, a != 0, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_PDCS_REQUEST => {
+            pdcs_request(c, sim_world, world_cell);
+            0
+        }
+        EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS => {
+            le_random_map_options(c, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_HK_SHIFT => hk_shift(c),
+        EE_SCREENS_OP_CH_MOUSE_INSIDE => ch_mouse_inside(c, form),
+        EE_SCREENS_GAME_CL_UNPAUSE => {
+            cl_unpause(c);
+            0
+        }
         EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS => {
-            c.sc_mg_clear_gate_ghosts(form, sim_world);
+            mg_clear_gate_ghosts(c, form, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_UI_STATE => {
-            c.sc_mg_set_ui_state(form, a as i32, sim_world);
+            mg_set_ui_state(c, form, a as i32, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {
-            c.sc_mg_pointer(a as i32);
+            mg_pointer(c, a as i32);
             0
         }
-        EE_SCREENS_GAME_MG_SHOW_DIALOG => c.sc_mg_show_dialog(),
+        EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),
         EE_SCREENS_GAME_MG_ENTITY_GROUP => {
-            c.sc_mg_entity_group(form, a, sim_world);
+            mg_entity_group(c, form, a, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_HIDDEN_MODE => {
-            c.sc_mg_set_hidden_mode(a);
+            mg_set_hidden_mode(c, a);
             0
         }
         EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED => {
-            // every unit of the world's list: a complex one that can hide marked moved
-            let mut unit = c.sc_units_first(sim_world);
-            while unit != 0 {
-                let complex = c.sc_unit_complex(unit, sim_world);
-                if complex != 0 && c.sc_complex_can_be_hidden(complex, sim_world) {
-                    c.sc_complex_mark_moved(complex, sim_world);
-                }
-                unit = c.sc_unit_next(unit, sim_world);
-            }
+            mg_mark_hidden_moved(c, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_CAMERA_MODE => {
-            c.sc_mg_set_camera_mode(a, sim_world, world_cell);
+            mg_set_camera_mode(c, a, sim_world, world_cell);
             0
         }
         EE_SCREENS_GAME_MG_ZOOM_STYLE => {
-            c.sc_mg_zoom_style(sim_world);
+            mg_zoom_style(c, sim_world);
             0
         }
-        // the post-game summary's (post_game.rs)
         EE_SCREENS_GAME_PGS_SET_PAGE => {
-            c.sc_pgs_set_page(a as i32);
+            pgs_set_page(c, a as i32);
             0
         }
         EE_SCREENS_GAME_PGS_PROTOCOL => {
-            c.sc_pgs_protocol();
+            pgs_protocol(c);
             0
         }
         EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            let m = crate::menu::sci_calls::get(c);
-            crate::menu::sci_calls::delete_objects(c, m);
+            pgs_sci_delete(c);
             0
         }
         EE_SCREENS_GAME_PGS_SAVE => {
-            c.sc_preferences_save();
+            pgs_save(c);
             0
         }
-        // the civilization choice's (civ_choice.rs; its controls are its model's)
         EE_SCREENS_GAME_PDCS_PAUSE => {
-            c.world_pause(true);
+            pause(c);
             0
         }
-        // the root's (menus.rs, lobby_form.rs)
-        EE_SCREENS_GAME_SINGLE | EE_SCREENS_GAME_MULTI => {
+        EE_SCREENS_GAME_SINGLE => {
             c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI);
             0
         }
-        // The EE1 service has no object to clear in AoC.
+        EE_SCREENS_GAME_MULTI => {
+            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI);
+            0
+        }
         EE_SCREENS_GAME_DELETE_WON => 0,
         EE_SCREENS_GAME_LE_PLAYER_INFO => {
-            c.sc_send_player_information(crate::ui_host::game_cpp::PlayerInformation {
-                field: a,
-                slot: b,
-                value: cc as i32,
-            });
+            le_player_info(c, PlayerInformation { field: a, slot: b, value: cc as i32 });
             0
         }
         EE_SCREENS_GAME_LE_SEND_OPTION => {
-            c.sc_send_game_option(a as i32, b as i32);
+            le_send_option(c, a as i32, b as i32);
             0
         }
         EE_SCREENS_GAME_LE_START_LOADING => {
-            c.sc_send_start_loading(a as u8, b as i32);
+            le_start_loading(c, a as u8, b as i32);
             0
         }
-        _ => return root(c, op, a, b, sim_world),
-    })
-}
-
-/// The original `ee_screenscpp_call`'s own cases (the toolkit's and the game's calls on the event's form; a posted
-/// event runs with no form: the game's manager), `None` for an op that is not here.
-fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
-    let float = f32::from_bits;
-    Some(match op {
         EE_SCREENS_OP_RESIZE_MENU => {
-            c.rc_resize_menu(sim_world);
+            resize_menu(c, sim_world);
             0
         }
         EE_SCREENS_OP_SRAND_TIME => {
-            c.rc_srand_time();
+            srand_time(c);
             0
         }
-        EE_SCREENS_OP_RAND => c.rc_rand(),
+        EE_SCREENS_OP_RAND => random(c),
         EE_SCREENS_GAME_UI_MUSIC_VOLUME => {
-            c.rc_ui_music_volume(float(a));
+            ui_music_volume(c, f32::from_bits(a));
             0
         }
         EE_SCREENS_GAME_MUSIC_START => {
-            c.rc_music_start();
+            music_start(c);
             0
         }
         EE_SCREENS_GAME_MUSIC_STOP => {
-            c.rc_music_stop();
+            music_stop(c);
             0
         }
         EE_SCREENS_GAME_MOUSE_SENSITIVITY => {
-            c.rc_mouse_sensitivity(float(a));
+            mouse_sensitivity(c, f32::from_bits(a));
             0
         }
         EE_SCREENS_GAME_LEFT_HANDED => {
-            c.rc_left_handed(a != 0);
+            left_handed(c, a != 0);
             0
         }
         EE_SCREENS_GAME_PAUSE => {
-            c.world_pause(true);
+            pause(c);
             0
         }
         EE_SCREENS_GAME_MIP_FILTER => {
-            c.rc_mip_filter(a);
+            mip_filter(c, a);
             0
         }
         EE_SCREENS_GAME_TEXTURE_RESOLUTION => {
-            c.rc_texture_resolution(a as i32);
+            texture_resolution(c, a as i32);
             0
         }
         EE_SCREENS_GAME_AMBIENT => {
-            c.rc_ambient(a != 0);
+            ambient(c, a != 0);
             0
         }
-        EE_SCREENS_GAME_SAVE => c.sc_preferences_save() as u32,
-        // the custom campaign form's (custom_campaign.rs): a display device's screens (0 past them)
-        EE_SCREENS_GAME_SCREEN_COUNT => {
-            if a < c.rc_display_rasterizers() {
-                c.rc_display_screens(a)
-            } else {
-                0
-            }
-        }
+        EE_SCREENS_GAME_SAVE => save_preferences(c),
+        EE_SCREENS_GAME_SCREEN_COUNT => screen_count(c, a),
         EE_SCREENS_GAME_EXTERNAL_LOBBY => {
             c.rc_external_lobby();
             0
         }
-        EE_SCREENS_GAME_DELETE_EDITOR | EE_SCREENS_GAME_CREATE_EDITOR | EE_SCREENS_GAME_START_EDITOR => {
+        EE_SCREENS_GAME_DELETE_EDITOR => {
             let manager = c.tp_ui_manager();
-            match op {
-                EE_SCREENS_GAME_DELETE_EDITOR => c.rc_delete_editor(manager, sim_world),
-                EE_SCREENS_GAME_CREATE_EDITOR => c.rc_create_editor(manager, sim_world),
-                _ => c.rc_start_editor(manager, sim_world),
-            }
+            c.rc_delete_editor(manager, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_CREATE_EDITOR => {
+            create_editor(c, sim_world);
+            0
+        }
+        EE_SCREENS_GAME_START_EDITOR => {
+            start_editor(c, sim_world);
             0
         }
         EE_SCREENS_GAME_FORGET_MAIN_FORM => {
@@ -238,86 +326,72 @@ fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32, sim_world: &mut ee_
             0
         }
         EE_SCREENS_GAME_SHOW_SINGLE_PLAYER => {
-            c.rc_show_single_player(sim_world);
+            show_single_player(c, sim_world);
             0
         }
         EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN => {
             c.rc_campaign_all_open(a != 0);
             0
         }
-        // the load and save screens' (save_load.rs)
         EE_SCREENS_GAME_SAVE_SEND => {
-            c.rc_save_send(sim_world);
+            save_send(c, sim_world);
             0
         }
         EE_SCREENS_GAME_SAVE_POST => {
-            c.rc_save_post(sim_world);
+            save_post(c, sim_world);
             0
         }
         EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM => {
-            // Opening Play Scenario queues a server pause. Cancel can reactivate the
-            // HUD before that request takes effect, when Activate still sees a running
-            // game. Queue the matching resume in order, preserving an explicit F3 pause.
-            if !c.mf_user_paused(sim_world) {
-                c.world_pause(false);
-            }
-            c.rc_open_saved_main_form();
+            open_saved_main_form(c, sim_world);
             0
         }
-        // the campaign scenario select and scenario intro forms' (scenario_screens.rs)
         EE_SCREENS_GAME_SI_BLINK_OFF => {
-            crate::menu::sci_calls::get(c);
-            crate::menu::sci_calls::set_blinking(c, false);
+            si_blink_off(c);
             0
         }
-        EE_SCREENS_GAME_SI_OPEN_MAP => {
-            let m = crate::menu::sci_calls::get(c);
-            crate::menu::sci_calls::open_map(c, m) as u32
-        }
-        EE_SCREENS_GAME_SI_OPEN_SOUND => {
-            let m = crate::menu::sci_calls::get(c);
-            crate::menu::sci_calls::open_sound(c, m) as u32
-        }
-        EE_SCREENS_GAME_SI_GET_SCENARIO => c.rc_si_get_scenario(),
+        EE_SCREENS_GAME_SI_OPEN_MAP => si_open_map(c),
+        EE_SCREENS_GAME_SI_OPEN_SOUND => si_open_sound(c),
+        EE_SCREENS_GAME_SI_GET_SCENARIO => si_get_scenario(c),
         EE_SCREENS_GAME_SI_POST_LOAD => {
-            c.rc_si_post_load();
+            si_post_load(c);
             0
         }
         EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM => {
-            c.rc_campaign_update_checksum(sim_world);
+            campaign_update_checksum(c, sim_world);
             0
         }
-        // the lobby's and its load screens' (lobby_form.rs)
         EE_SCREENS_GAME_LE_SET_OPTION => {
-            c.lobby_set_option(a, b as i32 as i64, sim_world);
+            le_set_option(c, a, b as i32, sim_world);
             0
         }
         EE_SCREENS_GAME_LE_DISCONNECT => {
-            c.rc_le_disconnect();
+            le_disconnect(c);
             0
         }
         EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS => {
-            c.rc_le_save_last_options(sim_world);
+            le_save_last_options(c, sim_world);
             0
         }
-        EE_SCREENS_GAME_LE_RULE => c.rc_le_rule(a, b),
-        // the in-game options menu's (main_game_options.rs)
+        EE_SCREENS_GAME_LE_RULE => le_rule(c, a, b),
         EE_SCREENS_GAME_GO_REQUEST_PAUSE => {
-            c.rc_go_request_pause();
+            go_request_pause(c);
             0
         }
         EE_SCREENS_GAME_GO_BRIEFING => {
-            crate::ui_runtime::ui_helpers::display_scenario_intro(c, sim_world);
+            go_briefing(c, sim_world);
             0
         }
         EE_SCREENS_GAME_GO_EXIT => {
-            c.rc_go_exit(sim_world);
+            go_exit(c, sim_world);
             0
         }
         _ => return None,
     })
 }
-
+#[path = "game_calls_tests.rs"]
+mod game;
+#[path = "game_calls_more_tests.rs"]
+mod more;
 #[cfg(test)]
 mod tests {
     use super::*;

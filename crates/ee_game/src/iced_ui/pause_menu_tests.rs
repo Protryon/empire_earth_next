@@ -26,6 +26,7 @@ const LABELS: [&str; 11] = [
 /// (`menu::menus_ffi::Form::op` / `put`) writes the top screen's.
 #[derive(Default)]
 struct FakeOptionsHost {
+    paused_on_open: bool,
     user_paused: bool,
     is_server: bool,
     multiplayer: bool,
@@ -40,12 +41,38 @@ impl FakeOptionsHost {
         let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
         let open = crate::menu::main_game_options::EE_SCREENS_GO_OPEN;
         assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
+        assert!(self.paused_on_open);
         let model = self.model.clone();
         (Texts::read(&mut self, &model, sim_world), model)
     }
 }
 
 impl OptionsHost for FakeOptionsHost {
+    fn pause(&mut self) {
+        self.paused_on_open = true;
+    }
+    fn return_to_editor(&mut self) {
+        unreachable!("opening the options form cannot invoke return_to_editor");
+    }
+    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke toggle_user_pause");
+    }
+    fn request_pause(&mut self) {
+        unreachable!("opening the options form cannot invoke request_pause");
+    }
+    fn open_scenario_load(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke open_scenario_load");
+    }
+    fn show_briefing(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke show_briefing");
+    }
+    fn exit_game(&mut self, _world: &mut ee_sim::World) {
+        unreachable!("opening the options form cannot invoke exit_game");
+    }
+    fn post_event(&mut self, _event: u32) {
+        unreachable!("opening the options form cannot invoke post_event");
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::HotKey;
         use crate::menu::main_game_options::*;

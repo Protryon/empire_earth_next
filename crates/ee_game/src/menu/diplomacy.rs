@@ -9,7 +9,6 @@
 //! tribute buttons (food, wood, stone, gold, iron); 184 OK, 185 Clear Tributes, 186 Cancel.
 
 use crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER;
-use crate::input::hot_keys::EE_SCREENS_GAME_HK_SHIFT;
 use crate::menu::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_SHOW};
 use crate::menu::settings_form::{EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_TRIGGER_HERE};
 
@@ -79,6 +78,7 @@ const HIDDEN: u32 = 0;
 
 /// The toolkit's and the game's calls of the diplomacy form, on the event's form.
 pub trait DiplomacyHost {
+    fn shift_down(&mut self) -> bool;
     #[cfg(not(test))]
     fn close_screen(&mut self, world: &mut ee_sim::World);
     #[cfg(test)]
@@ -349,7 +349,7 @@ fn refund<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 /// `EEUIEDSTributeLClick` / `RClick`: a tribute raised by 100 (500 with Shift), capped at 99999 and what the player
 /// can afford, or lowered as much down to 0; the difference (with the fee) taken from or given back to the player.
 fn tribute_click<H: DiplomacyHost + ?Sized>(h: &mut H, raise: bool, sim_world: &mut ee_sim::World) {
-    let step: i32 = if op(h, EE_SCREENS_GAME_HK_SHIFT, 0, sim_world) as i32 > 0 { 500 } else { 100 };
+    let step: i32 = if h.shift_down() { 500 } else { 100 };
     let control = op(h, EE_SCREENS_OP_ENTITY_INDEX, 0, sim_world);
     let old = h.tribute(control);
     let amount = if raise {
