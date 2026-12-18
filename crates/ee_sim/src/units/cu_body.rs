@@ -2090,6 +2090,69 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// A class action can start the animation while its actor is still borrowed.
+/// Keep only the goal handle and look up its target after the model and audio callbacks.
+#[derive(Clone, Copy)]
+pub(super) enum ActionAnimation {
+    Heal,
+    Dying,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum AfterAnimation {
+    Heal(u64),
+    Dying,
+}
+
+impl ActionAnimation {
+    pub(super) fn begin(self, step: &mut super::step::UnitStep<'_>) -> Option<AfterAnimation> {
+        match self {
+            Self::Heal => step.begin_heal().map(AfterAnimation::Heal),
+            Self::Dying => {
+                super::uc_body::UnitEdit::PhysicsAction(2).apply_in(step.world, step.handle);
+                let wall = super::rec::unit_and_class_in(step.world, step.handle)
+                    .and_then(|(_, class)| class)
+                    .is_some_and(|class| class.fields.mIsWall);
+                if wall {
+                    step.finish_dying();
+                    None
+                } else {
+                    Some(AfterAnimation::Dying)
+                }
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let part = match self {
+            Self::Heal => 3,
+            Self::Dying => 4,
+        };
+        AnimationChange { part, requested: -1, paused: false }.switch(
+            &mut game::Game::for_owner(owner),
+            unit,
+            Some(self),
+        );
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    fn finish_dying(&mut self) {
+        super::uc_body::UnitEdit::DisableCommands.apply_in(self.world, self.handle);
+        self.drop_path();
+    }
+}
+
+impl AfterAnimation {
+    fn finish(self, mut step: super::step::UnitStep<'_>) {
+        match self {
+            Self::Heal(goal) => step.install_heal_effect(goal),
+            Self::Dying => step.finish_dying(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct AnimationChange {
     part: i64,
@@ -2111,29 +2174,47 @@ impl AnimationChange {
     /// shortcut and the installed-model path publish the next frame before
     /// stopping the old voice. Its release can change the frame again.
     #[cfg(not(test))]
-    fn switch(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(AnimationModel, bool)> {
+    fn switch(self, h: &mut (impl CuHost + ?Sized), unit: u64, action: Option<ActionAnimation>) {
         let Self { part, requested, paused } = self;
         use super::{cu_small::ModelChange, host_fwd::ModelSource, step::UnitStep};
         use std::ops::ControlFlow;
-        let mut pending = None;
+        enum Phase {
+            Begin,
+            Install(AnimationModel, i64, (crate::ids::UnitId, super::cu_small::ModelPlacement)),
+            Finish(AfterAnimation),
+        }
+        let mut phase = Phase::Begin;
+        let mut after = None;
         loop {
-            let change = UnitStep::for_owner(owner, unit, |mut step| {
-                let (model, frame) = if let Some((model, frame, (id, placement))) = pending.take() {
-                    ModelChange::Animation { frame: frame as u32, paused }.install(&mut step, id, placement);
-                    (model, frame)
-                } else {
-                    let model = AnimationModel::read(step.world, unit);
-                    let frame = if requested == -1 {
-                        model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
-                    } else {
-                        requested
-                    };
-                    if !step.switch_part(part, paused)? {
-                        if let Some(target) = ModelSource::Part(model.handle, part as usize).resolve(step.world, unit) {
-                            return Some(ControlFlow::Continue((model, frame, target)));
-                        }
+            let change = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+                let (model, frame) = match phase {
+                    Phase::Finish(done) => {
+                        done.finish(step);
+                        return None;
                     }
-                    (model, frame)
+                    Phase::Install(model, frame, (id, placement)) => {
+                        ModelChange::Animation { frame: frame as u32, paused }.install(&mut step, id, placement);
+                        (model, frame)
+                    }
+                    Phase::Begin => {
+                        if let Some(action) = action {
+                            after = Some(action.begin(&mut step)?);
+                        }
+                        let model = AnimationModel::read(step.world, unit);
+                        let frame = if requested == -1 {
+                            model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+                        } else {
+                            requested
+                        };
+                        if !step.switch_part(part, paused)? {
+                            if let Some(target) =
+                                ModelSource::Part(model.handle, part as usize).resolve(step.world, unit)
+                            {
+                                return Some(ControlFlow::Continue((model, frame, target)));
+                            }
+                        }
+                        (model, frame)
+                    }
                 };
                 let next = self.next_frame(frame, model.fields().as_ref());
                 let has_sound = step.advance_animation(next);
@@ -2141,11 +2222,16 @@ impl AnimationChange {
                     step.stop_sound(true);
                 }
                 Some(ControlFlow::Break((model, has_sound)))
-            })?;
-            match change {
-                ControlFlow::Continue((model, frame, target)) => pending = Some((model, frame, target.replace())),
-                ControlFlow::Break(done) => return Some(done),
-            }
+            });
+            phase = match change {
+                None => return,
+                Some(ControlFlow::Continue((model, frame, target))) => Phase::Install(model, frame, target.replace()),
+                Some(ControlFlow::Break((model, has_sound))) => {
+                    animation_sound(h, unit, part, paused, model, has_sound);
+                    let Some(done) = after else { return };
+                    Phase::Finish(done)
+                }
+            };
         }
     }
 }
@@ -2177,12 +2263,20 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
         (model, h.read_record(unit, Query::Sound) != 0)
     };
+    #[cfg(test)]
+    animation_sound(h, unit, part, paused, model, has_sound);
     #[cfg(not(test))]
-    let request = AnimationChange { part, requested: frame, paused };
-    #[cfg(not(test))]
-    let Some((model, has_sound)) = request.switch(h.world_owner(), unit) else {
-        return;
-    };
+    AnimationChange { part, requested: frame, paused }.switch(h, unit, None);
+}
+
+fn animation_sound(
+    h: &mut (impl CuHost + ?Sized),
+    unit: u64,
+    part: i64,
+    paused: bool,
+    model: AnimationModel,
+    has_sound: bool,
+) {
     if has_sound {
         #[cfg(test)]
         h.stop_sound(unit, true);

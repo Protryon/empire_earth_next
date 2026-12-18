@@ -809,7 +809,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     }
 
     let mut host = Actions(TestOwner::default());
-    let mut other = Actions(TestOwner::default());
+    let other = Actions(TestOwner::default());
     let (unit, part) = host.action_owner().update(|world| {
         let class = crate::ids::ClassId::new(1);
         let mut wall = crate::world::UnitClass::new();
@@ -825,14 +825,23 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     });
 
     host.edit_unit(unit, UnitEdit::Height(2.5));
-    assert!(!host.begin_dying_animation(unit));
-    host.action_owner().update(|w| copy_rot_time(w, unit, 17));
+
+    use crate::units::{cu_body::ActionAnimation, step::UnitStep};
+    host.action_owner().update(|w| {
+        assert!(ActionAnimation::Dying.begin(&mut UnitStep::for_tick(w, unit)).is_none());
+        let wall = w.units().get_by_handle(unit).unwrap();
+        assert_eq!(wall.complex.mCurrentPhysicsAction, 2);
+        assert!(!wall.complex.mIsCommandable);
+        copy_rot_time(w, unit, 17);
+    });
     let linked_time =
         || host.action_owner().inspect(|w| w.units().get_by_handle(part).unwrap().complex.mRottingAwayTime);
     assert_eq!(linked_time(), 17);
 
-    assert!(other.begin_dying_animation(unit));
-    other.action_owner().update(|w| copy_rot_time(w, unit, 33));
+    other.action_owner().update(|w| {
+        assert!(ActionAnimation::Dying.begin(&mut UnitStep::for_tick(w, unit)).is_some());
+        copy_rot_time(w, unit, 33);
+    });
     assert_eq!(linked_time(), 17);
     let centre = crate::units::uc_create::TileCentre(unit);
     assert_eq!(host.action_owner().inspect(|w| centre.point(w)[2]), 2.5);

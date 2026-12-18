@@ -907,3 +907,27 @@ fn invalidated_building_unloads_buttons_only_when_built_or_clearing_a_foundation
     w.units_mut().get_mut(id).unwrap().complex.mIsFoundation = false;
     assert!(!UnloadButtons.resolve(&w, handle));
 }
+
+#[test]
+fn dying_waits_for_animation_cleanup_but_an_invalid_heal_only_drops_the_path() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.complex.mIsCommandable = true;
+    actor.complex.mCollisionResolutionCount = 2.;
+    let (key, handle) = world.units_mut().insert(actor, false);
+    let mut step = UnitStep::for_tick(&mut world, handle);
+    assert!(ActionAnimation::Heal.begin(&mut step).is_none());
+    let actor = step.world.units().get(key).unwrap();
+    assert_eq!(actor.complex.mCollisionResolutionCount, 0.);
+    assert!(actor.complex.mIsCommandable);
+    let after = ActionAnimation::Dying.begin(&mut step).unwrap();
+    let actor = step.world.units_mut().get_mut(key).unwrap();
+    assert_eq!(actor.complex.mCurrentPhysicsAction, 2);
+    assert!(actor.complex.mIsCommandable);
+    actor.complex.mCollisionResolutionCount = 8.;
+    after.finish(UnitStep::for_tick(&mut world, handle));
+    let actor = world.units().get(key).unwrap();
+    assert_eq!(actor.complex.mCollisionResolutionCount, 0.);
+    assert!(!actor.complex.mIsCommandable);
+}
