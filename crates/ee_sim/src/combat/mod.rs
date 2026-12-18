@@ -51,7 +51,6 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 pub mod walks;
-pub mod walks_ffi;
 #[cfg(test)]
 mod walks_tests;
 pub mod world;

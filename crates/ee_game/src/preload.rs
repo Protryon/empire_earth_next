@@ -180,7 +180,7 @@ fn load_game(
     let created =
         crate::gamecpp::state::ee_gamecpp_state_create(owner, state, options.0 as *mut c_void, error.0 as *mut c_void);
     drop(scope);
-    if created {
+    if let Some(start) = created {
         if clear_world {
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
@@ -196,6 +196,7 @@ fn load_game(
             owner,
             crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast(),
             crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast(),
+            start,
             false,
         );
         crate::screens::ui_objects::ui_resume_graphics();
@@ -206,7 +207,7 @@ fn load_game(
         crate::gamecpp::records::with_world_fields_mut(|r| r.mLoadingSavedGame = false);
     }
     drop(scope);
-    if created {
+    if created.is_some() {
         let net = crate::gamecpp::net::global();
         if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {
             crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);

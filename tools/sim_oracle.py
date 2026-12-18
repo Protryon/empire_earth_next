@@ -282,7 +282,10 @@ def native_trace(trace, continued, reload):
     """Check the standalone post-repair sample and every subsequent batch against both game traces."""
     def parse(path, loaded):
         rows = []
-        for i, line in enumerate(path.read_text().splitlines(), 0 if loaded else 1):
+        lines = path.read_text().splitlines()
+        # The original run can itself start by loading a campaign scenario.
+        has_header = loaded or (bool(lines) and lines[0].startswith("LOADED "))
+        for i, line in enumerate(lines, 0 if has_header else 1):
             label = f"CT {i}" if i else "LOADED"
             if not line.startswith(label + " "):
                 raise ValueError(f"{path}: expected {label}")
@@ -291,7 +294,7 @@ def native_trace(trace, continued, reload):
             if len(data) != len(fields) or data.keys() != {"pt", "tick", "ms", "rng", "oos", "units", "ai", "inputs"}:
                 raise ValueError(f"{path}: incomplete or duplicate fields at {label}")
             rows.append(data)
-        if not rows or (loaded and len(rows) == 1):
+        if not rows or (has_header and len(rows) == 1):
             raise ValueError(f"{path}: missing tick data")
         return rows
 
@@ -337,6 +340,10 @@ def selftest():
         trace.write_text(after)
         reload.write_text(after.replace("rng=0000abcd", "rng=00000000", 1))
         checks.append(("native repair", native_trace(trace, full_run, reload) == 1))
+        initial = line.format(0, 0, 45, 0, "00000000").replace("CT 0 ", "LOADED ")
+        full_run.write_text(initial + "".join(rows))
+        checks.append(("campaign header", native_trace(trace, full_run, reload) == 1))
+        full_run.write_text("".join(rows))
         for case, text in [("header", after.replace("inputs=0", "inputs=1", 1)),
                            ("gap", after.replace("CT 1", "CT 2")),
                            ("short", after.splitlines()[0]),
@@ -547,7 +554,16 @@ def native(a):
     saves = native_saves(build, a.name, a.setting, a.at)
     if not saves:
         sys.exit("native: no saves selected")
-    if a.through_end:
+    if a.checkpoint_at is not None and not (a.check_portable or a.resume_portable):
+        sys.exit("native: --checkpoint-at needs --check-portable or --resume-portable")
+    checkpoint_at = 1 if a.checkpoint_at is None else a.checkpoint_at
+    if checkpoint_at < 1 or (not a.through_end and checkpoint_at > a.batches and a.batches >= 1):
+        sys.exit("native: checkpoint must be within the requested batches")
+    if a.resume_portable:
+        a.check_portable = True
+        if not a.through_end and a.batches <= checkpoint_at:
+            sys.exit("native: portable resume requires a subsequent batch")
+    if a.through_end or a.check_portable:
         a.require_tape = True
     if a.batches < 1:
         sys.exit("native: --batches must be positive")
@@ -559,6 +575,15 @@ def native(a):
         sys.exit("native: missing required input tapes: " + ", ".join(map(str, missing)))
     env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
                EE_SIM_NATIVE_BATCHES="end" if a.through_end else str(a.batches))
+    env["EE_SIM_NATIVE_CHECKPOINT_AT"] = str(checkpoint_at)
+    if a.resume_portable:
+        env["EE_SIM_NATIVE_RESUME_PORTABLE"] = "1"
+    else:
+        env.pop("EE_SIM_NATIVE_RESUME_PORTABLE", None)
+    if a.check_portable:
+        env["EE_SIM_NATIVE_CHECK_PORTABLE"] = "1"
+    else:
+        env.pop("EE_SIM_NATIVE_CHECK_PORTABLE", None)
     if a.require_tape:
         env["EE_SIM_NATIVE_REQUIRE_TAPE"] = "1"
     else:
@@ -571,16 +596,22 @@ def native(a):
     # A renamed, filtered or skipped fixture must never produce a green archive check.
     with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
         seen = []
+        checked = []
+        checkpoint = b"Resumed portable session for " if a.resume_portable else b"Verified portable capture for "
         marker = b"Verified native input tape for " if a.require_tape else b"Checking native mesh and route from "
         for line in run.stdout:
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
+            if line.startswith(checkpoint):
+                checked.append(line[len(checkpoint):].rstrip(b"\r\n"))
             if line.startswith(marker):
                 seen.append(line[len(marker):].rstrip(b"\r\n"))
         if run.wait():
             return 1
     if seen != [str(path).encode() for path in saves]:
         sys.exit(f"native: expected all {len(saves)} saves in order, saw {len(seen)}")
+    if a.check_portable and checked != seen:
+        sys.exit(f"native: expected portable capture for all {len(saves)} saves in order, saw {len(checked)}")
     goal = "the reported final tick" if a.through_end else f"{a.batches} communications ticks per save"
     print(f"native: PASS ({len(saves)} saves) through {goal}")
     return 0
@@ -616,6 +647,12 @@ def main():
     length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")
     length.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
     n.add_argument("--release", action="store_true", help="build an optimized standalone runner for long replays")
+    n.add_argument("--checkpoint-at", type=int,
+                   help="save after this many advancing batches since the native load (default 1)")
+    n.add_argument("--resume-portable", action="store_true",
+                   help="replace the session after the selected advancing batch and compare the remaining tape")
+    n.add_argument("--check-portable", action="store_true",
+                   help="capture and decode a portable checkpoint after the selected batch, then continue replay")
     n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")

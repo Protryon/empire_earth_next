@@ -52,7 +52,7 @@ impl Disable {
                     return None;
                 }
                 let head = Head { key, unit: complex.as_handle() };
-                if let Some(change) = UnitStep::retained(world, key).set_disabled(true, LOGIC_BOMB) {
+                if let Some(change) = UnitStep::retained(world, key).disable(LOGIC_BOMB) {
                     return Some(Callback::Disabled(head, change));
                 }
                 (head, wonders::Pending::disabled(world, head.unit))
@@ -89,7 +89,7 @@ impl Callback {
         Some(match self {
             Callback::Disabled(head, change) => {
                 #[cfg(not(test))]
-                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, true, LOGIC_BOMB);
+                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, LOGIC_BOMB);
                 #[cfg(test)]
                 let _ = change;
                 Disable::Remove(head)
@@ -124,26 +124,20 @@ pub(super) fn restore(
 ) {
     enum Stage {
         Enable,
-        Dispatch,
         Restore,
         Resume(wonders::Pending),
     }
     enum Pause {
-        Enabled((u64, i64)),
         Action(u64, u64),
         Wonder(wonders::Pause),
     }
     impl Stage {
         fn advance(self, world: &mut crate::World, target: u64) -> Option<Pause> {
-            if matches!(self, Stage::Enable) {
-                let key = rec::unit_in(world, target)?.unit.mComplexUnit?;
-                world.units().get(key)?;
-                if let Some(change) = UnitStep::retained(world, key).set_disabled(false, 0) {
-                    return Some(Pause::Enabled(change));
-                }
-            }
             let pending = match self {
-                Stage::Enable | Stage::Dispatch => {
+                Stage::Enable => {
+                    let key = rec::unit_in(world, target)?.unit.mComplexUnit?;
+                    world.units().get(key)?;
+                    UnitStep::retained(world, key).enable(0);
                     let part = rec::unit_in(world, target)?;
                     let class = rec::unit_class_handle_in(world, target);
                     let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
@@ -171,13 +165,6 @@ pub(super) fn restore(
             None => {
                 end.finish(owner, recording.active());
                 return;
-            }
-            Some(Pause::Enabled(change)) => {
-                #[cfg(not(test))]
-                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, false, 0);
-                #[cfg(test)]
-                let _ = change;
-                Stage::Dispatch
             }
             Some(Pause::Action(class, unit)) => {
                 #[cfg(not(test))]

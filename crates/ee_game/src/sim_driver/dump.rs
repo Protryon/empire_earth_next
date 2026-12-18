@@ -75,25 +75,22 @@ pub(super) fn checksum() -> Option<Checksum> {
     if handle.is_null() {
         return None;
     }
-    // The driver holds the game lock. Retain the session, but never hold a
-    // physics object borrow across any of the engine checksum callbacks.
-    let (owner, session, saved) = {
-        gc::records::with_physics(handle as usize, |o| {
-            (o.owner, o.shared.clone(), o.members.mLastOutOfSynchChecksum.get())
-        })
-    };
+    // The driver holds the game lock. Release the physics object borrow
+    // before any engine checksum callbacks.
+    let (owner, saved) =
+        gc::records::with_physics(handle as usize, |o| (o.owner, o.members.mLastOutOfSynchChecksum.get()));
     let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
     gc::records::with_physics(handle as usize, |o| o.members.mLastOutOfSynchChecksum.set(saved));
-    let (units, count, physics, ai) = owner.inspect(std::panic::Location::caller(), |world| {
+    let (units, count, physics, ai, seed) = owner.inspect(std::panic::Location::caller(), |world| {
         let (count, sum) = ee_sim::units::sync_checksum::placed_units(world);
-        (sum, count, world.saved_physics(), ee_sim::ai::checksum(world))
+        (sum, count, world.saved_physics(), ee_sim::ai::checksum(world), world.gameplay_seed())
     });
     let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
         lu(physics.mCurrentTick as i64),
         ld(physics.mGameTime as i64),
-        x8(i64::from(session.random.seed())),
+        x8(i64::from(seed)),
         x8(i64::from(checksum)),
         count,
         x8(i64::from(units)),

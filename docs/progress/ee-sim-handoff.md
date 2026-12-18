@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 258, 2026-12-18. Simulation checkpoint `b92e6a3157`. Fetch `origin/rust`
+Round 268, 2026-12-18. Simulation checkpoint `2a429260ce`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -185,6 +185,11 @@ removed from the count before measuring round 65.
 | 245–254 (`3787f34084`) | 0 | 0 | 0 | 0 | 0 |
 | 255–256 (`c429923b13`) | 0 | 0 | 0 | 0 | 0 |
 | 257–258 (`b92e6a3157`) | 0 | 0 | 0 | 0 | 0 |
+| 259–260 (`d140759095`) | 0 | 0 | 0 | 0 | 0 |
+| 261–262 (`1bd31cc0da`) | 0 | 0 | 0 | 0 | 0 |
+| 263–264 (`423f5c3698`) | 0 | 0 | 0 | 0 | 0 |
+| 265–266 (`d523d89e6b`) | 0 | 0 | 0 | 0 | 0 |
+| 267–268 (`2a429260ce`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -668,6 +673,11 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 245–254 | 16 | 43 | 59 | 1,115 |
 | 255–256 | 17 | 44 | 61 | 1,119 |
 | 257–258 | 19 | 44 | 63 | 1,122 |
+| 259–260 | 24 | 47 | 71 | 1,127 |
+| 261–262 | 24 | 47 | 71 | 1,127 |
+| 263–264 | 23 | 47 | 70 | 1,127 |
+| 265–266 | 23 | 47 | 70 | 1,127 |
+| 267–268 | 21 | 45 | 66 | 1,125 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1886,6 +1896,126 @@ restore it into a fresh world and compare both continuations. The current
 probe rejects unsupported complex actor state. Account for distinct sight
 images and AI resource centers when checking unit reference counts.
 
+## Rounds 259–260
+
+Herd, movement, boarding and landing code no longer takes the shared
+generator directly. The gameplay stream and mutex still exist. Direct
+acquisitions rose by eight. Herd sampling added four inspections, load
+added one, and flee and landing added three updates. The total includes
+24 inspections, 44 updates and three prepared updates. UnitStep callers
+fell from 155 to 148 and selection reads from 18 to 15. Continue by
+passing a borrow through the caller and its quiet draws. A trace can
+reseed between observed draws or replace the receiving session.
+
+The match archive now pairs AI center references with terrain images,
+including multiple tile aliases for a single image. Growth links, compound
+parts, build queues, projectile owners and airport controllers each have
+independent holders. A pending tile search retains its walker twice.
+A delivered route belongs to the unit and can survive without an active
+search machine. The roster also carries improvement queues. The match
+owns options and population rules when supplied.
+
+Run the [native checks](ee-sim-native-replay.md) with `--check-portable`
+to attempt a second save after the first advancing batch. The original
+session continues against the input tape. Separately require a fresh
+destination to install the same class tables, research, civilization
+and player progress, bind units and continue under the same commands.
+A successful capture and decode alone leaves this last test open.
+
+## Rounds 261–262
+
+Use `--resume-portable` in the [native check](ee-sim-native-replay.md)
+to drop the original session after its first advancing batch. Install a
+new world from the same catalogs and the EEMA v4 archive. The caller
+retains the input and AI reply tape positions and transport counters.
+The check compares the re-encoded checkpoint and the remaining trace.
+
+Install the seats and saved progress before the terrain. Recreate towns
+before binding region serials. Rebind terrain images and per-player
+upgrade models by slot and media ID. Restore the saved turn, weather,
+scenario and AI without repeating the scenario startup. Headless loading
+consumes the graphics and sound loads for restored area effects. Reject
+unexpected startup events.
+
+A matching lockstep checksum at the checkpoint missed lost model links.
+In late and space at 1,000 seconds, the first two communications ticks
+matched. The third diverged. Tracing the first unmatched gameplay draw
+in both cases led to idle animation. A different frame duration changes
+when a unit chooses its next idle loop. Keep animation metadata available
+to the simulation even without a renderer.
+
+Static owner sites remain the primary architecture metric. The new
+checkpoint path still uses a store. Private startup adds one store update
+to consume media requests. Continue threading through existing
+owner boundaries. Keep ordered external inputs and compare ordered
+outputs as well as checksums when adding campaign fixtures.
+
+## Rounds 263–264
+
+The first checkpoint positions missed five failures in the same eight
+tapes. Use `--resume-portable --checkpoint-at 16 --batches 19` to check
+the later save and the next three advancing batches. The count starts at
+one after the native load. A pause does not advance it.
+
+* A town can hold its patrol route in addition to the points and actor
+  goals. Restore the town by owner and town ID before attaching the route.
+* A dying unit can still have a valid tile, an active registration and
+  many holders. Preserve its lifecycle after reconstructing holders.
+* A removed tree or projectile can still be referenced after deletion.
+  Recreate only its lookup entry and the references that keep it alive.
+  A projectile can still carry the registered Dead action while queued.
+
+Herd passability and quiet draws now use the initiating borrow. One direct
+inspection was removed. UnitStep callers fell from 148 to 147.
+Boarding and flee geometry use the same player
+and unit records as the action that needs them. Traced draws and line
+checks still have to return control without retaining a World borrow.
+
+## Rounds 265–266
+
+The [Learning campaign check](ee-sim-native-replay.md#campaign-reload-and-portable-continuation)
+exposed three independent assumptions in the standalone runner. Read the
+tile runs forward after the roster and validate the remaining chat and
+blink fields. Seek by PT 546 even though the saved clock reads tick 591.
+Keep the inactive third seat pending until activation. EEAI v6 admits an
+absent unit layer only for an inactive computer that has never started.
+Versions 1–5 still require a populated unit block.
+
+A separate bug affected the game. Reloading the first Learning save read
+the saved Lua memory and then discarded it because the game options
+retained the scenario load type. On the first scheduled update at 21,037
+ms, player 2 missed a gather order. Its acknowledgement would have drawn
+one random number before the scenario's two object shuffles. Unit and AI
+checksums alone missed the difference. Pass the archive source through
+startup so only fresh starts reset engines. Preserve the saved RNG stream
+without adding compensating draws.
+
+## Rounds 267–268
+
+The compiler found 21 direct inspections, 42 updates and three prepared
+updates. Count the five timer calls separately when expanding helper
+boundaries. The four removed direct sites came from three changes.
+
+* Herd grazing and exit share a terrain walk. A resolved edge point can
+  check its corners in the same read. A draw can replace the map, so read
+  the corners again after delivering it.
+* Disasters and unit spells now share one active-slot validation and
+  commit path. Each still writes its own subset of fields. This removes
+  duplicate code without changing the number of gameplay calls.
+* The area timer begins the first sweep in its own borrow when the output
+  queue is empty. Deliver pending path outputs first. Check the clock on
+  every resumption so an old sweep cannot overwrite a replacement world.
+  Leave the shift timer after the sweep because delivery can change it.
+
+Of the 66 sites, 29 are in units, ten in tech, seven each in world and
+scenario, five in astar, three each in cp and app, and one each in netmsg
+and combat. All helper counts matched the round 264 audit. In particular,
+`UnitStep::for_owner` still has 147 callers. Review cargo, goal handling
+and path dispatch with the expanded counts before changing shared helpers.
+Preserve callbacks that replace a map, publish a roster or modify a clock.
+Do not combine the acquisition before detached path work with publication
+after it. They validate different session states.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1946,6 +2076,76 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 267–268 evidence.** Linux simulation tests passed 5,698 with
+one ignored. All eight saves passed both the initial portable checks and
+the batch 16 restart through batch 19. Windows x64 cross-target Clippy
+and the unsafe ratchet passed. Learning #0 matched all 114 communications
+ticks on the three-way campaign check. The 2,100-second save matched
+all 686 remaining ticks. Seed 2 units, calamity, oracle, effects and
+groups matched 311 C++ digests. Another 29 records matched round 159.
+The live tour, two-AI game and lobby LAN game passed. The Linux workspace
+gate passed 10,112 tests with eight ignored, both standalone fixtures,
+Clippy and formatting.
+
+**Rounds 265–266 evidence.** The Linux workspace gate passed 10,109 tests
+with eight ignored. Linux simulation tests passed 5,695 with
+one ignored. All eight skirmish saves passed the portable checks at the
+first advancing batch and resumed at batch 16 through batch 19. The
+unsafe ratchet, 23 scanner tests and oracle self-tests passed.
+Linux release `d523d89e6b` matched all 3,700 RNG trace lines from the
+original 20-second save to 80 seconds in Learning #0 on seed 2. Both the
+original and a fresh save passed the three-way trace check for 114
+communications ticks each, including portable restoration and an exact
+immediate resave. The editor passed 9,358 lines. Windows x64 cross-target
+Clippy passed. No native Windows execution was performed.
+
+**Rounds 263–264 evidence.** At `423f5c3698`, all eight saves passed
+`--resume-portable --checkpoint-at 16 --batches 19`. This includes
+byte-identical immediate resaves and three subsequent batches per tape.
+Long runs matched all 11,428 communications ticks through PT 43,204.
+Seven ran on `fcc6130b11`. The 1,000-second space save needed the
+queued projectile fix and passed on `423f5c3698`.
+The Linux simulation suite passed 5,693 with one ignored. The Linux
+workspace gate passed 10,106 with eight ignored, including both standalone
+4,096-tick fixtures. Release gameplay, LAN, editor, the 2,100-second
+save and all 28 scenario launches passed. The five-setting save/load
+matrix matched to the end for all ten saves. The round 264 release matched
+all 662 C++ digests across 12 seed-2 profiles and all 451 additional
+records compared with round 159. Linux simulation
+Clippy, Windows x64 cross-target workspace Clippy and the unsafe ratchet
+passed. The round 262 release also passed LAN, all 28 scenarios and all
+ten save/load comparisons. All 12 seed-2 profiles on the round 262
+release matched 662 C++ references. Another 451 records without C++
+references matched the round 159 runs.
+
+**Rounds 261–262 evidence.** At `1bd31cc0da`, all eight required tapes
+passed through PT 43,204 with a new session after the first advancing
+batch. The comparison covered 11,428 communications ticks including the
+eight checkpoint batches. At `309279c09d`, an additional assertion
+required identical bytes on immediate resave. All eight passed that
+check with 16 communications ticks each. A subsequent experiment moving
+the save to batch 16 exposed additional retained objects. Keep this
+coverage separate from the successful first-batch snapshots.
+
+The Linux workspace gate passed 10,102 tests with eight ignored.
+The simulation suite passed 5,689 with one ignored. The unsafe ratchet,
+Windows x64 cross-target Clippy, release builds, editor, tour, two-AI game
+and the 2,100-second comparison passed. Native Windows execution and the
+full main merge check remain with the coordinator.
+
+**Rounds 259–260 evidence.** Linux passed the Rust gate at `40197cdc81`
+with 10,076 tests and eight ignored. The simulation suite passed 5,669
+with one ignored. Windows x64 cross-target Clippy and the unsafe ratchet
+passed. The release at `d140759095` passed the UI tour, two-AI game, LAN,
+editor, 28 scenarios, 2,100-second restore and ten save/load comparisons.
+Twelve seed-2 profiles matched 662 C++ digests and 451 additional rows
+from round 159. Eight standalone replays matched all 11,428 communications
+ticks through PT 43,204 with required tapes. The four 1,000-second saves
+also passed portable capture and decode with two original-session ticks.
+The longer saves and independent installation are separate follow-up
+checks. Native Windows execution and the full merge check remain with
+the coordinator.
 
 **Rounds 257–258 evidence.** At `b92e6a3157`, Linux passed the Rust
 gate with 10,043 tests and eight ignored. The simulation suite passed

@@ -35,7 +35,7 @@ impl Launch {
         if unit.unit.mHitPoints <= 0 {
             return Self::Dead;
         }
-        Self::Disabled(UnitStep::retained(world, key).set_disabled(true, TIME_WARP))
+        Self::Disabled(UnitStep::retained(world, key).disable(TIME_WARP))
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch) -> bool {
     {
         let game = &mut Game::for_owner(owner);
         if let Some(recipient) = change {
-            cu_misc::finish_disabled(game, recipient, true, TIME_WARP);
+            cu_misc::finish_disabled(game, recipient, TIME_WARP);
         }
         let target = step.links.mTargetUnit as u64;
         let Some(complex) = rec::with_unit_in(owner, UnitKey::ComplexOf(target), |unit| unit.as_handle()) else {
@@ -337,7 +337,7 @@ mod tests {
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = warp();
         let head = CalamityHead::empty();
-        let mut step = UnitSpell::read(&owner, &class, 1, &head, false);
+        let mut step = UnitSpell::read(&owner, class, 1, &head, false);
         assert!(!begin(&mut step));
         assert_eq!(step.fields.mIntPlaceHolder2, 0);
 
@@ -370,7 +370,7 @@ mod tests {
         head.links.mTargetUnit = handle as usize;
         head.fields.mTimeAlive = 7000.;
         let class = warp();
-        let mut step = UnitSpell::read(&owner, &class, 1, &head, true);
+        let mut step = UnitSpell::read(&owner, class, 1, &head, true);
         let mut phase = Phase::Check;
         crate::app::capture::tests::recorded_on("warp transitions", world.shared.recording.clone(), |_| {
             let Some(Event::Tint(_pose)) = phase.advance(&mut world, &mut step, 7000.) else { panic!("tint") };

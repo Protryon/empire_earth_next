@@ -107,6 +107,10 @@ pub(super) struct Status {
 }
 
 impl Status {
+    pub(super) fn set_prior_attackers(&mut self, count: u32) {
+        self.scalars.prior_attackers = count;
+    }
+
     pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
         file.write_u32(self.opening)?;
         file.write_u32(self.direction)?;
@@ -349,6 +353,21 @@ impl Idle {
         // The herd archive checks membership in both directions and binds
         // fresh handles after unit installation. Never serialize the alias.
         restored.mHerd = cx.mHerd;
+        // Launches binds the owner after allocating every projectile and launcher.
+        if cx.mLauncherClass.is_some() {
+            restored.mLauncherClass = cx.mLauncherClass;
+            restored.mOwner = cx.mOwner;
+            restored.mProjectileStart = cx.mProjectileStart;
+            restored.mFlightTime = cx.mFlightTime;
+        }
+        // Each occupied construction slot is validated and retained by Citizens.
+        restored.mCitizenBuildQueue.clone_from(&cx.mCitizenBuildQueue);
+        // Growth links and their separate references are checked by Held.
+        restored.mHolder = cx.mHolder;
+        restored.mHeldUnits.clone_from(&cx.mHeldUnits);
+        // Parts checks reciprocal IDs and the independent holder on each side.
+        restored.mPreviousPart = cx.mPreviousPart;
+        restored.mNextPart = cx.mNextPart;
         // The matching AreaCheckpoint validates every list alias and restores
         // the new handles only after unit installation. No address is encoded.
         if complete_turn {

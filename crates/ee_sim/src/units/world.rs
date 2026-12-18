@@ -422,17 +422,13 @@ pub trait GatheringHost: WorldHost + GatherHost {
     fn harvest(&mut self, unit: u64, resource: u64) -> Harvest;
     /// the resource's `TakeHit(unit, UMFloatToLong(unit's attack), 0, 1)`
     fn take_hit(&mut self, resource: u64, unit: u64);
-    /// one unit taken: the resource's `DepleteResource(1)`, the unit's `AddResourceAmount(1)`, `SetLastResource`
-    fn take_one(&mut self, resource: u64, unit: u64);
-    /// the tree's `RegrowForest(unit)`
-    fn regrow(&mut self, resource: u64, unit: u64);
-    /// the work timer of the resource's gathering (the stats' gather time, variant-scaled but for stone)
-    fn work_timer(&mut self, unit: u64, resource: u64, cycle: GatherCycle);
+    /// Finish the hit or take one unit of resource, regrow trees and restart the timer.
+    fn finish_work(&mut self, unit: u64, resource: u64, take: bool);
     /// the unit's player's epoch has high-tech tools; its `ReleaseFireEffect()`; the mining beam to the resource
     /// (the unit's fire effect)
     fn prepare_tools(&mut self, unit: u64) -> bool;
     /// Set the gathered type, then face the resource for a land citizen.
-    fn adopt_resource(&mut self, unit: u64, work: AdoptResource);
+    fn adopt_resource(&mut self, unit: u64, resource: u64, work: AdoptResource);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64;
     /// A waiting worker starts physics and faces the resource before the animation draw.
@@ -515,8 +511,19 @@ impl crate::units::dop_records::RecordUpdate for AdoptResource {
 }
 
 impl crate::units::step::UnitStep<'_> {
+    fn regrow_tree(&mut self, resource: u64) -> Option<crate::astar::cm_world::Regrowth> {
+        let tree = crate::world::UnitView::from_world_handle(self.world, resource)
+            .and_then(|u| u.class_in(self.world))
+            .is_some_and(|c| c.tree());
+        if tree {
+            crate::astar::cm_world::Regrowth::begin(self.world, resource, self.handle)
+        } else {
+            None
+        }
+    }
+
     /// Keep the previous resource linked until the usual release callback.
-    pub(super) fn credit_gatherer(self, resource: u64) -> crate::units::cu_world::LinkChange {
+    pub(super) fn credit_gatherer(&mut self, resource: u64) -> crate::units::cu_world::LinkChange {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.unit.mResourceAmount += 1;
         }
@@ -526,6 +533,61 @@ impl crate::units::step::UnitStep<'_> {
             next: resource,
             link: crate::units::cu_records::Link::LastResource,
         }
+    }
+}
+
+/// Start after animation and tool callbacks, or resume after a hit or depletion.
+/// Keep work in one edit unless facing, a final release or tree creation calls out.
+pub(super) enum GatherStep {
+    Adopt(AdoptResource),
+    Begin,
+    Credit,
+    Relink(super::cu_world::PendingLink),
+    Regrow,
+    Created(crate::astar::cm_world::Regrowth, u64),
+}
+
+pub(super) enum GatherCall {
+    Turn(Facing),
+    Release(super::cu_world::PendingLink, super::step::FinalRelease),
+    Tree(crate::astar::cm_world::Regrowth),
+}
+
+impl GatherStep {
+    pub(super) fn advance(self, mut step: super::step::UnitStep<'_>, resource: u64) -> Option<GatherCall> {
+        use super::{cu_world::PendingLink, dop_records::RecordUpdate, step::UnitStep};
+        let unit = step.handle;
+        let regrowth = match self {
+            Self::Adopt(work) => {
+                if let Some(target) = work.apply(step.world, unit) {
+                    return Some(GatherCall::Turn(target));
+                }
+                step.gather_timer(resource, GatherCycle::Begin);
+                return None;
+            }
+            Self::Begin => {
+                step.gather_timer(resource, GatherCycle::Begin);
+                return None;
+            }
+            Self::Created(tree, handle) => tree.created(step.world, handle),
+            Self::Credit => {
+                let change = step.credit_gatherer(resource);
+                if let Some((link, last)) = PendingLink::begin(UnitStep::for_tick(step.world, unit), change) {
+                    return Some(GatherCall::Release(link, last));
+                }
+                step.regrow_tree(resource)
+            }
+            Self::Relink(link) => {
+                link.finish(UnitStep::for_tick(step.world, unit));
+                step.regrow_tree(resource)
+            }
+            Self::Regrow => step.regrow_tree(resource),
+        };
+        if let Some(tree) = regrowth {
+            return Some(GatherCall::Tree(tree));
+        }
+        step.gather_timer(resource, GatherCycle::Repeat);
+        None
     }
 }
 
@@ -558,13 +620,13 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
     }
     h.adopt_resource(
         unit,
+        resource,
         AdoptResource {
             kind: r.resource_type,
             face: (r.worker_category != CATEGORY_NAVAL_CITIZEN).then_some(resource),
             beam,
         },
     );
-    h.work_timer(unit, resource, GatherCycle::Begin);
 }
 
 /// 0x62410b `Work`: one gathering tick: a living resource but a farm is hit with the gatherer's attack, else one unit
@@ -572,7 +634,8 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
 pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
     let r = h.harvest(unit, resource);
     let state = i64::from(r.animation);
-    if r.hit_points != 0 && r.unit_type != UNIT_TYPE_FARM {
+    let hit = r.hit_points != 0 && r.unit_type != UNIT_TYPE_FARM;
+    if hit {
         h.take_hit(resource, unit);
         let r = h.build_unit(resource);
         if on_land(r.category) {
@@ -581,16 +644,10 @@ pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
                 h.set_animation(unit, state_new);
             }
         }
-    } else {
-        if on_land(r.category) && state != 10 {
-            h.set_animation(unit, 10);
-        }
-        h.take_one(resource, unit);
+    } else if on_land(r.category) && state != 10 {
+        h.set_animation(unit, 10);
     }
-    if h.build_unit(resource).is_tree {
-        h.regrow(resource, unit);
-    }
-    h.work_timer(unit, resource, GatherCycle::Repeat);
+    h.finish_work(unit, resource, !hit);
 }
 
 /// 0x624250 `SearchNavalResource`'s world part: 0 idle (no resource, or a computer player's farm), 1 another fish
@@ -640,19 +697,14 @@ mod gathering_tests {
             let r = self.unit(resource);
             r.hit_points = (r.hit_points - 4).max(0);
         }
-        fn take_one(&mut self, resource: u64, unit: u64) {
-            self.log.push(format!("take {resource:x} {unit:x}"));
-        }
-        fn regrow(&mut self, resource: u64, _unit: u64) {
-            self.log.push(format!("regrow {resource:x}"));
-        }
-        fn work_timer(&mut self, unit: u64, resource: u64, cycle: GatherCycle) {
-            self.log.push(format!("timer {unit:x} {resource:x}"));
-            if cycle == GatherCycle::Begin {
-                crate::units::rust_goal::GoalHost::drop_path(self, unit);
-                self.reset_active_path(unit, None);
-                self.log.push(format!("halt {unit:x} 6"));
+        fn finish_work(&mut self, unit: u64, resource: u64, take: bool) {
+            if take {
+                self.log.push(format!("take {resource:x} {unit:x}"));
             }
+            if self.build_unit(resource).is_tree {
+                self.log.push(format!("regrow {resource:x}"));
+            }
+            self.log.push(format!("timer {unit:x} {resource:x}"));
         }
         fn prepare_tools(&mut self, unit: u64) -> bool {
             if self.knobs.get("tools").copied().unwrap_or(0) == 0 {
@@ -661,7 +713,7 @@ mod gathering_tests {
             self.log.push(format!("release {unit:x}"));
             true
         }
-        fn adopt_resource(&mut self, unit: u64, work: AdoptResource) {
+        fn adopt_resource(&mut self, unit: u64, resource: u64, work: AdoptResource) {
             let AdoptResource { kind: resource_type, face, beam } = work;
             if beam {
                 self.log.push(format!("beam {unit:x} {:x}", face.unwrap()));
@@ -670,6 +722,10 @@ mod gathering_tests {
             if let Some(target) = face {
                 crate::units::build::BuildHost::face_target(self, unit, target);
             }
+            self.log.push(format!("timer {unit:x} {resource:x}"));
+            crate::units::rust_goal::GoalHost::drop_path(self, unit);
+            self.reset_active_path(unit, None);
+            self.log.push(format!("halt {unit:x} 6"));
         }
         fn find_fish(&mut self, _unit: u64, _fish: u64) -> u64 {
             self.knobs.get("fish").copied().unwrap_or(0) as u64
@@ -736,6 +792,49 @@ mod gathering_tests {
         let u = world.units().get(id).unwrap();
         assert_eq!(u.unit.mResourceAmount, 8);
         assert_eq!(u.complex.mLastResource, Some(old));
+    }
+
+    #[test]
+    fn resource_credit_pauses_only_for_a_final_release_and_restarts_after_relinking() {
+        use crate::units::step::UnitStep;
+        use crate::world::Unit;
+        for last in [false, true] {
+            let mut world = crate::World::new();
+            let (old, previous) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+            if !last {
+                world.units_mut().add_holder(old);
+            }
+            let mut worker = Box::new(Unit::new(true));
+            worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            worker.complex.mLastResource = Some(old);
+            worker.complex.mWorkTimer = 45;
+            worker.unit.mResourceAmount = 3;
+            let (id, unit) = world.units_mut().insert(worker, true);
+            let mut target = Box::new(Unit::new(false));
+            target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+            target.unit.mResourceType = RESOURCE_STONE as u32;
+            let (new, resource) = world.units_mut().insert(target, false);
+            let pause = GatherStep::Credit.advance(UnitStep::for_tick(&mut world, unit), resource);
+            assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 4);
+            if last {
+                let Some(GatherCall::Release(link, release)) = pause else { panic!("missing resource destructor") };
+                assert_eq!(release.unit, previous);
+                let cx = &world.units().get(id).unwrap().complex;
+                assert_eq!(cx.mLastResource, Some(old));
+                assert_eq!(cx.mWorkTimer, 45);
+                world.units_mut().remove(old);
+                let next = GatherStep::Relink(link).advance(UnitStep::for_tick(&mut world, unit), resource);
+                assert!(next.is_none());
+            } else {
+                assert!(pause.is_none());
+                assert_eq!(world.units().holders(old), Some(1));
+            }
+            let worker = world.units().get(id).unwrap();
+            assert_eq!(worker.unit.mResourceAmount, 4);
+            assert_eq!(worker.complex.mWorkTimer, 0);
+            assert_eq!(worker.complex.mLastResource, Some(new));
+            assert_eq!(world.units().holders(new), Some(2));
+        }
     }
 
     #[test]

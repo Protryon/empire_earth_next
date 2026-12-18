@@ -28,6 +28,19 @@ impl NativeTerrain {
     /// Decode chunk 4 and the TileTypes suffix of chunk 7. The suffix may
     /// follow the entire chunk or just the unsampled tail after NativeRoster.
     pub fn decode(map_chunk: &[u8], world_chunk: &[u8]) -> Result<Self, &'static str> {
+        Self::read_map(map_chunk, |map| restore_types(map, world_chunk))
+    }
+
+    /// NativeRoster consumed the variable-length world prefix. Campaign
+    /// messages can follow TileTypes, so the grid must be read forwards.
+    pub fn from_suffix(map_chunk: &[u8], suffix: &[u8]) -> Result<Self, &'static str> {
+        Self::read_map(map_chunk, |map| restore_suffix(map, suffix))
+    }
+
+    fn read_map(
+        map_chunk: &[u8],
+        types: impl FnOnce(&mut Map) -> Result<(), &'static str>,
+    ) -> Result<Self, &'static str> {
         let mut input = NativeFields(map_chunk);
         let width = input.number()? as i32;
         let height = input.number()? as i32;
@@ -88,7 +101,7 @@ impl NativeTerrain {
         if !input.0.is_empty() {
             return Err("trailing native map bytes");
         }
-        restore_types(&mut map, world_chunk)?;
+        types(&mut map)?;
         map.init_unit_regions((side as u32).div_ceil(3), 3);
         Ok(Self { map, images })
     }
@@ -96,6 +109,43 @@ impl NativeTerrain {
     pub fn map(&self) -> &Map {
         &self.map
     }
+}
+
+fn restore_suffix(map: &mut Map, suffix: &[u8]) -> Result<(), &'static str> {
+    let mut input = NativeFields(suffix);
+    if input.number()? as i32 != map.rts.mSize {
+        return Err("native tile type dimensions disagree");
+    }
+    let mut start = 0;
+    while start < map.grid_len() {
+        let count = input.number()? as usize;
+        let kind = input.number()? as i32;
+        if count == 0 || count > map.grid_len() - start {
+            return Err("invalid native tile run");
+        }
+        for i in start..start + count {
+            match map.tile_by_grid_index_mut(i) {
+                Some(tile) if kind >= 0 => tile.set_terrain_type(kind),
+                None if kind == -1 => {}
+                _ => return Err("native tile type outside diamond"),
+            }
+        }
+        start += count;
+    }
+    // Chat log and main form blink flags are presentation state only.
+    for _ in 0..input.number()? {
+        input.number()?; // kind
+        input.text()?; // sender
+        input.take::<12>().ok_or("truncated chat colour")?;
+        input.text()?; // message
+        input.number()?; // time
+    }
+    input.flag()?;
+    input.flag()?;
+    if !input.0.is_empty() {
+        return Err("trailing native world bytes");
+    }
+    Ok(())
 }
 
 // Walk backwards from the six fixed trailer bytes. Consume exactly one

@@ -8,15 +8,15 @@
 use crate::app::capture_record::Record;
 use crate::combat::search::*;
 use crate::combat::search_ffi::SearchCallbacks;
-use crate::combat::walks::{EeCombatFindTargetIn, TargetCheck};
-use crate::combat::walks_ffi::TargetCallbacks;
+use crate::combat::walks::{
+    choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
+};
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
 /// `Virtual04`/`Virtual08`, one ICF body in each class): which candidates the search may pick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TargetScreen {
     /// `EEFOFindNewTargetNearOldTarget(target, distance squared)`: alive and nearer to the old target
-    /// (`ee_units_cgq_near_old_screen`)
     NearOld { target: u64, range: f32 },
     /// `EEFOFindNewTargetInMeleeRange(unit, target)`: alive and nearer to the unit than its target was
     /// (`ee_units_melee_screen`; `range` the target's hit distance squared, from the constructor)
@@ -150,8 +150,6 @@ pub trait SearchData {
 pub trait SrHost {
     type Data<'w>: SearchData;
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R) -> R;
-    #[cfg(not(test))]
-    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn list_stats(&mut self, unit: u64) -> EeCombatSearchIn;
     fn region_part_allowed(&mut self, unit: u64, target_and_class: (u64, u64)) -> bool;
     fn can_convert(&mut self, unit: u64, t: u64) -> bool;
@@ -166,7 +164,12 @@ pub trait SrHost {
     fn commit(&mut self, record: &Record);
     fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool;
     fn reachable(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) -> bool;
-    fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64, hp: i32) -> bool;
+    fn screen_unit(
+        &mut self,
+        screen: TargetScreen,
+        candidate: u64,
+        area: &EeCombatFindTargetIn,
+    ) -> Option<RegionCandidate>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -499,61 +502,80 @@ pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     result
 }
 
-/// `EEFindNewTarget`'s screen and tests (the C++'s `EENewTargetHost`).
-struct NewTarget<'h, H: SrHost + ?Sized> {
-    h: &'h mut H,
-    screen: u64,
-    unit: u64,
-    ignore_argument: i64,
+/// A melee hit query can resolve a drop through the current goal.
+/// Keep that callback outside the candidate read.
+enum ScreenCheck {
+    NearOld(crate::combat::cg_query::Measurement),
+    Melee { unit: u64, hp: i32, range: f32 },
 }
 
-impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
-    #[cfg(not(test))]
-    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        self.h.world_owner()
+impl TargetScreen {
+    fn prepare(
+        self,
+        world: &crate::World,
+        candidate: u64,
+        area: &EeCombatFindTargetIn,
+    ) -> Option<(RegionCandidate, ScreenCheck)> {
+        let (u, class) = super::rec::unit_and_class_in(world, candidate).expect("a candidate unit");
+        if !area.contains((u.rts.mTileX, u.rts.mTileY)) {
+            return None;
+        }
+        let entry = RegionCandidate { id: u.rts.mUnitID, multiple: class.is_some_and(|c| c.fields.mTileSize > 1) };
+        let check = match self {
+            Self::NearOld { target, range } => {
+                ScreenCheck::NearOld(crate::combat::cg_query::near_old_in(world, u, [candidate, target], range))
+            }
+            Self::Melee { unit, range } => ScreenCheck::Melee { unit, hp: u.unit.mHitPoints, range },
+        };
+        Some((entry, check))
     }
-    fn screen(&mut self, unit: u64, hp: i32) -> bool {
-        self.h.screen_unit(self.unit, self.screen, unit, hp)
+}
+
+struct NewTarget<'h, H: SrHost + ?Sized> {
+    h: &'h mut H,
+    screen: TargetScreen,
+    unit: u64,
+}
+
+impl<H: SrHost + ?Sized> TargetHost for NewTarget<'_, H> {
+    fn screen(&mut self, candidate: u64, area: &EeCombatFindTargetIn) -> Option<RegionCandidate> {
+        self.h.screen_unit(self.screen, candidate, area)
     }
     fn eligible(&mut self, t: u64, skip_kind: bool) -> bool {
         let technology = if skip_kind { TechnologyOwner::Skip } else { TechnologyOwner::Observer };
-        self.h.read(|data| {
+        let has_ignored = self.h.read(|data| {
             let c = data.candidate(self.unit, t, technology);
             let check = TargetCheck { enemy: c.enemy && !c.disabled, nature: c.nature, kind_six: c.kind_six };
-            check.acceptable(|| data.attacked_by(self.unit, t))
+            let eligible = check.acceptable(|| data.attacked_by(self.unit, t))
                 && data.visible_class(self.unit, t, TargetMode::Retarget).is_some()
-                && data.attackable(self.unit, t)
-        })
-    }
-    fn ignored(&mut self, t: u64) -> bool {
-        self.h.read(|data| data.has_ignored(self.unit)) && self.h.ignored(self.unit, t, self.ignore_argument != 0)
+                && data.attackable(self.unit, t);
+            eligible.then(|| data.has_ignored(self.unit))
+        });
+        // Expiring ignored targets writes to the unit. Release the read first.
+        let Some(has_ignored) = has_ignored else { return false };
+        !has_ignored || !self.h.ignored(self.unit, t, matches!(self.screen, TargetScreen::Melee { .. }))
     }
 }
-
-/// The new target walk: ee_combat's `units_in_area` then `choose_target` (the candidates, the index chosen).
-pub type TargetWalk<'w> = dyn FnMut(&EeCombatFindTargetIn, &mut dyn TargetCallbacks) -> (Vec<u64>, Option<usize>) + 'w;
 
 fn target_bounds((x, y): (i32, i32), radius: i32) -> [i32; 4] {
     [x.wrapping_sub(radius), y.wrapping_sub(radius), x.wrapping_add(radius), y.wrapping_add(radius)]
 }
 
-/// `EEFindNewTarget(screen, goal, unit, tile, radius, arg6, arg7)`: gives the unit's goal the first enemy near the
-/// tile that passes the screen (`EERetargetAttack`); false when none. CBFT records it.
-#[allow(clippy::too_many_arguments)]
+/// Retarget the first eligible enemy, then capture the resulting order.
 pub fn find_new_target<H: SrHost + ?Sized>(
     h: &mut H,
-    screen: u64,
-    goal: u64,
-    unit: u64,
+    screen: TargetScreen,
+    (goal, unit): (u64, u64),
     tile: (i32, i32),
     radius: i32,
     skip_kind: bool,
-    ignore_argument: i64,
-    walk: &mut TargetWalk<'_>,
+    regions: Option<&crate::combat::regions::EeCombatUnitRegions>,
 ) -> bool {
     let [left, top, right, bottom] = target_bounds(tile, radius);
-    let i = EeCombatFindTargetIn { left, top, right, bottom, skip_kind: i32::from(skip_kind) };
-    let (units, choice) = walk(&i, &mut NewTarget { h, screen, unit, ignore_argument });
+    let area = EeCombatFindTargetIn { left, top, right, bottom };
+    let mut target = NewTarget { h, screen, unit };
+    let units = regions.map(|grid| units_in_area(&area, grid, &mut target)).unwrap_or_default();
+    let choice = choose_target(&units, skip_kind, &mut target);
     if let Some(n) = choice {
         h.retarget(unit, goal, units[n]);
     }
@@ -565,7 +587,7 @@ pub fn find_new_target<H: SrHost + ?Sized>(
             r.i32(tile.1);
             r.i32(radius);
             r.i32(i32::from(skip_kind));
-            r.i32(ignore_argument as i32);
+            r.i32(i32::from(matches!(screen, TargetScreen::Melee { .. })));
             r.i32(units.len() as i32);
             for &u in &units {
                 let id = capture_id(data, u);
@@ -619,7 +641,6 @@ impl SearchGrid {
 pub mod game {
     use super::*;
     use crate::combat::search_ffi::SearchWorld;
-    use crate::combat::walks_ffi::TargetWorld;
 
     use crate::app::capture::Recording;
     use std::sync::Arc;
@@ -657,22 +678,14 @@ pub mod game {
             skip_kind: bool,
         ) -> bool {
             let Self { source, tile, radius } = self;
-            let mut game = Game { owner, screen: Some(screen), recording: Some(source.recording) };
-            let ignore_argument = i64::from(matches!(screen, TargetScreen::Melee { .. }));
-            find_new_target(&mut game, 0, goal, unit, tile, radius, skip_kind, ignore_argument, &mut |i, calls| {
-                let Some(unit_regions) = source.grid.regions() else { return Default::default() };
-                let mut w = TargetWorld { unit_regions, calls };
-                let units = crate::combat::walks::units_in_area(i, &mut w);
-                let choice = crate::combat::walks::choose_target(&units, i.skip_kind != 0, &mut w);
-                (units, choice)
-            })
+            let mut game = Game { owner, recording: Some(source.recording) };
+            find_new_target(&mut game, screen, (goal, unit), tile, radius, skip_kind, source.grid.regions())
         }
     }
 
     struct Game<'a> {
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         recording: Option<Arc<Recording>>,
-        screen: Option<TargetScreen>,
     }
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
@@ -798,9 +811,6 @@ pub mod game {
             crate::units::uu_cases::read_records_in(self.owner, f)
         }
 
-        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-            self.owner
-        }
         fn list_stats(&mut self, unit: u64) -> EeCombatSearchIn {
             let (stats, recording) = self.read(|data| (data.stats(unit), data.0.shared.recording.clone()));
             self.recording = Some(recording);
@@ -843,18 +853,21 @@ pub mod game {
             let [tx, ty] = tile;
             crate::combat::cg_query::is_attack_reachable_for(self.owner, unit, target, (tx, ty))
         }
-        fn screen_unit(&mut self, _unit: u64, _screen: u64, candidate: u64, hp: i32) -> bool {
-            match self.screen {
-                Some(TargetScreen::NearOld { target, range }) => {
-                    crate::combat::cg_query::cgq_near_old_screen(self.owner, candidate, target, range)
+        fn screen_unit(
+            &mut self,
+            screen: TargetScreen,
+            candidate: u64,
+            area: &EeCombatFindTargetIn,
+        ) -> Option<RegionCandidate> {
+            let (entry, check) = self.read(|data| screen.prepare(data.0, candidate, area))?;
+            let recording = self.recording.as_deref()?;
+            let accepted = match check {
+                ScreenCheck::NearOld(measurement) => measurement.finish(recording.active().then_some(recording)),
+                ScreenCheck::Melee { unit, hp, range } => {
+                    crate::combat::screen::ee_units_melee_screen(self.owner, recording, unit, candidate, hp, range)
                 }
-                Some(TargetScreen::Melee { unit, range }) => {
-                    // The walk only runs when this session supplied a map.
-                    let Some(owner) = &self.recording else { return false };
-                    crate::combat::screen::ee_units_melee_screen(self.owner, owner, unit, candidate, hp, range)
-                }
-                None => false,
-            }
+            };
+            accepted.then_some(entry)
         }
         fn begin_record(&self, tag: u32) -> Option<Record> {
             let owner = self.recording.as_ref()?;
@@ -898,7 +911,7 @@ pub mod game {
         pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
             match self {
                 Self::List { tile, recording, stats } => {
-                    let mut game = Game { owner, screen: None, recording: Some(recording) };
+                    let mut game = Game { owner, recording: Some(recording) };
                     walk_list(&mut game, unit, tile, 1., stats, &mut |i, _r, calls| {
                         crate::combat::search::search_along_list(
                             i,
@@ -909,7 +922,7 @@ pub mod game {
                 }
                 Self::Regions { tile, area, scale, source, stats } => {
                     let regions = source.grid.regions();
-                    let mut game = Game { owner, screen: None, recording: Some(source.recording) };
+                    let mut game = Game { owner, recording: Some(source.recording) };
                     search_target(&mut game, unit, area, tile, regions, stats, scale, &mut |i, table, calls| {
                         let Some(table) = table else { return EeCombatSearchOut::default() };
                         crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
@@ -925,14 +938,14 @@ pub mod game {
         [x, y]: [i32; 2],
         scale: f32,
     ) -> u64 {
-        let mut game = Game { owner, screen: None, recording: None };
+        let mut game = Game { owner, recording: None };
         search_along_list(&mut game, unit, x, y, scale, &mut |i, _r, calls| {
             crate::combat::search::search_along_list(i, unit, &mut SearchWorld { unit_regions: None, calls })
         })
     }
 
     pub fn pursuer_of_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-        let mut game = Game { owner, screen: None, recording: None };
+        let mut game = Game { owner, recording: None };
         pursuer_of(&mut game, unit)
     }
 }

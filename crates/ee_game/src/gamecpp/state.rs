@@ -330,7 +330,7 @@ fn create_loaded(
     err: P,
     file: &mut FileHandle,
     l: &Locals,
-) -> bool {
+) -> Option<ee_sim::save_versions::LoadSource> {
     crate::screens::ui_objects::ui_set_load_progress(0.1);
     crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
     super::set_volume_startup(*file);
@@ -367,23 +367,20 @@ fn create_loaded(
         super::set_directory_startup(*file, b"data\\Scenarios\\");
         spec_set_file_w(*file, map_type);
     }
-    let mut result = false;
+    let mut source = None;
     if !file.is_null() && super::db_text::file_open_read(*file).is_ok() {
         if super::persist_save::ee_gamecpp_ps_validate(*file, err as *mut c_void) {
             // (EEGameStateLoader(&gGameState).Load(*file))
             let game_state = super::global_objects::gGameState.as_mut_ptr().cast::<c_void>();
-            if super::persist_save::ee_gamecpp_loader_load(game_state, *file) {
-                result = true;
-            } else {
+            source = super::persist_save::ee_gamecpp_loader_load(game_state, *file);
+            if source.is_none() {
                 res_string_verify(err, (KEESL_SAVE_GAME_INVALID, 759));
             }
         }
     } else {
         res_string_verify(err, (KEE_COULDNT_OPEN_FILE, 765));
     }
-    if !result {
-        return result;
-    }
+    let source = source?;
     let mine = crate::gamecpp::records::state_options_ptr(st);
     if crate::gamecpp::records::options(opt).mLoadType == 2 {
         if wstr::len(mine + gobj::OPT_CAMPAIGN_NAME) > 0 && crate::gamecpp::records::options(mine).mCampaignChecksum > 0
@@ -395,12 +392,12 @@ fn create_loaded(
                 if super::app_direct_ops::data_path_find_file(l.campaign_file.0, file) == 0 {
                     add_archive(l.archive.0, *file);
                 } else {
-                    result = false;
                     couldnt_open(err, l.campaign_file.0);
+                    return None;
                 }
             } else {
                 couldnt_open(err, l.campaign_file.0);
-                result = false;
+                return None;
             }
         }
     } else if crate::gamecpp::records::options(opt).mLoadType == 4 {
@@ -440,7 +437,7 @@ fn create_loaded(
             Ok(seats) => seats,
             Err(count) => {
                 wstr::assign(err, crate::lobby::game_files::too_many_players_text(count).as_bytes());
-                return false;
+                return None;
             }
         };
         for (&i, &player_index) in people.iter().zip(&seats) {
@@ -460,7 +457,7 @@ fn create_loaded(
             copy_slot(opt_slot(mine, i), l.other.0);
         }
     }
-    result
+    Some(source)
 }
 
 /// The game players (by index) of a scenario's `people` humans and observers, in slot order, as `EEGameState::Create`
@@ -788,14 +785,20 @@ struct Locals {
     campaign: super::OwnedPtr,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Start {
+    New,
+    Loaded(ee_sim::save_versions::LoadSource),
+}
+
 /// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
-/// the players, teams, managers and random map of a new game made; whether it succeeded.
-pub fn ee_gamecpp_state_create(
+/// the players, teams, managers and random map of a new game made. Keep the source on success.
+pub(crate) fn ee_gamecpp_state_create(
     owner: &'static crate::sim_world::WorldCell,
     st: *mut c_void,
     opt: *mut c_void,
     err: *mut c_void,
-) -> bool {
+) -> Option<Start> {
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
         slot: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
@@ -807,7 +810,6 @@ pub fn ee_gamecpp_state_create(
         campaign: super::OwnedPtr::new(super::campaign_new(), super::campaign_delete),
     };
     let mut file = super::file_spec_new();
-    let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
         owner.update(std::panic::Location::caller(), |world| world.units_mut().set_pool_size(500, 40));
@@ -816,11 +818,12 @@ pub fn ee_gamecpp_state_create(
         crate::gamecpp::records::edit_options(opt, |r| r.mLoadType = 3);
     }
     let load_type = crate::gamecpp::records::options(opt).mLoadType;
-    if load_type != 0 && load_type != 3 && load_type != 5 {
-        result = create_loaded(owner, st, opt, err, &mut file, &l);
+    let result = if load_type != 0 && load_type != 3 && load_type != 5 {
+        create_loaded(owner, st, opt, err, &mut file, &l).map(Start::Loaded)
     } else {
         create_new(owner, st, opt, &l);
-    }
+        Some(Start::New)
+    };
     super::file_spec_delete(file);
     drop(l);
     result

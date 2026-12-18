@@ -1047,9 +1047,19 @@ struct ListChange {
 
 impl ListChange {
     fn begin(world: &crate::World, list: StepList, saved: &[u32], warnings: &mut String) -> Self {
+        Self::resolved(world, list, saved, warnings, restored_unit)
+    }
+
+    fn resolved(
+        world: &crate::World,
+        list: StepList,
+        saved: &[u32],
+        warnings: &mut String,
+        resolve: impl Fn(&crate::World, u32) -> u64,
+    ) -> Self {
         let mut order = Vec::with_capacity(saved.len());
         for &id in saved {
-            let handle = restored_unit(world, id);
+            let handle = resolve(world, id);
             let key = world.unit_id_of_handle(handle).filter(|&key| {
                 world
                     .units()
@@ -1112,6 +1122,19 @@ pub(crate) struct StepRestore {
 }
 
 impl StepRestore {
+    // The portable archive publishes lookup IDs before activity. A just
+    // removed projectile still owns active references but has no bucket.
+    #[cfg(not(test))]
+    pub(crate) fn portable(world: &mut crate::World, lists: &[Vec<u32>; 3]) {
+        for (kind, ids) in StepList::SAVE_ORDER.into_iter().zip(lists) {
+            let mut warnings = String::new();
+            let mut change = ListChange::resolved(world, kind, ids, &mut warnings, |w, id| {
+                super::ffi::UnitLookup::Live.resolve_in(w, id) as u64
+            });
+            assert!(warnings.is_empty() && change.advance(world).is_none(), "validated portable unit activity");
+        }
+    }
+
     pub(crate) fn new(lists: [Vec<u32>; 3]) -> Self {
         Self { lists, index: 0, current: None }
     }

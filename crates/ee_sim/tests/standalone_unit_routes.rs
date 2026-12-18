@@ -152,6 +152,9 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"TurnToFaceHealee",
         b"MoveToResource",
         b"GatherResource",
+        b"CheckPreviousResource",
+        b"ReacquireGoal",
+        b"LookForEnemies",
         b"RepairBuilding",
         b"WaitForTransport",
         b"ResourcesRotting",
@@ -872,6 +875,41 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
             Some(ActionHandle::from_u64(command).unwrap());
     });
     store
+}
+
+#[test]
+fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
+    use ee_sim::{
+        ids::ActionHandle,
+        unit_ids::EEUnitCategory,
+        units::{group::EE_MOVEMENT_SEA, pm, script},
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    fn fishing_boat(w: &mut World) {
+        let class = w.class_mut(ClassId::new(18)).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
+        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Naval as i32).cast());
+    }
+    for name in [b"CheckPreviousResource".as_slice(), b"ReacquireGoal", b"LookForEnemies"] {
+        let source = gather_order(true);
+        let kind = script::action_id(name);
+        let bytes = source.update(|w| {
+            fishing_boat(w);
+            let handle = script::class_action(w, w.class(ClassId::new(18)).unwrap(), kind);
+            let key = w.units().id_by_saved(saved()).unwrap();
+            w.units_mut().get_mut(key).unwrap().complex.mCommand = Some(ActionHandle::from_u64(handle).unwrap());
+            UnitArchive::capture(w).unwrap().encode().unwrap()
+        });
+        let mut world = prepared();
+        add_enemy_seat(&mut world);
+        worker_content(&mut world, true);
+        fishing_boat(&mut world);
+        UnitArchive::decode(&bytes).unwrap().install(&mut world).unwrap();
+        let command = world.units().get_by_saved(saved()).unwrap().complex.mCommand;
+        assert_eq!(script::registered_command(&world, command), Some(kind as u32));
+        assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
+    }
 }
 
 #[test]
@@ -1787,6 +1825,9 @@ fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
             cx.mGrowth = growth;
             cx.mF21C = -0.;
             cx.mF24C = 2.25;
+            cx.mLaunchYaw = -0.;
+            cx.mOpacity = 0.75;
+            cx.mIsRegrowing = true;
             let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
             let mut dest = prepared();
             if initialized {
@@ -1798,7 +1839,135 @@ fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
             assert_eq!(restored.mGrowth.to_bits(), growth.to_bits());
             assert_eq!(restored.mF21C.to_bits(), (-0_f32).to_bits());
             assert_eq!(restored.mF24C, 2.25);
+            assert_eq!(restored.mLaunchYaw.to_bits(), (-0_f32).to_bits());
+            assert_eq!(restored.mOpacity, 0.75);
+            assert!(restored.mIsRegrowing);
+            let mut corrupt = bytes.clone();
+            let end = corrupt.len();
+            corrupt[end - 4..].copy_from_slice(&f32::INFINITY.to_le_bytes());
+            assert!(UnitArchive::decode(&corrupt).is_err());
             assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
         }
+    }
+}
+
+#[test]
+fn worker_restores_ordered_detour_tiles_and_ignored_target_history_without_live_links() {
+    use ee_sim::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsTilePoint};
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let pristine = UnitArchive::capture(&source).unwrap();
+    let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+    let tiles = [(8, 9), (7, 10), (8, 9)].map(|(m_x, m_y)| EeUnitsTilePoint { mX: m_x, mY: m_y });
+    let ignored = [(51, 13), (42, u32::MAX)].map(|(id, time)| EeUnitsIgnoredTarget {
+        mTileX: 7,
+        mTileY: 8,
+        mFromX: 4,
+        mFromY: 2,
+        mUnitID: id,
+        mTime: time,
+    });
+    cx.mBoundedPathTiles.extend(tiles);
+    cx.mIgnoredTargets.extend(ignored);
+    cx.mIsPathDone = false;
+    cx.mNumPathRequests = 1;
+    assert_eq!(UnitArchive::capture(&source).unwrap_err(), "unfinished worker path request");
+    source.units_mut().get_mut(key).unwrap().complex.mNumPathRequests = 0;
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    let read = |w: &World| {
+        let cx = &w.units().get_by_saved(saved()).unwrap().complex;
+        (cx.mBoundedPathTiles.clone(), cx.mIgnoredTargets.clone())
+    };
+    assert_eq!(read(&dest), (tiles.to_vec(), ignored.to_vec()));
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    pristine.restore(&mut dest).unwrap();
+    assert_eq!(read(&dest), (vec![], vec![]));
+    archive.restore(&mut dest).unwrap();
+    assert_eq!(read(&dest), (tiles.to_vec(), ignored.to_vec()));
+}
+
+#[test]
+fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
+    use ee_sim::{
+        geom::{
+            graphic::TurretLayout,
+            graphic_store::{GraphicAllocation, GraphicTable},
+            model_info::ModelInfo,
+        },
+        ids::StatsHandle,
+        world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade},
+    };
+    fn equip(world: &mut World, mounts: usize) -> StatsHandle {
+        worker_content(world, true);
+        let mut model = ModelInfo::default();
+        for _ in 0..mounts {
+            let mut part = ModelInfo::default();
+            part.name.extend_from_slice(b"turret_base");
+            model.sub_models.push(Some(part.into()));
+        }
+        let mut table = GraphicTable::default();
+        let graphic =
+            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
+        let handle = table.push_with_layout(graphic, world.collision(), TurretLayout::from_model(&model));
+        drop(world.shared.graphics.replace(table, |_| {}));
+        let mut stats = UnitClassUpgrade::new(Some(ClassId::new(18)));
+        stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        stats.fields.mMaxHitPoints = 100;
+        let stats = world.register_upgrade(stats);
+        let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;
+        upgrades.resize(19, 0);
+        upgrades[18] = stats;
+        StatsHandle::from_u64(stats).unwrap()
+    }
+    let (mut source, key) = actor();
+    let stats = equip(&mut source, 2);
+    let unit = source.units_mut().get_mut(key).unwrap();
+    unit.unit.mStats = Some(stats);
+    unit.complex.mNumTurretAngles = 1;
+    unit.complex.mWeaponTagPoint = 3;
+    unit.complex.mIsFiringHigh = true;
+    unit.complex.mTurretAngles = vec![0.125, -0.0];
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    equip(&mut dest, 1);
+    assert_eq!(archive.install(&mut dest).unwrap_err(), "turret mount mismatch");
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    let mut dest = prepared();
+    equip(&mut dest, 2);
+    archive.install(&mut dest).unwrap();
+    let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+    assert_eq!(cx.mNumTurretAngles, 1);
+    assert_eq!(cx.mWeaponTagPoint, 3);
+    assert!(cx.mIsFiringHigh);
+    assert_eq!(cx.mTurretAngles, [0.125, -0.0]);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    source.units_mut().get_mut(key).unwrap().complex.mTurretAngles[0] = f32::NAN;
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn prior_attack_count_survives_queue_rebinding_without_a_phantom_holder() {
+    let source = attack_order(|_| {});
+    let bytes = source.update(|world| {
+        let key = world.units().id_by_saved(victim_id()).unwrap();
+        world.units_mut().get_mut(key).unwrap().complex.mNumAttackers = 7;
+        UnitArchive::capture(world).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    archive.install(&mut dest).unwrap();
+    let key = dest.units().id_by_saved(victim_id()).unwrap();
+    let holds = dest.units().holders(key);
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        assert_eq!(dest.units().get(key).unwrap().complex.mNumAttackers, 7);
+        assert_eq!(dest.units().holders(key), holds);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
 }

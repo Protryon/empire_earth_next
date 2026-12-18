@@ -348,7 +348,7 @@ fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut path = vec![[5.5, 3.5, 0.], [4.5, 3.5, 0.], [3.1, 2.5, 0.]];
-    UnitStep::for_tick(&mut world, handle).take_route(&mut path, false);
+    assert!(UnitStep::for_tick(&mut world, handle).take_route(&mut path, false).is_none());
     let list = world.units().get(id).unwrap().waypoints.as_deref().unwrap();
     assert_eq!(list.locations(), vec![path[1], path[0]]);
 }
@@ -428,6 +428,64 @@ fn empty_paratrooper_bomber_skips_the_flight_target_until_loaded() {
 }
 
 #[test]
+fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
+    use crate::astar::path_splice::EePathPoint;
+    use std::sync::{Arc, Mutex};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.terrain.create_flat_mesh(8, 8);
+    // The diamond's middle row spans the entire route.
+    let path = [5., 4., 3.].map(|x| EePathPoint { x, y: 7., z: 0. });
+    for point in &path {
+        assert!(map.terrain.is_valid_tile(point.x as u32, point.y as u32));
+    }
+    for x in 3..=6 {
+        for y in 7..=8 {
+            map.terrain.set_z(x, y, -4.);
+        }
+    }
+    world.install_map(map);
+    world.set_standalone_rate(2, 1.);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 0x1b;
+    class.fields.mUnitType = 0x295;
+    let id = crate::ids::ClassId::new(27);
+    world.unit_classes_mut().insert(id, class);
+    let mut dolphin = Box::new(crate::world::Unit::new(true));
+    dolphin.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    dolphin.unit.mUnitClass = Some(id);
+    dolphin.waypoints = Some(Box::default());
+    dolphin.complex.mIsPathDone = false;
+    let (key, unit) = world.units_mut().insert(dolphin, false);
+    world.restore_gameplay_seed(35);
+    let random = world.shared.random.clone();
+    let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
+    let observer = owner.clone();
+    random.set_trace(Some(Arc::new(move |_, _| {
+        let world = observer.0.try_lock().expect("draw after release");
+        let unit = world.units().get(key).unwrap();
+        assert!(!unit.complex.mIsPathDone);
+        assert!(unit.waypoints.as_ref().unwrap().is_empty());
+    })));
+    let delivery = PathDelivery::Found(&path);
+    let mut snap = UnitStep::for_tick(&mut owner.0.lock().unwrap(), unit).publish_path(delivery);
+    let mut expected = ee_base::random::URandom::new(35);
+    for _ in 0..7 {
+        let Snap::Depth(route, wait) = snap else { panic!("missing depth draw") };
+        let draw = wait.finish(owner.as_ref()).unwrap();
+        assert_eq!(draw, expected.generate());
+        snap = route.resume(owner.as_ref(), delivery, draw);
+    }
+    random.set_trace(None);
+    assert!(matches!(snap, Snap::Ready(None)));
+    let world = owner.0.lock().unwrap();
+    let unit = world.units().get(key).unwrap();
+    assert!(unit.complex.mIsPathDone);
+    assert_eq!(unit.waypoints.as_ref().unwrap().locations().len(), 3);
+    assert_eq!(world.gameplay_seed(), expected.seed);
+}
+
+#[test]
 fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
     for smooth in [false, true] {
         let mut world = crate::World::new();
@@ -443,7 +501,7 @@ fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
         ship.waypoints = Some(Box::default());
         let (key, unit) = world.units_mut().insert(ship, false);
         let mut path = vec![[7.5, 4.5, 0.], [4.5, 3.5, 0.], [3.5, 2.5, 0.]];
-        UnitStep::for_tick(&mut world, unit).take_route(&mut path, smooth);
+        assert!(UnitStep::for_tick(&mut world, unit).take_route(&mut path, smooth).is_none());
         let list = world.units().get(key).unwrap().waypoints.as_deref().unwrap();
         assert_eq!(list.locations(), [path[1], path[0]]);
     }

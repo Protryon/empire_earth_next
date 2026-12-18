@@ -65,11 +65,8 @@ impl Server {
         if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
             return Err("nonfinite daylight or wind");
         }
-        let (groups, requests) = if units.is_some_and(|units| units.player().is_none()) {
-            GroupRoutes::capture(world)?
-        } else {
-            Default::default()
-        };
+        let pending = units.and_then(super::UnitArchive::pending_walkers);
+        let (groups, requests) = if pending.is_some() { GroupRoutes::capture(world)? } else { Default::default() };
         let mut out = if requests.is_empty() {
             V2.to_vec()
         } else {
@@ -92,7 +89,7 @@ impl Server {
         put_bytes(&mut out, &areas)?;
         if !matches!(self.weather, Some(WeatherManager::Installed { .. })) {
             let routes = if world.path_manager.is_some() {
-                pm::land::capture(world, !requests.is_empty()).map_err(|_| "unsupported land queue")?
+                pm::land::capture(world, !requests.is_empty(), pending).map_err(|_| "unsupported land queue")?
             } else {
                 None
             };
@@ -111,7 +108,7 @@ impl Server {
             }
             Some(WeatherManager::Installed { manager, schedule }) => {
                 let weather = schedule
-                    .save_routes_in(world, manager, &requests, true, None)
+                    .save_routes_in(world, manager, &requests, true, pending, None)
                     .map_err(|_| "unsupported weather queue")?;
                 put_bytes(&mut out, &weather)?;
                 // The cap controls whether the rain probe draws from the
@@ -192,6 +189,9 @@ impl Server {
                 archive.check_installed(world)?;
             }
             world.restore_turn_clock(clock, Some(areas.elapsed_ms()))?;
+            if let Some(archive) = saved {
+                archive.install_rules(world);
+            }
             if let Some((settings, period)) = collision {
                 world.restore_collision(settings, period);
             }
@@ -219,6 +219,9 @@ impl Server {
             }
             deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
         };
+        if let Some(units) = saved.and_then(|archive| archive.units.as_ref()) {
+            store.inspect(|world| units.check_walkers(world))?;
+        }
         Ok(Self { cursor, time_of_day, yaw, weather })
     }
 }

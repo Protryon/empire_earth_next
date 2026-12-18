@@ -174,8 +174,16 @@ mod live {
             let mut r = capture_record::Record::for_recording(TAG, self.owner.clone());
             r.i32(case as i32);
             let mut pass = CapturePass::new(self.player, g, units, probes);
-            while let Some(call) = self.groups.inspect(|world, _| pass.advance(world, &mut r)) {
-                write_location(&mut r, call.location_for_owner(self.arena));
+            loop {
+                match self.groups.update_world(|world| pass.advance(world, &mut r)) {
+                    CaptureStep::Location(call) => write_location(&mut r, call.location_for_owner(self.arena)),
+                    CaptureStep::FinalDraw(draw) => {
+                        if !write_draw(&mut r, draw, self.arena) {
+                            return;
+                        }
+                        break;
+                    }
+                }
             }
             r.commit();
         }
@@ -460,6 +468,29 @@ struct CapturePass<'a> {
     goals: std::vec::IntoIter<u64>,
 }
 
+enum CaptureStep {
+    Location(GoalCall),
+    FinalDraw(Result<f32, crate::world::game_hooks::PendingDraw>),
+}
+
+// A trace may inspect the group or replace the session. Emit only a
+// complete record for the session that supplied the final member.
+fn write_draw(
+    r: &mut capture_record::Record,
+    draw: Result<f32, crate::world::game_hooks::PendingDraw>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
+) -> bool {
+    let draw = match draw {
+        Ok(draw) => draw,
+        Err(wait) => {
+            let Some(draw) = wait.finish(owner) else { return false };
+            draw
+        }
+    };
+    r.i32(ee_base::random::RandomStream::integer_from_draw(draw, 0, 0x3fff_ffff));
+    true
+}
+
 impl<'a> CapturePass<'a> {
     fn new(player: u64, group: u64, members: &'a [u64], probes: &'a [[f32; 3]]) -> Self {
         Self {
@@ -473,7 +504,7 @@ impl<'a> CapturePass<'a> {
         }
     }
 
-    fn advance(&mut self, world: &crate::World, r: &mut capture_record::Record) -> Option<GoalCall> {
+    fn advance(&mut self, world: &mut crate::World, r: &mut capture_record::Record) -> CaptureStep {
         if let Some(probes) = self.probes.take() {
             record_group(r, world, self.player, self.group, probes);
         }
@@ -507,8 +538,7 @@ impl<'a> CapturePass<'a> {
                 }
             } else {
                 let Some(&unit) = self.members.next() else {
-                    r.i32(world.shared.random.generate_int(0, 0x3fff_ffff));
-                    return None;
+                    return CaptureStep::FinalDraw(world.try_gameplay_draw());
                 };
                 let Some(v) = UnitView::from_world_handle(world, unit) else { continue };
                 self.current = Some(unit);
@@ -524,7 +554,7 @@ impl<'a> CapturePass<'a> {
                 GoalRecord::in_world(world, goal).prepare(goal, super::rust_goal::GoalAction::Location);
             r.i32(i32::from(kind));
             r.u32(id);
-            return Some(call);
+            return CaptureStep::Location(call);
         }
     }
 }

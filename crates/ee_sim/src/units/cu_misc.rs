@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::*;
+use crate::units::cu_world::AttachedEffect;
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
@@ -126,23 +127,31 @@ fn dismiss_viewers(h: &mut (impl CuHost + ?Sized), unit: u64, part: u64) {
 }
 
 #[derive(Clone, Copy)]
-enum OffMap {
+enum CleanupEnd {
+    Single,
+    Killed,
     Detached,
     Spell(i32),
     Cargo { carrier: u64, method: super::cu_cargo::Stow },
 }
 
-impl OffMap {
-    fn finish(self, world: &mut crate::World, unit: u64) -> Option<crate::world::ui_posts::IconRefresh> {
+impl CleanupEnd {
+    fn finish(self, mut step: super::step::UnitStep<'_>) -> Option<crate::world::ui_posts::IconRefresh> {
+        let unit = step.handle;
         match self {
-            Self::Detached => {}
+            Self::Killed => {
+                step.change(Change::Field(Field::ClearGoal));
+                step.change(Change::Field(Field::ClearActiveGoal));
+            }
+            Self::Single | Self::Detached => {}
             Self::Spell(reason) => {
-                super::player_lists::set_reason_in(world, unit, reason);
+                super::player_lists::set_reason_in(step.world, unit, reason);
             }
             Self::Cargo { carrier, method } => {
-                method.apply(world, carrier, unit);
+                method.apply(step.world, carrier, unit);
                 if matches!(method, super::cu_cargo::Stow::Load { .. }) {
-                    return super::player_units::selected_panel_in(world, carrier, unit).map(|ui| ui.icon_refresh());
+                    return super::player_units::selected_panel_in(step.world, carrier, unit)
+                        .map(|ui| ui.icon_refresh());
                 }
             }
         }
@@ -152,30 +161,35 @@ impl OffMap {
 
 /// After moving a part we must re-read its link. After requesting effect
 /// destruction we clear the slot only when the observer has returned.
-enum Departure {
+enum Cleanup {
     Begin,
     Move(u64),
     Deactivate(u64),
     Idle,
     Stop,
-    ClearConversion,
-    ClearHeal,
-    ClearFire,
+    #[cfg(not(test))]
+    Tools,
+    ClassEffect,
+    ReleaseCloak,
+    ClearCloak(crate::ids::UnitId),
+    Release(AttachedEffect),
+    Clear(AttachedEffect),
     Finish,
 }
 
-enum DepartureCall {
+enum CleanupCall {
+    #[cfg(not(test))]
+    NoTools,
     Deselect(u64),
     Move(u64, f32),
     Idle,
     Commit,
-    Cloak,
     Done(Option<crate::world::ui_posts::IconRefresh>),
 }
 
-impl Departure {
-    fn advance(&mut self, mut step: super::step::UnitStep<'_>, destination: OffMap) -> DepartureCall {
-        use super::{cu_records::RecordQuery, cu_world::AttachedEffect};
+impl Cleanup {
+    fn advance(&mut self, mut step: super::step::UnitStep<'_>, destination: CleanupEnd) -> CleanupCall {
+        use super::cu_records::RecordQuery;
         let unit = step.handle;
         loop {
             match *self {
@@ -183,7 +197,7 @@ impl Departure {
                     prepare_departure(super::step::UnitStep::for_tick(step.world, unit));
                     if unit != 0 {
                         *self = Self::Move(unit);
-                        return DepartureCall::Deselect(unit);
+                        return CleanupCall::Deselect(unit);
                     }
                     *self = Self::Idle;
                 }
@@ -191,80 +205,106 @@ impl Departure {
                     super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
                     let z = super::rec::unit_in(step.world, part).map_or(0., |u| u.complex.mLastMapPosition.z);
                     *self = Self::Deactivate(part);
-                    return DepartureCall::Move(part, z);
+                    return CleanupCall::Move(part, z);
                 }
                 Self::Deactivate(part) => {
                     crate::app::active_ffi::queue_unit_in(step.world, part, false);
                     let next = Query::NextPart.get(step.world, part) as u64;
                     if next != 0 {
                         *self = Self::Move(next);
-                        return DepartureCall::Deselect(next);
+                        return CleanupCall::Deselect(next);
                     }
                     *self = Self::Idle;
                 }
                 Self::Idle => {
                     *self = Self::Stop;
                     if Query::IdleOffMap.get(step.world, unit) != 0 {
-                        return DepartureCall::Idle;
+                        return CleanupCall::Idle;
                     }
                 }
                 Self::Stop => {
                     step.change(Change::Stop);
-                    *self = Self::ClearConversion;
-                    if AttachedEffect::Conversion.enqueue_release(step.world, unit) {
-                        return DepartureCall::Commit;
-                    }
+                    *self = Self::Release(AttachedEffect::Conversion);
                 }
-                Self::ClearConversion => {
-                    // The slot is already empty when no release was needed.
-                    step.change(Change::Field(Field::ClearConversion));
-                    *self = Self::ClearHeal;
-                    if AttachedEffect::Heal.enqueue_release(step.world, unit) {
-                        return DepartureCall::Commit;
+                #[cfg(not(test))]
+                Self::Tools => {
+                    if !super::host_fwd::high_tech_tools(step.world, unit) {
+                        return CleanupCall::NoTools;
                     }
+                    *self = Self::ClassEffect;
                 }
-                Self::ClearHeal => {
-                    step.change(Change::Field(Field::ClearHeal));
-                    step.change(Change::Field(Field::Tinted(false)));
+                Self::ClassEffect => {
                     *self = Self::Finish;
                     match ReleaseForClass.resolve(step.world, unit) {
-                        FireRelease::Fire if AttachedEffect::Fire.enqueue_release(step.world, unit) => {
-                            *self = Self::ClearFire;
-                            return DepartureCall::Commit;
-                        }
-                        FireRelease::Cloak => return DepartureCall::Cloak,
-                        _ => {}
+                        FireRelease::Fire => *self = Self::Release(AttachedEffect::Fire),
+                        FireRelease::Cloak => *self = Self::ReleaseCloak,
+                        FireRelease::None => {}
                     }
                 }
-                Self::ClearFire => {
-                    step.change(Change::Field(Field::ClearFire));
+                Self::ReleaseCloak => {
+                    *self = Self::Finish;
+                    if let Some((key, handle)) = step.key.and_then(|key| {
+                        let handle = step.world.units().get(key)?.complex.mCloaked;
+                        (handle as i32 > 0).then_some((key, handle))
+                    }) {
+                        step.world.destroy_effect(crate::world::effects::EffectHandle(handle));
+                        *self = Self::ClearCloak(key);
+                        return CleanupCall::Commit;
+                    }
+                }
+                Self::ClearCloak(key) => {
+                    // The callback can replace the unit at the same address.
+                    if let Some(handle) = step.world.units().handle_of(key) {
+                        super::uc_body::UnitEdit::Cloaked(0).apply_in(step.world, handle);
+                    }
                     *self = Self::Finish;
                 }
-                Self::Finish => return DepartureCall::Done(destination.finish(step.world, unit)),
+                Self::Release(effect) => {
+                    *self = Self::Clear(effect);
+                    if effect.enqueue_release(step.world, unit) {
+                        return CleanupCall::Commit;
+                    }
+                    if matches!(destination, CleanupEnd::Single) || matches!(effect, AttachedEffect::Fire) {
+                        *self = Self::Finish;
+                    }
+                }
+                Self::Clear(effect) => {
+                    step.change(Change::Field(effect.clear_field()));
+                    *self = match (destination, effect) {
+                        (CleanupEnd::Single, _) | (_, AttachedEffect::Fire) => Self::Finish,
+                        (_, AttachedEffect::Conversion) => Self::Release(AttachedEffect::Heal),
+                        (_, AttachedEffect::Heal) => {
+                            step.change(Change::Field(Field::Tinted(false)));
+                            Self::ClassEffect
+                        }
+                    };
+                }
+                Self::Finish => return CleanupCall::Done(destination.finish(step)),
             }
         }
     }
 
     #[cfg(not(test))]
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: OffMap) {
+    // Only the tools transition is conditional on the player's epoch.
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: CleanupEnd) -> bool {
         loop {
             let call = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step, destination));
             match call {
-                DepartureCall::Deselect(part) => dismiss_viewers(h, unit, part),
-                DepartureCall::Move(part, z) => {
+                CleanupCall::NoTools => return false,
+                CleanupCall::Deselect(part) => dismiss_viewers(h, unit, part),
+                CleanupCall::Move(part, z) => {
                     super::u12a_small::game::cu_set_location(h.world_owner(), part, -10000., -10000., z, true)
                 }
-                DepartureCall::Idle => {
+                CleanupCall::Idle => {
                     h.start_action(unit, ACTION_IDLE);
                     h.action_changed(unit);
                 }
-                DepartureCall::Commit => {}
-                DepartureCall::Cloak => h.remove_cloak_effect(unit),
-                DepartureCall::Done(panel) => {
+                CleanupCall::Commit => {}
+                CleanupCall::Done(panel) => {
                     if let Some(panel) = panel {
                         panel.deliver();
                     }
-                    return;
+                    return true;
                 }
             }
         }
@@ -272,26 +312,45 @@ impl Departure {
 }
 
 #[cfg(not(test))]
+impl AttachedEffect {
+    pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        Cleanup::Release(self).run(h, unit, CleanupEnd::Single);
+    }
+}
+
+#[cfg(not(test))]
+pub fn remove_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    Cleanup::ReleaseCloak.run(&mut super::cu_body::game::Game::for_owner(owner), unit, CleanupEnd::Single);
+}
+
+/// Kill leaves the unit in place. Destructors still see the old goals
+/// until all three effect slots and the tint have been cleared.
+#[cfg(not(test))]
+pub(super) fn finish_kill_effects(h: &mut (impl CuHost + ?Sized), unit: u64) {
+    Cleanup::Release(AttachedEffect::Conversion).run(h, unit, CleanupEnd::Killed);
+}
+
+#[cfg(not(test))]
 pub(super) fn board_passenger(h: &mut (impl CuHost + ?Sized), carrier: u64, unit: u64, method: super::cu_cargo::Stow) {
     let next = if unit == 0 {
-        Departure::Idle
+        Cleanup::Idle
     } else {
         dismiss_viewers(h, unit, unit);
-        Departure::Move(unit)
+        Cleanup::Move(unit)
     };
-    next.run(h, unit, OffMap::Cargo { carrier, method });
+    next.run(h, unit, CleanupEnd::Cargo { carrier, method });
 }
 
 #[cfg(not(test))]
 pub(crate) fn suspend_for_spell(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reason: i32) {
-    Departure::Begin.run(&mut super::cu_body::game::Game::for_owner(owner), unit, OffMap::Spell(reason));
+    Cleanup::Begin.run(&mut super::cu_body::game::Game::for_owner(owner), unit, CleanupEnd::Spell(reason));
 }
 
 /// `TakeOffMap()`: the unit and its parts deselected, moved away and
 /// deactivated. Idle unless casting the 0x77c calamity, then release effects.
 #[cfg(not(test))]
 pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    Departure::Begin.run(h, unit, OffMap::Detached);
+    Cleanup::Begin.run(h, unit, CleanupEnd::Detached);
 }
 
 #[cfg(test)]
@@ -375,14 +434,40 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
 }
 
 impl super::step::UnitStep<'_> {
-    pub(crate) fn set_disabled(mut self, away: bool, reason: i32) -> Option<(u64, i64)> {
-        if (Query::Disabled.get(self.world, self.handle) != 0) == away {
+    pub(crate) fn disable(mut self, reason: i32) -> Option<(u64, i64)> {
+        if Query::Disabled.get(self.world, self.handle) != 0 {
             return None;
         }
         let airport = Query::Class(ClassField::AirTrafficType).get(self.world, self.handle);
-        self.change(Change::Field(Field::Disabled(away)));
+        self.change(Change::Field(Field::Disabled(true)));
         self.change(Change::Field(Field::DisabledReason(reason as u32)));
         Some((self.handle, airport))
+    }
+
+    /// Adding an airport only retains it and updates capacity. Unlike removal,
+    /// it never dispatches aircraft actions, so the caller can keep its borrow.
+    pub(crate) fn enable(mut self, reason: i32) {
+        let unit = self.handle;
+        if Query::Disabled.get(self.world, unit) == 0 {
+            return;
+        }
+        self.change(Change::Field(Field::Disabled(false)));
+        self.change(Change::Field(Field::DisabledReason(reason as u32)));
+        if let Some((record, Some(class))) = super::rec::unit_and_class_in(self.world, unit) {
+            if class.fields.is_air_base() {
+                let traffic = i64::from(class.fields.mAirTrafficType);
+                if let Some(control) = super::atc::controller(self.world, record, traffic) {
+                    super::atc::add_airport_in(
+                        self.world,
+                        control,
+                        std::ptr::with_exposed_provenance_mut(unit as usize),
+                    );
+                }
+            }
+        }
+        if Query::HasCloakTime.get(self.world, unit) == 0 {
+            self.change(Change::Field(Field::Tinted(false)));
+        }
     }
 }
 
@@ -393,9 +478,16 @@ pub(crate) fn set_actor_disabled<H: CuHost + ?Sized>(
     away: bool,
     reason: i32,
 ) {
-    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| step.set_disabled(away, reason));
+    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| {
+        if away {
+            step.disable(reason)
+        } else {
+            step.enable(reason);
+            None
+        }
+    });
     if let Some(recipient) = change {
-        finish_disabled(h, recipient, away, reason);
+        finish_disabled(h, recipient, reason);
     }
 }
 
@@ -407,10 +499,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     let airport = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
     h.write_record(unit, Change::Field(Field::Disabled(away)));
     h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)));
-    finish_disabled(h, (unit, airport), away, reason as i32);
-}
-
-pub(crate) fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), away: bool, reason: i32) {
+    let reason = reason as i32;
     if airport != 0 && h.is_air_base(unit) {
         if h.read_record(unit, Query::Disabled) != 0 {
             h.atc_remove_airport(unit, airport);
@@ -424,6 +513,16 @@ pub(crate) fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u
         }
     } else if h.read_record(unit, Query::HasCloakTime) == 0 {
         h.write_record(unit, Change::Field(Field::Tinted(false)));
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), reason: i32) {
+    if airport != 0 && h.is_air_base(unit) {
+        h.atc_remove_airport(unit, airport);
+    }
+    if reason == 0x1a || reason == 0x1c {
+        h.write_records(unit, [Change::Field(Field::Tinted(true)), Change::Field(Field::TimeWarp)]);
     }
 }
 
@@ -580,7 +679,7 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action
 impl super::step::UnitStep<'_> {
     /// Install the new link only after any actions and releases finish.
     /// The holder and user count both refer to this arena generation.
-    pub(super) fn acquire_resource(self, resource: u64) {
+    pub(super) fn acquire_resource(&mut self, resource: u64) {
         let units = self.world.units_mut();
         let id = units.id_of_handle(resource);
         if let Some(worker) = self.key.and_then(|key| units.get_mut(key)) {
@@ -643,7 +742,7 @@ enum ResourcePause {
 impl super::step::UnitStep<'_> {
     /// Trace callbacks may have changed waiting goals. With no worker to wake,
     /// detach the current resource in this same edit.
-    fn detach_after_search(self, resource: u64, search: Option<WaitingSearch>) -> Option<ResourcePause> {
+    fn detach_after_search(&mut self, resource: u64, search: Option<WaitingSearch>) -> Option<ResourcePause> {
         if let Some(WaitingSearch { old, units, sample }) = search {
             let waiting = super::uu_body::waiting_gatherer(&mut super::uu_cases::View(self.world), old, units, sample);
             if waiting != 0 {
@@ -655,7 +754,7 @@ impl super::step::UnitStep<'_> {
 
     /// Waking a worker can change the resource. Release the current link
     /// and keep it visible through the previous resource's destructor.
-    pub(super) fn detach_resource(self, resource: u64) -> Option<super::cu_records::FinalRelease> {
+    pub(super) fn detach_resource(&mut self, resource: u64) -> Option<super::cu_records::FinalRelease> {
         let old = Query::Gathered.get(self.world, self.handle) as u64;
         if let Some(last) = super::cu_records::FinalRelease::take(self.world, old) {
             return Some(last);
@@ -664,7 +763,7 @@ impl super::step::UnitStep<'_> {
         None
     }
 
-    pub(super) fn install_resource(mut self, resource: u64) {
+    pub(super) fn install_resource(&mut self, resource: u64) {
         self.change(Change::Link(Link::GatheredResource, 0));
         if resource != 0 {
             self.acquire_resource(resource);
@@ -682,60 +781,118 @@ pub(super) fn replace_resource<H: CuHost + ?Sized>(h: &mut H, source: super::ste
 #[cfg(not(test))]
 pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
     h: &mut H,
-    mut source: super::step::StepUnit,
+    source: super::step::StepUnit,
     resource: u64,
     admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
 ) -> Result<u64, E> {
+    edit_claim(h.world_owner(), source, Some(resource), admit, |step| step.handle).map(Option::unwrap_or_default)
+}
+
+/// A trigger only checks capacity. An arriving worker must first stop counting
+/// against the resource's limit and finish any wake or destructor callbacks.
+pub(super) fn gather_room(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    worker: u64,
+    resource: u64,
+    arrival: Option<super::gather::Arrival>,
+) -> bool {
+    edit_claim(
+        owner,
+        worker.into(),
+        arrival.map(|_| 0),
+        |_| Ok::<_, std::convert::Infallible>(()),
+        |step| match arrival {
+            Some(arrival) => arrival.approach(step.world, worker, resource),
+            None => super::step::UnitStep::for_tick(step.world, resource).has_gather_room(worker),
+        },
+    )
+    .unwrap()
+    .unwrap_or_default()
+}
+
+/// None leaves the claim alone. Some(0) releases it. The completion runs
+/// in the edit that publishes the new claim, unless the world was replaced.
+fn edit_claim<R, E>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut source: super::step::StepUnit,
+    replacement: Option<u64>,
+    admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
+    finish: impl Fn(super::step::UnitStep<'_>) -> R,
+) -> Result<Option<R>, E> {
     use super::step::{StepUnit, UnitStep};
+    #[cfg(not(test))]
     use super::uu_ffi::ResourceSearch;
-    use std::ops::ControlFlow::{Break, Continue};
     enum Stage<F> {
         Begin(F),
         Detach(Option<WaitingSearch>),
         AfterRelease,
     }
+    enum Next<R> {
+        #[cfg(not(test))]
+        Search(ResourceSearch, crate::world::game_hooks::PendingDraw),
+        Pause(ResourcePause),
+        Done(R),
+    }
     let mut stage = Stage::Begin(admit);
     loop {
-        let owner = h.world_owner();
-        let (unit, pause) = UnitStep::for_owner(owner, source, |mut step| {
+        let (unit, next) = UnitStep::for_owner(owner, source, |mut step| {
             let unit = step.handle;
+            let Some(resource) = replacement else { return Ok((unit, Next::Done(finish(step)))) };
             let search = match stage {
                 Stage::Begin(admit) => {
                     admit(&mut step)?;
-                    match ResourceSearch::release(&mut step) {
-                        None => {
-                            if resource != 0 {
-                                step.acquire_resource(resource);
-                            }
-                            return Ok((unit, Break(None)));
+                    #[cfg(test)]
+                    let unclaimed = step.release_resource().is_none();
+                    #[cfg(not(test))]
+                    let unclaimed = match ResourceSearch::release(&mut step) {
+                        None => true,
+                        Some(Some(search)) => {
+                            return Ok((unit, Next::Search(search, step.world.defer_gameplay_draw())))
                         }
-                        Some(Some(search)) => return Ok((unit, Continue((search, step.world.defer_gameplay_draw())))),
-                        Some(None) => None,
+                        Some(None) => false,
+                    };
+                    if unclaimed {
+                        if resource != 0 {
+                            step.acquire_resource(resource);
+                        }
+                        return Ok((unit, Next::Done(finish(step))));
                     }
+                    None
                 }
                 Stage::Detach(search) => search,
                 Stage::AfterRelease => {
                     step.install_resource(resource);
-                    return Ok((unit, Break(None)));
+                    return Ok((unit, Next::Done(finish(step))));
                 }
             };
-            Ok((unit, Break(step.detach_after_search(resource, search))))
+            let next = match step.detach_after_search(resource, search) {
+                Some(pause) => Next::Pause(pause),
+                None => Next::Done(finish(step)),
+            };
+            Ok((unit, next))
         })?;
         source = StepUnit::Handle(unit);
-        stage = match pause {
-            Continue((search, wait)) => {
+        stage = match next {
+            Next::Done(value) => return Ok(Some(value)),
+            #[cfg(not(test))]
+            Next::Search(search, wait) => {
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record();
-                let Some(sample) = wait.finish(owner) else { return Ok(0) };
+                let Some(sample) = wait.finish(owner) else { return Ok(None) };
                 Stage::Detach(Some(WaitingSearch { old, units, sample }))
             }
-            Break(None) => return Ok(unit),
-            Break(Some(ResourcePause::Wake(waiting))) => {
-                wake_worker(h, unit, waiting);
+            Next::Pause(ResourcePause::Wake(waiting)) => {
+                #[cfg(not(test))]
+                wake_worker(&mut super::cu_body::game::Game::for_owner(owner), unit, waiting);
+                #[cfg(test)]
+                let _ = waiting;
                 Stage::Detach(None)
             }
-            Break(Some(ResourcePause::Release(last))) => {
-                last.finish(h.world_owner());
+            Next::Pause(ResourcePause::Release(last)) => {
+                #[cfg(not(test))]
+                last.finish(owner);
+                #[cfg(test)]
+                let _ = last;
                 Stage::AfterRelease
             }
         };
@@ -793,6 +950,7 @@ impl FireRelease {
             Self::None
         }
     }
+    #[cfg(test)]
     fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
         match self {
             Self::Fire => super::cu_world::AttachedEffect::Fire.release(h, unit),
@@ -820,22 +978,15 @@ impl super::cu_records::RecordQuery for ReleaseForClass {
 }
 
 pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(not(test))]
+    Cleanup::ClassEffect.run(h, unit, CleanupEnd::Single);
+    #[cfg(test)]
     h.read_record(unit, ReleaseForClass).apply(h, unit);
 }
 
 #[cfg(not(test))]
 pub(super) fn prepare_tools<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    #[derive(Clone, Copy)]
-    struct Tools;
-    impl super::cu_records::RecordQuery for Tools {
-        type Value = Option<FireRelease>;
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            super::host_fwd::high_tech_tools(world, unit).then(|| ReleaseForClass.resolve(world, unit))
-        }
-    }
-    let Some(release) = h.read_record(unit, Tools) else { return false };
-    release.apply(h, unit);
-    true
+    Cleanup::Tools.run(h, unit, CleanupEnd::Single)
 }
 
 /// `Halt()`: the build targets, the first goal queue and the goals cleared (an air base's queue too); circling or

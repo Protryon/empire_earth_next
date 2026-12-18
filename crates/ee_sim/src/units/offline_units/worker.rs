@@ -6,7 +6,7 @@ use crate::{
     unit_ids::{EEUnitActionID, EEUnitCategory},
     units::{group::EE_MOVEMENT_LAND, hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
     world::{
-        unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsTilePoint},
+        unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsIgnoredTarget, EeUnitsTilePoint},
         Unit, UnitClass,
     },
     World,
@@ -18,6 +18,7 @@ use ee_base::{
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
 
 const TRANSPORT: u32 = EEUnitCategory::kUnitCategoryLandTransport as u32;
+const AMBIENT: u32 = EEUnitCategory::kUnitCategoryAmbient as u32;
 const PROJECTILE: u32 = EEUnitCategory::kUnitCategoryProjectile as u32;
 const BUILDING: u32 = EEUnitCategory::kUnitCategoryBuilding as u32;
 const GATE: u32 = EEUnitCategory::kUnitCategoryGate as u32;
@@ -27,6 +28,15 @@ const FISHER: u32 = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
 const SHIP: u32 = EEUnitCategory::kUnitCategoryNaval as u32;
 const LAND: u32 = EEUnitCategory::kUnitCategoryLand as u32;
 const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+
+// The low two bits store the original variable count. Older workers only
+// used the high bit for their ship data.
+const SHIP_MOTION: u8 = 0x80;
+const BOUNDED_TILES: u8 = 0x40;
+const IGNORED_TARGETS: u8 = 0x20;
+const TURRETS: u8 = 0x10;
+const WEAPON_TAG: u8 = 0x08;
+const FIRING_HIGH: u8 = 0x04;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Worker {
@@ -64,6 +74,15 @@ pub(super) struct Worker {
     ai_state: i32,
     variables: Vec<i32>,
     ship: Option<ShipMotion>,
+    bounded_tiles: Vec<EeUnitsTilePoint>,
+    // Ignore records are observations, not holders. IDs may be stale, and
+    // looking up an expired entry discards its entire suffix in this order.
+    ignored: Vec<EeUnitsIgnoredTarget>,
+    // Native model repair resizes the live array without rewriting the file count.
+    saved_turrets: i32,
+    weapon_tag: u32,
+    firing_high: bool,
+    angles: Vec<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,12 +115,19 @@ impl Contact {
 }
 
 // Units created by a scenario have motion fields before starting a
-// movement command. Path points have no movement script at all.
+// movement command. A newly allocated path point may also lack a command.
 fn unscripted(class: &UnitClass) -> bool {
     class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || class.fields.mCategory == LAND
 }
 
 fn supports(class: &UnitClass) -> bool {
+    // Native patrol points have complex state and a registered idle command
+    // even though the database row is ambient and has no physics model.
+    if class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
+        return class.fields.mCategory == AMBIENT
+            && class.fields.mIsComplex == 0
+            && class.links.mPhysicsModel.raw() == 0;
+    }
     if class.fields.mIsComplex != 1 {
         return false;
     }
@@ -190,6 +216,12 @@ impl Worker {
             path_requests: cx.mNumPathRequests,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
+            bounded_tiles: cx.mBoundedPathTiles.clone(),
+            ignored: cx.mIgnoredTargets.clone(),
+            saved_turrets: cx.mNumTurretAngles,
+            weapon_tag: cx.mWeaponTagPoint,
+            firing_high: cx.mIsFiringHigh,
+            angles: cx.mTurretAngles.clone(),
             ship: None,
         };
         let ship = matches!(class.fields.mCategory, SHIP | FISHER);
@@ -202,6 +234,9 @@ impl Worker {
         if ship {
             value.ship = Some(ShipMotion { water_state: cx.mWaterState, bob_phase: cx.mF220 });
         }
+        if !value.angles.is_empty() {
+            value.check_turrets(world, u.unit.mStats)?;
+        }
         value.validate().map_err(|_| "invalid worker movement")?;
         Ok(Some(Box::new(value)))
     }
@@ -211,29 +246,64 @@ impl Worker {
             return false;
         }
         if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
-            return self.ship.is_none() && !self.citizen && self.command.is_none();
+            return self.ship.is_none()
+                && !self.citizen
+                && self
+                    .command
+                    .is_none_or(|(action, _)| category == AMBIENT && action == EEUnitActionID::kActionIdle as u32);
         }
         use EEUnitActionID::*;
         match category {
             CITIZEN => self.command.is_none_or(|(kind, _)| {
-                ![kActionUnloadTransport, kActionFly, kActionCircle, kActionClosed].map(|id| id as u32).contains(&kind)
+                ![
+                    kActionUnloadTransport,
+                    kActionDead,
+                    kActionFly,
+                    kActionContinueToFly,
+                    kActionCircle,
+                    kActionClosed,
+                    kActionOpen,
+                    kActionOpening,
+                    kActionClosing,
+                    kActionShouldIReturnToInitialContactLocation,
+                ]
+                .map(|id| id as u32)
+                .contains(&kind)
             }),
-            PROJECTILE => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionAdvance as u32),
+            // An impacted projectile can outlive its flight for the class's
+            // UnitRotting countdown. Its motion record still belongs to the projectile.
+            PROJECTILE => {
+                !self.citizen
+                    && self.command.is_none_or(|(kind, _)| {
+                        [kActionAdvance, kActionUnitRotting, kActionDead].map(|id| id as u32).contains(&kind)
+                    })
+            }
             FISHER => self.command.is_none_or(|(kind, _)| {
-                [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
-                    .map(|id| id as u32)
-                    .contains(&kind)
+                [
+                    kActionIdle,
+                    kActionAdvance,
+                    kActionPrepareToMove,
+                    kActionGetNextMoveWaypoint,
+                    kActionReacquireGoal,
+                    kActionLookForEnemies,
+                ]
+                .map(|id| id as u32)
+                .contains(&kind)
                     || Self::gather_action(kind)
             }),
             BUILDING | PRIEST => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32),
             GATE => {
                 !self.citizen
-                    && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32 || kind == kActionClosed as u32)
+                    && self.command.is_none_or(|(kind, _)| {
+                        [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing]
+                            .iter()
+                            .any(|&action| action as u32 == kind)
+                    })
             }
             AIR_ANIMAL => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        [kActionIdle, kActionFly, kActionCircle].map(|a| a as u32).contains(&kind)
+                        [kActionIdle, kActionFly, kActionContinueToFly, kActionCircle].map(|a| a as u32).contains(&kind)
                     })
             }
             LAND | TRANSPORT | SHIP => {
@@ -255,6 +325,7 @@ impl Worker {
                                 ]
                                 .iter()
                                 .any(|&action| action as u32 == kind))
+                            || (category == LAND && kind == kActionShouldIReturnToInitialContactLocation as u32)
                             || (category == TRANSPORT && kind == kActionUnloadTransport as u32)
                     })
             }
@@ -320,6 +391,7 @@ impl Worker {
     fn gather_action(kind: u32) -> bool {
         use EEUnitActionID::*;
         [
+            kActionCheckPreviousResource,
             kActionGatherResource,
             kActionMoveToResource,
             kActionMoveToStorage,
@@ -346,16 +418,25 @@ impl Worker {
     fn validate(&self) -> Result<()> {
         use EEUnitActionID::*;
         let actions = [
+            kActionReacquireGoal,
             kActionResourcesRotting,
             kActionResourcesDepleting,
             kActionIdle,
+            // Land units can run this decision during disengagement.
+            // The original contact is in the movement row, independent of a goal.
+            kActionShouldIReturnToInitialContactLocation,
             kActionFaceEnemyUnit,
             kActionLookForEnemies,
             kActionWaitForReload,
             kActionTurnToUnitFacing,
             kActionUnitRotting,
+            kActionDead,
             kActionClosed,
+            kActionOpen,
+            kActionOpening,
+            kActionClosing,
             kActionFly,
+            kActionContinueToFly,
             kActionCircle,
             kActionAdvance,
             kActionPrepareToMove,
@@ -390,7 +471,13 @@ impl Worker {
                     || !s.bob_phase.is_finite()
                     || s.bob_phase.abs() > std::f32::consts::TAU
             })
+            || self.saved_turrets < 0
+            || (self.angles.is_empty() && self.saved_turrets != 0)
+            || i32::try_from(self.angles.len()).is_err()
+            || self.angles.iter().any(|a| !a.is_finite())
             || self.variables.len() > 3
+            || u32::try_from(self.bounded_tiles.len()).is_err()
+            || u32::try_from(self.ignored.len()).is_err()
             || ![
                 self.velocity,
                 self.rotation.yaw,
@@ -415,6 +502,22 @@ impl Worker {
             .all(f32::is_finite)
         {
             return Err(Error::Failed);
+        }
+        Ok(())
+    }
+
+    pub(super) fn has_turrets(&self) -> bool {
+        !self.angles.is_empty()
+    }
+
+    pub(super) fn check_turrets(
+        &self,
+        world: &World,
+        stats: Option<crate::ids::StatsHandle>,
+    ) -> std::result::Result<(), &'static str> {
+        let model = stats.and_then(|s| world.upgrade(s.raw_u64())).ok_or("missing turret stats")?.model_handle();
+        if world.shared.graphics.turret_count(model) != self.angles.len() {
+            return Err("turret mount mismatch");
         }
         Ok(())
     }
@@ -481,6 +584,12 @@ impl Worker {
         cx.mNumPathRequests = self.path_requests;
         cx.mAIState = self.ai_state;
         cx.mUnitVariables.clone_from(&self.variables);
+        cx.mBoundedPathTiles.clone_from(&self.bounded_tiles);
+        cx.mIgnoredTargets.clone_from(&self.ignored);
+        cx.mNumTurretAngles = self.saved_turrets;
+        cx.mWeaponTagPoint = self.weapon_tag;
+        cx.mIsFiringHigh = self.firing_high;
+        cx.mTurretAngles.clone_from(&self.angles);
     }
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> Result<()> {
@@ -533,9 +642,26 @@ impl Worker {
         f.write_f32(self.animation_fraction)?;
         f.write_i32(self.next_frame)?;
         f.write_i32(self.ai_state)?;
-        // Variable counts were limited to 0..=3. Reserve the high bit for
-        // a surface ship tail without changing any existing movement row.
-        f.write_u8(self.variables.len() as u8 | (u8::from(self.ship.is_some()) << 7))?;
+        let mut tail = self.variables.len() as u8;
+        if self.ship.is_some() {
+            tail |= SHIP_MOTION;
+        }
+        if !self.bounded_tiles.is_empty() {
+            tail |= BOUNDED_TILES;
+        }
+        if !self.ignored.is_empty() {
+            tail |= IGNORED_TARGETS;
+        }
+        if self.has_turrets() {
+            tail |= TURRETS;
+        }
+        if self.weapon_tag != 0 {
+            tail |= WEAPON_TAG;
+        }
+        if self.firing_high {
+            tail |= FIRING_HIGH;
+        }
+        f.write_u8(tail)?;
         for &v in &self.variables {
             f.write_i32(v)?;
         }
@@ -547,6 +673,34 @@ impl Worker {
         // four-second interval. Existing movement rows keep their layout.
         if self.rotting() {
             f.write_i32(self.rot_time)?;
+        }
+        if !self.bounded_tiles.is_empty() {
+            f.write_u32(self.bounded_tiles.len() as u32)?;
+            for tile in &self.bounded_tiles {
+                f.write_i32(tile.mX)?;
+                f.write_i32(tile.mY)?;
+            }
+        }
+        if !self.ignored.is_empty() {
+            f.write_u32(self.ignored.len() as u32)?;
+            for target in &self.ignored {
+                f.write_i32(target.mTileX)?;
+                f.write_i32(target.mTileY)?;
+                f.write_i32(target.mFromX)?;
+                f.write_i32(target.mFromY)?;
+                f.write_u32(target.mUnitID)?;
+                f.write_u32(target.mTime)?;
+            }
+        }
+        if self.has_turrets() {
+            f.write_i32(self.saved_turrets)?;
+            f.write_u32(self.angles.len() as u32)?;
+            for &angle in &self.angles {
+                f.write_f32(angle)?;
+            }
+        }
+        if self.weapon_tag != 0 {
+            f.write_u32(self.weapon_tag)?;
         }
         Ok(())
     }
@@ -611,19 +765,52 @@ impl Worker {
             conversion_cleared: flags & 64 != 0,
             ai_state: f.read_i32()?,
             variables: Vec::new(),
+            bounded_tiles: Vec::new(),
+            ignored: Vec::new(),
+            saved_turrets: 0,
+            weapon_tag: 0,
+            firing_high: false,
+            angles: Vec::new(),
             ship: None,
         };
         let flags = f.read_u8()?;
-        let count = flags & 0x7f;
-        if count > 3 {
-            return Err(Error::Failed);
-        }
+        let count = flags & 3;
+        worker.firing_high = flags & FIRING_HIGH != 0;
         worker.variables = (0..count).map(|_| f.read_i32()).collect::<Result<_>>()?;
-        if flags & 0x80 != 0 {
+        if flags & SHIP_MOTION != 0 {
             worker.ship = Some(ShipMotion { water_state: i32::from(f.read_u8()?), bob_phase: f.read_f32()? });
         }
         if worker.rotting() {
             worker.rot_time = f.read_i32()?;
+        }
+        if flags & BOUNDED_TILES != 0 {
+            for _ in 0..list_count(f, 8)? {
+                worker.bounded_tiles.push(EeUnitsTilePoint { mX: f.read_i32()?, mY: f.read_i32()? });
+            }
+        }
+        if flags & IGNORED_TARGETS != 0 {
+            for _ in 0..list_count(f, 24)? {
+                worker.ignored.push(EeUnitsIgnoredTarget {
+                    mTileX: f.read_i32()?,
+                    mTileY: f.read_i32()?,
+                    mFromX: f.read_i32()?,
+                    mFromY: f.read_i32()?,
+                    mUnitID: f.read_u32()?,
+                    mTime: f.read_u32()?,
+                });
+            }
+        }
+        if flags & TURRETS != 0 {
+            worker.saved_turrets = f.read_i32()?;
+            for _ in 0..list_count(f, 4)? {
+                worker.angles.push(f.read_f32()?);
+            }
+        }
+        if flags & WEAPON_TAG != 0 {
+            worker.weapon_tag = f.read_u32()?;
+            if worker.weapon_tag == 0 {
+                return Err(Error::Failed);
+            }
         }
         if worker == Self::default() {
             return Err(Error::Failed);
@@ -631,6 +818,15 @@ impl Worker {
         worker.validate()?;
         Ok(worker)
     }
+}
+
+// An empty list has no flag or payload. Reject impossible lengths before allocation.
+fn list_count(file: &mut MemoryBuffer, stride: usize) -> Result<usize> {
+    let n = file.read_u32()? as usize;
+    if n == 0 || n > file.length().saturating_sub(file.position() as usize) / stride {
+        return Err(Error::Failed);
+    }
+    Ok(n)
 }
 
 #[test]
@@ -649,4 +845,40 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     assert!(ship.accepts_class(123, SHIP));
     assert!(!ship.accepts_class(123, LAND));
     assert!(!ship.accepts_goal(None));
+}
+
+#[test]
+fn optional_worker_lists_follow_ship_data_and_reject_malformed_counts() {
+    fn encode(worker: &Worker) -> Vec<u8> {
+        let mut f = MemoryBuffer::new(256, true, 1);
+        worker.write(&mut f).unwrap();
+        f.contents().to_vec()
+    }
+    let decode = |bytes: &[u8]| Worker::read(&mut MemoryBuffer::over(bytes.into(), 256, true));
+    let mut worker = Worker {
+        variables: vec![8, -2, 3],
+        ship: Some(ShipMotion { water_state: 2, bob_phase: 0.5 }),
+        ..Default::default()
+    };
+    let legacy = encode(&worker);
+    let flags = legacy.len() - 5 - 3 * 4 - 1;
+    assert_eq!(legacy[flags], 0x83);
+    assert_eq!(decode(&legacy).unwrap(), worker);
+    worker.bounded_tiles.push(EeUnitsTilePoint { mX: -1, mY: 9 });
+    let mut bytes = encode(&worker);
+    assert_eq!(bytes[flags], 0xc3);
+    assert_eq!(&bytes[flags + 1..legacy.len()], &legacy[flags + 1..]);
+    assert_eq!(decode(&bytes).unwrap(), worker);
+    for n in [0u32, 2, u32::MAX] {
+        bytes[legacy.len()..legacy.len() + 4].copy_from_slice(&n.to_le_bytes());
+        assert!(decode(&bytes).is_err());
+    }
+    worker.bounded_tiles.clear();
+    worker.ignored.push(EeUnitsIgnoredTarget { mUnitID: 7, mTime: 17, ..Default::default() });
+    let mut bytes = encode(&worker);
+    assert_eq!(bytes[flags], 0xa3);
+    assert_eq!(decode(&bytes).unwrap(), worker);
+    assert!(decode(&bytes[..bytes.len() - 1]).is_err());
+    bytes[flags] |= 4;
+    assert!(decode(&bytes).is_err());
 }

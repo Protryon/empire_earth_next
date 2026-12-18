@@ -74,10 +74,15 @@ impl ChecksumParts {
             diagnostics,
             groups,
             tick: world.saved_physics().mCurrentTick,
-            seed: world.shared.random.seed(),
+            seed: world.gameplay_seed(),
             processed,
             ai,
         }
+    }
+
+    /// The same seed that contributes to the wire checksum.
+    pub(crate) fn gameplay_seed(&self) -> u32 {
+        self.seed
     }
 
     pub fn includes_map(&self) -> bool {
@@ -115,12 +120,13 @@ mod tests {
 
     #[test]
     fn replay_distinguishes_equal_sums_with_different_random_inputs() {
-        let world = World::new();
-        world.shared.random.set_seed(11);
+        let mut world = World::new();
+        world.restore_gameplay_seed(11);
         let first = ChecksumParts::read(&world, 1, 2);
-        world.shared.random.set_seed(12);
+        world.restore_gameplay_seed(12);
         let second = ChecksumParts::read(&world, 1, 1);
         assert_eq!(first.finish_in(&world, 0), second.finish_in(&world, 0));
+        assert_eq!((first.gameplay_seed(), second.gameplay_seed()), (11, 12));
         assert_ne!(first, second);
     }
 
@@ -138,7 +144,7 @@ mod tests {
         assert_eq!(check(), 11);
         other.shared.random.generate();
         assert_eq!(check(), 11);
-        assert_eq!(world.shared.random.seed(), u32::MAX);
+        assert_eq!(world.gameplay_seed(), u32::MAX);
     }
 
     #[test]

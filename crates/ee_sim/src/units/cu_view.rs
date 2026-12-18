@@ -7,14 +7,6 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::goals;
 use crate::units::rec;
 
-fn pm<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-fn p(h: u64) -> *mut std::ffi::c_void {
-    pm(h)
-}
-
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 /// Keep the distinction between a missing viewer and an unowned unit.
@@ -142,12 +134,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn cancel_queued_production(&mut self, unit: u64) {
         crate::units::cu_cargo::cancel_queued_production(self, unit);
     }
-    fn release_fire_effect(&mut self, unit: u64) {
-        crate::units::cu_misc::release_fire_effect(self, unit);
-    }
-    fn release_conversion_effect(&mut self, unit: u64) {
-        crate::units::cu_world::release_conversion_effect(self, unit);
-    }
     fn relink_inactive_part(&mut self, unit: u64, part: u64) {
         crate::units::cu_misc::relink_part(self.world_owner(), unit, part, true);
     }
@@ -166,14 +152,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn clear_goal_queue(&mut self, unit: u64, index: usize) {
         crate::units::cu_misc::clear_goal_queue(self, unit, index as u32 as i64);
     }
-    fn pay_insurance(&mut self, unit: u64, amount: f32) {
-        crate::units::cu_body::pay_insurance(self, unit, amount);
-    }
     fn set_owner(&mut self, unit: u64, owner: u64) {
         crate::units::u12a_small::set_owner(self, unit, owner);
-    }
-    fn release_heal_effect(&mut self, unit: u64) {
-        crate::units::cu_small::release_heal_effect(self, unit);
     }
     fn release_sound(&mut self, unit: u64) {
         super::audio::VoiceChange::Clear.apply(self.world_owner(), unit);
@@ -183,14 +163,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
-    }
-    fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let Some(record) = step.world.units().get_by_handle(unit) else { return };
-            if let Some(control) = atc::controller(step.world, record, traffic_type) {
-                atc::add_airport_in(step.world, control, p(unit));
-            }
-        });
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
         atc::clear_airport_queue(self.world_owner(), unit, (queue as i32).into());

@@ -126,7 +126,7 @@ impl Attack {
     pub fn restore_target_count(self, world: &mut World, key: crate::ids::UnitId) {
         let u = world.units_mut().get_mut(key).unwrap();
         if self.counts_on_target() && u.rts.mTileNode.is_some() {
-            u.complex.mNumAttackers += 1;
+            u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
         }
     }
 

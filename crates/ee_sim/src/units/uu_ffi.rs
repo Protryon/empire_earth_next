@@ -9,8 +9,8 @@ use ee_base::math::types::GeTransformation;
 use crate::units::uu::{self, PlacementReader};
 use crate::units::uu_host::Session as Scoped;
 pub(super) use crate::units::uu_note::{block_ring_in, stand_check};
+pub use crate::units::uu_note::{heading_between, tile_direction, tile_in_direction};
 use crate::units::uu_note::{recorded_actor, recorded_id, units_in_rectangle_in, Note, Session};
-pub use crate::units::uu_note::{tile_direction, tile_in_direction};
 use crate::units::uu_place;
 use crate::units::uu_reads;
 use crate::units::uu_spots;
@@ -592,29 +592,6 @@ pub(crate) fn footprint_distance_in(world: &crate::World, unit: u64, tile: (i32,
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
 
-/// `EETurnAway` (32).
-pub fn ee_units_uu_turn_away(shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: i32) -> i32 {
-    let n = Note::for_session(32, Some(Session::borrowed(&shared.recording)));
-    n.i(direction.into()).i(spread.into());
-    let r = uu::turn_away(&shared.random, direction, spread);
-    n.i(r.into());
-    r
-}
-
-/// `EEJitterHeading` (48).
-pub fn ee_units_uu_jitter_heading(
-    shared: &crate::world::game_hooks::SharedWorld,
-    angle: f32,
-    min: f32,
-    max: f32,
-) -> f32 {
-    let n = Note::for_session(48, Some(Session::borrowed(&shared.recording)));
-    n.f(angle).f(min).f(max);
-    let r = uu::jitter(&shared.random, angle, min, max);
-    n.f(r);
-    r
-}
-
 /// Inputs for [`can_place_unit_on_tile_in`].
 pub(crate) struct PlaceTileCheck {
     pub player: u64,
@@ -760,11 +737,6 @@ pub fn wall_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32
     find_spot(owner, unit, target, io, |reader| Spot::Wall(reader.record(target)))
 }
 
-/// `EEGetAttackPart`.
-pub fn ee_units_uu_attack_part(owner: &dyn GameWorld, unit: u64, target: u64) -> u64 {
-    uu_spots::attack_part(&mut Scoped(owner), unit, target)
-}
-
 // ---- round 2 (uu_world.rs) ----
 
 impl uu_world::Dive {
@@ -841,15 +813,6 @@ pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {
     let n = Note::for_session(55, Some(session));
     n.i(recorded_id(&actor)).i(other_id);
     let r = uu_world::unit_radius(&actor, origin, transform);
-    n.f(r);
-    r
-}
-
-/// `EEGetHeadingBetween` (57): the ground heading from `from` to `to` (`UMArcTan2(-dx, dy)`).
-pub fn heading_between(recording: &crate::app::capture::Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = Note::for_session(57, Some(Session::borrowed(recording)));
-    n.p(from).p(to);
-    let r = uu_world::heading_between(from, to);
     n.f(r);
     r
 }

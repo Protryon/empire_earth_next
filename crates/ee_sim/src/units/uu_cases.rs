@@ -365,6 +365,45 @@ impl UnitStep<'_> {
     }
 }
 
+/// The two attachment sites use different success conditions. The market
+/// records a successful zero handle while a wall requires a real graphic.
+#[derive(Clone, Copy)]
+pub(super) enum UnitGraphic {
+    Cloak,
+    EnergyWall { gate: bool },
+}
+
+impl UnitGraphic {
+    fn change(self, created: crate::world::effects::EffectCreated) -> Option<super::uc_body::UnitEdit> {
+        use super::uc_body::UnitEdit;
+        match self {
+            Self::Cloak => (created.result == 0).then_some(UnitEdit::Cloaked(created.handle.0)),
+            Self::EnergyWall { .. } => (!created.handle.is_none()).then_some(UnitEdit::FireEffect(created.handle.0)),
+        }
+    }
+
+    fn id(self) -> crate::game_ids::EEGraphicEffectID {
+        use crate::game_ids::EEGraphicEffectID::*;
+        match self {
+            Self::Cloak => kGraphicEffectMarketTicketTape,
+            Self::EnergyWall { gate: true } => kGraphicEffectSpaceGateEnergyWall,
+            Self::EnergyWall { gate: false } => kGraphicEffectSpaceWallEnergyWall,
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn create(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let id = self.id();
+        let pending = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let (target, created) = Attachment::reserve(step, id);
+            self.change(created).map(|change| (target, change))
+        });
+        if let Some((target, change)) = pending {
+            target.commit(&mut super::eu_more::Game::for_owner(owner), change);
+        }
+    }
+}
+
 /// Capture the generation and graphic library together. Delivering the effect
 /// can retire a unit and reuse its address before the handle is committed.
 pub struct Attachment {
@@ -611,6 +650,22 @@ mod tests {
         w.units_mut().insert(Box::new(Unit::new(true)), true);
         assert_eq!(View(&w).gate_positions(tail), [[0.; 3], [8., 4., 0.]]);
         assert_eq!(gate_candidates(&w, w.units().get(b).unwrap(), tail), [(0, 80.), (0, 80.)]);
+    }
+
+    #[test]
+    fn cloak_replacement_uses_the_result_even_when_the_handle_disagrees() {
+        use crate::units::uc_body::UnitEdit;
+        use crate::world::effects::{EffectCreated, EffectHandle};
+        let missing = EffectCreated { result: 0, handle: EffectHandle::NONE };
+        let rejected = EffectCreated { result: 10, handle: EffectHandle(8) };
+        assert_eq!(UnitGraphic::Cloak.change(missing), Some(UnitEdit::Cloaked(0)));
+        assert_eq!(UnitGraphic::Cloak.change(rejected), None);
+        assert_ne!(UnitGraphic::EnergyWall { gate: true }.id(), UnitGraphic::EnergyWall { gate: false }.id());
+        for gate in [false, true] {
+            let wall = UnitGraphic::EnergyWall { gate };
+            assert_eq!(wall.change(missing), None);
+            assert_eq!(wall.change(rejected), Some(UnitEdit::FireEffect(8)));
+        }
     }
 
     #[test]

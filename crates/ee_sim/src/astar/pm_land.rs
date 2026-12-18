@@ -251,13 +251,43 @@ impl RunningState {
     }
 }
 
+/// Unit archives account for the manager node and machine independently.
+/// Check both identities before charging either. The actual frontier stays
+/// in the server turn, which restores both references together.
+#[cfg(not(test))]
+pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::SavedUnitId>> {
+    let mut walkers = BTreeSet::new();
+    let Some(installed) = &world.path_manager else { return Ok(walkers) };
+    let manager = installed.queues().ok_or(Error::AlreadyExists)?;
+    for &index in &manager.paths {
+        let node = manager.nodes.get(index as usize).ok_or(Error::Failed)?;
+        let actor = walker(world, node.unit).ok_or(Error::Failed)?;
+        let unit = world.units().get(actor.key).ok_or(Error::Failed)?;
+        if node.request != 0
+            || node.graph_machine != 0
+            || unit.rts.mUnitID != node.unit
+            || unit.complex.mNumPathRequests == 0
+            || unit.waypoints.is_none()
+            || !walkers.insert(crate::ids::SavedUnitId::new(node.unit))
+        {
+            return Err(Error::Failed);
+        }
+        PathSearch::checked_route(world, node, unit.as_handle(), actor.machine).ok_or(Error::Failed)?;
+    }
+    Ok(walkers)
+}
+
 /// Save all pending searches and completed surface waypoints. Reject graph
 /// requests here. Their owners belong in the combined storm checkpoint.
 pub fn checkpoint(world: &World) -> Result<Vec<u8>> {
-    capture(world, false)?.ok_or(Error::Failed)
+    capture(world, false, None)?.ok_or(Error::Failed)
 }
 
-pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
+pub(crate) fn capture(
+    world: &World,
+    graphs: bool,
+    pending: Option<&BTreeSet<crate::ids::SavedUnitId>>,
+) -> Result<Option<Vec<u8>>> {
     let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
     let m = installed.queues().ok_or(Error::AlreadyExists)?;
     if !supported(m, graphs) {
@@ -265,7 +295,14 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
     }
     let mut roster = BTreeMap::new();
     for (key, unit) in world.units().iter() {
-        let active = unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty());
+        // A complete unit archive already owns delivered waypoints and the
+        // lifetime request counter. Only queued searches need a second
+        // binding to a land or sea machine. Other turn formats still need
+        // every delivered route here, including those with no live search.
+        let active = match pending {
+            Some(ids) => ids.contains(&crate::ids::SavedUnitId::new(unit.rts.mUnitID)),
+            None => unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty()),
+        };
         if active {
             let id = unit.rts.mUnitID;
             let walker = walker(world, id).ok_or(Error::Failed)?;
@@ -333,7 +370,9 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
         }
         let walker = roster.get(&node.unit).ok_or(Error::Failed)?;
         let handle = world.units().handle_of(walker.key).ok_or(Error::Failed)?;
-        let saved = PathSearch::save_route(world, node, handle, walker.machine).ok_or(Error::Failed)?;
+        let saved = PathSearch::checked_route(world, node, handle, walker.machine)
+            .and_then(|search| search.save_route(node))
+            .ok_or(Error::Failed)?;
         saved.write(&mut bytes);
         bytes.put(Item::I32(node.l34));
     }

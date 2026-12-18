@@ -72,7 +72,7 @@ impl UnitMutation for TaskPermissions {
     fn apply(self, world: &mut crate::World, part: u64) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         let Some(root) = unit.unit.mComplexUnit else { return };
-        // Live tasks may lose their publication during the enable callback.
+        // Installed tasks read class records directly even without a published view.
         let deletable = (self.installed || crate::world::WorldView::from_world(world).is_some())
             && crate::world::UnitView::from_world_handle(world, part)
                 .and_then(|u| u.class_in(world))

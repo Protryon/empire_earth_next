@@ -2350,10 +2350,11 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
 
 /// `EETurnAway` (0x248f86): the direction turned by a random amount within the spread (two draws: the turn, then the
 /// side).
-pub fn turn_away(random: &ee_base::random::RandomStream, direction: i32, spread: i32) -> i32 {
-    let turn = random.generate_int(0, spread * 2 + 1) + (4 - spread);
+pub(super) fn turn_away([amount, side]: [f32; 2], direction: i32, spread: i32) -> i32 {
+    use ee_base::random::RandomStream;
+    let turn = RandomStream::integer_from_draw(amount, 0, spread * 2 + 1) + (4 - spread);
     let mut result = direction;
-    let side = random.generate_int(0, 1) != 0;
+    let side = RandomStream::integer_from_draw(side, 0, 1) != 0;
     if turn != 0 {
         result = turn_direction(result, turn % 8, side);
     }
@@ -2361,9 +2362,15 @@ pub fn turn_away(random: &ee_base::random::RandomStream, direction: i32, spread:
 }
 
 /// `EEJitterHeading` (0x24db3f): the angle turned by a random share of a full turn (no draw when the bounds meet).
-pub fn jitter(random: &ee_base::random::RandomStream, angle: f32, min: f32, max: f32) -> f32 {
-    let turn = if min == max { min } else { random.generate() * (max - min) + min };
-    jitter_heading(angle, turn)
+pub(super) fn jitter(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    wait: crate::world::game_hooks::PendingDraw,
+    angle: f32,
+    min: f32,
+    max: f32,
+) -> Option<f32> {
+    let turn = if min == max { min } else { wait.finish(owner)? * (max - min) + min };
+    Some(jitter_heading(angle, turn))
 }
 
 /// `floor` of a coordinate (`UMFloor`), for the FFI's callers.

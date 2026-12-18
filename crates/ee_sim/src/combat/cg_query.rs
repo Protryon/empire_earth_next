@@ -176,20 +176,6 @@ pub(crate) struct Measurement {
     bytes: Vec<u8>,
 }
 
-#[cfg(not(test))]
-fn measure_for(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    measure: impl FnOnce(&crate::World, &crate::world::Unit) -> Measurement,
-) -> bool {
-    let (recording, result) = crate::units::rec::with_world_unit_in(owner, unit, |world, _, source| {
-        let recording = world.shared.recording.active().then(|| world.shared.recording.clone());
-        (recording, measure(world, source))
-    })
-    .expect("a live unit");
-    result.finish(recording.as_deref())
-}
-
 impl Measurement {
     pub(crate) fn finish(self, recording: Option<&crate::app::capture::Recording>) -> bool {
         if let Some(rec) = recording {
@@ -263,7 +249,12 @@ const CBFS: u32 = u32::from_le_bytes(*b"CBFS");
 
 /// `EEFOFindNewTargetNearOldTarget::Virtual04/08` (EENearOldScreen): ee_combat's screen of a living candidate
 /// within `range` (squared) of the old target, its CBFS record (the screen record, the result).
-fn near_old_in(world: &crate::World, source: &crate::world::Unit, pair: [u64; 2], range: f32) -> Measurement {
+pub(crate) fn near_old_in(
+    world: &crate::World,
+    source: &crate::world::Unit,
+    pair: [u64; 2],
+    range: f32,
+) -> Measurement {
     let hit_points = source.unit.mHitPoints;
     let (accepted, read) = crate::combat::screen::screen_accepts(hit_points, range, || distance_squared(world, pair));
     let words = [
@@ -699,21 +690,11 @@ pub(crate) fn is_attack_reachable_for(
     ReachRequest::Candidate(x, y).run(owner, unit, target)
 }
 
-/// `EENearOldScreen`: a candidate of the old target's screen (`range` its `mDistanceSquared`) with its CBFS record
-#[cfg(not(test))]
-pub fn cgq_near_old_screen(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    candidate: u64,
-    target: u64,
-    range: f32,
-) -> bool {
-    measure_for(owner, candidate, |w, source| near_old_in(w, source, [candidate, target], range))
-}
-
-/// `EEIsInWorkReach(unit, target)` with its CBRW record
-#[cfg(not(test))]
-pub fn cgq_in_work_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-    measure_for(owner, unit, |w, source| reach_in(w, source, [unit, target], None))
+/// Record work reach before the caller asks for surrounding tiles.
+pub(crate) fn cgq_in_work_reach(world: &crate::World, unit: u64, target: u64) -> bool {
+    let source = crate::units::rec::unit_in(world, unit).expect("a live unit");
+    let recording = &world.shared.recording;
+    reach_in(world, source, [unit, target], None).finish(recording.active().then_some(recording.as_ref()))
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record

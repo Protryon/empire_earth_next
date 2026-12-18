@@ -3,9 +3,11 @@
 //! a tick independently of its scenario, clock and weather state.
 use super::{NativeSetup, Phase};
 use crate::{
+    app::storm::StormSchedule,
     scenario::round::{OfflineInputs, OfflineRound},
-    units::tick_driver::offline::{Batch, RestoredBatch, Scripts, Server, Step, Turn},
+    units::tick_driver::offline::{Batch, MatchArchive, RestoredBatch, Scripts, Server, Step, Turn},
     world::game_hooks::WorldStore,
+    World,
 };
 use std::sync::Arc;
 
@@ -29,6 +31,40 @@ pub struct NativeSample {
 }
 
 impl NativeSession {
+    /// Resume a portable checkpoint on a fresh, unpublished catalog with
+    /// its script modules installed. Transport counters travel separately.
+    /// The saved turn restores the rate, clock, RNG streams and input cursor.
+    /// Scenario startup effects have already run in the original session.
+    pub fn from_portable(mut world: World, bytes: &[u8], counters: [u32; 8]) -> Result<Self, &'static str> {
+        let mut saved = MatchArchive::decode(bytes)?;
+        if world.data().targeting.is_none() {
+            return Err("missing native targeting weights");
+        }
+        if saved.ai.is_none() {
+            return Err("missing native AI checkpoint");
+        }
+        saved.install_catalog_world(&mut world)?;
+        let store = Arc::new(WorldStore::new(world));
+        let weather = (1, StormSchedule::default().max_storms);
+        let (server, round) = saved
+            .resume(&store, Some(weather), None)
+            .and_then(|(server, round)| round.map(|round| (server, round)).ok_or("missing native scenario"))
+            .inspect_err(|_| close_strategies(&store))?;
+        let session = Self { store, round, server, counters };
+        // Reconstructing active areas requests renderer resources in a
+        // connected world. Like native area staging, a private session has
+        // no renderer. Never replay these requests as first-tick events.
+        use crate::world::outputs::Output;
+        let pending = session.store.update(World::take_outputs).unwrap_or_default();
+        if pending.iter().any(|event| {
+            !matches!(event, Output::GraphicMedia(request) if request.load)
+                && !matches!(event, Output::SoundMedia { load: true, .. })
+        }) {
+            return Err("unexpected portable startup output");
+        }
+        Ok(session)
+    }
+
     pub fn sample(&self) -> NativeSample {
         use crate::units::sync_checksum::{placed_units, ChecksumParts, TRACE_FLAGS};
         self.store.inspect(|world| {
@@ -38,7 +74,7 @@ impl NativeSession {
                 tick: clock.mCurrentTick,
                 completed: clock.mNumTicksDone,
                 ms: clock.mGameTime,
-                rng: world.shared.random.seed(),
+                rng: parts.gameplay_seed(),
                 oos: parts.finish_in(world, 0),
                 units: placed_units(world),
                 ai: crate::ai::installed_checksum(world),
@@ -103,6 +139,28 @@ impl NativeSession {
         Ok((ticks, steps))
     }
 
+    /// Exercise the full portable writer and decoder at a drained boundary.
+    /// Returns the encoded size. Installation and subsequent tick equality
+    /// require a separate fresh destination with matching definitions.
+    pub fn check_portable_checkpoint(&self) -> Result<usize, &'static str> {
+        let bytes = self.portable_checkpoint()?;
+        MatchArchive::decode(&bytes)?;
+        Ok(bytes.len())
+    }
+
+    /// Save all supported simulation sections. Input tapes and external
+    /// transport counters remain with the caller.
+    pub fn portable_checkpoint(&self) -> Result<Vec<u8>, &'static str> {
+        use crate::units::tick_driver::offline::{MatchSections, MatchUnits};
+        let before = self.sample();
+        let sections = MatchSections { units: MatchUnits::All, round: Some(&self.round), ai: true, terrain: true };
+        let bytes = MatchArchive::save_with_progress(&self.store, &self.server, sections);
+        if self.sample() != before {
+            return Err("checkpoint changed the native simulation sample");
+        }
+        bytes
+    }
+
     pub fn processed_inputs(&self) -> u32 {
         self.server.cursor.processed as u32
     }
@@ -114,13 +172,17 @@ impl NativeSession {
     }
 }
 
+// Lua finalizers may inspect the session. Release the roster edit before
+// closing any VM, including after a partial controller restore.
+fn close_strategies(store: &WorldStore) {
+    for vm in store.update(crate::ai::next_game::detach_native_strategies) {
+        vm.close();
+    }
+}
+
 impl Drop for NativeSession {
     fn drop(&mut self) {
-        // Lua finalizers may inspect the session. Release the roster edit
-        // before closing any VM, including after a failed saved startup.
-        for vm in self.store.update(crate::ai::next_game::detach_native_strategies) {
-            vm.close();
-        }
+        close_strategies(&self.store);
     }
 }
 

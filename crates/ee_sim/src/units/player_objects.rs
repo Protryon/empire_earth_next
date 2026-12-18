@@ -44,7 +44,7 @@ define_player_handle! {
 
 /// A player's owned narrow civilization filename. A missing record in an
 /// unconstructed player ignores writes and consumes no file data.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CivilizationFile(Option<Vec<u8>>);
 
 impl CivilizationFile {
@@ -63,6 +63,12 @@ impl CivilizationFile {
             text.clear();
             text.extend_from_slice(bytes.split(|b| *b == 0).next().unwrap_or_default());
         }
+    }
+
+    /// A null filename ignores assignments. Keep it distinct from an empty
+    /// allocated filename when moving a seat between simulations.
+    pub fn bytes(&self) -> Option<&[u8]> {
+        self.0.as_deref()
     }
 
     pub fn bytes_vec(&self) -> Vec<u8> {
@@ -199,20 +205,21 @@ pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount
 /// Snapshot both names before either reentrant chat send can replace the roster.
 #[must_use = "finish the refusal after chat delivery, including when no chat sink is installed"]
 pub struct CivRefusal {
+    draw: crate::world::game_hooks::PendingDraw,
     pub requester: Vec<u8>,
     pub local: Vec<u8>,
 }
 
 impl CivRefusal {
-    /// Use the requesting session after both chat messages, even if chat
-    /// delivery replaced the currently published world.
-    pub fn finish(self, random: &ee_base::random::RandomStream) {
-        random.generate_int(0, 1);
+    /// Draw once after both chat messages. Only the requesting owner can
+    /// complete this synchronization step. The integer result was discarded.
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let _ = self.draw.finish(owner);
     }
 
     pub(crate) fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
         let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
-        Self { requester: name(requester), local: name(local) }
+        Self { draw: world.defer_gameplay_draw(), requester: name(requester), local: name(local) }
     }
 }
 
@@ -347,22 +354,26 @@ mod tests {
         local.names.mName = WideText::new();
         local.names.mName.assign_bytes(b"local");
         let current = game.register_unplaced_player(local);
-        let session = game.shared.clone();
-        session.random.set_seed(43);
-        let snapshot = CivRefusal::snapshot(&game, remote, current);
-        drop(game);
-        let replacement = crate::World::new();
-        replacement.shared.random.set_seed(72);
+        use crate::world::game_hooks::WorldStore;
+        game.restore_gameplay_seed(43);
+        let owner = WorldStore::new(game);
+        let snapshot = owner.inspect(|w| CivRefusal::snapshot(w, remote, current));
+        let replacement = WorldStore::default();
+        replacement.update(|w| w.restore_gameplay_seed(72));
         assert_eq!(snapshot.requester, b"requester");
         assert_eq!(snapshot.local, b"local");
-        assert_eq!(session.random.seed(), 43);
-        // A chat callback may itself draw before the synchronization draw.
-        session.random.generate();
-        snapshot.finish(&session.random);
+        assert_eq!(owner.inspect(crate::World::gameplay_seed), 43);
+        // Delivery can publish another store and draw on the original one.
+        assert!(owner.update(|w| w.try_gameplay_draw().is_ok()));
+        snapshot.finish(&owner);
         let mut expected = ee_base::random::URandom::new(43);
         expected.next_in_series();
-        assert_eq!(session.random.seed(), expected.next_in_series());
-        assert_eq!(replacement.shared.random.seed(), 72);
+        let seed = expected.next_in_series();
+        assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
+        let stale = owner.inspect(|w| CivRefusal::snapshot(w, remote, current));
+        stale.finish(&replacement);
+        assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
+        assert_eq!(replacement.inspect(crate::World::gameplay_seed), 72);
     }
 
     #[test]

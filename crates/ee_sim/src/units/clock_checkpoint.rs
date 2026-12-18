@@ -37,7 +37,7 @@ impl World {
         let timing = self.sampled_timing().checkpoint_timing()?;
         let image = ClockImage {
             timing,
-            seed: self.shared.random.seed(),
+            seed: self.gameplay_seed(),
             effects: self.shared.effect_random.random_seed(),
             jitter: self.shared.effect_random.jitter().seed,
         };
@@ -59,7 +59,7 @@ impl World {
         }
         self.check_pending_load()?;
         self.try_update_timing(|state| state.restore_timing(image.timing))?;
-        self.shared.random.set_seed(image.seed);
+        self.restore_gameplay_seed(image.seed);
         self.shared.effect_random.set_random_seed(image.effects);
         self.shared.effect_random.jitter().seed = image.jitter;
         Ok(())
@@ -254,7 +254,7 @@ impl World {
         }
         let timing = StandaloneTiming::checked(saved, speed)?;
         self.try_update_timing(|state| state.restore_timing(timing))?;
-        self.shared.random.set_seed(input.seed);
+        self.restore_gameplay_seed(input.seed);
         Ok(counters)
     }
 }

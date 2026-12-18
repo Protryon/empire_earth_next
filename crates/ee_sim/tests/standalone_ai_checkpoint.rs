@@ -179,6 +179,71 @@ fn fresh_roster_opens_the_due_engine_without_advancing_a_later_seat() {
 }
 
 #[test]
+fn inactive_seat_keeps_unit_state_absent_until_activation() {
+    use ee_sim::{cp::player_ops::set_active_in, units::player_econ::PopulationRules};
+    let dormant = || {
+        let seats = [2, 3].map(|slot| Seat::computer(id(slot), ComputerSeat::default()));
+        let store = install_roster(Roster { seats: seats.into(), teams: vec![] });
+        store.update(|world| {
+            world.standalone_options = Some(Default::default());
+            world.population_rules =
+                Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
+        });
+        store
+    };
+    let live = dormant();
+    live.update(schedule::start_installed_players).unwrap();
+    for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
+        let player = live.inspect(|world| world.player_handle(id(slot)));
+        next_game::next_state_set_ai(live.as_ref(), CpHandle::from(player), &entry.id);
+    }
+    // A real unit layer on another inactive seat must still round-trip
+    // and undergo full validation in the same archive.
+    live.update(|world| {
+        let cp = CpHandle::from(world.player_handle(id(2)));
+        let units = units_save::UnitsSave { memory_ms: 2000, ..Default::default() };
+        assert!(units_bind::units_load(world, cp, &units_save::encode(&units)));
+    });
+    assert!(tick(&live, ReplyReplay::default()).is_empty());
+    let bytes = AiCheckpoint::save(&live).unwrap();
+    assert!(bytes.starts_with(b"EEAI\x06"));
+    let mut legacy = bytes.clone();
+    for version in 1..=5 {
+        legacy[4] = version;
+        assert_eq!(AiCheckpoint::decode(&legacy).err(), Some("invalid AI checkpoint seat"));
+    }
+    let mut corrupt = bytes.clone();
+    let units = corrupt.windows(4).position(|w| w == b"EENU").unwrap();
+    corrupt[units] = 0;
+    assert_eq!(AiCheckpoint::decode(&corrupt).unwrap().restore(&dormant(), None), Err("invalid AI unit state"));
+    let active = install(&[2, 3]);
+    assert_eq!(AiCheckpoint::decode(&bytes).unwrap().restore(&active, None), Err("missing AI unit state"));
+    let started = dormant();
+    started.update(|world| world.computer_player_mut(id(3)).unwrap().fields.mIsStarted = true);
+    assert_eq!(AiCheckpoint::decode(&bytes).unwrap().restore(&started, None), Err("missing AI unit state"));
+
+    let restored = dormant();
+    AiCheckpoint::decode(&bytes).unwrap().restore(&restored, None).unwrap();
+    assert_eq!(AiCheckpoint::save(&restored).unwrap(), bytes);
+    restored.update(|world| {
+        let player = world.player_handle(id(3));
+        assert!(world.computer_player(id(3)).unwrap().objects.mUnitsState.is_none());
+        set_active_in(world, player, true);
+    });
+    assert!(AiCheckpoint::save(&restored).is_err());
+    // The first tick is before the restored deadline.
+    assert!(tick(&restored, ReplyReplay::default()).is_empty());
+    restored.inspect(|world| assert!(!world.computer_player(id(3)).unwrap().fields.mIsStarted));
+    assert!(tick(&restored, ReplyReplay::default()).is_empty());
+    restored.inspect(|world| {
+        assert!(world.computer_player(id(3)).unwrap().fields.mIsStarted);
+        assert!(!world.computer_player(id(2)).unwrap().fields.mIsStarted);
+    });
+    retire(&live);
+    retire(&restored);
+}
+
+#[test]
 fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     let live = install(&[2, 3]);
     live.update(|world| world.set_ai_seed(0xf123_4567));
@@ -223,6 +288,7 @@ fn legacy_checkpoints_keep_the_supplied_seed_and_explicit_zero_replaces_it() {
     start(&live);
     assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
     let bytes = AiCheckpoint::save(&live).unwrap();
+    assert!(bytes.starts_with(b"EEAI\x02"));
     let mut legacy = bytes[..bytes.len() - 4].to_vec();
     legacy[4] = 1;
     assert!(AiCheckpoint::decode(&bytes[..bytes.len() - 4]).is_err());
@@ -342,4 +408,49 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     assert_eq!(AiCheckpoint::save(&restored).unwrap(), saved);
     retire(&restored);
     retire(&live);
+}
+
+#[test]
+fn live_manager_rules_and_deadlines_survive_without_native_startup_or_rebasing() {
+    let live = install(&[2, 3]);
+    start(&live);
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
+    let expected = live.update(|world| {
+        let fields = &mut world.computer_player_mut(id(2)).unwrap().fields;
+        fields.mIsCheating = true;
+        fields.mUnitCostReductionEasy = 25;
+        fields.mSeed = 7;
+        fields.mTowerSpacing = 8.5;
+        fields.mNextEnableTime = u32::MAX;
+        fields.mNextAttackTime = 42;
+        fields.mNextExpansionTime = 27;
+        fields.mLastDamagedTime = 13;
+        fields.mRegroupPending = true;
+        fields.mCitizenDamaged = true;
+        fields.mBuildingDamaged = true;
+        fields.mIsEnableTimeSet = true;
+        fields.mFavoriteLandType = 123;
+        fields.lists_mut().history.extend([(123, 3), (456, 4), (123, 5)]);
+        fields.clone()
+    });
+    let saved = AiCheckpoint::save(&live).unwrap();
+    assert!(saved.starts_with(b"EEAI\x05"));
+    let checkpoint = AiCheckpoint::decode(&saved).unwrap();
+    let restored = install(&[2, 3]);
+    restored.update(|world| {
+        checkpoint.install_rules(world).unwrap();
+        let rules = &world.computer_player(id(2)).unwrap().fields;
+        assert_eq!(rules.scale_cost(100), expected.scale_cost(100));
+        assert_eq!(rules, &expected);
+        assert_ne!(world.computer_player(id(3)).unwrap().fields.mSeed, 7);
+    });
+    checkpoint.restore(&restored, Some(config())).unwrap();
+    restored.inspect(|world| assert_eq!(world.computer_player(id(2)).unwrap().fields, expected));
+    let mut truncated = saved.clone();
+    truncated.remove(truncated.len() - 6);
+    assert!(AiCheckpoint::decode(&truncated).is_err());
+    live.update(|world| world.computer_player_mut(id(2)).unwrap().fields.mTowerSpacing = f32::NAN);
+    assert!(AiCheckpoint::save(&live).is_err());
+    retire(&live);
+    retire(&restored);
 }

@@ -127,8 +127,16 @@ impl Mock {
 }
 
 impl MoveHost for Mock {
-    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
-        ((self.unit(unit).player_id != 0).then_some(3.), Default::default())
+    fn escape(&mut self, unit: u64, _enemy: u64) -> Option<Escape> {
+        let spread = self.unit(unit).player_id != 0;
+        let distance = if spread {
+            lrintf(3. * MV_FLEE_DISTANCE_SCALE)
+        } else {
+            self.say("random".into());
+            2
+        };
+        self.say(format!("turn_away 6 {spread}"));
+        Some(Escape { direction: 2, distance, recording: Default::default() })
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         if obj == 0 {
@@ -245,19 +253,8 @@ impl MoveHost for Mock {
     ) -> [f32; 2] {
         [x + (direction * distance) as f32, y]
     }
-    fn turn_away(&mut self, _: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32 {
-        self.say(format!("turn_away {direction} {spread}"));
-        (direction + 4) % 8
-    }
     fn pursuer_of(&mut self, _unit: u64) -> u64 {
         self.pursuer
-    }
-    fn direction_to(&mut self, _: &crate::app::capture::Recording, _from: u64, _to: u64) -> i32 {
-        6
-    }
-    fn random_1_2(&mut self, _: &ee_base::random::RandomStream) -> i32 {
-        self.say("random".into());
-        2
     }
     fn goal(&mut self, unit: u64) -> u64 {
         self.u(unit).goal
@@ -278,8 +275,9 @@ impl MoveHost for Mock {
         });
         (index, obstacle, Default::default())
     }
-    fn last_attacker(&mut self, unit: u64) -> u64 {
-        self.u(unit).last_attacker
+    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
+        let u = self.u(unit);
+        (u.goal, u.last_attacker)
     }
     fn clear_last_attacker(&mut self, unit: u64) {
         self.u(unit).last_attacker = 0;
@@ -313,9 +311,12 @@ impl MoveHost for Mock {
         let target = self.g(attack).target;
         (self.unit_class_fields(target).mIsWall || !self.g(goal).b1c).then_some(target)
     }
-    fn stop_and_check_wood(&mut self, unit: u64, _goal: u64) -> bool {
-        self.motion(unit, |m| m.stop_for_collision());
-        false
+    fn failed_detour(&mut self, unit: u64, _goal: u64) {
+        if self.motion(unit, |m| m.repeated_collision()).unwrap_or(false) {
+            self.set_blocking_unit(unit, 0);
+            self.motion(unit, |m| m.stop_for_collision());
+            collision_action(self, unit, MV_ACTION_IDLE);
+        }
     }
     fn ignore_target(&mut self, _unit: u64, target: u64) {
         self.say(format!("ignore {target}"));
@@ -862,6 +863,40 @@ fn path_to_goal_requests_or_cancels() {
 }
 
 #[test]
+fn escape_samples_direction_after_the_animal_distance_observer() {
+    use std::sync::{Arc, Mutex};
+    let mut world = crate::World::new();
+    let seat = crate::ids::PlayerId::new(0).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 0;
+    world.set_player(seat, player);
+    let mut animal = Box::new(crate::world::Unit::new(true));
+    animal.rts.mPlayer = Some(seat);
+    let (_, unit) = world.units_mut().insert(animal, true);
+    let (pursuer, enemy) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.restore_gameplay_seed(42);
+    let random = world.shared.random.clone();
+    let session = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
+    let observer = session.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let mut world = observer.0.try_lock().expect("distance observer after release");
+        world.units_mut().get_mut(pursuer).unwrap().rts.mTileX = 4;
+        world.restore_gameplay_seed(8000);
+    })));
+    let escape = Escape::plan(session.as_ref(), unit, enemy).unwrap();
+    let expected = ee_base::random::RandomStream::default();
+    expected.set_seed(42);
+    assert_eq!(escape.distance, expected.generate_int(1, 2));
+    expected.set_seed(8000);
+    let direction = crate::units::uu_tiles::tile_direction(0, 0, 4, 0);
+    let turn = expected.generate_int(0, 1) + 4;
+    let clockwise = expected.generate_int(0, 1) != 0;
+    assert_eq!(escape.direction, crate::units::uu_tiles::turn_direction(direction, turn, clockwise));
+    assert_eq!(random.seed(), expected.seed());
+}
+
+#[test]
 fn flee_runs_or_idles() {
     let mut m = Mock::map(20, 20);
     let c = m.class(|_| {});
@@ -982,4 +1017,30 @@ fn bounded_path_prefers_water_to_space_when_both_domains_are_set() {
     assert_eq!(bounded_kind(MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE), 2);
     assert_eq!(bounded_kind(MV_MOVEMENT_SPACE), 16);
     assert_eq!(bounded_kind(MV_MOVEMENT_LAND), 1);
+}
+
+#[test]
+fn repeated_detour_waits_for_blocker_release_before_stopping() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (source, unit) = add();
+    let (blocker, handle) = add();
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    cx.mBlockingUnit = Some(blocker);
+    cx.mVelocity = 4.;
+    assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(0, None), Ok(None)));
+    let (drain, last) = UnitStep::for_tick(&mut world, unit).failed_detour(0, None).unwrap_err();
+    assert_eq!(last.unit, handle);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    assert_eq!(cx.mBlockingUnit, Some(blocker));
+    assert_eq!(cx.mVelocity, 4.);
+    cx.mCollisionState = 0;
+    cx.mCollisionResolutionCount = 9.;
+    assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(0, Some(drain)), Ok(Some(MV_ACTION_IDLE))));
+    let cx = &world.units().get(source).unwrap().complex;
+    assert_eq!(cx.mBlockingUnit, None);
+    assert_eq!(cx.mVelocity, 0.);
+    assert_eq!(cx.mCollisionResolutionCount, 0.);
+    assert_eq!(cx.mCurrentPhysicsAction, 6);
 }

@@ -709,12 +709,16 @@ fn the_random_turns_draw_as_the_cpp() {
     expected.set_seed(404);
     let turn = expected.generate_int(0, 3) + 3;
     let side = expected.generate_int(0, 1) != 0;
-    assert_eq!(turn_away(&stream, 0, 1), turn_direction(0, turn, side));
+    assert_eq!(turn_away([stream.generate(), stream.generate()], 0, 1), turn_direction(0, turn, side));
     assert_eq!(stream.seed(), expected.seed());
-    assert_eq!(jitter(&stream, 1.0, 5.0, 5.0), jitter_heading(1.0, 5.0));
-    assert_eq!(stream.seed(), expected.seed());
-    assert_eq!(jitter(&stream, 1.0, -20.0, 20.0), jitter_heading(1.0, expected.generate() * 40.0 - 20.0));
-    assert_eq!(stream.seed(), expected.seed());
+    let mut world = crate::World::new();
+    world.restore_gameplay_seed(stream.seed());
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    let wait = || owner.0.lock().unwrap().defer_gameplay_draw();
+    assert_eq!(jitter(&owner, wait(), 1.0, 5.0, 5.0), Some(jitter_heading(1.0, 5.0)));
+    assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed());
+    assert_eq!(jitter(&owner, wait(), 1.0, -20.0, 20.0), Some(jitter_heading(1.0, expected.generate() * 40.0 - 20.0)));
+    assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed());
 }
 
 #[test]

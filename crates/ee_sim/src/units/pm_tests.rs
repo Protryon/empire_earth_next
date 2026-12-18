@@ -860,15 +860,63 @@ fn a_collapsing_building_draws_twice_and_sinks() {
     else {
         panic!("expected collapse")
     };
-    assert_eq!(world.shared.random.seed(), expected.seed());
     let [dx, dy] = [expected.generate(), expected.generate()];
-    let part = part.draw();
-    assert_eq!(world.shared.random.seed(), expected.seed());
+    assert_eq!(world.gameplay_seed(), expected.seed());
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    let part = part.draw(&owner).unwrap();
+    let mut world = owner.0.lock().unwrap();
     assert!(part.commit(&mut world).is_none());
+    assert_eq!(world.gameplay_seed(), expected.seed());
     let l = world.units().get(id).unwrap().physical_model.location;
     assert_eq!(l.x().to_bits(), (7.5f32 + (0.5 - dx) * 0.01).to_bits());
     assert_eq!(l.y().to_bits(), ((0.5f32 - dy) * 0.01 + 8.5).to_bits());
     assert_eq!(l.z().to_bits(), (0.2f32 - 0.025 * 0.13).to_bits());
+}
+
+#[test]
+fn collapse_observer_can_reset_the_second_draw_or_cancel_on_session_replacement() {
+    use crate::units::step::UnitStep;
+    use std::sync::{Arc, Mutex};
+    for replace in [false, true] {
+        let mut world = crate::World::new();
+        world.set_standalone_rate(40, 1.);
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().physical_model.location = at(7.5, 8.5, 0.2, 0.);
+        world.restore_gameplay_seed(1);
+        let random = world.shared.random.clone();
+        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
+        let observer = owner.clone();
+        random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            let mut world = observer.0.try_lock().expect("draw outside movement");
+            if replace {
+                *world = crate::World::new();
+            }
+            world.restore_gameplay_seed(8000);
+        })));
+        let part = {
+            let mut world = owner.0.lock().unwrap();
+            let step = UnitStep::for_tick(&mut world, handle);
+            let StepStart::Collapse(part) = StepStart::prepare(step, Kind::Building, 2) else {
+                panic!("expected collapse");
+            };
+            assert_eq!(world.gameplay_seed(), 1);
+            part
+        };
+        let result = part.draw(owner.as_ref());
+        let mut world = owner.0.lock().unwrap();
+        if replace {
+            assert!(result.is_none());
+            assert_eq!(world.gameplay_seed(), 8000);
+        } else {
+            let mut expected = ee_base::random::URandom::new(8000);
+            let dy = expected.generate();
+            assert_eq!(world.gameplay_seed(), expected.seed);
+            assert!(result.unwrap().commit(&mut world).is_none());
+            let pose = world.units().get(id).unwrap().physical_model.location;
+            assert_eq!(pose.y().to_bits(), ((0.5f32 - dy) * 0.01 + 8.5).to_bits());
+        }
+    }
 }
 
 #[test]
@@ -894,13 +942,23 @@ fn collapse_freezes_the_tick_but_reads_each_successive_gate_part_after_the_previ
     else {
         panic!("expected collapse")
     };
-    let head = part.draw();
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    let head = part.draw(&owner).unwrap();
     // A draw observer can change the clock and the next part's position.
-    world.set_standalone_rate(20, 1.);
-    world.units_mut().get_mut(middle).unwrap().physical_model.location.m[2][3] = 2.;
-    let carrier = head.commit(&mut world).unwrap().draw();
-    world.units_mut().get_mut(last).unwrap().physical_model.location.m[2][3] = 3.;
-    let tail = carrier.commit(&mut world).unwrap().draw();
+    let carrier = {
+        let mut world = owner.0.lock().unwrap();
+        world.set_standalone_rate(20, 1.);
+        world.units_mut().get_mut(middle).unwrap().physical_model.location.m[2][3] = 2.;
+        head.commit(&mut world).unwrap()
+    };
+    let carrier = carrier.draw(&owner).unwrap();
+    let tail = {
+        let mut world = owner.0.lock().unwrap();
+        world.units_mut().get_mut(last).unwrap().physical_model.location.m[2][3] = 3.;
+        carrier.commit(&mut world).unwrap()
+    };
+    let tail = tail.draw(&owner).unwrap();
+    let mut world = owner.0.lock().unwrap();
     assert!(tail.commit(&mut world).is_none());
     for (id, z) in [(first, 1.), (middle, 2.), (last, 3.)] {
         assert_eq!(world.units().get(id).unwrap().physical_model.location.z(), z - 0.025 * 0.13);

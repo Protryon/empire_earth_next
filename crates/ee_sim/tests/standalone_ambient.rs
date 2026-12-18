@@ -120,12 +120,17 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
     for (category, domain, model, action) in [
         (kUnitCategoryAmbient, 0, None, kActionIdle),
         (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionFly),
+        (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionContinueToFly),
         (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionCircle),
         (kUnitCategoryBuilding, 0, Some(Kind::Building), kActionIdle),
         (kUnitCategoryGate, 0, Some(Kind::Building), kActionClosed),
+        (kUnitCategoryGate, 0, Some(Kind::Building), kActionOpen),
+        (kUnitCategoryGate, 0, Some(Kind::Building), kActionOpening),
+        (kUnitCategoryGate, 0, Some(Kind::Building), kActionClosing),
         (kUnitCategoryLandPriest, EE_MOVEMENT_LAND, Some(Kind::Land), kActionIdle),
         (kUnitCategoryNavalCitizen, EE_MOVEMENT_SEA, Some(Kind::Naval), kActionAdvance),
         (kUnitCategoryLand, EE_MOVEMENT_LAND, Some(Kind::Land), kActionUnitRotting),
+        (kUnitCategoryLand, EE_MOVEMENT_LAND, Some(Kind::Land), kActionShouldIReturnToInitialContactLocation),
         (kUnitCategoryProjectile, 0, Some(Kind::Projectile), kActionAdvance),
     ] {
         let kind = action as u32;
@@ -156,6 +161,11 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         let key = source.units().id_by_saved(ID).unwrap();
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
         cx.mCommand = ActionHandle::from_u64(command);
+        if kind == kActionShouldIReturnToInitialContactLocation as u32 {
+            cx.mInitialContactLocation.x = 32.5;
+            cx.mInitialContactHeading = 1.25;
+            cx.mAngularVelocity.yaw = 0.5;
+        }
         if model.is_some() {
             cx.mIsCitizen = category as u32 == kUnitCategoryNavalCitizen as u32;
             cx.mCollisionRadius = 0.25;
@@ -178,4 +188,68 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         assert!(archive.install(&mut mismatch).is_err());
         assert!(mismatch.units().is_empty());
     }
+}
+
+#[test]
+fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
+    use ee_sim::units::select::EE_UNIT_TYPE_PATH_POINT;
+    let configure = |world: &mut World| {
+        let class = world.class_mut(CLASS).unwrap();
+        class.fields.mUnitType = EE_UNIT_TYPE_PATH_POINT as u32;
+        class.fields.mIsComplex = 0;
+    };
+    let mut source = actor(b"patrol", IDLE, 0);
+    configure(&mut source);
+    let key = source.units().id_by_saved(ID).unwrap();
+    let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+    cx.mInitialContactHeading = 0.875;
+    cx.mInitialContactLocation.x = 15.;
+    cx.mCurrentPhysicsAction = 3;
+    cx.mCollisionRadius = 0.25;
+    cx.mAnimation = 2;
+    cx.mUnitVariables = vec![0; 3];
+    cx.mExitingUnitID = -1;
+    cx.mF220 = 0.125;
+    cx.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = definitions(b"patrol", IDLE, false);
+    configure(&mut dest);
+    archive.install(&mut dest).unwrap();
+    let restored = &dest.units().get_by_saved(ID).unwrap().complex;
+    assert_eq!(restored.mInitialContactHeading, 0.875);
+    assert_eq!(script::registered_command(&dest, restored.mCommand), Some(IDLE));
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+
+    let mut mismatch = definitions(b"patrol", IDLE, true);
+    configure(&mut mismatch);
+    assert!(archive.install(&mut mismatch).is_err());
+    assert!(mismatch.units().is_empty());
+}
+
+#[test]
+fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
+    use ee_sim::{units::pm, world::unit_class_fields::PhysicsModelHandle};
+    fn projectile(mut world: World) -> World {
+        let shot = world.class_mut(CLASS).unwrap();
+        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
+        shot.fields.mUnitType = 98;
+        shot.fields.mIsComplex = 1;
+        shot.fields.mIsProjectile = true;
+        shot.links.mPhysicsModel =
+            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+        world
+    }
+
+    let source = projectile(actor(b"arrow", ROT, 4916));
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let mut target = projectile(definitions(b"arrow", ROT, false));
+    UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    let restored = &target.units().get_by_saved(ID).unwrap().complex;
+    assert_eq!(restored.mRottingAwayTime, 4916);
+    assert_eq!(script::registered_command(&target, restored.mCommand), Some(ROT));
+    assert_ne!(restored.mCommand, source.units().get_by_saved(ID).unwrap().complex.mCommand);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let invalid = projectile(actor(b"arrow", EEUnitActionID::kActionResourcesRotting as u32, 1000));
+    assert!(UnitArchive::capture(&invalid).is_err());
 }

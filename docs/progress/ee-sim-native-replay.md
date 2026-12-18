@@ -55,6 +55,22 @@ python3 -I tools/sim_oracle.py native-trace build/native-late.txt \
   "$dir/ct-2.txt" "$dir/ct-2-load-1900.txt"
 ```
 
+For a separate portable save check, append `--check-portable` after the tape
+path. This stops at the first advancing batch, writes the match in memory,
+checks that the simulation sample stayed unchanged and decodes the envelope.
+It prints the physics tick and byte count on success. A rejection names
+the first unsupported state. Do not use this abbreviated output with
+`native-trace`. Use `--check-install` instead to create a second world from
+the same catalogs, restore the checkpoint there and compare both samples
+and processed input counts. This only checks the boundary.
+
+Use `--resume-portable` to continue through the remaining tape in that
+second world. The example also requires a byte-identical immediate resave.
+It preserves the full trace format for `native-trace`. In a campaign the
+simulation clock can already be running at the beginning of the recording.
+Seek by completed physics ticks (`pt`), keeping the clock (`tick`) as a
+separate field in the comparison.
+
 The standalone `LOADED` line follows first-tick repairs. Compare it to the
 original run's saved physics tick with the input count reset, as the
 report-based test does. EE-SIM prints its reload header before those
@@ -77,6 +93,31 @@ python3 -I tools/sim_oracle.py native native-probe --setting late --at 1900 --th
 python3 -I tools/sim_oracle.py native native-probe --through-end
 ```
 
+Add `--check-portable` to the native command to capture and decode a
+portable checkpoint after the first advancing batch in each selected
+save. The original session then continues against the recorded input.
+This also checks that capturing the archive did not change the subsequent
+replay. For a short run use `--batches 2 --check-portable`. The check
+requires tapes and verifies a separate capture marker for each save.
+
+To check continuation from a fresh world, run
+
+```sh
+python3 -I tools/sim_oracle.py native native-probe --resume-portable --batches 2
+```
+
+By default the test saves after the first advancing batch. Move that
+boundary with `--checkpoint-at 16 --batches 19` to resume for three more
+batches. The position counts advancing batches from the native load.
+The test drops the old session,
+recreates the catalogs and installs the saved match. The transport counters
+and input tape position stay with the runner. It compares the installed
+state and every subsequent batch against the original trace. Require a
+separate resume marker for every save. Use `--through-end` for full coverage.
+All eight seed-2 saves reached PT 43,204 after a first-batch restore
+at `1bd31cc0da`. This covers one checkpoint position in each tape.
+A later save can introduce different active orders and retained units.
+
 The optional `--release` flag uses optimized code. Build it separately from
 other large Rust jobs on a memory-constrained machine. The debug runner
 checks the same fields.
@@ -97,6 +138,35 @@ independently. A replant order for another player's granary still needs
 the saved local player to own server slot 254. For an AI decision with
 identical prior commands, compare tile visibility. Rebuild sight only
 after civilization upgrades and unit links have been installed.
+
+## Campaign reload and portable continuation
+
+The first Learning scenario exercises a chat log after the terrain, an
+inactive computer that has never taken a turn, and a clock offset. Record
+the first 80 game seconds, saving at the first boundary after 20 seconds.
+Run from the repository root with a staged Linux build and campaign data.
+
+```sh
+set -eu
+d="$PWD/build/rust_oracle/learning-first"
+mkdir -p "$d"
+python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-source \
+  --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 80 \
+  --campaign learning --scenario-index 0 --save-at "20000=$d/learning.ees" \
+  --input-tape "$d/source.eeib" --checksum-trace "$d/source.ct"
+python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-reload \
+  --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 80 \
+  --load-save "$d/learning.ees" --checksum-trace "$d/reload.ct"
+cargo run --locked -p ee_sim --example native_match -- \
+  build/data-root/Data "$d/learning.ees" "$d/source.eeib" \
+  --resume-portable > "$d/native.ct"
+python3 -I tools/sim_oracle.py native-trace "$d/native.ct" "$d/source.ct" "$d/reload.ct"
+```
+
+A saved campaign retains the scenario load type in its options. Inspect
+the AI trace if the first gather order disappears on reload. The saved
+strategy should resume its memory. Fresh scenario starts still initialize
+their own scripts.
 
 ## What the evidence covers
 

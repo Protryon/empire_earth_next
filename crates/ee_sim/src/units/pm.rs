@@ -2370,7 +2370,7 @@ impl StepStart {
             Self::Query(query) => {
                 return Some(PhysicsStep::Flight { resume: query.resolve(&mut host, obj), key, kind, work: full_step })
             }
-            Self::Collapse(part) => return Some(PhysicsStep::Collapse { key, part: part.draw() }),
+            Self::Collapse(part) => return Some(PhysicsStep::Collapse { key, part: part.draw(owner) }),
             Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
             Self::Flight(record) => record.publish(&mut host, obj),
             Self::Movement(t) => {
@@ -2409,7 +2409,7 @@ enum PhysicsStep {
     Class(u64),
     Collapse {
         key: Option<crate::ids::UnitId>,
-        part: super::pm_ground::FallenPart,
+        part: Option<super::pm_ground::FallenPart>,
     },
     Flight {
         resume: super::pm_flight::FlightResume,
@@ -2442,7 +2442,7 @@ impl PhysicsStep {
                         (kind, Some(input))
                     }
                     Self::Collapse { key, part } => {
-                        if let Some(next) = part.commit(step.world) {
+                        if let Some(next) = part?.commit(step.world) {
                             return Some(ControlFlow::Continue((
                                 StepStart::Collapse(next),
                                 Kind::Building,

@@ -1162,6 +1162,51 @@ impl crate::units::world::WorldHost for OpHost<'_> {
     }
 }
 
+impl OpHost<'_> {
+    fn gather(&self, unit: u64, resource: u64, mut phase: super::world::GatherStep) {
+        use super::world::{GatherCall, GatherStep};
+        while let Some(call) = super::step::UnitStep::for_owner(self.owner, unit, |step| phase.advance(step, resource))
+        {
+            phase = match call {
+                GatherCall::Turn(facing) => {
+                    #[cfg(not(test))]
+                    {
+                        use crate::units::{cu_more, world::Facing};
+                        let game = &mut super::cu_body::game::Game::for_owner(self.owner);
+                        match facing {
+                            Facing::Point(target) => cu_more::face_point_target(game, unit, target),
+                            Facing::Square { x, y, size } => cu_more::face_toward_square(game, unit, x, y, size),
+                        }
+                    }
+                    #[cfg(test)]
+                    let _ = facing;
+                    GatherStep::Begin
+                }
+                GatherCall::Release(link, last) => {
+                    #[cfg(not(test))]
+                    last.finish(self.owner);
+                    #[cfg(test)]
+                    let _ = last;
+                    GatherStep::Relink(link)
+                }
+                GatherCall::Tree(tree) => {
+                    #[cfg(not(test))]
+                    let handle = {
+                        use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
+                        const TYPE_RES_EAGLE: u16 = 0x147;
+                        create_from_slot(self.owner, crate::ids::ClassId::new(TYPE_RES_EAGLE), tree.tile, 0)
+                            .unwrap_or_else(|| create_unit(self.owner, 0, 0, tree.tile, 0, false))
+                            as u64
+                    };
+                    #[cfg(test)]
+                    let handle = 0;
+                    GatherStep::Created(tree, handle)
+                }
+            };
+        }
+    }
+}
+
 impl crate::units::world::GatheringHost for OpHost<'_> {
     fn harvest(&mut self, unit: u64, resource: u64) -> super::world::Harvest {
         use super::world::Harvest;
@@ -1192,31 +1237,17 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             let _ = (resource, unit);
         }
     }
-    fn take_one(&mut self, resource: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            // Depletion can reenter. Read the gatherer only after that completes.
+    fn finish_work(&mut self, unit: u64, resource: u64, take: bool) {
+        use super::world::GatherStep;
+        let phase = if take {
+            // Depletion may retire the worker or change its previous resource.
+            #[cfg(not(test))]
             super::eu_body::game::deplete_resource_in(self.owner, resource, 1);
-            let change = super::step::UnitStep::for_owner(self.owner, unit, |step| step.credit_gatherer(resource));
-            change.apply(&mut super::cu_body::game::Game::for_owner(self.owner), unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = (resource, unit);
-        }
-    }
-    fn regrow(&mut self, resource: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            super::eu_more::regrow_forest(&mut super::eu_more::game::Game::for_owner(self.owner), resource, unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = (resource, unit);
-        }
-    }
-    fn work_timer(&mut self, unit: u64, resource: u64, cycle: super::world::GatherCycle) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| step.gather_timer(resource, cycle));
+            GatherStep::Credit
+        } else {
+            GatherStep::Regrow
+        };
+        self.gather(unit, resource, phase);
     }
     fn prepare_tools(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
@@ -1229,21 +1260,8 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             false
         }
     }
-    fn adopt_resource(&mut self, unit: u64, work: super::world::AdoptResource) {
-        use super::dop_records::RecordUpdate;
-        let facing = work.commit_in(self.owner, unit);
-        #[cfg(not(test))]
-        {
-            use crate::units::{cu_more, world::Facing};
-            let game = &mut crate::units::cu_body::game::Game::for_owner(self.owner);
-            match facing {
-                None => {}
-                Some(Facing::Point(target)) => cu_more::face_point_target(game, unit, target),
-                Some(Facing::Square { x, y, size }) => cu_more::face_toward_square(game, unit, x, y, size),
-            }
-        }
-        #[cfg(test)]
-        let _ = facing;
+    fn adopt_resource(&mut self, unit: u64, resource: u64, work: super::world::AdoptResource) {
+        self.gather(unit, resource, super::world::GatherStep::Adopt(work));
     }
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64 {
         // the naval citizen's FindResourceOfKind around the fish: five times its sight, the fish's type
@@ -1673,9 +1691,7 @@ impl LoadHost for OpHost<'_> {
         }
     }
     fn loading_action(&mut self, goal: u64, unit: u64) -> Option<super::load::LoadingAction> {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            super::load::LoadingAction::begin(step.world, goal, unit)
-        })
+        super::load::LoadingAction::begin(self.owner, goal, unit)
     }
     fn replace_class(&mut self, replacement: super::uu_body::Replacement) {
         #[cfg(not(test))]
@@ -1707,37 +1723,6 @@ impl BuildHost for OpHost<'_> {
     #[cfg(test)]
     fn count_builder(&mut self, unit: u64, change: super::build::BuilderChange) {
         self.owner.update(|world| change.update(world, unit));
-    }
-    fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::uu_direct::attack_part(self.owner, unit, target)
-    }
-    fn in_work_reach(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_query::cgq_in_work_reach(self.owner, unit, target)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            false
-        }
-    }
-    fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)> {
-        #[cfg(not(test))]
-        {
-            let mut tiles = Vec::new();
-            super::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(self.owner, |world, unit| {
-                let class =
-                    unit.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
-                super::ucn_noted::surrounding_tiles_in(world, (class, target), &mut tiles, 1, false);
-            });
-            tiles.into_iter().map(|[x, y]| (x, y)).collect()
-        }
-        #[cfg(test)]
-        {
-            let _ = target;
-            Vec::new()
-        }
     }
     #[cfg(test)]
     fn complete_building(&mut self, _worker: u64, _outer: u64, _target_type: i32) {}
@@ -2022,10 +2007,7 @@ impl GatherHost for OpHost<'_> {
         }
     }
     fn gather_room(&mut self, unit: u64, resource: u64, arrival: Option<super::gather::Arrival>) -> bool {
-        super::step::UnitStep::for_owner(self.owner, resource, |step| match arrival {
-            None => step.has_gather_room(unit),
-            Some(arrival) => arrival.approach(step.world, unit, resource),
-        })
+        super::cu_misc::gather_room(self.owner, unit, resource, arrival)
     }
     fn path_taken(&mut self, goal: u64, unit: u64) {
         use super::gather::PathEnd;
@@ -2740,22 +2722,33 @@ mod work_site_tests {
             crate::world::GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_TRANSPORT).into()),
         );
         let (key, handle) = world.units_mut().insert(unit, true);
-        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let random = world.shared.random.clone();
+        let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
         let table = EeUnitsGoalHost::default();
-        let mut host = OpHost::with_owner(&table, &session);
-        session.0.lock().unwrap().shared.random.set_seed(8000);
+        let mut host = OpHost::with_owner(&table, session.as_ref());
+        random.set_seed(8000);
         assert!(host.loading_action(goal, handle).is_none());
         {
             let mut world = session.0.try_lock().unwrap();
-            assert_eq!(world.shared.random.seed(), 8000);
+            assert_eq!(world.gameplay_seed(), 8000);
             assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
             world.units_mut().get_mut(key).unwrap().complex.mAnimation = 0;
         }
         assert!(matches!(host.loading_action(goal, handle), Some(crate::units::load::LoadingAction::Animate(8))));
-        assert_eq!(
-            session.0.lock().unwrap().shared.random.seed(),
-            ee_base::random::URandom::new(8000).next_in_series()
-        );
+        assert_eq!(random.seed(), ee_base::random::URandom::new(8000).next_in_series());
+        random.set_seed(8000);
+        let observer = session.clone();
+        random.set_trace(Some(std::sync::Arc::new(move |_, _| {
+            let mut world = observer.0.try_lock().expect("waiting draw observes released physics");
+            assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
+            let mut stats = crate::world::UnitClassUpgrade::new(None);
+            stats.fields.mCanFireOverWalls = true;
+            let handle = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+            world.units_mut().get_mut(key).unwrap().unit.mStats = handle;
+        })));
+        assert!(matches!(host.loading_action(goal, handle), Some(crate::units::load::LoadingAction::Animate(7))));
+        random.set_trace(None);
+        assert_eq!(random.seed(), ee_base::random::URandom::new(8000).next_in_series());
     }
 
     #[test]

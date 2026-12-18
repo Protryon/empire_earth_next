@@ -1,5 +1,8 @@
 //! Portable scripted computers for a standalone match at a drained turn
 //! boundary. EEAI stores one cursor and one shared reply checkpoint.
+//! Version 6 permits an empty unit block for a dormant, never-started computer.
+//! Version 5 appends absolute manager deadlines, live tuning and favorite history.
+//! Version 4 preserves CP resource center order, activity and live unit links.
 //! Version 3 appends per-seat placement history and defense alerts when present.
 //! Version 2 appends the map seed used to initialize each Lua module.
 //! Version 1 relied on the destination supplying it before restoration.
@@ -18,13 +21,23 @@ use crate::{
         next_game::{self, schedule},
         next_save, next_value, units_bind, CpHandle,
     },
-    cp::{lists::EeCpDangerZone, place_host::CP_NO_TILE, placement::EeCpPlacement},
+    cp::{
+        fields::EeCpFields, lists::EeCpDangerZone, place_host::CP_NO_TILE, placement::EeCpPlacement,
+        save::checkpoint as manager,
+    },
     ids::PlayerId,
     units::world_save::SavedSchedule,
     world::{game_hooks::WorldStore, WorldView},
     World,
 };
 
+#[path = "offline_ai_centers.rs"]
+mod centers;
+use centers::Centers;
+
+const DORMANT: &[u8] = b"EEAI\x06";
+const MANAGERS: &[u8] = b"EEAI\x05";
+const CENTERS: &[u8] = b"EEAI\x04";
 const DEFENSES: &[u8] = b"EEAI\x03";
 const MAGIC: &[u8] = b"EEAI\x02";
 const LEGACY: &[u8] = b"EEAI\x01";
@@ -36,6 +49,7 @@ struct Defense {
     town: [i32; 2],
     placement: EeCpPlacement,
     zones: Vec<EeCpDangerZone>,
+    centers: Centers,
 }
 
 impl Defense {
@@ -44,6 +58,7 @@ impl Defense {
         Self {
             town: place.map_or([CP_NO_TILE; 2], |p| p.town_tile()),
             placement: place.map_or_else(Default::default, |p| p.rust.clone()),
+            centers: Centers::capture(cp),
             zones: cp.fields.mLists.as_ref().map_or_else(Vec::new, |l| l.zones.clone()),
         }
     }
@@ -51,13 +66,14 @@ impl Defense {
     fn empty(&self) -> bool {
         self.town == [CP_NO_TILE; 2]
             && self.zones.is_empty()
+            && self.centers.empty()
             && self.placement.types_seen.is_empty()
             && !self.placement.site_tiles_collected
             && self.placement.water_sites.is_empty()
             && self.placement.space_sites.is_empty()
     }
 
-    fn write(self, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    fn write(self, out: &mut Vec<u8>, centers: bool) -> Result<(), &'static str> {
         out.extend(self.town.into_iter().flat_map(i32::to_le_bytes));
         out.push(self.placement.site_tiles_collected.into());
         for sites in [self.placement.water_sites, self.placement.space_sites] {
@@ -70,10 +86,14 @@ impl Defense {
             zones.extend(z.y.to_le_bytes());
             zones.extend(z.time.to_le_bytes());
         }
-        put_bytes(out, &zones)
+        put_bytes(out, &zones)?;
+        if centers {
+            self.centers.write(out)?;
+        }
+        Ok(())
     }
 
-    fn read(input: &mut Reader<'_>) -> Result<Self, &'static str> {
+    fn read(input: &mut Reader<'_>, centers: bool) -> Result<Self, &'static str> {
         fn tile(input: &mut Reader<'_>) -> Result<[i32; 2], &'static str> {
             let pos = [i32::from_le_bytes(input.read()?), i32::from_le_bytes(input.read()?)];
             if pos != [CP_NO_TILE; 2] && pos.iter().any(|&n| u16::try_from(n).is_err()) {
@@ -115,7 +135,8 @@ impl Defense {
             let [x, y] = tile(&mut alerts)?;
             zones.push(EeCpDangerZone { x, y, time: u32::from_le_bytes(alerts.read()?) });
         }
-        Ok(Self { town, placement, zones })
+        let centers = if centers { Centers::read(input)? } else { Centers::default() };
+        Ok(Self { town, placement, zones, centers })
     }
 
     fn restore(self, world: &mut World, id: PlayerId) -> Result<(), &'static str> {
@@ -129,6 +150,7 @@ impl Defense {
         }
         if let Some(lists) = cp.fields.mLists.as_mut() {
             lists.zones = self.zones;
+            self.centers.install(lists);
         } else if !self.zones.is_empty() {
             return Err("missing AI danger lists");
         }
@@ -143,6 +165,7 @@ struct Computer<'a> {
     strategy_len: usize,
     units: &'a [u8],
     defense: Option<Defense>,
+    manager: Option<Box<EeCpFields>>,
 }
 
 pub struct AiCheckpoint<'a> {
@@ -178,12 +201,18 @@ pub(super) struct PendingAi {
     cursor: SavedSchedule,
     players: Vec<(PlayerId, CpHandle, Vec<u8>)>,
     defenses: Vec<Defense>,
+    managers: Vec<Vec<u8>>,
     replies: ReplyCheckpoint,
 }
 
 impl PendingAi {
+    pub(super) fn holders(&self) -> impl Iterator<Item = crate::ids::SavedUnitId> + '_ {
+        self.defenses.iter().flat_map(|d| d.centers.holders())
+    }
+
     pub(super) fn finish(self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
-        let Self { seed, cursor, players, replies, defenses } = self;
+        let Self { seed, cursor, players, replies, defenses, managers } = self;
+        let dormant = players.iter().any(|(_, _, units)| units.is_empty());
         let mut out = MAGIC.to_vec();
         out.extend(cursor.next_player.to_le_bytes());
         out.extend(cursor.next_time.to_le_bytes());
@@ -203,10 +232,26 @@ impl PendingAi {
         }
         replies.validate_players(engines.iter().map(|(id, name)| (*id, name.as_slice())))?;
         put_bytes(&mut out, &replies.encode()?)?;
-        if defenses.iter().any(|d| !d.empty()) {
-            out[..DEFENSES.len()].copy_from_slice(DEFENSES);
+        let live = dormant || managers.iter().any(|bytes| !bytes.is_empty());
+        if live || defenses.iter().any(|d| !d.empty()) {
+            let centers = live || defenses.iter().any(|d| !d.centers.empty());
+            let version = if dormant {
+                DORMANT
+            } else if live {
+                MANAGERS
+            } else if centers {
+                CENTERS
+            } else {
+                DEFENSES
+            };
+            out[..version.len()].copy_from_slice(version);
             for d in defenses {
-                d.write(&mut out)?;
+                d.write(&mut out, centers)?;
+            }
+        }
+        if live {
+            for bytes in managers {
+                put_bytes(&mut out, &bytes)?;
             }
         }
         out.extend(seed.to_le_bytes());
@@ -226,23 +271,42 @@ impl<'a> AiCheckpoint<'a> {
         let replies = ReplyCheckpoint::save(world)?;
         let mut players = Vec::new();
         let mut defenses = Vec::new();
+        let mut managers = Vec::new();
         for (id, seat) in world.players() {
             let Some(cp) = seat.computer() else { continue };
             defenses.push(Defense::capture(cp));
-            let units = units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?;
+            managers.push(manager::encode(&cp.fields)?);
+            // Do not replace a missing layer with an empty UnitsState. Its
+            // presence alone would admit a micro update on activation.
+            let units = if !cp.fields.mActive && !cp.fields.mIsStarted && cp.objects.mUnitsState.is_none() {
+                Vec::new()
+            } else {
+                units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?
+            };
             players.push((id, CpHandle::from(seat.as_handle()), units));
         }
-        Ok(PendingAi { seed: world.ai_game_seed, cursor, players, replies, defenses })
+        for (key, count) in Centers::plan(world, defenses.iter().map(|d| &d.centers))? {
+            if world.units().holders(key).is_none_or(|n| n <= count) {
+                return Err("missing AI center reference");
+            }
+        }
+        Ok(PendingAi { seed: world.ai_game_seed, cursor, players, replies, defenses, managers })
     }
 
     pub fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {
-        let (mut input, seed) =
-            if let Some(payload) = bytes.strip_prefix(MAGIC).or_else(|| bytes.strip_prefix(DEFENSES)) {
-                let (records, seed) = payload.split_last_chunk::<4>().ok_or("missing AI map seed")?;
-                (Reader(records), Some(u32::from_le_bytes(*seed)))
-            } else {
-                (Reader(bytes.strip_prefix(LEGACY).ok_or("unknown AI checkpoint")?), None)
-            };
+        let dormant = bytes.starts_with(DORMANT);
+        let (mut input, seed) = if let Some(payload) = bytes
+            .strip_prefix(MAGIC)
+            .or_else(|| bytes.strip_prefix(DEFENSES))
+            .or_else(|| bytes.strip_prefix(CENTERS))
+            .or_else(|| bytes.strip_prefix(MANAGERS))
+            .or_else(|| bytes.strip_prefix(DORMANT))
+        {
+            let (records, seed) = payload.split_last_chunk::<4>().ok_or("missing AI map seed")?;
+            (Reader(records), Some(u32::from_le_bytes(*seed)))
+        } else {
+            (Reader(bytes.strip_prefix(LEGACY).ok_or("unknown AI checkpoint")?), None)
+        };
         let cursor = SavedSchedule {
             next_player: u32::from_le_bytes(input.read()?),
             next_time: u32::from_le_bytes(input.read()?),
@@ -260,7 +324,7 @@ impl<'a> AiCheckpoint<'a> {
             let engine = input.bytes()?;
             let strategy = input.bytes()?;
             let units = input.bytes()?;
-            if units.is_empty() || !manifest::id_ok(engine) {
+            if (units.is_empty() && !dormant) || !manifest::id_ok(engine) {
                 return Err("invalid AI checkpoint seat");
             }
             let saved = next_save::decode(strategy, next_value::MAX_ORDERS).ok_or("invalid AI strategy block")?;
@@ -280,12 +344,36 @@ impl<'a> AiCheckpoint<'a> {
                     return Err("invalid AI memory");
                 }
             }
-            players.push(Computer { id, engine, strategy: saved, strategy_len: strategy.len(), units, defense: None });
+            players.push(Computer {
+                id,
+                engine,
+                strategy: saved,
+                strategy_len: strategy.len(),
+                units,
+                defense: None,
+                manager: None,
+            });
         }
         let replies = ReplyCheckpoint::decode(input.bytes()?)?;
-        if bytes.starts_with(DEFENSES) {
+        let live = dormant || bytes.starts_with(MANAGERS);
+        let centers = live || bytes.starts_with(CENTERS);
+        if centers || bytes.starts_with(DEFENSES) {
             for player in &mut players {
-                player.defense = Some(Defense::read(&mut input)?);
+                player.defense = Some(Defense::read(&mut input, centers)?);
+            }
+        }
+        if live {
+            for player in &mut players {
+                let state = input.bytes()?;
+                if !state.is_empty() {
+                    player.manager = Some(manager::decode(state)?);
+                }
+            }
+            if dormant && players.iter().all(|p| !p.units.is_empty()) {
+                return Err("missing dormant AI seat");
+            }
+            if !dormant && players.iter().all(|p| p.manager.is_none()) {
+                return Err("empty AI manager extension");
             }
         }
         if !input.0.is_empty() {
@@ -303,6 +391,20 @@ impl<'a> AiCheckpoint<'a> {
     /// whose scenario fixes the controller for a particular seat.
     pub fn engine(&self, id: PlayerId) -> Option<&'a [u8]> {
         self.players.iter().find(|p| p.id == id).map(|p| p.engine)
+    }
+
+    /// Install after the roster, before checking production reservations.
+    /// Reapplying these values when the controllers start is idempotent.
+    pub fn install_rules(&self, world: &mut World) -> Result<(), &'static str> {
+        for p in &self.players {
+            let Some(snapshot) = &p.manager else { continue };
+            let cp = world.computer_player_mut(p.id).ok_or("missing AI manager owner")?;
+            if cp.fields.mLists.is_none() {
+                return Err("missing AI manager lists");
+            }
+            manager::apply(&mut cp.fields, snapshot);
+        }
+        Ok(())
     }
 
     /// Install after loading the roster, technology trees, terrain and units.
@@ -333,9 +435,26 @@ impl<'a> AiCheckpoint<'a> {
         if !self.matches_players(installed.iter().map(|(id, _)| *id)) {
             return Err("AI checkpoint roster mismatch");
         }
+        let holds = Centers::plan(world, self.players.iter().filter_map(|p| p.defense.as_ref().map(|d| &d.centers)))?;
+        for p in &self.players {
+            let cp = world.computer_player(p.id).ok_or("missing AI controller")?;
+            if p.units.is_empty() && (cp.fields.mActive || cp.fields.mIsStarted) {
+                return Err("missing AI unit state");
+            }
+            let lists = cp.fields.mLists.as_ref();
+            if lists.is_some_and(|l| !l.centers.is_empty())
+                || (lists.is_none() && p.defense.as_ref().is_some_and(|d| !d.centers.empty()))
+            {
+                return Err("AI centers require fresh lists");
+            }
+        }
+        for (&key, count) in &holds {
+            world.units().holders(key).and_then(|n| n.checked_add(*count)).ok_or("AI center reference overflow")?;
+        }
+        self.install_rules(world)?;
         schedule::restore_installed_players(world, self.cursor)?;
         for p in &self.players {
-            if !units_bind::checkpoint::restore(world, p.id, p.units) {
+            if !p.units.is_empty() && !units_bind::checkpoint::restore(world, p.id, p.units) {
                 return Err("invalid AI unit state");
             }
         }
@@ -344,6 +463,11 @@ impl<'a> AiCheckpoint<'a> {
         // stream. Never infer that initial seed from a later player draw.
         if let Some(seed) = self.seed {
             world.set_ai_seed(seed);
+        }
+        for (key, count) in holds {
+            for _ in 0..count {
+                world.units_mut().add_holder(key).expect("validated AI center target");
+            }
         }
         let mut loads = Vec::with_capacity(installed.len());
         for ((_, cp), p) in installed.into_iter().zip(self.players) {

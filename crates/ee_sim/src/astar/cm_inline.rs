@@ -276,8 +276,8 @@ fn hull_bounds(world: &crate::World, area: u64) -> EeHullRect {
     super::objects::area_ref_in(world.areas(), world.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default()
 }
 
-fn coordinate(random: &ee_base::random::RandomStream, lo: i32, hi: i32) -> i32 {
-    lo.wrapping_add(random.generate_int(0, hi.wrapping_sub(lo)))
+fn coordinate(draw: f32, lo: i32, hi: i32) -> i32 {
+    lo.wrapping_add(RandomStream::integer_from_draw(draw, 0, hi.wrapping_sub(lo)))
 }
 
 impl AreaRead {
@@ -421,19 +421,29 @@ impl PointDraw {
     /// Run outside the borrow. After sampling X, reread vertical bounds.
     /// After Y, check the current hull. After sixteen misses use sparse runs.
     pub fn draw(self, random: &RandomStream) -> ControlFlow<Option<EeHerdPoint>, AreaSample> {
+        self.try_draw(|| Some(random.generate())).expect("infallible area source")
+    }
+
+    /// A detached sample cannot consume draws from a newly installed game.
+    /// Stop at the first refused draw, including within a sparse retry.
+    pub(crate) fn try_draw(
+        self,
+        mut random: impl FnMut() -> Option<f32>,
+    ) -> Option<ControlFlow<Option<EeHerdPoint>, AreaSample>> {
         use ControlFlow::{Break, Continue};
         let Self { mut area, draw, record, .. } = self;
         if let Some(record) = record {
             record.commit();
         }
-        let point = |p: EeHullPoint| Break(Some(EeHerdPoint::new(p.x, p.y)));
+        let point = |p: EeHullPoint| Some(Break(Some(EeHerdPoint::new(p.x, p.y))));
         let next = match draw {
             AreaDraw::Candidates(candidates, query) => {
-                area = super::cm_query::random_of(&candidates, || random.generate());
+                let choice = random()?;
+                area = super::cm_query::random_of(&candidates, || choice);
                 if query.on() {
                     AreaRead::Record(query)
                 } else if area == 0 {
-                    return Break(None);
+                    return Some(Break(None));
                 } else {
                     AreaRead::Start
                 }
@@ -442,33 +452,37 @@ impl PointDraw {
                 // CNTQ can mutate the chosen area's sparse set too.
                 drop(query);
                 if area == 0 {
-                    return Break(None);
+                    return Some(Break(None));
                 }
                 AreaRead::Start
             }
             AreaDraw::Horizontal(bounds, remaining) => {
-                AreaRead::Vertical { x: coordinate(random, bounds.left, bounds.right), remaining }
+                AreaRead::Vertical { x: coordinate(random()?, bounds.left, bounds.right), remaining }
             }
             AreaDraw::Vertical { bounds, x, remaining } => AreaRead::Check {
-                point: EeHullPoint::new(x, coordinate(random, bounds.top, bounds.bottom)),
+                point: EeHullPoint::new(x, coordinate(random()?, bounds.top, bounds.bottom)),
                 remaining: remaining - 1,
             },
             AreaDraw::Chosen(p) => return point(p),
             AreaDraw::Sparse { set, rectangle } => {
-                let first = area_random_point(set, || random.generate());
+                let (x, y) = ContinentSample(set).draw(&mut random)?;
+                let first = EeHullPoint::new(x, y);
                 if !rectangle {
                     return point(first);
                 }
                 AreaRead::Rectangle(first)
             }
             AreaDraw::Shuffle { first, tiles } => {
-                return point(
-                    rect_on_map_point(tiles, |min, max| random.generate_int(min, max))
-                        .map_or(first, |p| EeHullPoint::new(p.x, p.y)),
-                );
+                if tiles.is_empty() {
+                    return point(first);
+                }
+                let tile = rect_on_map_point(&tiles, |min, max| {
+                    random().map(|x| RandomStream::integer_from_draw(x, min, max))
+                })?;
+                return point(EeHullPoint::new(tile.x, tile.y));
             }
         };
-        Continue(AreaSample { area, next })
+        Some(Continue(AreaSample { area, next }))
     }
 }
 
@@ -499,14 +513,6 @@ fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> E
     sample_for_test(owner, AreaSample::at(area), None).unwrap()
 }
 
-pub(super) fn area_random_point(
-    set: Option<ee_base::sparse::set::SparseArray>,
-    mut draw: impl FnMut() -> f32,
-) -> crate::astar::hull::EeHullPoint {
-    let point = set.map(|set| set.random_point(&mut draw)).unwrap_or_default();
-    crate::astar::hull::EeHullPoint::new(point.x, point.y)
-}
-
 /// Resolve the map and area together. Only a failed first pick needs the
 /// whole point list, in reverse BuildPointList order for the shuffle.
 pub(super) fn rect_candidates(
@@ -528,9 +534,16 @@ pub(super) fn rect_candidates(
 }
 
 /// Shuffle eligible tiles only after releasing the map borrow.
-pub(super) fn rect_on_map_point(mut tiles: Vec<TilePoint>, random: impl FnMut(i32, i32) -> i32) -> Option<TilePoint> {
-    crate::units::uu_direct::ai_random_shuffle(&mut tiles, random);
-    tiles.first().copied()
+fn rect_on_map_point(tiles: &[TilePoint], mut random: impl FnMut(i32, i32) -> Option<i32>) -> Option<TilePoint> {
+    // In the forward shuffle each new slot is untouched until its swap.
+    // Only a swap with zero changes the result.
+    let mut first = 0;
+    for at in 1..tiles.len() {
+        if random(0, at as i32)? == 0 {
+            first = at;
+        }
+    }
+    tiles.get(first).copied()
 }
 
 #[cfg(test)]
@@ -561,28 +574,24 @@ mod tests {
         assert_eq!(candidates, [p(1, 1), p(2, 1), p(4, 1)]);
         // the on-map tiles from the back: (1,1), (2,1), (4,1); draws (0, 1) -> 0, (0, 2) -> 2
         let mut draws = vec![];
-        let got = rect_on_map_point(candidates, |a, b| {
+        let got = rect_on_map_point(&candidates, |a, b| {
             draws.push((a, b));
-            if b == 2 {
-                2
-            } else {
-                0
-            }
+            Some(if b == 2 { 2 } else { 0 })
         });
         assert_eq!(draws, vec![(0, 1), (0, 2)]);
         // [(1,1),(2,1),(4,1)] -> swap(1,0) -> [(2,1),(1,1),(4,1)] -> swap(2,2) -> first (2,1)
         assert_eq!(got, Some(p(2, 1)));
         let first = crate::astar::hull::EeHullPoint::new(1, 1);
         let none = rect_candidates(&world, h, first);
-        assert_eq!(rect_on_map_point(none, |_, _| panic!("no shuffle on a valid first tile")), None);
+        assert_eq!(rect_on_map_point(&none, |_, _| panic!("no shuffle on a valid first tile")), None);
     }
 
     #[test]
     fn hull_coordinates_use_signed_offsets() {
         let random = ee_base::random::RandomStream::default();
         let reference = ee_base::random::RandomStream::default();
-        assert_eq!(coordinate(&random, -5, -3), -5 + reference.generate_int(0, 2));
-        assert_eq!(coordinate(&random, 3, 7), 3 + reference.generate_int(0, 4));
+        assert_eq!(coordinate(random.generate(), -5, -3), -5 + reference.generate_int(0, 2));
+        assert_eq!(coordinate(random.generate(), 3, 7), 3 + reference.generate_int(0, 4));
         assert_eq!(random.seed(), reference.seed());
     }
 

@@ -161,6 +161,28 @@ impl PendingDraw {
     }
 }
 
+/// Two successive draws with no gameplay decision between them. When
+/// the first has an observer, defer both so a reseed affects the second.
+#[must_use]
+pub(crate) struct GameplayPair([Result<f32, PendingDraw>; 2]);
+
+impl GameplayPair {
+    pub(crate) fn begin(world: &mut crate::World) -> Self {
+        let first = world.try_gameplay_draw();
+        let second = if first.is_ok() { world.try_gameplay_draw() } else { Err(world.defer_gameplay_draw()) };
+        Self([first, second])
+    }
+
+    pub(crate) fn finish(self, owner: &dyn GameWorld) -> Option<[f32; 2]> {
+        let resolve = |draw: Result<f32, PendingDraw>| match draw {
+            Ok(value) => Some(value),
+            Err(wait) => wait.finish(owner),
+        };
+        let [first, second] = self.0;
+        Some([resolve(first)?, resolve(second)?])
+    }
+}
+
 /// A shuffle uses the session that supplied the candidates. Only local
 /// slices are rearranged. The host cannot run code inside a swap.
 pub(crate) struct GameplayShuffle(std::sync::Weak<SharedWorld>);
@@ -214,13 +236,24 @@ impl GameplayShuffle {
 }
 
 impl crate::World {
+    /// Sample alongside the clock, checksums and other saved World fields.
+    pub fn gameplay_seed(&self) -> u32 {
+        self.shared.random.seed()
+    }
+
+    /// Only an exclusive simulation edit may install a validated save word.
+    /// A zero seed is valid and restoring it must leave draw observers intact.
+    pub(crate) fn restore_gameplay_seed(&mut self, seed: u32) {
+        self.shared.random.set_seed(seed);
+    }
+
     /// Construction, loading and the start message all install the raw
     /// protocol seed, including zero. A stale recipient cannot seed a new game.
     pub fn install_gameplay_seed(&mut self, recipient: &SharedWorld, seed: u32) -> bool {
         if !std::ptr::eq(self.shared.as_ref(), recipient) {
             return false;
         }
-        self.shared.random.set_seed(seed);
+        self.restore_gameplay_seed(seed);
         true
     }
 

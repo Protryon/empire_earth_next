@@ -602,7 +602,18 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let trace = trace.unwrap_or_default();
         let batches = trace.len();
         let mut end = pt;
-        for expected in trace {
+        let portable = std::env::var_os("EE_SIM_NATIVE_CHECK_PORTABLE").is_some();
+        let resume = std::env::var_os("EE_SIM_NATIVE_RESUME_PORTABLE").is_some();
+        let checkpoint = if portable || resume {
+            let at = std::env::var("EE_SIM_NATIVE_CHECKPOINT_AT")
+                .map_or(1, |value| value.parse::<usize>().expect("native checkpoint position"));
+            assert!(at > 0 && at <= batches, "checkpoint outside trace for {}", path.display());
+            assert!(!resume || at < batches, "no batch after portable resume for {}", path.display());
+            at
+        } else {
+            0
+        };
+        for (index, expected) in trace.into_iter().enumerate() {
             assert_eq!(
                 session.sample(),
                 expected.loaded,
@@ -650,6 +661,32 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(result.skipped_dumps.is_empty());
                     assert!(result.tick.unwrap().is_some());
                 }
+            }
+            if resume && index + 1 == checkpoint {
+                let bytes = session.portable_checkpoint().unwrap_or_else(|error| {
+                    panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                let mut fresh = database.world();
+                database.ai.install(&mut fresh, chunks.seed);
+                let counters = session.transport_counters();
+                drop(session);
+                session = world_save::NativeSession::from_portable(fresh, &bytes, counters).unwrap_or_else(|error| {
+                    panic!("portable resume failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                let encoded = session.portable_checkpoint().unwrap_or_else(|error| {
+                    panic!("portable resave failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                if encoded != bytes {
+                    let offset = encoded.iter().zip(&bytes).take_while(|(a, b)| a == b).count();
+                    panic!("portable resave differs in {} at CT {}, byte {offset}", path.display(), expected.ct);
+                }
+                eprintln!("Resumed portable session for {}", path.display());
+            } else if portable && index + 1 == checkpoint {
+                let size = session.check_portable_checkpoint().unwrap_or_else(|error| {
+                    panic!("portable capture failed for {} at CT {}: {error}", path.display(), expected.ct)
+                });
+                assert!(size > 0);
+                eprintln!("Verified portable capture for {}", path.display());
             }
             assert_eq!(session.processed_inputs(), expected.processed, "processed commands at CT {}", expected.ct);
             assert_eq!(
@@ -747,6 +784,24 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
         world.extend(value.to_le_bytes());
     }
     world.extend([0; 6]);
+    let mut suffix = world[3..world.len() - 6].to_vec();
+    let chat_start = suffix.len();
+    suffix.extend(1u32.to_le_bytes());
+    suffix.extend(2u32.to_le_bytes());
+    suffix.extend(1u32.to_le_bytes());
+    suffix.push(0);
+    suffix.extend([0; 12]);
+    suffix.extend(5u32.to_le_bytes());
+    suffix.extend(b"move\0");
+    suffix.extend(100u32.to_le_bytes());
+    suffix.extend([1, 0]);
+    let campaign = NativeTerrain::from_suffix(&grid.bytes, &suffix).unwrap();
+    assert_eq!(campaign.map().tile_by_grid_index(14).unwrap().terrain_type(), 5);
+    for cut in chat_start..suffix.len() {
+        assert!(NativeTerrain::from_suffix(&grid.bytes, &suffix[..cut]).is_err());
+    }
+    suffix.push(0);
+    assert_eq!(NativeTerrain::from_suffix(&grid.bytes, &suffix).err(), Some("trailing native world bytes"));
     let terrain = NativeTerrain::decode(&grid.bytes, &world).unwrap();
     let map = terrain.map();
     assert_eq!(map.fields.mNextTile, 12);

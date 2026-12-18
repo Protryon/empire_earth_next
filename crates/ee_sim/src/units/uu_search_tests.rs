@@ -11,7 +11,7 @@ enum Event {
     Ignored(u64, u64, bool),
     Ignore(u64, u64),
     Retarget(u64, u64, u64),
-    Screen(u64, u64, u64),
+    Screen(u64),
 }
 #[derive(Default)]
 struct Mock {
@@ -148,9 +148,15 @@ impl SrHost for Mock {
         *tile = [10, 21];
         true
     }
-    fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64, _hp: i32) -> bool {
-        self.log.push(Event::Screen(unit, screen, candidate));
-        false
+    fn screen_unit(
+        &mut self,
+        _screen: TargetScreen,
+        candidate: u64,
+        area: &EeCombatFindTargetIn,
+    ) -> Option<RegionCandidate> {
+        assert_eq!((area.left, area.top, area.right, area.bottom), (7, 17, 13, 23));
+        self.log.push(Event::Screen(candidate));
+        (candidate != 5).then_some(RegionCandidate { id: candidate as u32, multiple: false })
     }
     fn begin_record(&self, tag: u32) -> Option<Record> {
         Some(Record::for_recording(tag, self.capture.clone()?))
@@ -161,6 +167,8 @@ impl SrHost for Mock {
 }
 
 const UNIT: u64 = 100;
+const MELEE: TargetScreen = TargetScreen::Melee { unit: UNIT, range: 2.0 };
+const NEAR_OLD: TargetScreen = TargetScreen::NearOld { target: 90, range: 4.0 };
 
 fn words(r: &Record) -> Vec<i32> {
     r.data.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
@@ -263,7 +271,7 @@ fn list_tech_kind_and_pursues() {
     assert!(!s.attacks_unit(5));
     m.complex.insert(7, 55);
     assert_eq!(pursuer_of(&mut m, UNIT), 55);
-    let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
+    let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: UNIT };
     t.h.candidate.enemy = true;
     t.h.attackable = true;
     assert!(t.eligible(5, false));
@@ -416,40 +424,67 @@ fn pursuer_returns_its_complex_unit() {
 }
 
 #[test]
+fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 91;
+    unit.rts.mTileX = 3;
+    unit.rts.mTileY = 2;
+    unit.unit.mHitPoints = 14;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let mut area = EeCombatFindTargetIn { left: 1, top: 1, right: 2, bottom: 2 };
+    // No old target is installed. An out-of-area candidate must not look it up.
+    assert!(NEAR_OLD.prepare(&world, handle, &area).is_none());
+    area.right = 3;
+    let (entry, check) = MELEE.prepare(&world, handle, &area).unwrap();
+    assert_eq!(entry.id, 91);
+    let ScreenCheck::Melee { unit, hp, range } = check else { panic!("expected melee") };
+    assert_eq!((unit, hp, range), (UNIT, 14, 2.0));
+    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, handle, &area).unwrap() else {
+        panic!("expected near-old measurement")
+    };
+    assert!(!check.finish(None));
+}
+
+#[test]
 fn find_new_target_retargets_the_choice() {
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.candidate.enemy = true;
-    m.candidate.disabled = true;
-    let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
-        assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
-        assert!(!calls.eligible(2, false));
-        assert!(!calls.screen(5, 1));
-        (vec![1, 2], Some(1))
-    });
-    assert!(found);
-    assert_eq!(m.reads, 2); // eligibility, then all CBFT IDs after retargeting
-    assert!(m.log.contains(&Event::Screen(UNIT, 40, 5)));
+    m.attackable = true;
+    m.kind_six = Some((UNIT, 1));
+    let mut grid = crate::combat::regions::EeCombatUnitRegions::new(3, 10);
+    for candidate in [2, 1, 5] {
+        grid.add(1, 2, candidate);
+    }
+    assert!(find_new_target(&mut m, MELEE, (41, UNIT), (10, 20), 3, false, Some(&grid)));
+    assert_eq!(m.reads, 3); // two eligibility checks, then all CBFT IDs
+    assert_eq!(m.log[..3], [Event::Screen(5), Event::Screen(1), Event::Screen(2)]);
     assert!(m.log.contains(&Event::Retarget(UNIT, 41, 2)));
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 10, 20, 3, 0, 1, 2, 10, 20, 1, 20]);
     let mut m = Mock::default();
-    assert!(!find_new_target(&mut m, 40, 41, UNIT, (0, 0), 1, true, 0, &mut |_i, _c| (vec![], None)));
+    assert!(!find_new_target(&mut m, NEAR_OLD, (41, UNIT), (0, 0), 1, true, None));
     assert!(!m.log.iter().any(|e| matches!(e, Event::Retarget(..))));
 }
 
 #[test]
-fn new_target_ignored_passes_the_argument() {
-    let mut m = Mock { has_ignored: true, ..Default::default() };
-    let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 5 };
-    t.ignored(9);
-    assert_eq!(m.log[1], Event::Ignored(UNIT, 9, true));
+fn new_target_checks_the_ignored_list_in_the_eligibility_read() {
+    for (screen, check_location) in [(MELEE, true), (NEAR_OLD, false)] {
+        let mut m = Mock { has_ignored: true, attackable: true, ..Default::default() };
+        m.candidate.enemy = true;
+        let mut t = NewTarget { h: &mut m, screen, unit: UNIT };
+        assert!(t.eligible(9, false));
+        assert_eq!(m.reads, 1);
+        assert_eq!(m.log, [Event::Class(9), Event::CheckIgnored, Event::Ignored(UNIT, 9, check_location)]);
+    }
 }
 
 #[test]
 fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
     for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
         let mut m = Mock { candidate: Candidate { enemy, disabled, ..Default::default() }, ..Default::default() };
-        let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
+        let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: UNIT };
         t.h.attackable = true;
         assert_eq!(t.eligible(5, false), expected);
         assert_eq!(m.reads, 1);

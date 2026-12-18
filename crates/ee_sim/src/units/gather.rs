@@ -331,7 +331,7 @@ pub trait GatherHost: BuildHost {
     fn hunt(&mut self, unit: u64, goal_and_resource: (u64, u64)) -> bool;
     /// the unit's `SetGatheredResource(resource)`
     fn set_gathered(&mut self, unit: u64, resource: u64);
-    /// `HasGatherRoom(unit, resource)`
+    /// Release any existing claim on arrival before looking for room.
     fn gather_room(&mut self, unit: u64, resource: u64, arrival: Option<Arrival>) -> bool;
     /// Resolve the last waypoint and destination together, then publish the active flag.
     fn path_taken(&mut self, goal: u64, unit: u64);
@@ -592,7 +592,6 @@ fn arrive(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     let half = ru.tile_size as f32 * 0.5;
     let x = ru.tile_x as f32 + half;
     let y = ru.tile_y as f32 + half;
-    host.set_gathered(unit, 0);
     if host.gather_room(unit, r, Some(Arrival { goal, center: [x, y] })) {
         host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
     }
@@ -1355,6 +1354,9 @@ mod tests {
             self.log.push(format!("gathered {u:x} {r:x}"));
         }
         fn gather_room(&mut self, u: u64, _r: u64, arrival: Option<Arrival>) -> bool {
+            if arrival.is_some() {
+                self.set_gathered(u, 0);
+            }
             let room = knob(self, "room") != 0;
             let Some(arrival) = arrival else { return room };
             if room && arrival.near(self.unit(u).location, get(arrival.goal).waiting_area) {
@@ -1627,7 +1629,17 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
         let arrival = Arrival { goal, center: [12., 0.] };
         Edit::WaitingArea([30., 0., 0.]).apply_in(world.goals_mut(), goal);
-        assert!(arrival.approach(&mut world, unit, r));
+        crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(r);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &owner);
+        // A trigger sees this worker using the only slot. Arrival drops its
+        // own claim before checking the same farm.
+        assert!(!host.gather_room(unit, r, None));
+        assert!(host.gather_room(unit, r, Some(arrival)));
+        let mut world = owner.0.into_inner().unwrap();
+        assert_eq!(world.units_mut().resource_users(r), 0);
+        assert!(world.units().get_by_handle(unit).unwrap().complex.mGatheredResource.is_none());
         Edit::WaitingArea([15., 0., 0.]).apply_in(world.goals_mut(), goal);
         assert!(!arrival.approach(&mut world, unit, r));
         assert!(state_in(&world, goal).waiting);

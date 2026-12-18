@@ -57,6 +57,21 @@ impl EeCivUpgradeList {
         &self.items
     }
 
+    /// Native and portable loads both require definitions for future
+    /// power queries and replays after a class reset.
+    pub(super) fn known_in(&self, world: &crate::World) -> bool {
+        use crate::tech::civ::{find_attribute, level_powers, LEVEL_BITS, LEVEL_MASK};
+        let tables = world.tech().civ_tables();
+        let rules = &world.data().rules;
+        self.items.iter().all(|&upgrade| {
+            let level = upgrade & LEVEL_MASK;
+            level != 0
+                && level <= tables.level_count(upgrade >> LEVEL_BITS)
+                && find_attribute(rules, level as i32).is_some()
+                && level_powers(rules, level).all(|power| tables.power(power).is_some())
+        })
+    }
+
     /// `push_back`.
     pub fn push(&mut self, upgrade: u32) {
         self.items.push(upgrade);

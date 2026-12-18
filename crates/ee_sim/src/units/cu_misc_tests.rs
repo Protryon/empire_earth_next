@@ -187,12 +187,12 @@ fn repeating_a_disable_preserves_the_original_reason() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 26), Some((unit, 0)));
-    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 28), None);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((unit, 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(28), None);
     let fields = &world.units().get(id).unwrap().complex;
     assert!(fields.mIsDisabled);
     assert_eq!(fields.mDisabledReason, 26);
-    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(false, 0), Some((unit, 0)));
+    UnitStep::for_tick(&mut world, unit).enable(0);
     assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
 }
 
@@ -480,33 +480,33 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
     piece.complex.mFireEffect.mValue = 13;
     piece.complex.mIsTinted = true;
     let (id, unit) = world.units_mut().insert(piece, true);
-    let mut departure = Departure::Begin;
-    let next = |stage: &mut Departure, world: &mut crate::World| {
-        stage.advance(UnitStep::for_tick(world, unit), OffMap::Detached)
+    let mut departure = Cleanup::Begin;
+    let next = |stage: &mut Cleanup, world: &mut crate::World| {
+        stage.advance(UnitStep::for_tick(world, unit), CleanupEnd::Detached)
     };
-    assert!(matches!(next(&mut departure,&mut world),DepartureCall::Deselect(part) if part==unit));
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Deselect(part) if part==unit));
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
     // Deselect can move the part. The retained height is the new one.
     world.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = 10.;
-    assert!(matches!(next(&mut departure,&mut world),DepartureCall::Move(part,z) if part==unit && z==10.));
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Move(part,z) if part==unit && z==10.));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert_eq!(cx.mConversionEffect.mValue, 11);
     cx.mHealEffect.mValue = 22;
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
     assert!(cx.mIsTinted);
     cx.mFireEffect.mValue = 23;
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(23))]));
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!(cx.mHealEffect.mValue, u32::MAX);
     assert!(!cx.mIsTinted);
     assert_eq!(cx.mFireEffect.mValue, 23);
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Done(None)));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Done(None)));
     assert_eq!(world.units().get(id).unwrap().complex.mFireEffect.mValue, 0);
 }
 
@@ -527,9 +527,135 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .off_map
         .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
     world.set_player(owner, player);
-    for (destination, reason) in [(OffMap::Spell(3), 3), (OffMap::Cargo { carrier: 0, method: Stow::Garrison }, 7)] {
-        let result = Departure::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
-        assert!(matches!(result, DepartureCall::Done(None)));
+    for (destination, reason) in
+        [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: 0, method: Stow::Garrison }, 7)]
+    {
+        let result = Cleanup::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
+        assert!(matches!(result, CleanupCall::Done(None)));
         assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[0].mReason, reason);
+    }
+}
+
+#[test]
+fn killing_preserves_motion_and_keeps_goals_until_effect_callbacks_return() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(0, true, 12);
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mConversionEffect.mValue = u32::MAX;
+    piece.complex.mHealEffect.mValue = 22;
+    piece.complex.mIsTinted = true;
+    piece.complex.mVelocity = 5.;
+    piece.complex.mGoalState = Some(goal);
+    piece.complex.mActiveGoal = Some(goal);
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut departure = Cleanup::Release(AttachedEffect::Conversion);
+    let mut next = |world: &mut crate::World| departure.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
+    assert!(matches!(next(&mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, 22);
+    assert_eq!(cx.mGoalState, Some(goal));
+    assert_eq!(cx.mActiveGoal, Some(goal));
+    assert!(cx.mIsTinted);
+    assert!(matches!(next(&mut world), CleanupCall::Done(None)));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, u32::MAX);
+    assert!(!cx.mIsTinted);
+    assert_eq!(cx.mVelocity, 5.);
+    assert_eq!(cx.mGoalState, None);
+    assert_eq!(cx.mActiveGoal, None);
+}
+
+#[test]
+fn reactivation_retains_the_airport_once_and_preserves_cloak_tint() {
+    use crate::units::step::UnitStep;
+    use crate::world::{Player, Unit, UnitClass};
+    for cloaked in [true, false] {
+        let mut world = crate::World::new();
+        let control = world.atcs_mut().insert(Default::default());
+        let owner = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.objects.mAirTraffic[0] = Some(control);
+        world.set_player(owner, player);
+        let class_id = crate::ids::ClassId::new(1);
+        let mut class = UnitClass::new();
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.mAirTrafficType = 1;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut piece = Box::new(Unit::new(true));
+        piece.unit.mUnitClass = Some(class_id);
+        piece.rts.mPlayer = Some(owner);
+        piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        piece.complex.mIsDisabled = true;
+        piece.complex.mIsTinted = true;
+        piece.complex.mCloaked = if cloaked { 10 } else { 0 };
+        let (key, unit) = world.units_mut().insert(piece, true);
+        UnitStep::for_tick(&mut world, unit).enable(3);
+        UnitStep::for_tick(&mut world, unit).enable(0);
+        let cx = &world.units().get(key).unwrap().complex;
+        assert!(!cx.mIsDisabled);
+        assert_eq!(cx.mDisabledReason, 3);
+        assert_eq!(cx.mIsTinted, cloaked);
+        assert_eq!(world.atcs().get(control).unwrap().slots.len(), 1);
+        assert_eq!(world.units().holders(key), Some(2));
+    }
+}
+
+#[test]
+fn releasing_one_graphic_leaves_the_other_effects_and_tint_alone() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    let mut world = crate::World::new();
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mConversionEffect.mValue = 11;
+    piece.complex.mHealEffect.mValue = 12;
+    piece.complex.mFireEffect.mValue = 13;
+    piece.complex.mIsTinted = true;
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut cleanup = Cleanup::Release(AttachedEffect::Conversion);
+    let mut next = |world: &mut crate::World| cleanup.advance(UnitStep::for_tick(world, unit), CleanupEnd::Single);
+    assert!(matches!(next(&mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
+    assert_eq!(world.units().get(id).unwrap().complex.mConversionEffect.mValue, 11);
+    assert!(matches!(next(&mut world), CleanupCall::Done(None)));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
+    assert_eq!(cx.mHealEffect.mValue, 12);
+    assert_eq!(cx.mFireEffect.mValue, 13);
+    assert!(cx.mIsTinted);
+}
+
+#[test]
+fn cloak_removal_keeps_the_owner_and_ignores_negative_handles() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    for recycle in [false, true] {
+        let mut world = crate::World::new();
+        let mut piece = Box::new(Unit::new(true));
+        piece.complex.mCloaked = u32::MAX;
+        let (key, unit) = world.units_mut().insert(piece, true);
+        let next = |cleanup: &mut Cleanup, world: &mut crate::World| {
+            cleanup.advance(UnitStep::for_tick(world, unit), CleanupEnd::Single)
+        };
+        assert!(matches!(next(&mut Cleanup::ReleaseCloak, &mut world), CleanupCall::Done(None)));
+        assert_eq!(world.units().get(key).unwrap().complex.mCloaked, u32::MAX);
+        world.units_mut().get_mut(key).unwrap().complex.mCloaked = 8;
+        let mut cleanup = Cleanup::ReleaseCloak;
+        assert!(matches!(next(&mut cleanup, &mut world), CleanupCall::Commit));
+        assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(8))]));
+        assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 8);
+        if recycle {
+            let mut replacement = world.units_mut().remove(key).unwrap().unit;
+            replacement.complex.mCloaked = 12;
+            assert_eq!(world.units_mut().insert(replacement, true).1, unit);
+        }
+        assert!(matches!(next(&mut cleanup, &mut world), CleanupCall::Done(None)));
+        assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mCloaked, if recycle { 12 } else { 0 });
+        if !recycle {
+            assert!(matches!(next(&mut Cleanup::ReleaseCloak, &mut world), CleanupCall::Done(None)));
+            assert!(world.take_outputs().is_none());
+        }
     }
 }

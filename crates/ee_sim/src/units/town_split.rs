@@ -29,7 +29,7 @@ pub struct TownSplit<H: TownSplitHost> {
     pub made: Vec<u64>,
 }
 
-fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
+pub(super) fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
     SavedTown {
         id: f.mTownID,
         hull,
@@ -285,3 +285,12 @@ impl TownHost for TownRepair<'_> {
 #[cfg(test)]
 #[path = "town_split_tests.rs"]
 mod tests;
+
+// The standalone driver is excluded from the lib test build. Run its town
+// codec here against the same live allocator and geometry decoder.
+#[cfg(test)]
+#[path = "offline_towns.rs"]
+mod portable;
+#[cfg(test)]
+#[path = "offline_sections.rs"]
+mod sections;

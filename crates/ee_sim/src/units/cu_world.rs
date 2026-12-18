@@ -1606,37 +1606,32 @@ impl AttachedEffect {
         true
     }
 
-    pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
-        #[cfg(not(test))]
-        {
-            if !super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.enqueue_release(step.world, unit)) {
-                return;
-            }
-        }
-        #[cfg(test)]
-        {
-            use super::cu_records::Trace;
-            let (query, destroy) = match self {
-                Self::Heal => (Query::NoHealEffect, Trace::DestroyHealEffect),
-                Self::Conversion => (Query::NoConversion, Trace::DestroyConversionEffect),
-                Self::Fire => (Query::FireEffect, Trace::DestroyFireEffect),
-            };
-            let value = h.read_record(unit, query);
-            let active = match self {
-                Self::Fire => value as u32 != 0,
-                Self::Heal | Self::Conversion => value == 0,
-            };
-            if !active {
-                return;
-            }
-            h.record(destroy, unit, 0, 0, 0, &mut [0.; 4]);
-        }
-        let field = match self {
+    pub(super) fn clear_field(self) -> Field {
+        match self {
             Self::Heal => Field::ClearHeal,
             Self::Conversion => Field::ClearConversion,
             Self::Fire => Field::ClearFire,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        use super::cu_records::Trace;
+        let (query, destroy) = match self {
+            Self::Heal => (Query::NoHealEffect, Trace::DestroyHealEffect),
+            Self::Conversion => (Query::NoConversion, Trace::DestroyConversionEffect),
+            Self::Fire => (Query::FireEffect, Trace::DestroyFireEffect),
         };
-        h.write_record(unit, Change::Field(field));
+        let value = h.read_record(unit, query);
+        let active = match self {
+            Self::Fire => value as u32 != 0,
+            Self::Heal | Self::Conversion => value == 0,
+        };
+        if !active {
+            return;
+        }
+        h.record(destroy, unit, 0, 0, 0, &mut [0.; 4]);
+        h.write_record(unit, Change::Field(self.clear_field()));
     }
 }
 
@@ -1857,25 +1852,21 @@ impl LinkChange {
         }
     }
 
-    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
-        #[cfg(not(test))]
-        replace_link(h.world_owner(), unit, |_, _| Some(self));
-        #[cfg(test)]
-        {
-            if self.unchanged() {
-                return;
-            }
-            if self.previous != 0 {
-                h.dereference(unit, self.previous);
-            }
-            self.install(
-                h,
-                |h, field, target| {
-                    h.write_record(unit, Change::Link(field, target));
-                },
-                |h, target| h.reference_other(unit, target),
-            );
+    #[cfg(test)]
+    fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+        if self.unchanged() {
+            return;
         }
+        if self.previous != 0 {
+            h.dereference(unit, self.previous);
+        }
+        self.install(
+            h,
+            |h, field, target| {
+                h.write_record(unit, Change::Link(field, target));
+            },
+            |h, target| h.reference_other(unit, target),
+        );
     }
 }
 

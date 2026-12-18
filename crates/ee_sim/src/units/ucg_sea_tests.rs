@@ -114,6 +114,26 @@ fn a_submarine_arrives_when_slow_or_sinking() {
     assert!(!submerged_has_arrived(&mut h, 1, 2, 1.5));
 }
 
+fn adjust_depth(
+    path: &mut [[f32; 3]],
+    depth: f32,
+    dolphin: bool,
+    ground: impl FnMut(f32, f32) -> f32,
+    draw: impl FnMut(f32, f32) -> f32,
+) {
+    struct Source<G, D>(G, D);
+    impl<G: FnMut(f32, f32) -> f32, D: FnMut(f32, f32) -> f32> DepthSource for Source<G, D> {
+        fn ground(&mut self, x: f32, y: f32) -> f32 {
+            (self.0)(x, y)
+        }
+        fn sample(&mut self, low: f32, high: f32) -> Result<f32, PendingDraw> {
+            Ok((self.1)(low, high))
+        }
+    }
+    let kind = if dolphin { UNIT_TYPE_RES_DOLPHIN as u32 } else { 0 };
+    assert!(SeaDepth::new(depth, kind, path.len()).adjust(&mut Source(ground, draw), path, None).is_ok());
+}
+
 #[test]
 fn a_fish_path_stays_between_the_surface_and_the_floor() {
     let mut probes = Vec::new();
@@ -233,13 +253,13 @@ fn sea_animal_paths_use_the_installed_seabed_without_extra_draws() {
     world.install_map(map);
     world.set_standalone_rate(2, 1.);
     let mut random = ee_base::random::URandom::new(23);
-    world.shared.random.set_seed(random.seed);
+    world.restore_gameplay_seed(random.seed);
     let mut path = [[2.5, 3.5, 0.], [4.5, 3.5, 0.]];
-    sea_animal_path(&world, -1., 0, &mut path);
+    assert!(SeaDepth::new(-1., 0, path.len()).advance(&mut world, &mut path, None).is_ok());
     assert_eq!(path[0][2], -0.25 + SEA_ANIMAL_BOTTOM_CLEARANCE);
     assert_eq!(path[1][2], -0.5 + SEA_ANIMAL_BOTTOM_CLEARANCE);
     for _ in 0..4 {
         let _ = random.generate();
     }
-    assert_eq!(world.shared.random.seed(), random.seed);
+    assert_eq!(world.gameplay_seed(), random.seed);
 }
