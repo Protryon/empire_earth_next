@@ -865,12 +865,28 @@ impl PlayerMutation for HoldGroup {
 
 struct ReleaseGroup(G);
 
-impl PlayerMutation for ReleaseGroup {
-    type Output = Option<ClearGroup>;
-    fn apply_in(self, world: &mut World) -> Self::Output {
+impl ReleaseGroup {
+    // Link replacement and restore must pause on the final reference even
+    // for empty groups. Their callers still need to observe the old link.
+    fn begin(self, world: &mut World) -> Option<ClearGroup> {
         let gr = live_group(world, self.0);
         gr.references = gr.references.wrapping_sub(1);
         (gr.references == 0).then(|| ClearGroup::begin(world, self.0))
+    }
+}
+
+impl PlayerMutation for ReleaseGroup {
+    type Output = Option<ClearGroup>;
+
+    fn apply_in(self, world: &mut World) -> Self::Output {
+        let clear = self.begin(world)?;
+        let group = group_in(world, self.0);
+        if clear.needs_callback() || (clear.kind == GroupKind::Active && group.goal != 0) || !group.requests.is_empty()
+        {
+            return Some(clear);
+        }
+        RetireGroup::Drain { group: raw_of(self.0), kind: clear.kind }.apply_in(world);
+        None
     }
 }
 
@@ -903,13 +919,14 @@ pub(super) fn destroy<H: GroupHost>(h: &mut H, clear: ClearGroup) {
         clear_goal(h, g);
     }
     let group = raw_of(g);
-    if let Some((requests, formation)) = apply_group_mutation(h, RetireGroup::Drain { group, kind }) {
+    let mut retirement = RetireGroup::Drain { group, kind };
+    while let Some((requests, formation)) = apply_group_mutation(h, retirement) {
         for r in requests.into_values() {
             if r.path != 0 {
                 h.cancel_and_release(r.path);
             }
         }
-        apply_group_mutation(h, RetireGroup::Release { group, formation });
+        retirement = RetireGroup::Release { group, formation };
     }
 }
 
@@ -1187,7 +1204,7 @@ pub(super) fn unlink_active_in(
             .filter(|view| view.is_complex())
             .map_or(0, |view| view.active_group_handle());
         if old != 0 {
-            if let Some(clear) = ReleaseGroup(old as G).apply_in(world) {
+            if let Some(clear) = ReleaseGroup(old as G).begin(world) {
                 return Err((unit, clear));
             }
         }
@@ -1526,7 +1543,7 @@ impl<'a> RemovePass<'a> {
                 }
                 DropGroup(unit, old) => {
                     self.phase = Unlink(unit);
-                    if let Some(clear) = ReleaseGroup(old).apply_in(world) {
+                    if let Some(clear) = ReleaseGroup(old).begin(world) {
                         return Some(RemoveCall::Destroy(clear));
                     }
                 }
@@ -3409,7 +3426,7 @@ pub(crate) fn path_resolved(world: &mut World, g: G, key: i64, request: u64) -> 
         request
     };
     request::release_in(world, release);
-    ReleaseGroup(g).apply_in(world).map(RestorePause::Destroy)
+    ReleaseGroup(g).begin(world).map(RestorePause::Destroy)
 }
 
 // ---- the active groups in a saved game (save 0.279, EESaveHasActiveGroups)
@@ -3807,7 +3824,7 @@ impl GroupRestore {
                         // Saved speeds and counts replace the initial ones after all members.
                         step.append_member(group, &member, Append::Plain);
                         if linked && old != 0 && old != group {
-                            if let Some(clear) = ReleaseGroup(old as G).apply_in(world) {
+                            if let Some(clear) = ReleaseGroup(old as G).begin(world) {
                                 self.phase = RestorePhase::Members { group, next, rejoin: Some(unit) };
                                 return Some(RestorePause::Destroy(clear));
                             }
@@ -3981,23 +3998,11 @@ impl GroupRelease {
                 }
                 group
             };
-            if let Some(callback) = release_list_reference(world, group) {
+            if let Some(callback) = ReleaseGroup(group).apply_in(world).map(GroupCallback::Destroy) {
                 return Some(callback);
             }
         }
     }
-}
-
-/// An empty group with no goal or paths can release its formation and
-/// arena slot immediately. Otherwise leave it live for its callbacks.
-fn release_list_reference(world: &mut World, group: G) -> Option<GroupCallback> {
-    let clear = ReleaseGroup(group).apply_in(world)?;
-    let gr = group_in(world, group);
-    if clear.needs_callback() || (clear.kind == GroupKind::Active && gr.goal != 0) || !gr.requests.is_empty() {
-        return Some(GroupCallback::Destroy(clear));
-    }
-    RetireGroup::Drain { group: raw_of(group), kind: clear.kind }.apply_in(world);
-    None
 }
 
 pub fn release_running<H: GroupHost>(h: &mut H, player: u64) {
@@ -4098,7 +4103,7 @@ impl GroupRemovals {
                 }
                 RemovalStep::ReleaseFinished(group) => {
                     self.resume = RemovalStep::CheckRunning(group);
-                    if let Some(callback) = release_list_reference(world, group as G) {
+                    if let Some(callback) = ReleaseGroup(group as G).apply_in(world).map(GroupCallback::Destroy) {
                         self.callback = Some(callback);
                         return true;
                     }
@@ -4106,7 +4111,7 @@ impl GroupRemovals {
                 RemovalStep::CheckRunning(group) => {
                     if world.player_groups(player, GroupList::Running).contains(&group) {
                         self.resume = RemovalStep::Erase(group);
-                        if let Some(callback) = release_list_reference(world, group as G) {
+                        if let Some(callback) = ReleaseGroup(group as G).apply_in(world).map(GroupCallback::Destroy) {
                             self.callback = Some(callback);
                             return true;
                         }
@@ -4457,4 +4462,23 @@ fn path_edits_preserve_duplicate_keys_and_consume_the_first_member_in_key_order(
     let restored = TakeRequest(group, 2).apply_in(&mut world).unwrap();
     assert_eq!((restored.path, restored.unit_ids), (66, vec![21]));
     assert!(TakeRequest(group, 2).apply_in(&mut world).is_none());
+}
+
+#[cfg(test)]
+mod retirement_tests {
+    use super::*;
+
+    #[test]
+    fn empty_group_retires_in_the_release_edit_unless_the_goal_still_needs_delivery() {
+        let mut world = World::new();
+        let group = new_in(&mut world, GroupKind::Active, 0, 0);
+        let key = raw_of(group);
+        assert!(ReleaseGroup(group).apply_in(&mut world).is_none());
+        assert!(world.groups().get_raw(key).is_none());
+
+        let pending = new_in(&mut world, GroupKind::Active, 0, 0);
+        live_group(&mut world, pending).goal = 7;
+        assert!(ReleaseGroup(pending).apply_in(&mut world).is_some());
+        assert_eq!(group_in(&world, pending).goal, 7);
+    }
 }
