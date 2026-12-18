@@ -69,14 +69,19 @@ impl GraphicMedia<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub struct EeGfxGobjHost {
+pub struct EeGfxGobjHost<'a> {
+    pub textures: &'a crate::renderer::textures::TextureLibrary,
     pub sound_load: fn(usize),
     pub sound_unload: fn(usize),
     /// The renderer's texture `name` loaded as `load` asks (`gTextureManager->LoadTexture` and the stage settings
     /// made on it): one use of it; None when its file is not found
-    pub load_texture: fn(name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId>,
+    pub load_texture: fn(
+        &crate::renderer::textures::TextureLibrary,
+        name: &str,
+        load: &EeGfxTextureLoad,
+    ) -> Option<AnimatedTextureId>,
     /// One use of a texture `load_texture` loaded given back (`Dereference`)
-    pub release_texture: fn(texture: AnimatedTextureId),
+    pub release_texture: fn(&crate::renderer::textures::TextureLibrary, texture: AnimatedTextureId),
 }
 
 /// One load's world: the data path the models are found on (`gDataPath`, an `FSPath`), the texture settings
@@ -88,7 +93,7 @@ pub struct EeGfxGobjLoad<'a> {
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
     pub trilinear: bool,
-    pub host: &'a EeGfxGobjHost,
+    pub host: &'a EeGfxGobjHost<'a>,
     /// The session's model cache the models load into.
     pub models: &'a ModelCache,
 }
@@ -206,7 +211,7 @@ fn load_model(load: &EeGfxGobjLoad<'_>, name: &[u8], shared: &[(u32, i32)]) -> O
 
 fn load_texture(host: &EeGfxGobjHost, slot: &mut Option<AnimatedTextureId>, name: &[u8], load: &EeGfxTextureLoad) {
     if slot.is_none() && !name.is_empty() {
-        *slot = (host.load_texture)(&String::from_utf8_lossy(name), load);
+        *slot = (host.load_texture)(host.textures, &String::from_utf8_lossy(name), load);
     }
 }
 
@@ -314,7 +319,7 @@ impl GraphicMedia<'_> {
         for i in 0..PARTS {
             if let Some(texture) = self.textures[i].take() {
                 if !self.texture_names[i].is_empty() {
-                    (host.release_texture)(texture);
+                    (host.release_texture)(host.textures, texture);
                 }
             }
             if let Some(tags) = self.tags.as_mut() {
@@ -331,10 +336,10 @@ impl GraphicMedia<'_> {
             models.dereference(model);
         }
         if let Some(texture) = self.texture.take() {
-            (host.release_texture)(texture);
+            (host.release_texture)(host.textures, texture);
         }
         if let Some(texture) = self.shadow_texture.take() {
-            (host.release_texture)(texture);
+            (host.release_texture)(host.textures, texture);
         }
         self.visit_sounds(host.sound_unload);
     }

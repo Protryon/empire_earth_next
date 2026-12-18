@@ -240,10 +240,7 @@ pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::Tex
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
-pub fn apply_port_g_prefs() {
-    apply_port(&crate::sim_world::cell().graphics());
-}
-fn apply_port(graphics: &ee_render::renderer::system::Graphics) {
+pub(crate) fn apply_port(graphics: &ee_render::renderer::system::Graphics) {
     let s = gobj::settings_snapshot();
     crate::gamecpp::globals::set!(gCameraMaxZoom, s.mMaximumZoomOut as f32 / 100.0f32);
     sys::render_percent(graphics, s.mRenderResolution as _);

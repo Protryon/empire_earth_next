@@ -32,7 +32,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_SERVER_LOST => {
             return (c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading()) as i64
         }
-        EE_SCREENS_UG_OP_UNLOAD_MEDIA => c.ug_unload_media(),
         EE_SCREENS_UG_OP_LOBBY_OPEN => return c.ug_lobby_open() as i64,
         EE_SCREENS_UG_OP_QUIT_FLAG => c.set_quit_flag(),
         EE_SCREENS_UG_OP_CREATE_EDITOR => c.ug_create_editor(),

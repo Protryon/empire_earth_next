@@ -314,8 +314,11 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32
     rng.generate_int(lo, hi)
 }
 /// A held surface's reference given back (`surface->Dereference()`), on the graphics thread's terms.
-pub(crate) fn release_surface(surface: ee_render::ge::cppobj::HeldSurface) {
-    crate::rts::graphics::release(crate::rts::graphics::Release::Surface(surface));
+pub(crate) fn release_surface(
+    graphics: &ee_render::renderer::system::Graphics,
+    surface: ee_render::ge::cppobj::HeldSurface,
+) {
+    crate::rts::graphics::release(graphics, crate::rts::graphics::Release::Surface(surface));
 }
 
 /// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).

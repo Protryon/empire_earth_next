@@ -125,7 +125,7 @@ fn quiet_table() -> EeGfxRaster {
         camera_yaw: || 0.0,
         frame_view: || (GeViewport::default(), false),
         draw_text: |_, _, _, _, _| {},
-        load_texture: |_, _| EeGfxTexture::NONE,
+        load_texture: |_, _, _| EeGfxTexture::NONE,
         screen_line: |_, _, _, _, _, _, _| 0,
         texture_32bit: || true,
         bar_set: |_, _, _, _| {},
@@ -177,6 +177,21 @@ fn replay_keeps_typed_states_and_their_device_values() {
         assert_eq!(state.blend, Blend::Other(7, 8));
         assert_eq!(state.depth.test, Some(Compare::LessEqual));
         assert!(state.depth.write);
+    });
+}
+
+#[test]
+fn frame_texture_load_uses_the_held_library() {
+    let mut table = quiet_table();
+    table.load_texture = |library, name, _| {
+        assert_eq!(format!("{library:p}"), name);
+        EeGfxTexture::NONE
+    };
+    crate::gfx::raster::no_system::held(|system| {
+        let expected = format!("{:p}", system.renderer().media().textures.as_ref());
+        table.drawn_in(system, false, |list| {
+            let _ = list.load_texture(&expected, &Default::default());
+        });
     });
 }
 

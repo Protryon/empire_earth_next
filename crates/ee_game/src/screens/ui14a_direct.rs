@@ -674,9 +674,6 @@ pub(crate) fn uim_resume(_ui: usize) {
 pub(crate) fn ui_resume_graphics(_ui: usize) {
     crate::screens::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
-pub(crate) fn uim_change_rasterizer(_ui: usize, a: i64, b: i64) {
-    uic::ee_screens_ui_change_rasterizer(a as i32, b as i32)
-}
 /// `gUserInterface->Post(message, p1, p2)`.
 fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
     crate::screens::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void)
@@ -1134,7 +1131,7 @@ pub(crate) fn cancel_command() {
 /// height for the arrow and rechecks the target beneath the press on release.
 pub(crate) fn update_command(
     form: *mut c_void,
-    begin: Option<&std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>>,
+    begin: Option<(&crate::sim_world::WorldCell, &std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>)>,
 ) {
     use crate::iced_ui::{hud::CTL_COMMAND_UNITS, hud_model};
     use crate::screens::{command_units::gesture::Gesture, cu_direct as cu, hud_views, input_direct, obj_direct};
@@ -1147,13 +1144,19 @@ pub(crate) fn update_command(
             |a| cu::execute_fields(a, point, ee_base::input::system::keyboard_modifiers(), angle, dragged),
         );
     };
-    if let Some(camera) = begin {
+    if let Some((_owner, camera)) = begin {
         let Some(point) = cu::point_at(at) else {
             execute(None, None, false);
             return;
         };
         if drag.slot.is_none() {
-            drag = Gesture::new(CTL_COMMAND_UNITS, obj_direct::view_rect(), camera);
+            drag = Gesture::new(
+                CTL_COMMAND_UNITS,
+                obj_direct::view_rect(),
+                camera,
+                #[cfg(not(test))]
+                _owner.graphics(),
+            );
         }
         drag.begin(at, point, hud_views::selection_takes_facing());
     } else if input_direct::mouse_right_just_unpressed() {

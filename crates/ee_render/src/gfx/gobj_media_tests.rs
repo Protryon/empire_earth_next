@@ -128,9 +128,10 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
     static SOUNDS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
     static TEXTURES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
     let host = EeGfxGobjHost {
+        textures: &Default::default(),
         sound_load: |s| SOUNDS.lock().unwrap().push(s as i32),
         sound_unload: |s| SOUNDS.lock().unwrap().push(-(s as i32)),
-        load_texture: |name, _| {
+        load_texture: |_, name, _| {
             AnimatedTextureId::from_raw(match name {
                 "shared" => 1,
                 "shadow" => 2,
@@ -138,7 +139,7 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
                 _ => panic!("unexpected texture {name}"),
             })
         },
-        release_texture: |id| TEXTURES.lock().unwrap().push(id.to_raw()),
+        release_texture: |_, id| TEXTURES.lock().unwrap().push(id.to_raw()),
     };
     let load = EeGfxGobjLoad {
         collision: &ee_sim::geom::collision::CollisionStore::new(),

@@ -874,9 +874,9 @@ pub(crate) fn delete_unit(unit: usize) {
 
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
-pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
+pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics) -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
-    crate::gamecpp::ro_raster::media(|x| {
+    crate::gamecpp::ro_raster::media(graphics, |x| {
         let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "Unit Direction Model", 1);
         let (vertices, triangles) = crate::screens::command_units_calls::arrow_mesh();
         x.store_mesh(model, &vertices, &triangles);
@@ -1106,8 +1106,8 @@ pub(crate) fn mf_start_selection(call: &FormCallHead) {
 }
 
 pub(crate) fn mf_start_command(call: &FormCallHead) {
-    if let Some(session) = call.session.as_deref() {
-        crate::screens::ui14a_direct::update_command(call.o.mForm, Some(&session.camera));
+    if let (Some(owner), Some(session)) = (call.owner.or(call.scope.owner), call.session.as_deref()) {
+        crate::screens::ui14a_direct::update_command(call.o.mForm, Some((owner, &session.camera)));
     }
 }
 
@@ -1769,8 +1769,8 @@ pub(crate) fn conductor_volume() -> f32 {
 }
 
 /// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
-pub(crate) fn rasterizer_release_screen(index: u32) {
-    crate::gamecpp::app_direct_ops::release_window_on(&crate::sim_world::cell().graphics(), index);
+pub(crate) fn rasterizer_release_screen(owner: &crate::sim_world::WorldCell, index: u32) {
+    crate::gamecpp::app_direct_ops::release_window_on(&owner.graphics(), index);
 }
 
 /// `ESVERIFY_AT(result == keseOK, 252)`.

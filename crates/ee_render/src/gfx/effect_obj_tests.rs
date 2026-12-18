@@ -139,7 +139,7 @@ fn world_once() {
                 camera_yaw: || never(),
                 frame_view: || never(),
                 draw_text: |_, _, _, _, _| never(),
-                load_texture: |_, _| never(),
+                load_texture: |_, _, _| never(),
                 screen_line: |_, _, _, _, _, _, _| never(),
                 texture_32bit: || never(),
                 bar_set: |_, _, _, _| never(),

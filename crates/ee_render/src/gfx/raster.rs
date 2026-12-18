@@ -226,7 +226,8 @@ pub struct EeGfxRaster {
     /// the renderer's texture `name` (a game texture name) loaded as `load` asks, sampled with its stage (the
     /// texture manager's `LoadTexture(name, description)` and stage settings, made by the renderer: R4.5b step 5);
     /// none when its file is not found
-    pub load_texture: fn(name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture,
+    pub load_texture:
+        fn(library: &crate::renderer::textures::TextureLibrary, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture,
     /// a `GELine` from (`x0`, `y0`) to (`x1`, `y1`) on the screen, its opacity `opacity0` to `opacity1`
     /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
     pub screen_line: fn(system: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32,

@@ -168,6 +168,12 @@ pub(crate) enum Release {
     Texture(ee_render::ge::cppobj::HeldTexture),
 }
 
+impl GraphicsSignals {
+    fn owns(&self, graphics: &ee_render::renderer::system::Graphics) -> bool {
+        self.owner.as_deref().is_some_and(|owner| std::ptr::eq(owner, graphics))
+    }
+}
+
 impl Release {
     fn run(self, gx: &mut dyn ee_render::dx7::api::Gx) {
         match self {
@@ -179,14 +185,14 @@ impl Release {
 
 /// Gives `release` back: now on the graphics thread or with the graphics thread paused or not running; queued for
 /// the graphics thread's next pass while it is live.
-pub(crate) fn release(release: Release) {
+pub(crate) fn release(graphics: &ee_render::renderer::system::Graphics, release: Release) {
     if !ON_GRAPHICS_THREAD.get() {
-        if let Some(state) = live_signals() {
+        if let Some(state) = live_signals().filter(|state| state.owns(graphics)) {
             state.releases.lock().unwrap_or_else(|e| e.into_inner()).push(release);
             return;
         }
     }
-    crate::gamecpp::texture_manager::serialized(|| crate::sim_world::cell().graphics().with_gx(|gx| release.run(gx)));
+    crate::gamecpp::texture_manager::serialized(|| graphics.with_gx(|gx| release.run(gx)));
 }
 
 /// The queued releases run, under the texture manager's lock (a texture's last reference changes its manager).
@@ -1208,6 +1214,15 @@ mod tests {
         assert_eq!(c.count("frame_done"), 1);
         assert_eq!(c.count("raster_show"), 0);
         assert!(c.log.last().unwrap().starts_with("restore_surfaces("));
+    }
+
+    #[test]
+    fn a_worker_only_accepts_releases_from_its_own_display() {
+        let owner = crate::graphics_owner::start();
+        let other = crate::graphics_owner::start();
+        let worker = GraphicsSignals { owner: Some(owner.clone()), ..Default::default() };
+        assert!(worker.owns(&owner));
+        assert!(!worker.owns(&other));
     }
 
     #[test]

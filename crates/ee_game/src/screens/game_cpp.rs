@@ -835,9 +835,9 @@ shims! {
     fn mini_map_redraw_all() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all;
     fn game_window_client_origin() = tk_direct::game_window_client_origin;
     fn rasterizer_screen_count() -> u32 = input_direct::rasterizer_screen_count;
-    fn rasterizer_release_screen(index: u32) = ui15a_direct::rasterizer_release_screen;
+    fn rasterizer_release_screen(owner: &crate::sim_world::WorldCell, index: u32) = ui15a_direct::rasterizer_release_screen;
     fn delete_effect_batch_buffers() = ee_render::gfx::effect_batch::release_vertices;
-    fn rasterizer_deactivate() -> i32 = input_direct::rasterizer_deactivate;
+    fn rasterizer_deactivate(owner: &crate::sim_world::WorldCell) -> i32 = input_direct::rasterizer_deactivate;
     fn verify_rasterizer_deactivated(result: i32) = ui15a_direct::verify_rasterizer_deactivated;
     fn rasterizer_select(index: i32) = ui15a_direct::rasterizer_select;
     fn gfx_post_set_rasterizer(screen: i32) = gfx_direct::post_set_rasterizer;
@@ -1571,7 +1571,6 @@ shims! {
     fn rc_music_stop() = cpp_direct::rc_music_stop;
     fn rc_mouse_sensitivity(value: f32) = cpp_direct::rc_mouse_sensitivity;
     fn rc_left_handed(left: bool) = ee_base::input::bindings::set_mouse_left_handed;
-    fn rc_apply_port() = crate::gamecpp::preferences::apply_port_g_prefs;
     fn rc_mip_filter(mode: u32) = es_direct::rc_mip_filter;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
     fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
@@ -1914,7 +1913,6 @@ shims! {
     fn uim_show_information(main: usize, info: usize) = ui15a_direct::uim_show_information;
     fn uim_delete_dialog(dialog: usize) = tk_direct::uim_delete_dialog;
     fn uim_icon_bar_posted_clear(ui: usize) = uit_direct::uim_icon_bar_posted_clear;
-    fn uim_change_rasterizer(ui: usize, a: i64, b: i64) = ui14a_direct::uim_change_rasterizer;
     fn uim_post_event(event: usize) = es_direct::post_event;
     fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
     fn uim_motd(ui: usize, a: usize, b: usize) = str_direct::uim_motd;
@@ -1942,7 +1940,6 @@ shims! {
     fn ug_has_communications() -> bool = uit_globals::ug_has_communications;
     fn ug_is_client() -> bool = uit_globals::ug_is_client;
     fn ug_server_lost_after_loading() -> bool = ui14a_direct::ug_server_lost_after_loading;
-    fn ug_unload_media() = crate::gamecpp::startup::ee_gamecpp_startup_unload_media;
     fn ug_lobby_open() -> bool = crate::lobby::entry::lobby_open;
     fn ug_create_editor() = cpp_direct::ug_create_editor;
     fn ug_load_scendefault() -> i64 = ui15a_direct::ug_load_scendefault;

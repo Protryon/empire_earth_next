@@ -73,24 +73,33 @@ enum CaptureSurface {
 /// A tiled capture's own surface: its one reference, given back when its last holder drops it.
 struct CreatedSurface {
     held: Option<HeldSurface>,
-    give_back: fn(Option<HeldSurface>),
+    graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
+    give_back: fn(&ee_render::renderer::system::Graphics, Option<HeldSurface>),
 }
 
 impl CreatedSurface {
-    fn new(held: HeldSurface) -> Self {
-        Self { held: Some(held), give_back: |held| held.map_or((), super::release_surface) }
+    fn new(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>, held: HeldSurface) -> Self {
+        Self {
+            graphics,
+            held: Some(held),
+            give_back: |graphics, held| {
+                if let Some(held) = held {
+                    super::release_surface(graphics, held);
+                }
+            },
+        }
     }
 }
 
 impl Drop for CreatedSurface {
     fn drop(&mut self) {
-        (self.give_back)(self.held.take());
+        (self.give_back)(&self.graphics, self.held.take());
     }
 }
 
 impl CaptureSurface {
-    fn created(held: Option<HeldSurface>) -> Self {
-        held.map_or(Self::Empty, |held| Self::Created(Arc::new(CreatedSurface::new(held))))
+    fn created(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>, held: Option<HeldSurface>) -> Self {
+        held.map_or(Self::Empty, |held| Self::Created(Arc::new(CreatedSurface::new(graphics, held))))
     }
 
     /// The surface the capture reads.
@@ -324,7 +333,7 @@ pub(crate) fn render_to(
         let (result, held) =
             super::gfxops_direct::create_surface(&owner.graphics(), Some(screen as u32), &mut description);
         let result = result as i64;
-        capture.surface = CaptureSurface::created(held);
+        capture.surface = CaptureSurface::created(owner.graphics(), held);
         crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
         let fraction_x =
@@ -461,7 +470,11 @@ mod tests {
         let event = Arc::downgrade(render.done.as_ref().unwrap());
         let worker = std::thread::spawn(move || {
             render.width = 512;
-            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface { held: None, give_back: |_| {} }));
+            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface {
+                graphics: crate::graphics_owner::start(),
+                held: None,
+                give_back: |_, _| {},
+            }));
             render.complete(id);
         });
         ScreenCapture::wait(id);
@@ -478,13 +491,17 @@ mod tests {
     #[test]
     fn capture_releases_a_created_surface_once_after_the_last_reader() {
         static FREES: AtomicUsize = AtomicUsize::new(0);
-        fn release(_: Option<HeldSurface>) {
+        fn release(_: &ee_render::renderer::system::Graphics, _: Option<HeldSurface>) {
             FREES.fetch_add(1, Ordering::Relaxed);
         }
         for cancel in [false, true] {
             let id = ScreenCapture::request(512);
             let mut render = ScreenCapture::get(id).unwrap();
-            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface { held: None, give_back: release }));
+            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface {
+                graphics: crate::graphics_owner::start(),
+                held: None,
+                give_back: release,
+            }));
             if cancel {
                 ScreenCapture::remove(id);
             }

@@ -80,7 +80,10 @@ pub struct SceneReads {
 pub enum Resources {
     /// The renderer's: the built models in its tables, textures loaded by
     /// `load_texture`, the screen's 32-bit texture support.
-    Live { load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture, texture_32bit: fn() -> bool },
+    Live {
+        load_texture: fn(&crate::renderer::textures::TextureLibrary, &str, &EeGfxTextureLoad) -> EeGfxTexture,
+        texture_32bit: fn() -> bool,
+    },
     /// The tests' rasterizer's: models built in its `tables`, but neither referenced nor bounded (only logged); a
     /// loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity. A loaded model's
     /// vertices are the log's `vertices`.
@@ -538,7 +541,13 @@ impl DrawList<'_> {
     pub fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture {
         self.build(BuildOp::LoadTexture { name: name.to_owned(), load: *load });
         match self.resources {
-            Resources::Live { load_texture, .. } => load_texture(name, load),
+            Resources::Live { load_texture, .. } => {
+                let library = match self.held.as_ref().expect("live textures require a renderer") {
+                    Held::Frame(system) => system.borrow_mut().renderer().media().textures.clone(),
+                    Held::Outside(graphics) => graphics.media().textures.clone(),
+                };
+                load_texture(&library, name, load)
+            }
             #[cfg(test)]
             Resources::Log { .. } => EeGfxTexture::for_test(0x7700),
         }

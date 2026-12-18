@@ -115,7 +115,7 @@ pub fn ee_gamecpp_update_saved_games(
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
     super::world_write_lock(true);
-    super::startup::create_plane_models();
+    super::startup::create_plane_models(&owner.graphics());
     super::comm_delete(false);
     super::entry_new_server();
     if let Some(s) = super::net::global().server {

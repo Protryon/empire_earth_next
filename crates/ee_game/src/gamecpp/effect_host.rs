@@ -294,7 +294,7 @@ pub fn ee_gamecpp_fx_volcano_build(
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
     ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
     if let Some(held) = held {
-        super::release_surface(held);
+        super::release_surface(token.graphics, held);
     }
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(

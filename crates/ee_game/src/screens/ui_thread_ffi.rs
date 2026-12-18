@@ -29,6 +29,10 @@ impl UiHost for MessageHost<'_> {
     }
 
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+        if op == super::ui_thread::EE_SCREENS_UI_OP_CHANGE_RASTERIZER {
+            super::ui_calls::change_rasterizer(&mut super::game_cpp::Ffi, self.0.owner, a as i32, b as i32);
+            return 0;
+        }
         if let Ok(by_id) = crate::screens::hud_views::ById::try_from((op, [a, b, c])) {
             return crate::screens::hud_views::ui_message_by_id(by_id);
         }

@@ -41,12 +41,12 @@ fn changes_the_rasterizer() {
     let mut f = Fake::default();
     f.answer("rasterizer_screen_count", &[2, 2, 2]).answer("rasterizer_deactivate", &[0]);
     f.answer("menu_width", &[1024]).answer("menu_height", &[768]);
-    change_rasterizer(&mut f, 1, 0);
+    change_rasterizer(&mut f, &crate::sim_world::WorldCell::isolated(), 1, 0);
     let calls = f.calls();
     assert!(calls.starts_with(
         "game_window_client_origin()\nrasterizer_screen_count()\n\
-         rasterizer_release_screen(0)\nrasterizer_screen_count()\nrasterizer_release_screen(1)\nrasterizer_screen_count()\n\
-         delete_effect_batch_buffers()\nrasterizer_deactivate()\nverify_rasterizer_deactivated(0)\nrasterizer_select(1)\n\
+         rasterizer_release_screen(WorldCell { lock_ready: false, .. }, 0)\nrasterizer_screen_count()\nrasterizer_release_screen(WorldCell { lock_ready: false, .. }, 1)\nrasterizer_screen_count()\n\
+         delete_effect_batch_buffers()\nrasterizer_deactivate(WorldCell { lock_ready: false, .. })\nverify_rasterizer_deactivated(0)\nrasterizer_select(1)\n\
          gfx_post_set_rasterizer(0)\nmenu_width()\nmenu_height()\ngame_window_width()"
     ));
     assert!(calls.ends_with("change_game_screen(1024, 768, false)\nmanager_relayout_all()\nmini_map()"));

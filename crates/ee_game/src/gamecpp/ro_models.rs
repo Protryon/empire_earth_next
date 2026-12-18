@@ -9,10 +9,11 @@
 /// with the stage it asks for: the raster table's `load_texture` (R4.5b step 5 part 2: the texture manager's
 /// `LoadTexture` and stage settings made by the renderer, no GE texture). See [`load_animated`].
 pub fn load_texture(
+    library: &ee_render::renderer::textures::TextureLibrary,
     name: &str,
     load: &ee_render::gfx::raster::EeGfxTextureLoad,
 ) -> ee_render::gfx::raster::EeGfxTexture {
-    let texture = load_animated(name, load).map(ee_render::renderer::textures::MaterialTexture::current);
+    let texture = load_animated(library, name, load).map(ee_render::renderer::textures::MaterialTexture::current);
     ee_render::gfx::raster::EeGfxTexture::new(texture)
 }
 
@@ -21,25 +22,29 @@ pub fn load_texture(
 /// before and not released by all its users is the same texture (its first load decides its files), its stage set
 /// again. Each load is a use [`release_loaded`] gives back. None when its file is not found.
 pub fn load_animated(
+    library: &ee_render::renderer::textures::TextureLibrary,
     name: &str,
     load: &ee_render::gfx::raster::EeGfxTextureLoad,
 ) -> Option<ee_render::renderer::textures::AnimatedTextureId> {
     #[cfg(not(test))]
-    return live::load_animated(name, load);
+    return live::load_animated(library, name, load);
     #[cfg(test)]
     {
-        let _ = (name, load);
+        let _ = (library, name, load);
         None
     }
 }
 
 /// One use of a texture [`load_animated`] loaded given back: after its last, its name is loaded again by the next
 /// load.
-pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId) {
+pub fn release_loaded(
+    library: &ee_render::renderer::textures::TextureLibrary,
+    texture: ee_render::renderer::textures::AnimatedTextureId,
+) {
     #[cfg(not(test))]
-    crate::sim_world::cell().graphics().media().textures.animated().release_loaded(texture);
+    library.animated().release_loaded(texture);
     #[cfg(test)]
-    let _ = texture;
+    let _ = (library, texture);
 }
 
 /// The models' and the in-world 2D draws, for a caller that holds the graphics system (the raster table's replay, the
@@ -364,12 +369,14 @@ mod live {
     }
 
     /// [`super::load_animated`].
-    pub(super) fn load_animated(name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId> {
+    pub(super) fn load_animated(
+        library: &ee_render::renderer::textures::TextureLibrary,
+        name: &str,
+        load: &EeGfxTextureLoad,
+    ) -> Option<AnimatedTextureId> {
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
-        let graphics = crate::sim_world::cell().graphics();
-        let library = &graphics.media().textures;
         let used = library.animated().use_loaded(cache_name);
         if let Some(id) = used {
             library.animated().set_stage(id, stage);

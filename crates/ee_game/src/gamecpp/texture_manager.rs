@@ -207,12 +207,14 @@ pub(super) fn set_data_path() {
     }
 }
 
-pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> Option<TextureShell> {
+pub(super) fn load(
+    name: &CStr,
+    desc: &EeGeTextureDescription,
+) -> Option<(TextureShell, Arc<ee_render::renderer::system::Graphics>)> {
+    let manager = current()?;
     let mut texture = None;
-    if let Some(manager) = current() {
-        manager.apply(Update::Load(name, desc, &mut texture));
-    }
-    texture
+    manager.apply(Update::Load(name, desc, &mut texture));
+    Some((texture?, manager.graphics.clone()))
 }
 
 /// `SetTexturePack` on the live manager (a manager made later reads the settings' pack).

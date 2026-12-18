@@ -575,7 +575,7 @@ pub fn terrain_setup(
             && world_render_terrain(owner).space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
         {
-            load_cliff_textures();
+            load_cliff_textures(&g.renderer().media().textures);
         }
         let need_cliffs = crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
             && world_render_terrain(owner).space_cliff_texture_count() < 1;
@@ -606,7 +606,7 @@ pub fn terrain_setup(
 
 /// LoadCliffTextures: the space-cliff and cliff-edge textures loaded into gU4E8EF0 (16 bits with alpha and MIP
 /// levels, modulated; the renderer's: R4.5b step 5 part 2).
-fn load_cliff_textures() {
+fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) {
     let load = EeGfxTextureLoad {
         pixel_depth: 16,
         mip_levels_to_drop: 0,
@@ -625,7 +625,7 @@ fn load_cliff_textures() {
     };
     let mut textures = CLIFF_TEXTURES.lock().unwrap();
     for name in RO_CLIFF_TEXTURES {
-        textures.push(super::ro_models::load_animated(&name.to_string_lossy(), &load));
+        textures.push(super::ro_models::load_animated(library, &name.to_string_lossy(), &load));
     }
 }
 

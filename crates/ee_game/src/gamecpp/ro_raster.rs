@@ -106,8 +106,11 @@ pub fn raster_table() -> &'static EeGfxRaster {
 }
 
 /// Run a media operation outside a frame, keeping its builds and replay in the same renderer.
-pub(crate) fn media<T>(f: impl FnOnce(&mut ee_render::gfx::draw_list::DrawList) -> T) -> T {
-    crate::sim_world::cell().graphics().access(|g| RASTER.drawn_in(g, false, f))
+pub(crate) fn media<T>(
+    graphics: &ee_render::renderer::system::Graphics,
+    f: impl FnOnce(&mut ee_render::gfx::draw_list::DrawList) -> T,
+) -> T {
+    graphics.access(|g| RASTER.drawn_in(g, false, f))
 }
 
 #[cfg(test)]

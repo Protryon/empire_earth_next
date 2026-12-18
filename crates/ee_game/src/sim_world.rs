@@ -160,6 +160,9 @@ pub struct WorldCell {
     enforce_guard: AtomicBool,
 }
 
+#[cfg(test)]
+impl ee_base::seam::FakeArg for &WorldCell {}
+
 impl std::fmt::Debug for WorldCell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Formatting the UI during a callback must never borrow the arena.
