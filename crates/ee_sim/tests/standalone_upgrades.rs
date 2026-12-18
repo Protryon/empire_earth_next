@@ -195,3 +195,91 @@ fn legacy_match_sections_leave_prepared_tables_intact() {
     archive.install_progress(&mut world).unwrap();
     assert_eq!(world.upgrade(first).unwrap().total_cost, 9);
 }
+
+fn graphics(world: &mut World, media: [i32; 2]) -> [u64; 2] {
+    use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
+    let mut table = GraphicTable::default();
+    let mut data = (**world.data()).clone();
+    data.media.push(0);
+    for (id, frame_time) in media.into_iter().zip([40, 120]) {
+        let mut row =
+            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
+        row.record.fields.mMediaIndex = id;
+        row.record.fields.mFrameTimes[0] = frame_time;
+        data.media.push(table.push(row, world.collision()));
+    }
+    let handles = [data.media[1] as u64, data.media[2] as u64];
+    drop(world.shared.graphics.replace(table, |_| {}));
+    world.install_data(data.into());
+    handles
+}
+
+#[test]
+fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
+    use ee_sim::units::uc_anim::UnitGraphic;
+
+    let (mut source, [shared, private]) = fixture();
+    let [original, researched] = graphics(&mut source, [37, 37]);
+    source.upgrade_mut(shared).unwrap().links.set_media_slot(MediaSlot::Model, researched);
+    source.upgrade_mut(private).unwrap().links.set_media_slot(MediaSlot::Model, original);
+    let store = WorldStore::new(source);
+    let bytes = MatchArchive::save_with_progress(&store, &Server::default(), sections()).unwrap();
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let (mut dest, [shared, private]) = fixture();
+    let [first, second] = graphics(&mut dest, [37, 37]);
+    assert_ne!(second, researched);
+    dest.upgrade_mut(shared).unwrap().links.set_media_slot(MediaSlot::Model, first);
+    archive.install_progress(&mut dest).unwrap();
+    for seat in [player(1), player(3)] {
+        let mut unit = Unit::new(true);
+        let handle = dest.player(seat).unwrap().objects.upgrades[5];
+        assert_eq!(handle, shared);
+        unit.unit.mStats = StatsHandle::from_u64(handle);
+        let model = UnitGraphic::read(&dest, &unit).model();
+        assert_eq!(model, second);
+        assert_eq!(dest.shared.graphics.fields(model).unwrap().mFrameTimes[0], 120);
+    }
+    assert_eq!(dest.upgrade(private).unwrap().model_handle(), first);
+    assert_eq!(save(dest).unwrap(), bytes);
+}
+
+#[test]
+fn wrong_or_aliased_last_graphic_rejects_the_entire_upgrade_section() {
+    let (mut source, [a, b]) = fixture();
+    let [first, second] = graphics(&mut source, [37, 37]);
+    source.upgrade_mut(a).unwrap().total_cost = 22;
+    source.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, first);
+    source.upgrade_mut(b).unwrap().links.set_media_slot(MediaSlot::Model, second);
+    let bytes = save(source).unwrap();
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let (mut dest, [a, _]) = fixture();
+    graphics(&mut dest, [37, 38]);
+    assert_eq!(archive.install_progress(&mut dest), Err("upgrade model mismatch"));
+    let mut data = (**dest.data()).clone();
+    data.media[2] = data.media[1];
+    dest.install_data(data.into());
+    assert_eq!(archive.install_progress(&mut dest), Err("upgrade model mismatch"));
+    assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
+    assert_eq!(dest.upgrade(a).unwrap().model_handle(), 0);
+    dest.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, 97);
+    assert_eq!(save(dest), Err("unlisted upgrade model"));
+}
+
+#[test]
+fn version_one_upgrade_records_keep_the_prepared_animation() {
+    let mut bytes = save(fixture().0).unwrap();
+    let start = bytes.windows(5).position(|b| b == b"EEUP\x02").unwrap();
+    let size = u32::from_le_bytes(bytes[start - 4..start].try_into().unwrap());
+    // Two unique upgrades with no assigned model. Remove the two presence
+    // flags to reproduce the complete v1 record layout.
+    let end = start + size as usize;
+    bytes.drain(end - 2..end);
+    bytes[start - 4..start].copy_from_slice(&(size - 2).to_le_bytes());
+    bytes[start + 4] = 1;
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let (mut dest, [a, _]) = fixture();
+    let [first, _] = graphics(&mut dest, [37, 38]);
+    dest.upgrade_mut(a).unwrap().links.set_media_slot(MediaSlot::Model, first);
+    archive.install_progress(&mut dest).unwrap();
+    assert_eq!(dest.upgrade(a).unwrap().model_handle(), first);
+}
