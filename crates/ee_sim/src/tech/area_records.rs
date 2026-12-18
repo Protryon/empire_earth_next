@@ -723,19 +723,24 @@ impl AreaRecords {
             || variant.morale_bonus(),
             |asset| asset.apply(session, self),
         )?;
-        let (effect, installed) = crate::units::step::UnitStep::with_world(session, unit, |step| {
+        self.transfer_generated(session, &[], &[], Some((unit, head)))
+    }
+
+    fn install_in(
+        world: &mut crate::World,
+        unit: crate::units::step::StepUnit,
+        head: AreaEffectHead,
+    ) -> Result<(ee_base::math::types::Ge3DPoint, AreaEffectHandle), AreaEffectHandle> {
+        crate::units::step::UnitStep::with_world(world, unit, |step| {
             let effect =
                 AreaEffectHandle::from_raw(step.world.area_effects.effects.insert(head)).expect("allocated area");
             let at = step
                 .key
                 .and_then(|key| step.world.units().get(key))
-                .map(|u| crate::units::pm::position(&u.physical_model.location));
-            (effect, at.and_then(|at| Self::attach_generated(step, effect).map(|e| (at, e))))
-        });
-        if installed.is_none() {
-            self.release(session, effect);
-        }
-        installed
+                .map(|u| crate::units::pm::position(&u.physical_model.location))
+                .ok_or(effect)?;
+            Self::attach_generated(step, effect).map(|e| (at, e)).ok_or(effect)
+        })
     }
 
     fn attach_generated(
@@ -765,13 +770,40 @@ impl AreaRecords {
         items: &[AreaEffectHandle],
         keep: &[AreaEffectHandle],
     ) {
+        self.transfer_generated(owner, items, keep, None);
+    }
+
+    /// A stale owner rejects the freshly allocated reference. Begin its
+    /// teardown immediately unless delivery can still observe the record.
+    fn transfer_generated(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        items: &[AreaEffectHandle],
+        keep: &[AreaEffectHandle],
+        mut install: Option<(crate::units::step::StepUnit, AreaEffectHead)>,
+    ) -> Option<(ee_base::math::types::Ge3DPoint, AreaEffectHandle)> {
         enum Pause {
             Outputs,
+            Installed((ee_base::math::types::Ge3DPoint, AreaEffectHandle)),
             Destructor(ae::EeAreaEffectTemplateLinks, Option<crate::units::FinalRelease>),
         }
         let mut cursor = Releases { items, keep, dying: None };
         let mut pending = None;
+        let mut rejected = None;
         while let Some(pause) = owner.update(|world| loop {
+            if let Some((unit, head)) = install.take() {
+                match Self::install_in(world, unit, head) {
+                    Ok(result) => return Some(Pause::Installed(result)),
+                    Err(effect) => rejected = Some(effect),
+                }
+                if world.has_outputs() {
+                    return Some(Pause::Outputs);
+                }
+            }
+            if let Some(effect) = rejected.take() {
+                pending = Some(world.area_effects.effects.begin_release(effect.raw())?);
+                cursor.dying = Some(effect);
+            }
             // A callback queued by the caller can observe the dying record
             // after its template is released but before it loses its owner.
             let (links, unit) = if let Some(pair) = pending.take() {
@@ -789,7 +821,11 @@ impl AreaRecords {
                 return Some(Pause::Destructor(links, last));
             }
         }) {
-            let Pause::Destructor(links, last) = pause else { continue };
+            let (links, last) = match pause {
+                Pause::Installed(result) => return Some(result),
+                Pause::Outputs => continue,
+                Pause::Destructor(links, last) => (links, last),
+            };
             if let Some(last) = last {
                 #[cfg(not(test))]
                 last.finish(owner);
@@ -798,6 +834,7 @@ impl AreaRecords {
             }
             media(links, false, |asset| asset.apply(owner, self));
         }
+        None
     }
 }
 impl AreaEffects {

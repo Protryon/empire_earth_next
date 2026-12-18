@@ -392,7 +392,11 @@ impl CastAdmission {
                     // The sound and any capitol casts must see the installed position.
                     prepared.head.links.mTargetLocation = at;
                     OrderMedia::StartSound { handle }.emit(owner);
-                    super::calamity_cloak::activate(owner, caster, area, class);
+                    let activation =
+                        CastBinding::Cloak { caster, area, class, wave: super::cloak_group::Propagation::Start };
+                    let Some((_, BoundCast::Cloaked)) = activation.acquire(owner) else {
+                        unreachable!("cloak activation")
+                    };
                     true
                 } else {
                     false
@@ -759,6 +763,7 @@ impl CalamityStart {
 }
 
 enum BoundCast<'a> {
+    Cloaked,
     Prepared(PreparedCast<'a>),
     Active(usize, u32),
 }
@@ -768,8 +773,18 @@ enum BoundCast<'a> {
 /// Complete as much of the cast as possible before each such boundary.
 enum CastBinding<'a> {
     Started(PreparedCast<'a>),
+    Cloak {
+        caster: u64,
+        area: crate::ids::AreaEffectHandle,
+        class: &'a ClassSnapshot,
+        wave: super::cloak_group::Propagation,
+    },
     New(&'a CalamityStart),
-    Saved { db: &'a Calamities, class: &'a ClassSnapshot, head: Box<CalamityHead> },
+    Saved {
+        db: &'a Calamities,
+        class: &'a ClassSnapshot,
+        head: Box<CalamityHead>,
+    },
 }
 
 enum TargetBinding<'a> {
@@ -870,10 +885,11 @@ impl<'a> CastBinding<'a> {
         }
         let player = match &self {
             Self::New(start) => Some(start.order.player),
-            Self::Saved { .. } | Self::Started(_) => None,
+            Self::Saved { .. } | Self::Started(_) | Self::Cloak { .. } => None,
         };
         let mut phase = Bind::Caster(self);
         loop {
+            let mut cloak_event = None;
             let (shared, assets, next) = owner.update(|world| {
                 let shared = world.shared.clone();
                 let capture = shared.environment.calamities.recording.active();
@@ -883,6 +899,14 @@ impl<'a> CastBinding<'a> {
                         let media = match binding {
                             Self::New(start) => start.begin(world)?,
                             Self::Saved { db, class, head } => Self::begin_saved(world, db, class, head)?,
+                            Self::Cloak { caster, area, class, mut wave } => {
+                                cloak_event = super::calamity_cloak::activate(world, &mut wave, caster, area, class);
+                                if cloak_event.is_some() {
+                                    let resume = Self::Cloak { caster, area, class, wave };
+                                    return Some((shared, None, Continue(Bind::Caster(resume))));
+                                }
+                                return Some((shared, None, Break(BoundCast::Cloaked)));
+                            }
                             Self::Started(cast) => {
                                 let (handle, slot) = world.active_casts.activate_order(cast.head, cast.class);
                                 return Some((shared, None, Break(BoundCast::Active(handle, slot))));
@@ -979,11 +1003,14 @@ impl<'a> CastBinding<'a> {
                 }
                 Some((shared, assets, Break(BoundCast::Prepared(ready))))
             })?;
+            if let Some(event) = cloak_event {
+                event.deliver(owner);
+            }
             if let Some((class, player, action)) = assets {
                 class.load_assets(owner, &shared, player, action);
             }
             phase = match next {
-                Break(active @ BoundCast::Active(..)) => return Some((shared, active)),
+                Break(active @ (BoundCast::Active(..) | BoundCast::Cloaked)) => return Some((shared, active)),
                 Break(BoundCast::Prepared(mut ready)) => {
                     if let Some(CastLaunch::Sight(change, _)) = &mut ready.launch {
                         *change = change.take().and_then(|change| change.deliver(owner));
