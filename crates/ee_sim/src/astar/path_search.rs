@@ -92,14 +92,6 @@ impl EeAStarPathGoalRec {
 
 /// World data used by tile searches. The machine owns its view until its map changes.
 pub trait TileWorld: SearchSession {
-    fn map_info(&self) -> (u64, i32);
-    fn map_size(&self, map: u64) -> i32 {
-        if map == 0 {
-            0
-        } else {
-            self.map_info().1
-        }
-    }
     fn new_view(&mut self, map: u64) -> EeAStarWorldView;
     fn release_view(&mut self, _view: EeAStarWorldView) {}
     fn release_goal_unit(&mut self, unit: u64);
@@ -1232,7 +1224,25 @@ fn fresh_bounded(map: u64) -> PathSearch {
     search
 }
 
-fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
+#[derive(Clone, Copy)]
+enum BoundedMap {
+    Free,
+    Active,
+    Explicit(u64),
+}
+
+impl BoundedMap {
+    fn resolve(self, world: &crate::World) -> Option<u64> {
+        match self {
+            Self::Free => None,
+            Self::Active => Some(world.map().map_or(0, |m| m.as_handle())),
+            Self::Explicit(map) => Some(map),
+        }
+    }
+}
+
+/// Return the machine and the map selected before any cleanup callbacks.
+fn prepare(world: &mut dyn TileWorld, selection: BoundedMap) -> (u64, u64) {
     // Reuse or allocate under a single borrow. When replacing a machine,
     // keep its old slot visible to cleanup callbacks. Freeing clears it first.
     let result = PathSearch::phase(
@@ -1240,34 +1250,35 @@ fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
         |sim| {
             let searches = &mut sim.tile_searches;
             let current = searches.bounded;
-            if map.is_none() {
+            if matches!(selection, BoundedMap::Free) {
                 searches.short_lifetime = None;
                 searches.bounded = 0;
             }
             if let Some(old) = searches.machines.take(current) {
                 return Some(old);
             }
-            let mut machine = fresh_bounded(map?);
+            let mut machine = fresh_bounded(selection.resolve(sim)?);
             let h = machine.reserve_handle(sim);
             Some((h, machine))
         },
         |sim, h, s| {
+            let map = selection.resolve(sim);
             if Some(s.map) == map {
-                (Some(s), (h, None))
+                (Some(s), (h, map, None))
             } else {
-                (None, (h, Some((s, ArenaOrigin::of(sim)))))
+                (None, (h, map, Some((s, ArenaOrigin::of(sim)))))
             }
         },
     );
-    match result {
-        None => 0,
-        Some((h, None)) => h,
-        Some((_, Some((mut old, origin)))) => {
-            old.reset(world);
-            old.destroy(world);
-            map.and_then(|map| fresh_bounded(map).publish(world.session(), origin, None, |_, _| ())).unwrap_or(0)
-        }
-    }
+    let Some((handle, map, retired)) = result else { return (0, 0) };
+    let handle = if let Some((mut old, origin)) = retired {
+        old.reset(world);
+        old.destroy(world);
+        map.and_then(|map| fresh_bounded(map).publish(world.session(), origin, None, |_, _| ())).unwrap_or(0)
+    } else {
+        handle
+    };
+    (handle, map.unwrap_or(0))
 }
 
 type Tile = (i32, i32);
@@ -1283,9 +1294,20 @@ pub enum BoundedBudget {
 }
 
 pub struct MarginWindow {
-    pub bounds: EePathBounds,
+    pub map: u64,
+    pub raw_from: Tile,
     pub limit: i32,
     pub tiles: [Tile; 2],
+}
+
+impl MarginWindow {
+    fn bounds(&self, size: i32) -> EePathBounds {
+        let last = size.wrapping_sub(1);
+        let low = |v: i32| v.wrapping_sub(self.limit).max(0);
+        let high = |v: i32| v.wrapping_add(self.limit).min(last);
+        let (x, y) = self.raw_from;
+        EePathBounds { top: low(y), left: low(x), right: high(x), bottom: high(y) }
+    }
 }
 
 impl PathSearch {
@@ -1423,6 +1445,7 @@ impl ShortPath {
 /// The reusable bounded search and the tile results used to splice a path.
 pub trait Bounded {
     fn prepare_bounded(&mut self, map: u64) -> u64;
+    fn prepare_detour(&mut self) -> u64;
     fn free_bounded(&mut self);
     fn bind_bounded(
         &mut self,
@@ -1444,10 +1467,13 @@ pub trait Bounded {
 }
 impl<T: TileWorld> Bounded for T {
     fn prepare_bounded(&mut self, map: u64) -> u64 {
-        prepare(self, Some(map))
+        prepare(self, BoundedMap::Explicit(map)).0
+    }
+    fn prepare_detour(&mut self) -> u64 {
+        prepare(self, BoundedMap::Active).1
     }
     fn free_bounded(&mut self) {
-        prepare(self, None);
+        prepare(self, BoundedMap::Free);
     }
     fn bind_bounded(
         &mut self,
@@ -1468,7 +1494,7 @@ impl<T: TileWorld> Bounded for T {
             |world| world.tile_searches.take(None),
             |world, handle, mut search| {
                 if let Some(window) = &window {
-                    search.set_bounds(window.bounds);
+                    search.set_bounds(window.bounds(self.search_size(world, window.map)));
                 }
                 if let Some(modifier) = modifier {
                     search.goal.modifier = Some(modifier);
@@ -1677,9 +1703,6 @@ mod tests {
         }
     }
     impl TileWorld for Fake {
-        fn map_info(&self) -> (u64, i32) {
-            (0x5000, self.map_size as i32)
-        }
         fn search_size(&self, _: &crate::World, _: u64) -> i32 {
             self.map_size as i32
         }
@@ -1730,6 +1753,15 @@ mod tests {
         assert_ne!(replacement, original);
         assert_eq!(world.tile_searches.bounded, replacement);
         assert!(world.tile_searches.machines.get(replacement).is_some());
+    }
+
+    #[test]
+    fn margin_bounds_use_unclamped_start_and_current_extent() {
+        let window = MarginWindow { map: 17, raw_from: (-2, 8), limit: 3, tiles: [(0, 7), (4, 4)] };
+        let b = window.bounds(8);
+        assert_eq!((b.left, b.top, b.right, b.bottom), (0, 5, 1, 7));
+        let b = window.bounds(0);
+        assert_eq!((b.left, b.top, b.right, b.bottom), (0, 5, -1, -1));
     }
 
     #[test]

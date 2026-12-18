@@ -144,9 +144,6 @@ pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, b
 }
 
 impl TileWorld for PathServices<'_> {
-    fn map_info(&self) -> (u64, i32) {
-        rec::MapSource::Active(0).read(self.owner, |_, m| (m.as_handle(), m.size() as i32)).unwrap_or_default()
-    }
     fn new_view(&mut self, map: u64) -> crate::astar::world_view::EeAStarWorldView {
         crate::astar::world_view::EeAStarWorldView {
             map,
@@ -356,6 +353,7 @@ type Tile = (i32, i32);
 /// after callbacks that can move the unit or change its waypoint list.
 #[derive(Default, Debug, PartialEq)]
 pub struct PathPosition {
+    pub extent: i32,
     pub tile: Tile,
     pub location: (f32, f32),
     pub count: usize,
@@ -364,18 +362,21 @@ pub struct PathPosition {
 
 impl PathPosition {
     pub(super) fn complete(world: &mut crate::World, unit: u64) -> Self {
+        let extent = world.map().map_or(0, |map| map.size() as i32);
         let Some(row) = world.units_mut().get_by_handle_mut(unit) else { return Self::default() };
         crate::astar::pm_apply::complete_path(row);
-        Self::read(row, None)
+        Self::read(extent, Some(row), None)
     }
 
-    fn read(unit: &crate::world::Unit, points: Option<&mut Vec<EePathPoint>>) -> Self {
+    fn read(extent: i32, unit: Option<&crate::world::Unit>, points: Option<&mut Vec<EePathPoint>>) -> Self {
+        let Some(unit) = unit else { return Self { extent, ..Self::default() } };
         let path = unit.waypoints.as_deref();
         if let Some((out, list)) = points.zip(path) {
             out.extend(list.locations().iter().map(|p| EePathPoint { x: p[0], y: p[1], z: p[2] }));
         }
         let m = &unit.physical_model.location.m;
         Self {
+            extent,
             tile: (unit.rts.mTileX, unit.rts.mTileY),
             location: (m[0][3], m[1][3]),
             count: path.map_or(0, |p| p.len()),
@@ -543,8 +544,6 @@ pub trait PathUnits {
     #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64;
     fn unit_reference(&mut self, unit: u64, add: bool);
-    fn current_map(&mut self) -> u64;
-    fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
@@ -563,12 +562,6 @@ impl PathUnits for PathServices<'_> {
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
     }
-    fn current_map(&mut self) -> u64 {
-        self.map_info().0
-    }
-    fn map_extent(&mut self, map: u64) -> i32 {
-        self.map_size(map)
-    }
     fn recording(&mut self) -> bool {
         self.recording.active()
     }
@@ -576,7 +569,9 @@ impl PathUnits for PathServices<'_> {
         self.recording.commit(tag, bytes);
     }
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition {
-        rec::with_unit_in(self.owner, unit, |u| PathPosition::read(u, points)).unwrap_or_default()
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, row| {
+            PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points)
+        })
     }
     fn drop_path(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -663,7 +658,7 @@ mod tests {
         unit.waypoints = Some(path);
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut points = Vec::new();
-        let pos = PathPosition::read(world.units().get_by_handle(handle).unwrap(), Some(&mut points));
+        let pos = PathPosition::read(0, world.units().get_by_handle(handle), Some(&mut points));
         assert_eq!(points.len(), 1);
         assert_eq!((points[0].x, points[0].y, points[0].z), (3.5, 6., 0.));
         assert_eq!(pos.tile, (1, 4));

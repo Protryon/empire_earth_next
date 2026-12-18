@@ -2547,6 +2547,24 @@ impl GameWorld for QueueProbe {
 }
 
 #[test]
+fn detour_selects_terrain_in_the_machine_edit_and_refreshes_extent_with_the_walker() {
+    use crate::astar::{path_search::Bounded, pm_host::PathUnits};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let map = owner.update(movement_map);
+    let mut host = test_services(owner);
+    let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    // This owner rejects separate read calls.
+    let mut bounded = PathServices { owner: &probe, recording: host.recording.clone() };
+    assert_eq!(bounded.prepare_detour(), map);
+    assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+    assert_eq!(host.path_position(0, None).extent, 8);
+    owner.update(|world| movement_grid(world, 4));
+    assert_eq!(host.path_position(0, None).extent, 4);
+}
+
+#[test]
 fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = install_for_test();
@@ -2991,6 +3009,10 @@ impl crate::astar::path_search::Bounded for Fake {
         self.calls += 1;
         0
     }
+    fn prepare_detour(&mut self) -> u64 {
+        self.prepare_bounded(0x77);
+        0x77
+    }
     fn free_bounded(&mut self) {
         self.calls += 1;
     }
@@ -3087,14 +3109,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
     }
-    fn current_map(&mut self) -> u64 {
-        self.calls += 1;
-        0x77
-    }
-    fn map_extent(&mut self, _: u64) -> i32 {
-        self.calls += 1;
-        0
-    }
     fn recording(&mut self) -> bool {
         self.calls += 1;
         self.capture
@@ -3110,6 +3124,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
         }
         self.calls += 1;
         crate::astar::pm_host::PathPosition {
+            extent: 0,
             tile: (0, 0),
             location: self.location,
             count: self.waypoints.len(),
