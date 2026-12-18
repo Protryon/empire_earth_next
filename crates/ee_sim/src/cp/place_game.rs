@@ -169,14 +169,8 @@ impl PlaceHost for Game<'_> {
     fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
         self.cp.select(Owner::Player(self.cp.me()), pw::owned_placements_in).unwrap_or_default()
     }
-    fn own_units(&mut self) -> Vec<u64> {
-        self.cp.select(Owner::Player(self.cp.me()), players::units).unwrap_or_default()
-    }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
         crate::units::uu_ffi::player_units_of_type_in(self.cp.owner, unit_type, player_id as i32, units);
-    }
-    fn nature_units(&mut self) -> Option<Vec<u64>> {
-        self.cp.select(Owner::Slot(0), players::units)
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -528,8 +522,37 @@ impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.cp.edit_fields(f)
     }
-    fn path_region(&mut self, tiles: &[Tile]) -> u16 {
-        self.cp.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
+    fn group_resources(&mut self) -> Option<(Layout, Vec<u64>, i32)> {
+        let me = self.cp.me();
+        self.cp
+            .select(Owner::Player(me), |world, player| {
+                let layout = pw::layout_in(world, player);
+                let grid = pw::Terrain::from_world(world);
+                let resources = Owner::Slot(0)
+                    .select_in(world)
+                    .into_iter()
+                    .flat_map(|gaia| crate::world::PlayerView::from_player(gaia).units_in(world))
+                    .map(|u| (u.handle(), pw::unit_info_in(world, u)));
+                ev::resources_near_town(layout, resources, |town, unit, [x, y]| {
+                    // Keep the town lookup per eligible object, before the ring note
+                    // and its PathAreaAt captures. Only different regions need connectivity.
+                    let id = grid.path_region(&[town]);
+                    let tiles = if self.capture() {
+                        crate::units::uu_ffi::square_ring_tiles(&self.cp.session().shared.recording, x, y, 1)
+                    } else {
+                        crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+                    };
+                    id == grid.path_region(&tiles)
+                        || pw::citizen_connected(
+                            world,
+                            search_terrain(world).expect("live continent manager"),
+                            me,
+                            town,
+                            super::place_host::CitizenTarget::Unit(unit),
+                        )
+                })
+            })
+            .expect("registered player")
     }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);
