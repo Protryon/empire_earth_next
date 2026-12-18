@@ -1,7 +1,9 @@
 //! An owned view of one graphic animation. No pointer into a media table survives a host call.
+mod frames;
 use super::model_handle::ModelHandle;
 use super::model_info::ModelInfo;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+pub use frames::{frame_maps, graphic_frames};
 
 pub type Tag = (ModelHandle, u32);
 

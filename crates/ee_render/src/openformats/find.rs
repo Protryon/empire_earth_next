@@ -173,9 +173,6 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         model
     }
 
-    /// Each animation without a named model reuses the shared model. A
-    /// missing named model contributes no tags. Turrets always belong to
-    /// the shared model, and only part zero supplies the launch radius.
     pub fn geometry(&mut self, shared: &[u8], parts: [&[u8]; EE_DATA_GRAPHIC_STATES]) -> GraphicGeometry {
         self.for_graphic(shared, parts, &ee_data::tables::graphic_object_default())
     }
@@ -186,29 +183,7 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         parts: [&[u8]; EE_DATA_GRAPHIC_STATES],
         fields: &ee_data::tables::EeDataGraphicObjectFields,
     ) -> GraphicGeometry {
-        let (frames, slots) = crate::gfx::gobj_media::graphic_frames(fields, parts);
-        let mut geometry = self.model(shared, &frames[EE_DATA_GRAPHIC_STATES]);
-        for (slot, name) in parts.into_iter().enumerate() {
-            if name.is_empty() || name == shared {
-                continue;
-            }
-            // A named model is loaded on the first matching slot. Later
-            // slots with the same name share its tag arrays.
-            let first = parts.iter().position(|&part| part == name).unwrap();
-            let map = if fields.mFrameCounts[first] > 4 && fields.mSharesFrames[first] {
-                frames[slots[first] as usize].as_slice()
-            } else {
-                &[]
-            };
-            let model = self.model(name, map);
-            geometry.targets.replace_part(slot, &model.targets);
-            geometry.weapons[slot] = model.weapons[0].clone().for_separate_model(&geometry.layout);
-            geometry.weapon_counts[slot] = model.weapon_counts[0];
-            if slot == 0 {
-                geometry.initial_radius = model.initial_radius;
-            }
-        }
-        geometry
+        GraphicGeometry::assemble(shared, parts, fields, |name, frames| self.model(name, frames))
     }
 }
 
