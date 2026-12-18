@@ -337,7 +337,7 @@ mod tests {
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = warp();
         let head = CalamityHead::empty();
-        let mut step = UnitSpell::read(&owner, &class, 1, &head, false);
+        let mut step = UnitSpell::read(&owner, class, 1, &head, false);
         assert!(!begin(&mut step));
         assert_eq!(step.fields.mIntPlaceHolder2, 0);
 
@@ -370,7 +370,7 @@ mod tests {
         head.links.mTargetUnit = handle as usize;
         head.fields.mTimeAlive = 7000.;
         let class = warp();
-        let mut step = UnitSpell::read(&owner, &class, 1, &head, true);
+        let mut step = UnitSpell::read(&owner, class, 1, &head, true);
         let mut phase = Phase::Check;
         crate::app::capture::tests::recorded_on("warp transitions", world.shared.recording.clone(), |_| {
             let Some(Event::Tint(_pose)) = phase.advance(&mut world, &mut step, 7000.) else { panic!("tint") };
