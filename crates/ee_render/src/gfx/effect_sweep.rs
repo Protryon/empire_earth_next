@@ -231,7 +231,7 @@ pub fn sweep(world: &ee_sim::world::WorldRead) {
                 let count = token.session.graphic_effects.count();
                 let mut row = 0u32;
                 while row < count && rows < 2 {
-                    let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(row));
+                    let g = token.session.graphic_effects.id(row);
                     if g.is_none() || EffectKind(token.graphic(g).fields().mKind) != case.source() {
                         row += 1;
                         continue;

@@ -322,11 +322,11 @@ pub fn make_click_effect(
 ) {
     let mut at = *location;
     let graphic = if u == 0 {
-        let graphic = session.graphic_effects.get(EFFECT_CLICK_NO_UNIT as u32);
+        let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
         at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
         graphic
     } else {
-        let graphic = session.graphic_effects.get(EFFECT_CLICK_UNIT as u32);
+        let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
             crate::gamecpp::gameops_direct::un_position(
                 crate::gamecpp::records::complex_of_in(owner, u),

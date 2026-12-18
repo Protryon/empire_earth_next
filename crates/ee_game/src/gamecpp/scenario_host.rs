@@ -358,5 +358,5 @@ pub(crate) fn present_graphic(
         Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),
         Unit(id, unit) => (id, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 }),
     };
-    super::fx_world::create(graphic, site);
+    super::fx_world::create(ee_sim::world::graphic_effects::GraphicEffectId::from_handle(graphic), site);
 }

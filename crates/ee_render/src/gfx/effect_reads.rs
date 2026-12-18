@@ -230,20 +230,7 @@ impl Gobj {
     }
 }
 
-/// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GraphicEffectId(std::num::NonZeroUsize);
-
-impl GraphicEffectId {
-    /// The id of a table handle (0: none).
-    pub fn from_handle(handle: usize) -> Option<Self> {
-        std::num::NonZeroUsize::new(handle).map(GraphicEffectId)
-    }
-    /// The table handle.
-    pub fn handle(self) -> usize {
-        self.0.get()
-    }
-}
+pub use ee_sim::world::graphic_effects::GraphicEffectId;
 
 /// The handle of an optional graphic effect (0: none), as the table and the saved files take it.
 pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
@@ -267,9 +254,7 @@ impl GraphicEffect<'_> {
     }
     /// Linked effect `i` (none: unset).
     pub fn linked(self, i: usize) -> Option<GraphicEffectId> {
-        GraphicEffectId::from_handle(
-            self.1.read(graphic_handle(self.0), |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0),
-        )
+        self.1.read(self.0?.handle(), |record| record.linked_id(i))?
     }
 }
 

@@ -17,7 +17,7 @@ use ee_render::gfx::effect_obj::{
     register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectTick,
     EeGfxEffectWorld,
 };
-use ee_render::gfx::effect_reads::EeGfxObjectLayout;
+use ee_render::gfx::effect_reads::{EeGfxObjectLayout, GraphicEffectId};
 use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
@@ -376,10 +376,10 @@ pub fn ee_gamecpp_fw_save(
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
 
 /// An entry's arguments: the graphic effect, everything else zero (the C++'s `= {}`).
-fn args<'a>(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs<'a> {
+fn args<'a>(entry: EffectEntry, graphic: Option<GraphicEffectId>) -> EeGfxEffectArgs<'a> {
     EeGfxEffectArgs {
         entry,
-        graphic_effect: ee_render::gfx::effect_reads::GraphicEffectId::from_handle(graphic),
+        graphic_effect: graphic,
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
         ..Default::default()
     }
@@ -408,7 +408,7 @@ pub enum EffectSite<'a> {
 }
 
 /// The entry for the graphic effect `graphic` at `site` on the game's manager (none: nothing made).
-pub fn create(graphic: usize, site: EffectSite<'_>) -> Made {
+pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>) -> Made {
     let a = match site {
         EffectSite::Unit { unit, keeps_unit, goal_index } => {
             EeGfxEffectArgs { unit, keeps_unit, goal_index, ..args(EffectEntry::Unit, graphic) }
@@ -443,24 +443,21 @@ pub fn find(handle: u32) -> Option<ee_render::gfx::effect_obj::EffectId> {
 /// A low-detail session leaves the slot without a visual effect.
 pub(super) fn create_storm(
     shape: &ee_sim::app::storm::StormFootprint,
-    graphic: usize,
+    graphic: Option<GraphicEffectId>,
 ) -> Option<ee_render::gfx::effect_obj::EffectId> {
     let manager = current()?;
-    if graphic == 0 {
-        return None;
-    }
-    let args = weather_args(&shape.tiles, graphic);
+    let args = weather_args(&shape.tiles, Some(graphic?));
     let slot = ee_sim::world::effects::EffectHandle(shape.handle);
     let (_, made) =
         crate::sim_world::WorldScope::with_current(|scope| manager.create(scope.token(), &args, Some(slot)));
     manager.visual(made?)
 }
 
-fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs<'_> {
+fn weather_args(tiles: &[[i32; 2]], graphic: Option<GraphicEffectId>) -> EeGfxEffectArgs<'_> {
     EeGfxEffectArgs {
         tiles,
         entry: EffectEntry::Weather,
-        graphic_effect: ee_render::gfx::effect_reads::GraphicEffectId::from_handle(graphic),
+        graphic_effect: graphic,
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
         ..Default::default()
     }
@@ -511,9 +508,9 @@ mod tests {
     #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {
         let tiles = [[1, 2], [-3, 4]];
-        let a = weather_args(&tiles, 0x10);
+        let a = weather_args(&tiles, GraphicEffectId::from_handle(0x10));
         assert_eq!(a.tiles, tiles);
-        assert!(weather_args(&[], 0).tiles.is_empty());
+        assert!(weather_args(&[], None).tiles.is_empty());
         assert_eq!(a.graphic_effect, ee_render::gfx::effect_reads::GraphicEffectId::from_handle(0x10));
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit == 0 && !a.keeps_unit);

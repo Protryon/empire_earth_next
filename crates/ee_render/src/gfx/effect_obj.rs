@@ -1108,7 +1108,7 @@ impl EffectId {
         let mut loaded = EeGfxEffectLoaded::default();
         arena::with(self, |fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
         if loaded.has_graphic_effect {
-            let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(loaded.graphic_effect_id));
+            let g = token.session.graphic_effects.id(loaded.graphic_effect_id);
             let media = g.map(|g| EffectMedia::retain(token, g.handle()));
             let replaced = arena::with(self, |fx| {
                 fx.head.graphic_effect = g;

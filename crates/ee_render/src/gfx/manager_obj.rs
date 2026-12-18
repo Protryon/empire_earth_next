@@ -340,7 +340,7 @@ pub(super) fn goal_create(token: EffectScope<'_>, marker: MarkerType, player: u3
     let Some(m) = current() else { return 0 };
     let mut handle = 0u32;
     if let Some(&effect) = GOAL_EFFECTS.get(marker.index()) {
-        let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(effect));
+        let g = token.session.graphic_effects.id(effect);
         let entry = if marker == MarkerType::LINE { EffectEntry::Between } else { EffectEntry::Placed };
         let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
         if let (_, Some(made)) = m.create_in(token, &args, None) {
@@ -483,11 +483,7 @@ impl EeGfxEffectManager {
         if !unit.with_views(|views| views.source().and_then(|u| u.unit_id()) == Some(icon.source)) {
             return;
         }
-        let args = EeGfxEffectArgs {
-            unit: icon.unit,
-            graphic_effect: GraphicEffectId::from_handle(icon.graphic_effect),
-            ..Default::default()
-        };
+        let args = EeGfxEffectArgs { unit: icon.unit, graphic_effect: Some(icon.graphic_effect), ..Default::default() };
         let fields = token.graphic(args.graphic_effect).fields();
         if fields.mKind != icon.kind.0 || !icon.kind.is_area_icon() {
             return;
@@ -753,7 +749,7 @@ pub fn target_marker(world: &WorldRead, unit: u64, at: Ge3DPoint, index: u32) ->
     let token = EffectScope { models: &m.models, world, session: &resources };
     let args = EeGfxEffectArgs {
         entry: EffectEntry::UnitToPoint,
-        graphic_effect: GraphicEffectId::from_handle(resources.graphic_effects.get(index)),
+        graphic_effect: resources.graphic_effects.id(index),
         unit,
         at,
         transformation: GeTransformation { m: [[0.; 4]; 4] },

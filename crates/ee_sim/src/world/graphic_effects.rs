@@ -8,6 +8,21 @@ use std::sync::{Mutex, RwLock};
 
 pub const KINDS: usize = 0x48;
 
+/// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GraphicEffectId(std::num::NonZeroUsize);
+
+impl GraphicEffectId {
+    /// The id of a table handle (0: none).
+    pub fn from_handle(handle: usize) -> Option<Self> {
+        std::num::NonZeroUsize::new(handle).map(GraphicEffectId)
+    }
+    /// The table handle.
+    pub fn handle(self) -> usize {
+        self.0.get()
+    }
+}
+
 /// Database effect kinds can include modded values outside the stock enum.
 /// Only the first 72 kinds have a corresponding graphic media list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +50,11 @@ pub struct GraphicEffectRecord {
 }
 
 impl GraphicEffectRecord {
+    /// The optional follow-on effect resolved when the table was installed.
+    pub fn linked_id(&self, slot: usize) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(*self.linked.get(slot)?)
+    }
+
     fn from_row(row: &EffectRow) -> Box<Self> {
         Box::new(Self {
             fields: row.fields,
@@ -145,6 +165,11 @@ impl GraphicEffects {
         for handle in old.into_iter().filter(|&handle| handle != 0) {
             self.release(handle);
         }
+    }
+
+    /// The current row at this database index. Vacant and missing rows have no id.
+    pub fn id(&self, index: u32) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(self.get(index))
     }
 
     pub fn get(&self, index: u32) -> usize {
@@ -305,6 +330,31 @@ impl EffectMediaSetup<'_> {
         let pick = random.generate_int(0, (list.len() as i32).wrapping_sub(1));
         list.get(pick as usize).copied().unwrap_or(0)
     }
+}
+
+#[test]
+fn effect_ids_distinguish_database_indices_from_retained_rows() {
+    let effects = GraphicEffects::default();
+    let row = || Some(EffectRow { fields: Default::default(), object: 0, linked: [2, 1, 99] });
+    effects.replace(vec![row(), None, row()]);
+    let first = effects.id(0).unwrap();
+    let linked = effects.id(2).unwrap();
+    assert_eq!(effects.id(1), None);
+    assert_eq!(effects.id(99), None);
+    effects
+        .read(first.handle(), |record| {
+            assert_eq!(record.linked_id(0), Some(linked));
+            assert_eq!(record.linked_id(1), None);
+            assert_eq!(record.linked_id(2), None);
+            assert_eq!(record.linked_id(3), None);
+        })
+        .unwrap();
+    effects.retain(first.handle());
+    effects.replace(vec![row()]);
+    assert_ne!(effects.id(0), Some(first));
+    assert!(effects.read(first.handle(), |_| ()).is_some());
+    effects.release(first.handle());
+    assert!(effects.read(first.handle(), |_| ()).is_none());
 }
 
 #[test]
