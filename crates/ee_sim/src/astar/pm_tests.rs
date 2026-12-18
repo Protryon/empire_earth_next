@@ -1789,6 +1789,7 @@ fn unit_admission_charges_the_walker_only_after_pending_outputs() {
     let mut world = crate::World::new();
     let mut manager = PathManager::default();
     let mut walker = Box::new(crate::world::Unit::new(true));
+    walker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     walker.rts.mUnitID = 7;
     let (id, unit) = world.units_mut().insert(walker, false);
     let request = |from| PathCall::RequestUnitPath {
