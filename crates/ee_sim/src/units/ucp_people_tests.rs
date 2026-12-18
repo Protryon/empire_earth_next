@@ -589,8 +589,16 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     }
     world.shared.graphic_effects.replace(rows);
     let fx = ConversionEffects::read(&world, world.units().get_by_handle(unit));
-    let result = fx.indicator(&mut world, unit);
-    assert!(fx.show(&mut world, class, unit, result).is_some());
+    let mut setup = TowerSetup::new(unit, fx);
+    let priest = UnitQueries { unit, class };
+    // Keep the outputs queued, as a standalone caller would.
+    assert!(setup.advance(&mut world, priest).is_continue());
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mConversionEffect.mValue, u32::MAX);
+    assert!(setup.advance(&mut world, priest).is_continue());
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mCloaked, 0);
+    assert!(setup.advance(&mut world, priest).is_continue());
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mGrowTime, 0);
+    assert!(matches!(setup.advance(&mut world, priest), std::ops::ControlFlow::Break(Some(_))));
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
     let (swirl, smoke) = (fields.mCloaked, fields.mGrowTime);
     assert_ne!(swirl, 0);
