@@ -578,3 +578,26 @@ fn dialogue_goes_to_the_current_player_and_an_empty_box_to_the_others() {
     execute(&mut w, &e, true);
     assert_eq!(w.calls(), vec!["57", "58 1", "59"]);
 }
+
+#[test]
+fn missing_task_destination_does_not_evaluate_the_source() {
+    let mut w = World::new(2).object(0, &[4]);
+    let mut e = effect(1);
+    e.mObjectAction = 5;
+    e.mTaskObject = 1;
+    execute(&mut w, &e, false);
+    assert!(w.calls().is_empty());
+}
+
+#[test]
+fn member_effect_reuses_fixed_selection_and_rebuilds_when_empty() {
+    let mut w = World::new(2).object(3, &[10]).unit(10, living(1, 0, 0));
+    let mut e = effect(1);
+    e.mObjectAction = 3;
+    e.mObject = 3;
+    execute(&mut w, &e, false);
+    assert_eq!(w.calls(), ["21 10 1"]);
+    w.objects.get_mut(&3).unwrap().1.clear();
+    execute(&mut w, &e, false);
+    assert_eq!(w.calls(), ["21 10 1", "evaluate 3"]);
+}

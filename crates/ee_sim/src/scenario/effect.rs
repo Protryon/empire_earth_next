@@ -9,9 +9,9 @@ use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
 use crate::scenario::effect_types::{AiToggle, Favorite, TriggerChange};
 use crate::scenario::fields::EeScenarioEffectFields;
-use crate::scenario::host::AreaTarget;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
+use crate::scenario::object_effects::ObjectUse;
 use crate::scenario::player::SetAttribute;
 use crate::scenario::technology_effects::ComputerEffect;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
@@ -518,19 +518,10 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     h.unload_graphic(graphic);
 }
 
-/// Evaluates the object when the original did (a pick-on-map object only when dynamic or empty).
-fn evaluate_for_units<H: EffectHost>(h: &mut H, object: u32) -> bool {
-    let Some(f) = h.object(object as i32) else { return false };
-    if !f.mIsSelectOnMap && (f.mIsDynamic || count(h, object) == 0) {
-        evaluate(h, object);
-    }
-    true
-}
-
 /// Freeze (stopped, aircraft circle, gates close; disabled, not commandable or deletable) or Unfreeze the object's
 /// living units.
 fn freeze_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
-    if !evaluate_for_units(h, e.mObject) {
+    if h.prepare_object(e.mObject, ObjectUse::Members).is_none() {
         return;
     }
     use super::unit_effects::MemberEffect;
@@ -539,7 +530,7 @@ fn freeze_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, freeze: bo
 
 /// Kill (or Remove) the object's living units.
 fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) {
-    if !evaluate_for_units(h, e.mObject) {
+    if h.prepare_object(e.mObject, ObjectUse::Members).is_none() {
         return;
     }
     h.change_members(e.mObject, super::unit_effects::MemberEffect::Kill(kill));
@@ -548,10 +539,9 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
 /// Set Units Owner: the object's living units (farms last, the newest first) converted, each to a player picked from
 /// the new-owner setting (nature never).
 fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    if h.object(e.mObject as i32).is_none() {
+    if h.prepare_object(e.mObject, ObjectUse::Units).is_none() {
         return; // (the original read through a missing object)
     }
-    evaluate(h, e.mObject);
     let n = count(h, e.mObject);
     let mut units = Vec::new();
     for i in 0..n {
@@ -580,15 +570,14 @@ const DEGREE: f32 = 0.017_453_292;
 
 /// Face Object: the object's idle living units turned to `mAttributeAmount` degrees.
 fn face_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    if h.object(e.mObject as i32).is_none() {
+    if h.prepare_object(e.mObject, ObjectUse::Units).is_none() {
         return; // (the original read through a missing object)
     }
-    evaluate(h, e.mObject);
     h.face_members(e.mObject, e.mAttributeAmount as f32 * DEGREE, e.mUsesPercent);
 }
 
 /// Whether the object selects its units beyond its class and owner (any check or a parent): then it is evaluated.
-fn selects(f: &crate::scenario::fields::EeScenarioObjectFields) -> bool {
+pub(super) fn selects(f: &crate::scenario::fields::EeScenarioObjectFields) -> bool {
     f.mIsSelectOnMap
         || f.mInAreaCheck != 0
         || f.mHasAttributeCheck != 0
@@ -601,10 +590,7 @@ fn selects(f: &crate::scenario::fields::EeScenarioObjectFields) -> bool {
 
 /// Class-Name: the object's living units take the new name, or with no units each owner's upgrade of a picked type.
 fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    let Some(f) = h.object(e.mObject as i32) else { return };
-    if selects(&f) {
-        evaluate(h, e.mObject);
-    }
+    let Some(f) = h.prepare_object(e.mObject, ObjectUse::Class) else { return };
     use super::unit_effects::{RenameResult, RenameTarget};
     if h.rename(RenameTarget::Members(e.mObject)) == RenameResult::EmptySelection {
         let list = players(h, f.mOwner);
@@ -619,10 +605,9 @@ fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 
 /// Stance: explore, stop, lock or unlock (gates), patrol the town, or a behaviour.
 fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    if h.object(e.mObject as i32).is_none() {
+    if h.prepare_object(e.mObject, ObjectUse::Units).is_none() {
         return;
     }
-    evaluate(h, e.mObject);
     use super::unit_effects::Stance;
     match e.mStance {
         2 | 3 => return h.set_member_stance(e.mObject, Stance::Lock(e.mStance == 2)),
@@ -661,11 +646,15 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         amount: e.mAttributeAmount as i32,
         mode: e.mAttributeMode as i32,
     };
-    let object = h.object(e.mObject as i32);
+    let object = if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 {
+        let purpose = if e.mAttribute < ATTRIBUTE_CLASS_FIRST { ObjectUse::Units } else { ObjectUse::Class };
+        h.prepare_object(e.mObject, purpose)
+    } else {
+        None
+    };
     match object {
-        Some(f) if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 => {
+        Some(f) => {
             if e.mAttribute < ATTRIBUTE_CLASS_FIRST {
-                evaluate(h, e.mObject);
                 h.change_unit_attribute(
                     AttributeTargets::Members { object: e.mObject, selected: f.mIsSelectOnMap },
                     change,
@@ -682,7 +671,6 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     }
                 }
             } else {
-                evaluate(h, e.mObject);
                 let n = count(h, e.mObject);
                 for i in 0..n {
                     let id = unit_at(h, e.mObject, i);

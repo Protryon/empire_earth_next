@@ -216,13 +216,6 @@ pub mod game {
         }
     }
 
-    pub(crate) fn host_object(
-        scene: v::ScenarioContext<'_>,
-        index: i32,
-    ) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        scene.records(|records| records.current_lists().object(index as u32 as usize).map(|o| o.mFields))
-    }
-
     fn host<'a>(ctx: &'a mut EeScenarioHostContext, scene: v::ScenarioContext<'a>) -> EeScenarioHost<'a> {
         EeScenarioHost { ctx: crate::scenario::host::ScenarioHostTarget::Host(ctx), scene }
     }

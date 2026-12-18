@@ -88,10 +88,9 @@ enum Next {
 /// Task-Object: the object's living units dealt round-robin to the task object's units, grouped per player.
 pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let (object, task) = (e.mObject, e.mTaskObject);
-    if h.object(object as i32).is_none() || h.object(task as i32).is_none() {
+    if h.prepare_object(object, super::object_effects::ObjectUse::Task(task)).is_none() {
         return;
     }
-    evaluate(h, object);
     evaluate(h, task);
     let ta = e.mTaskAction;
     let TaskBatch { sources, targets } = h.prepare_task(object, TaskDestination::Object(task));

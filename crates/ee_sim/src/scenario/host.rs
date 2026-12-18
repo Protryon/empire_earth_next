@@ -157,10 +157,14 @@ pub trait Host {
         })
     }
     #[cfg(not(test))]
-    fn target_area(&mut self, index: u32, source: Option<u32>) -> Option<AreaTarget>;
+    fn target_area(&mut self, _index: u32, _source: Option<u32>) -> Option<AreaTarget> {
+        None
+    }
 
     #[cfg(not(test))]
-    fn area_center(&mut self, index: u32) -> Option<super::area::AreaCenter>;
+    fn area_center(&mut self, _index: u32) -> Option<super::area::AreaCenter> {
+        None
+    }
     #[cfg(test)]
     fn area_center(&mut self, index: u32) -> Option<super::area::AreaCenter> {
         (self.area_state(index) == Some((false, false)))
@@ -184,6 +188,7 @@ pub trait Host {
     fn record(&mut self, _tag: super::effect_trace::Trace, _args: &[i64]) -> i64 {
         0
     }
+    #[cfg(test)]
     /// `GetScenarioObject(index)`'s numbers, `None` for no object.
     fn object(&mut self, _index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         None
@@ -351,8 +356,5 @@ impl Host for EeScenarioHost<'_> {
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         self.scene.records(|records| records.saved(id).effect())
-    }
-    fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        crate::scenario::entry::host_object(self.scene, index)
     }
 }
