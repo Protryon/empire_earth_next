@@ -1049,6 +1049,7 @@ pub trait GraphMachines {
     fn release_graph(&mut self, h: u64);
     #[cfg(test)]
     fn start_graph(&mut self, h: u64, args: GraphStart, requested: i64) -> ([Tile; 2], GraphBudget);
+    #[cfg(test)]
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool;
 }
 impl<T: GraphWorld> GraphMachines for T {
@@ -1133,6 +1134,7 @@ impl<T: GraphWorld> GraphMachines for T {
         })
         .unwrap_or((args.tiles, GraphBudget::Fixed(0)))
     }
+    #[cfg(test)]
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool {
         match GraphSearch::phase(
             self.session(),
