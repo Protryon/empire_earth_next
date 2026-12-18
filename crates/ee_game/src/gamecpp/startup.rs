@@ -660,6 +660,11 @@ pub fn initialize_runtime(owner: &'static crate::sim_world::WorldCell, sim_world
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
 pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let screen = screen();
+    let r = super::rast::rast_on(screen as u32);
+    owner.graphics().with_gx(|gx| {
+        r.clear_black_on(gx, &window_rect(&[0.0, 0.0], &[640.0, 480.0]));
+        r.show_scene_on(gx);
+    });
     super::window_os_op(1);
     if let Some(m) = ee_base::input::system::mouse() {
         m.resume();
@@ -667,11 +672,6 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
     if let Some(k) = ee_base::input::system::keyboard() {
         k.resume();
     }
-    let r = super::rast::rast_on(screen as u32);
-    owner.graphics().with_gx(|gx| {
-        r.clear_black_on(gx, &window_rect(&[0.0, 0.0], &[640.0, 480.0]));
-        r.show_scene_on(gx);
-    });
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
     let size = [super::posix_main::menu_width() as u32, super::posix_main::menu_height() as u32];
     change_screen(owner, size, false, sim_world);
