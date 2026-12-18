@@ -38,6 +38,8 @@ const DIAMOND: &[u8] = b"EETM\x04";
 // Version 5 adds a sparse image block after the optional sight counts.
 // Flags 0, 1 and 2 indicate placement, sight and diamond layout respectively.
 const IMAGES: &[u8] = b"EETM\x05";
+// Version 6 pairs each nonzero image media ID with its catalog slot.
+const IMAGE_GRAPHICS: &[u8] = b"EETM\x06";
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// The grid is decoded before installation. Region indices bind to new
@@ -587,6 +589,9 @@ impl<'a> TerrainArchive<'a> {
             }
         }
         if has_images {
+            if images.has_graphics() {
+                out[..IMAGES.len()].copy_from_slice(IMAGE_GRAPHICS);
+            }
             images.finish(world, &mut out)?;
         }
         Ok(out)
@@ -608,10 +613,12 @@ impl<'a> TerrainArchive<'a> {
 
     fn decode_grid(bytes: &'a [u8], units: Option<&UnitArchive>) -> Result<Self> {
         let placement = units.and_then(UnitArchive::placement_dimensions);
-        let has_images = bytes.starts_with(IMAGES);
+        let graphics = bytes.starts_with(IMAGE_GRAPHICS);
+        let has_images = graphics || bytes.starts_with(IMAGES);
         let mut diamond = bytes.starts_with(DIAMOND);
         let (mut input, region_size, occupied, sight) = if let Some(payload) = bytes
-            .strip_prefix(IMAGES)
+            .strip_prefix(IMAGE_GRAPHICS)
+            .or_else(|| bytes.strip_prefix(IMAGES))
             .or_else(|| bytes.strip_prefix(DIAMOND))
             .or_else(|| bytes.strip_prefix(SIGHT))
             .or_else(|| bytes.strip_prefix(SPATIAL))
@@ -736,7 +743,7 @@ impl<'a> TerrainArchive<'a> {
         }
         let images = if has_images {
             let units = units.ok_or("terrain images require units")?;
-            images::Images::read(&mut Reader(input.bytes()?), map.fields.mNextTile, units)?
+            images::Images::read(&mut Reader(input.bytes()?), map.fields.mNextTile, units, graphics)?
         } else {
             images::Images::default()
         };
@@ -768,7 +775,7 @@ impl<'a> TerrainArchive<'a> {
         self.install_grid(world).map(|(grid, _)| grid)
     }
 
-    fn install_grid(self, world: &mut World) -> Result<(Arc<EeAStarCmRecord>, images::Images)> {
+    fn install_grid(mut self, world: &mut World) -> Result<(Arc<EeAStarCmRecord>, images::Images)> {
         if WorldView::from_world(world).is_some()
             || world.map().is_some()
             || world.images().next().is_some()
@@ -778,6 +785,7 @@ impl<'a> TerrainArchive<'a> {
         {
             return Err("terrain destination already in use");
         }
+        self.images.bind_graphics(world)?;
         world.install_map(self.map);
         let mut terrain = EeAStarCmRecord::new();
         let result =
