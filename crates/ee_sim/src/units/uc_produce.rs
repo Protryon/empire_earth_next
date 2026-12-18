@@ -182,7 +182,7 @@ pub struct ProductionSite {
     human: bool,
 }
 
-pub enum PlacementSite {
+pub enum ProductPlacement {
     Ground(ProductionSite),
     Docked(bool),
 }
@@ -372,7 +372,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
         made: u64,
         orientation: ([f32; 3], bool),
         placement: &mut [[f32; 4]; 4],
-    ) -> PlacementSite;
+    ) -> ProductPlacement;
     fn creation_sound(&mut self, producer: u64, created: u64);
     fn next_order(&mut self, producer: u64, slot: (usize, usize), created: u64) -> Option<Inheritance>;
     fn inherit_build_target(&mut self, created: u64, target: u64);
@@ -418,7 +418,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             let site = h.production_site(producer, made);
             let domains = i64::from(site.domains);
             if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) != 0 {
-                PlacementSite::Docked(h.dock_ship_placement(
+                ProductPlacement::Docked(h.dock_ship_placement(
                     goal_point,
                     made,
                     unit,
@@ -427,12 +427,12 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                     &mut placement,
                 ))
             } else {
-                PlacementSite::Ground(site)
+                ProductPlacement::Ground(site)
             }
         };
         let placed = match site {
-            PlacementSite::Docked(placed) => placed,
-            PlacementSite::Ground(site) => {
+            ProductPlacement::Docked(placed) => placed,
+            ProductPlacement::Ground(site) => {
                 let [x, y] = site.tile.map(|v| v as u32);
                 let find = FindPlacement {
                     point: goal_point,
@@ -557,15 +557,15 @@ pub(crate) mod game {
             made: u64,
             (point, face): ([f32; 3], bool),
             placement: &mut [[f32; 4]; 4],
-        ) -> PlacementSite {
+        ) -> ProductPlacement {
             use crate::units::eu_more::UnitRecords;
             self.records.records(|world| {
                 let site = ProductionSite::read(world, producer, made);
                 let domains = i64::from(site.domains);
                 if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) == 0 {
-                    return PlacementSite::Ground(site);
+                    return ProductPlacement::Ground(site);
                 }
-                PlacementSite::Docked(crate::units::uu_ffi::dock_ship_placement_in(
+                ProductPlacement::Docked(crate::units::uu_ffi::dock_ship_placement_in(
                     world,
                     point,
                     (made, producer.unit),
