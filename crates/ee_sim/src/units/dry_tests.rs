@@ -207,13 +207,29 @@ fn interleaved_cases_keep_their_draws_and_logs_separate() {
 }
 
 #[test]
+fn preview_skips_live_production_and_stops_after_a_duplicate_capitol() {
+    use crate::units::commands::EE_UNIT_TYPE_CAPITOL;
+    use crate::units::host::BuildingRequest;
+    let mut h = dry(&[42]);
+    h.game.capitols = 1;
+    h.game.tech_classes.insert(8, EE_UNIT_TYPE_CAPITOL);
+    let order = BuildingRequest::Group(h.selection());
+    assert!(h.building_technology(player(), 8, order).is_none());
+    assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols]);
+    h.game.capitols = 0;
+    h.game.produce = false;
+    assert_eq!(h.building_technology(player(), 8, order), Some((42, EE_UNIT_TYPE_CAPITOL, 0)));
+    assert_eq!(h.game.calls, vec![Call::TechClass(8), Call::Capitols, Call::TechClass(8), Call::Capitols]);
+}
+
+#[test]
 fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     use crate::units::commands::EE_UNIT_TYPE_CAPITOL;
     let mut h = dry(&[]);
     h.game.capitols = 2;
     h.game.tech_classes.insert(8, EE_UNIT_TYPE_CAPITOL);
     assert_eq!(
-        h.building_technology(player(), 8, crate::units::host::OrderMember::Unit(42)),
+        h.building_technology(player(), 8, crate::units::host::BuildingRequest::Preview(42)),
         Some((42, EE_UNIT_TYPE_CAPITOL, 2))
     );
     h.game.object_hp.insert(42, 1);

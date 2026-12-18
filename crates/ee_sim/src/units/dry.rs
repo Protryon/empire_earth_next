@@ -389,6 +389,12 @@ impl SweepReads for crate::units::host::tests::MockHost {
 }
 
 impl<'s, G: SweepReads> DryHost<'s, G> {
+    fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
+        // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
+        // capture's TCST records, which the sweep must not add)
+        self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology as u32]);
+        true
+    }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         // no draw: the answers walk the range
         let answer = if high >= low {
@@ -719,10 +725,11 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         &mut self,
         player: HostRef,
         technology: i32,
-        builder: super::host::OrderMember,
+        builder: super::host::BuildingRequest,
     ) -> Option<(u32, i32, i32)> {
-        let unit = builder.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
-        let choice = self.game.building_technology(player, technology, super::host::OrderMember::Unit(unit));
+        use super::host::BuildingRequest;
+        let unit = builder.first(|group| self.groups[tag(group)].first().copied())?;
+        let choice = self.game.building_technology(player, technology, BuildingRequest::Preview(unit));
         let pid = self.game.pid(self.inputs, player);
         self.log(&[
             TECH_CLASS,
@@ -734,13 +741,13 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         if let Some((_, crate::units::commands::EE_UNIT_TYPE_CAPITOL, n)) = choice {
             self.log(&[CAPITOLS, pid, n as u32]);
         }
+        let (_, class, capitols) = choice?;
+        if matches!(builder, BuildingRequest::Group(_))
+            && (BuildingRequest::blocked(class, capitols) || !self.can_produce(player, technology))
+        {
+            return None;
+        }
         choice
-    }
-    fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
-        // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
-        // capture's TCST records, which the sweep must not add)
-        self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology as u32]);
-        true
     }
     fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
         let r = self.game.can_place_on_tile(player, unit_type, x, y);
