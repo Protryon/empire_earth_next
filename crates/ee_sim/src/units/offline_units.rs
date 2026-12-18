@@ -117,6 +117,8 @@ const POOL: u32 = u32::from_le_bytes(*b"EEUB");
 const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
 // EEUD adds sparse status rows including optional morale and calamity fields.
 const STATUS: u32 = u32::from_le_bytes(*b"EEUD");
+// EEUE separates tile-only actors from the x chain and permits multi-tile footprints.
+const FOOTPRINTS: u32 = u32::from_le_bytes(*b"EEUE");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 const WITH_FLIGHT: u8 = 128;
@@ -270,6 +272,7 @@ impl UnitArchive {
         let mut extra = BTreeMap::new();
         let mut rows = BTreeMap::new();
         let mut placed = std::collections::BTreeSet::new();
+        let mut tile_only = Vec::new();
         for (key, entry) in world.units().entries() {
             if roster_only && Self::detached(world, entry) {
                 continue;
@@ -290,25 +293,23 @@ impl UnitArchive {
             {
                 return Err("inconsistent unit ID");
             }
-            let holders = if u.tile_node.is_some() {
+            if u.tile_node.is_some() {
                 if r.mTileNode != TileNodeHandle::from_u64(key.to_raw()) {
                     return Err("inconsistent unit node");
                 }
                 placed.insert(id);
-                if let Some(pos) = r.mTile {
-                    if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
-                        return Err("inconsistent unit tile");
-                    }
-                    2 // roster plus exactly one tile
-                } else {
-                    1 // the x chain itself does not retain a unit
-                }
-            } else if r.mTileNode.is_none() && r.mTile.is_none() {
-                1
-            } else {
+            } else if r.mTileNode.is_some() {
                 return Err("unattached unit node");
-            };
-            let holders = (holders + retained.get(&id).copied().unwrap_or_default())
+            } else if r.mTile.is_some() {
+                tile_only.push(id);
+            }
+            if let Some(pos) = r.mTile {
+                if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
+                    return Err("inconsistent unit tile");
+                }
+            }
+            // The x chain borrows the unit. Every occupied tile retains it.
+            let holders = (1 + retained.get(&id).copied().unwrap_or_default())
                 .checked_add(turn_holds.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
@@ -431,14 +432,23 @@ impl UnitArchive {
                 *count = count.checked_sub(1).ok_or("missing patrol target reference")?;
             }
         }
+        let placement = Placement::capture(world, ids, placed, tile_only, player.is_none())?;
+        if let Some(order) = &placement {
+            for id in order.tile_holders() {
+                let (count, _) = extra.get_mut(&id).ok_or("missing tile reference")?;
+                *count = count.checked_sub(1).ok_or("missing tile reference")?;
+            }
+        }
         queued.check_counts(world, ids, &selections, extra)?;
-        let placement = Placement::capture(world, ids, placed, player.is_none())?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         if roster_only {
             archive.check_counts(world)?;
         }
         archive.validate()?;
+        if let Some(order) = &archive.placement {
+            order.check_footprints(world, &archive.rows)?;
+        }
         archive.flight_controls(world, false)?;
         Ok(archive)
     }
@@ -773,7 +783,9 @@ impl UnitArchive {
         }
         // Preserve the original format byte for byte on ordinary rosters.
         let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
-        file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_untiled) {
+        file.write_u32(if self.placement.as_ref().is_some_and(Placement::needs_footprints) {
+            FOOTPRINTS
+        } else if self.placement.as_ref().is_some_and(Placement::has_untiled) {
             CHAIN
         } else if self.placement.is_some() {
             PLACED
@@ -862,7 +874,7 @@ impl UnitArchive {
         let (mixed, placed) = match version {
             MAGIC => (false, false),
             MIXED => (true, false),
-            PLACED | CHAIN => (true, true),
+            PLACED | CHAIN | FOOTPRINTS => (true, true),
             _ => return Err("unknown unit archive"),
         };
         let scope = file.read_u8().map_err(|_| "missing unit scope")?;
@@ -893,7 +905,7 @@ impl UnitArchive {
             rows.insert(id, row);
         }
         let placement = if placed {
-            Some(Placement::read(&mut file, rows.len(), version == CHAIN).map_err(|_| "invalid placement")?)
+            Some(Placement::read(&mut file, rows.len(), version).map_err(|_| "invalid placement")?)
         } else {
             None
         };

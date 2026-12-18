@@ -42,6 +42,14 @@ fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
     }
 }
 
+/// Tile links made by begin_tiles. A zero-sized footprint still occupies its origin.
+pub(super) fn footprint_size(class: &crate::world::UnitClass) -> i32 {
+    match tile_placement(class_kinds_of(class.fields.mCategory), true) {
+        TilePlacement::Footprint | TilePlacement::Resource | TilePlacement::Ambient => class.fields.mTileSize.max(1),
+        TilePlacement::Base | TilePlacement::OwnTile | TilePlacement::Submerged => 1,
+    }
+}
+
 pub(super) fn priest_media(kinds: u64) -> bool {
     use crate::units::kinds::*;
     kinds & (EE_CLASS_KIND_BUILDING_PRIEST | EE_CLASS_KIND_BASIC_PRIEST) != 0

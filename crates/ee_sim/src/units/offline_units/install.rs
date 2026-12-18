@@ -69,6 +69,7 @@ impl UnitArchive {
         }
         if let Some(order) = &self.placement {
             order.check_empty(world)?;
+            order.check_footprints(world, &self.rows)?;
         }
         // Validation at capture/decode has already ruled out cycles and
         // cross-seat links. Require a single fully indexed chain per owner,
