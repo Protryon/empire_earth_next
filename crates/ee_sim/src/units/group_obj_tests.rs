@@ -198,21 +198,11 @@ impl GroupHost for World {
         }
         self.update_world(|world| first_active_release(world, group))
     }
-    fn plan_removal(&mut self, group: G, source: RemovalSource<'_>) -> Option<(usize, Removal)> {
-        let plan = self.inspect(|world, records| source.prepare(world, records, group))?;
-        if let Some(unit) = plan.1.hold() {
-            self.reference_unit(unit);
-        }
-        Some(plan)
-    }
-    fn finish_removal(&self, removal: RemoveMember) -> u64 {
-        self.update_world(|world| {
-            if removal.erase(world) {
-                let flags = removal.remaining_flags(world, self);
-                removal.publish_flags(world, flags);
-            }
-            removal.previous(self)
-        })
+    fn remove_member(&mut self, group: G, source: RemovalSource<'_>) -> Option<usize> {
+        let held = matches!(source, RemovalSource::Held(_));
+        let (index, removal) = self.inspect(|world, records| source.prepare(world, records, group))?;
+        removal.replay(self, held);
+        Some(index)
     }
     fn add_members(&mut self, target: GroupSource, batch: MemberBatch) {
         let group = target.resolve(self);
