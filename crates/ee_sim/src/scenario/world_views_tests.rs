@@ -744,3 +744,32 @@ fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture()
     world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mOwner = 5;
     assert!(matches!(start(&mut world, None).boundary, Boundary::Owners { from_parent: false, choice: 5 }));
 }
+
+#[test]
+fn task_area_requires_a_live_source_before_refreshing_tiles() {
+    use crate::scenario::{
+        host::{AreaRequest, AreaTarget},
+        lists::ScenarioElementKind::{Areas, Objects},
+        trigger_members::OfflineTrigger,
+    };
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let area = store.new_element(Areas);
+    let object = store.new_element(Objects);
+    let lists = &mut store.manager_mut(manager).unwrap().lists;
+    lists.list_mut(Areas).push(area);
+    lists.list_mut(Objects).push(object);
+    let query = |world: &mut crate::World, source| {
+        let mut phase = ScenarioEdit::new(world, None);
+        phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
+        phase.area_target(0, AreaRequest::Task(source), None)
+    };
+    let anchor = &mut world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mAnchor;
+    anchor.mX = -1;
+    anchor.mY = 3;
+    assert!(query(&mut world, 1).is_none());
+    assert!(matches!(query(&mut world, 0), Some((AreaTarget::OffMap, None))));
+    world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mAnchor.mX = -10000;
+    assert!(matches!(query(&mut world, 0), Some((AreaTarget::Unset, None))));
+}

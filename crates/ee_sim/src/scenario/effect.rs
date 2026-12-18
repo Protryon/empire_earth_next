@@ -9,9 +9,9 @@ use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
 use crate::scenario::effect_types::{AiToggle, Favorite, TriggerChange};
 use crate::scenario::fields::EeScenarioEffectFields;
+use crate::scenario::host::AreaTarget;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::placement::TileQuery;
 use crate::scenario::player::SetAttribute;
 use crate::scenario::technology_effects::ComputerEffect;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
@@ -219,16 +219,6 @@ pub(crate) fn unit_at<H: EffectHost>(h: &mut H, object: u32, i: u32) -> i64 {
 /// A missing object never satisfies the check.
 pub(crate) fn evaluate<H: EffectHost>(h: &mut H, object: u32) -> bool {
     h.evaluate_object(object).unwrap_or(false)
-}
-
-/// `GetArea(area)`: `None` for no area, else (unset, off the map).
-pub(crate) fn area_state<H: EffectHost>(h: &mut H, area: u32) -> Option<(bool, bool)> {
-    h.area_state(area)
-}
-
-/// Whether area `area` exists, is set and is on the map.
-pub(crate) fn area_usable<H: EffectHost>(h: &mut H, area: u32) -> bool {
-    area_state(h, area) == Some((false, false))
 }
 
 /// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
@@ -473,10 +463,8 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
             h.cast_immediate(kind, ImmediateCast::At { tile: [0, 0], destination: CastTarget::Global });
         }
         EE_CALAMITY_TARGET_LOCATION => {
-            let area = area_state(h, e.mPlaceArea);
-            if e.mUsesPlaceArea && area.is_some() {
-                if area == Some((false, false)) {
-                    let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
+            if e.mUsesPlaceArea {
+                if let Some(AreaTarget::Tiles(mut tiles)) = h.target_area(e.mPlaceArea, None) {
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
                         h.cast_immediate(
@@ -485,7 +473,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                         );
                     }
                 }
-            } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) {
+            } else if object_exists(h) && evaluate(h, object) {
                 h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Location });
             }
         }
@@ -493,9 +481,10 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
             if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object) {
                 h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Unit });
             }
-            if e.mUsesPlaceArea && area_usable(h, e.mPlaceArea) {
-                let tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
-                h.cast_immediate(kind, ImmediateCast::Area(tiles));
+            if e.mUsesPlaceArea {
+                if let Some(AreaTarget::Tiles(tiles)) = h.target_area(e.mPlaceArea, None) {
+                    h.cast_immediate(kind, ImmediateCast::Area(tiles));
+                }
             }
         }
         _ => {}
@@ -507,8 +496,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let Some((graphic, kind)) = h.load_graphic(e.mPlacedEffect) else { return };
     if e.mUsesPlaceArea {
-        if area_usable(h, e.mPlaceArea) {
-            let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
+        if let Some(AreaTarget::Tiles(mut tiles)) = h.target_area(e.mPlaceArea, None) {
             if kind == GraphicKind::Weather {
                 let tiles: Vec<_> = tiles.into_iter().map(|(x, y)| [x, y]).collect();
                 h.weather(graphic, &tiles);

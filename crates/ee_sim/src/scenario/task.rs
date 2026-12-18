@@ -10,7 +10,6 @@ use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::group_orders::{GroupFinish, TaskBatch, TaskDestination};
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::placement::TileQuery;
 use crate::scenario::transport_orders::LoadPreparation;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 
@@ -280,11 +279,10 @@ fn load_units_follow<H: EffectHost>(h: &mut H) {
 /// calamity); off-map units placed in the area; with the area unset, every unit taken off the map.
 pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let (object, area) = (e.mObject, e.mTaskArea);
-    let state = area_state(h, area);
-    if let (Some(_), Some((unset, off))) = (h.object(object as i32), state) {
+    if let Some(destination) = h.target_area(area, Some(object)) {
+        let unset = matches!(destination, AreaTarget::Unset);
         let mut target = (0.0, 0.0);
-        if !unset && !off {
-            let tiles = h.tiles(TileQuery::Area(area as i32));
+        if let AreaTarget::Tiles(tiles) = destination {
             // an area with no tiles (anchored to a unit that is gone) has no destination
             if tiles.is_empty() {
                 return;
@@ -302,7 +300,7 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) 
         let (tx, ty) = target;
         let (ix, iy) = (tx as i64 as i32, ty as i64 as i32);
         for (p, units) in per.iter().enumerate() {
-            if unset || area_state(h, area).is_some_and(|s| s.1) {
+            if unset || h.read(ScenarioRead::AreaOffMap(area)) != 0 {
                 break;
             }
             if units.is_empty() {
