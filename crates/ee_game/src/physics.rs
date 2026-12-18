@@ -1139,7 +1139,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     let view = frame.world;
     // The log can open on this tick. Sample its state after advancing it.
     let game_log = object(p).shared.log.clone();
-    crate::game_log::ee_game_log_tick(frame.owner, &game_log, tick_log.time(), &view);
+    crate::game_log::ee_game_log_tick(frame.owner, &game_log, &tick_log, &view);
     let (completion, ai_tick) = tick_log.after_log(game_log.is_open(), &object(p).members.mInputMessagesProcessed);
     #[cfg(test)]
     let _ = ai_tick;

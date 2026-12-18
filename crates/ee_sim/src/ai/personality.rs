@@ -84,15 +84,18 @@ impl Warnings {
 
 impl super::Session {
     /// Resolve configured names once after database startup. Emit warnings only after initialization.
-    pub fn switches(&self) -> Settings<'_> {
+    pub(crate) fn switches_for(&self, data: std::sync::Arc<ee_data::tables::SimulationData>) -> Settings<'_> {
         let mut warnings = Warnings::default();
-        let settings = self.resolve_switches(&mut warnings);
+        let settings = self.resolve_switches(data, &mut warnings);
         warnings.report();
         settings
     }
 
-    pub(crate) fn resolve_switches(&self, warnings: &mut Warnings) -> Settings<'_> {
-        let data = self.data();
+    pub(crate) fn resolve_switches(
+        &self,
+        data: std::sync::Arc<ee_data::tables::SimulationData>,
+        warnings: &mut Warnings,
+    ) -> Settings<'_> {
         let switches = self.switches.get_or_init(|| {
             let inputs = self.inputs();
             switches::parse(
@@ -359,8 +362,8 @@ mod tests {
         let session = crate::ai::Session::default();
         session.configure(crate::ai::Inputs { personalities: Some("missing0,missing1".into()), ..Default::default() });
         let mut warnings = Warnings::default();
-        session.resolve_switches(&mut warnings);
-        session.resolve_switches(&mut warnings);
+        session.resolve_switches(session.shared.data(), &mut warnings);
+        session.resolve_switches(session.shared.data(), &mut warnings);
         assert_eq!(warnings.0.len(), 2);
         assert!(warnings.0[0].contains("missing0"));
         assert!(warnings.0[1].contains("missing1"));
@@ -369,7 +372,7 @@ mod tests {
     #[test]
     fn the_switches_follow_the_default_rules_without_experiments() {
         let session = crate::ai::Session::default();
-        let settings = session.switches();
+        let settings = session.switches_for(Default::default());
         let p = settings.rule(2);
         assert_eq!(settings.militia_on(2), p.militia);
         assert_eq!(settings.stone_peace_on(2), !p.stone_attacks);
@@ -398,8 +401,8 @@ mod tests {
         };
         let first = make("first", 1);
         let other = make("other", 4);
-        let a = first.ai_session().switches();
-        let b = other.ai_session().switches();
+        let a = first.ai_session().switches_for(first.data().clone());
+        let b = other.ai_session().switches_for(other.data().clone());
         assert_eq!(a.rule(1).id, b"first");
         assert_eq!(b.rule(1).id, b"other");
         assert_eq!(a.cheats(1, 0), 1);
@@ -415,7 +418,7 @@ mod tests {
             cheats: Some("none/all".into()),
             ..Default::default()
         });
-        let local = configured.switches();
+        let local = configured.switches_for(configured.shared.data());
         assert!(!local.demand_split_on(1));
         assert!(local.demand_split_on(2));
         assert_eq!(local.stone_span(1), 22.0);
@@ -423,6 +426,6 @@ mod tests {
         assert_eq!(local.experiment_names(4), c",nomilitia,stone30,");
         assert_eq!(local.switches.cheats, [0, switches::CHEAT_ALL]);
         let other = crate::ai::Session::default();
-        assert_eq!(other.switches().switches, &switches::Switches::default());
+        assert_eq!(other.switches_for(other.shared.data()).switches, &switches::Switches::default());
     }
 }

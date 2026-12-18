@@ -134,7 +134,7 @@ pub const LUA_OPLT: i32 = 1;
 ///
 /// A callback can also borrow its VM owner. The handle is `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp` errors.
 #[derive(Clone, Copy)]
-pub(crate) struct LuaCtx<'a>(*mut lua_State, Option<&'a super::lua_host::BindingOwner>);
+pub(crate) struct LuaCtx<'a>(*mut lua_State, Option<&'a super::lua_host::VmBinding>);
 
 macro_rules! lua_methods {
     (
@@ -160,17 +160,21 @@ impl<'a> LuaCtx<'a> {
         Self(l, None)
     }
 
-    pub(super) fn bind(self, owner: &'a super::lua_host::BindingOwner) -> Self {
-        Self(self.0, Some(owner))
+    pub(super) fn bind(self, binding: &'a super::lua_host::VmBinding) -> Self {
+        Self(self.0, Some(binding))
     }
 
     #[cfg(not(test))]
     pub(super) fn standalone(self) -> bool {
-        matches!(self.1, Some(super::lua_host::BindingOwner::Standalone(_)))
+        matches!(self.1, Some((_, super::lua_host::BindingOwner::Standalone(_))))
     }
 
     pub(super) fn owner(self) -> &'a dyn crate::world::game_hooks::GameWorld {
-        self.1.expect("unit binding requires gameplay").owner()
+        self.1.expect("unit binding requires gameplay").1.owner()
+    }
+
+    pub(super) fn token(self) -> &'a crate::world::WorldRead<'static> {
+        &self.1.expect("unit binding requires gameplay").0
     }
 
     #[inline(always)]

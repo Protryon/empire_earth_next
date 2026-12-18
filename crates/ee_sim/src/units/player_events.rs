@@ -143,6 +143,12 @@ fn update<H: EventHost + ?Sized>(h: &mut H, e: &mut EeUnitsPlayerEvent, elapsed:
 }
 
 impl EeUnitsPlayerEvents {
+    /// A loaded event is already ordered and timed. Never fold or announce it.
+    pub(super) fn push_loaded(&mut self, event: EeUnitsPlayerEvent) {
+        self.serial += 1;
+        self.events.push_back((self.serial, event));
+    }
+
     /// `MakeEvent`: an event at `source` about `location`, reactivated, at the front; its serial number.
     fn make<H: EventHost + ?Sized>(
         &mut self,
@@ -422,8 +428,7 @@ pub fn load(list: &mut EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
         for _ in 0..count {
             let mut e = EeUnitsPlayerEvent::default();
             load_event(&mut e, prim);
-            list.serial += 1;
-            list.events.push_back((list.serial, e));
+            list.push_loaded(e);
         }
     }
     r

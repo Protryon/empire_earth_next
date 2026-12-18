@@ -35,6 +35,8 @@ impl Selection for AreaSite {
 /// Player identity and capture session. The live placement belongs to the world.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
+    /// Placement and trace work can continue after the controller borrow ends.
+    pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -159,7 +161,7 @@ impl PlaceHost for Game<'_> {
         self.cp.select(Owner::Player(self.cp.me()), players::wonders).unwrap_or_default()
     }
     fn claim_range_on(&mut self) -> bool {
-        self.cp.session().switches().claim_range_on(self.cp.ctx.player_id as u64)
+        self.cp.session().switches_for(self.cp.ctx.data.clone()).claim_range_on(self.cp.ctx.player_id as u64)
     }
     fn claim_range(&mut self) -> i32 {
         crate::ai::personality::CLAIM_RANGE as i32

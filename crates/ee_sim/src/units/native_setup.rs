@@ -3,9 +3,10 @@
 //! roster while units, group members and AI references are pending.
 use super::{NativeHeader, NativePlayerState, NativePlayers, NativeResearch};
 use crate::{
-    ids::{ClassId, PlayerId, TechTreeId},
+    ids::{ClassId, PlayerId, SavedUnitId, TechTreeId, UnitId},
     tech::nodes::EeTechTreeFields,
     units::{
+        dop_repair::links,
         improvement,
         player_body::{game::Construction, InstallPlayer, NewKind, TreeBinding},
         player_objects::CivilizationFile,
@@ -16,15 +17,120 @@ use crate::{
     World,
 };
 
+#[path = "native_areas.rs"]
+mod native_areas;
+#[path = "native_cp.rs"]
+mod native_cp;
+#[path = "native_images.rs"]
+mod native_images;
+#[path = "native_paths.rs"]
+mod native_paths;
+#[path = "native_terrain.rs"]
+mod native_terrain;
+pub use native_terrain::NativeTerrain;
 #[path = "native_units.rs"]
 mod native_units;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Players,
+    Units,
+    Linked,
+    Finished,
+    Overrides,
+}
+
 pub struct NativeSetup {
+    terrain: Option<native_terrain::TerrainInputs>,
+    counters: [u32; 8],
+    phase: Phase,
+    version: (u32, u32),
+    pending_trim: Vec<SavedUnitId>,
+    pending_event_sight: Vec<(PlayerId, [i32; 2])>,
     world: World,
     pending: NativePlayers,
 }
 
+impl Drop for NativeSetup {
+    fn drop(&mut self) {
+        crate::ai::next_game::discard_unstarted(&mut self.world);
+    }
+}
+
 impl NativeSetup {
+    /// Restore references only after all saved owners are registered.
+    /// Repairs acquire holders, so this pass cannot be repeated. An error
+    /// drops the entire private candidate, including earlier acquisitions.
+    pub fn stage_links(mut self) -> Result<Self, &'static str> {
+        if self.phase != Phase::Units {
+            return Err("native links require fresh installed units");
+        }
+        for (state, _) in &self.pending.players {
+            let order = self.owner_order(state.staged.player.player);
+            let records: std::collections::BTreeMap<_, _> =
+                state.staged.units.iter().filter_map(|(base, record)| Some((base.id, record.as_deref()?))).collect();
+            for raw in order {
+                let saved = SavedUnitId::new(raw);
+                let Some(record) = records.get(&saved) else { continue };
+                let key = self.world.units().id_by_saved(saved).ok_or("missing native repair owner")?;
+                links::stage_cargo(&mut self.world, key)?;
+                if super::native_queues::repair_queues(&mut self.world, key, self.version)? {
+                    // The live tail trims automatic waypoints after rebuilding effects.
+                    self.pending_trim.push(saved);
+                }
+                links::stage_parts(&mut self.world, key)?;
+                super::native_queues::repair_research(&mut self.world, key)?;
+                links::Resource::Gathered.stage(&mut self.world, key)?;
+                super::native_contacts::repair_contacts(&mut self.world, key, record)?;
+                links::stage_owner_and_mine(&mut self.world, key)?;
+                links::stage_held(&mut self.world, key)?;
+                let unit = self.world.units().get(key).ok_or("missing native behavior owner")?;
+                let class = unit.unit.mUnitClass.and_then(|class| self.world.class(class));
+                let behavior = crate::units::dop_repair::restored_behavior(&self.world, unit, class, self.version)
+                    .ok_or("missing native unit behavior")?;
+                self.world.units_mut().get_mut(key).unwrap().complex.mBehavior = Some(behavior);
+                links::Resource::Last.stage(&mut self.world, key)?;
+            }
+            state.stage_patrols(&mut self.world)?;
+            state.link_herds(&mut self.world)?;
+            state.stage_groups(&mut self.world)?;
+            let owner = state.staged.player.player;
+            let sight = state.stage_events(&mut self.world)?;
+            if self.terrain.is_some() {
+                super::native_events::restore_sight(&mut self.world, owner, self.pending.seats.local, &sight)?;
+            } else {
+                self.pending_event_sight.extend(sight.into_iter().map(|tile| (owner, tile)));
+            }
+            state.copy_selection(&mut self.world)?;
+        }
+        // Controllers may retain other seats' units. Finish every player's
+        // own links first, including groups and pending alert records.
+        for (state, computer) in &self.pending.players {
+            if let Some(ai) = computer {
+                ai.stage_controller(&mut self.world, state.staged.player.player)?;
+            }
+        }
+        if self.terrain.is_some() {
+            self.restore_cp()?;
+            self.restore_paths()?;
+        }
+        self.phase = Phase::Linked;
+        Ok(self)
+    }
+
+    /// Staging without terrain defers these counts until a map is available.
+    pub fn pending_event_sight(&self) -> &[(PlayerId, [i32; 2])] {
+        &self.pending_event_sight
+    }
+
+    pub fn pending_waypoint_trims(&self) -> &[SavedUnitId] {
+        &self.pending_trim
+    }
+
+    pub fn saved_id(&self, key: UnitId) -> Option<SavedUnitId> {
+        self.world.units().get(key).map(|unit| SavedUnitId::new(unit.rts.mUnitID))
+    }
+
     pub fn pending(&self) -> &NativePlayers {
         &self.pending
     }
@@ -45,7 +151,13 @@ impl NativeSetup {
 impl NativePlayers {
     /// Consume a fresh class world from NativeCatalog::build_world. Discard
     /// the whole candidate on error, including any already registered seats.
-    pub fn stage(self, mut world: World, header: &NativeHeader) -> Result<NativeSetup, &'static str> {
+    pub fn stage(
+        self,
+        mut world: World,
+        header: &NativeHeader,
+        start: &super::NativeStart,
+        physics: &[u8],
+    ) -> Result<NativeSetup, &'static str> {
         if world.players().next().is_some()
             || world.tech().existing_global_tree().is_none()
             || world.unit_classes().is_empty()
@@ -55,8 +167,13 @@ impl NativePlayers {
         if header.maximum != self.seats.maximum || self.seats.count != self.players.len() {
             return Err("native setup seat mismatch");
         }
+        // Player installation queues fixups. Load the clock and stream while the
+        // candidate is still fresh and before path lookup requires match timing.
+        let counters = world.restore_native_clock(physics, start.speed)?;
+        world.standalone_options = Some(header.options);
         let difficulty = header.options.mDifficulty;
         let classes = world.unit_classes().iter().count();
+        let mut seats = Vec::with_capacity(self.seats.count);
         for (index, (state, computer)) in self.players.iter().enumerate() {
             let player = &state.staged.player;
             if player.player.index() != index
@@ -72,11 +189,22 @@ impl NativePlayers {
                 return Err("missing native controller inputs");
             }
             let handle = state.install(&mut world, difficulty)?;
+            seats.push(handle as usize);
             if let Some(ai) = computer {
                 crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
             }
         }
-        Ok(NativeSetup { world, pending: self })
+        crate::units::player_diplomacy::restore_shared_sight(&mut world, &seats);
+        Ok(NativeSetup {
+            world,
+            pending: self,
+            phase: Phase::Players,
+            terrain: None,
+            counters,
+            version: header.version,
+            pending_trim: Vec::new(),
+            pending_event_sight: Vec::new(),
+        })
     }
 }
 

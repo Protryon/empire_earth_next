@@ -165,3 +165,46 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     assert_eq!(row.id, 31);
     assert_eq!(row.hull, [(5, -11)]);
 }
+
+#[test]
+fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
+    use crate::astar::{cm::EeAStarCmRecord, cm_io, objects};
+    use crate::ids::PlayerId;
+    let slot = PlayerId::new(1).unwrap();
+    let install = |world: &mut crate::World| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 1;
+        let (_, herd) = world.areas_mut().alloc_herd(9);
+        world.areas_mut().herd_fields_mut(herd).unwrap().mID = 17;
+        player.lists = Some(Box::default());
+        player.lists.as_mut().unwrap()[PlayerList::Herds].push(herd);
+        world.set_player(slot, player);
+        (world.player_handle(slot), herd)
+    };
+    let mut source = crate::World::new();
+    let (owner, herd) = install(&mut source);
+    let (_, town) = source.towns_mut().alloc_town(owner);
+    source.towns_mut().get_mut(town).unwrap().town.mTownID = 17;
+    slots_mut(&mut source, owner).push(town);
+    let mut record = EeAStarCmRecord::new();
+    record.last_serial = 101;
+    for (handle, serial) in [(town, 43), (herd, 22)] {
+        objects::with_area_in(&mut source, handle, |a, _| a.serial = serial).unwrap();
+        record.tables_mut().add_area(serial, handle);
+    }
+    let encoded = cm_io::write_regions_in(&source, &record);
+    let saved = SavedTown { area: cm_io::area_bytes(&source, town), ..snapshot(&source, town) };
+    let mut dst = crate::World::new();
+    dst.install_map(Box::new(crate::world::Map::new(1.0)));
+    let (owner, herd) = install(&mut dst);
+    let mut restored = EeAStarCmRecord::new();
+    let unmatched = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
+    assert!(!unmatched.all_player_areas_matched());
+    stage_native(&mut dst, owner, &[saved]).unwrap();
+    let status = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
+    assert!(status.all_player_areas_matched());
+    restored.finish_region_restore(status);
+    assert_eq!(restored.tables().area(43), slots(&dst, owner)[0]);
+    assert_eq!(restored.tables().area(22), herd);
+    assert_eq!(restored.last_serial, 101);
+}

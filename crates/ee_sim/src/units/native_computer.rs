@@ -116,6 +116,36 @@ fn block<'a>(file: &mut NativeFields<'a>, limit: usize) -> Result<&'a [u8], &'st
 }
 
 impl NativeComputer {
+    /// Link a private seat after all players and unit groups are installed.
+    /// Held and remembered units are historical script IDs, not owning
+    /// references. Load the saved subset only, never transient route keys.
+    #[cfg(not(test))]
+    pub(super) fn stage_controller(
+        &self,
+        world: &mut crate::World,
+        player: crate::ids::PlayerId,
+    ) -> Result<(), &'static str> {
+        use crate::ai::{next_game, next_state::NextState, units_bind, CpHandle};
+        let seat = world
+            .player(player)
+            .filter(|p| p.raw_id() == u32::from(player.raw()))
+            .ok_or("invalid native controller seat")?;
+        let objects = &seat.computer().ok_or("missing native computer player")?.objects;
+        if !objects.mNextState.is_null() || objects.mUnitsState.is_some() {
+            return Err("native controller requires a fresh seat");
+        }
+        let handle = CpHandle::from(seat.as_handle());
+        if let Some(units) = &self.units {
+            if !units_bind::units_load(world, handle, &units.save()) {
+                return Err("invalid native controller unit memory");
+            }
+        }
+        if let Some(state) = NextState::from_native(self.engine.as_deref(), self.strategy.clone()) {
+            next_game::install_unstarted(world, handle, state);
+        }
+        Ok(())
+    }
+
     /// Preserve the live distinction between an explicitly disabled engine,
     /// the old classic selection, and a named AI missing from the manifest.
     pub fn resolve_engine<'a>(

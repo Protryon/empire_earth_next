@@ -3,17 +3,17 @@
 //! population ledger again or issuing any new IDs.
 use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
-    NativeSetup,
+    NativeSetup, Phase,
 };
 use crate::{
-    ids::{PlayerId, SavedUnitId, StatsHandle},
+    ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
     save_versions::LoadSource,
     units::{
         dop_records::{RecordEdit, RecordUpdate},
         eu_more,
         player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
         player_roster::{self, PlayerOrder},
-        player_units, us_fill,
+        player_units, script, unit_load, us_fill,
     },
     world::Unit,
     World,
@@ -24,8 +24,58 @@ impl NativeSetup {
         self.world.units().get_by_saved(id)
     }
 
+    pub fn action(&self, id: SavedUnitId) -> Option<u32> {
+        script::registered_command(&self.world, self.unit(id)?.complex.mCommand)
+    }
+
     pub fn owner_order(&self, owner: PlayerId) -> Vec<u32> {
         player_roster::unit_ids(&self.world, u32::from(owner.raw()))
+    }
+
+    /// EEWorld::NotifyPlayersLoaded works in owner-list order, after
+    /// reference repair. The saved fractions occupy the same words as
+    /// the resulting amounts, so running this pass twice is invalid.
+    pub fn finish_units(mut self) -> Result<Self, &'static str> {
+        if self.phase != Phase::Linked {
+            return Err("native unit finish requires linked units");
+        }
+        for (state, _) in &self.pending.players {
+            let owner = state.staged.player.player;
+            let handle = self.world.player_handle(owner);
+            let mut units = crate::units::player_rest::LoadUnits::new(handle, self.version);
+            if units.advance(&mut self.world).is_some() {
+                return Err("legacy native foundation media required");
+            }
+        }
+        self.elect_herd_leaders()?;
+        self.phase = Phase::Finished;
+        Ok(self)
+    }
+
+    /// Replay the first-tick per-unit overrides after FinishLoad. The
+    /// owner bucket is the live lookup used by the game's deferred pass.
+    /// The standalone candidate retains the saved turret layout, without
+    /// replacing it from a presentation model.
+    pub fn apply_unit_overrides(mut self) -> Result<Self, &'static str> {
+        if self.phase != Phase::Finished {
+            return Err("native unit overrides require finished units");
+        }
+        for (state, _) in &self.pending.players {
+            let owner = state.staged.player.player;
+            for (base, complex) in &state.staged.units {
+                let Some(cx) = complex else { continue };
+                let player = self.world.player(owner).ok_or("missing native override owner")?;
+                let bucket = player.buckets[base.id.sequence() as usize % EE_UNITS_PLAYER_UNIT_BUCKETS];
+                let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw()) as u64;
+                let unit = self.world.units().get_by_saved(base.id).ok_or("missing native override unit")?;
+                let handle = unit.as_handle();
+                let angles = crate::units::dop_load::live_apply(&mut self.world, handle, current, cx.live.clone())
+                    .ok_or("stale native unit override")?;
+                angles.apply(&mut self.world);
+            }
+        }
+        self.phase = Phase::Overrides;
+        Ok(self)
     }
 
     /// Stage owner links and center memberships after arena allocation.
@@ -34,7 +84,10 @@ impl NativeSetup {
     /// fraction as hit points.
     pub fn stage_units(mut self, roster: &NativeRoster) -> Result<Self, &'static str> {
         let world = &mut self.world;
-        if !world.units().is_empty() || roster.players.len() != self.pending.players.len() {
+        if self.phase != Phase::Players
+            || !world.units().is_empty()
+            || roster.players.len() != self.pending.players.len()
+        {
             return Err("native units require empty matching seats");
         }
         for ((state, _), order) in self.pending.players.iter().zip(&roster.players) {
@@ -49,6 +102,7 @@ impl NativeSetup {
             }
             link(world, owner, order)?;
         }
+        super::super::native_ghosts::install(world, roster)?;
         // A resource center may name another seat. None are resolved
         // until every arena entry has both its saved ID and live index.
         for (state, computer) in &self.pending.players {
@@ -62,6 +116,8 @@ impl NativeSetup {
                 ai.stage_centers(world, state.staged.player.player)?;
             }
         }
+        self.install_images()?;
+        self.phase = Phase::Units;
         Ok(self)
     }
 }
@@ -82,6 +138,23 @@ fn allocate(
         || !crate::units::player_save::class_fits(Some((class.fields.mUnitType, class.fields.mIsComplex)), base.complex)
     {
         return Err("incompatible native unit class");
+    }
+    // SavedPose starts the action before the remainder of the stream
+    // overwrites cloak flags, its timer and mU32C. Bind the command without
+    // repeating that transition against the already restored fields.
+    let mut command = None;
+    if let Some(cx) = complex {
+        let find = |id: u32| script::class_action(world, class, id as i32);
+        match unit_load::saved_action(cx.action, |id| find(id) != 0) {
+            Some(action) => {
+                command = ActionHandle::from_u64(find(action as u32));
+                if command.is_none() {
+                    return Err("missing native idle action");
+                }
+            }
+            None if matches!(cx.action, 0 | u32::MAX) => {}
+            None => return Err("unknown saved unit action"),
+        }
     }
     let class = class.as_handle();
     let handle = if complex.is_some() {
@@ -109,6 +182,7 @@ fn allocate(
     unit.unit.mHitPoints = base.hit_fraction.to_bits() as i32;
     if let Some(cx) = complex {
         unit.complex.clone_from(&cx.fields);
+        unit.complex.mCommand = command;
         unit.physical_model.location = cx.location;
         unit.physical_model.frame = cx.frame;
         unit.pending_load_refs = Some(cx.refs.clone());

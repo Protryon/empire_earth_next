@@ -2709,7 +2709,7 @@ impl Resume {
             Self::AfterStranded(ids) => ids,
         };
         for id in remaining.by_ref() {
-            let unit = super::pm_host::stranded_unit(world, id as u32);
+            let unit = super::pm_host::saved_unit(world, id as u32);
             if unit != 0 {
                 return Some(Work::Stranded { unit, remaining });
             }

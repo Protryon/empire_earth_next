@@ -118,12 +118,13 @@ fn needs(entry: EffectEntry, kind: GraphicKind) -> Option<Needs> {
     }
 }
 
-/// The entry point's choice for a graphic effect of `kind`: nothing above the detail setting (0); a kind the entry
+/// Area icons carry a saved unit counter. Detail only filters their projection.
+/// For other kinds: nothing above the detail setting (0); a kind the entry
 /// does not create (10, but 0 for the point pair and the weather); a kind without the living units it needs (10);
 /// else create it (the multi-effect unsaved).
 pub fn plan(entry: EffectEntry, kind: GraphicKind, detail_ok: bool, from_alive: bool, to_alive: bool) -> EffectPlan {
     let none = |result| EffectPlan { create: false, saved: true, result };
-    if !detail_ok {
+    if !detail_ok && !(entry == EffectEntry::Unit && kind.is_area_icon()) {
         return none(0);
     }
     let units_ok = match needs(entry, kind) {
@@ -631,7 +632,13 @@ mod tests {
         use EffectEntry::*;
         let c = |saved| EffectPlan { create: true, saved, result: 0 };
         let n = |result| EffectPlan { create: false, saved: true, result };
-        // above the detail setting: nothing, 0, whatever the kind
+        // An area icon needs its unit at every detail level.
+        for kind in [GraphicKind(0xf), GraphicKind(0x10)] {
+            assert_eq!(plan(Unit, kind, false, true, false), c(true));
+            assert_eq!(plan(Unit, kind, false, false, false), n(10));
+            assert_eq!(plan(Placed, kind, false, true, false), n(0));
+        }
+        // Pure visuals above the detail setting: nothing, 0.
         assert_eq!(plan(Unit, GraphicKind(4), false, true, true), n(0));
         assert_eq!(plan(Unit, GraphicKind(99), false, true, true), n(0));
         // unknown kinds: 10, but 0 for the point pair and the weather

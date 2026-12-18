@@ -125,14 +125,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             0,
         );
     }
-    fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
-        let (x, y) = tile;
-        sight(self.world_owner(), unit, Some((x as u32, y as u32)), true);
-    }
-    fn sight_off(&mut self, unit: u64, tile: (i64, i64)) {
-        let (x, y) = tile;
-        sight(self.world_owner(), unit, Some((x as u32, y as u32)), false);
-    }
     fn kill_part(&mut self, part: u64, killed: bool) {
         if mark_dying_for(self.world_owner(), part) {
             crate::units::cu_body::kill(self, part, killed, false, false);
@@ -224,15 +216,8 @@ impl Relocation for OwnedLiveUnit<'_> {
         if draw {
             move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]));
         }
-        if let Some((tx, ty)) = sight_origin {
-            crate::units::cu_world::sight_moved(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                i64::from(tx),
-                i64::from(ty),
-                x,
-                y,
-            );
+        if let Some(from) = sight_origin {
+            super::cu_world::SightChange::Move { from, to: (x, y) }.run(self.owner, unit);
         }
     }
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {

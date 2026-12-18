@@ -587,6 +587,18 @@ pub struct Member {
     pub waypoints: usize,
 }
 
+/// PickLeader keeps the first member on an HP tie. Handle zero is
+/// the legacy sentinel for an unresolved member.
+pub(super) fn leader_candidate(members: impl Iterator<Item = Member>) -> u64 {
+    let mut best = Member::default();
+    for member in members {
+        if best.handle == 0 || member.hit_points > best.hit_points {
+            best = member;
+        }
+    }
+    best.handle
+}
+
 impl Member {
     fn alive(self) -> bool {
         self.handle != 0 && self.hit_points > 0
@@ -1031,15 +1043,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `PickLeader`: the unit with the most hit points leads, with the leader's look (the old one's back).
     pub fn pick_leader(&mut self) {
-        let mut best = 0u64;
-        let mut best_hp = 0;
-        for i in 0..self.unit_count() {
-            let member = self.unit_at(i);
-            if best == 0 || member.hit_points > best_hp {
-                best = member.handle;
-                best_hp = member.hit_points;
-            }
-        }
+        let best = leader_candidate((0..self.unit_count()).map(|i| self.unit_at(i)));
         let leader = self.f().mLeader;
         let leader = self.h.member(leader).handle;
         if best == 0 || best == leader {

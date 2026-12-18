@@ -226,10 +226,6 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
     crate::ai::names_db::class_name(session, i64::from(t))
 }
 
-fn experiment(session: &Session, player: u32, name: &CStr) -> bool {
-    session.switches().experiment(u64::from(player), name.to_str().unwrap_or(""))
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads
 
@@ -1676,7 +1672,9 @@ impl<'t> Strategy<'t> {
                 self.priced = true;
             }
             Continue(Step::TraceEvents) => {
-                if v.time as u32 % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
+                if v.time as u32 % 60000 < 1000
+                    && g.session.switches_for(cp.ctx.data.clone()).experiment(u64::from(g.id()), "sitetrace")
+                {
                     trace_sites(g, v);
                 }
                 trace_events(&g.session, me, v);
@@ -2617,6 +2615,30 @@ impl StrategyLoad {
 
     pub(crate) fn report(self) {
         trace(self.player, NEXT, "next.load", &self.message);
+    }
+}
+
+/// Native staging runs before any script input or Lua binding is available.
+pub(crate) fn install_unstarted(world: &mut crate::World, player: CpHandle, state: NextState) {
+    assert!(state.lua.is_none());
+    let (_, slot) = LiveNext::for_player(world, player);
+    slot.apply(|fresh| *fresh = state);
+}
+
+/// A private candidate may fail after only some seats were linked. There
+/// is no interpreter to finalize, and the World owns the separate unit
+/// memory. Retire only the allocated strategy records.
+pub(crate) fn discard_unstarted(world: &mut crate::World) {
+    use super::units_state::{DetachedVm, Retirement};
+    let seats: Vec<_> = world
+        .players()
+        .filter_map(|(_, seat)| {
+            LiveNext::existing(&seat.computer()?.objects)?;
+            Some(CpHandle::from(seat.as_handle()))
+        })
+        .collect();
+    for seat in seats {
+        DetachedVm(Retirement::Reset.detach(seat, world)).close();
     }
 }
 

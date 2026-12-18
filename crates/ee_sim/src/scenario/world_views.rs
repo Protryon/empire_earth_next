@@ -384,6 +384,20 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         scan.advance(&mut ObjectMembers { edit: self, id }, resume)
     }
 
+    /// Icons can retire a saved effect count. Resolve and admit one source
+    /// under the same borrow, then let presentation run before the next one.
+    pub(super) fn place_next_icon(self, object: u32, graphic: usize, index: &mut usize) -> bool {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+        let placement = GraphicPlacement::Object { object, kind: GraphicKind::AreaIcon };
+        let Some(GraphicTarget::Unit(unit)) = placement.next(&records, index) else { return false };
+        self.world.emit_effect(EffectRequest {
+            graphic_effect: graphic as u64,
+            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        });
+        true
+    }
+
     pub(super) fn visibility(mut self, player: i32, enabled: bool, local: bool) {
         if let Some(p) = self.player(player.into()) {
             p.rts.mSeesAll = enabled;

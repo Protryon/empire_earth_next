@@ -644,7 +644,16 @@ impl WorldCell {
     }
 
     fn dispatch_outputs(&self, batch: PendingOutputs) {
+        #[cfg(not(test))]
+        use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
         use ee_sim::world::outputs::Output;
+        #[cfg(not(test))]
+        let effect_world = || {
+            // Effect setup may re-enter the game. Keep this cell even
+            // when another session has a matching unit ID.
+            self.check_access(Location::caller());
+            ee_sim::world::WorldRead::from_store(&self.world, &self.publication())
+        };
         for output in batch.outputs {
             match output {
                 #[cfg(not(test))]
@@ -653,16 +662,13 @@ impl WorldCell {
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
                 Output::Effect { request, reserved } => {
-                    use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
-                    // A renderer setup may re-enter the game. Use this cell even
-                    // when another session has a matching unit ID.
-                    self.check_access(Location::caller());
-                    let world = ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
-                    RenderEffects::create(
-                        EffectScope { world: &world, session: self.shared.effect_resources() },
-                        &request,
-                        reserved,
-                    );
+                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    RenderEffects::create(token, &request, reserved);
+                }
+                #[cfg(not(test))]
+                Output::AreaIcon(icon) => {
+                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    RenderEffects::create_icon(token, icon);
                 }
                 Output::Contagion(event) => {
                     use ee_sim::world::outputs::ContagionEvent;
@@ -676,7 +682,7 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
-                    use ee_render::gfx::{effect_state::EE_GFX_EFFECT_KIND_DAMAGED, sim_effects::RenderEffects};
+                    use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
                     match RenderEffects::kind(handle) {
                         Some(EE_GFX_EFFECT_KIND_DAMAGED) => {
                             RenderEffects::finish_damaged(handle);
@@ -690,7 +696,11 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
-                Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
+                Output::Effect { .. }
+                | Output::AreaIcon(_)
+                | Output::FinishFire(_)
+                | Output::DestroyEffect(_)
+                | Output::PlayerAlert(_) => {}
                 Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
                 Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
                 Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),

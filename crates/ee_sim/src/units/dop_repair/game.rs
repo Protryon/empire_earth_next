@@ -4,7 +4,6 @@ use super::*;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::{cu_body, goals, host_fwd, player_lists, rec};
-use crate::world::unit_fields::behavior_id_from_index;
 
 struct Repair<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
@@ -103,10 +102,7 @@ impl Repair<'_> {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
-        let index = u.pending_load_refs().map_or(0, |p| p.behavior);
-        let restored = behavior(self.version, index, u.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
-            behavior_id_from_index(world, i)
-        });
+        let restored = restored_behavior(world, u, class, (self.version.major, self.version.minor));
         let player = rec::player_handle_in(world, u.rts.mPlayer);
         let Some(u) = rec::unit_mut_in(world, unit) else {
             return;

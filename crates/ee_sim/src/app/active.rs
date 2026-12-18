@@ -441,9 +441,18 @@ pub(crate) fn drain_roster(
 #[cfg(not(test))]
 use crate::units::physics_tick::{PhysicsTick, TickStart};
 
+#[cfg(not(test))]
+type TurnData = std::sync::Arc<ee_data::tables::SimulationData>;
+
+#[cfg(not(test))]
+pub(crate) struct AdmittedTurn {
+    pub(crate) timing: PhysicsTick,
+    pub(crate) data: TurnData,
+}
+
 enum DrainStep {
     #[cfg(not(test))]
-    Draw(TickStart),
+    Draw(TickStart, TurnData),
     #[cfg(not(test))]
     NotifyRoster,
     #[cfg(not(test))]
@@ -504,10 +513,10 @@ enum Phase<'a> {
     Start {
         session: &'a crate::world::game_hooks::SharedWorld,
         start_ms: u32,
-        timing: &'a mut Option<PhysicsTick>,
+        turn: &'a mut Option<AdmittedTurn>,
         setup: TurnSetup<'a>,
         choice: Option<&'a mut CivilizationChoice>,
-        resumed: Option<(TickStart, f32)>,
+        resumed: Option<(TickStart, f32, TurnData)>,
     },
     Tick(Transfers, Option<CivilizationCheck<'a>>),
     Civilization(CivilizationCheck<'a>),
@@ -574,19 +583,22 @@ impl Phase<'_> {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
-                Self::Start { session, start_ms, timing, setup, choice, resumed } => {
+                Self::Start { session, start_ms, turn, setup, choice, resumed } => {
                     let session = *session;
                     if !std::ptr::eq(session, world.shared.as_ref()) {
                         return DrainStep::Done;
                     }
-                    let Some((start, draw)) = resumed.take() else {
+                    let Some((start, draw, data)) = resumed.take() else {
                         setup.prepare(world);
-                        return world.start_physics_tick().map_or(DrainStep::Done, DrainStep::Draw);
+                        // The draw can reenter and install a different table.
+                        return world
+                            .start_physics_tick()
+                            .map_or(DrainStep::Done, |start| DrainStep::Draw(start, world.data().clone()));
                     };
-                    **timing = world.consume_physics_tick(start, *start_ms, draw);
-                    if timing.is_none() {
+                    let Some(timing) = world.consume_physics_tick(start, *start_ms, draw) else {
                         return DrainStep::Done;
-                    }
+                    };
+                    **turn = Some(AdmittedTurn { timing, data });
                     Self::Tick(Transfers::default(), choice.take().map(|choice| CivilizationCheck { session, choice }))
                 }
                 Self::Tick(pending, check) => {
@@ -647,9 +659,9 @@ impl Phase<'_> {
                 DrainStep::Done
             });
             match step {
-                DrainStep::Draw(start) => {
+                DrainStep::Draw(start, data) => {
                     let Self::Start { session, resumed, .. } = &mut self else { unreachable!() };
-                    *resumed = Some((start, session.random.generate()));
+                    *resumed = Some((start, session.random.generate(), data));
                 }
                 DrainStep::NotifyRoster => {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
@@ -701,12 +713,12 @@ pub(crate) fn activate_for_turn(
     start_ms: u32,
     local: Option<crate::ids::PlayerId>,
     setup: TurnSetup<'_>,
-) -> Option<(PhysicsTick, CivilizationChoice)> {
+) -> Option<(AdmittedTurn, CivilizationChoice)> {
     let mut choice = CivilizationChoice { local, ..Default::default() };
-    let mut timing = None;
-    Phase::Start { session, start_ms, setup, timing: &mut timing, choice: Some(&mut choice), resumed: None }
+    let mut turn = None;
+    Phase::Start { session, start_ms, setup, turn: &mut turn, choice: Some(&mut choice), resumed: None }
         .run(owner, None, None);
-    Some((timing?, choice))
+    Some((turn?, choice))
 }
 
 /// Drain the old references before optionally rebuilding the active set.

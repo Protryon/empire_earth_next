@@ -148,10 +148,9 @@ impl<'a> TickDriver<'a> {
         local: Option<crate::ids::PlayerId>,
         setup: active::TurnSetup<'_>,
     ) -> Option<(Self, bool)> {
-        // Snapshot the installed table before the draw. Its trace sink may reenter.
         let session = owner.tick_session()?;
-        let data = session.data();
-        let (timing, choice) = active::activate_for_turn(owner, session, start_ms, local, setup)?;
+        let (active::AdmittedTurn { timing, data }, choice) =
+            active::activate_for_turn(owner, session, start_ms, local, setup)?;
         Some((
             Self {
                 owner,
@@ -346,6 +345,11 @@ impl<'a> CalamityPhase<'a> {
 }
 
 impl TickLog<'_> {
+    /// Game log headers use the same rules snapshot as tick admission.
+    pub fn data(&self) -> &Arc<SimulationData> {
+        &self.tick.data
+    }
+
     pub fn time(&self) -> u32 {
         self.time
     }

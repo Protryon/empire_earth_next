@@ -5,11 +5,13 @@
 use super::{NativeComplex, NativeOrder};
 use crate::{
     combat::goal_dispatch::GOAL_ATTACK_UNIT,
-    ids::UnitId,
+    ids::{SavedUnitId, UnitId},
     units::{
         build::GOAL_BUILD_REPAIR,
+        dop_records::RecordUpdate,
+        dop_repair::Repaired,
         gather::GOAL_GATHER,
-        goals::EeUnitsGoalQueue,
+        goals::{self, EeUnitsGoalQueue},
         location::GOAL_LOCATION,
         rust_goal::{GoalUpdate, Held, GOAL_EXPLORE},
     },
@@ -82,6 +84,95 @@ impl NativeComplex {
         }
         Ok(())
     }
+}
+
+/// A primary construction order may have replaced the saved current
+/// research. Check the installed task and queue against the owner's tree.
+pub(super) fn repair_research(world: &mut World, unit: UnitId) -> Result<(), &'static str> {
+    let owner = world.units().get(unit).ok_or("missing native production owner")?;
+    if !owner.is_complex_alloc()
+        || owner.rts.mPlayer.and_then(|id| world.player(id)).is_none()
+        || owner.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
+    {
+        return Err("unbound native producer");
+    }
+    crate::units::dop_repair::repair_research_in(world, unit);
+    Ok(())
+}
+
+/// Match the live walk in queue and goal order. The caller owns a private
+/// candidate and discards it on failure, including any ghosts already made.
+/// The final follow-up flag belongs to the post-effects waypoint trim.
+pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)) -> Result<bool, &'static str> {
+    let owner = world.units().get(unit).ok_or("missing native queue owner")?;
+    let handle = owner.as_handle();
+    let count = owner.goal_queues().len();
+    let mut auto = false;
+    for index in 0..count {
+        let queue =
+            world.units().get(unit).and_then(|u| u.owned_goal_queue(index)).ok_or("missing owned native queue")?;
+        if queue.unit != handle {
+            return Err("foreign native queue");
+        }
+        // Ghost allocation can grow the unit arena. Keep only goal IDs.
+        for goal in queue.goals.clone() {
+            repair_goal(world, goal, version)?;
+            auto = Repaired::native(goal, version, index == 0).apply(world, handle);
+        }
+    }
+    goals::refresh_both_in(world, handle);
+    Ok(auto)
+}
+
+fn repair_goal(world: &mut World, goal: u64, version: (u32, u32)) -> Result<(), &'static str> {
+    use crate::units::gather::Edit;
+    let record = world.goals().get_raw(goal).ok_or("missing native order")?;
+    match (record.kind, &record.state) {
+        (GOAL_LOCATION, GoalKind::Location(_)) | (GOAL_EXPLORE, GoalKind::Explore(_)) => {}
+        (GOAL_BUILD_REPAIR, GoalKind::Build(order)) => {
+            if !matches!(order.target, Held::Saved(_)) || crate::units::build::restore(world, goal, version) != 0 {
+                return Err("unresolved native construction site");
+            }
+        }
+        (GOAL_ATTACK_UNIT, GoalKind::AttackUnit(order)) => {
+            let mut attack = *order;
+            let target = u32::try_from(attack.target).map_err(|_| "invalid native attack target")?;
+            if target == u32::MAX {
+                return Err("missing native attack target");
+            }
+            attack.target = super::native_target(world, SavedUnitId::new(target), false)?;
+            let restore = crate::combat::goal_attack::RestoreAttack {
+                goal,
+                live: crate::save_versions::EESaveHasLiveState(version.0, version.1),
+            };
+            if restore.publish(world, attack) != 0 {
+                return Err("unresolved native attack target");
+            }
+        }
+        (GOAL_GATHER, GoalKind::Gather(order)) => {
+            let (Held::Saved(resource), Held::Saved(storage)) = (order.resource, order.storage) else {
+                return Err("invalid native gather links");
+            };
+            for target in [super::SavedTarget::Resource(resource), super::SavedTarget::Storage(storage)] {
+                let (id, complex) = target.request();
+                if id == u32::MAX {
+                    let absent = match target {
+                        super::SavedTarget::Resource(_) => Edit::NoResource,
+                        super::SavedTarget::Storage(_) => Edit::Storage(Held::None),
+                    };
+                    absent.apply_in(world.goals_mut(), goal);
+                    continue;
+                }
+                let handle = super::native_target(world, SavedUnitId::new(id), complex)?;
+                target.link(handle).apply_in(world.goals_mut(), goal);
+                crate::units::step::UnitStep::for_tick(world, handle)
+                    .retain()
+                    .ok_or("unresolved native gather target")?;
+            }
+        }
+        _ => return Err("unsupported native order repair"),
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -180,5 +271,130 @@ mod tests {
         assert!(world.goals().is_empty());
         assert!(world.units().get(owner).unwrap().goal_queues().is_empty());
         assert_eq!(world.units().holders(owner), Some(1));
+    }
+
+    fn complex(world: &mut World, id: u32) -> (UnitId, u64) {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = id;
+        unit.rts.mTileX = 8;
+        unit.rts.mTileY = 3;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().register_saved_id(SavedUnitId::new(id), key);
+        world.unit_ids.register(id, handle as usize);
+        (key, handle)
+    }
+
+    #[test]
+    fn repair_retains_each_target_once_and_selects_the_first_nonautomatic_order() {
+        let mut saved = orders();
+        let NativeOrder::Location(first) = &mut saved.queues[0].goals[0].1 else { panic!() };
+        first.auto_waypoint = true;
+        let last = *first;
+        saved.queues[2].goals.remove(0);
+        let NativeOrder::Gather(gather) = &mut saved.queues[2].goals[0].1 else { panic!() };
+        gather.storage = Held::Saved(21);
+        saved.queues[2].goals.push((GoalBase { id: 55, ..Default::default() }, NativeOrder::Location(last)));
+        let mut world = World::new();
+        let (owner, attacker) = complex(&mut world, 7);
+        let (target, victim) = complex(&mut world, 21);
+        saved.stage_queues(&mut world, owner).unwrap();
+        assert!(repair_queues(&mut world, owner, crate::save_versions::CURRENT).unwrap());
+        let worker = world.units().get(owner).unwrap();
+        let queue = &worker.owned_goal_queue(0).unwrap().goals;
+        assert_eq!(worker.complex.mGoalState.unwrap().to_raw(), queue[0]);
+        assert_eq!(worker.complex.mActiveGoal.unwrap().to_raw(), queue[1]);
+        let GoalKind::AttackUnit(attack) = world.goals().kind_state(queue[1]).unwrap() else { panic!() };
+        assert_eq!((attack.attacker, attack.target, attack.tile), (attacker, victim, [8, 3]));
+        let order = worker.owned_goal_queue(2).unwrap().goals[0];
+        let GoalKind::Gather(gather) = world.goals().kind_state(order).unwrap() else { panic!() };
+        assert_eq!(gather.handles(), (attacker, victim));
+        assert_eq!(world.units().holders(owner), Some(2));
+        assert_eq!(world.units().holders(target), Some(3));
+    }
+
+    #[test]
+    fn absent_gather_resource_clears_both_motion_flags_and_missing_attack_target_fails() {
+        let mut saved = orders();
+        let mut world = World::new();
+        let (owner, _) = complex(&mut world, 7);
+        let mut queue = saved.queues.pop().unwrap();
+        queue.goals.remove(0);
+        let NativeOrder::Gather(gather) = &mut queue.goals[0].1 else { panic!() };
+        gather.resource = Held::Saved(u32::MAX);
+        gather.gathering = true;
+        gather.waiting = true;
+        saved.queues = vec![queue];
+        saved.stage_queues(&mut world, owner).unwrap();
+        assert!(!repair_queues(&mut world, owner, crate::save_versions::CURRENT).unwrap());
+        let goal = world.units().get(owner).unwrap().complex.mGoalState.unwrap();
+        let GoalKind::Gather(g) = &world.goals().get(goal).unwrap().state else { panic!() };
+        assert_eq!((g.resource, g.storage, g.gathering, g.waiting), (Held::None, Held::None, false, false));
+        let (other, _) = complex(&mut world, 8);
+        orders().stage_queues(&mut world, other).unwrap();
+        assert!(repair_queues(&mut world, other, crate::save_versions::CURRENT).is_err());
+        assert!(world.units().get(other).unwrap().complex.mGoalState.is_none());
+    }
+
+    #[test]
+    fn production_repair_uses_the_installed_task_and_keeps_ordered_duplicate_flags() {
+        use crate::{
+            ids::{ClassId, PlayerId},
+            units::cu_records::production_entry,
+            world::{Player, UnitClass},
+        };
+        let mut world = World::new();
+        let (key, _) = complex(&mut world, 7);
+        let seat = PlayerId::new(1).unwrap();
+        let tech = world.tech_mut();
+        tech.begin_database();
+        let tree = tech.new_tree();
+        let epoch = tech.prepare_epoch(tree, 0);
+        let node = tech.prepare_node(epoch);
+        let data = &mut tech.node_data_mut(node).unwrap().fields;
+        data.mID = 18;
+        data.mUnitClass = 77;
+        tech.fields_mut(node).mIsAllowed = true;
+        tech.index_database_node(epoch, 0, node);
+        tech.finish_database(tree, 1);
+        let mut player = Box::new(Player::new());
+        player.objects.mTechnologies = Some(tree);
+        world.set_player(seat, player);
+        let class = ClassId::new(2);
+        world.unit_classes_mut().insert(class, UnitClass::new());
+        let producer = world.units_mut().get_mut(key).unwrap();
+        producer.rts.mPlayer = Some(seat);
+        producer.unit.mUnitClass = Some(class);
+        producer.complex.mCurrentResearch = 18;
+        producer.complex.mProductionTime = 61;
+        let first = production_entry(18, 1);
+        let second = production_entry(18, 0);
+        producer.complex.mBuildQueue = vec![production_entry(19, 0), first, production_entry(200000, 1), second];
+        repair_research(&mut world, key).unwrap();
+        let repaired = &world.units().get(key).unwrap().complex;
+        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (18, 61));
+        assert_eq!(repaired.mBuildQueue, [first, second]);
+        assert!(!world.tech().fields(node).mIsAllowed);
+
+        world.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 200000;
+        repair_research(&mut world, key).unwrap();
+        let repaired = &world.units().get(key).unwrap().complex;
+        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (200000, 61));
+
+        world.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 19;
+        repair_research(&mut world, key).unwrap();
+        let repaired = &world.units().get(key).unwrap().complex;
+        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (100000, 0));
+        assert_eq!(repaired.mBuildQueue, [first, second]);
+    }
+
+    #[test]
+    fn unbound_native_producer_rejects_before_discarding_its_orders() {
+        let mut world = World::new();
+        let (key, _) = complex(&mut world, 7);
+        let order = crate::units::cu_records::production_entry(42, 1);
+        world.units_mut().get_mut(key).unwrap().complex.mBuildQueue.push(order);
+        assert_eq!(repair_research(&mut world, key), Err("unbound native producer"));
+        assert_eq!(world.units().get(key).unwrap().complex.mBuildQueue, [order]);
     }
 }

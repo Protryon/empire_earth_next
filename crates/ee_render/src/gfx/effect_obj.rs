@@ -1367,6 +1367,13 @@ fn facts_at(
     if g.is_some() {
         let ge = token.graphic(g);
         let r = ge.fields();
+        // Detail filters only a visible projection. It must never suppress
+        // retirement or change which unit owns the saved counter.
+        if f.icon == ee_sim::world::effect_store::IconFrame::Visible
+            && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
+        {
+            f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
+        }
         let object = ge.object();
         f.size = r.mSize;
         f.start_size = r.mStartSize;

@@ -938,6 +938,31 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
 }
 
 #[test]
+fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
+    use ee_sim::world::effect_store::IconFrame;
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let graphic = TestEffect::new(
+        &session.graphic_effects,
+        ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() },
+        0,
+    );
+    let projection = |icon| {
+        let unit = EffectUnit { token, handle: 0, id: None };
+        let tick = EeGfxEffectTick { icon, ..Default::default() };
+        facts_at(token, graphic.id(), unit, 0xf, EeGfxEffect3DOp::Step, tick).icon
+    };
+    session.graphic_effects.set_detail(0);
+    assert_eq!(projection(IconFrame::Visible), IconFrame::Hidden);
+    assert_eq!(projection(IconFrame::Retire), IconFrame::Retire);
+    session.graphic_effects.set_detail(2);
+    assert_eq!(projection(IconFrame::Visible), IconFrame::Visible);
+    assert_eq!(projection(IconFrame::Hidden), IconFrame::Hidden);
+}
+
+#[test]
 fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     use crate::gfx::effect_2d_mock::{Host, Mem};
     use crate::gfx::raster::LogRaster;

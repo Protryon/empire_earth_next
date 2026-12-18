@@ -107,7 +107,7 @@ pub(crate) fn recipient<'a, R>(
     inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
 ) -> Option<Recipient<'a, R>> {
     let (player, selected) = target.read_for(owner, |world, (handle, computer)| {
-        let selected = computer.map(|p| (controller(p).expect("registered computer player"), inputs(world, p)));
+        let selected = computer.map(|p| (controller(world, p).expect("registered computer player"), inputs(world, p)));
         (handle, selected)
     })?;
     let computer = selected.map(|(mut ctx, values)| {
@@ -141,14 +141,15 @@ fn try_context_in<R>(
     inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
 ) -> Option<(EeCpPlaceCtx, R)> {
     let (mut ctx, facts) =
-        super::Owner::Player(player).read_for(owner, |world, p| Some((controller(p)?, inputs(world, p))))??;
+        super::Owner::Player(player).read_for(owner, |world, p| Some((controller(world, p)?, inputs(world, p))))??;
     ctx.capture = ctx.session.shared.recording.active();
     Some((ctx, facts))
 }
 
-fn controller(player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
+fn controller(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
     player.computer()?;
     Some(EeCpPlaceCtx {
+        data: world.data().clone(),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
@@ -236,14 +237,15 @@ pub(crate) fn construct_at_difficulty(
     warnings: &mut crate::ai::personality::Warnings,
     difficulty: u32,
 ) {
+    let data = world.data().clone();
     let pl = world.player_by_handle_mut(player).expect("registered player");
     let player_id = pl.raw_id();
     let session = pl.ai_session();
-    let data = session.data();
     let level =
         data.rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32);
     crate::ai::personality::initialize_trace(session);
-    let cheat = session.resolve_switches(warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    let cheat =
+        session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
     computer.fields.mLists = Some(Box::default());
@@ -337,7 +339,7 @@ impl PlayerMutation for RecountPopulation<'_> {
         });
         use super::events as ev;
         let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
-        let weights = population_weights(&ctx.session.data());
+        let weights = population_weights(world.data());
         let player = world.player_by_handle(ctx.player).expect("registered player");
         let fields = &player.computer().expect("computer player").fields;
         let policy = ev::PopulationPolicy::resolve(
@@ -372,7 +374,7 @@ impl PlayerMutation for RecountPopulation<'_> {
                 )
             },
             || {
-                ctx.session.switches().cheat_on(
+                ctx.session.switches_for(world.data().clone()).cheat_on(
                     ctx.player_id as u64,
                     rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty),
                     ev::CP_CHEAT_POP_BAND,
@@ -467,7 +469,7 @@ fn computer_limit(
     if fields.mPopulationCap != 0 || fields.mActive {
         return Break(fields.mPopulationCap);
     }
-    Continue(controller(player).expect("registered computer player"))
+    Continue(controller(world, player).expect("registered computer player"))
 }
 
 /// Population available for production, including a computer player's cap.
@@ -526,7 +528,11 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
         return false;
     }
     let difficulty = lobby_difficulty(world);
-    player.ai_session().switches().cheat_on(player.raw_id() as u64, difficulty, ops::CHEAT_EPOCHS as i32)
+    player.ai_session().switches_for(world.data().clone()).cheat_on(
+        player.raw_id() as u64,
+        difficulty,
+        ops::CHEAT_EPOCHS as i32,
+    )
 }
 
 /// The computer accepts epoch technologies unconditionally, then applies
@@ -675,7 +681,7 @@ pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
 /// the first edit, before any callbacks can replace it.
 pub(crate) fn computer_context(world: &crate::World, player: u64) -> Option<EeCpPlaceCtx> {
     let (_, computer) = pk::Recipient::Player(player).select_in(world)?;
-    Some(controller(computer?).expect("registered computer player"))
+    Some(controller(world, computer?).expect("registered computer player"))
 }
 
 pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, mut ctx: EeCpPlaceCtx, unit: u64) {
@@ -794,7 +800,7 @@ impl SwapNotifications {
             else {
                 return false;
             };
-            let computer = computer.map(|p| controller(p).expect("registered computer player"));
+            let computer = computer.map(|p| controller(world, p).expect("registered computer player"));
             if let Some(ctx) = &computer {
                 self.scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::UNITS_SWAPPED);
                 if let Some(note) = self.scope.as_mut() {
@@ -850,7 +856,7 @@ impl DamageTaken {
             crate::units::player_body::record_damage(world, player, hit.0 as usize, amount);
             return None;
         };
-        let ctx = controller(computer).expect("registered computer player");
+        let ctx = controller(world, computer).expect("registered computer player");
         let view = LiveUnit(unit.into()).select_in(world);
         let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
         let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::DAMAGE_TAKEN);
@@ -877,7 +883,10 @@ impl DamageTaken {
         for step in self.steps.by_ref() {
             match step {
                 ops::DamageStep::Naval => {
-                    if !self.ctx.session.switches().naval_flee_on(id) || self.building || self.complex == 0 {
+                    if !self.ctx.session.switches_for(world.data().clone()).naval_flee_on(id)
+                        || self.building
+                        || self.complex == 0
+                    {
                         continue;
                     }
                     let Some((publication, _)) = crate::ai::next_game::reflex::enemy(world, me, self.attacker) else {
@@ -909,8 +918,8 @@ impl DamageTaken {
                     let unit_id = UnitView::from_world_handle(world, self.complex).map(|u| u.id() as i32);
                     let Some(militia) = me.danger_response(world, unit_id) else { continue };
                     if human
-                        || self.ctx.session.switches().experiment(id, "flee")
-                        || self.ctx.session.switches().militia_on(id)
+                        || self.ctx.session.switches_for(world.data().clone()).experiment(id, "flee")
+                        || self.ctx.session.switches_for(world.data().clone()).militia_on(id)
                     {
                         return Some(DamageResponse::Danger(publication, militia));
                     }
@@ -972,12 +981,18 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
         let epoch = is_node_epoch(world, tech);
         let id = buyer.raw_id();
         let session = buyer.ai_session();
-        if epoch && session.switches().cheat_on(u64::from(id), lobby_difficulty(world), ops::CHEAT_EPOCHS as i32) {
+        if epoch
+            && session.switches_for(world.data().clone()).cheat_on(
+                u64::from(id),
+                lobby_difficulty(world),
+                ops::CHEAT_EPOCHS as i32,
+            )
+        {
             return;
         }
         (id < 64
             && crate::ai::personality::trace_on(session)
-            && session.switches().experiment(u64::from(id), "spending"))
+            && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
         .then_some((id, epoch, buyer.saved.mResourceCaps))
     } else {
         None
@@ -1300,7 +1315,7 @@ impl EpochReached {
     pub(crate) fn begin(world: &mut crate::World, player: u64, epoch: i32) -> Option<Self> {
         let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
         let tree = selected.objects.mTechnologies;
-        let ctx = controller(selected).expect("registered computer player");
+        let ctx = controller(world, selected).expect("registered computer player");
         let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::EPOCH_REACHED);
         if let Some(s) = &mut scope {
             s.word(epoch as u32);
@@ -1381,7 +1396,8 @@ fn trace_start(
         let f = &player.computer().expect("computer player").fields;
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
     };
-    let cheats = ctx.session.switches().cheats(id, lobby_difficulty(world));
+    let settings = ctx.session.switches_for(world.data().clone());
+    let cheats = settings.cheats(id, lobby_difficulty(world));
     let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
     let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
@@ -1389,12 +1405,12 @@ fn trace_start(
     let fills = entry.is_some_and(|e| e.fills_garrison);
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
-    let exp = ctx.session.switches().experiment_names(id);
+    let exp = settings.experiment_names(id);
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
-        String::from_utf8_lossy(&ctx.session.switches().rule(id).id),
+        String::from_utf8_lossy(&settings.rule(id).id),
         crate::ai::switches::cheat_names(cheats),
-        i32::from(ctx.session.switches().demand_split_on(id)),
+        i32::from(settings.demand_split_on(id)),
         exp.to_string_lossy(),
     )
     .into_bytes();
@@ -1425,7 +1441,7 @@ impl ScheduledPlayer {
         let p = world.player_by_handle(player).expect("registered player");
         let fields = &p.computer().expect("computer player").fields;
         fields.mActive.then(|| Self {
-            ctx: controller(p).expect("computer player"),
+            ctx: controller(world, p).expect("computer player"),
             starting: !fields.mIsStarted,
             observer: p.rts.mObserverMode,
         })
@@ -1477,7 +1493,7 @@ impl<'t> Update<'t> {
     ) -> Option<ops::TurnAction> {
         let player = self.cp.me();
         let cheat = |world: &crate::World, mask: i64| {
-            self.cp.session().switches().cheat_on(
+            self.cp.session().switches_for(world.data().clone()).cheat_on(
                 u64::from(self.cp.ctx.player_id),
                 lobby_difficulty(world),
                 mask as i32,
@@ -1601,7 +1617,7 @@ pub(crate) fn clear_in(cp: Cp<'_>) {
 
 /// Publish the restored placement before rebasing the attack timer. Each
 /// centre's restore record then precedes any favourite selection.
-fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, version: (u32, u32)) -> i32 {
+fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, roster: &RestoreRoster) -> i32 {
     let scope = pc::placement_in(world, &ctx.session.shared.recording, ctx.player, plce::RESTORE);
     let player = world.player_by_handle(ctx.player).expect("registered player");
     let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
@@ -1619,13 +1635,30 @@ fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, version: (u32, 
     let p = world.player_by_handle_mut(ctx.player).expect("registered player");
     let f = &mut p.computer_mut().expect("computer player").fields;
     f.rebase_attack_time(now);
-    super::resource_center::restore_all(world, ctx.player, version)
+    match roster.links {
+        ManagerLinks::Live => super::resource_center::restore_all(world, ctx.player, roster.version),
+        // NativeComputer::stage_centers has validated, deduplicated and
+        // retained the members and main building. Never retain them twice.
+        ManagerLinks::Staged => 0,
+    }
+}
+
+enum ManagerLinks {
+    Live,
+    Staged,
 }
 
 struct RestoreRoster {
+    links: ManagerLinks,
     player: u64,
     seed: u32,
     version: (u32, u32),
+}
+
+impl RestoreRoster {
+    fn new(ctx: &EeCpPlaceCtx, version: (u32, u32), links: ManagerLinks) -> Self {
+        Self { player: ctx.player, seed: ctx.player_id % 10, version, links }
+    }
 }
 
 impl PlayerMutation for RestoreRoster {
@@ -1638,10 +1671,17 @@ impl PlayerMutation for RestoreRoster {
             .units_in(world)
             .filter_map(|u| {
                 let c = u.class_in(world);
+                let (x, y) = u.tile_xy();
+                let terrain = match self.links {
+                    ManagerLinks::Live => u.tile_in(world).map(|t| t.terrain_type()),
+                    // The private arena has saved coordinates, but no
+                    // intrusive tile links until placement completes.
+                    ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| i64::from(t.terrain_type())),
+                };
                 ops::stranded(
-                    u.tile_xy().0 as i32,
+                    x as i32,
                     u.complex_unit_handle_in(world) != 0,
-                    u.tile_in(world).map(|t| t.terrain_type()),
+                    terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
                     c.map_or(0, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
@@ -1672,9 +1712,8 @@ impl PlayerMutation for &mut FavoritePass<'_> {
     type Output = Option<super::favorites::Lines>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if std::mem::take(&mut self.restore_centers) {
-            let version = self.restore.as_ref().expect("restore version").version;
             if self.result == 0 {
-                self.result = restore_centers(world, self.ctx, version);
+                self.result = restore_centers(world, self.ctx, self.restore.as_ref().expect("restore roster"));
             }
             let now = clock(world);
             let player = world.player_by_handle_mut(self.ctx.player).expect("registered player");
@@ -1692,17 +1731,42 @@ impl PlayerMutation for &mut FavoritePass<'_> {
     }
 }
 
+impl<'a> FavoritePass<'a> {
+    fn new(ctx: &'a EeCpPlaceCtx, load: Option<(i32, RestoreRoster)>) -> Self {
+        let (result, restore) = load.unzip();
+        Self {
+            ctx,
+            choices: super::favorites::Favorites::new(restore.is_some()),
+            selected: None,
+            restore_centers: restore.is_some(),
+            retirements: Vec::new(),
+            restore,
+            result: result.unwrap_or_default(),
+        }
+    }
+}
+
+/// Run the same ordered restores on the unpublished candidate. No callbacks
+/// can intervene between a favorite screen, its two draws and publication.
+pub(crate) fn stage_managers(
+    world: &mut crate::World,
+    slot: crate::ids::PlayerId,
+    version: (u32, u32),
+) -> Result<(), &'static str> {
+    let ctx = world.player(slot).and_then(|p| controller(world, p)).ok_or("missing native manager owner")?;
+    let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
+    let mut pass = FavoritePass::new(&ctx, Some((0, roster)));
+    while let Some(lines) = (&mut pass).apply_in(world) {
+        pass.selected = Some(lines.draw(&ctx.session.shared.random));
+    }
+    if pass.result != 0 {
+        return Err("native manager restore failed");
+    }
+    Ok(())
+}
+
 fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
-    let (result, restore) = load.unzip();
-    let mut pass = FavoritePass {
-        ctx: &cp.ctx,
-        choices: super::favorites::Favorites::new(restore.is_some()),
-        selected: None,
-        restore_centers: restore.is_some(),
-        retirements: Vec::new(),
-        restore,
-        result: result.unwrap_or_default(),
-    };
+    let mut pass = FavoritePass::new(&cp.ctx, load);
     while let Some(lines) = cp.notify(&mut pass) {
         pass.selected = Some(lines.draw(&cp.session().shared.random));
     }
@@ -1715,7 +1779,7 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
 pub(crate) fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
-    let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };
+    let roster = RestoreRoster::new(&cp.ctx, (major, minor), ManagerLinks::Live);
     let r = choose_favorites(cp, Some((result, roster)));
     s.i(r as i64);
     r

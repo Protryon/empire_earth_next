@@ -1625,6 +1625,48 @@ impl Drop for EventSuppression {
 }
 
 impl EvTable {
+    /// Decode the compiler's count-free event and effect tables before
+    /// installing either in a World. Empty slots are significant: callers
+    /// address events by row, independently of the stored `mID`.
+    pub fn from_compiled(mut events: &[u8], effects: &[u8]) -> Result<Self, &'static str> {
+        let (records, tail) = effects.as_chunks::<88>();
+        if records.is_empty() || !tail.is_empty() {
+            return Err("invalid compiled effect table length");
+        }
+        let mut table = Self::default();
+        for record in records {
+            let effect = EeScenarioEvEffect::from_le_bytes(record);
+            if effect.mRunOnLoad > 1 || ![effect.mValue, effect.mOffset, effect.mFactor].into_iter().all(f32::is_finite)
+            {
+                return Err("invalid compiled effect values");
+            }
+            table.effects.push(effect);
+        }
+        if events.is_empty() {
+            return Err("empty compiled event table");
+        }
+        while !events.is_empty() {
+            // A 100-byte name and two little-endian words, then exactly
+            // mNumEffects signed indices. Bound the list before allocating.
+            let (header, rest) = events.split_first_chunk::<108>().ok_or("truncated compiled event header")?;
+            let id = u32::from_le_bytes(header[100..104].try_into().unwrap());
+            let count = u32::from_le_bytes(header[104..].try_into().unwrap());
+            let bytes = (count as usize).checked_mul(4).ok_or("compiled event length overflow")?;
+            let (list, next) = rest.split_at_checked(bytes).ok_or("truncated compiled event effects")?;
+            let mut links = Vec::with_capacity(count as usize);
+            for &index in list.as_chunks::<4>().0 {
+                let index = i32::from_le_bytes(index);
+                if index < 0 || index as usize >= table.effects.len() {
+                    return Err("invalid compiled event effect index");
+                }
+                links.push(index);
+            }
+            table.events.push(EeScenarioEvent { effects: links, mNumEffects: count, mID: id });
+            events = next;
+        }
+        Ok(table)
+    }
+
     #[cfg(test)]
     pub(crate) fn from_records(events: Vec<EeScenarioEvent>, effects: Vec<EeScenarioEvEffect>) -> Self {
         Self { events, effects, ..Default::default() }

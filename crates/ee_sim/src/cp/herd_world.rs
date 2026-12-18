@@ -483,6 +483,15 @@ impl Selection for RestoredMember {
     type Matched<'w> = u32;
 
     fn select_in(self, world: &crate::World) -> Option<u32> {
+        if crate::world::WorldView::from_world(world).is_none() {
+            // Native setup has installed the same player buckets, but has
+            // no published RTS header to index them through.
+            let slot = crate::ids::PlayerId::from_index((self.0 >> 24) as usize)?;
+            let bucket = world.player(slot)?.buckets[self.0 as usize & 0x7f];
+            let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0);
+            let unit = world.units().get_by_handle(handle as u64)?;
+            return (unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).then_some(self.0);
+        }
         let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0).resolve(world)?;
         Some(world.units().get_by_handle(handle)?.rts.mUnitID)
     }
@@ -523,6 +532,65 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: u64, f: &mut super:
         }
     }
     f.mLeader = restore_link(world, f.mLeader, None);
+}
+
+/// `kAIAreaHerd` (ee/EEAIKindIDs.h)
+pub(super) const AREA_KIND_HERD: i32 = 9;
+
+/// Current native saves carry the exact tiles. Rebuild the hull before
+/// restoring its serial. Keep the saved territory, without a margin draw.
+pub(crate) fn stage_native(world: &mut crate::World, saved: &super::herd::EeHerdFields) -> Result<u64, &'static str> {
+    let tiles = saved.mLists.loaded_tiles.as_deref().ok_or("missing native herd tiles")?;
+    let points: Vec<_> = tiles.iter().map(|p| crate::astar::continent_grid::TilePoint { x: p.mX, y: p.mY }).collect();
+    let (_, handle) = world.areas_mut().alloc_herd(AREA_KIND_HERD);
+    let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
+    fields.clone_from(saved);
+    fields.mIsActive = true; // Clear before Load, not serialized
+    fields.mLists.loaded_tiles = None;
+    crate::astar::cm_host::area_create_in(world, handle, &points);
+    Ok(handle)
+}
+
+/// The staged world cannot run a media callback. Restore the same distinct
+/// holders as RepairPointers, including the separate leader and prey links.
+pub(crate) fn link_native(world: &mut crate::World, handle: u64) -> Result<(), &'static str> {
+    let mut fields = std::mem::take(world.areas_mut().herd_fields_mut(handle).ok_or("missing native herd")?);
+    restore_roster(world, handle, &mut fields);
+    fields.mTarget = restore_link(world, fields.mTarget, None);
+    fields.mNumYoung = fields
+        .mLists
+        .units
+        .iter()
+        .filter_map(|&id| SavedMember(id).select_in(world))
+        .filter(|u| u.complex.mGrowth < 1.0)
+        .count() as i32;
+    *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
+    Ok(())
+}
+
+/// Missing leaders can only be elected after FinishLoad converts each
+/// saved fraction using that member's upgraded maximum hit points.
+pub(crate) fn elect_native_leader(world: &mut crate::World, herd: u64) -> Result<(), &'static str> {
+    let fields = world.areas().herd_fields(herd).ok_or("missing native herd")?;
+    if fields.mLeader != super::herd::NO_UNIT
+        || !world.data().animal_fields(fields.mAnimal).is_some_and(|a| a.mHasLeader)
+    {
+        return Ok(());
+    }
+    let best = super::herd::leader_candidate(
+        fields
+            .mLists
+            .units
+            .iter()
+            .map(|&id| SavedMember(id).select_in(world).map(super::herd::Member::from).unwrap_or_default()),
+    );
+    if best != 0 {
+        let key = world.units().id_of_handle(best).ok_or("missing native herd leader")?;
+        let id = world.units().get(key).unwrap().rts.mUnitID;
+        world.units_mut().add_holder(key).ok_or("missing native herd leader")?;
+        world.areas_mut().herd_fields_mut(herd).unwrap().mLeader = id;
+    }
+    Ok(())
 }
 
 /// The player sweep grows members in reverse order, yielding only when
@@ -1665,6 +1733,67 @@ mod tests {
             }
             assert!(w.formations.is_empty());
         }
+    }
+
+    #[test]
+    fn native_missing_leader_uses_finished_hp_and_keeps_first_tie_and_saved_leader() {
+        let mut world = crate::World::new();
+        let mut data = ee_data::tables::SimulationData::default();
+        data.animals.push((ee_data::tables::EeDataAnimalFields { mHasLeader: true, ..Default::default() }, 0));
+        world.install_data(std::sync::Arc::new(data));
+        let (_, herd) = world.areas_mut().alloc_herd(AREA_KIND_HERD);
+        let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
+        fields.mLeader = crate::cp::herd::NO_UNIT;
+        fields.mAnimal = 1;
+        fields.mLists.units = vec![31, 18, 9];
+        let [weak, first, tied] = [(31, 1.0f32, 10), (18, 0.5, 80), (9, 1.0, 40)].map(|(id, fraction, max)| {
+            let mut member = Box::new(crate::world::Unit::new(true));
+            member.rts.mUnitID = id;
+            member.unit.mHitPoints = fraction.to_bits() as i32;
+            crate::units::unit_load::finish_hit_points(&mut member.unit, max);
+            let (key, handle) = world.units_mut().insert(member, false);
+            world.unit_ids.register(id, handle as usize);
+            key
+        });
+        let before = world.units().holders(first).unwrap();
+        elect_native_leader(&mut world, herd).unwrap();
+        world.units_mut().get_mut(tied).unwrap().unit.mHitPoints = 100;
+        elect_native_leader(&mut world, herd).unwrap();
+        assert_eq!(world.areas().herd_fields(herd).unwrap().mLeader, 18);
+        assert_eq!(world.units().holders(first), Some(before + 1));
+        assert_eq!(world.units().holders(weak), Some(before));
+        assert_eq!(world.units().holders(tied), Some(before));
+    }
+
+    #[test]
+    fn native_herd_restores_saved_territory_and_each_member_hold() {
+        use crate::cp::herd::{EeHerdFields, EeHerdPoint};
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(0).unwrap();
+        let mut member = Box::new(crate::world::Unit::new(true));
+        member.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        member.rts.mUnitID = 17;
+        member.complex.mGrowth = 0.5;
+        let (key, handle) = world.units_mut().insert(member, false);
+        world.unit_ids.register(17, handle as usize);
+        let mut player = Box::new(crate::world::Player::new());
+        player.buckets[17].first = handle as usize;
+        player.buckets[17].count = 1;
+        world.set_player(slot, player);
+        let before = world.units().holders(key).unwrap();
+        let mut saved = EeHerdFields { mLeader: 17, mTarget: 17, mContinent: 4, ..Default::default() };
+        saved.mLists.units = vec![17, 42];
+        saved.mLists.loaded_tiles = Some(vec![EeHerdPoint::new(5, 6), EeHerdPoint::new(6, 6)]);
+        let area = stage_native(&mut world, &saved).unwrap();
+        assert_eq!(crate::astar::cm_io::area_tile_count_in(&world, area), 2);
+        link_native(&mut world, area).unwrap();
+        let herd = world.areas().herd_fields(area).unwrap();
+        assert!(herd.mIsActive);
+        assert_eq!(herd.mLists.units, [17]);
+        assert_eq!((herd.mLeader, herd.mTarget, herd.mNumYoung, herd.mContinent), (17, 17, 1, 4));
+        assert_eq!(herd.mPlayer, world.player_handle(slot));
+        assert_eq!(world.units().holders(key), Some(before + 3));
+        assert_eq!(world.units().get(key).unwrap().complex.mHerd, crate::ids::HerdHandle::from_u64(area));
     }
 
     #[test]

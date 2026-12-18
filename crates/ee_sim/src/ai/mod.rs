@@ -81,10 +81,6 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn data(&self) -> std::sync::Arc<ee_data::tables::SimulationData> {
-        self.shared.data()
-    }
-
     pub(crate) fn with_shared(shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> Self {
         Self {
             shared,

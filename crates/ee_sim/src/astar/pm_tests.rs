@@ -546,7 +546,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
             key
         });
         world.set_player(player, ai);
-        assert_eq!(crate::astar::pm_host::stranded_unit(world, ids[0]), 0);
+        assert_eq!(crate::astar::pm_host::saved_unit(world, ids[0]), 0);
         world.set_standalone_rate(2, 1.);
         keys
     });

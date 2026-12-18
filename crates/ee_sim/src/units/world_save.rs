@@ -48,11 +48,20 @@ mod native_classes;
 #[path = "native_setup.rs"]
 mod native_setup;
 #[cfg(not(test))]
-pub use native_setup::NativeSetup;
+pub use native_setup::{NativeSetup, NativeTerrain};
 
 #[path = "native_technology.rs"]
 mod native_technology;
 pub use native_technology::{NativeResearch, NativeTechnologies};
+
+#[path = "native_events.rs"]
+mod native_events;
+
+#[path = "native_groups.rs"]
+mod native_groups;
+
+#[path = "native_patrols.rs"]
+mod native_patrols;
 
 #[path = "native_player_state.rs"]
 mod native_player_state;
@@ -65,9 +74,16 @@ pub use native_computer::{NativeComputer, NativePlayers};
 #[path = "native_centers.rs"]
 mod native_centers;
 
+#[path = "native_contacts.rs"]
+mod native_contacts;
+
 #[path = "native_roster.rs"]
 mod native_roster;
 pub use native_roster::{NativeRoster, NativeSeats};
+
+#[path = "native_ghosts.rs"]
+mod native_ghosts;
+pub(super) use native_ghosts::native_target;
 
 const OK: i32 = 0;
 
@@ -411,6 +427,7 @@ impl SavedSchedule {
 /// with area effects. Unit order, forest timers and AI deadlines stay
 /// staged until the caller has restored their matching roster and map.
 pub struct NativeStart {
+    pub area_ids: super::player_areas::AreaIds,
     pub teams: Vec<Vec<u32>>,
     pub speed: f32,
     pub time_of_day: f32,
@@ -442,6 +459,10 @@ impl NativeStart {
         let time_of_day = f32::from_le_bytes(settings[4..8].try_into().unwrap());
         let population_limit = u32::from_le_bytes(settings[13..17].try_into().unwrap());
         let speed = f32::from_le_bytes(settings[17..21].try_into().unwrap());
+        let area_ids = super::player_areas::AreaIds {
+            town: i32::from_le_bytes(settings[25..29].try_into().unwrap()),
+            herd: u16::from_le_bytes(settings[29..31].try_into().unwrap()),
+        };
         if !speed.is_finite() || speed <= 0. || !time_of_day.is_finite() {
             return Err("invalid world clock");
         }
@@ -451,7 +472,7 @@ impl NativeStart {
         let paths =
             crate::astar::pm::RunningState::read_native(&mut file.0).map_err(|_| "invalid path manager record")?;
         *bytes = file.0;
-        Ok(Self { teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
+        Ok(Self { area_ids, teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
     }
 }
 
@@ -1288,13 +1309,16 @@ pub(crate) enum GhostRequest {
     Create(GhostInit),
 }
 
+fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
+    world.world_save_ghosts.made.iter().find_map(|&handle| {
+        let unit = world.units().get_by_handle(handle as u64)?;
+        (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle as u64, unit))
+    })
+}
+
 pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
-    for &handle in &world.world_save_ghosts.made {
-        if let Some(u) = world.units().get_by_handle(handle as u64) {
-            if u.rts.mUnitID == id {
-                return GhostRequest::Ready(GhostHandle::new(handle as u64, u));
-            }
-        }
+    if let Some(ghost) = made_ghost(world, id) {
+        return GhostRequest::Ready(ghost);
     }
     match GhostInit::lookup(world, id) {
         Some(init) => init.begin(world),
