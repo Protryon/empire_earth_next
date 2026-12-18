@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 262, 2026-12-18. Simulation checkpoint `1bd31cc0da`. Fetch `origin/rust`
+Round 264, 2026-12-18. Simulation checkpoint `423f5c3698`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -187,6 +187,7 @@ removed from the count before measuring round 65.
 | 257–258 (`b92e6a3157`) | 0 | 0 | 0 | 0 | 0 |
 | 259–260 (`d140759095`) | 0 | 0 | 0 | 0 | 0 |
 | 261–262 (`1bd31cc0da`) | 0 | 0 | 0 | 0 | 0 |
+| 263–264 (`423f5c3698`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -672,6 +673,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 257–258 | 19 | 44 | 63 | 1,122 |
 | 259–260 | 24 | 47 | 71 | 1,127 |
 | 261–262 | 24 | 47 | 71 | 1,127 |
+| 263–264 | 23 | 47 | 70 | 1,127 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1944,6 +1946,27 @@ to consume media requests. Continue threading through existing
 owner boundaries. Keep ordered external inputs and compare ordered
 outputs as well as checksums when adding campaign fixtures.
 
+## Rounds 263–264
+
+The first checkpoint positions missed five failures in the same eight
+tapes. Use `--resume-portable --checkpoint-at 16 --batches 19` to check
+the later save and the next three advancing batches. The count starts at
+one after the native load. A pause does not advance it.
+
+* A town can hold its patrol route in addition to the points and actor
+  goals. Restore the town by owner and town ID before attaching the route.
+* A dying unit can still have a valid tile, an active registration and
+  many holders. Preserve its lifecycle after reconstructing holders.
+* A removed tree or projectile can still be referenced after deletion.
+  Recreate only its lookup entry and the references that keep it alive.
+  A projectile can still carry the registered Dead action while queued.
+
+Herd passability and quiet draws now use the initiating borrow. One direct
+inspection was removed. UnitStep callers fell from 148 to 147.
+Boarding and flee geometry use the same player
+and unit records as the action that needs them. Traced draws and line
+checks still have to return control without retaining a World borrow.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2004,6 +2027,22 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 263–264 evidence.** At `423f5c3698`, all eight saves passed
+`--resume-portable --checkpoint-at 16 --batches 19`. This includes
+byte-identical immediate resaves and three subsequent batches per tape.
+Long runs matched all 11,428 communications ticks through PT 43,204.
+Seven ran on `fcc6130b11`. The 1,000-second space save needed the
+queued projectile fix and passed on `423f5c3698`.
+The Linux simulation suite passed 5,693 with one ignored. The Linux
+workspace gate passed 10,106 with eight ignored, including both standalone
+4,096-tick fixtures. Release gameplay, LAN, editor, the 2,100-second
+save and all 28 scenario launches passed. Linux simulation
+Clippy, Windows x64 cross-target workspace Clippy and the unsafe ratchet
+passed. The round 262 release also passed LAN, all 28 scenarios and all
+ten save/load comparisons. All 12 seed-2 profiles on the round 262
+release matched 662 C++ references. Another 451 records without C++
+references matched the round 159 runs.
 
 **Rounds 261–262 evidence.** At `1bd31cc0da`, all eight required tapes
 passed through PT 43,204 with a new session after the first advancing
