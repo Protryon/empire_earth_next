@@ -248,9 +248,18 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     fn set_ambient_weather(&mut self, enabled: bool) {
         let owner = self.scene.owner();
         if let Some(change) = self.scene.edit(|edit| edit.change_weather(enabled)) {
-            crate::world::outputs::MediaRequest::scenario_weather(change.finish(owner)).submit(owner);
+            finish_weather(owner, change);
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn finish_weather(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    change: crate::world::environment::WeatherChange,
+) {
+    let projection = change.finish(owner);
+    crate::world::outputs::MediaRequest::scenario_weather(projection).submit(owner);
 }
 
 #[cfg(test)]

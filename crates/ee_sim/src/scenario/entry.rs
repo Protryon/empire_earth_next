@@ -489,6 +489,10 @@ pub mod game {
                     Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene),
                     Work::TriggerCall(call) => self.schedule.resume_trigger(scene, self.host.difficulty(), call),
                     Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic),
+                    Work::Weather(Some(change)) => {
+                        crate::scenario::player_effects::finish_weather(scene.owner(), change)
+                    }
+                    Work::Weather(None) => {}
                     Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host),
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
                 }

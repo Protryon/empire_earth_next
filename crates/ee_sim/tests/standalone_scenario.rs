@@ -1222,3 +1222,79 @@ fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
         assert_eq!(owner.store.inspect(|w| w.scenario().manager(manager).unwrap().fields.mTriggerTimer), 4.);
     }
 }
+
+#[test]
+fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
+    use ee_sim::world::{
+        game_hooks::{Access, GameWorld, OutputBatch, OutputSink},
+        outputs::Output,
+    };
+
+    struct Session {
+        store: WorldStore,
+        next: ee_sim::ids::ScenarioElementId,
+    }
+
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            let [Output::ScenarioWeather(change)] = batch.records() else { panic!("expected one weather change") };
+            assert!(!change.enabled);
+            self.store.update(|world| {
+                assert_eq!(world.storms.enabled_manager(), None);
+                assert!(world.saved_physics().mTimeOfDayRuns);
+                let next = world.scenario_mut().element_mut(self.next).unwrap().as_effect_mut().unwrap();
+                next.mFields.mCycleTime = 1;
+            });
+        }
+    }
+
+    let mut header = Box::<Header>::default();
+    let mut world = World::new();
+    let mut human = Box::<Player>::default();
+    human.rts.mPlayerID = 1;
+    human.rts.mObserverMode = false;
+    human.kind.mKind = EeUnitsPlayerKindTag::Human;
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).cast();
+    world.set_player(PlayerId::new(1).unwrap(), human);
+    world.storms.install_manager(1);
+    world.shared.clock.publish();
+    let store = world.scenario_mut();
+    let id = store.new_manager();
+    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+    let [_, _, next] = [(1, 1), (6, 0), (1, 0)].map(|(action, cycle)| {
+        let effect = store.new_element(Effects);
+        let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+        fields.mType = 5;
+        fields.mGameAction = action;
+        fields.mIsOn = false;
+        fields.mCycleTime = cycle;
+        let manager = store.manager_mut(id).unwrap();
+        let index = manager.lists.list(Effects).len();
+        manager.lists.list_mut(Effects).push(effect);
+        manager.timed.entries.push(EeScenarioTimedEntry {
+            mEffectIndex: index as u32,
+            mTime: 100,
+            ..Default::default()
+        });
+        effect
+    });
+    store.manager_mut(id).unwrap().fields.mTriggerTimer = TRIGGER_INTERVAL;
+    let publication = publish(&mut world, &header);
+    let owner = Session { store: WorldStore::new(world), next };
+    let read = WorldRead::from_store(&owner.store, &publication);
+    let shared = owner.store.shared();
+    run_offline_round(id, 1, read.view().unwrap(), &owner, &shared, 1., 0.1);
+    assert!(shared.clock.saved().mTimeOfDayRuns);
+    owner.store.inspect(|world| {
+        assert!(world.scenario().manager(id).unwrap().timed.entries.is_empty());
+        let effect = world.scenario().element(next).unwrap().as_effect().unwrap();
+        assert_eq!(effect.mFields.mCycleTime, 1);
+    });
+}

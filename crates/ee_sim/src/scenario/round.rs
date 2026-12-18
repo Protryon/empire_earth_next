@@ -331,16 +331,20 @@ impl Schedule {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) enum Work {
     Dialog,
     Camera,
     Trigger(Trigger),
     TriggerCall(TriggerCall),
     Timed(super::manager_compose::ScheduledEffect, bool),
+    #[cfg(not(test))]
+    Weather(Option<crate::world::environment::WeatherChange>),
     CompletedRound,
     Idle,
-    Finished { exit_cinematic: bool },
+    Finished {
+        exit_cinematic: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -764,6 +768,30 @@ impl<'w> EeScenarioRoundHost<'w> {
                 ) if record.is_none() && !world.has_outputs() && !self.scene.capturing() => {
                     if let Some(manager) = super::entry::current_manager_in(world) {
                         super::player_effects::change_trigger_in(world.scenario_mut(), manager, index, changes);
+                    }
+                }
+                #[cfg(not(test))]
+                Work::Timed(
+                    super::manager_compose::ScheduledEffect {
+                        action: super::effect::Action::Gameplay(ref fields), ..
+                    },
+                    _,
+                ) if fields.mType == 5
+                    && matches!(fields.mGameAction, 1 | 6)
+                    && record.is_none()
+                    && !world.has_outputs()
+                    && !self.scene.capturing() =>
+                {
+                    let edit = super::world_views::ScenarioEdit::new(world, self.scene.view);
+                    if fields.mGameAction == 1 {
+                        edit.set_daylight_running(self.scene.session().shared, fields.mCycleTime > 0);
+                    } else {
+                        let cancel = edit.change_weather(fields.mIsOn);
+                        // The projection or a graph cancellation can change
+                        // the next timed slot. Resume only after delivery.
+                        if cancel.is_some() || world.has_outputs() {
+                            return (Work::Weather(cancel), None);
+                        }
                     }
                 }
                 _ => return (work, record),
