@@ -411,7 +411,9 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
                     .and_then(|id| world.units().get(id))
                     .and_then(|unit| crate::units::cls_status::Recoil::prepare(world, unit))
                 {
-                    return Some(Pending::Draw(draw));
+                    if let Err(pending) = draw.try_apply(world) {
+                        return Some(Pending::Draw(pending));
+                    }
                 }
             }
             EffectAction::Release(key) => {
@@ -430,13 +432,15 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
     }
 }
 
-pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, random: &ee_base::random::RandomStream) {
+pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
     let mut update = EffectUpdate::new(tick);
     let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
     let mut attachment = None;
     while let Some(action) = owner.update(|world| {
         if let Some(roll) = roll.take() {
-            roll.apply_in(world);
+            if !roll.apply_in(world) {
+                return None;
+            }
         }
         if let Some(id) = attachment.take() {
             if let Some(last) = release(world, id) {
@@ -446,7 +450,10 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, random: &ee_base::
         prepare(world, &mut update)
     }) {
         match action {
-            Pending::Draw(recoil) => roll = Some(recoil.sample(random.generate(), random.generate())),
+            Pending::Draw(recoil) => {
+                let Some(drawn) = recoil.finish(owner) else { return };
+                roll = Some(drawn);
+            }
             Pending::Destroy { last, tail } => {
                 last.finish(owner);
                 if let Some((graphic, next)) = tail {

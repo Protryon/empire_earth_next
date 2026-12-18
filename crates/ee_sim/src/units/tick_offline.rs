@@ -105,7 +105,7 @@ fn advance_started(
     let shift_due = players.shift_due;
     let (units, capture) = players.update_units(None);
     capture.map_err(Error::Capture)?;
-    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick(), units.0.random);
+    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick());
     let log = units.after_effects().after_calamities();
     let victory = input.round.as_ref().map(|round| round.victory);
     let completion = log.advance_ai(store, input.processed, input.scripts, victory)?;

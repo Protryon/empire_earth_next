@@ -310,10 +310,10 @@ would change checkpoint continuation.
    Otherwise advance the f32 clock, derive integer game time, publish it,
    and remember the pre-draw game-over flag. Take the draw in this edit
    if `World::draw_before_delivery` succeeds. Otherwise release the borrow,
-   deliver pending outputs, call `random.generate()` and check the session
-   on return. Write mTickRandom, shift start times and subtract one from
-   **current** debt. A terminal
-   tick consumes the draw and debt but skips active units and completion.
+   deliver pending outputs and retry through `GameWorld::draw_after_delivery`.
+   Check the session again after the observer runs. Write mTickRandom, shift
+   start times and subtract one from **current** debt. A terminal tick
+   consumes the draw and debt but skips active units and completion.
 2. Active-unit updates precede the civilization timer. Its notice can
    change the resource check. Preserve the strict warning and expiry
    thresholds and the separate one-shot manufacturing check.
@@ -360,7 +360,9 @@ observer receives the advanced seed **after** the draw and can draw again.
 `World::draw_before_delivery` checks pending outputs first. The stream then
 checks for tracing or a test observer while holding the same guard used to
 advance the generator. A refusal consumes nothing. The driver releases
-World before retrying. The ordering is exercised by
+World before retrying. `GameWorld::draw_after_delivery` verifies the session
+in a new edit, advances the generator there, and delivers diagnostics after
+release. A replacement during output delivery cancels the draw. Tests include
 `pending_output_can_reseed_before_both_tick_and_wind_draws` in
 `ee_sim/tests/physics_replay.rs` and
 `a_borrowed_draw_defers_traced_steps_without_changing_the_series` in
@@ -375,6 +377,13 @@ releasing World and the transport table, before protocol startup. Tests in
 `gamecpp/session_objs.rs` cover disconnect from the observer and stale
 transport rejection. Tests in `gamecpp/message.rs` cover raw zero and
 stale seed delivery.
+
+Direct hits and both live and standalone tracer impacts share
+`Recoil::try_apply`. Quiet impacts draw direction and magnitude in the same
+edit. If delivery is necessary, retain only the unit key, weak session
+identity and any direction already drawn. The first observer may change
+the seed for the magnitude. The second observer can replace the world or
+reuse the unit address. Tests in `units/cls_status.rs` cover both cases.
 
 Remaining ownership work
 

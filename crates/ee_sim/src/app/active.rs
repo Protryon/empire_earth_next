@@ -680,7 +680,8 @@ impl Phase<'_> {
             match step {
                 DrainStep::Draw(start, data) => {
                     let Self::Start { activation: Some(check), resumed, .. } = &mut self else { unreachable!() };
-                    *resumed = Some((start, check.session.random.generate(), data));
+                    let Some(draw) = owner.draw_after_delivery(check.session) else { return started };
+                    *resumed = Some((start, draw, data));
                 }
                 DrainStep::NotifyRoster => {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };

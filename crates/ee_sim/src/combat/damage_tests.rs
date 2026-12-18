@@ -641,19 +641,23 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     let hit = Hit { source, target, player: 1, before: 6, amount: 1 };
     let strike = Strike { hit, react: true, hunt: None };
     world.shared.random.set_seed(1);
-    let draw = strike.settle(&mut world, Some(attacker), None).expect_err("live target needs recoil");
-    assert_eq!(world.shared.random.seed(), 1);
-    let random = &world.shared.random;
-    let roll = draw.sample(random.generate(), random.generate());
-    // Reuse the same address during the draw. Settlement still sees the
-    // kill, but the replacement must not inherit the old target's roll.
-    let mut victim = world.units_mut().remove(key).unwrap().unit;
-    victim.unit.mHitPoints = 0;
-    let (next, handle) = world.units_mut().insert(victim, false);
-    assert_eq!(handle, target);
-    assert_ne!(next, key);
-    assert!(strike.settle(&mut world, Some(attacker), Some(roll)).is_ok());
-    assert_eq!(world.units().get(next).unwrap().complex.mRoll, 0.);
-    assert_eq!(world.units().get(attacker).unwrap().complex.mExperience, 1);
-    assert_eq!(world.shared.random.seed(), 1_210_316_419);
+    let store = crate::world::game_hooks::WorldStore::new(world);
+    let session = store.shared();
+    session.random.set_trace(Some(std::sync::Arc::new(|stream, _| stream.set_trace(None))));
+    let draw = store.update(|world| strike.settle(world, Some(attacker), None)).expect_err("observed draw");
+    assert_eq!(session.random.seed(), 1);
+    let roll = draw.finish(&store).unwrap();
+    store.update(|world| {
+        // Reuse the same address before settlement. The attacker still sees
+        // the kill, but the replacement must not inherit the old target's roll.
+        let mut victim = world.units_mut().remove(key).unwrap().unit;
+        victim.unit.mHitPoints = 0;
+        let (next, handle) = world.units_mut().insert(victim, false);
+        assert_eq!(handle, target);
+        assert_ne!(next, key);
+        assert!(matches!(strike.settle(world, Some(attacker), Some(roll)), Ok(true)));
+        assert_eq!(world.units().get(next).unwrap().complex.mRoll, 0.);
+        assert_eq!(world.units().get(attacker).unwrap().complex.mExperience, 1);
+        assert_eq!(world.shared.random.seed(), 1_210_316_419);
+    });
 }

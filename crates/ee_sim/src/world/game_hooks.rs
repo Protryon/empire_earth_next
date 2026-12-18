@@ -161,14 +161,16 @@ impl crate::World {
     /// advances the series exactly once. Deliver the trace before starting
     /// the protocol, outside both the session table and World borrow.
     pub fn advance_start_draw<'a>(&mut self, recipient: &'a SharedWorld) -> Option<ee_base::random::DrawNotice<'a>> {
-        if !std::ptr::eq(self.shared.as_ref(), recipient) {
-            return None;
-        }
-        let (_, notice) = recipient.random.begin_draw();
-        Some(notice)
+        self.begin_gameplay_draw(recipient).map(|(_, notice)| notice)
     }
 
-    #[cfg(not(test))]
+    fn begin_gameplay_draw<'a>(
+        &mut self,
+        recipient: &'a SharedWorld,
+    ) -> Option<(f32, ee_base::random::DrawNotice<'a>)> {
+        std::ptr::eq(self.shared.as_ref(), recipient).then(|| recipient.random.begin_draw())
+    }
+
     /// Draw while the gameplay phase owns World. A pending output can
     /// reenter and consume or reset the stream. In that case, or when a
     /// draw itself has an observer, the driver draws only after release.
@@ -311,6 +313,16 @@ impl dyn GameWorld + '_ {
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => None,
         }
+    }
+
+    /// Retry a deferred draw after earlier outputs have run. They may
+    /// have reseeded the series or replaced the entire arena. Advance in
+    /// the receiving World, then release it before tracing the result.
+    #[track_caller]
+    pub(crate) fn draw_after_delivery(&self, recipient: &SharedWorld) -> Option<f32> {
+        let (draw, notice) = self.update(|world| world.begin_gameplay_draw(recipient))?;
+        notice.deliver();
+        Some(draw)
     }
 
     /// Unit and combat orders may draw after the selection borrow ends. Only an

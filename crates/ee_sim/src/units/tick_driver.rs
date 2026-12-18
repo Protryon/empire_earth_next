@@ -291,11 +291,24 @@ impl<'a> WeatherStep<'a> {
         manager: Option<WeatherManager>,
         sample: Option<WeatherDraw>,
     ) -> (StormStep<'a>, Weather) {
-        let Some(WeatherDraw { sample, wind }) = sample else {
+        let input = sample.and_then(|WeatherDraw { sample, wind }| {
+            let draw = match wind {
+                Some(draw) => draw,
+                None => {
+                    let session = self.tick.owner.tick_session()?;
+                    if !std::ptr::eq(session.clock.as_ref(), self.tick.clock) {
+                        return None;
+                    }
+                    self.tick.owner.draw_after_delivery(session)?
+                }
+            };
+            Some((sample, draw))
+        });
+        let Some((sample, draw)) = input else {
             // A retired session cannot schedule work on a replacement manager.
             return (StormStep { tick: self.tick, due: None }, Weather::unchanged(yaw));
         };
-        let weather = sample.finish(yaw, wind.unwrap_or_else(|| self.tick.random.generate()));
+        let weather = sample.finish(yaw, draw);
         let due = match (manager, weather.environment_ms) {
             (Some(WeatherManager::Installed { manager, schedule }), Some(time)) => {
                 Some(DueStorms { manager, schedule, time })
