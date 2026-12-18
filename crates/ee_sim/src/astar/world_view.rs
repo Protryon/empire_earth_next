@@ -263,14 +263,14 @@ pub(crate) fn land_blocker(u: &Mover, walker: u64, walker_group: u64) -> bool {
 
 // ---- the reads
 
-fn note(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
+fn note(v: &mut EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
     if v.quiet {
         return answer;
     }
     v.notes.answer(EV_VIEW, [q, x, y, arg, arg2], answer)
 }
 
-fn note_bool(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i32, arg2: i32) -> bool {
+fn note_bool(v: &mut EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i32, arg2: i32) -> bool {
     note(v, q, x, y, i32::from(answer), arg, arg2) != 0
 }
 
@@ -324,21 +324,22 @@ impl EeAStarWorldView {
 }
 /// The same borrowed world is used for the search and all its modifiers.
 pub(super) struct SearchView<'a> {
-    view: &'a EeAStarWorldView,
+    view: &'a mut EeAStarWorldView,
     pub(super) world: &'a crate::World,
     terrain: Option<&'a EeAStarCmRecord>,
     selected_map: Option<&'a Map>,
 }
 
 impl EeAStarWorldView {
-    pub(super) fn bind<'a>(&'a self, world: &'a crate::World) -> SearchView<'a> {
+    pub(super) fn bind<'a>(&'a mut self, world: &'a crate::World) -> SearchView<'a> {
         let standalone = world.path_manager.as_ref().is_some_and(|m| m.terrain.is_some());
-        SearchView { view: self, world, terrain: search_terrain(world), selected_map: self.map_in(world, standalone) }
+        let selected_map = self.map_in(world, standalone);
+        SearchView { view: self, world, terrain: search_terrain(world), selected_map }
     }
 
     /// During a region build the pass owns the evolving grid. Flood queries
     /// borrow it directly for just this run.
-    pub(super) fn bind_grid<'a>(&'a self, world: &'a crate::World, grid: &'a EeAStarCmRecord) -> SearchView<'a> {
+    pub(super) fn bind_grid<'a>(&'a mut self, world: &'a crate::World, grid: &'a EeAStarCmRecord) -> SearchView<'a> {
         // A standalone pass has temporarily removed its grid from the
         // installation. Select its map from the session, not the slot.
         let selected_map = self.map_in(world, crate::units::rec::standalone_orders(world));
@@ -354,6 +355,12 @@ impl EeAStarWorldView {
 impl std::ops::Deref for SearchView<'_> {
     type Target = EeAStarWorldView;
     fn deref(&self) -> &Self::Target {
+        self.view
+    }
+}
+
+impl std::ops::DerefMut for SearchView<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
         self.view
     }
 }
@@ -529,7 +536,8 @@ impl View for SearchView<'_> {
         if !self.terrain_rows.is_empty() {
             return (x as usize) < self.terrain_rows.len() && (y as usize) < self.terrain_rows.len();
         }
-        note_bool(self, Q_HAS_TILE, x, y, self.tile_facts(x, y).is_some(), 0, 0)
+        let answer = self.tile_facts(x, y).is_some();
+        note_bool(self, Q_HAS_TILE, x, y, answer, 0, 0)
     }
 
     fn terrain(&mut self, x: i32, y: i32) -> i32 {
@@ -560,7 +568,8 @@ impl View for SearchView<'_> {
     }
 
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        note(self, Q_CONTINENT_ID, x, y, i32::from(continent_id(self, x, y)), 0, 0) as u16
+        let answer = i32::from(continent_id(self, x, y));
+        note(self, Q_CONTINENT_ID, x, y, answer, 0, 0) as u16
     }
 
     fn choke_tile(&mut self, index: i32) -> Option<u32> {
@@ -582,7 +591,8 @@ impl ModView for SearchView<'_> {
     }
 
     fn tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        note(self, Q_TILE_FLAG, x, y, ee_astar_tile_flag(self.world, x, y), 0, 0)
+        let answer = ee_astar_tile_flag(self.world, x, y);
+        note(self, Q_TILE_FLAG, x, y, answer, 0, 0)
     }
 
     fn can_move_on(&mut self, walker: Unit, terrain: i32) -> bool {
@@ -826,7 +836,8 @@ impl AreaView for SearchView<'_> {
     }
 
     fn resource_kind(&mut self, x: i32, y: i32) -> i32 {
-        note(self, Q_RESOURCE_KIND, x, y, tile_resource_kind_in(self.world, tile_in(self.world, self, x, y)), 0, 0)
+        let answer = tile_resource_kind_in(self.world, tile_in(self.world, self, x, y));
+        note(self, Q_RESOURCE_KIND, x, y, answer, 0, 0)
     }
 
     fn has_blocker(&mut self, x: i32, y: i32) -> bool {

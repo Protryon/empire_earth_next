@@ -768,7 +768,7 @@ impl KindScan {
         match capture {
             ScanCapture::Lookup(query) => drop(query),
             ScanCapture::Flood(run) => {
-                run.commit(TAG_TILE_RUN, &self.pf.fill.view.notes);
+                run.commit(TAG_TILE_RUN);
                 self.publish = true;
             }
         }
@@ -847,15 +847,13 @@ impl RegionScan {
         match record {
             RegionCapture::Path(run) => {
                 let pf = self.paths.as_mut().expect("path capture");
-                run.commit(TAG_TILE_RUN, &pf.fill.view.notes);
+                run.commit(TAG_TILE_RUN);
                 self.pending = Some(pf.geometry(p));
             }
             RegionCapture::Forest => {
                 self.pending = Some(self.paths.as_ref().expect("forest capture").forest_geometry(p));
             }
-            RegionCapture::Sector(run) => {
-                run.commit(TAG_TILE_RUN, &self.sectors.as_ref().expect("sector capture").fill.view.notes)
-            }
+            RegionCapture::Sector(run) => run.commit(TAG_TILE_RUN),
         }
     }
 }
@@ -1754,7 +1752,7 @@ impl RegionOutput {
         let p = job.pass.as_ref().expect("active pass");
         match (&mut job.stage, output) {
             (Stage::Terrain(scan, pending), Output::Terrain(run)) => {
-                run.commit(TAG_TILE_RUN, &scan.fill.view.notes);
+                run.commit(TAG_TILE_RUN);
                 *pending = Some(scan.geometry(p));
             }
             (Stage::Paths(scan), Output::Path(record)) => scan.capture(p, record),
@@ -1763,7 +1761,7 @@ impl RegionOutput {
                 job.stage = Stage::Chokes(Box::new(ChokeScan::new(p, grids)));
             }
             (Stage::Chokes(scan), Output::Choke(run)) => {
-                run.commit(TAG_TILE_RUN, &scan.fill.view.notes);
+                run.commit(TAG_TILE_RUN);
                 scan.pending = Some(ChokeGeometry::read(&mut scan.fill, p));
             }
             (Stage::Chokes(_), Output::Measurements(measurements)) => {
@@ -1773,9 +1771,9 @@ impl RegionOutput {
             (Stage::Kind(scan), Output::Kind(record)) => scan.commit(record),
             (Stage::Rectangles(scan), Output::Rectangle(rect, serial)) => scan.geometry(p, rect, serial),
             (Stage::Rectangles(_), Output::Number(mut graph)) => {
-                let notes = crate::astar::search_note::Notes::new(p.recording.clone());
+                let mut notes = crate::astar::search_note::Notes::new(p.recording.clone());
                 for kind in 1..=6 {
-                    flood::number_chains(kind, &mut graph, &notes);
+                    flood::number_chains(kind, &mut graph, &mut notes);
                 }
                 job.stage = Stage::Chains(graph);
             }
@@ -1968,9 +1966,7 @@ impl RepairOutput {
             RepairResult::Paused(active, capture) => {
                 match capture {
                     ScanCapture::Lookup(query) => drop(query),
-                    ScanCapture::Flood(run) => {
-                        run.commit(TAG_TILE_RUN, &active.scan.as_ref().expect("pending sector").fill.view.notes)
-                    }
+                    ScanCapture::Flood(run) => run.commit(TAG_TILE_RUN),
                 }
                 Continue(Repair(RepairPhase::Scanning(active)))
             }
@@ -2065,7 +2061,7 @@ mod tests {
                 record.width = 1;
                 record.height = 1;
                 record.tile_values = Some(vec![47].into());
-                let view = EeAStarWorldView::default();
+                let mut view = EeAStarWorldView::default();
                 assert_eq!(view.bind_grid(world, cm.rec()).tile_value(0, 0), 47);
             })
             .unwrap();
@@ -2724,7 +2720,7 @@ mod tests {
         }
         let mut graph = ContinentChains::read(&areas, vec![0, first, second, last], [0; 7]);
         for kind in 1..=6 {
-            flood::number_chains(kind, &mut graph, &Default::default());
+            flood::number_chains(kind, &mut graph, &mut Default::default());
         }
         assert_eq!(graph.next_ids, [0, 2, 2, 2, 2, 2, 2]);
         assert!(areas.free(first_id));
