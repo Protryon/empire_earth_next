@@ -753,9 +753,13 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         player_present(player, &self.1.shared())
     }
     fn report_laggers(&self, slots: &[u8], warning: bool) {
-        let _guard = crate::sim_world::WorldScope::read_guard();
-        self.1.inspect(std::panic::Location::caller(), |sim_world| {
-            ee_sim::netmsg::session::report_laggers(&mut Frame::new(self.0, true), slots, warning, sim_world);
+        // The broadcast includes the host, whose system message handler
+        // needs a fresh command after both the inspection and guard end.
+        super::net::before_local_delivery(|| {
+            let _guard = crate::sim_world::WorldScope::read_guard();
+            self.1.inspect(std::panic::Location::caller(), |sim_world| {
+                ee_sim::netmsg::session::report_laggers(&mut Frame::new(self.0, true), slots, warning, sim_world);
+            })
         })
     }
     fn process_system_message(&self, m: usize) {

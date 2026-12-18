@@ -37,6 +37,7 @@ enum Input {
     Probe(Box<dyn FnOnce()>),
     Local(Net, PendingMessage, u8, bool),
     Response(ServerId, PendingMessage, u8, bool),
+    LagStatus(ServerId, PendingMessage),
 }
 
 fn enqueue(input: Input) -> Result<(), Input> {
@@ -50,6 +51,12 @@ fn enqueue(input: Input) -> Result<(), Input> {
 
 pub(super) fn connection_response(server: ServerId, message: usize, slot: u8, unregister: bool) {
     if let Err(input) = enqueue(Input::Response(server, PendingMessage(message), slot, unregister)) {
+        input.deliver().ok();
+    }
+}
+
+pub(super) fn lag_status(server: ServerId, message: usize) {
+    if let Err(input) = enqueue(Input::LagStatus(server, PendingMessage(message))) {
         input.deliver().ok();
     }
 }
@@ -72,6 +79,10 @@ impl Input {
                     std::mem::forget(message); // ownership transferred to the recorder
                 }
                 result
+            }
+            Self::LagStatus(server, message) => {
+                server.send_message_to_all(message.0, false);
+                Ok(())
             }
             Self::Response(server, message, slot, unregister) => {
                 server.send_message_to(slot, message.0, true);

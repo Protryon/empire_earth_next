@@ -416,9 +416,10 @@ impl SessHost for session_objs::Frame {
     fn send_all(&mut self, m: u64) {
         crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
         if let Some(s) = n(self).server {
-            s.send_message_to_all(m as usize, false);
+            super::net::lag_status(s, m as usize);
+        } else {
+            crate::lle::nemsg::release(m as P);
         }
-        crate::lle::nemsg::release(m as P);
     }
     fn set_fast_id(&mut self, m: u64, id: u8) {
         super::mrecord::set_fast_id(m as P, id);
