@@ -201,7 +201,10 @@ impl Slices {
         let mut part = |handle: &image::Handle, x0: f32, x1: f32| {
             if x1 > x0 && y1 > y0 {
                 let rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                // Snap to physical pixels so adjacent slices meet on whole physical edges at fractional render scales
+                // (e.g. 1.875x at 2560x1440): with `snap(false)`, a shared `.5` physical edge leaves a 1 px slit where
+                // iced_wgpu's fragment `uv >= atlas.xy` check drops the boundary pixel.
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                 renderer.draw_image(picture, rect, clip);
             }
         };
