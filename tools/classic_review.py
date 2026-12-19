@@ -102,26 +102,26 @@ def extract(folder, run):
     return row, packet
 
 
+def seat_pairs(rows):
+    pairs = {}
+    for row in rows:
+        key = tuple(row[k] for k in ("map", "size", "opponent", "seed"))
+        seats = pairs.setdefault(key, {})
+        if row["seat"] in seats:
+            raise ValueError(f"duplicate game {key}")
+        seats[row["seat"]] = row
+    if not pairs or any(set(seats) != {2, 3} for seats in pairs.values()):
+        raise ValueError("both computer orders required")
+    return pairs
+
+
 def paired_scores(base, candidate):
     """Average the two seat differences per seed. Reject incomplete or duplicated games."""
-    def index(rows):
-        result = {}
-        for row in rows:
-            key = tuple(row[k] for k in ("map", "size", "opponent", "seed", "seat"))
-            if key in result:
-                raise ValueError(f"duplicate game {key}")
-            result[key] = row["score"]
-        return result
-
-    old, new = index(base), index(candidate)
-    if not old or old.keys() != new.keys():
+    old, new = seat_pairs(base), seat_pairs(candidate)
+    if old.keys() != new.keys():
         raise ValueError("unmatched candidate games")
-    pairs = {}
-    for key, score in new.items():
-        pairs.setdefault(key[:-1], {})[key[-1]] = score - old[key]
-    if any(set(seats) != {2, 3} for seats in pairs.values()):
-        raise ValueError("both computer orders required")
-    return {key: statistics.mean(seats.values()) for key, seats in pairs.items()}
+    return {key: statistics.mean(new[key][p]["score"] - old[key][p]["score"] for p in (2, 3))
+            for key in old}
 
 
 def main():

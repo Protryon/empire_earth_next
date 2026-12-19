@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from classic_epochs import milestones
 from classic_review import CHOICES, decisive_winner, paired_scores, review, snapshot
 
 
@@ -41,6 +42,19 @@ class ReviewTests(unittest.TestCase):
                 paired_scores(old, bad)
         with self.assertRaises(ValueError):
             paired_scores([first], [first])
+
+    def test_late_start_and_unfinished_advance(self):
+        start, advances = milestones([875, 875, 875, 875, 1800000], [
+            (300000, "order", 4), (1700000, "accepted", 4), (2100000, "order", 5)])
+        self.assertEqual(start, "Bronze")
+        self.assertNotIn("Bronze", advances)
+        self.assertEqual(advances["Dark"]["completed"], 1800000)
+        self.assertEqual(advances["Middle"]["order"], 2100000)
+        self.assertIsNone(advances["Middle"]["accepted"])
+        self.assertIsNone(advances["Middle"]["completed"])
+
+    def test_no_copper_does_not_invent_a_bronze_opportunity(self):
+        self.assertEqual(milestones([875, 300000], []), ("Prehistoric", {}))
 
     def test_growth_exceptions(self):
         for change in (dict(seconds=1199), dict(epoch=1), dict(citizens=34), dict(citizens=50),
