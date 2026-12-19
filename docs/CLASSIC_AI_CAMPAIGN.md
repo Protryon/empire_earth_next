@@ -1,69 +1,64 @@
-# Improving Classic through matched games
+# Classic AI campaign
 
-The target is the shipped `data/ai/classic_lua` player. Keep it playable offline and deterministic. Use accelerated games to find recurring mistakes, test one Lua change at a time and keep only improvements that transfer to unseen maps. Use [JEV](JEV.md) as an experimental reviewer of difficult choices. The first experiments can run without a service.
+**Classic versus Classic is the primary benchmark.** Compare a frozen incumbent with one change in a single game. Swap computer seats and average within each seed. Focus on Bronze and later play. Evaluate the ability to protect a productive economy, commit forces to a target, reinforce or defend and convert an advantage into a win. Epoch time is a diagnostic of spending and readiness.
 
-## 1. Rebuild the baseline
+## Run a direct comparison
 
-[AI research](AI_RESEARCH.md) §§8.98–8.99 found a real tradeoff. Faster advances and more farms helped progression, yet the mean final army on Small Continental fell from 56.3 to 54.7 in the last comparison. Small Islands reached Stone 2.3 minutes later. The reported 46–5–13 on 64 Small games was a scorecard classification. It does not establish 46 outright victories. Reproduce the symptoms on today's Rust engine before tuning.
+The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
 
-Pin the executable SHA-256, source revision, staged data and AI hashes, full arguments, environment overrides, scoring revision and run IDs in a manifest per experiment. Keep both script trees immutable. Check that `--ai-scripts` loads the intended Classic change with a trace marker and that Age of AI and shared files stay identical. Run a no-change comparison through both paths first. Resolve any repeat mismatch before comparing policies.
+### Verify the control
 
-Use Hard, balanced, two computers, 40 PT/s, Prehistoric start, no cheat sets and the default allied idle human. Match the same seed, map, size, opponent and seat order across versions. Swap computer seats on every seed. Identify Classic from the trace's `cp start` field, exclude p1 and check both engines. Classic still has `sees_all=1` and `fills_garrison=1` with `--cheats none`. Keep those rules fixed and report them.
-
-## 2. Establish sustained capacity
-
-Use local `tools/sim_bench.py --jobs` workers with isolated stages, one headless process per game. This smoke command presumes the local release binary and data tree. Use fresh names for new runs.
+From the repository root, use fresh output names. The control requires the same script in both seats, both seat orders and two repeats. All four traces must agree after normalizing the module names and excluding the harness's local input counter and wall-time profiling.
 
 ```sh
-python3 -I tools/sim_bench.py --exe "$PWD/build/rust/release/ee-sim" \
-  --data build/data-root --name classic-cal-b1 --jobs 16 --seeds 16-23 \
+python3 -I tools/classic_ai/duel_tests.py
+python3 -I tools/classic_review_tests.py
+python3 -I tools/classic_ai/pair.py build/sim/duel-aa
+python3 -I tools/sim_bench.py --name classic-duel-aa --seeds 16 --jobs 4 --repeat 2 \
+  --data build/data-root --exe "$PWD/build/rust/release/ee-sim" --game-seconds 600 \
+  --start-epoch 'Bronze Age' --ai-scripts build/sim/duel-aa --sample-seconds 60 \
   --sizes Small --maps Continental --difficulty Hard --cheats none \
-  --engine 'classic_lua,ageofai;ageofai,classic_lua' \
-  --game-seconds 180 --sample-seconds 60
-python3 -I tools/ai_scorecard.py build/sim/bench/classic-cal-b1 --key engine --score mixed
+  --engine 'classic_lua,classic_alt;classic_alt,classic_lua'
+python3 -I tools/classic_ai/duel.py build/sim/bench/classic-duel-aa --control
 ```
 
-For sustained capacity, reuse staged slots and run the same 16 games at 8, 12 and 16 workers through 5,400 game seconds. Include dense late games. Compare end-to-end valid games/hour, game-only acceleration, tail latency, peak aggregate RSS, available memory, swap traffic and bytes/game. Check identical traces across concurrency levels. Measure startup separately. Test `--batch` only after verifying standalone equivalence. Disable caching during calibration.
+### Screen one candidate
 
-This host has 16 CPUs and 60 GiB RAM, with about 22 GiB available and swap already full at preflight. Start with 6 GiB RAM and 8 GiB disk headroom. At 16 workers that allows roughly 1 GiB per process before orchestration overhead. Stop admitting games under sustained swap activity or pressure, or if projected output breaches the disk reserve. Keep summaries for all games and compress selected traces, including failures. Choose the fewest workers within 5% of best valid throughput. Estimate elapsed hours as uncached games divided by measured full-game throughput.
+The first candidate changes only `keep_standing_army` in `main.lua`. The original parity rule from [AI research](AI_RESEARCH.md) §8.80 subtracts live forces. It can request up to five more troops every 30 seconds even with a full standing force. From Copper onward, count live, requested and in-production military together. Keep attack-group recruitment, emergency responses and the epoch scheduler unchanged. Compare the original and candidate with this isolated patch.
 
-## 3. First experiment — a mine runs dry
+```sh
+mkdir -p build/sim/standing/classic_lua
+cp data/ai/classic_lua/main.lua build/sim/standing/classic_lua/
+git apply --directory=build/sim/standing tools/classic_ai/standing.patch
+python3 -I tools/classic_ai/pair.py build/sim/duel-standing --candidate build/sim/standing/classic_lua
+python3 -I tools/sim_bench.py --name classic-duel-Bronze --seeds 16,18,21,23 --jobs 8 \
+  --data build/data-root --exe "$PWD/build/rust/release/ee-sim" --game-seconds 5400 \
+  --start-epoch 'Bronze Age' --ai-scripts build/sim/duel-standing --sample-seconds 60 \
+  --sizes Small --maps Continental --difficulty Hard --cheats none \
+  --engine 'classic_lua,classic_alt;classic_alt,classic_lua'
+python3 -I tools/classic_ai/duel.py build/sim/bench/classic-duel-Bronze
+```
 
-Replay seeds 19, 39 and 50 from §8.99 in both seat orders for 90 minutes. Inspect `classic_lua/units.lua` around `claim_needed`. Currently a short resource with no gatherers can release the entire advance reserve. Distinguish temporary reassignment from permanent exhaustion. A permanent reserve cannot generate missing iron.
+For the flanking ages change the start to `Copper Age` and `Dark Age`, use separate names and seeds 16 and 21 in both orders. Four games per flanking age plus eight Bronze games make 16 games. A late start provides the technology with the ordinary starting town. A standard start or a verified checkpoint is needed to test an economy built through earlier epochs.
 
-1. On reserve transitions record time, epoch request and cost, stock, gatherer counts, remaining safe sites, incoming workers, nearby threats, production purchases and reason for release. Measure time until income resumes, iron spent before Copper, army strength and citizen losses. Verify that tracing alone leaves state checksums unchanged.
-2. If temporary gaps recur, try one change. For up to 60 game seconds protect the usual iron share when Copper is pending, iron is the only shortfall and a worker is heading to a safe iron site. Allow emergency defense, release on cancellation or timeout and prevent repeated renewal during one outage. Verify the worker signal exists before relying on it.
-3. If there is no recoverable site, drop the grace-period idea. Separately test escorting a claim to the least exposed reachable mine against the current fallback. Count failed claims, worker deaths and time to first delivery. If the old failure disappears, rank current stalls by frequency and time lost before choosing a replacement.
-4. Next investigate army replenishment after advancing, then early wood spending on Islands. Keep each change separate until its effect is measured.
+## Reading a duel
 
-## 4. Use JEV where the choice matters
+Keep the default allied human out of both scores. Check the actual engine in each seat and the matching difficulty, personality, cost, visibility and garrison settings. The current Classic manifest grants full-information capabilities and garrison filling even with no cheat sets. Any Lua error, missing partner or mismatched setup invalidates the comparison. A bench process can return zero despite Lua errors. Always run the analysis.
 
-[JEV's original proposal](JEV.md) starts with a new player advising Boom. For Classic, first build a local exporter and a replayable decision record. Sample 24 development positions split between successful recoveries and stalls. Include only information available to Classic at that tick. Hide future outcomes, seed labels and the original choice. Offer legal options such as release, hold briefly or send a guarded claim, with explicit costs and constraints.
+- `duel.json` keeps the two perspectives on each game. Count the game once. A confirmed winner gets 1 and the loser gets 0. At the time cap use the continuous mixed share from `ai_scorecard.py` (40% economy, 40% military, 20% tech). Average seat orders per seed. Report actual wins and caps separately. A score above 0.5 means an advantage under this measure.
+- Report reached counts alongside median times. Immediate starting ages are excluded. For each subsequent age separate the delay before ordering, the interval until the engine accepts the research and the time until completion. Only unambiguous completed orders enter phase medians. The second interval includes both saving and producer availability.
+- From Copper and again from Bronze, count attack groups, slots requested, raid launches, town pushes, defensive deployments and citizen losses on both sides. Multiple groups can belong to a single plan. Slots are requests, not trained soldiers. Use the recorded exposure time when comparing different Bronze durations. Inspect deaths and target choices before attributing damage to a particular raid.
+- A change that gets to the next age faster but leaves its villages exposed or sends fewer effective attacks needs further work. Compare final citizens, force strength and enemy losses alongside progression. Check whether armies actually reach and damage their targets before changing production again.
 
-Start with a local scripted reviewer. Before connecting JEV, verify service capabilities, data handling and budget. Request one bounded choice per position, validate it, and log the input hash, model and prompt versions, answer, cost and fallback. Invalid or missing answers retain Classic's action. Keep network calls outside the simulation. Never submit holdout positions.
+## Promotion and JEV
 
-Replay the unchanged action first and require identical checksums through the comparison horizon, including AI state and RNG. Until save/restore passes this test, rerun from the seed to a matching decision fingerprint. Force one legal alternative per replay, then return control to Classic. Compare 10-minute recovery and full-game results against the original and a simple hand-written rule. Count how often JEV picks the better branch and what it costs per useful suggestion. Turn repeatable gains into a small deterministic Lua rule that must pass the same tournament as any other patch.
+A small screen identifies promising changes. For survivors use 32 development seeds across Small and Medium Continental and Small Islands with mirrored seats. Freeze one candidate and reserve 64 previously unused seeds per setting for confirmation. Keep settings equally weighted and bootstrap complete seeds across settings. Report 95% intervals for the candidate's advantage over 0.5. Require a positive lower bound, a gain of at least 0.01 and no unexplained regression in defense, actual defeats or runtime before promoting a candidate. Keep a record of negative results.
 
-## 5. Tournament and promotion
+For [JEV](JEV.md), sample pre-decision development states during Bronze and later. Start with choices between reinforcing an active attack, defending a threatened resource site, expanding income and waiting. Include current stock, cost, available troops, force commitments, threats and visible targets. Keep future outcomes, seed and original action in a separate local key. Compare a scripted reviewer first. Validate costs and data handling before any service calls. Record and replay responses outside the tick loop. Verify identical gameplay checksums before branching from a saved state. No live JEV integration is assumed.
 
-Use the same Age of AI opponent in both arms. Each seed per map costs four games, two versions × two seat orders. Use historical seeds only for development. The following counts include baselines before reuse.
+## Calibration
 
-| Round | Seeds | Maps | Games | Decision |
-|---|---|---|---:|---|
-| Screen | 16–23 | Small Continental | 32 | Did the intervention fire and improve recovery without a defense collapse? Include 39 and 50 separately as diagnostics. |
-| Development | 2–33 | Small Continental, Medium Continental, Small Islands | 384 | Select one rule and freeze it. |
-| Confirmation | 10001–10064 | Same three settings | 768 | One evaluation of the frozen rule. |
-| Transfer | 20001–20016 | Same three settings against Boom | 192 | Check dependence on Age of AI. |
-
-Reserve unused seed ranges before tuning and replace any already explored. After inspecting confirmation, retire those seeds for future selection. Reuse cached baselines only when the manifest matches. For a direct old-versus-new match later, first isolate both Classic implementations under distinct tested catalogue IDs. A normal Classic mirror runs one version twice.
-
-Use explicit outcomes where available. Score a verified Classic victory as 1, defeat as 0 and a declared draw as 0.5. For unresolved games at 90 minutes use `tools/ai_scorecard.py`'s continuous mixed share (40% economy, 40% military, 20% tech). Report the composite, actual outcomes and unresolved count separately. Audit the idle human's effect on victory detection. Reject missing strength/value fields, script failures, timeouts and partial pairs. Preserve failed artifacts and rerun the matched block after diagnosing the cause.
-
-Subtract baseline from candidate within each order, average orders, then weight the three settings equally. Bootstrap whole seed IDs with all associated games together for a 95% interval. Proposed promotion gates, fixed before confirmation:
-
-- Gain at least 0.01 on the composite with a lower confidence bound above zero. Inconclusive results leave the incumbent in place.
-- No setting drops more than 0.02, including transfer. Investigate any extra outright defeats, a greater than 5% army strength loss or a two-minute Stone delay before promotion. Report epoch reach rates alongside times to avoid hiding stalls.
-- Require zero Lua errors, repeatable traces and no unexplained slowdown above 5%. Replay the biggest gains and losses. Log the hypothesis, patch, manifest, sample counts, intervals, regressions and keep/drop decision in AI_RESEARCH, including negative results.
+The release runner completed 16 full games (90-minute cap) in 328 seconds with 3.97 GiB peak combined RSS and no swap writes. The same 16 traces matched at 12 and 8 workers. Those batches took 552 and 641 seconds respectively, with separate jobs sharing the machine during portions of both runs. Use 16 workers as a starting point. Time a new map or epoch workload directly. Late-start games can take longer. Keep 6 GiB of system memory and 8 GiB disk space in reserve and monitor swap activity.
 
 ## Pilot log — 2026-12-19
 
@@ -73,9 +68,9 @@ The local runner still referenced a removed port option. Commit `110de487a8` res
 - `classic-cal-b1` finished 16 of 16 games in 32 seconds including staging. Sampling Linux process RSS every quarter second saw 16 concurrent processes, 3.48 GiB peak combined RSS and 20.12 GiB minimum system memory available. RSS can count shared pages more than once. Both seed 19 traces matched the two-worker run after excluding profiling timings. All 20 games reached 180 seconds with zero Lua errors.
 - These are launch and determinism checks only. The first full-length jobs should be the six historical reproductions, then the sustained capacity comparison. No Classic behavior has changed and no JEV calls were made.
 
-## Running the development screen
+## Historical Age of AI diagnostics
 
-Use the release binary and hashes from the pilot for this series. A first implementation of local review is in `tools/classic_review.py`. It reads the existing minute traces, locates Classic by the engine start record and writes two local files. `classic-positions.json` contains the decision, current economy and choices. `classic-key.json` associates the position hash with the run, scripted suggestion, actual game outcome, population, army and epoch times. Do not use this exporter on confirmation games. No requests are sent to JEV.
+The commands below reproduce the earlier diagnostic work. Use the direct Classic duel above for new experiments. A first implementation of local review is in `tools/classic_review.py`. It reads the existing minute traces, locates Classic by the engine start record and writes two local files. `classic-positions.json` contains the decision, current economy and choices. `classic-key.json` associates the position hash with the run, scripted suggestion, actual game outcome, population, army and epoch times. Do not use this exporter on confirmation games. No requests are sent to JEV.
 
 ```sh
 python3 -I tools/classic_review_tests.py
@@ -109,3 +104,13 @@ All six games reached 90 minutes. The old iron-release diagnosis did not recur i
 | 50 | p3 | 28.4 | 48.8 | 0 | 28 |
 
 Section 8.98 of the research log already tried lowering the unconditional citizen exemption to 35 workers and lost ground. Test a narrower intervention. While a Stone advance is ordered, at or after minute 20, with 35–49 workers and at most ten food gatherers, apply the usual reserve check to citizen purchases. Outside this condition retain the 50-worker rule. The development exporter uses the minute's citizen count as a proxy for the live worker count and prefers the first low-food sample per game. These samples support offline review and cannot establish the exact purchase tick. The test-only Lua marker records whether the conditional branch was visited.
+
+### Earlier results and decisions
+
+On the Hard Small Continental reference set (seeds 16–23, both orders, 90 minutes) Classic beat Age of AI three times outright. The other 13 hit the cap, with 12 scorecard leads for Classic and one for Age of AI. All decisive wins were from p3. This is the same 16 games across the worker calibration runs. Count them once. Of the 15 Classic players reaching Copper, 14 requested Bronze, 13 had the order accepted and 12 reached it. Four requested Dark and none completed it. This motivated the switch to direct Classic duels with later starts. Later Age of AI tests were stopped on the switch. Several already had opponent instruction-budget errors. Exclude those batches from conclusions.
+
+- **Earlier food reserve, dropped.** The 16-game score fell from 0.8087 to 0.8038. Seed 19 p2 reached Stone at 52.9 minutes but lost 83 citizens against 24. In a separate check, seed 39 p2 reached Stone at 45.9 minutes but finished with one military unit against 74.
+- **Earlier claim expansion, dropped.** The extra trigger at one remaining active patch never fired on either seed in either seat. The trace recorded four active patches on both maps. On seed 19 several were enemy-adjacent.
+- **Search each bush in a centre, retained as a test patch only.** On seed 39, bush 207 had 2,500 food available while 208 was fully assigned. The old search could skip a centre once its first bush was full. Checking every eligible bush let p2 reach Copper at 55.9 and Bronze at 83.4 instead of reaching Copper at 83.6 and missing Bronze. In the independent 16-game screen, Bronze reach rose from 12 to 13 and Dark from zero to one, but the average score was 0.8075 and one outright victory became a capped game. No change shipped.
+
+The isolated test for this last finding lives in `tools/classic_ai/test`. Copy `data/ai/classic_lua/resource.lua` to a fresh `build/sim/forage-check/classic_lua/`, apply `git apply --directory=build/sim/forage-check tools/classic_ai/forage.patch`, and copy the test's `classic_lua/main.lua` alongside it. Run a five-second bench with `--engine classic_lua --ai 2 --seeds 39 --ai-scripts build/sim/forage-check`. Check the resulting directory with `python3 -I tools/classic_ai/check_forage.py build/sim/bench/NAME`. The original script failed the full-first-bush case. The patch passed both seats. This fixture replaces the AI entry point, so keep it out of tournaments.
