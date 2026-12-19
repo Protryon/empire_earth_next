@@ -60,3 +60,16 @@ The 16 controls matched their repeats over 99,012 communication ticks. The uncha
 - **Pending epoch budget.** There were no trigger logs or measured changes. Classic already protects the full cost once the advance is ordered. The buffer follow-up tests the period before that order.
 - **Home reserve.** Citizen deaths fell by 377. The reserve gained a win on 35 p2 and lost one on 46 p3. The balance improved on six seeds and worsened on nine. Seed 43 accounted for 58,869 of the 75,824 improvement.
 - **Attack target.** The flank rule changed measured play in only two positions. Both seeds lost economic ground despite a combined 95,647 increase in military strength. Repeated evaluation of a potential target is not a dispatched attack.
+- **Early withdrawal.** Solo 50 reached 90% health 47 times in 266 withdrawals. Cover reached it 45 times in 237. Solo 40 did so 36 times in 230. The respective counts dealing damage again were 44, 41 and 35. These are order outcomes. They do not count distinct soldiers rescued.
+- **Worker guards alone.** Intercept had 247 fewer citizen deaths and one extra Bronze arrival. Its net advantage increased by 20,839, compared with 48,434 for Solo 40. Removing withdrawal also changes guard opportunities, so these differences do not isolate the value of healing.
+
+## Fresh opening selection
+
+Before scoring candidates on seeds 48–63, select four comparisons from the development results.
+
+1. **Solo 40** had the best resource balance of the individual hospital policies and gained strength on seven seeds while losing it on one.
+2. **Reserve** reduced citizen losses on ten seeds, but its positive total exchange relied heavily on one game.
+3. **Drops** gained both wins and Bronze arrivals while losing substantial relative economic value.
+4. **Combo** applies Solo 40 and Reserve together. Both affect the pool of available soldiers and their effects may overlap. Use `prepare.sh DIR solo40 reserve` to reproduce it.
+
+Use both seats, the same simulator, 150-minute horizon, restored controls and policy files. These four comparisons test whether the development signals generalize. The other follow-up variants remain exploratory on seeds 32–47.
