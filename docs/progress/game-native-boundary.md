@@ -1,5 +1,7 @@
 # Game safety and remaining pointers
 
+For the follow-up on typed identities, dispatch, regions and layouts, see [Typed interfaces](typed-interfaces.md).
+
 ## What changed
 
 The baseline is `2f6451b6e6`. The [previous ownership report](game-ownership.md) describes the earlier map, settings and session changes.
