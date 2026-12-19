@@ -11,6 +11,8 @@ This follows the [unbounded reference cleanup](record-ownership.md). The baselin
 
 ## Locking and remaining risks
 
+The [game native boundary report](game-native-boundary.md) covers subsequent removal of the live calamity accesses and separation of the platform calls.
+
 Settings and staged storage still have process scope. The game retains the record family guards for callback ordering and reentry checks. A family guard can serialize writes across sessions even when each session owns its data. The old map and tile guard is gone. Rust borrows now enforce exclusive edits.
 
 Two unsafe blocks in the game storage module still borrow live calamity heads. The generic address, offset and type accessors are gone. Synchronous media callbacks and file operations still have to supply a live, correctly aligned record and suspend conflicting accesses. A lock cannot prove those preconditions. The next change should pass a borrowed record for file operations and resolve each media request against the active or pending cast that issued it. Cover pending casts, sound release, restore, capture and save checksums before removing the address path.
