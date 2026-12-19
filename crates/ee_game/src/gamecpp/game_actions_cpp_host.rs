@@ -386,14 +386,9 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_PICK => {
-            #[cfg(not(test))]
-            {
-                let Some(owner) = owner else { return 0 };
-                let pt = [f[0], f[1]];
-                crate::gamecpp::picker::pick_default_at(owner, pt, 0, i[0] != 0, sim_world) as usize as i64
-            }
-            #[cfg(test)]
-            0
+            let Some(owner) = owner else { return 0 };
+            let pt = [f[0], f[1]];
+            crate::gamecpp::picker::pick_default_at(owner, pt, i[0] as i32, true, sim_world) as i64
         }
         EE_SCREENS_GA_OP_CAN_GATHER => {
             #[cfg(not(test))]
@@ -1072,3 +1067,7 @@ impl std::fmt::Debug for UpgradeOwner {
         f.write_str("UpgradeOwner")
     }
 }
+
+#[cfg(test)]
+#[path = "pick_reference_tests.rs"]
+mod pick_reference_tests;

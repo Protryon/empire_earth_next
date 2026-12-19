@@ -310,6 +310,11 @@ fn find_unit(
     prefer_resources: i32,
     sim_world: &ee_sim::World,
 ) -> P {
+    #[cfg(test)]
+    if let Some((hit, expected_preference)) = TEST_HIT.get() {
+        assert_eq!(prefer_resources, expected_preference, "resource preference is not a reference flag");
+        return hit;
+    }
     let mut k = unit_picker();
     let Some(models) = k.models.upgrade() else { return 0 };
     let view = EeGfxPickView {
@@ -402,4 +407,9 @@ mod tests {
         assert_ne!(id, next);
         assert_eq!(hit.carrier(&units), None);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static TEST_HIT: std::cell::Cell<Option<(P, i32)>> = const { std::cell::Cell::new(None) };
 }
