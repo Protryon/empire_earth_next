@@ -24,6 +24,33 @@ python3 -I tools/classic_ai/copper.py build/sim/copper16 \
 
 Read `results.json` for both players in each game and `summary.json` for the comparison. Count 16 independent seeds and 32 paired games. Bronze reach includes every seat, and timing gaps use only games where both finished Bronze. Times are available from game start and from the common checkpoint. Track surviving citizens, value plus stockpiles, towers, army, strength, citizen and building losses, raids and town pushes. Launches indicate activity. Use losses and outright victories to judge damage. Keep capped games separate from wins. Final values can reflect different exposure times in games that ended early. The summary reports candidate minus opponent and also compares the candidate with the unchanged replay in the same seat.
 
+### First 16-seed run
+
+All 16 seeds saved successfully. First Copper ranged from 45:28 to 59:20 with a median of 51:59. In uninterrupted play 30 of 32 players reached Copper, 17 finished Bronze and two finished Dark by minute 90. The median Bronze completion among finishers was 79:08.
+
+Ten seeds matched the uninterrupted game through the cap across 25,904 resumed ticks. Six differed but matched byte for byte across two loads for 15,698 ticks. Their first differences came after the following numbers of equal ticks.
+
+| Seed | Equal ticks | Differing fields |
+| --- | ---: | --- |
+| 22 | 0 | unit and out-of-sync checksums |
+| 23 | 2,598 | unit and out-of-sync checksums |
+| 26 | 0 | random state, unit and out-of-sync checksums |
+| 28 | 1,267 | unit and out-of-sync checksums |
+| 29 | 179 | unit and out-of-sync checksums |
+| 30 | 1,058 | unit and out-of-sync checksums |
+
+Both Lua memory hashes matched at load on every seed. The underlying world divergence remains unresolved. On seed 22, p3 ended with seven citizens uninterrupted and 58 after loading. Use the exact subset to check conclusions and always compare policies from the same save.
+
+The standing-army patch below remained rejected. All 32 duels reached the time cap. Bronze counts show candidate and opponent. Mean gaps are candidate minus opponent per game.
+
+| Continuations | Games | Bronze | Economy gap | Strength gap | Extra citizen losses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Exact | 20 | 10 vs 12 | −1,209 | −6,945 | 9.05 |
+| Repeatable after load | 12 | 7 vs 7 | −1,990 | −6,450 | 11.58 |
+| All | 32 | 17 vs 19 | −1,502 | −6,760 | 10.00 |
+
+The candidate reached Bronze a median 2:51 earlier in the eight games where both finished. Against the unchanged replay of its own seat, it gained four Bronze completions and lost four, with a median timing change of zero among the 13 common finishers. Same-seat mean economy rose 253 and strength fell 212. The head-to-head deficit partly reflects what the opponent could do against the changed policy. Prioritize protecting workers and converting attack plans into effective raids. Use a longer cap to measure outright wins.
+
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
 ## Run a direct comparison
