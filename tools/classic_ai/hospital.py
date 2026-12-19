@@ -84,18 +84,21 @@ def inspect(lines, seat, until_ms=None):
             if unit in pending:
                 raise ValueError(f"duplicate retreat for {unit}")
             hp = HEALTH.search(msg)
-            band = None
+            bands = []
             if hp and int(hp[2]) > 0:
-                band = "hp_le20" if int(hp[1]) * 5 <= int(hp[2]) else "hp_gt20"
-            pending[unit] = (int(send[2]) <= 20**2, band)
+                current, maximum = map(int, hp.groups())
+                bands.append("hp_le20" if current * 5 <= maximum else "hp_gt20")
+                if current * 5 > maximum * 2:
+                    bands.append("hp_gt40")
+            pending[unit] = (int(send[2]) <= 20**2, bands)
             recovered.discard(unit)
             counts["sent"] += 1
             if unit in last_hit and at - last_hit[unit] <= 30000:
                 counts["recent_hit"] += 1
         elif finish := FINISH.search(msg):
             unit = int(finish[1])
-            short, band = pending.pop(unit)
-            if band:
+            short, bands = pending.pop(unit)
+            for band in bands:
                 counts[band + "_completed"] += 1
                 counts[band + "_" + finish[2]] += 1
             if short:

@@ -55,6 +55,15 @@ class HospitalTests(unittest.TestCase):
         self.assertEqual(data["hp_gt20_healed"], 1)
         self.assertEqual(data["pending"], 1)
 
+    def test_earlier_retreat_band_excludes_exactly_forty_percent(self):
+        exact = SEND.replace("hp=5", "hp=8")
+        early = SEND.replace("hp=5", "hp=9")
+        data = hospital.inspect([event(0, exact), event(5000, HEAL),
+                                 event(6000, early), event(11000, HEAL)], 2)
+        self.assertEqual(data["hp_gt20_completed"], 2)
+        self.assertEqual(data["hp_gt40_completed"], 1)
+        self.assertEqual(data["hp_gt40_healed"], 1)
+
     def test_income_and_defense_by_seat(self):
         lines = [
             event(100, "cp income got=10/0/0/6/0 gatherers=2/0/0/1/0"),
