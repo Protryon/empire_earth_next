@@ -81,9 +81,10 @@ Of 32 Classic players, 26 reached Bronze, 13 Dark, seven Middle and none Renaiss
 
 In the original 90-minute reloads, 49 of 67 new land attack plans had at least 11 minutes of follow-up. Of these, 44 received an observed attack order, 43 fought on that task and 22 came within eight tiles of the current objective. Median time to the first observed attack task was 630 seconds. Classic normally waits up to ten minutes for its full request and up to another 30 seconds to gather.
 
-Test ending that wait after three minutes if at least 12 units have joined, the group is out of combat and no armed enemy is visible within the capital's guard radius. The experiment uses the existing cancellation path for unfilled requests. Only land attack groups at Copper or later qualify. Leave defense groups, production rules, the epoch scheduler and ship and air requests unchanged.
+Classic now ends that wait after three minutes if at least 12 units have joined, the group is out of combat and no armed enemy is visible within the capital's guard radius. The experiment uses the existing cancellation path for unfilled requests. Only land attack groups at Copper or later qualify. Leave defense groups, production rules, the epoch scheduler and ship and air requests unchanged.
 
 ```sh
+# Run this historical comparison from the pre-promotion revision 3545fb797b.
 mkdir -p build/sim/field/classic_lua
 cp data/ai/classic_lua/army.lua build/sim/field/classic_lua/
 git apply --directory=build/sim/field tools/classic_ai/field.patch
@@ -119,7 +120,7 @@ The candidate won as p3 on seed 24 and lost as p3 on seed 22. The other 30 match
 
 Against the same starting position, the candidate gained one Bronze on seed 16 and lost none. Among the 26 positions where both reached Bronze, 12 were earlier, six later and eight unchanged. The median paired difference was zero. Economy rose by 2,147 on average (+7.1%). Averaging the two seats within each seed gives nine improvements, six declines and one tie. Mean strength rose by 46,275, but only seven seeds improved and eight declined. The median seed difference was −5,434. The two seats share an opening and are correlated.
 
-Keep the shipped policy unchanged. Earlier assignments with smaller forces produced four additional observations near a target versus the unchanged games. The win evidence is too sparse to decide whether that trade helps. Next compare the same rule with a 16-unit minimum, and track actual departure and target damage. Use fresh seeds and a longer horizon to confirm any gain before promoting it.
+The 12-unit rule was promoted after review of the economy and timing gains. Earlier assignments with smaller forces produced four additional observations near a target versus the unchanged games. The win evidence is too sparse to decide whether that trade helps. Next compare the same rule with a 16-unit minimum, and track actual departure and target damage. Use fresh seeds and a longer horizon to confirm any gain before raising the threshold.
 
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
