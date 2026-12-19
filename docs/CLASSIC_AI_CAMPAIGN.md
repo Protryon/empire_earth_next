@@ -1,8 +1,14 @@
 # Classic AI campaign
 
+The [five-tactic pilot](CLASSIC_TACTICS_PILOT.md) compares militia dispatch,
+focus fire, formation screening, withdrawal and naval regrouping. It includes
+the per-seat scorecards and commands to reproduce the experiments.
+The [follow-up](CLASSIC_TACTICS_REFINEMENT.md) tests the other four tactics
+against Classic with the new militia dispatch rule.
+
 **Classic versus Classic is the primary benchmark.** Compare a frozen incumbent with one change in a single game. Swap computer seats and average within each seed. Focus on Bronze and later play. Evaluate the ability to protect a productive economy, commit forces to a target, reinforce or defend and convert an advantage into a win. Epoch time is a diagnostic of spending and readiness.
 
-**Shipped baseline.** Classic now remembers visible guard towers that fired on its workers, avoids dangerous assignments and recalls exposed workers. The standard army remains unchanged. Post and Intercept are separate experiments. Run `lua tools/classic_ai/tower_tests.lua` with Lua 5.5 from the repository root to check the production policy.
+**Shipped baseline.** Classic now remembers visible guard towers that fired on its workers, avoids dangerous assignments and recalls exposed workers. From Copper onward, militia dispatch sends the nearest sufficient set of available soldiers, retaining at least two when possible. Only those sent receive the 20-second lock. Run `lua tools/classic_ai/militia_tests.lua` to check dispatch and evacuation. Post and Intercept are separate experiments. Run `lua tools/classic_ai/tower_tests.lua` with Lua 5.5 from the repository root to check the production policy.
 
 ## Human playtests
 

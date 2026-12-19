@@ -14,10 +14,12 @@ local units = {
     [2] = {id=2, player=2, x=2, y=1, category="citizen", hp=100, attack=1},
     [3] = {id=3, player=3, x=1, y=2, category="soldier", hp=100, attack=1},
 }
-local residents, orders = {1}, {}
+local residents, orders, soldiers = {1}, {}, {}
 ai = {
     unit = function(id) return units[id] end,
-    units = function(q) return q.category == "citizen" and residents or {} end,
+    units = function(q)
+        return q.category == "citizen" and residents or q.category == "soldier" and soldiers or {}
+    end,
     seen = function() return {3} end,
     keys = function(t)
         local ids = {}
@@ -79,3 +81,22 @@ package.loaded["classic_lua.resource"].RES = {"food"}
 M.flee({time=100, town_x=30, town_y=1}, m)
 hit(m, 4100, 25, "")
 hit(m, 8100, 25, "fight 1")
+
+-- The two equally near soldiers arrive in reverse ID order. Only
+-- dispatched soldiers should be withheld from regular group orders.
+soldiers = {6, 5, 4}
+for _, id in ipairs(soldiers) do
+    units[id] = {id=id, player=2, category="soldier", hp=100, attack=1,
+        x=id == 6 and 9 or 2, y=1}
+end
+m = start()
+m.cp = {epoch=2}
+hit(m, 0, 100, "fight 4,5")
+assert(m.militia.fight[4] == 20000 and m.militia.fight[5] == 20000)
+assert(m.militia.fight[6] == nil)
+hit(m, 4000, 300, "fight 4,5,6")
+assert(m.militia.fight[6] == 24000)
+
+m = start()
+m.cp = {epoch=1}
+hit(m, 0, 100, "fight 6,5,4")

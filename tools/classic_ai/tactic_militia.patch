@@ -1,0 +1,28 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -137,6 +137,25 @@
+     if hp * at * 1000 >= required then
+         local all = {}
+         local nhp, nat = 0, 0
++        -- Use the nearest sufficient force. The same trimmed roster
++        -- receives orders and the 20-second group lock below.
++        if memory.cp and memory.cp.epoch >= 2 and #soldiers > 2 then
++            table.sort(soldiers, function(a, b)
++                local da, db = R.d2(a.x, a.y, x, y), R.d2(b.x, b.y, x, y)
++                if da ~= db then return da < db end
++                return a.id < b.id
++            end)
++            local defenders, health, damage = {}, 0, 0
++            for _, s in ipairs(soldiers) do
++                defenders[#defenders + 1] = s
++                health, damage = health + s.hp, damage + s.attack
++                if #defenders >= 2 and health * damage * 1000 >= required then break end
++            end
++            if #defenders < #soldiers then
++                print(string.format("classic_lua trial.militia sent=%d spared=%d", #defenders, #soldiers - #defenders))
++                soldiers = defenders
++            end
++        end
+         for _, s in ipairs(soldiers) do
+             all[#all + 1] = s
+             nhp, nat = nhp + (s.hp or 0), nat + (s.attack or 0)

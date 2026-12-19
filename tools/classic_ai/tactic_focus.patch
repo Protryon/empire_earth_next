@@ -1,0 +1,64 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4374,6 +4374,16 @@
+     end
+     -- (at most GROUPS_A_STEP groups a step, in turn: lib.groups' step_max; a deathmatch's groups passed the step's
+     -- instruction budget)
++    -- Use the existing range, target priority and fire accounting in
++    -- lib.groups. Keep fleets and manually controlled units independent.
++    if view.epoch >= 2 then
++        for _, g in ipairs(G.all(a)) do
++            if not g.manual and not g.sea and not g.air and (g.task == "attack" or g.task == "defend") then
++                if not g.focus then print(string.format("classic_lua trial.focus group=%d", g.id)) end
++                g.focus = true
++            end
++        end
++    end
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K
+     G.step(view, a)
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -161,19 +161,38 @@
+         end
+         print(string.format("classic_lua militia fight citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", #all - #soldiers,
+             #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower ~= nil and 1 or 0))
+-        -- each to the nearest raider (batched by target)
++        -- Count one nominal volley from defenders already in range.
++        -- Keep the nearest target as fallback if every raider is covered.
++        local volley = memory.cp and memory.cp.epoch >= 2 and {} or nil
++        local redirects = 0
+         local by = {}
+         for _, u in ipairs(all) do
+             local t, bd
+             for _, r in ipairs(raiders) do
+                 local dd = R.d2(r.x, r.y, u.x, u.y)
+-                if bd == nil or dd < bd then
+-                    t, bd = r, dd
+-                end
++                local score = dd
++                if volley and volley[r.id] then
++                    if volley[r.id] >= r.hp then
++                        score = score + 10000
++                    elseif dd <= 36 then
++                        score = score - 9
++                    end
++                end
++                if bd == nil or score < bd then
++                    t, bd = r, score
++                end
++            end
++            if volley then
++                local reach = math.max(1, (u.range or 0) // 100)
++                if R.d2(t.x, t.y, u.x, u.y) <= reach * reach then
++                    volley[t.id] = (volley[t.id] or 0) + (u.attack or 0)
++                end
++                if bd ~= R.d2(t.x, t.y, u.x, u.y) then redirects = redirects + 1 end
+             end
+             by[t.id] = by[t.id] or {}
+             by[t.id][#by[t.id] + 1] = u.id
+         end
++        if redirects > 0 then print(string.format("classic_lua trial.focus weighted=%d", redirects)) end
+         for _, rid in ipairs(ai.keys(by)) do
+             ai.attack(by[rid], rid)
+         end
