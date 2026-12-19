@@ -176,6 +176,95 @@ The original hit trace identified projectiles by their own IDs. The corrected tr
 
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
+#### Wounded attackers and hospitals
+
+The pilot uses seeds 36, 37, 41, 45 and 47 from the 150-minute bank. Both players started hospital construction in these controls. Selecting on starts enriches the sample for opportunities and does not guarantee a completed hospital or an open route. The five fresh controls matched all 34,105 post-save ticks of the uninterrupted games. Each candidate played both seats from the same save against shipped Classic. Reload checks covered the save digest, time, scripts and both Lua memories. Only the final ten error-free candidate games count.
+
+From Copper on, check fighting land attack groups of at least four members every two game seconds. Send at most one attacker at or below 40% health to the closest completed hospital within 60 tiles on the same land mass with no visible armed enemy within eight tiles. Skip units flagged obsolete by their tech and use 95% population as a rough proxy for surplus. A retreat temporarily suppresses normal group orders until 90% health, disappearance of the unit or hospital, or two minutes. The trigger uses remaining health. Recent damage is measured separately.
+
+To reproduce with a fresh bank, repeat the 150-minute commands above using a new bank name, `--seeds 36 37 41 45 47` throughout, and replace `formed` with `hospital` in the directory, patch and experiment names. Then run `python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/hospital"`. The pilot used the existing first-Copper saves with fresh controls and separate staging directories for concurrent seat assignments.
+
+All games reached the cap and all ten matched seats reached Bronze under both policies. Totals count each control seat once.
+
+| Measure | Control | Withdraw at 40% |
+|---|---:|---:|
+| Infantry, archer and cavalry deaths | 2,313 | 2,290 |
+| All credited damage | 1,138,206 | 1,211,096 |
+| Mature land plan damage within eight tiles of goal | 135,421 | 142,308 |
+| Final army count | 343 | 461 |
+| Final economy (value plus stock) | 519,553 | 486,479 |
+| Citizen losses | 1,709 | 1,835 |
+| Building losses | 519 | 598 |
+
+Of 256 orders, 215 followed a damaging hit by the same unit within 30 seconds. In 49 cases the unit reached 90% health and came within four tiles of the hospital. In 47 of those cases it dealt damage again before another withdrawal or the cap. Proximity alone cannot attribute healing to the hospital. Of 47 timeouts, 33 ended with a net health gain. In 160 cases the unit disappeared during withdrawal, 92 within five seconds. These are retreat events, so a single soldier can contribute several. Death totals use the inf, arch and cav numbered classes in unit.death because the broader counter includes path markers.
+
+Keep this experimental. Seed 37 p3 accounted for 27 of the 49 recoveries. Land deaths fell on four seeds but rose by 63 on seed 36, and the aggregate economic cost was substantial. At distances up to 20 tiles, 39 of 143 orders ended in recovery versus 10 of 113 farther away. This split is exploratory. Next test the distance limit alone, then test earlier withdrawal under concentrated fire with a minimum number of healthy attackers left covering the retreat. Check home losses and damage near the objective before expanding to all 16 seeds.
+
+#### Hospital follow-up — defense and coordinated withdrawal
+
+The first pilot's economy measure combines live assets and stock. Live assets include the technology-tree prices of the army, citizens and buildings. Across the ten matched seats, live value increased by 8,744 and stock fell by 41,818. That explains the net decline of 33,074. Recorded post-checkpoint income fell from 867,087 to 851,652 (1.8%). These are 30-second counters, so they can omit the last partial interval. Stock also changes with spending and refunds.
+
+The geography matters. Pilot citizen deaths within 15 tiles of town fell by 66, while deaths at 15–29 tiles rose by 94 and deaths at 30 or more rose by 98. The counters use distance to the town at death. They cannot establish that a particular retreat exposed a worker. The pilot already excluded groups on defense orders, but an attacking group can also be screening an expansion.
+
+Seed 36 p2 and seed 37 p3 account for 27,120 of the 33,074 net deficit. Replaying both controls and both original pilot seats with `EE_AI_EXP=spending` produced byte-identical tick files. The table shows pilot minus same-seat control, summing each purchase category across the five resources. Purchases do not identify which soldiers or buildings replaced losses.
+
+| Seat | Income | Citizens | Soldiers | Buildings | Techs | Epochs | Total purchases | Final stock | Final assets |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 36 p2 | −6,848 | +1,100 | +4,400 | +1,430 | 0 | 0 | +6,930 | −13,163 | −1,540 |
+| 37 p3 | −6,813 | +650 | +240 | +3,146 | −100 | +7,656 | +11,592 | −17,393 | +4,976 |
+
+Seed 36 p2 lost 60 more land troops. Seed 37 p3 ended an epoch ahead of its control and held 28 more army units. A low resource balance can therefore reflect productive investment as well as casualties and disruption. The economy measure gives no credit for an epoch purchase itself.
+
+**Follow-up design.** Repeat both seats on the same five first-Copper saves at the 150-minute cap. Keep the pilot's 40% threshold and 60-tile range. Both new variants restrict withdrawals to ordinary mission-2 land attacks. Skip new withdrawals when visible armed enemies are within 12 tiles of town, the attacker is within that radius, or at least three friendly citizens are within eight tiles of it. These checks apply when issuing orders and do not recall troops already recovering. Exclude units without a known tech, obsolete techs and classes more than one epoch old. Skip armies at their military population allowance or at 95% total population. This is a strategic proxy for excess troops. Several checks changed together so the trial cannot isolate their individual effects.
+
+The coordinated variant also lets the rest of the group fight for six seconds. If the casualty is still recovering, the hospital remains clear and the group is still fighting, order eligible nearby group members within 12 tiles of the initial casualty position back to the same site in formation. Reserve them for 20 seconds. This is a local fallback with delayed cover. Distant, obsolete and locally defending soldiers stay behind. The trace counts troops ordered, including repeat participants. It does not prove each escort reached the hospital.
+
+| Ten matched seats | Classic | Pilot | Guarded | Guarded + fallback |
+|---|---:|---:|---:|---:|
+| Withdrawals reaching 90% / orders | — | 49/256 | 7/148 | 26/161 |
+| Land deaths | 2,313 | 2,290 | 2,264 | 2,333 |
+| Citizen deaths | 1,709 | 1,835 | 1,886 | 1,826 |
+| Building losses | 519 | 598 | 596 | 573 |
+| Recorded income | 867,087 | 851,652 | 846,033 | 857,481 |
+| Final assets plus stock | 519,553 | 486,479 | 474,633 | 485,793 |
+| Final army | 343 | 461 | 479 | 483 |
+| Credited damage | 1,138,206 | 1,211,096 | 1,256,172 | 1,246,397 |
+| Mature plan damage near goal | 135,421 | 142,308 | 151,497 | 170,842 |
+
+All games capped. Coordinated fallback issued 70 group orders involving 317 troop assignments. 25 of 26 recovered attackers dealt damage again. Citizen deaths increased on every seed after combining the seats (+39, +14, +31, +5, +28). The guarded variant's reduction in land deaths was concentrated on seed 47 (44 of 49 net). Keep Classic unchanged. The next test should preserve a screen between enemies and outlying gatherers, including sites with only one or two workers, and check this on additional openings before promotion.
+
+To reproduce, use the hospital commands above with `tools/classic_ai/hospital_guard.patch` applied to a clean copy of the shipped army module. Run with a fresh experiment name for each variant. Set `M.escort = true` in that copy for the second variant. The two versions differ by that switch alone. For purchase totals set `EE_AI_EXP=spending` on both verification and candidate runs. Use the same executable and data throughout. The original follow-up used engine SHA-256 `a7f1429546a01cf34fd302d27b231ef0cb71682cf9eaf6ed798d7b3b540c0582` with the same five verified controls as the pilot. Rebuild and rerun controls when pathfinding changes.
+
+#### Protecting workers during hospital retreats
+
+Keep the shipped policy. The screen improved the five design seeds over coordinated fallback, cutting excess citizen deaths from 117 to 27. It still lost more citizens and buildings than Classic across all 16 seeds. One win became a capped game.
+
+The screen retains the coordinated variant's eligibility rules and six-second delay. Before either a casualty or a covering soldier leaves, check up to three nearby citizens within 14 tiles. For each outside a container, check up to four visible armed enemies within 18 tiles of the worker. Keep fighting if a threat is within eight tiles of the worker or the soldier is between them. The latter test compares the sum of squared worker-to-soldier and soldier-to-enemy distances with squared worker-to-enemy distance plus 32. Normal combat orders remain active. The check can block a retreat even for a lone worker. It cannot guarantee the soldier holds position. The trace samples these decisions at most every ten game seconds.
+
+Both seats played from each of the 16 first-Copper saves on seeds 32–47, using the same executable as the hospital pilot. We rechecked the five previous controls and ran 11 more. For seed 38 we checked the repaired save's digest and loaded memories and used the original uninterrupted game for tick comparison because the recapture ended shortly after Copper. All 100,565 control ticks matched. The five seeds selected for hospital construction are a separate group below. The other 11 were previously used in the muster experiments.
+
+**Matched time.** Stop counting each seat at the earlier of its control and experimental end. The table shows candidate minus same-seat Classic. Death and damage counts come from the trace. Income and civilian and building losses use the periodic samples, with 5,877 samples per side.
+
+| Seeds | Citizen deaths | Building losses | Land deaths | Income | Damage |
+|---|---:|---:|---:|---:|---:|
+| 36, 37, 41, 45, 47 | +27 | +18 | −26 | −3,530 | +8,012 |
+| Other eleven | +22 | +54 | −49 | −11,978 | −25,127 |
+| All sixteen | +49 | +72 | −75 | −15,508 | −17,115 |
+
+Deaths 30 or more tiles from town fell by 62, but seed 42 p3 alone accounted for a drop of 84 and lost 80 additional buildings. Deaths within 15 tiles increased by 83 and those at 15–29 tiles increased by 28. The aggregate land survival gain also depended heavily on one seat (65 fewer on 43 p3).
+
+**Full games.** Classic recorded five wins, five losses and 22 caps across the matched seats. The candidate recorded four wins, five losses and 23 caps. On seed 40 p3, Classic finished at 140:27. With the screen, the opponent still had ten citizens at minute 149. Both policies reached Bronze in 25 seats. Only nine of 32 candidate games issued withdrawals. The other 23 had identical final player reports to the controls. Of 100 withdrawal orders, 14 recovered to 90% health and all 14 hit again, 62 disappeared, 21 timed out and three were pending. There were 36 coordinated fallbacks involving 191 troop assignments. Damage near mature plan objectives rose from 342,949 to 357,038 across full runs. The candidate had 573 extra seconds on seed 40.
+
+The next narrow test is to keep healthy group members attacking when the opponent is collapsing. Compare just that switch against this variant on seed 40, then check whether the building losses on 42 persist. A single completed victory in this small sample matters more than the increase in objective damage.
+
+To reproduce, use the 150-minute commands above with a new bank and candidate directory. Apply `hospital_guard.patch` first and then `hospital_screen.patch` from `tools/classic_ai` to the copied army module. The second patch enables coordinated fallback. Name the experiment `screen`. Run the following commands after verification and both seat assignments. Omit `--common-time` for full games including final snapshots.
+
+```sh
+python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/screen" --common-time
+python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/screen" --common-time --seeds 36 37 41 45 47
+python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/screen" --common-time --seeds 32 33 34 35 38 39 40 42 43 44 46
+```
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.

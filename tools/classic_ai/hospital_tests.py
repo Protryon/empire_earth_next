@@ -1,0 +1,87 @@
+"""Tests for trace attribution in the hospital experiment."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hospital
+
+
+def event(at, msg, seat=2):
+    return f"debugstring EE-AI {at} p{seat} {msg} | f=0"
+
+
+SEND = "next next.print classic_lua hospital.send id=12 group=1 site=3 hp=5 max=20 d2=10"
+HEAL = "next next.print classic_lua hospital.finish id=12 reason=healed near=1 ms=5000 gain=13"
+HIT = "combat hit source=12 victim=55 owner=3 x=1 y=1 hp=4"
+
+
+class HospitalTests(unittest.TestCase):
+    def test_same_unit_can_recover_twice(self):
+        data = hospital.inspect([
+            event(0, HIT), event(30000, SEND), event(35000, HEAL),
+            event(36000, HIT), event(37000, HIT), event(68000, SEND), event(73000, HEAL),
+            event(74000, HIT, 3), event(75000, SEND), event(76000, HIT),
+        ], 2)
+        self.assertEqual(data["sent"], 3)
+        self.assertEqual(data["recent_hit"], 1)
+        self.assertEqual(data["hit_again"], 1)
+        self.assertEqual(data["pending"], 1)
+        self.assertEqual(data["healed_near"], 2)
+        self.assertEqual(data["hp_gained"], 26)
+        self.assertEqual(data["damage"], 16)
+
+    def test_deaths_exclude_pathpoints_and_ships(self):
+        units = ["arch03_simple_bowman", "inf03_maceman", "cav03_horseman", "pathpoint", "s04_bronze_galley"]
+        lines = [event(0, f"cp unit.death unit={name} x=0") for name in units]
+        self.assertEqual(hospital.inspect(lines, 2)["land_deaths"], 3)
+
+    def test_early_death_on_long_route(self):
+        lines = [event(0, SEND.replace("d2=10", "d2=401")),
+                 event(5000, "next next.print classic_lua hospital.finish id=12 reason=dead near=0 ms=5000 gain=0")]
+        data = hospital.inspect(lines, 2)
+        self.assertEqual(data["dead_in_5s"], 1)
+        self.assertEqual(data["short_completed"], 0)
+
+    def test_income_and_defense_by_seat(self):
+        lines = [
+            event(100, "cp income got=10/0/0/6/0 gatherers=2/0/0/1/0"),
+            event(200, "cp income got=0/4/7/0/1 gatherers=0/1/3/0/1"),
+            event(200, "cp income got=99/0/0/0/0 gatherers=99/0/0/0/0", 3),
+            event(200, "cp losses citizens=6 buildings=2 other=1 citizens_by_distance=1/2/3 citizens_by_killer=4/0/2"),
+            event(300, "next next.print classic_lua hospital.cover group=12 troops=5"),
+        ]
+        sample = hospital.inspect(lines, 2)
+        self.assertEqual(sample["income"], 28)
+        self.assertEqual(sample["samples"], 2)
+        self.assertEqual(sample["gatherer_samples"], 8)
+        self.assertEqual([sample[k] for k in ("near_town", "mid_town", "far_town")], [1, 2, 3])
+        self.assertEqual((sample["by_player"], sample["unknown"]), (4, 2))
+        self.assertEqual((sample["fallbacks"], sample["escorts"]), (1, 5))
+
+    def test_purchase_costs_exclude_stock(self):
+        sample = hospital.inspect([
+            event(1, "cp spend soldiers=30/0/0/0/10 citizens=50/0/0/0/0 | f=888"),
+            event(2, "cp spend soldiers=40/10/0/0/0 citizens=0/0/0/0/0"),
+        ], 2)
+        self.assertEqual(sample["spent_soldiers"], 90)
+        self.assertEqual(sample["spent_citizens"], 50)
+        self.assertNotIn("spent_f", sample)
+
+    def test_matched_window_leaves_unfinished_orders_pending(self):
+        loss = "cp losses citizens=2 buildings=1 other=0 citizens_by_distance=0/1/1 citizens_by_killer=2/0/0"
+        screen = "next next.print classic_lua hospital.screen worker=10 enemy=3 d2=36"
+        lines = [event(5, SEND), event(6, screen, 3), event(7, screen), event(8, loss),
+                 event(9, HEAL), event(10, loss)]
+        sample = hospital.inspect(lines, 2, until_ms=8)
+        self.assertEqual(sample["screen_samples"], 1)
+        self.assertEqual(sample["pending"], 1)
+        self.assertEqual((sample["lost_citizens"], sample["lost_buildings"]), (2, 1))
+
+    def test_duplicate_retreat_is_invalid(self):
+        with self.assertRaises(ValueError):
+            hospital.inspect([event(0, SEND), event(100, SEND)], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
