@@ -6,7 +6,7 @@
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
 
-- Send normal in-game chat to record the message with its sender and game time. Normal chat still goes to the selected recipients.
+- Press Enter in the HUD to focus the chat box. Type the message and press Enter again. Send normal in-game chat to record the message with its sender and game time. Normal chat still goes to the selected recipients.
 - For a local annotation in the in-game chat input, type `/note p2 left its gold mine undefended` and press Enter. The lowercase prefix plus a space writes a note immediately. It bypasses chat delivery, cheat parsing and scenario chat triggers. It has no chat echo. Logging must be enabled for the note to persist. This shortcut applies only to the in-game chat input, never the lobby.
 - The log includes player slots, AI engine, personality, cheats, map seed, civilization changes, epoch times, orders, selections, AI trace lines and 30-second samples. Samples cover population, worker assignments, stock, income, losses, buildings, army, strength, class value and current game result. Use value plus stock for the economy comparison. Time is simulation time in milliseconds. The file includes chat and local notes, so review it before sharing.
 - Read the latest game under the default development data root or pass a path. The context option prints the raw events around every chat and note. Overlapping windows include each line once.
@@ -52,7 +52,7 @@ Ten seeds matched the uninterrupted game through the cap across 25,904 resumed t
 | 29 | 179 | unit and out-of-sync checksums |
 | 30 | 1,058 | unit and out-of-sync checksums |
 
-Both Lua memory hashes matched at load on every seed. The underlying world divergence remains unresolved. On seed 22, p3 ended with seven citizens uninterrupted and 58 after loading. Use the exact subset to check conclusions and always compare policies from the same save.
+Both Lua memory hashes matched at load on every seed. These measurements predate the [reload fixes](#reload-fixes-and-120-minute-benchmark). On seed 22, p3 ended with seven citizens uninterrupted and 58 after loading. Use the verified 120-minute bank below for new experiments.
 
 The standing-army patch below remained rejected. All 32 duels reached the time cap. Bronze counts show candidate and opponent. Mean gaps are candidate minus opponent per game.
 
@@ -73,6 +73,10 @@ The original bank exposed two simulation bugs. Keep the original measurements ab
 
 For a new bank, use the primary benchmark commands with `build/sim/copper120` and `--seconds 7200` for collection, verification and the experiment. The executable in the old manifest predates the fixes. Never edit an old bank's fingerprint to make a new binary pass the check.
 
+All six previously divergent saves matched uninterrupted play through the 90-minute limit across 15,698 resumed ticks. The new 16-seed bank matched on all 73,727 resumed ticks through game end or 120 minutes. Both Classic Lua states matched at each reload. This covers the tested openings and save points.
+
+Of 32 Classic players, 26 reached Bronze, 13 Dark, seven Middle and none Renaissance. Only seed 22 ended before the cap, with p2 winning. The other 15 games are unresolved at the cutoff. On this machine the executable used for the bank is also saved under `build/sim/copper120/bin/ee-sim`. Pass that path with `--exe` when reusing this bank after a rebuild.
+
 #### Land attack experiment
 
 In the original 90-minute reloads, 49 of 67 new land attack plans had at least 11 minutes of follow-up. Of these, 44 received an observed attack order, 43 fought on that task and 22 came within eight tiles of the current objective. Median time to the first observed attack task was 630 seconds. Classic normally waits up to ten minutes for its full request and up to another 30 seconds to gather.
@@ -90,6 +94,32 @@ python3 -I tools/classic_ai/operations.py build/sim/copper120/field
 ```
 
 `operations.json` follows newly logged land attack plans by game, player and group ID. Exclude groups inherited from the save. The 11-minute follow-up rule applies to the attack and fighting counts and the timing and force medians. Releases count all observed early cancellations for tracked plans. Samples occur every 30 seconds and can miss short tasks. An attack assignment does not prove physical departure. Proximity uses the sampled group center and its then-current objective. The target can move. Losses are per player, with no attribution to a specific group.
+
+#### Shorter muster results
+
+The 16 paired openings produced 32 matches. The candidate played both positions on each seed. Only `army.lua` changed. All matches completed without script errors. The candidate released 64 tracked groups early across 26 games. The table compares those matches with the 16 verified games where both players used unchanged Classic. Each column covers 32 player positions.
+
+| Measure | Shorter muster | Opposing Classic | Unchanged Classic in same position |
+|---|---:|---:|---:|
+| Bronze reached | 27 | 27 | 26 |
+| Median Bronze minute among those reaching it | 83.27 | 83.53 | 83.40 |
+| Mean final economy (class value plus stock) | 32,255 | 30,530 | 30,108 |
+| Mean citizens | 133.3 | 126.3 | 129.3 |
+| Mean army count | 38.8 | 35.4 | 38.8 |
+| Mean strength | 213,820 | 143,586 | 167,545 |
+| Mean citizens lost after reload | 79.1 | 89.2 | 82.0 |
+| Mean buildings lost after reload | 20.3 | 20.9 | 18.8 |
+| Land plans with 11 minutes of follow-up | 115 | 116 | 114 |
+| Assigned attack and observed fighting | 103 | 100 | 95 |
+| Observed within eight tiles of target | 47 | 43 | 43 |
+| Median seconds to attack assignment | 540 | 630 | 630 |
+| Median units at assignment | 12 | 13.5 | 16 |
+
+The candidate won as p3 on seed 24 and lost as p3 on seed 22. The other 30 matches hit the time limit, including seed 22 with the candidate in the previously winning p2 position. Do not score capped matches as draws. Final values reflect game end or the cap, so earlier finishes can change the time available to build up.
+
+Against the same starting position, the candidate gained one Bronze on seed 16 and lost none. Among the 26 positions where both reached Bronze, 12 were earlier, six later and eight unchanged. The median paired difference was zero. Economy rose by 2,147 on average (+7.1%). Averaging the two seats within each seed gives nine improvements, six declines and one tie. Mean strength rose by 46,275, but only seven seeds improved and eight declined. The median seed difference was −5,434. The two seats share an opening and are correlated.
+
+Keep the shipped policy unchanged. Earlier assignments with smaller forces produced four additional observations near a target versus the unchanged games. The win evidence is too sparse to decide whether that trade helps. Next compare the same rule with a 16-unit minimum, and track actual departure and target damage. Use fresh seeds and a longer horizon to confirm any gain before promoting it.
 
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
