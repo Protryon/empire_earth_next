@@ -51,7 +51,7 @@ The six patterns across all 19 crates fell from 2,952 to 2,758. C layout matches
 - Simulation has five production signature matches and one inline test helper. The production matches are player references, unit registration and removal, the first physics phase and a unit-class pointer conversion macro. Unit registration needs a stable identity that survives relocation and rejects stale removal.
 - Neither the signature count nor the cast count measures every numeric handle. The saved-game list still passes integer keys to the typed registry. Air traffic and several UI, map and scenario interfaces still encode identities at their boundaries.
 
-The [standard types review](standard-types.md) distinguishes places to use standard library types or existing crates from cases where identity, ordering or encoding rules need to stay explicit.
+The [standard types follow-up](standard-types.md) covers the subsequent migration and its compatibility checks.
 
 ## Validation
 
