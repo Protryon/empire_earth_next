@@ -176,6 +176,30 @@ The original hit trace identified projectiles by their own IDs. The corrected tr
 
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
+#### Wounded attackers and hospitals
+
+The pilot uses seeds 36, 37, 41, 45 and 47 from the 150-minute bank. Both players started hospital construction in these controls. Selecting on starts enriches the sample for opportunities and does not guarantee a completed hospital or an open route. The five fresh controls matched all 34,105 post-save ticks of the uninterrupted games. Each candidate played both seats from the same save against shipped Classic. Reload checks covered the save digest, time, scripts and both Lua memories. Only the final ten error-free candidate games count.
+
+From Copper on, check fighting land attack groups of at least four members every two game seconds. Send at most one attacker at or below 40% health to the closest completed hospital within 60 tiles on the same land mass with no visible armed enemy within eight tiles. Skip units flagged obsolete by their tech and use 95% population as a rough proxy for surplus. A retreat temporarily suppresses normal group orders until 90% health, disappearance of the unit or hospital, or two minutes. The trigger uses remaining health. Recent damage is measured separately.
+
+To reproduce with a fresh bank, repeat the 150-minute commands above using a new bank name, `--seeds 36 37 41 45 47` throughout, and replace `formed` with `hospital` in the directory, patch and experiment names. Then run `python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/hospital"`. The pilot used the existing first-Copper saves with fresh controls and separate staging directories for concurrent seat assignments.
+
+All games reached the cap and all ten matched seats reached Bronze under both policies. Totals count each control seat once.
+
+| Measure | Control | Withdraw at 40% |
+|---|---:|---:|
+| Infantry, archer and cavalry deaths | 2,313 | 2,290 |
+| All credited damage | 1,138,206 | 1,211,096 |
+| Mature land plan damage within eight tiles of goal | 135,421 | 142,308 |
+| Final army count | 343 | 461 |
+| Final economy (value plus stock) | 519,553 | 486,479 |
+| Citizen losses | 1,709 | 1,835 |
+| Building losses | 519 | 598 |
+
+Of 256 orders, 215 followed a damaging hit by the same unit within 30 seconds. In 49 cases the unit reached 90% health and came within four tiles of the hospital. In 47 of those cases it dealt damage again before another withdrawal or the cap. Proximity alone cannot attribute healing to the hospital. Of 47 timeouts, 33 ended with a net health gain. In 160 cases the unit disappeared during withdrawal, 92 within five seconds. These are retreat events, so a single soldier can contribute several. Death totals use the inf, arch and cav numbered classes in unit.death because the broader counter includes path markers.
+
+Keep this experimental. Seed 37 p3 accounted for 27 of the 49 recoveries. Land deaths fell on four seeds but rose by 63 on seed 36, and the aggregate economic cost was substantial. At distances up to 20 tiles, 39 of 143 orders ended in recovery versus 10 of 113 farther away. This split is exploratory. Next test the distance limit alone, then test earlier withdrawal under concentrated fire with a minimum number of healthy attackers left covering the retreat. Check home losses and damage near the objective before expanding to all 16 seeds.
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
