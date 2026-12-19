@@ -111,6 +111,20 @@ class HospitalTests(unittest.TestCase):
         self.assertEqual(sample["tower_task_iron"], 1)
         self.assertEqual(sample["tower_task_move"], 0)
 
+    def test_tower_decisions_and_idle_share(self):
+        sample = hospital.inspect([
+            event(1, "cp stats epoch=3 pop=55 cap=400 limit=400 citizens=40 idle=5 free=22"),
+            event(2, "next next.print classic_lua tower.note x=8 y=7 radius=6"),
+            event(3, "next next.print classic_lua tower.skip kind=stone site=0 from=1,1"),
+            event(4, "next next.print classic_lua tower.skip kind=b_farm site=1 from=9,1"),
+            event(5, "cp stats epoch=3 pop=65 cap=400 limit=400 citizens=50 idle=4 free=40"),
+            event(6, "next next.print classic_lua tower.recall gather=4 build=3 other=0"),
+            event(7, "next next.print classic_lua tower.recall gather=2 build=0 other=1"),
+        ], 2)
+        self.assertEqual((sample["idle_samples"], sample["citizen_samples"]), (9, 90))
+        self.assertEqual((sample["tower_notices"], sample["site_skips"], sample["crossing_skips"]), (1, 1, 1))
+        self.assertEqual((sample["recall_gather"], sample["recall_build"], sample["recall_other"]), (6, 3, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

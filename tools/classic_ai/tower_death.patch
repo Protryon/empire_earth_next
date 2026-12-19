@@ -1,0 +1,15 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -269,4 +269,12 @@
+     memory.tower_hits = memory.tower_hits or {}
+     for _, e in ipairs(events) do
++        -- A lethal first hit can remove the worker before ai.unit returns it.
++        if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
++            local a = ai.unit(e.killer)
++            if a and a.player and a.player > 0 and a.player ~= memory.me
++                and not (memory.allies or {})[a.player] and a.type:find("b_guard_tower_", 1, true) == 1 then
++                R.note_tower(memory, a, time)
++            end
++        end
+         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then
+             local h = memory.tower_hits[e.unit]

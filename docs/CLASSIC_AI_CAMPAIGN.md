@@ -366,6 +366,49 @@ python3 -I tools/classic_ai/intercept.py "$bank/post"
 python3 -I tools/classic_ai/intercept.py "$bank/intercept"
 ```
 
+#### Prevent repeated civilian losses to towers
+
+**Diagnostic cohort.** Pick eight positions where tower deaths were already known. Five use ordinary Classic (36 p2, 37 p3, 40 p2, 42 p3 and 46 p2), two use Intercept (46 p3 and 47 p2) and one uses Post (46 p3). Keep the incumbent army policy in each position and compare only the change in worker behavior. Opponents remain ordinary Classic. The two 46 p3 cases share an opening and the cohort intentionally overrepresents tower losses. These are seven distinct starting positions from six seeds. Use the same verified Copper saves, executable and 150-minute limit as the preceding trial.
+
+**What the AI knows.** A worker's assignment can be safe at its destination yet lead past a tower. Classic checks enemy proximity at mineral sites and has a specific ban on hunting after tower deaths. Its idle farm assignment uses an available farm without a threat check. The pilot remembers an enemy guard tower for two minutes after an observed hit on a land citizen. Use its reported range rounded up to tiles plus one. A later hit refreshes the memory. Visible attackers only, no new map information.
+
+1. **Site** rejects new work at exposed resources and farms, including unfinished farms. Check both resource search and batched dispatch. A rejected candidate may already fail another eligibility test. A skip log is rate-limited to one per strategy step and does not count actual orders prevented.
+2. **Cross** also rejects direct worker-to-site segments passing through the remembered range. A worker already in danger can take a job that leads directly away to safety. The segment is a geometric estimate. It cannot see pathfinding detours or subsequent trips to a drop site.
+3. **Death + Cross** also records a tower from a citizen death event with a visible killer. On 46 p3 with Post, 264 of 273 tower deaths recorded zero time since the first hit. The live-worker check missed the threat entirely and a lookup can already fail when the worker is dead. With the death check, the first tower was recorded at tile (75,53) at 127:33. A separate check of Death + Site on both 46 p3 policies still left all measured totals unchanged.
+4. **Recall** adds a check on workers already approaching a known tower. Send up to 12 nearby gatherers, builders, idle or exploring citizens back to town per step inside the range plus three tiles. Exclude contained workers, those without a land connection home and cases with the town itself inside the danger radius. Resume assignment through the usual idle list.
+
+**Results.** All games reached the 150-minute cap. Compare the same seat through the common cutoff in each case. These are 34 new replays including the two supplemental Death + Site checks. The [per-position counts](classic_tower_trials.csv) include those two checks separately. Tower deaths count land citizens killed by towers and are included in total citizen losses. Idle share divides the sum of sampled idle counts by the sum of sampled citizen counts across the cohort. It measures lack of an active goal at sampling time, includes boats and misses time spent walking home.
+
+| Worker policy | Tower deaths | Citizen losses | Buildings lost | Income | Idle share |
+|---|---:|---:|---:|---:|---:|
+| Incumbent | 584 | 2,326 | 815 | 704,656 | 2.234% |
+| Site | 584 | 2,326 | 815 | 704,656 | 2.234% |
+| Cross | 573 | 2,314 | 801 | 706,381 | 2.115% |
+| Death + Cross | 586 | 2,011 | 688 | 706,523 | 2.358% |
+| Recall | 490 | 1,911 | 661 | 718,582 | 2.208% |
+
+Recall reduced tower deaths in seven cases and citizen deaths in five. Of 246 recall attempts, 116 were gatherers, 76 builders and 54 other workers. A worker can be recalled more than once. The totals hide several regressions.
+
+- On 36 p2, tower deaths fell from 73 to 2 and income rose by 14,644. Without this case, aggregate income fell by 718.
+- On 46 p3 with Post, tower deaths fell from 273 to 252 while total citizen losses rose from 421 to 434 and building losses from 36 to 67. With Intercept, tower deaths rose from 127 to 169 and total losses from 260 to 297. Both earned less.
+- On 42 p3, citizen losses fell from 387 to 233 while idle share rose from 4.735% to 6.092%.
+
+**Decision.** Keep all four variants experimental. The next comparison should run Recall alone with the shipped army against unmodified Classic on both sides of all 16 Copper saves. Check the ten seeds outside this diagnostic cohort separately, including income and buildings lost. Investigate return trips and repeated builder orders on 46 p3 before combining Recall with guards. These capped games cannot establish a win-rate improvement.
+
+**Reproduction.** Start with a fresh candidate directory and use the Copper harness above. Keep the incumbent army module for each case. Apply the patches in order, stopping after the first for Cross or the second for Death + Cross. For Site, set `CHECK_CROSSING` to false in the patched resource module and pass `site` instead of `cross` to the fixture. Omit the trailing fixture arguments for patches left out. Use Lua 5.5.
+
+```bash
+candidate=build/sim/tower-candidate
+mkdir -p "$candidate"
+cp -R data/ai/classic_lua "$candidate/"
+for patch in tower tower_death tower_recall; do
+  git apply --directory="$candidate" "tools/classic_ai/$patch.patch"
+done
+lua tools/classic_ai/tower_tests.lua "$candidate/classic_lua" cross death recall
+```
+
+For each position, use `hospital_trial.horizon` on the verified control, incumbent and candidate results. Pass the trace, seat and cutoff to `hospital.inspect`. The CSV uses `verified` for the shipped army and `fatal-` for variants with death events. Recall includes Death + Cross.
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.

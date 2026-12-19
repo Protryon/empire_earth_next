@@ -1,0 +1,153 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -859,4 +859,5 @@
+                         while target ~= nil and wanted > 0 and #idle > 0 do
+                             if R.gatherers(target.id) < T.b(memory, "mining_limit") then
++                                if R.tower_risk(memory, idle[1], target) then break end
+                                 local u = take()
+                                 R.send_to_gather(memory, u.id, target)
+@@ -871,10 +872,11 @@
+                         -- the idle farms
+                         for _, f in ipairs(R.farms(memory, true, math.min(wanted, #idle))) do
+-                            local u = take()
+-                            if u == nil then
+-                                break
++                            local u = idle[1]
++                            if u == nil then break end
++                            if not R.tower_risk(memory, u, f) then
++                                take()
++                                R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
++                                wanted = wanted - 1
+                             end
+-                            R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
+-                            wanted = wanted - 1
+                         end
+                     end
+@@ -882,5 +884,5 @@
+                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), true)) do
+                             local u = idle[1]
+-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) then
++                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
+                                 take()
+                                 R.send_to_gather(memory, u.id, a)
+@@ -898,5 +900,5 @@
+                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), false)) do
+                             local u = idle[1]
+-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) then
++                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
+                                 take()
+                                 R.send_to_gather(memory, u.id, a)
+@@ -908,10 +910,11 @@
+                         -- the unfinished farms: the citizens build them
+                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do
+-                            local u = take()
+-                            if u == nil then
+-                                break
++                            local u = idle[1]
++                            if u == nil then break end
++                            if not R.tower_risk(memory, u, f) then
++                                take()
++                                ai.repair({u.id}, f.id)
++                                wanted = wanted - 1
+                             end
+-                            ai.repair({u.id}, f.id)
+-                            wanted = wanted - 1
+                         end
+                     end
+@@ -942,4 +945,5 @@
+                         local n = math.min(wanted, #idle)
+                         while n > 0 and #idle > 0 do
++                            if R.tower_risk(memory, idle[1], target) then break end
+                             local u = take()
+                             R.send_to_gather(memory, u.id, target)
+@@ -952,4 +956,5 @@
+                     while target ~= nil and n > 0 and #idle > 0 do
+                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
++                            if R.tower_risk(memory, idle[1], target) then break end
+                             local u = take()
+                             R.send_to_gather(memory, u.id, target)
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -281,4 +281,9 @@
+             local v = ai.unit(e.unit)
+             local a = ai.unit(e.attacker)
++            if v and v.category == "citizen" and a and a.player and a.player > 0
++                and a.player ~= memory.me and not (memory.allies or {})[a.player]
++                and a.type:find("b_guard_tower_", 1, true) == 1 then
++                R.note_tower(memory, a, time)
++            end
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.category == "building" and a.player ~= nil
+                 and a.player > 0 and a.player ~= memory.me and R.is_animal(v.target) then
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -542,4 +542,49 @@
+
+ -- ---------------------------------------------------------------------------------------------------------------
++-- Remember guard towers that actually fired on an own citizen. Only public
++-- attack events with a visible attacker call this. Expire stale sightings.
++local CHECK_CROSSING = true
++function M.note_tower(memory, tower, time)
++    local list = memory.worker_towers or {}
++    memory.worker_towers = list
++    local radius = math.max(1, ((tower.range or 0) + 99) // 100) + 1
++    for k = #list, 1, -1 do
++        local t = list[k]
++        if t.x == tower.x and t.y == tower.y then
++            t.until_ms, t.radius = time + 120000, radius
++            return
++        end
++        if t.until_ms <= time then table.remove(list, k) end
++    end
++    list[#list + 1] = {x = tower.x, y = tower.y, radius = radius, until_ms = time + 120000}
++    print(string.format("classic_lua tower.note x=%d y=%d radius=%d", tower.x, tower.y, radius))
++end
++
++-- The direct segment is an estimate. Let workers already under fire move
++-- toward safety if their distance from the tower increases throughout.
++function M.tower_risk(memory, unit, target)
++    if not memory.worker_towers or not unit or not target then return false end
++    local dx, dy = target.x - unit.x, target.y - unit.y
++    local len2 = dx * dx + dy * dy
++    for _, t in ipairs(memory.worker_towers) do
++        if sStep.time < t.until_ms then
++            local r2 = t.radius * t.radius
++            local x, y = t.x - unit.x, t.y - unit.y
++            local along = x * dx + y * dy
++            local cross = x * dy - y * dx
++            local at_site = d2(target.x, target.y, t.x, t.y) <= r2
++            if at_site or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
++                if memory.tower_log ~= sStep.time then
++                    memory.tower_log = sStep.time
++                    print(string.format("classic_lua tower.skip kind=%s site=%d from=%d,%d to=%d,%d tower=%d,%d",
++                        target.kind or target.type or "?", at_site and 1 or 0, unit.x, unit.y, target.x, target.y, t.x, t.y))
++                end
++                return true
++            end
++        end
++    end
++    return false
++end
++
+ -- the danger checks
+
+@@ -671,5 +716,5 @@
+                 ok = ai.reach(tx, ty, u.x, u.y)
+             end
+-            ok = ok and has_room(memory, u)
++            ok = ok and has_room(memory, u) and not M.tower_risk(memory, unit, u)
+             if ok and needs_drop and not M.drop_near(u.x, u.y, r, true) then
+                 ok = false   -- (inNeedsDropSite: the centre has a drop site)
+@@ -708,5 +753,5 @@
+                 local v = M.unit(id)
+                 if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
+-                    if has_room(memory, v) then
++                    if has_room(memory, v) and not M.tower_risk(memory, unit, v) then
+                         u = v
+                         break
+@@ -734,5 +779,5 @@
+     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
+         local u = M.unit(id)
+-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
++        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then
+             return u
+         end

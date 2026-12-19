@@ -7,6 +7,9 @@ import re
 
 EVENT = re.compile(r"debugstring EE-AI (\d+) p([23]) (.*)")
 INCOME = re.compile(r"cp income got=([\d/-]+) gatherers=([\d/]+)")
+WORKERS = re.compile(r"cp stats .* citizens=(\d+) idle=(\d+) ")
+SKIP = re.compile(r"tower\.skip kind=\S+ site=([01]) ")
+RECALL = re.compile(r"tower\.recall gather=(\d+) build=(\d+) other=(\d+)")
 SPEND = re.compile(r"(\w+)=(-?\d+(?:/-?\d+){4})")
 LOSSES = re.compile(r"cp losses citizens=(\d+) buildings=(\d+) .* citizens_by_distance=(\d+)/(\d+)/(\d+) "
                     r"citizens_by_killer=(\d+)/(\d+)/(\d+)")
@@ -29,7 +32,17 @@ def inspect(lines, seat, until_ms=None):
         at, msg = int(event[1]), event[3]
         if until_ms is not None and at > until_ms:
             continue
-        if income := INCOME.match(msg):
+        if workers := WORKERS.match(msg):
+            counts["citizen_samples"] += int(workers[1])
+            counts["idle_samples"] += int(workers[2])
+        elif skip := SKIP.search(msg):
+            counts["site_skips" if skip[1] == "1" else "crossing_skips"] += 1
+        elif "tower.note x=" in msg:
+            counts["tower_notices"] += 1
+        elif recall := RECALL.search(msg):
+            for key, count in zip(("recall_gather", "recall_build", "recall_other"), recall.groups()):
+                counts[key] += int(count)
+        elif income := INCOME.match(msg):
             counts["income"] += sum(map(int, income[1].split("/")))
             counts["gatherer_samples"] += sum(map(int, income[2].split("/")))
             counts["samples"] += 1
