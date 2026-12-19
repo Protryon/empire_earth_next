@@ -137,11 +137,11 @@ pub(crate) mod live {
     pub(crate) fn dock(unit: Option<i32>) {
         use ee_base::input::{entity::Entity, hotkey::ScanCode};
         use ee_base::lle_enums::KeyCode as K;
-        let form = crate::ui_runtime::ui_objects::main_game_form();
+        let Some(form) = crate::ui_runtime::ui_objects::main_game_form() else { return };
         if crate::ui_runtime::world_form::get(form).is_none() {
             return;
         }
-        let form = Shortcuts::for_owner(form.expose_provenance());
+        let form = Shortcuts::for_owner(form.get());
         let scan = K::D as u32;
         let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
         if let Some(unit) = unit {

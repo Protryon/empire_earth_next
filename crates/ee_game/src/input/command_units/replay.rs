@@ -48,7 +48,6 @@ pub const EE_SCREENS_CU_EXECUTE_FACING: i64 = 2;
 pub const EE_SCREENS_CU_EXECUTE_DRAGGED: i64 = 4;
 
 /// `EEUICCommandUnits`' members (its protected base) but the click action, the model and the texture.
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Debug, Default)]
 pub struct EeScreensCommandUnitsFields {

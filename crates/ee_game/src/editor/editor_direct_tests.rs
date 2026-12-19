@@ -9,19 +9,3 @@ fn the_texts_are_written_as_the_host_did() {
     assert_eq!(Statement::default().write(b"xy"), 2);
     assert_eq!(&buf, b"abcd");
 }
-
-#[test]
-fn name_box_is_delegated_to_the_host() {
-    let sim_world = &mut ee_sim::World::new();
-    assert_eq!(
-        seet(
-            crate::sim_world::cell(),
-            false,
-            EE_SCREENS_SEET_OP_NAME_BOX,
-            &mut Statement::default(),
-            &[0; 4],
-            sim_world
-        ),
-        None
-    );
-}

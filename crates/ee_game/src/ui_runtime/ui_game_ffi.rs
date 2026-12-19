@@ -49,10 +49,7 @@ impl ui_game::UiQueue for GameHost<'_> {
                 0
             }
             ui_game::QueueOp::SimRun => crate::ui_host::ui15a_direct::ug_sim_run() as i64,
-            _ => {
-                crate::ui_runtime::ui_objects_ffi::queue_op(core::ptr::from_ref(self.0).cast_mut().cast(), op as u32, a)
-                    .expect("queue operation")
-            }
+            _ => crate::ui_runtime::ui_objects_ffi::queue_op(self.0, op as u32, a).expect("queue operation"),
         }
     }
     fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World) {
@@ -191,27 +188,21 @@ impl UiHost for GameHost<'_> {
             crate::gamecpp::sim_calls::game_state_clear(self.0.owner, sim_world);
             return 0;
         }
-        let ui = core::ptr::from_ref(self.0).cast_mut().cast::<c_void>();
-        if let Some(r) = crate::ui_runtime::ui_objects_ffi::ui_game(ui, op, a, sim_world) {
+        let ui = core::ptr::from_ref(self.0) as usize;
+        if let Some(r) = crate::ui_runtime::ui_objects_ffi::ui_game(self.0, op, a, sim_world) {
             return r;
         }
         if let Some(r) = crate::hud::hud_views::ui_game(op, a, b, sim_world) {
             return r;
         }
-        if let Some(r) = crate::ui_host::ui_calls::ui_game(
-            &mut crate::ui_host::game_cpp::Ffi,
-            ui as usize,
-            op,
-            a,
-            b,
-            sim_world,
-            self.0.owner,
-        ) {
+        if let Some(r) =
+            crate::ui_host::ui_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, ui, op, a, b, sim_world, self.0.owner)
+        {
             return r;
         }
         crate::ui_runtime::ui_game_calls::ui_game(
             &mut crate::ui_host::game_cpp::Ffi,
-            ui as usize,
+            ui,
             op,
             a,
             b,
@@ -230,11 +221,11 @@ pub fn ee_screens_ui_run(ui: *mut c_void) -> i64 {
 /// Refresh the active game's waiting status under the UI frame lock.
 pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool, sim_world: &mut ee_sim::World) {
     let _frame = crate::frame::FrameGuard::hold();
-    let current = crate::ui_runtime::world_stack::current_form_ptr();
+    let current = crate::ui_runtime::world_stack::current_key();
     let main_game =
-        !current.is_null() && current == crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
+        current.is_some() && current == crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
     let lobby = !main_game && crate::iced_ui::nav_top_form() == Some(crate::iced_ui::FORM_RANDOM_MAP);
     let status = ui_game::lag_status(main_game, lobby, player, lagging);
-    let mut host = crate::menu::menus_ffi::Form(core::ptr::null_mut(), core::ptr::null_mut());
+    let mut host = crate::menu::menus_ffi::Form::model();
     ui_game::publish_lag_status(&mut host, status, sim_world);
 }

@@ -51,7 +51,6 @@ pub const EE_SCREENS_SU_DO_R_DOWN: u32 = 6;
 pub const EE_SCREENS_SU_DO_R_UP: u32 = 7;
 
 /// `EEUICSelectUnits`' members (its protected base) but the lines and the actions.
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Debug, Default)]
 pub struct EeScreensSelectUnitsFields {

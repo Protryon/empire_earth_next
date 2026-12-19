@@ -207,7 +207,9 @@ pub(crate) fn main_form(
             crate::frame::request_redraw();
             0
         }
-        EE_SCREENS_MF_OP_FORM_VISIBLE => crate::ui_runtime::world_stack::is_visible(form) as i64,
+        EE_SCREENS_MF_OP_FORM_VISIBLE => {
+            crate::ui_runtime::world_stack::is_visible(crate::ui_runtime::world_form::FormKey::from_word(form)) as i64
+        }
         EE_SCREENS_MF_OP_BASE_COPY_DATA => 0,
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {

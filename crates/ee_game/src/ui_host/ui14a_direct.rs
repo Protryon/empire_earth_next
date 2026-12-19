@@ -50,7 +50,7 @@ fn dispatch_action<R>(
 
 /// `gUIManager->GetMainGameForm()`.
 fn main_game_form() -> usize {
-    crate::ui_runtime::ui_objects::main_game_form().expose_provenance()
+    crate::ui_runtime::ui_objects::main_game_word()
 }
 /// `unit->mUnitClass` (`GetUnitClass()`, `GetClass()`).
 fn class_of(unit: usize, sim_world: &ee_sim::World) -> usize {
@@ -709,7 +709,7 @@ pub(crate) fn ui_resume_graphics(_ui: usize) {
 }
 /// `gUserInterface->OpenForm(form)`.
 pub(crate) fn ev_open_form(form: usize) -> i32 {
-    crate::ui_runtime::ui_objects::UiSignal::OpenForm(form).post();
+    crate::ui_runtime::ui_objects::UiSignal::OpenForm(crate::ui_runtime::world_form::FormKey::from_word(form)).post();
     0
 }
 /// `gUserInterface->PostSelectEditorTab(tab, page)`.

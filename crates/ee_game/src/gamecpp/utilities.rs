@@ -8,7 +8,7 @@
 //! UI and graphics threads (only a live game reaches them: the tour).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
@@ -316,9 +316,7 @@ pub fn order_at_cursor(
     unit: P,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
-    let mut tile = core::ptr::null_mut();
-    point_unit_or_tile(screen, &mut tile, &mut point, true, sim_world);
+    let point = point_unit_or_tile(*screen, true, sim_world).position;
     make_click_effect(owner, session, &point, unit, sim_world);
 }
 
@@ -365,71 +363,61 @@ pub fn first_selected_unit(
     super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
 }
 
-/// `EEPointUnitOrTileXY`: the tile under a screen point (the visible tile picked first); false when only the plain
-/// map lookup hit.
-pub fn point_tile_xy(
-    screen: &Ge2DPoint,
-    tile: &mut *mut c_void,
-    x: &mut i32,
-    y: &mut i32,
-    flag: bool,
-    sim_world: &ee_sim::World,
-) -> bool {
-    point_tile_xy_on(super::map::map_in(sim_world), screen, tile, x, y, flag, sim_world)
+/// A miss still has a position and may have a closest tile. Only a direct
+/// intersection with a playable tile counts as a hit.
+pub(crate) struct GroundPick<'w, T> {
+    pub hit: bool,
+    pub position: T,
+    pub tile: Option<&'w ee_sim::world::Tile>,
+}
+
+fn resolve_ground_pick<T>(
+    world: &ee_sim::World,
+    (key, position): (P, Option<T>),
+    closest: impl FnOnce() -> (P, T),
+) -> GroundPick<'_, T> {
+    if let Some((position, tile)) = position.zip(world.tile_by_handle(key as u64)) {
+        return GroundPick { hit: true, position, tile: Some(tile) };
+    }
+    let (key, position) = closest();
+    GroundPick { hit: false, position, tile: world.tile_by_handle(key as u64) }
+}
+
+pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, [i32; 2]> {
+    point_tile_xy_on(super::map::map_in(world), screen, water, world)
 }
 
 pub(super) fn point_tile_xy_on(
     map: P,
-    screen: &Ge2DPoint,
-    tile: &mut *mut c_void,
-    x: &mut i32,
-    y: &mut i32,
-    flag: bool,
-    sim_world: &ee_sim::World,
-) -> bool {
-    let (hit, position) = super::map_more::pick_tile(map, *screen, flag, sim_world);
-    let (selected, tx, ty) = match position {
-        Some((x, y)) if hit != 0 => (hit, x, y),
-        _ => super::map::closest_tile(map, *screen, sim_world),
-    };
-    (*x, *y) = (tx, ty);
-    *tile = core::ptr::with_exposed_provenance_mut(selected);
-    hit != 0
+    screen: Ge2DPoint,
+    water: bool,
+    world: &ee_sim::World,
+) -> GroundPick<'_, [i32; 2]> {
+    let (key, position) = super::map_more::pick_tile(map, screen, water, world);
+    resolve_ground_pick(world, (key, position.map(|(x, y)| [x, y])), || {
+        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+        (tile, [x, y])
+    })
 }
 
-/// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
-/// and false.
-pub fn point_unit_or_tile(
-    screen: &Ge2DPoint,
-    tile: &mut *mut c_void,
-    out: &mut Ge3DPoint,
-    flag: bool,
-    sim_world: &ee_sim::World,
-) -> bool {
-    point_unit_or_tile_on(super::map::map_in(sim_world), screen, tile, out, flag, sim_world)
+/// On a miss use the centre of the closest tile at terrain height.
+pub(crate) fn point_unit_or_tile(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, Ge3DPoint> {
+    point_unit_or_tile_on(super::map::map_in(world), screen, water, world)
 }
 
 pub(super) fn point_unit_or_tile_on(
     map: P,
-    screen: &Ge2DPoint,
-    tile: &mut *mut c_void,
-    out: &mut Ge3DPoint,
-    flag: bool,
-    sim_world: &ee_sim::World,
-) -> bool {
-    let (hit, point) = super::map_more::location_at(map, *screen, flag, sim_world);
-    if let Some(point) = point.filter(|_| hit != 0) {
-        *tile = core::ptr::with_exposed_provenance_mut(hit);
-        *out = point;
-        return true;
-    }
-    let (closest, x, y) = super::map::closest_tile(map, *screen, sim_world);
-    *tile = core::ptr::with_exposed_provenance_mut(closest);
-    let px = x as f32 + 0.5;
-    let py = y as f32 + 0.5;
-    let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
-    *out = Ge3DPoint::new(px, py, pz);
-    false
+    screen: Ge2DPoint,
+    water: bool,
+    world: &ee_sim::World,
+) -> GroundPick<'_, Ge3DPoint> {
+    resolve_ground_pick(world, super::map_more::location_at(map, screen, water, world), || {
+        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+        let px = x as f32 + 0.5;
+        let py = y as f32 + 0.5;
+        let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), world);
+        (tile, Ge3DPoint::new(px, py, pz))
+    })
 }
 
 /// `EEExitGame`: a client removes itself (the server lost) or tells the server; the server posts the removal of
@@ -459,6 +447,38 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_pick_keeps_the_original_tile_when_a_replacement_map_is_staged() {
+        let mut world = ee_sim::World::new();
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.reserve_tiles(1);
+        let (_, key) = map.take_next_tile(3.0).unwrap();
+        world.install_map(map);
+        world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
+        let pick = resolve_ground_pick(&world, (key as P, Some([2, 4])), || panic!("unexpected fallback"));
+        assert!(pick.hit);
+        assert_eq!(pick.position, [2, 4]);
+        assert_eq!(pick.tile.unwrap().as_handle(), key);
+    }
+
+    #[test]
+    fn mesh_intersection_outside_the_grid_uses_the_closest_tile_but_reports_a_miss() {
+        let mut world = ee_sim::World::new();
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.reserve_tiles(1);
+        let (_, key) = map.take_next_tile(3.0).unwrap();
+        world.install_map(map);
+        let pick = resolve_ground_pick(&world, (0, Some([-1, 0])), || (key as P, [0, 0]));
+        assert!(!pick.hit);
+        assert_eq!(pick.position, [0, 0]);
+        assert_eq!(pick.tile.unwrap().height(), 3.0);
+
+        let empty = resolve_ground_pick(&world, (0, None), || (0, [3, 5]));
+        assert!(!empty.hit);
+        assert!(empty.tile.is_none());
+        assert_eq!(empty.position, [3, 5]);
+    }
 
     fn mode(width: u32, height: u32, bit_count: u32) -> EeGamecppVideoMode {
         EeGamecppVideoMode { width, height, bit_count, ..EeGamecppVideoMode::default() }

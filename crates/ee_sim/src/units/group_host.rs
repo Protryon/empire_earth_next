@@ -28,6 +28,7 @@ mod live {
     #[cfg(not(test))]
     use super::GameGroups;
     use super::{GroupWorld, OwnedGroups};
+    use crate::astar::cm_query::PathRegion;
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
@@ -185,7 +186,7 @@ mod live {
         }
         fn continent_at(&self, x: i64, y: i64) -> u16 {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            crate::units::rec::order_terrain(self).map_or(0, |r| r.region_id_in(self, point, 4))
+            crate::units::rec::order_terrain(self).map_or(0, |r| r.region_id_in(self, point, PathRegion::Surface))
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
@@ -374,7 +375,7 @@ mod live {
                 crate::units::rec::order_terrain(world).expect("continent terrain must be installed").region_id_in(
                     world,
                     crate::astar::continent_grid::TilePoint { x, y },
-                    4,
+                    PathRegion::Surface,
                 )
             },
             &mut runs,

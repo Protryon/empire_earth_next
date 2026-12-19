@@ -215,9 +215,9 @@ mod tests {
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 3;
         let rival = crate::ids::PlayerId::new(1).unwrap();
-        published.rts.mPlayers[1] = std::ptr::from_mut(competitor.as_mut()).addr();
+        published.rts.mPlayers[1] = competitor.as_handle() as usize;
         world.set_player(rival, competitor);
-        published.rts.mPlayers[2] = std::ptr::from_ref(world.player(id).unwrap()).addr();
+        published.rts.mPlayers[2] = player as usize;
         let order = message(
             EEMessageID::kMessageExchangeResources,
             Execution::BorrowedChecked,

@@ -12,11 +12,14 @@ use crate::astar::queries::{self, EeContinentSize};
 pub const CATEGORY_NONE: u8 = 0;
 pub const CATEGORY_LAND: u8 = 1;
 pub const CATEGORY_MAP_EDGE: u8 = 5;
-/// `kAIPathWaterBody`, `LandMass`, `SpaceRegion`, `NonSpace`
-pub const PATH_WATER_BODY: i32 = 1;
-pub const PATH_LAND_MASS: i32 = 2;
-pub const PATH_SPACE_REGION: i32 = 3;
-pub const PATH_NON_SPACE: i32 = 4;
+/// Which connected region to read from a path area. Discriminants are the CNTQ and AREA capture codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathRegion {
+    WaterBody = 1,
+    LandMass = 2,
+    Space = 3,
+    Surface = 4,
+}
 
 /// The first of `ids` (walked from the last) whose object in table `t` contains `pt` in `world`.
 fn first_containing_in(
@@ -166,20 +169,19 @@ pub fn region_id_at_in(
     world: &crate::World,
     r: &EeAStarCmRecord,
     pt: crate::astar::continent_grid::TilePoint,
-    region: i32,
+    region: PathRegion,
 ) -> u16 {
     let a = path_area_at_in(world, r, pt);
     world.areas().path_area(a).map_or(0, |o| match region {
-        PATH_WATER_BODY => o.rec.water_body,
-        PATH_LAND_MASS => o.rec.land_mass,
-        PATH_SPACE_REGION => o.rec.space_region,
-        PATH_NON_SPACE => o.rec.surface_region,
-        _ => 0,
+        PathRegion::WaterBody => o.rec.water_body,
+        PathRegion::LandMass => o.rec.land_mass,
+        PathRegion::Space => o.rec.space_region,
+        PathRegion::Surface => o.rec.surface_region,
     })
 }
 
 /// `InSameArea`: every tile with the first one's region id of that kind (true for none).
-pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bool {
+pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: PathRegion) -> bool {
     let mut first = 0u16;
     for t in tiles {
         let id = region_id_at_in(world, r, crate::astar::continent_grid::TilePoint { x: t.x, y: t.y }, kind);
@@ -323,7 +325,7 @@ mod tests {
     fn the_same_area_of_no_tiles() {
         let r = &mut EeAStarCmRecord::new();
         let world = crate::World::new();
-        assert!(in_same_area(&world, r, &[], PATH_LAND_MASS));
+        assert!(in_same_area(&world, r, &[], PathRegion::LandMass));
         assert!(choke_points_in(&world, r, 3).is_empty());
         assert_eq!(largest_continent_in(&world, r, 0), 0);
     }

@@ -3,11 +3,11 @@
 
 use crate::iced_ui::FORM_CAMPAIGN_EDITOR;
 use crate::menu::campaign_editor::*;
-use crate::menu::campaign_model_ffi;
-use crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_EXTENSION;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, Ffi};
-use crate::ui_host::{game_calls, texts_calls};
+use crate::menu::campaign_model::{CampaignList, Field};
+use crate::menu::campaign_model_calls::CampaignFiles;
+use crate::menu::campaign_model_ffi::{self, model};
+use crate::ui_host::game_calls;
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, Ffi};
 
 struct Editor;
 
@@ -26,37 +26,82 @@ impl CampaignEditorHost for Editor {
         game_calls::create_editor(&mut Ffi, world);
         game_calls::start_editor(&mut Ffi, world);
     }
-    fn post_save_continuation(&mut self, _world: &mut ee_sim::World) {
+    fn post_save_continuation(&mut self) {
         game_calls::post_event(&mut Ffi, EE_SCREENS_CE_SAVE_CONTINUED);
     }
-
-    fn close_screen(&mut self, _world: &mut ee_sim::World) {
+    fn close_screen(&mut self) {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }
-
-    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, sim_world: &mut ee_sim::World) -> u32 {
-        if op == EE_SCREENS_GAME_CE_CHANGED {
-            // the edit box's first line against the model's field (`UWideString` `!=`)
-            let edit = self.control(a, ControlOp::EditText).text();
-            let field = campaign_model_ffi::text(EE_SCREENS_TEXT_CE_FIELD, b, sim_world).unwrap_or_default();
-            return (edit != field) as u32;
-        }
-        campaign_model_ffi::call(op, sim_world).unwrap_or(0)
+    fn reset(&mut self, world: &mut ee_sim::World) {
+        model().reset(&mut CampaignFiles(Ffi), world);
     }
-    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        match which {
-            EE_SCREENS_TEXT_STRING => return game_calls::string(arg),
-            EE_SCREENS_TEXT_CAMPAIGN_EXTENSION => Ffi.gt_campaign_extension(EeScreensShimOut::of(&mut bytes)),
-            EE_SCREENS_TEXT_CE_TRANSLATED => Ffi.gt_campaign_editor_translated(EeScreensShimOut::of(&mut bytes)),
-            _ => return campaign_model_ffi::text(which, arg, sim_world).unwrap_or_default(),
-        }
+    fn new_campaign(&mut self) -> i32 {
+        model().new_campaign(&mut CampaignFiles(Ffi))
+    }
+    fn unlocked(&mut self) -> bool {
+        campaign_model_ffi::unlocked()
+    }
+    fn password_entered(&mut self) -> bool {
+        model().password_entered
+    }
+    fn save(&mut self, world: &mut ee_sim::World) -> bool {
+        model().save(&mut CampaignFiles(Ffi), world)
+    }
+    fn list_ok(&mut self) -> bool {
+        model().list_ok
+    }
+    fn changed(&mut self, control: u32, field: Field) -> bool {
+        self.control(control, ControlOp::EditText).text() != self.field(field)
+    }
+    fn field(&mut self, field: Field) -> Vec<u8> {
+        model().field(&mut CampaignFiles(Ffi), field)
+    }
+    fn set_field(&mut self, field: Field, text: &[u8]) {
+        model().set_field(&mut CampaignFiles(Ffi), field, text)
+    }
+    fn campaign_list(&mut self, list: CampaignList, world: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        model().list(&mut CampaignFiles(Ffi), list, world)
+    }
+    fn error(&mut self) -> Vec<u8> {
+        model().error.clone()
+    }
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        game_calls::string(id)
+    }
+    fn campaign_extension(&mut self) -> Vec<u8> {
+        let mut bytes = vec![];
+        Ffi.gt_campaign_extension(EeScreensShimOut::of(&mut bytes));
         bytes
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        campaign_model_ffi::put(which, arg, text, sim_world)
-            .or_else(|| texts_calls::put(&mut Ffi, 0, which, arg, text, sim_world))
-            .unwrap_or(0)
+    fn add_scenario(&mut self, text: &[u8]) -> bool {
+        model().add_scenario(&mut CampaignFiles(Ffi), text)
+    }
+    fn remove_scenario(&mut self, text: &[u8]) -> bool {
+        model().remove_scenario(&mut CampaignFiles(Ffi), text)
+    }
+    fn move_scenario(&mut self, text: &[u8], delta: i32) -> bool {
+        model().move_scenario(&mut CampaignFiles(Ffi), text, delta)
+    }
+    fn delete(&mut self, text: &[u8]) -> bool {
+        model().delete(&mut CampaignFiles(Ffi), text)
+    }
+    fn load(&mut self, text: &[u8], world: &mut ee_sim::World) -> bool {
+        model().load(&mut CampaignFiles(Ffi), text, world)
+    }
+    fn question(&mut self, prompt: CampaignPrompt, text: &[u8]) {
+        Ffi.tp_ce_question(0, prompt as u32, EeScreensShimText::of(text));
+    }
+    fn translate(&mut self, text: &[u8]) -> Vec<u8> {
+        crate::ui_runtime::ui_helpers::translate(&mut Ffi, text);
+        let mut bytes = vec![];
+        Ffi.gt_campaign_editor_translated(EeScreensShimOut::of(&mut bytes));
+        bytes
+    }
+    fn message(&mut self, text: &[u8], close: bool) {
+        Ffi.tp_message(EeScreensShimText::of(text), close);
+    }
+    fn none_found(&mut self, text: &[u8]) {
+        Ffi.tp_message_none_found(EeScreensShimText::of(text));
     }
     // the form's controls are the screen's model's (nothing while the editor is not on the screen stack)
     fn control(&mut self, control: u32, mut call: ControlOp<'_>) -> ControlAnswer {

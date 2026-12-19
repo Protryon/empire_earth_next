@@ -22,8 +22,7 @@ fn text(t: EeScreensShimText<'_>) -> &[u8] {
 
 /// The physics thread blinks the options button only in the main game.
 pub(crate) fn current_form_is_main_game() -> bool {
-    crate::ui_runtime::world_form::get(crate::ui_runtime::world_stack::current_form_ptr())
-        .is_some_and(|form| form.id() == crate::iced_ui::FORM_MAIN_GAME)
+    crate::ui_runtime::world_stack::current().is_some_and(|form| form.id() == crate::iced_ui::FORM_MAIN_GAME)
 }
 
 // ---- the builder's list box (EECBUIListBox: a UILBString, its lines and selection the Rust list's; civ_host.rs's

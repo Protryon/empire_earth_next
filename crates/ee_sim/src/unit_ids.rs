@@ -1,13 +1,10 @@
 //! The units' named integer constants (ee/EEUnitClassIDs.h: the AI kinds, categories, families, unit types and the
-//! class flags; ee/EEUnitAction.h: the action and trigger ids; ee/EEUnitGoal.h: the goal kinds), as plain (unscoped)
-//! C enums for the C++ headers; each comment gives the evidence for its name, "(provisional name)" marks an inferred
-//! one. A composed value's parts are in its comment (`[= a | b]`).
+//! class flags; ee/EEUnitAction.h: the action and trigger ids; ee/EEUnitGoal.h: the goal kinds).
+//! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 /// The AI's unit kinds (dbobjects record +0x224, EEUnitClass::mL1D0 / mAIKind; counter kinds mL1D4..mL1DC). Provisional
 /// names from the dbobjects members of each kind.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitAIKind {
     /// 386 dbobjects records (resources, projectiles, ambients); the AI tests `!= 0` for 'has a kind' (provisional name)
@@ -51,8 +48,6 @@ pub enum EEUnitAIKind {
 }
 
 /// Unit class categories (dbobjects record +0x120, EEUnitClass::mCategory): EEUnitClass::CreateUnitClasses 0x6358b1 builds one EEUC* subclass per category.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitCategory {
     /// CreateUnitClasses 0x6358b1: category 0 -> new EEUCAmbient (RTTI); setrilo UnitClassCode
@@ -128,8 +123,6 @@ pub enum EEUnitCategory {
 }
 
 /// Unit families (dbobjects record +0x68, EEUnitClass::mL1C8 / mFamily): the row index of dbfamily.dat.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitFamily {
     /// dbfamily.dat row 0 "No Family"
@@ -249,8 +242,6 @@ pub enum EEUnitFamily {
 }
 
 /// Unit types (dbobjects record +0x74, EEUnitClass::mUnitType, the gUnitClassTable index); only the ids the code uses, named from their dbobjects record.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitTypeID {
     /// dbobjects.dat unit type 1 (record +0x74) "Priest"
@@ -582,8 +573,6 @@ pub enum EEUnitTypeID {
 }
 
 /// EEUnitClass::mFlags2D0 (+0x2d0): where the class moves; the EEUnitClass ctor 0x62f317 sets the bits by mCategory (setrilo unit_class.h movement_ '1 air, 2 land, 4 water'; 8 = the AoC space categories)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitMovementFlag {
     /// setrilo movement_ bit 1 'air'; EEUnitClass ctor 0x62f317 (EEUnitClass.cpp:388): categories Airplane, Helicopter, HelicopterTransport, HelicopterPriest, AirAnimal
@@ -605,8 +594,6 @@ pub enum EEUnitMovementFlag {
 }
 
 /// EEUnitClass::mKindFlags (+0x1e0): the class's kind for selection and commands; the EEUnitClass ctor 0x62f317 sets one kind by mCategory (setrilo unit_class.cpp layer_) and ORs the mCanEnter* bits; EEGroup::mKindFlags ORs its units' (UpdateKindFlags); EEUIFMainGame::UpdateCursorKind picks the command by them
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitKindFlag {
     /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category LandCitizen; EEGroup::FindUnitWithFlags(1) finds the gatherer/repairer (provisional name)
@@ -652,8 +639,6 @@ pub enum EEUnitKindFlag {
 }
 
 /// EEUnit::mHiddenFlags (+0x44): setrilo unit.h flags_ 'bit 4 moved, bit 5 hidden, bits 0-1 the hidden check's phase' (EEUnit::UpdateHidden 0x628f90)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitHiddenFlag {
     /// setrilo unit.h flags_ bits 0-1: the hidden check's phase ((game time / 1000) % 3)
@@ -665,8 +650,6 @@ pub enum EEUnitHiddenFlag {
 }
 
 /// The media EEUnitClassUpgrade::LoadMedia 0x63bcc3 loads, one bit each (inArg); EETechTree::GetUnitClassMediaMask 0x5cc710 starts from all of them and clears the bits of media from epochs before the start epoch
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitMediaFlag {
     /// EEUnitClassUpgrade::LoadMedia 0x63bcc3: mSounds74[0] (GetAcknowledgeSound / SetAcknowledgeSound index 0) (provisional name)
@@ -688,8 +671,6 @@ pub enum EEUnitMediaFlag {
 }
 
 /// Unit-AI action ids: EEUnitAction::RegisterAll 0x62bd05 registers each name with its id.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitActionID {
     /// EEUnitAction::RegisterAll 0x62bd05 Register("Invalid", 0)
@@ -1029,8 +1010,6 @@ pub enum EEUnitActionID {
 }
 
 /// Unit-AI trigger (condition) ids: EEUnitTrigger::RegisterAll 0x62a8e5 registers each name with its id.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitTriggerID {
     /// EEUnitTrigger::RegisterAll 0x62a8e5 Register("Invalid", 0)
@@ -1534,8 +1513,6 @@ pub enum EEUnitTriggerID {
 }
 
 /// EEUnitGoal::mKind: EEUnitGoal::CreateGoal 0x23c3e6 creates the goal class of each kind.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitGoalKind {
     /// EEUnitGoal::CreateGoal 0x23c3e6 case 1: new EEUGLocation (RTTI)

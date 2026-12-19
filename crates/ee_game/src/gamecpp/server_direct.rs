@@ -15,7 +15,7 @@ use super::globals::get;
 use super::wstr;
 use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
-use crate::ui_runtime::world_stack;
+use crate::ui_runtime::{world_form::FormKey, world_stack};
 
 /// `gGameVersion`'s text.
 pub(crate) fn game_version() -> Vec<u8> {
@@ -159,12 +159,12 @@ pub(crate) fn ui_open_form(id: i64, _sim_world: &mut ee_sim::World) {
         crate::lobby::lobby_form_ffi::post_open();
         return;
     }
-    UiSignal::OpenForm(form_by_id(id)).post();
+    UiSignal::OpenForm(world_stack::form_by_id(id as u32)).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetMainGameForm())` (0x40d).
 pub(crate) fn ui_open_main_game_form() {
-    UiSignal::OpenForm(crate::ui_runtime::ui_objects::main_game_form().expose_provenance()).post();
+    UiSignal::OpenForm(crate::ui_runtime::ui_objects::main_game_form()).post();
 }
 
 pub(crate) fn display_message(text: &[u8], cancel: bool, flag: bool) {
@@ -189,12 +189,12 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
 
 /// `gUIManager->GetFormByID(id)`.
 pub(crate) fn form_by_id(id: i64) -> P {
-    world_stack::form_by_id(id as u32) as P
+    FormKey::word(world_stack::form_by_id(id as u32)) as P
 }
 
 /// `gUIManager->GetCurrentForm()`.
 pub fn current_form() -> P {
-    world_stack::current_form_ptr() as P
+    FormKey::word(world_stack::current_key()) as P
 }
 
 /// Whether form `id` is the current form; a model-backed form (`iced_ui::nav`) is current when its screen tops
@@ -214,10 +214,7 @@ pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
         crate::lobby::lobby_form_ffi::push(sim_world);
         return;
     }
-    let form = world_stack::form_by_id(id as u32);
-    if !form.is_null() {
-        world_stack::push(form, sim_world);
-    }
+    world_stack::push(world_stack::form_by_id(id as u32), sim_world);
 }
 
 /// `EELobbyPostConnectStatus(connected)`.

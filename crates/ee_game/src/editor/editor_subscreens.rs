@@ -10,11 +10,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::editor::editor_conditions::{ConditionTypes, Cx};
 use crate::editor::editor_effects::*;
 use crate::editor::editor_form::SharedEditorModel;
-use crate::editor::editor_object::{
-    EE_SCREENS_SEOB_SM_DELETE, EE_SCREENS_SEOB_SM_DOWN, EE_SCREENS_SEOB_SM_DUPLICATE, EE_SCREENS_SEOB_SM_NEW,
-    EE_SCREENS_SEOB_SM_SORT, EE_SCREENS_SEOB_SM_UP,
-};
-use crate::editor::editor_players::SeplHost;
 use crate::editor::editor_records::Fields;
 
 // ---- the screens' slots (`ee_screens_secd_call`'s and `ee_screens_sefx_call`'s `what`)
@@ -75,12 +70,8 @@ const C_TRIGGER_ATTRIBUTE: u32 = 4;
 const C_PLAYER_DIPLOMACY: u32 = 5;
 const C_CHAT_MESSAGE: u32 = 7;
 
-/// An entry: its packed scenario store id (the host's `EE_SCREENS_SEET_OP_ENTRY`); its record is read and written in
-/// the store by that id (`with_cx`, `with_fx`), never through an address.
-type Entry = Option<usize>;
+type Entry = Option<ScenarioElementId>;
 
-/// One call's context of a screen over the types' host: the controls and the entry, the types' handle. It carries no
-/// record: the entry's numbers are only reached through `with_cx` / `with_fx`.
 /// Writes an editor body's copy of an entry's numbers back to the store, when the body changed them: the original
 /// wrote through its pointer to the entry. The body's host calls write only the entry's texts and objects (never these
 /// numbers), so the store's numbers are still `before` here.
@@ -106,37 +97,38 @@ fn effect_key(
     (bits, fields)
 }
 
-fn at<H: SeplHost + ?Sized, F: Default>(h: &mut H, model: SharedEditorModel, entry: Entry) -> Fx<'_, H, F> {
-    Fx { h, model, effect: entry.unwrap_or(0), fields: F::default() }
+fn at<H: DetailHost + ?Sized, F: Default>(h: &mut H, model: SharedEditorModel, entry: Entry) -> Fx<'_, H, F> {
+    Fx { h, model, entry, fields: F::default() }
 }
 
 /// `Load`'s first lines: the trigger tab's text box shown, its name and text boxes set to the entry's.
-fn show_texts<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, sim_world: &mut ee_sim::World) {
-    c.tscreen(EE_SCREENS_SEET_TS_SHOW_TEXT, sim_world);
-    let name = c.effect_text(EE_SCREENS_SEET_S_NAME, sim_world);
-    c.set_name_box(&name, sim_world);
-    let text = c.effect_text(EE_SCREENS_SEET_S_TEXT, sim_world);
-    c.set_text_box(&text, sim_world);
+fn show_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText; 2], sim_world: &mut ee_sim::World) {
+    let name = c.effect_text(fields[0], sim_world);
+    let text = c.effect_text(fields[1], sim_world);
+    let mut model = c.model.lock();
+    model.trigger_toolbar.description_visible = true;
+    model.trigger_draft.set(false, &name);
+    model.trigger_draft.set(true, &text);
 }
 
-/// `Store`'s first lines: the entry named and described from the trigger tab's boxes.
-fn store_texts<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, sim_world: &mut ee_sim::World) {
-    let name = c.name_box(sim_world);
-    c.set_effect_text(EE_SCREENS_SEET_S_NAME, &name, sim_world);
-    let text = c.text_box(sim_world);
-    c.set_effect_text(EE_SCREENS_SEET_S_TEXT, &text, sim_world);
+fn store_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText; 2], sim_world: &mut ee_sim::World) {
+    let (name, text) = {
+        let draft = &c.model.lock().trigger_draft;
+        (draft.name.clone(), draft.description.clone())
+    };
+    c.set_effect_text(fields[0], &name, sim_world);
+    c.set_effect_text(fields[1], &text, sim_world);
 }
 
-/// The list operation of a slot (`EE_SCREENS_SESC_SORT` .. `_NEW`) on the entry `k`: the host's operation and
-/// entry, `None` for another slot.
-fn list_op(what: u32, k: i32) -> Option<(i32, i32)> {
+fn list_op(what: u32, k: i32) -> Option<ListEdit> {
+    let index = k as u32;
     Some(match what {
-        EE_SCREENS_SESC_SORT => (EE_SCREENS_SEOB_SM_SORT, 0),
-        EE_SCREENS_SESC_MOVE_DOWN => (EE_SCREENS_SEOB_SM_DOWN, k),
-        EE_SCREENS_SESC_MOVE_UP => (EE_SCREENS_SEOB_SM_UP, k),
-        EE_SCREENS_SESC_DELETE => (EE_SCREENS_SEOB_SM_DELETE, k),
-        EE_SCREENS_SESC_DUPLICATE => (EE_SCREENS_SEOB_SM_DUPLICATE, k),
-        EE_SCREENS_SESC_NEW => (EE_SCREENS_SEOB_SM_NEW, 0),
+        EE_SCREENS_SESC_SORT => ListEdit::Sort,
+        EE_SCREENS_SESC_MOVE_DOWN => ListEdit::MoveDown(index),
+        EE_SCREENS_SESC_MOVE_UP => ListEdit::MoveUp(index),
+        EE_SCREENS_SESC_DELETE => ListEdit::Delete(index),
+        EE_SCREENS_SESC_DUPLICATE => ListEdit::Duplicate(index),
+        EE_SCREENS_SESC_NEW => ListEdit::New,
         _ => return None,
     })
 }
@@ -157,7 +149,7 @@ impl ConditionScreen {
         Self { owner, types: ConditionTypes::new(model), ty: AtomicU32::new(C_OBJECT) }
     }
 
-    fn with_cx<H: SeplHost + ?Sized, R>(
+    fn with_cx<H: DetailHost + ?Sized, R>(
         &self,
         h: &mut H,
         entry: Entry,
@@ -167,12 +159,11 @@ impl ConditionScreen {
         // the entry's numbers: a copy out of the scenario store by the entry's id (the default for none or one gone),
         // as the body runs host calls that take the World (the store) themselves; what the body changed is written
         // back, as the original wrote through its pointer (`write_back_numbers`)
-        let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before = id.and_then(|id| Fields::read(self.owner, id, sim_world)?.condition()).unwrap_or_default();
-        let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
+        let before = entry.and_then(|id| Fields::read(self.owner, id, sim_world)?.condition()).unwrap_or_default();
+        let mut c = Fx { h, model: self.types.model.clone(), entry, fields: before };
         let r = f(&mut c, sim_world);
         let local = c.fields;
-        if let Some(id) = id {
+        if let Some(id) = entry {
             ({
                 let world = &mut *sim_world;
                 if let Some(c) = world.scenario_mut().element_mut(id).and_then(|element| element.as_condition_mut()) {
@@ -183,15 +174,21 @@ impl ConditionScreen {
         r
     }
 
-    fn cx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Cx<'a, H> {
+    fn cx<'a, H: DetailHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Cx<'a, H> {
         at(h, self.types.model.clone(), entry)
     }
 
-    fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) -> Entry {
-        self.cx(h, None).entry(sel.wrapping_add(1), sim_world)
+    fn entry<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) -> Entry {
+        h.entry(sel.wrapping_add(1) as u32, sim_world)
     }
 
-    fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, slot: u32, entry: Entry, sim_world: &mut ee_sim::World) {
+    fn type_call<H: DetailHost + ?Sized>(
+        &self,
+        h: &mut H,
+        slot: DetailEvent,
+        entry: Entry,
+        sim_world: &mut ee_sim::World,
+    ) {
         self.with_cx(
             h,
             entry,
@@ -201,25 +198,25 @@ impl ConditionScreen {
     }
 
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
-    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, sim_world: &mut ee_sim::World) {
-        if let Some((op, k)) = list_op(what, sel.wrapping_add(1)) {
-            self.cx(h, None).list(op, k, sim_world);
+    pub fn call<H: DetailHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, sim_world: &mut ee_sim::World) {
+        if let Some(op) = list_op(what, sel.wrapping_add(1)) {
+            h.edit_list(op, sim_world);
             return;
         }
         match what {
             EE_SCREENS_SESC_ACTIVATE => {
                 {
-                    let mut c = self.cx(h, None);
-                    let n = c.player_count(sim_world);
-                    c.tscreen(EE_SCREENS_SEET_TS_HIDE_TEXT, sim_world);
-                    c.tscreen(EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT, sim_world);
-                    self.types.model.lock().trigger_draft.condition_players.count = Some(n.max(0) as u32);
+                    let n = h.player_count();
+                    let mut model = self.types.model.lock();
+                    model.trigger_toolbar.description_visible = false;
+                    model.trigger_toolbar.alpha_sort_visible = true;
+                    model.trigger_draft.condition_players.count = Some(n.max(0) as u32);
                 }
                 if self.ty.load(Ordering::Relaxed) == C_ALWAYS_TRUE || self.ty.load(Ordering::Relaxed) == C_OBJECT {
                     self.ty.store(C_PLAYER_ATTRIBUTE, Ordering::Relaxed);
                     self.types.model.lock().trigger_types.condition = C_PLAYER_ATTRIBUTE;
                 }
-                self.type_call(h, EE_SCREENS_SEET_SHOW, None, sim_world);
+                self.type_call(h, DetailEvent::Show, None, sim_world);
                 self.refresh(h, sel, sim_world);
             }
             EE_SCREENS_SESC_STORE => {
@@ -230,8 +227,8 @@ impl ConditionScreen {
                     Some(e),
                     |c, sim_world| {
                         if c.fields.mType != C_ALWAYS_TRUE as u32 {
-                            store_texts(c, sim_world);
-                            self.types.call(c, self.ty.load(Ordering::Relaxed), EE_SCREENS_SEET_STORE, sim_world);
+                            store_texts(c, [RecordText::ConditionName, RecordText::ConditionText], sim_world);
+                            self.types.call(c, self.ty.load(Ordering::Relaxed), DetailEvent::Store, sim_world);
                             c.fields.mType = self.ty.load(Ordering::Relaxed) as u32;
                         }
                     },
@@ -246,12 +243,12 @@ impl ConditionScreen {
                 if ty == self.ty.load(Ordering::Relaxed) {
                     return;
                 }
-                self.type_call(h, EE_SCREENS_SEET_HIDE, None, sim_world);
+                self.type_call(h, DetailEvent::Hide, None, sim_world);
                 self.ty.store(ty, Ordering::Relaxed);
-                self.type_call(h, EE_SCREENS_SEET_SHOW, None, sim_world);
+                self.type_call(h, DetailEvent::Show, None, sim_world);
                 // the original loads a missing condition: not here
                 if e.is_some() {
-                    self.type_call(h, EE_SCREENS_SEET_LOAD, e, sim_world);
+                    self.type_call(h, DetailEvent::Load, e, sim_world);
                 }
                 self.refresh(h, sel, sim_world);
             }
@@ -261,33 +258,33 @@ impl ConditionScreen {
 
     /// `Load`: the selected condition's name and text, its type shown and loaded (an object condition keeps its
     /// own screen).
-    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
+    fn load<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
         let Some(e) = self.entry(h, sel, sim_world) else { return };
         let entry_ty = self.with_cx(
             h,
             Some(e),
             |c, sim_world| {
-                show_texts(c, sim_world);
+                show_texts(c, [RecordText::ConditionName, RecordText::ConditionText], sim_world);
                 c.fields.mType
             },
             sim_world,
         );
         if self.ty.load(Ordering::Relaxed) != entry_ty as u32 {
-            self.type_call(h, EE_SCREENS_SEET_HIDE, None, sim_world);
+            self.type_call(h, DetailEvent::Hide, None, sim_world);
             self.ty.store(entry_ty as u32, Ordering::Relaxed);
             self.types.model.lock().trigger_types.condition = entry_ty;
             if entry_ty != C_OBJECT as u32 {
-                self.type_call(h, EE_SCREENS_SEET_SHOW, None, sim_world);
+                self.type_call(h, DetailEvent::Show, None, sim_world);
             }
         }
         if entry_ty != C_OBJECT as u32 {
-            self.type_call(h, EE_SCREENS_SEET_LOAD, Some(e), sim_world);
+            self.type_call(h, DetailEvent::Load, Some(e), sim_world);
             self.refresh(h, sel, sim_world);
         }
     }
 
     /// `RefreshControls`: a condition still named `<...>` renamed from its type, player, chat text or trigger.
-    fn refresh<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
+    fn refresh<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
         let Some(e) = self.entry(h, sel, sim_world) else { return };
         let mut c = self.cx(h, Some(e));
         if !default_named(&mut c, sim_world) {
@@ -332,7 +329,7 @@ pub struct EffectScreen {
 }
 
 impl EffectScreen {
-    pub(crate) fn new<H: SeplHost + ?Sized>(
+    pub(crate) fn new<H: DetailHost + ?Sized>(
         owner: &'static crate::sim_world::WorldCell,
         h: &mut H,
         index: &mut u32,
@@ -345,7 +342,7 @@ impl EffectScreen {
         EffectScreen { owner, types, ty: AtomicU32::new(1) }
     }
 
-    fn with_fx<H: SeplHost + ?Sized, R>(
+    fn with_fx<H: DetailHost + ?Sized, R>(
         &self,
         h: &mut H,
         entry: Entry,
@@ -354,12 +351,11 @@ impl EffectScreen {
     ) -> R {
         // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
         // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
-        let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before = id.and_then(|id| Fields::read(self.owner, id, sim_world)?.effect()).unwrap_or_default();
-        let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
+        let before = entry.and_then(|id| Fields::read(self.owner, id, sim_world)?.effect()).unwrap_or_default();
+        let mut c = Fx { h, model: self.types.model.clone(), entry, fields: before };
         let r = f(&mut c, sim_world);
         let local = c.fields;
-        if let Some(id) = id {
+        if let Some(id) = entry {
             ({
                 let world = &mut *sim_world;
                 if let Some(ef) = world.scenario_mut().element_mut(id).and_then(|element| element.as_effect_mut()) {
@@ -370,15 +366,21 @@ impl EffectScreen {
         r
     }
 
-    fn fx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Fx<'a, H> {
+    fn fx<'a, H: DetailHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Fx<'a, H> {
         at(h, self.types.model.clone(), entry)
     }
 
-    fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) -> Entry {
-        self.fx(h, None).entry(sel.wrapping_add(1), sim_world)
+    fn entry<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) -> Entry {
+        h.entry(sel.wrapping_add(1) as u32, sim_world)
     }
 
-    fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, slot: u32, entry: Entry, sim_world: &mut ee_sim::World) {
+    fn type_call<H: DetailHost + ?Sized>(
+        &self,
+        h: &mut H,
+        slot: DetailEvent,
+        entry: Entry,
+        sim_world: &mut ee_sim::World,
+    ) {
         self.with_fx(
             h,
             entry,
@@ -388,11 +390,11 @@ impl EffectScreen {
     }
 
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
-    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, sim_world: &mut ee_sim::World) {
-        if let Some((op, k)) = list_op(what, sel.wrapping_add(1)) {
-            self.fx(h, None).list(op, k, sim_world);
+    pub fn call<H: DetailHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, sim_world: &mut ee_sim::World) {
+        if let Some(op) = list_op(what, sel.wrapping_add(1)) {
+            h.edit_list(op, sim_world);
             if what == EE_SCREENS_SESC_DELETE {
-                self.type_call(h, EE_SCREENS_SEET_HIDE, None, sim_world);
+                self.type_call(h, DetailEvent::Hide, None, sim_world);
             }
             return;
         }
@@ -400,16 +402,15 @@ impl EffectScreen {
             CHOOSE_EFFECT_RADIO => self.fx(h, None).choose_radio(sel as usize, sim_world),
             EE_SCREENS_SESC_ACTIVATE => {
                 {
-                    let mut c = self.fx(h, None);
-                    let n = c.player_count(sim_world);
-                    for picker in &mut c.model.lock().trigger_draft.effect_players {
+                    let n = h.player_count();
+                    for picker in &mut self.types.model.lock().trigger_draft.effect_players {
                         picker.count = n as u32;
                     }
                 }
-                self.type_call(h, EE_SCREENS_SEET_SHOW, None, sim_world);
-                let mut c = self.fx(h, None);
-                c.tscreen(EE_SCREENS_SEET_TS_HIDE_TEXT, sim_world);
-                c.tscreen(EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT, sim_world);
+                self.type_call(h, DetailEvent::Show, None, sim_world);
+                let toolbar = &mut self.types.model.lock().trigger_toolbar;
+                toolbar.description_visible = false;
+                toolbar.alpha_sort_visible = true;
             }
             EE_SCREENS_SESC_STORE => {
                 // the original reads a missing effect: nothing here
@@ -418,8 +419,8 @@ impl EffectScreen {
                     h,
                     Some(e),
                     |c, sim_world| {
-                        store_texts(c, sim_world);
-                        self.types.call(c, self.ty.load(Ordering::Relaxed), EE_SCREENS_SEET_STORE, sim_world);
+                        store_texts(c, [RecordText::EffectName, RecordText::EffectText], sim_world);
+                        self.types.call(c, self.ty.load(Ordering::Relaxed), DetailEvent::Store, sim_world);
                         c.fields.mType = self.ty.load(Ordering::Relaxed) as u32;
                     },
                     sim_world,
@@ -428,7 +429,7 @@ impl EffectScreen {
             EE_SCREENS_SESC_LOAD => self.load(h, sel, sim_world),
             EE_SCREENS_SESC_REFRESH => {
                 if let Some(e) = self.entry(h, sel, sim_world) {
-                    self.type_call(h, EE_SCREENS_SEET_UPDATE_NAME, Some(e), sim_world);
+                    self.type_call(h, DetailEvent::UpdateName, Some(e), sim_world);
                 }
             }
             EE_SCREENS_SESC_CHANGE_TYPE => {
@@ -437,12 +438,12 @@ impl EffectScreen {
                 if ty == self.ty.load(Ordering::Relaxed) {
                     return;
                 }
-                self.type_call(h, EE_SCREENS_SEET_HIDE, None, sim_world);
+                self.type_call(h, DetailEvent::Hide, None, sim_world);
                 self.ty.store(ty, Ordering::Relaxed);
-                self.type_call(h, EE_SCREENS_SEET_SHOW, None, sim_world);
+                self.type_call(h, DetailEvent::Show, None, sim_world);
                 // the original loads a missing effect: not here
                 if e.is_some() {
-                    self.type_call(h, EE_SCREENS_SEET_LOAD, e, sim_world);
+                    self.type_call(h, DetailEvent::Load, e, sim_world);
                 }
             }
             EE_SCREENS_SESC_AI_ATTRIBUTE => {
@@ -454,7 +455,7 @@ impl EffectScreen {
                 // the original passes a missing effect on: not here
                 let e = self.entry(h, sel, sim_world);
                 if e.is_some() {
-                    self.type_call(h, EE_SCREENS_SEET_CHANGE_ACTION, e, sim_world);
+                    self.type_call(h, DetailEvent::ChangeAction, e, sim_world);
                 }
             }
             _ => {}
@@ -462,24 +463,24 @@ impl EffectScreen {
     }
 
     /// `Load`: the selected effect's name and text, its type shown and loaded.
-    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
+    fn load<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
         let Some(e) = self.entry(h, sel, sim_world) else { return };
         let entry_ty = self.with_fx(
             h,
             Some(e),
             |c, sim_world| {
-                show_texts(c, sim_world);
+                show_texts(c, [RecordText::EffectName, RecordText::EffectText], sim_world);
                 c.fields.mType
             },
             sim_world,
         );
-        self.type_call(h, EE_SCREENS_SEET_HIDE, None, sim_world);
+        self.type_call(h, DetailEvent::Hide, None, sim_world);
         self.ty.store(entry_ty as u32, Ordering::Relaxed);
         self.types.model.lock().trigger_types.effect = entry_ty;
         if (1..=6).contains(&entry_ty) {
-            self.type_call(h, EE_SCREENS_SEET_SHOW, None, sim_world);
+            self.type_call(h, DetailEvent::Show, None, sim_world);
         }
-        self.type_call(h, EE_SCREENS_SEET_LOAD, Some(e), sim_world);
+        self.type_call(h, DetailEvent::Load, Some(e), sim_world);
     }
 }
 
@@ -489,10 +490,12 @@ mod tests {
 
     use super::*;
 
-    /// A host logging each op, answering an entry (a scenario store effect of type `ty`) and a combo box selection.
+    /// Use real scenario records and capture list edits and selection lookups.
     struct Log {
         owner: &'static crate::sim_world::WorldCell,
-        ops: Vec<(u32, [usize; 3], [i32; 4])>,
+        edits: Vec<ListEdit>,
+        lookups: Vec<u32>,
+        player_requests: usize,
         effect: ee_sim::ids::ScenarioElementId,
     }
 
@@ -502,37 +505,20 @@ mod tests {
         }
     }
 
-    impl SeplHost for Log {
-        fn op(
-            &mut self,
-            op: u32,
-            args: [usize; 3],
-            i: &mut [i32; 4],
-            f: &mut [f32; 4],
-            sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            self.trigger(
-                op,
-                &mut crate::editor::editor_trigx::Statement { args, ..Default::default() },
-                i,
-                f,
-                sim_world,
-            )
+    impl DetailHost for Log {
+        fn string(&mut self, _: u32) -> Vec<u8> {
+            Vec::new()
         }
-
-        fn trigger(
-            &mut self,
-            op: u32,
-            call: &mut crate::editor::editor_trigx::Statement<'_>,
-            i: &mut [i32; 4],
-            _f: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            self.ops.push((op, call.args, *i));
-            match op {
-                EE_SCREENS_SEET_OP_ENTRY => call.found(self.effect.to_raw() as usize),
-                _ => 0,
-            }
+        fn entry(&mut self, index: u32, _: &ee_sim::World) -> Option<ScenarioElementId> {
+            self.lookups.push(index);
+            Some(self.effect)
+        }
+        fn edit_list(&mut self, edit: ListEdit, _: &mut ee_sim::World) {
+            self.edits.push(edit)
+        }
+        fn player_count(&mut self) -> i32 {
+            self.player_requests += 1;
+            0
         }
     }
 
@@ -544,7 +530,7 @@ mod tests {
             e.mFields = EeScenarioEffectFields { mType: ty, ..Default::default() };
             effect
         });
-        Log { owner, ops: Vec::new(), effect }
+        Log { owner, edits: Vec::new(), lookups: Vec::new(), player_requests: 0, effect }
     }
 
     fn effect_type(h: &Log, sim_world: &ee_sim::World) -> u32 {
@@ -554,24 +540,12 @@ mod tests {
     #[test]
     fn model_selectors_keep_the_following_control_indices() {
         let owner = crate::sim_world::cell();
-        struct Empty;
-        impl SeplHost for Empty {
-            fn op(
-                &mut self,
-                _: u32,
-                _: [usize; 3],
-                _: &mut [i32; 4],
-                _: &mut [f32; 4],
-                _sim_world: &mut ee_sim::World,
-            ) -> i32 {
-                0
-            }
-        }
+        let mut empty = log(owner, 0);
         let mut index = 151;
         let model = SharedEditorModel::default();
         let _condition = ConditionScreen::new(owner, &mut index, model.clone());
         assert_eq!(index, 176);
-        let _effect = EffectScreen::new(owner, &mut Empty, &mut index, model.clone());
+        let _effect = EffectScreen::new(owner, &mut empty, &mut index, model.clone());
         assert_eq!(model.lock().trigger_draft.effect_slider_start, Some(216));
         assert_eq!(index, 227);
     }
@@ -595,20 +569,19 @@ mod tests {
 
     #[test]
     fn list_slots_pass_the_entry_after_the_selection() {
-        assert_eq!(list_op(EE_SCREENS_SESC_MOVE_UP, 5), Some((EE_SCREENS_SEOB_SM_UP, 5)));
-        assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some((EE_SCREENS_SEOB_SM_SORT, 0)));
+        assert_eq!(list_op(EE_SCREENS_SESC_MOVE_UP, 5), Some(ListEdit::MoveUp(5)));
+        assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some(ListEdit::Sort));
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0, sim_world));
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
-        h.ops.clear();
+        h.edits.clear();
         assert!(screen.types.model.lock().trigger_draft.effect_captions[..3].iter().all(|label| label.visible));
         screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_DELETE, 2, sim_world));
-        assert_eq!(h.ops[0].0, EE_SCREENS_SEET_OP_LIST);
-        assert_eq!((h.ops[0].2[2], h.ops[0].2[3]), (EE_SCREENS_SEOB_SM_DELETE, 3));
+        assert_eq!(h.edits, [ListEdit::Delete(3)]);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_none());
-        assert_eq!(h.ops.len(), 1);
+        assert!(h.lookups.is_empty());
         let draft = &screen.types.model.lock().trigger_draft;
         assert!(draft.effect_captions[..3].iter().all(|label| !label.visible));
     }
@@ -617,20 +590,19 @@ mod tests {
     fn effect_store_writes_the_type_and_the_texts() {
         let screen = EffectScreen { ty: AtomicU32::new(0), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 4);
+        {
+            let draft = &mut screen.types.model.lock().trigger_draft;
+            draft.set(false, b"Entry");
+            draft.set(true, b"Description");
+        }
         screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_STORE, 0, sim_world));
         // the type written back to the effect in the scenario store, by its id
         assert_eq!(screen.owner.command(|sim_world| effect_type(&h, sim_world)), 0);
-        let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
-        assert_eq!(
-            ops,
-            [
-                EE_SCREENS_SEET_OP_ENTRY,
-                EE_SCREENS_SEET_OP_NAME_BOX,
-                EE_SCREENS_SEET_OP_SET_EFFECT_TEXT,
-                EE_SCREENS_SEET_OP_TEXT_BOX,
-                EE_SCREENS_SEET_OP_SET_EFFECT_TEXT
-            ]
-        );
+        assert_eq!(h.lookups, [1]);
+        screen.owner.command(|world| {
+            assert_eq!(RecordText::EffectName.read(screen.owner, h.effect, world).unwrap(), b"Entry");
+            assert_eq!(RecordText::EffectText.read(screen.owner, h.effect, world).unwrap(), b"Description");
+        });
     }
 
     /// The Switch Trigger type's Change Action stores the picked trigger and state into the effect in the scenario
@@ -659,7 +631,7 @@ mod tests {
         screen.types.model.lock().trigger_types.effect = 3;
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0, sim_world));
-        assert_eq!(h.ops.len(), 1);
+        assert_eq!(h.lookups, [1]);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 3);
         // The newly requested type hides the current one before it loads.
         screen.types.model.lock().trigger_types.effect = 1;
@@ -697,6 +669,6 @@ mod tests {
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0, sim_world));
         assert_eq!(screen.ty.load(Ordering::Relaxed), C_PLAYER_ATTRIBUTE);
-        assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_PLAYER_COUNT));
+        assert_eq!(h.player_requests, 1);
     }
 }

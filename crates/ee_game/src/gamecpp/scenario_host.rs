@@ -170,15 +170,12 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
             graphics_post(if enabled { 0x508 } else { 0x509 }, duration_ms as usize)
         }
         CinematicCue::CloseMainForm => {
-            crate::ui_runtime::ui_objects::UiSignal::CloseForm(
-                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
-            )
-            .post();
+            crate::ui_runtime::ui_objects::UiSignal::CloseForm(crate::ui_runtime::ui_objects::main_game_form()).post();
         }
         CinematicCue::EnterControls | CinematicCue::RestoreControls => {
             let entering = matches!(cue, CinematicCue::EnterControls);
             crate::hud::main_form_ffi::set_ui_state_of(
-                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+                crate::ui_runtime::ui_objects::main_game_word(),
                 if entering { 0x11 } else { 0 },
                 sim_world,
             );

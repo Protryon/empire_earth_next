@@ -95,7 +95,6 @@ pub struct EeAStarCmTables {
 }
 
 /// Region data for one live or staged map.
-#[repr(C)]
 #[derive(Clone, Debug, Default)]
 pub struct EeAStarCmRecord {
     /// the tables

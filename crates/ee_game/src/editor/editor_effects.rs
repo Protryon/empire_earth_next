@@ -18,78 +18,85 @@ use std::sync::{
     Mutex,
 };
 
-use crate::editor::editor_trigx::Statement;
 pub(crate) use ee_render::gestate::TextAlignment;
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
-use crate::editor::editor_players::SeplHost;
 pub(crate) use crate::editor::editor_tscreen::sliders::Role as SliderRole;
 
 pub(crate) use crate::editor::editor_tscreen::EffectText;
 
-// The host takes the effect handle in args[1]. Text, object ids and the entry result
-// use separate fields of Statement. Integer arguments retain their original indices.
+pub use ee_sim::ids::ScenarioElementId;
+use ee_sim::scenario::lists::ScenarioElementKind;
 
-/// The string i2 / the string i2 as a `sprintf` format of the number i3 into the output slice -> the length.
-pub const EE_SCREENS_SEET_OP_STRING: u32 = 53;
-pub const EE_SCREENS_SEET_OP_FORMAT_NUMBER: u32 = 54;
-/// The trigger tab's name box set to the input text / its name (`GetName`) into the output slice.
-pub const EE_SCREENS_SEET_OP_SET_NAME_BOX: u32 = 56;
-pub const EE_SCREENS_SEET_OP_NAME_BOX: u32 = 57;
-/// The effect p1's text i2 (`EE_SCREENS_SEET_S_*`) into the output slice / set to the input text.
-pub const EE_SCREENS_SEET_OP_EFFECT_TEXT: u32 = 58;
-pub const EE_SCREENS_SEET_OP_SET_EFFECT_TEXT: u32 = 59;
-/// The effect p1's objects: -> their count / the object i2 / set to the borrowed id list.
-pub const EE_SCREENS_SEET_OP_OBJECT_COUNT: u32 = 60;
-pub const EE_SCREENS_SEET_OP_OBJECT: u32 = 61;
-pub const EE_SCREENS_SEET_OP_SET_OBJECTS: u32 = 62;
-/// The scenario object / trigger i2's name into the output slice -> its length, -1 when there is none.
-pub const EE_SCREENS_SEET_OP_OBJECT_NAME: u32 = 65;
-pub const EE_SCREENS_SEET_OP_TRIGGER_NAME: u32 = 66;
-/// -> the calamity class count / whether the class i2 exists (its id into i2, its name into i3).
-pub const EE_SCREENS_SEET_OP_CALAMITY_COUNT: u32 = 67;
-pub const EE_SCREENS_SEET_OP_CALAMITY: u32 = 68;
-/// -> the computer player behaviours' count / the behaviour i2's value i3 (`EE_SCREENS_SEET_B_*`).
-pub const EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: u32 = 71;
-pub const EE_SCREENS_SEET_OP_BEHAVIOR: u32 = 72;
-/// -> the unit type i2's name string.
-pub const EE_SCREENS_SEET_OP_UNIT_NAME: u32 = 75;
-/// Look up the scenario condition or effect at i2 and return its packed store id in Statement::object.
-pub const EE_SCREENS_SEET_OP_ENTRY: u32 = 85;
-/// The conditions' / effects' list operation i2 (`EE_SCREENS_SEOB_SM_*`) on the entry i3.
-pub const EE_SCREENS_SEET_OP_LIST: u32 = 86;
-/// The trigger tab's i2 (`EE_SCREENS_SEET_TS_*`).
-pub const EE_SCREENS_SEET_OP_TSCREEN: u32 = 88;
-/// The trigger tab's description box's whole text into the output slice / set to the input text.
-pub const EE_SCREENS_SEET_OP_TEXT_BOX: u32 = 89;
-pub const EE_SCREENS_SEET_OP_SET_TEXT_BOX: u32 = 90;
-/// The player count from the player tab.
-pub const EE_SCREENS_SEET_OP_PLAYER_COUNT: u32 = 91;
-/// The trigger tab's description box (and alphabetical sort) hidden, its alphabetical sort shown, its description
-/// box shown (`EE_SCREENS_SEET_OP_TSCREEN`).
-pub const EE_SCREENS_SEET_TS_HIDE_TEXT: i32 = 0;
-pub const EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT: i32 = 1;
-pub const EE_SCREENS_SEET_TS_SHOW_TEXT: i32 = 2;
+pub(crate) use crate::editor::editor_records::{Edit, RecordText};
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListEdit {
+    Sort,
+    MoveDown(u32),
+    MoveUp(u32),
+    Delete(u32),
+    Duplicate(u32),
+    New,
+}
 
-/// The effect's texts: its name, new name, message, file name, description.
-pub const EE_SCREENS_SEET_S_NAME: i32 = 0;
-pub const EE_SCREENS_SEET_S_NEW_NAME: i32 = 1;
-pub const EE_SCREENS_SEET_S_MESSAGE: i32 = 2;
-pub const EE_SCREENS_SEET_S_FILE_NAME: i32 = 3;
-pub const EE_SCREENS_SEET_S_DESCRIPTION: i32 = 4;
-/// A condition's chat text; the entry's text (the trigger tab's description box).
-pub const EE_SCREENS_SEET_S_CHAT: i32 = 5;
-pub const EE_SCREENS_SEET_S_TEXT: i32 = 6;
+/// Resources and records used by the condition and effect pages.
+pub trait DetailHost {
+    /// Sorted technologies on first show, titles for the retained IDs thereafter.
+    fn technologies(&mut self, _kept: &[i32], _sim_world: &mut ee_sim::World) -> Vec<(i32, Vec<u8>)> {
+        Vec::new()
+    }
 
-/// A behaviour's values: settable, the first, second and float sliders' minimum and maximum, the float scale.
-pub const EE_SCREENS_SEET_B_SETTABLE: i32 = 0;
-pub const EE_SCREENS_SEET_B_INT1_MIN: i32 = 1;
-pub const EE_SCREENS_SEET_B_INT1_MAX: i32 = 2;
-pub const EE_SCREENS_SEET_B_INT2_MIN: i32 = 3;
-pub const EE_SCREENS_SEET_B_INT2_MAX: i32 = 4;
-pub const EE_SCREENS_SEET_B_FLOAT_MIN: i32 = 5;
-pub const EE_SCREENS_SEET_B_FLOAT_MAX: i32 = 6;
-pub const EE_SCREENS_SEET_B_FLOAT_SCALE: i32 = 7;
+    fn scenario_graphics(&mut self) -> Vec<(u32, u32)> {
+        Vec::new()
+    }
+
+    /// Selectable unit classes in the order shown by the AI effect editor.
+    fn scenario_unit_types(&mut self, _sim_world: &ee_sim::World) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
+        Vec::new()
+    }
+
+    /// Owned labels for a trigger or effect selector, in scenario order.
+    fn target_names(
+        &mut self,
+        _kind: ee_sim::scenario::lists::NameList,
+        _sim_world: &mut ee_sim::World,
+    ) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    fn string(&mut self, id: u32) -> Vec<u8>;
+    fn format_number(&mut self, id: u32, n: i32) -> Vec<u8> {
+        use crate::gamecpp::scenario_text::{c_printf, PrintArg};
+        let mut format = self.string(id);
+        format.truncate(4500);
+        let mut label =
+            c_printf(format.split(|&b| b == 0).next().unwrap_or_default(), &[PrintArg::Number(i64::from(n))]);
+        label.truncate(511);
+        label
+    }
+    fn entry(&mut self, _index: u32, _world: &ee_sim::World) -> Option<ScenarioElementId> {
+        None
+    }
+    fn edit_list(&mut self, edit: ListEdit, world: &mut ee_sim::World);
+    fn target_name(&mut self, _kind: ScenarioElementKind, _index: u32, _world: &ee_sim::World) -> Option<Vec<u8>> {
+        None
+    }
+    fn player_count(&mut self) -> i32 {
+        0
+    }
+    fn calamities(&mut self) -> Vec<(u32, u32)> {
+        Vec::new()
+    }
+    fn behavior_count(&self) -> usize {
+        ee_data::tables::EE_DATA_CP_BEHAVIORS
+    }
+    fn behavior(&self, index: usize) -> ee_data::tables::EeDataCpBehavior {
+        ee_data::tables::cp_behavior(index)
+    }
+    fn unit_name(&mut self, _unit: i32, _world: &ee_sim::World) -> u32 {
+        0
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FavoriteDomain {
@@ -111,13 +118,16 @@ impl FavoriteDomain {
     }
 }
 
-/// The type slots (`EESETSEffectType`'s virtuals): ChangeAction, Store, VirtualC (hide), Load, Show, UpdateName.
-pub const EE_SCREENS_SEET_CHANGE_ACTION: u32 = 1;
-pub const EE_SCREENS_SEET_STORE: u32 = 2;
-pub const EE_SCREENS_SEET_HIDE: u32 = 3;
-pub const EE_SCREENS_SEET_LOAD: u32 = 4;
-pub const EE_SCREENS_SEET_SHOW: u32 = 5;
-pub const EE_SCREENS_SEET_UPDATE_NAME: u32 = 6;
+/// Lifecycle events shared by the condition and effect forms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailEvent {
+    ChangeAction,
+    Store,
+    Hide,
+    Load,
+    Show,
+    UpdateName,
+}
 
 // ---- shared values
 
@@ -140,16 +150,16 @@ pub(crate) use crate::editor::editor_effects_ids::*;
 
 // ---- the generic host
 
-/// One call's context: the host, the entry (0 for a control-only slot) and its numbers
+/// One call's context: the host, the entry (None for a control-only slot) and its numbers
 /// (`F`: an effect's `EeScenarioEffectFields`, a condition's `EeScenarioConditionFields`).
-pub struct Fx<'a, H: SeplHost + ?Sized, F = EeScenarioEffectFields> {
+pub struct Fx<'a, H: DetailHost + ?Sized, F = EeScenarioEffectFields> {
     pub(crate) model: crate::editor::editor_form::SharedEditorModel,
     pub h: &'a mut H,
-    pub effect: usize,
+    pub entry: Option<ScenarioElementId>,
     pub fields: F,
 }
 
-impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
+impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn edit_text(&self, field: EffectText) -> std::sync::Arc<[u8]> {
         self.model.lock().trigger_draft.effect_text[field as usize].text.clone()
     }
@@ -187,49 +197,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
 
     pub(crate) fn hide_amount(&self) {
         self.model.lock().trigger_draft.effect_amount.visible = false;
-    }
-
-    fn call(
-        &mut self,
-        op: u32,
-        entry: usize,
-        i: [i32; 4],
-        f: [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> (i32, [i32; 4], [f32; 4]) {
-        let (mut i, mut f) = (i, f);
-        let r = self.h.op(op, [0, entry, 0], &mut i, &mut f, sim_world);
-        (r, i, f)
-    }
-
-    pub(crate) fn op(&mut self, op: u32, a: u32, k: u32, x: i32, y: i32, sim_world: &mut ee_sim::World) -> i32 {
-        self.call(op, self.effect, [a as i32, k as i32, x, y], [0.0; 4], sim_world).0
-    }
-
-    /// A text the host writes into a buffer (capacity in `i[cap]`), grown and asked again when short.
-    fn read(
-        &mut self,
-        op: u32,
-        p1: usize,
-        mut i: [i32; 4],
-        cap: usize,
-        sim_world: &mut ee_sim::World,
-    ) -> Option<Vec<u8>> {
-        let mut buf = vec![0u8; 256];
-        loop {
-            i[cap] = buf.len() as i32;
-            let mut request = Statement { args: [0, p1, 0], output: &mut buf, ..Default::default() };
-            let n = self.h.trigger(op, &mut request, &mut i, &mut [0.0; 4], sim_world);
-            if n < 0 {
-                return None;
-            }
-            let n = n as usize;
-            if n <= buf.len() {
-                buf.truncate(n);
-                return Some(buf);
-            }
-            buf = vec![0u8; n];
-        }
     }
 
     // Captions and sliders share positioning in the effect layouts.
@@ -509,80 +476,52 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     // -- texts and the world
 
-    pub(crate) fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_STRING, 0, [0, 0, id as i32, 0], 1, sim_world).unwrap_or_default()
+    pub(crate) fn string(&mut self, id: u32, _world: &mut ee_sim::World) -> Vec<u8> {
+        self.h.string(id)
     }
-    /// `sprintf` of the string `id` as a format of the number `n`.
-    pub(crate) fn format_number(&mut self, id: u32, n: i32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_FORMAT_NUMBER, 0, [0, 0, id as i32, n], 1, sim_world).unwrap_or_default()
+    pub(crate) fn format_number(&mut self, id: u32, n: i32, _world: &mut ee_sim::World) -> Vec<u8> {
+        self.h.format_number(id, n)
     }
-    pub(crate) fn set_name_box(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
-        let mut request = Statement { input: text, ..Default::default() };
-        self.h.trigger(
-            EE_SCREENS_SEET_OP_SET_NAME_BOX,
-            &mut request,
-            &mut [0, 0, text.len() as i32, 0],
-            &mut [0.0; 4],
-            sim_world,
-        );
+    pub(crate) fn set_name_box(&self, text: &[u8]) {
+        self.model.lock().trigger_draft.set(false, text);
     }
-    pub(crate) fn name_box(&mut self, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_NAME_BOX, 0, [0; 4], 1, sim_world).unwrap_or_default()
+    pub(crate) fn name_box(&self) -> std::sync::Arc<[u8]> {
+        self.model.lock().trigger_draft.name.clone()
     }
-    pub(crate) fn effect_text(&mut self, which: i32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_EFFECT_TEXT, self.effect, [0, 0, which, 0], 1, sim_world).unwrap_or_default()
+    pub(crate) fn effect_text(&self, field: RecordText, world: &ee_sim::World) -> Vec<u8> {
+        self.entry
+            .and_then(|id| field.value(world.scenario().element(id)?))
+            .map(|value| value.bytes_vec())
+            .unwrap_or_default()
     }
-    pub(crate) fn set_effect_text(&mut self, which: i32, text: &[u8], sim_world: &mut ee_sim::World) {
-        let mut request = Statement { args: [0, self.effect, 0], input: text, ..Default::default() };
-        self.h.trigger(
-            EE_SCREENS_SEET_OP_SET_EFFECT_TEXT,
-            &mut request,
-            &mut [0, 0, which, text.len() as i32],
-            &mut [0.0; 4],
-            sim_world,
-        );
+    pub(crate) fn set_effect_text(&self, field: RecordText, text: &[u8], world: &mut ee_sim::World) {
+        if let Some(id) = self.entry {
+            let _ = Edit::Text(field, text).apply(world.scenario_mut(), id);
+        }
     }
-    pub(crate) fn objects(&mut self, sim_world: &mut ee_sim::World) -> Vec<u32> {
-        let n = self.op(EE_SCREENS_SEET_OP_OBJECT_COUNT, 0, 0, 0, 0, sim_world).max(0) as u32;
-        (0..n).map(|k| self.op(EE_SCREENS_SEET_OP_OBJECT, 0, 0, k as i32, 0, sim_world) as u32).collect()
+    pub(crate) fn objects(&self, world: &ee_sim::World) -> Vec<u32> {
+        self.entry
+            .and_then(|id| world.scenario().element(id)?.as_effect())
+            .map(|e| e.mObjects.items.to_vec())
+            .unwrap_or_default()
     }
-    pub(crate) fn set_objects(&mut self, objects: &[u32], sim_world: &mut ee_sim::World) {
-        let mut request = Statement { args: [0, self.effect, 0], ids: objects, ..Default::default() };
-        self.h.trigger(
-            EE_SCREENS_SEET_OP_SET_OBJECTS,
-            &mut request,
-            &mut [0, 0, objects.len() as i32, 0],
-            &mut [0.0; 4],
-            sim_world,
-        );
+    pub(crate) fn set_objects(&self, objects: &[u32], world: &mut ee_sim::World) {
+        if let Some(id) = self.entry {
+            let _ = Edit::Objects(objects).apply(world.scenario_mut(), id);
+        }
     }
     pub(crate) fn names(&mut self, kind: NameList, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         self.h.target_names(kind, sim_world)
     }
-    pub(crate) fn object_name(&mut self, k: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        self.read(EE_SCREENS_SEET_OP_OBJECT_NAME, 0, [0, 0, k as i32, 0], 1, sim_world)
+    pub(crate) fn object_name(&mut self, index: u32, world: &ee_sim::World) -> Option<Vec<u8>> {
+        self.h.target_name(ScenarioElementKind::Objects, index, world)
     }
-    pub(crate) fn trigger_name(&mut self, k: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        self.read(EE_SCREENS_SEET_OP_TRIGGER_NAME, 0, [0, 0, k as i32, 0], 1, sim_world)
-    }
-    /// The calamity classes 0..=count that exist: (id, name string).
-    pub(crate) fn calamities(&mut self, sim_world: &mut ee_sim::World) -> Vec<(u32, u32)> {
-        let n = self.op(EE_SCREENS_SEET_OP_CALAMITY_COUNT, 0, 0, 0, 0, sim_world).max(0) as u32;
-        let mut out = Vec::new();
-        for k in 0..=n {
-            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_CALAMITY, 0, [0, 0, k as i32, 0], [0.0; 4], sim_world);
-            if r != 0 {
-                out.push((i[2] as u32, i[3] as u32));
-            }
-        }
-        out
+    pub(crate) fn trigger_name(&mut self, index: u32, world: &ee_sim::World) -> Option<Vec<u8>> {
+        self.h.target_name(ScenarioElementKind::Triggers, index, world)
     }
     /// The graphic effects listed for scenarios: (id, name string).
     pub(crate) fn graphic_effects(&mut self) -> Vec<(u32, u32)> {
         self.h.scenario_graphics()
-    }
-    pub(crate) fn behavior(&mut self, k: u32, what: i32, sim_world: &mut ee_sim::World) -> i32 {
-        self.op(EE_SCREENS_SEET_OP_BEHAVIOR, 0, 0, k as i32, what, sim_world)
     }
     /// The page retains its original IDs and refreshes just the labels on subsequent shows.
     pub(crate) fn technology_lines(&mut self, ids: &ChoiceIds, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
@@ -593,42 +532,10 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         }
         rows.into_iter().map(|row| row.1).collect()
     }
-
-    // -- the screens (`editor_subscreens.rs`)
-
-    /// The scenario's entry `k`: its packed store id.
-    pub(crate) fn entry(&mut self, k: i32, sim_world: &mut ee_sim::World) -> Option<usize> {
-        let mut request = Statement::default();
-        self.h.trigger(EE_SCREENS_SEET_OP_ENTRY, &mut request, &mut [0, 0, k, 0], &mut [0.0; 4], sim_world);
-        (request.object != 0).then_some(request.object)
-    }
-    /// The list operation `op` (`EE_SCREENS_SEOB_SM_*`) on the entry `k`.
-    pub(crate) fn list(&mut self, op: i32, k: i32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_SEET_OP_LIST, 0, 0, op, k, sim_world);
-    }
-    pub(crate) fn tscreen(&mut self, what: i32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_SEET_OP_TSCREEN, 0, 0, what, 0, sim_world);
-    }
-    pub(crate) fn text_box(&mut self, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_TEXT_BOX, 0, [0; 4], 1, sim_world).unwrap_or_default()
-    }
-    pub(crate) fn set_text_box(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
-        let mut request = Statement { input: text, ..Default::default() };
-        self.h.trigger(
-            EE_SCREENS_SEET_OP_SET_TEXT_BOX,
-            &mut request,
-            &mut [0, 0, text.len() as i32, 0],
-            &mut [0.0; 4],
-            sim_world,
-        );
-    }
-    pub(crate) fn player_count(&mut self, sim_world: &mut ee_sim::World) -> i32 {
-        self.op(EE_SCREENS_SEET_OP_PLAYER_COUNT, 0, 0, 0, 0, sim_world)
-    }
 }
 
 /// A yellow label of the effect screen: `mLabels[k]` at (x, y), w by h, the string `id`, shown.
-pub(crate) fn label<H: SeplHost + ?Sized, F>(
+pub(crate) fn label<H: DetailHost + ?Sized, F>(
     c: &mut Fx<H, F>,
     k: u32,
     id: u32,
@@ -646,7 +553,7 @@ pub(crate) fn label<H: SeplHost + ?Sized, F>(
 pub(crate) use crate::editor::editor_tscreen::RadioAction;
 
 /// A radio button of the effect screen at (x, y): its text, yellow, located, shown.
-pub(crate) fn radio<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32) {
+pub(crate) fn radio<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32) {
     let (x, y) = (x as i32, y as i32);
     let field = &mut c.model.lock().trigger_draft.effect_radios[k as usize];
     field.visible = true;
@@ -663,18 +570,18 @@ pub(crate) fn first_word(text: &[u8]) -> &[u8] {
 }
 
 /// Whether the effect still has a default `<...>` name.
-pub(crate) fn default_named<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, sim_world: &mut ee_sim::World) -> bool {
-    c.effect_text(EE_SCREENS_SEET_S_NAME, sim_world).first() == Some(&b'<')
+pub(crate) fn default_named<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, sim_world: &mut ee_sim::World) -> bool {
+    c.effect_text(RecordText::EffectName, sim_world).first() == Some(&b'<')
 }
 
 /// The new name into the effect and the trigger tab's name box.
-pub(crate) fn rename<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, name: &[u8], sim_world: &mut ee_sim::World) {
-    c.set_effect_text(EE_SCREENS_SEET_S_NAME, name, sim_world);
-    c.set_name_box(name, sim_world);
+pub(crate) fn rename<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, name: &[u8], sim_world: &mut ee_sim::World) {
+    c.set_effect_text(RecordText::EffectName, name, sim_world);
+    c.set_name_box(name);
 }
 
 /// `"<" + first word of the string id + ">"` (the media, game and AI types' names).
-pub(crate) fn rename_by_action<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, id: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn rename_by_action<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, id: u32, sim_world: &mut ee_sim::World) {
     if default_named(c, sim_world) {
         let s = c.string(id, sim_world);
         let mut name = b"<".to_vec();
@@ -685,7 +592,11 @@ pub(crate) fn rename_by_action<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, id: u3
 }
 
 /// A player's name as the triggers write it: the string of players 0..=6, else the player format of `p - 6`.
-pub(crate) fn player_name<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, p: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+pub(crate) fn player_name<H: DetailHost + ?Sized, F>(
+    c: &mut Fx<H, F>,
+    p: u32,
+    sim_world: &mut ee_sim::World,
+) -> Vec<u8> {
     if p <= 6 {
         c.string(p + IDS_TRIGGER_PLAYER_FIRST, sim_world)
     } else {
@@ -713,12 +624,18 @@ pub struct EffectTypes {
 }
 
 impl EffectTypes {
-    pub fn new<H: SeplHost + ?Sized>(c: &mut Fx<H>) -> EffectTypes {
+    pub fn new<H: DetailHost + ?Sized>(c: &mut Fx<H>) -> EffectTypes {
         EffectTypes { model: c.model.clone(), ..Default::default() }
     }
 
-    /// The type `ty`'s slot (`EE_SCREENS_SEET_CHANGE_ACTION` ...).
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, ty: u32, slot: u32, sim_world: &mut ee_sim::World) {
+    /// Deliver the event to the selected effect type.
+    pub fn call<H: DetailHost + ?Sized>(
+        &self,
+        c: &mut Fx<H>,
+        ty: u32,
+        slot: DetailEvent,
+        sim_world: &mut ee_sim::World,
+    ) {
         match ty {
             0 => {} // The editor model hides the built-in entry controls.
             1 => self.object.call(c, slot, sim_world),
@@ -733,15 +650,15 @@ impl EffectTypes {
 }
 
 /// `EESETSETTrigger`: a trigger switched to a state.
-fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_CHANGE_ACTION => {
-            trigger(c, EE_SCREENS_SEET_STORE, sim_world);
-            trigger(c, EE_SCREENS_SEET_UPDATE_NAME, sim_world);
-            let name = c.name_box(sim_world);
-            c.set_effect_text(EE_SCREENS_SEET_S_NAME, &name, sim_world);
+        DetailEvent::ChangeAction => {
+            trigger(c, DetailEvent::Store, sim_world);
+            trigger(c, DetailEvent::UpdateName, sim_world);
+            let name = c.name_box();
+            c.set_effect_text(RecordText::EffectName, &name, sim_world);
         }
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             if let Some(s) = c.target(0).selected {
                 c.fields.mTrigger = s as u32;
             }
@@ -749,19 +666,19 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_si
                 c.fields.mTriggerState = s as u32;
             }
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 2);
             c.hide(Caption, 0);
             c.hide_target(0);
             c.hide(Caption, 1);
             c.hide_choice(5);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let (t, s) = (c.fields.mTrigger, c.fields.mTriggerState);
             c.select_target(0, t as u32);
             c.select_choice(5, s as u32);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0, sim_world);
             label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0, sim_world);
             c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NameList::Triggers)), sim_world);
@@ -769,7 +686,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_si
             label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0, sim_world);
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED, sim_world);
         }
-        EE_SCREENS_SEET_UPDATE_NAME if default_named(c, sim_world) => {
+        DetailEvent::UpdateName if default_named(c, sim_world) => {
             let t = c.fields.mTrigger;
             let name = match c.trigger_name(t as u32, sim_world) {
                 Some(n) => n,
@@ -793,7 +710,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_si
 
 /// The family's title (`mLabels[0]` at (4, 616), `title_w` wide), its "Action" label and the action combo box
 /// (10, 666) filled with the strings `first..=last`.
-pub(crate) fn show_actions<H: SeplHost + ?Sized>(
+pub(crate) fn show_actions<H: DetailHost + ?Sized>(
     c: &mut Fx<H>,
     title: u32,
     title_w: f32,
@@ -807,7 +724,7 @@ pub(crate) fn show_actions<H: SeplHost + ?Sized>(
 }
 
 /// Loading a saved action changes the choice without dispatching another user action.
-pub(crate) fn load_action<H: SeplHost + ?Sized>(c: &mut Fx<H>, family: &Family, action: u32) {
+pub(crate) fn load_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, family: &Family, action: u32) {
     family.current.store(action, Ordering::Relaxed);
     c.select_choice(0, action);
 }

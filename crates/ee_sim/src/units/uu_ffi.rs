@@ -1265,16 +1265,15 @@ fn deposit_trace(
     credit: uu_world::DepositCredit,
     player: u64,
     res_type: u32,
-) -> Option<String> {
-    let enabled = crate::units::player::with_player_in(world, player, |pl| {
-        pl.is_computer()
-            && crate::ai::personality::trace_on(pl.ai_session())
-            && pl.ai_session().switches_for(world.data().clone()).experiment(u64::from(pl.raw_id()), "deposits")
-    })
-    .unwrap_or(false);
-    if !enabled {
+) -> Option<(crate::ai::CpHandle, String)> {
+    let pl = world.player_by_handle(player)?;
+    if !pl.is_computer()
+        || !crate::ai::personality::trace_on(pl.ai_session())
+        || !pl.ai_session().switches_for(world.data().clone()).experiment(u64::from(pl.raw_id()), "deposits")
+    {
         return None;
     }
+    let cp = crate::ai::CpHandle::for_player(pl)?;
     let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
     let unit = target.unit();
     let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
@@ -1296,7 +1295,7 @@ fn deposit_trace(
         a_id,
         i64::from(now),
     );
-    Some(msg)
+    Some((cp, msg))
 }
 
 /// `EEDepositLoad` (84). Keep the capture open across both callbacks. A
@@ -1311,7 +1310,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
     }
     enum Pause {
         Bonus(Attachment, Deposit<Attachment>),
-        Trace(u64, String, DepositCredit),
+        Trace(crate::ai::CpHandle, String, DepositCredit),
     }
     let mut stage = Stage::Begin;
     let mut note = None;
@@ -1338,7 +1337,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
             };
             let credit = deposit.record();
             let (player, kind) = credit.credit(world, container, unit);
-            if let Some(msg) = deposit_trace(world, container, unit, credit, player, kind) {
+            if let Some((player, msg)) = deposit_trace(world, container, unit, credit, player, kind) {
                 return Some(Pause::Trace(player, msg, credit));
             }
             credit.finish(world, container, unit);
@@ -1357,13 +1356,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
             }
             Some(Pause::Trace(player, msg, credit)) => {
                 // AI sees the stock change before statistics and load clearing.
-                crate::ai::trace_line::trace_out(
-                    sim_world,
-                    crate::ai::CpHandle::from_ptr(super::host_fwd::p(player)),
-                    None,
-                    b"deposit",
-                    msg.as_bytes(),
-                );
+                crate::ai::trace_line::trace_out(sim_world, player, None, b"deposit", msg.as_bytes());
                 Stage::AfterTrace(credit)
             }
         };

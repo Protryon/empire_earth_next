@@ -13,8 +13,6 @@ pub const MOVEMENT_SEA_OR_SPACE: u8 = 4 | 8;
 /// `kUnitCategoryPlanetSpaceship`, `kUnitTypeAirport`
 pub const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 pub const TYPE_AIRPORT: u64 = 0x42;
-/// `kAIPathNonSpace`: the region id kind of the land and water tiles
-pub const PATH_NON_SPACE: i32 = 4;
 /// the space terrain (`CanMoveOnTerrain(unit, 0xc)`)
 pub const TERRAIN_SPACE: i32 = 0xc;
 
@@ -28,6 +26,7 @@ pub struct Reach {
     pub complex: Option<(u64, u8, u64)>,
 }
 
+use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::units::rec::order_terrain;
 
@@ -37,14 +36,14 @@ use crate::units::rec::order_terrain;
 enum ReachDecision {
     Done(bool),
     AssignPlanet(u64),
-    Footprint { unit: u64, kind: i32 },
+    Footprint { unit: u64, kind: PathRegion },
 }
 
-fn region_at(world: &crate::World, (x, y): (i32, i32), kind: i32) -> u16 {
+fn region_at(world: &crate::World, (x, y): (i32, i32), kind: PathRegion) -> u16 {
     RegionGrid::in_world(world).map_or(0, |grid| grid.region((x, y), kind))
 }
 
-fn region_matches(world: &crate::World, id: u16, to: (i32, i32), kind: i32) -> bool {
+fn region_matches(world: &crate::World, id: u16, to: (i32, i32), kind: PathRegion) -> bool {
     id != 0 && id == region_at(world, to, kind)
 }
 
@@ -84,11 +83,7 @@ impl ReachInput {
             return Done(true);
         }
         if domains & MOVEMENT_SEA_OR_SPACE != 0 {
-            let kind = if domains & MOVEMENT_SEA != 0 {
-                super::cm_query::PATH_WATER_BODY
-            } else {
-                super::cm_query::PATH_SPACE_REGION
-            };
+            let kind = if domains & MOVEMENT_SEA != 0 { PathRegion::WaterBody } else { PathRegion::Space };
             return Footprint { unit: self.complex, kind };
         }
         if domains & MOVEMENT_AIR == 0 && unit_type != TYPE_AIRPORT {
@@ -98,13 +93,13 @@ impl ReachInput {
             return Done(true);
         }
         let id = if domains & MOVEMENT_AIR == 0 {
-            region_at(world, self.complex_tile, PATH_NON_SPACE)
+            region_at(world, self.complex_tile, PathRegion::Surface)
         } else if self.planet != 0 {
             self.planet
         } else {
             return AssignPlanet(self.complex);
         };
-        Done(region_matches(world, id, to, PATH_NON_SPACE))
+        Done(region_matches(world, id, to, PathRegion::Surface))
     }
 
     fn read(world: &crate::World, unit: u64) -> Option<Self> {
@@ -180,21 +175,21 @@ impl<'w> RegionGrid<'w> {
         (self.manager.width, self.manager.height)
     }
 
-    pub(crate) fn region(&self, (x, y): (i32, i32), kind: i32) -> u16 {
+    pub(crate) fn region(&self, (x, y): (i32, i32), kind: PathRegion) -> u16 {
         self.manager.region_id_in(self.world, TilePoint { x, y }, kind)
     }
 
     /// Record all tiles, including those after the first non-zero region.
-    fn footprint(&self, tiles: &[[i32; 2]], kind: i32) -> u16 {
+    fn footprint(&self, tiles: &[[i32; 2]], kind: PathRegion) -> u16 {
         first_region(tiles.iter().map(|&[x, y]| self.region((x, y), kind)))
     }
 }
 
-pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: i32) -> u16 {
+pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: PathRegion) -> u16 {
     RegionGrid::in_world(world).map_or(0, |grid| grid.footprint(tiles, kind))
 }
 
-fn footprint_matches(world: &crate::World, tiles: &[[i32; 2]], to: (i32, i32), kind: i32) -> bool {
+fn footprint_matches(world: &crate::World, tiles: &[[i32; 2]], to: (i32, i32), kind: PathRegion) -> bool {
     let Some(grid) = RegionGrid::in_world(world) else { return false };
     let id = grid.footprint(tiles, kind);
     id != 0 && id == grid.region(to, kind)
@@ -206,7 +201,7 @@ fn assign_and_check(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool
         .id_of_handle(unit)
         .and_then(|id| crate::units::uu_cloak::assign_planet(world, id))
         .expect("live aircraft");
-    region_matches(world, planet, to, PATH_NON_SPACE)
+    region_matches(world, planet, to, PathRegion::Surface)
 }
 
 /// A standalone map may have just a terrain grid. Only an installed

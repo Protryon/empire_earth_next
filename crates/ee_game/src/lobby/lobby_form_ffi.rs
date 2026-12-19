@@ -128,7 +128,7 @@ pub(crate) struct LobbyFormHost {
 
 impl LobbyFormHost {
     pub(crate) fn new(entity: u32) -> Self {
-        Self { game: Form(core::ptr::null_mut(), core::ptr::null_mut()), entity, boot: None, page: LobbyPage::Setup }
+        Self { game: Form::model(), entity, boot: None, page: LobbyPage::Setup }
     }
 }
 

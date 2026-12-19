@@ -157,7 +157,7 @@ impl TransportMap for Mock {
             0
         }
     }
-    fn continent_of(&mut self, x: i32, y: i32, _kind: i32) -> u16 {
+    fn continent_of(&mut self, [x, y]: Tile, _kind: PathRegion) -> u16 {
         // the region of a tile: its id + 100 on water
         match self.tiles.get(&(x, y)) {
             Some(&(TR_TERRAIN_DEEP_WATER, id)) => id,
@@ -174,7 +174,7 @@ impl TransportMap for Mock {
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
         self.adjacent.get(&id).cloned().unwrap_or_default()
     }
-    fn shore_in_region(&mut self, continent: u64, id: u16, _kind: i32) -> Vec<Tile> {
+    fn shore_in_region(&mut self, continent: u64, id: u16, _kind: PathRegion) -> Vec<Tile> {
         self.shores.get(&((continent - CONT) as u16, id)).cloned().unwrap_or_default()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {

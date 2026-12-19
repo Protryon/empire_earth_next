@@ -683,7 +683,7 @@ mod tests {
             UnitCapture::Launch { tag: u32::from_le_bytes(*b"CBLS"), input: &input, chain: &chain, output: &output }
                 .encode();
         assert_eq!(tag.to_le_bytes(), *b"CBLS");
-        let offset = std::mem::size_of_val(&input);
+        let offset = <launch::EeCombatLaunchIn as crate::combat::capture::Plain>::WIRE_SIZE;
         assert_eq!(&bytes[offset - 4..offset], &1_i32.to_le_bytes());
         assert_eq!(&bytes[offset..offset + 64], (-1.25_f32).to_le_bytes().repeat(16));
         assert_eq!(&bytes[offset + 64..offset + 68], &(-1_i32).to_le_bytes());
@@ -713,8 +713,19 @@ mod tests {
         assert!(slice_bytes::<u32>(&[]).is_empty());
         let v = 0x0403_0201u32;
         assert_eq!(bytes_of(&v), &[1, 2, 3, 4]);
-        let cp = crate::cp::fields::EeCpFields::default();
-        let expected = std::mem::offset_of!(crate::cp::fields::EeCpFields, mAttackStarted) + 1;
-        assert_eq!(bytes_of(&cp).len(), expected);
+    }
+
+    #[test]
+    fn cpev_encodes_220_words_then_18_flags_without_the_lists() {
+        let cp = crate::cp::fields::EeCpFields {
+            mLBD4: 0x0403_0201,
+            mAttackStarted: true,
+            mLists: Some(Box::default()),
+            ..Default::default()
+        };
+        let mut expected = vec![0; 220 * 4 + 18];
+        expected[..4].copy_from_slice(&[1, 2, 3, 4]);
+        *expected.last_mut().unwrap() = 1;
+        assert_eq!(bytes_of(&cp), expected);
     }
 }

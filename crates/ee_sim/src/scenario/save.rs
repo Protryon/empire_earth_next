@@ -526,15 +526,6 @@ pub fn strings<S: Stream>(s: &mut S, count: u32, save: bool) -> i32 {
     q.r
 }
 
-/// A dialog message's numbers (`EESMDialogMessage`'s members, each the C++ member's address).
-pub struct EeScenarioMessageNumbers {
-    pub scroll_speed: *mut i32,
-    pub unit_type: *mut u32,
-    pub duration: *mut u32,
-    pub unit_id: *mut u32,
-    pub cinematic: *mut bool,
-}
-
 /// `EESMDialogMessage::Load` (`save` false: the text (string 0), the unit type, the sound (string 1), the duration,
 /// the unit, the scroll speed, and from version 0.200 on the cinematic flag) or `::Save` (all of them): the first
 /// error.
@@ -710,14 +701,15 @@ mod tests {
         let mut b = Bytes::default();
         b.strings = vec![b"hi".to_vec(), b"snd".to_vec()];
         assert_eq!(message_io(&mut b, &mut n.clone(), 0, 200, true), 0);
-        let data = b.data.clone();
+        let data = b.data;
+        assert_eq!(data, b"\x03\0\0\0hi\0\x11\0\0\0\x04\0\0\0snd\0\xa0\x0f\0\0\x63\0\0\0\xfd\xff\xff\xff\x01");
         let mut r = Bytes::over(data.clone());
         let mut got = MessageNumbers::default();
         assert_eq!(message_io(&mut r, &mut got, 0, 200, false), 0);
         assert_eq!(got, n);
         assert_eq!(r.strings, vec![b"hi".to_vec(), b"snd".to_vec()]);
         // 0.199: the same reads without the flag (it stays as it was)
-        let mut r = Bytes::over(data);
+        let mut r = Bytes::over(data[..data.len() - 1].to_vec());
         let mut old = MessageNumbers::default();
         assert_eq!(message_io(&mut r, &mut old, 0, 199, false), 0);
         assert_eq!(old, MessageNumbers { cinematic: false, ..n });

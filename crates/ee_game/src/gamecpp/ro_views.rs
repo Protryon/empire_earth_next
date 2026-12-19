@@ -709,7 +709,7 @@ fn sn_take_terrain(map: usize, sim_world: &ee_sim::World) {
         super::global_objects::with_map(map, |map| map.colored_rectangle_snapshot(), sim_world)
     };
     let mut brush = None;
-    if !crate::ui_runtime::ui_objects::editor_form().is_null() {
+    if crate::ui_runtime::ui_objects::editor_form().is_some() {
         let r = super::gfxops_direct::brush_rectangle();
         if super::brush_highlight_shown() {
             // the rectangle's left, top, right, bottom in whole tiles, stored as a U2DRectangle (bottom first)

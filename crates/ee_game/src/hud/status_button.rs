@@ -761,14 +761,14 @@ mod live {
     }
 
     pub(crate) fn dispatch_live_click(
-        form: *mut core::ffi::c_void,
+        form: usize,
         target: CommandTarget,
         last_error: &mut u32,
         right_button: bool,
         shift: bool,
         sim_world: &mut ee_sim::World,
     ) {
-        game::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form.expose_provenance(), |call| {
+        game::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
             dispatch_hud_click(
                 &mut LiveHost { call, target, last_error, face: CommandFace::default() },
                 right_button,
@@ -781,7 +781,7 @@ mod live {
     pub(crate) fn hud_command_help(target: CommandTarget, sim_world: &mut ee_sim::World) -> String {
         game::with_form_call(
             crate::sim_world::WorldScope::outputs(sim_world),
-            crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+            crate::ui_runtime::ui_objects::main_game_word(),
             |call| {
                 let text = help_bytes(
                     &mut LiveHost { call, target, last_error: &mut 0, face: CommandFace::default() },

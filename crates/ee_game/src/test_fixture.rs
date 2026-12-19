@@ -4,9 +4,6 @@
 //! switches in `src/Empire Earth/Empire Earth/EETestFixture.cpp` to only the minimal C++ glue that
 //! still touches C++-only objects or layouts.
 
-use std::ffi::c_void;
-use std::ptr::null_mut;
-
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
 use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
@@ -242,14 +239,12 @@ pub fn fixture_direct(
         Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false, sim_world) as i64,
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
-            let mut tile: *mut c_void = null_mut();
-            let mut out = Ge3DPoint { x: c.f[2], y: c.f[3], z: c.f[4] };
-            let ok = gc::utilities::point_unit_or_tile(&screen, &mut tile, &mut out, true, sim_world);
-            c.h2 = tile as usize as u64;
-            c.f[2] = out.x;
-            c.f[3] = out.y;
-            c.f[4] = out.z;
-            i64::from(ok)
+            let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
+            c.h2 = pick.tile.map_or(0, |tile| tile.as_handle());
+            c.f[2] = pick.position.x;
+            c.f[3] = pick.position.y;
+            c.f[4] = pick.position.z;
+            i64::from(pick.hit)
         }
         Op::FxGoalKind => {
             if c.h == 0 {

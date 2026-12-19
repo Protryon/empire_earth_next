@@ -1218,6 +1218,44 @@ pub(super) fn lose_unit(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate:
     TrafficLoss { unit, airport: None }.drive(owner, sim_world);
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Airport {
+    pub(crate) control: AtcId,
+    unit: crate::ids::UnitId,
+}
+
+impl Airport {
+    /// Traffic type belongs to the part. The complex unit owns the air base.
+    pub(crate) fn resolve(world: &crate::World, handle: u64) -> Option<Self> {
+        let unit = world.units().get_by_handle(handle)?;
+        let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
+        let id = unit.unit.mComplexUnit?;
+        let complex = world.units().get(id)?;
+        if !world.class(complex.unit.mUnitClass?)?.fields.is_air_base() {
+            return None;
+        }
+        let control = (*world.player(complex.rts.mPlayer?)?.objects.mAirTraffic.get(kind.checked_sub(1)?)?)?;
+        Some(Self { control, unit: id })
+    }
+
+    fn live(self, world: &crate::World) -> Option<Unit> {
+        let handle = world.units().get(self.unit)?.as_handle();
+        Some(UnitPtrHandle::from_raw(handle as usize).as_ptr().cast())
+    }
+
+    pub(crate) fn register(self, world: &mut crate::World) {
+        if let Some(unit) = self.live(world) {
+            add_airport_in(world, self.control, unit);
+        }
+    }
+
+    pub(crate) fn remove(self, owner: &dyn GameWorld, world: &mut crate::World) {
+        if let Some(unit) = self.live(world) {
+            ee_units_atc_remove_airport(owner, self.control, unit, world);
+        }
+    }
+}
+
 /// Register an airport while its controller and unit generation are still borrowed.
 /// Taking a reference and accounting for capacity cannot dispatch unit callbacks.
 pub(crate) fn add_airport_in(world: &mut crate::World, p: AtcId, airport: Unit) {

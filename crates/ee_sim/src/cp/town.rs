@@ -106,10 +106,7 @@ impl Default for EeTownFields {
     }
 }
 
-/// A town (player/tech round 12: a Rust allocation; was the C++ class `EETown : EEAIArea, EeTownFields`, ee/EETown.h):
-/// the area first (the handle is its `EEAIArea*`, as a herd's is: herd.rs `EeCpHerdObj`), then the town's record.
-/// Made by town_game.rs `new_town`, freed by `delete_town`.
-#[repr(C)]
+/// A town and its area share one entry in the world’s town store.
 pub struct EeCpTownObj {
     pub area: crate::astar::objects::EeAStarAreaObj,
     pub town: EeTownFields,

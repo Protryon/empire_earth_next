@@ -9,7 +9,6 @@
 //! host call, and compares every line. The driver relinked over `EEScreens.cpp` and this crate prints the same file,
 //! and the same on seeds 1-4 (2-4 at ten times the size).
 
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use std::collections::BTreeMap;
 
 use super::*;
@@ -62,7 +61,6 @@ struct Driver {
     password: Vec<u8>,
     last_error: Vec<u8>,
     list_ok: bool,
-    translated: Vec<u8>,
     questions: Vec<(u32, Option<u32>)>,
     messages: Vec<bool>,
     posted: Vec<u32>,
@@ -94,12 +92,10 @@ impl Driver {
     fn list(&mut self, control: u32) -> &mut List {
         self.lists.entry(control).or_default()
     }
-    fn field(&mut self, which: u32) -> Vec<u8> {
-        if which == EE_SCREENS_CE_FIELD_PASSWORD {
-            return self.password.clone();
-        }
-        self.says(GETTERS[which as usize].to_string());
-        self.fields[which as usize].clone()
+    fn answer(&mut self, text: &[u8], name: &'static str, verb: &str, extra: String) -> bool {
+        let v = self.answers[name];
+        self.line(&cat(&[verb.as_bytes(), b" '", text, format!("'{extra} -> {}", v as u8).as_bytes()]));
+        v
     }
     fn create_entries(&mut self) {
         let ext = quoted(&self.extensions, b" ");
@@ -210,149 +206,148 @@ impl Driver {
 }
 
 impl CampaignEditorHost for Driver {
-    fn call(&mut self, op: u32, a: u32, b: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_CE_RESET => self.line(b"m.reset"),
-            EE_SCREENS_GAME_CE_NEW => {
-                self.says(format!("m.new -> {}", self.new_answer));
-                return self.new_answer;
-            }
-            EE_SCREENS_GAME_CE_UNLOCKED => {
-                let v = self.answers["unlocked"];
-                self.says(format!("m.unlocked -> {}", v as u8));
-                return v as u32;
-            }
-            EE_SCREENS_GAME_CE_PASSWORD_ENTERED => return self.entered as u32,
-            EE_SCREENS_GAME_CE_SAVE => {
-                let v = self.answers["save"];
-                self.says(format!("m.save -> {}", v as u8));
-                self.last_error.clear();
-                if v {
-                    let name = self.fields[0].clone();
-                    self.model[0].push(name);
-                } else {
-                    self.last_error = cat(&[b"save error ", &self.error]);
-                }
-                return v as u32;
-            }
-            EE_SCREENS_GAME_CE_LIST_OK => return self.list_ok as u32,
-            EE_SCREENS_GAME_CE_CHANGED => {
-                let field = self.field(b);
-                return (self.edits[&a][0] != field) as u32;
-            }
-            EE_SCREENS_OP_POST_EVENT => {
-                self.line(b"post null");
-                self.posted.push(a);
-            }
-            EE_SCREENS_OP_CLOSE_FORM => self.line(b"closeform null"),
-            EE_SCREENS_GAME_CREATE_EDITOR => self.line(b"createeditor"),
-            EE_SCREENS_GAME_START_EDITOR => self.line(b"starteditor"),
-            _ => panic!("op {op:#x}"),
-        }
-        0
+    fn launch_scenario_editor(&mut self, _world: &mut ee_sim::World) {
+        self.line(b"createeditor");
+        self.line(b"starteditor");
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_CE_FIELD => self.field(arg),
-            EE_SCREENS_TEXT_CE_LIST => {
-                let name = ["m.campaigns", "m.available", "m.scenarios"];
-                if arg == EE_SCREENS_CE_LIST_SCENARIO_LIST {
-                    self.list_ok = self.answers["list"];
-                    self.says(format!("m.list -> {}", self.list_ok as u8));
-                    self.last_error = if self.list_ok { Vec::new() } else { cat(&[b"list error ", &self.error]) };
-                } else {
-                    self.says(name[arg as usize].to_string());
-                }
-                self.model[arg as usize].iter().flat_map(|s| cat(&[s, b"\0"])).collect()
-            }
-            EE_SCREENS_TEXT_CE_ERROR => self.last_error.clone(),
-            EE_SCREENS_TEXT_STRING => {
-                self.says(format!("string {arg}"));
-                format!("S{arg}").into_bytes()
-            }
-            EE_SCREENS_TEXT_CAMPAIGN_EXTENSION => b".cpn".to_vec(),
-            EE_SCREENS_TEXT_CE_TRANSLATED => self.translated.clone(),
-            _ => panic!("text {which:#x}"),
+    fn post_save_continuation(&mut self) {
+        self.line(b"post null");
+        self.posted.push(EE_SCREENS_CE_SAVE_CONTINUED);
+    }
+    fn close_screen(&mut self) {
+        self.line(b"closeform null");
+    }
+    fn reset(&mut self, _world: &mut ee_sim::World) {
+        self.line(b"m.reset");
+    }
+    fn new_campaign(&mut self) -> i32 {
+        self.says(format!("m.new -> {}", self.new_answer));
+        self.new_answer as i32
+    }
+    fn unlocked(&mut self) -> bool {
+        let v = self.answers["unlocked"];
+        self.says(format!("m.unlocked -> {}", v as u8));
+        v
+    }
+    fn password_entered(&mut self) -> bool {
+        self.entered
+    }
+    fn save(&mut self, _world: &mut ee_sim::World) -> bool {
+        let v = self.answers["save"];
+        self.says(format!("m.save -> {}", v as u8));
+        self.last_error.clear();
+        if v {
+            let name = self.fields[0].clone();
+            self.model[0].push(name);
+        } else {
+            self.last_error = cat(&[b"save error ", &self.error]);
+        }
+        v
+    }
+    fn list_ok(&mut self) -> bool {
+        self.list_ok
+    }
+    fn changed(&mut self, control: u32, field: Field) -> bool {
+        let original = self.field(field);
+        self.edits[&control][0] != original
+    }
+    fn field(&mut self, field: Field) -> Vec<u8> {
+        if field == Field::Password {
+            return self.password.clone();
+        }
+        self.says(GETTERS[field as usize].to_string());
+        self.fields[field as usize].clone()
+    }
+    fn set_field(&mut self, field: Field, text: &[u8]) {
+        self.line(&cat(&[b"m.", SETTERS[field as usize].as_bytes(), b" '", text, b"'"]));
+        if field == Field::Password {
+            self.password = text.to_vec();
+            self.entered = true;
+        } else {
+            self.fields[field as usize] = text.to_vec();
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        let answer = |d: &mut Self, name: &'static str, verb: &str, extra: String| -> bool {
-            let v = d.answers[name];
-            d.line(&cat(&[verb.as_bytes(), b" '", text, format!("'{extra} -> {}", v as u8).as_bytes()]));
-            v
-        };
-        match which {
-            EE_SCREENS_TEXT_CE_SET_FIELD => {
-                self.line(&cat(&[b"m.", SETTERS[arg as usize].as_bytes(), b" '", text, b"'"]));
-                if arg == EE_SCREENS_CE_FIELD_PASSWORD {
-                    self.password = text.to_vec();
-                    self.entered = true;
-                } else {
-                    self.fields[arg as usize] = text.to_vec();
-                }
-            }
-            EE_SCREENS_TEXT_CE_ADD => {
-                let v = answer(self, "add", "m.add", String::new());
-                if v {
-                    self.model[2].push(text.to_vec());
-                }
-                return v as u32;
-            }
-            EE_SCREENS_TEXT_CE_REMOVE => {
-                let v = answer(self, "remove", "m.remove", String::new());
-                if v {
-                    self.model[2].pop();
-                }
-                return v as u32;
-            }
-            EE_SCREENS_TEXT_CE_MOVE => {
-                return answer(self, "move", "m.move", format!(" {}", arg as i32)) as u32;
-            }
-            EE_SCREENS_TEXT_CE_DELETE => {
-                let v = answer(self, "delete", "m.delete", String::new());
-                self.last_error.clear();
-                if v {
-                    self.model[0].pop();
-                } else {
-                    self.last_error = cat(&[b"delete error ", &self.error]);
-                }
-                return v as u32;
-            }
-            EE_SCREENS_TEXT_CE_LOAD => {
-                let v = answer(self, "load", "m.load", String::new());
-                self.last_error = if v { Vec::new() } else { cat(&[b"load error ", &self.error]) };
-                return v as u32;
-            }
-            EE_SCREENS_TEXT_CE_QUESTION => {
-                self.line(&cat(&[
-                    b"question '",
-                    text,
-                    format!("' 1 24 1 {}", (arg != EE_SCREENS_CE_ASK_DELETE) as u8).as_bytes(),
-                ]));
-                self.questions.push(match arg {
-                    EE_SCREENS_CE_ASK_OPEN => (EE_SCREENS_CE_SAVE_BEFORE_OPEN, Some(EE_SCREENS_CE_DISCARD_BEFORE_OPEN)),
-                    EE_SCREENS_CE_ASK_NEW => (EE_SCREENS_CE_SAVE_BEFORE_NEW, Some(EE_SCREENS_CE_DISCARD_BEFORE_NEW)),
-                    EE_SCREENS_CE_ASK_MAIN => (EE_SCREENS_CE_SAVE_BEFORE_MAIN, Some(EE_SCREENS_CE_SHOW_MAIN)),
-                    EE_SCREENS_CE_ASK_EDITOR => (EE_SCREENS_CE_SAVE_BEFORE_EDITOR, Some(EE_SCREENS_CE_SHOW_EDITOR)),
-                    _ => (EE_SCREENS_CE_DELETE_YES, None),
-                });
-            }
-            EE_SCREENS_TEXT_CE_TRANSLATE => {
-                self.line(&cat(&[b"translate '", text, b"'"]));
-                self.translated = cat(&[b"T:", text]);
-            }
-            EE_SCREENS_TEXT_MESSAGE => {
-                self.line(&cat(&[b"message '", text, format!("' 1 null 0 {arg}").as_bytes()]));
-                self.messages.push(false);
-            }
-            EE_SCREENS_TEXT_MESSAGE_NONE_FOUND => {
-                self.line(&cat(&[b"message '", text, b"' 1 null 1 1"]));
-                self.messages.push(true);
-            }
-            _ => panic!("put {which:#x}"),
+    fn campaign_list(&mut self, list: CampaignList, _world: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        let name = ["m.campaigns", "m.available", "m.scenarios"];
+        if list == CampaignList::ScenarioList {
+            self.list_ok = self.answers["list"];
+            self.says(format!("m.list -> {}", self.list_ok as u8));
+            self.last_error = if self.list_ok { Vec::new() } else { cat(&[b"list error ", &self.error]) };
+        } else {
+            self.says(name[list as usize].to_string());
         }
-        0
+        self.model[list as usize].clone()
     }
+    fn error(&mut self) -> Vec<u8> {
+        self.last_error.clone()
+    }
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        self.says(format!("string {id}"));
+        format!("S{id}").into_bytes()
+    }
+    fn campaign_extension(&mut self) -> Vec<u8> {
+        b".cpn".to_vec()
+    }
+    fn add_scenario(&mut self, text: &[u8]) -> bool {
+        let v = self.answer(text, "add", "m.add", String::new());
+        if v {
+            self.model[2].push(text.to_vec());
+        }
+        v
+    }
+    fn remove_scenario(&mut self, text: &[u8]) -> bool {
+        let v = self.answer(text, "remove", "m.remove", String::new());
+        if v {
+            self.model[2].pop();
+        }
+        v
+    }
+    fn move_scenario(&mut self, text: &[u8], delta: i32) -> bool {
+        self.answer(text, "move", "m.move", format!(" {}", delta))
+    }
+    fn delete(&mut self, text: &[u8]) -> bool {
+        let v = self.answer(text, "delete", "m.delete", String::new());
+        self.last_error.clear();
+        if v {
+            self.model[0].pop();
+        } else {
+            self.last_error = cat(&[b"delete error ", &self.error]);
+        }
+        v
+    }
+    fn load(&mut self, text: &[u8], _world: &mut ee_sim::World) -> bool {
+        let v = self.answer(text, "load", "m.load", String::new());
+        self.last_error = if v { Vec::new() } else { cat(&[b"load error ", &self.error]) };
+        v
+    }
+    fn question(&mut self, prompt: CampaignPrompt, text: &[u8]) {
+        self.line(&cat(&[
+            b"question '",
+            text,
+            format!("' 1 24 1 {}", (prompt != CampaignPrompt::Delete) as u8).as_bytes(),
+        ]));
+        self.questions.push(match prompt {
+            CampaignPrompt::Open => (EE_SCREENS_CE_SAVE_BEFORE_OPEN, Some(EE_SCREENS_CE_DISCARD_BEFORE_OPEN)),
+            CampaignPrompt::New => (EE_SCREENS_CE_SAVE_BEFORE_NEW, Some(EE_SCREENS_CE_DISCARD_BEFORE_NEW)),
+            CampaignPrompt::Main => (EE_SCREENS_CE_SAVE_BEFORE_MAIN, Some(EE_SCREENS_CE_SHOW_MAIN)),
+            CampaignPrompt::Editor => (EE_SCREENS_CE_SAVE_BEFORE_EDITOR, Some(EE_SCREENS_CE_SHOW_EDITOR)),
+            CampaignPrompt::Delete => (EE_SCREENS_CE_DELETE_YES, None),
+        });
+    }
+    fn translate(&mut self, text: &[u8]) -> Vec<u8> {
+        self.line(&cat(&[b"translate '", text, b"'"]));
+        cat(&[b"T:", text])
+    }
+    fn message(&mut self, text: &[u8], close: bool) {
+        let arg = close as u32;
+        self.line(&cat(&[b"message '", text, format!("' 1 null 0 {arg}").as_bytes()]));
+        self.messages.push(false);
+    }
+    fn none_found(&mut self, text: &[u8]) {
+        self.line(&cat(&[b"message '", text, b"' 1 null 1 1"]));
+        self.messages.push(true);
+    }
+
     fn control(&mut self, a: u32, call: ControlOp<'_>) -> ControlAnswer {
         use ControlAnswer::{Text, Value};
         // the model beside the fakes takes the same call (the files and the "none" line the fakes list)
@@ -390,9 +385,7 @@ impl CampaignEditorHost for Driver {
             }
             ControlOp::ListCount => Value(self.list(a).data.len() as u32),
             ControlOp::ListLine(line) => Text(self.list(a).data.get(line as usize).cloned().unwrap_or_default()),
-            ControlOp::ListAppend(text) => {
-                let parts: Vec<Vec<u8>> = text.split(|&b| b == 0).map(|p| p.to_vec()).collect();
-                let parts = &parts[..parts.len() - 1];
+            ControlOp::ListAppend(parts) => {
                 self.line(&cat(&[format!("appendarray {a}").as_bytes(), &quoted(parts, b" ")]));
                 self.list(a).data.extend(parts.iter().cloned());
                 Value(0)

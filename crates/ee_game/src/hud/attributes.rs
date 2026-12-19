@@ -93,7 +93,6 @@ pub struct EeScreensHudUnit {
 /// One attribute icon `Fill` shows: `mAttributes[slot] = icon` (-1: not shown, nothing else done), the icon's
 /// bitmaps `bitmap` and `bitmap + 1` (`sIconBitmaps`) stretched over the icon rectangle of `rect_icon` (the armor
 /// icons all take the first armor icon's, as the original), and its improvement.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensHudIcon {
     pub slot: u32,
@@ -104,7 +103,6 @@ pub struct EeScreensHudIcon {
 }
 
 /// A group of attribute icons in the order the C++ shows them; `next` the next free icon after them.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensHudIcons {
     pub count: u32,
@@ -190,7 +188,6 @@ pub fn transport_icon(start: i32, unit: &EeScreensHudUnit) -> EeScreensHudIcons 
 
 /// The bars `Fill` sets up: the hit points bar, the first complex bar (flight time on the second bar, or power on
 /// the bar [`power_bar`] picks) and the garrison bar (the second bar), each with its range and current value.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensHudFillBars {
     pub hit_points: bool,
@@ -249,7 +246,6 @@ pub fn fill_bars(unit: &EeScreensHudUnit) -> EeScreensHudFillBars {
 
 /// What `Refresh` shows: each text's numbers (the C++ formats them: "%ld/%ld", "+ %ld", "%ld+%ld", "%ld") and
 /// each bar's range and current value.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensHudRefresh {
     pub hit_points: bool,

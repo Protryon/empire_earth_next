@@ -3,11 +3,11 @@
 //!
 //! Each entry owns a heap-allocated record whose stable address serves as the transitional `u64`
 //! handle for unmigrated callers (including `cp/herd.rs` and `cp/town.rs`, which share
-//! [`EeAStarAreaObj`] as their base). Allocation order is tracked by [`AreaId`] slot index so
+//! [`EeAStarAreaObj`]). Lookups use the handle as a table key. The embedded area can live
+//! anywhere in the allocation. Allocation order is tracked by [`AreaId`] slot index so
 //! continent passes (`assign_kind_ids`, H2) are independent of heap addresses.
 
 use std::collections::BTreeMap;
-use std::mem::offset_of;
 
 use crate::arena::Arena;
 use crate::astar::area::EeAStarAreaRecord;
@@ -15,7 +15,6 @@ use crate::astar::area_kinds::{
     EeAStarChokeRecord, EeAStarForestRecord, EeAStarHillRecord, EeAStarPathAreaRecord, EeAStarRectRecord,
 };
 use crate::astar::cm::EeAStarCmTable;
-use crate::astar::cm_io::EeAStarCmLayout;
 use crate::astar::continent::EeAStarContinentRecord;
 use crate::astar::ffi::SparsePoints;
 use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
@@ -32,7 +31,6 @@ pub enum AreaKind {
 }
 
 /// `EEAIArea`: the record, then `mTiles` (`U2DSparseArrayPointContainer`).
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarAreaObj {
     pub area: EeAStarAreaRecord,
@@ -40,7 +38,6 @@ pub struct EeAStarAreaObj {
 }
 
 /// `EEAIContinent`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarContinentObj {
     pub base: EeAStarAreaObj,
@@ -48,7 +45,6 @@ pub struct EeAStarContinentObj {
 }
 
 /// `EEAIPathArea`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarPathAreaObj {
     pub base: EeAStarAreaObj,
@@ -56,7 +52,6 @@ pub struct EeAStarPathAreaObj {
 }
 
 /// `EEAIForest`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarForestObj {
     pub base: EeAStarAreaObj,
@@ -64,7 +59,6 @@ pub struct EeAStarForestObj {
 }
 
 /// `EEAIHill`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarHillObj {
     pub base: EeAStarAreaObj,
@@ -72,7 +66,6 @@ pub struct EeAStarHillObj {
 }
 
 /// `EEAIChokePoint`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarChokeObj {
     pub base: EeAStarAreaObj,
@@ -80,7 +73,6 @@ pub struct EeAStarChokeObj {
 }
 
 /// `EEAIRectangleArea`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarRectObj {
     pub base: EeAStarAreaObj,
@@ -88,34 +80,17 @@ pub struct EeAStarRectObj {
 }
 
 /// `EEAIPathSector`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarSectorObj {
     pub rec: EeAStarSectorRecord,
 }
 
 /// `EEAIPathSubSector`: the record, then `mTiles`.
-#[repr(C)]
 #[derive(Default)]
 pub struct EeAStarSubSectorObj {
     pub rec: EeAStarSubSectorRecord,
     pub tiles: SparsePoints,
 }
-
-/// Where each record is in its object (`cm_io.rs` reads the objects through it).
-pub const LAYOUT: EeAStarCmLayout = EeAStarCmLayout {
-    area_record: offset_of!(EeAStarAreaObj, area),
-    area_tiles: offset_of!(EeAStarAreaObj, tiles),
-    continent: offset_of!(EeAStarContinentObj, rec),
-    path_area: offset_of!(EeAStarPathAreaObj, rec),
-    forest: offset_of!(EeAStarForestObj, rec),
-    hill: offset_of!(EeAStarHillObj, rec),
-    choke: offset_of!(EeAStarChokeObj, rec),
-    rect: offset_of!(EeAStarRectObj, rec),
-    sector: offset_of!(EeAStarSectorObj, rec),
-    sub_sector: offset_of!(EeAStarSubSectorObj, rec),
-    sub_tiles: offset_of!(EeAStarSubSectorObj, tiles),
-};
 
 pub(super) enum AreaPayload {
     Continent(Box<EeAStarContinentObj>),
@@ -1580,9 +1555,6 @@ mod tests {
             .unwrap();
         free_object(owner, s);
         assert_eq!(owner.inspect(|world| world.areas().handle_of(sub_id)), None);
-        assert_eq!(LAYOUT.area_record, 0);
-        assert_eq!(LAYOUT.sector, 0);
-        assert_eq!(LAYOUT.sub_sector, 0);
     }
 
     #[test]

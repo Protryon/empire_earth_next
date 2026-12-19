@@ -499,13 +499,12 @@ impl TriggerCheck {
     pub(super) fn resume(
         &mut self,
         scene: super::world_views::ScenarioContext<'_>,
-        difficulty: i32,
         call: TriggerCall,
         sim_world: &mut crate::World,
     ) {
         match call {
             TriggerCall::Condition { id, seed, check } => {
-                self.answer(super::entry::game::resolve_condition(scene, difficulty, id, seed, check, sim_world));
+                self.answer(super::entry::game::resolve_condition(scene, id, seed, check, sim_world));
             }
             TriggerCall::Draw(last) => self.chosen = scene.draw_in(0, last, sim_world),
         }
@@ -563,7 +562,7 @@ impl OfflineCheck {
     ) {
         let mut scene = Self::scene(self.trigger, shared, inputs);
         scene.owner = Some(owner);
-        self.check.resume(scene, self.trigger.difficulty, call, sim_world);
+        self.check.resume(scene, call, sim_world);
     }
 }
 

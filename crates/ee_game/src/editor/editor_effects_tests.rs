@@ -1,29 +1,37 @@
 //! Unit tests of the effect types (`editor_effects*.rs`) over a recording host: no game, data or window.
 
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
 use crate::editor::editor_effects::*;
 use crate::editor::editor_effects_more::AiTypes;
-use crate::editor::editor_players::SeplHost;
 
-/// A recording host: the controls' selections, checks, sliders and effect texts as maps; strings are
-/// "S<id>", a formatted number "F<id>:<n>".
+/// Use real editor drafts and scenario records with predictable labels and selector choices.
 #[derive(Default)]
 struct Mock {
     model: crate::editor::editor_form::SharedEditorModel,
-    log: Vec<(u32, [i32; 4], Vec<u8>)>,
+    log: Vec<u32>,
+    units: Vec<i32>,
+    entry: Option<ScenarioElementId>,
     requested_names: Vec<NameList>,
     unit_types: Vec<ee_sim::units::uc_rest::ScenarioUnitType>,
     name_count: Option<usize>,
-    effect_texts: HashMap<i32, Vec<u8>>,
-    objects: Vec<u32>,
-    behaviors: Vec<[i32; 8]>,
+    behaviors: Vec<ee_data::tables::EeDataCpBehavior>,
+}
+impl Mock {
+    fn set(&mut self, field: RecordText, text: &[u8], world: &mut ee_sim::World) {
+        let id = *self.entry.get_or_insert_with(|| {
+            world.scenario_mut().new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects)
+        });
+        Edit::Text(field, text).apply(world.scenario_mut(), id).unwrap();
+    }
+    fn text(&self, field: RecordText, world: &ee_sim::World) -> Vec<u8> {
+        field.value(world.scenario().element(self.entry.unwrap()).unwrap()).unwrap().bytes_vec()
+    }
 }
 
-impl SeplHost for Mock {
+impl DetailHost for Mock {
     fn scenario_unit_types(&mut self, _sim_world: &ee_sim::World) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
         self.unit_types.clone()
     }
@@ -33,77 +41,50 @@ impl SeplHost for Mock {
         (0..self.name_count.unwrap_or(4)).map(|i| format!("Target {i}").into_bytes()).collect()
     }
 
-    fn op(
-        &mut self,
-        op: u32,
-        args: [usize; 3],
-        i: &mut [i32; 4],
-        f: &mut [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        self.trigger(op, &mut crate::editor::editor_trigx::Statement { args, ..Default::default() }, i, f, sim_world)
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        self.log.push(id);
+        format!("S{id}").into_bytes()
     }
-
-    fn trigger(
-        &mut self,
-        op: u32,
-        call: &mut crate::editor::editor_trigx::Statement<'_>,
-        i: &mut [i32; 4],
-        _f: &mut [f32; 4],
-        _sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        let mut text = Vec::new();
-        let r = match op {
-            EE_SCREENS_SEET_OP_STRING => call.write(format!("S{}", i[2]).as_bytes()),
-            EE_SCREENS_SEET_OP_FORMAT_NUMBER => call.write(format!("F{}:{}", i[2], i[3]).as_bytes()),
-            EE_SCREENS_SEET_OP_EFFECT_TEXT => {
-                let t = self.effect_texts.get(&i[2]).cloned().unwrap_or_default();
-                call.write(&t)
-            }
-            EE_SCREENS_SEET_OP_SET_EFFECT_TEXT => {
-                text = call.input.to_vec();
-                self.effect_texts.insert(i[2], text.clone());
-                0
-            }
-            EE_SCREENS_SEET_OP_SET_NAME_BOX => {
-                text = call.input.to_vec();
-                0
-            }
-            EE_SCREENS_SEET_OP_OBJECT_COUNT => self.objects.len() as i32,
-            EE_SCREENS_SEET_OP_OBJECT => self.objects[i[2] as usize] as i32,
-            EE_SCREENS_SEET_OP_SET_OBJECTS => {
-                self.objects = call.ids.to_vec();
-                0
-            }
-            EE_SCREENS_SEET_OP_CALAMITY_COUNT => 2,
-            EE_SCREENS_SEET_OP_CALAMITY => {
-                // class 1 missing
-                if i[2] == 1 {
-                    0
-                } else {
-                    i[3] = 900 + i[2];
-                    i[2] += 10;
-                    1
-                }
-            }
-            EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => self.behaviors.len() as i32,
-            EE_SCREENS_SEET_OP_BEHAVIOR => self.behaviors[i[2] as usize][i[3] as usize],
-            _ => 0,
-        };
-        self.log.push((op, *i, text));
-        r
+    fn format_number(&mut self, id: u32, n: i32) -> Vec<u8> {
+        format!("F{id}:{n}").into_bytes()
+    }
+    fn edit_list(&mut self, _: ListEdit, _: &mut ee_sim::World) {
+        unreachable!()
+    }
+    fn unit_name(&mut self, id: i32, _: &ee_sim::World) -> u32 {
+        self.units.push(id);
+        0
+    }
+    fn behavior_count(&self) -> usize {
+        self.behaviors.len()
+    }
+    fn behavior(&self, index: usize) -> ee_data::tables::EeDataCpBehavior {
+        self.behaviors[index]
+    }
+    fn calamities(&mut self) -> Vec<(u32, u32)> {
+        vec![(10, 900), (12, 902)]
     }
 }
 
 fn run<R>(m: &mut Mock, e: &mut EeScenarioEffectFields, f: impl FnOnce(&mut Fx<Mock>) -> R) -> R {
-    let mut c = Fx { model: m.model.clone(), h: m, effect: 2, fields: *e };
+    let mut c = Fx { model: m.model.clone(), entry: m.entry, h: m, fields: *e };
     let r = f(&mut c);
     *e = c.fields;
     r
 }
 
-fn ops(m: &Mock, op: u32) -> Vec<[i32; 4]> {
-    m.log.iter().filter(|x| x.0 == op).map(|x| x.1).collect()
+#[test]
+fn localized_number_preserves_percent_and_truncates_at_nul() {
+    struct Labels;
+    impl DetailHost for Labels {
+        fn string(&mut self, _: u32) -> Vec<u8> {
+            b"Player %02lu %%\0ignored".to_vec()
+        }
+        fn edit_list(&mut self, _: ListEdit, _: &mut ee_sim::World) {
+            unreachable!()
+        }
+    }
+    assert_eq!(Labels.format_number(1, 7), b"Player 07 %");
 }
 
 #[test]
@@ -124,7 +105,7 @@ fn no_effect_never_touches_form_controls() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
-    run(&mut m, &mut e, |c| types.call(c, 0, EE_SCREENS_SEET_SHOW, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 0, DetailEvent::Show, sim_world));
     assert!(m.log.is_empty());
 }
 
@@ -135,15 +116,15 @@ fn trigger_store_keeps_fields_without_a_selection() {
         (Mock::default(), EeScenarioEffectFields { mTrigger: 7, mTriggerState: 2, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     run(&mut m, &mut e, |c| {
-        types.call(c, 3, EE_SCREENS_SEET_SHOW, sim_world);
+        types.call(c, 3, DetailEvent::Show, sim_world);
         c.select_target(0, 4);
     });
-    run(&mut m, &mut e, |c| types.call(c, 3, EE_SCREENS_SEET_STORE, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 3, DetailEvent::Store, sim_world));
     // The mock has four entries, so line four is invalid and neither field should change.
     assert_eq!((e.mTrigger, e.mTriggerState), (7, 2));
     run(&mut m, &mut e, |c| {
         c.select_target(0, 3);
-        types.call(c, 3, EE_SCREENS_SEET_STORE, sim_world);
+        types.call(c, 3, DetailEvent::Store, sim_world);
     });
     assert_eq!((e.mTrigger, e.mTriggerState), (3, 2));
 }
@@ -153,7 +134,7 @@ fn player_diplomacy_names_both_players_and_the_stance() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
-    m.effect_texts.insert(EE_SCREENS_SEET_S_NAME, b"<Effect1>".to_vec());
+    m.set(RecordText::EffectName, b"<Effect1>", sim_world);
     run(&mut m, &mut e, |c| {
         for picker in &mut c.model.lock().trigger_draft.effect_players {
             picker.count = 2;
@@ -165,12 +146,11 @@ fn player_diplomacy_names_both_players_and_the_stance() {
         c.show_choice(5, [435.0, 713.0], 100, vec![b"Allied".to_vec(), b"Enemy".to_vec()]);
     });
     types.player.family.current.store(3, Ordering::Relaxed);
-    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_UPDATE_NAME, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::UpdateName, sim_world));
     let first = IDS_TRIGGER_PLAYER_EFFECT_FIRST + 3;
     let want = format!("<S{first} S{} F{}:2 Allied>", 2 + IDS_TRIGGER_PLAYER_FIRST, IDS_TRIGGER_PLAYER);
-    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_NAME], want.as_bytes());
-    let boxed = m.log.iter().rfind(|x| x.0 == EE_SCREENS_SEET_OP_SET_NAME_BOX).unwrap();
-    assert_eq!(boxed.2, want.as_bytes());
+    assert_eq!(m.text(RecordText::EffectName, sim_world), want.as_bytes());
+    assert_eq!(&*m.model.lock().trigger_draft.name, &want.as_bytes()[..want.len().min(28)]);
 }
 
 #[test]
@@ -178,12 +158,12 @@ fn a_named_effect_is_not_renamed() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
-    m.effect_texts.insert(EE_SCREENS_SEET_S_NAME, b"Mine".to_vec());
+    m.set(RecordText::EffectName, b"Mine", sim_world);
     for ty in 1..=6 {
-        run(&mut m, &mut e, |c| types.call(c, ty, EE_SCREENS_SEET_UPDATE_NAME, sim_world));
+        run(&mut m, &mut e, |c| types.call(c, ty, DetailEvent::UpdateName, sim_world));
     }
-    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_NAME], b"Mine");
-    assert!(ops(&m, EE_SCREENS_SEET_OP_SET_NAME_BOX).is_empty());
+    assert_eq!(m.text(RecordText::EffectName, sim_world), b"Mine");
+    assert!(m.model.lock().trigger_draft.name.is_empty());
 }
 
 #[test]
@@ -192,14 +172,14 @@ fn task_area_lists_the_actions_then_the_calamities() {
     let (mut m, mut e) =
         (Mock::default(), EeScenarioEffectFields { mObjectAction: 6, mTaskAction: 18, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
-    run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 1, DetailEvent::Load, sim_world));
     let mut want: Vec<i32> = (IDS_NORMAL..=IDS_TRIGGER_GARRISON).map(|id| (id - 0x72bf) as i32).collect();
     want.extend([16, 18]);
     assert_eq!(types.object.to_area.snapshot(), want);
     // the stored action 18 (the calamity class 2, id 12) is the last line
     assert_eq!(m.model.lock().trigger_draft.effect_choices[4].selected, Some(want.len() as u32 - 1));
     m.model.lock().trigger_draft.effect_choices[4].select(0);
-    run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_STORE, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 1, DetailEvent::Store, sim_world));
     assert_eq!(e.mTaskAction, want[0] as u32);
 }
 
@@ -207,7 +187,14 @@ fn task_area_lists_the_actions_then_the_calamities() {
 fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
-    m.behaviors = vec![[1, 0, 10, 5, 5, 0, 50, 0]];
+    m.behaviors = vec![ee_data::tables::EeDataCpBehavior {
+        mIsSettable: true,
+        mIntValue1Max: 10,
+        mIntValue2Min: 5,
+        mIntValue2Max: 5,
+        mFloatSliderMax: 50,
+        ..Default::default()
+    }];
     let ai = AiTypes::default();
     ai.attributes.replace(vec![0]);
     for field in &mut m.model.lock().trigger_draft.effect_captions {
@@ -238,7 +225,7 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     run(&mut m, &mut e, |c| ai.show_ranges(c, u32::MAX, sim_world));
     assert_eq!(m.log.len(), n);
     ai.family.current.store(5, Ordering::Relaxed);
-    run(&mut m, &mut e, |c| ai.call(c, EE_SCREENS_SEET_HIDE, sim_world));
+    run(&mut m, &mut e, |c| ai.call(c, DetailEvent::Hide, sim_world));
     assert_eq!(m.model.lock().trigger_draft.effect_help, Default::default());
 }
 
@@ -249,7 +236,7 @@ fn loading_stance_selects_the_line_without_a_toolkit_event() {
         (Mock::default(), EeScenarioEffectFields { mStance: 2, mObjectAction: 7, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
-    run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 1, DetailEvent::Load, sim_world));
     let draft = &m.model.lock().trigger_draft;
     assert_eq!(draft.effect_choices[5].selected, Some(2));
     assert_eq!(draft.effect_choices[5].lines.len(), (IDS_AGGRESSIVE - IDS_TRIGGER_UNIT_BEHAVIOR_FIRST + 1) as usize);
@@ -260,12 +247,12 @@ fn the_action_menu_loads_and_stores_the_selected_family_action() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { mGameAction: 6, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Load, sim_world));
     assert_eq!(types.game.family.current.load(Ordering::Relaxed), 6);
     assert_eq!(m.model.lock().trigger_draft.effect_choices[0].selected, Some(6));
     m.model.lock().trigger_draft.effect_choices[0].select(1);
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_STORE, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Store, sim_world));
     assert_eq!((e.mGameAction, types.game.family.current.load(Ordering::Relaxed)), (1, 1));
 }
 
@@ -275,13 +262,13 @@ fn civilization_points_round_trip_through_the_effect_draft() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     e.mPlayerAction = 6;
-    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_SHOW, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Load, sim_world));
     m.model.lock().trigger_draft.effect_amount.text = "300".into();
-    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_STORE, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Store, sim_world));
     assert_eq!(e.mCivPoints, 300);
     m.model.lock().trigger_draft.effect_amount.text = "".into();
-    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Load, sim_world));
     assert_eq!(m.model.lock().trigger_draft.effect_amount.value(), 300);
 }
 
@@ -291,18 +278,18 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     e.mGameAction = 6;
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Load, sim_world));
     assert_eq!(m.model.lock().trigger_draft.effect_checks[0].bounds, Some([220, 666, 419, 685]));
     m.model.lock().trigger_draft.effect_checks[0].checked = true;
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_STORE, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Store, sim_world));
     assert!(e.mIsOn);
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_HIDE, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Hide, sim_world));
     assert!(m.model.lock().trigger_draft.effect_checks[0].bounds.is_none());
     m.model.lock().trigger_draft.effect_checks[0].checked = false;
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Load, sim_world));
     assert!(m.model.lock().trigger_draft.effect_checks[0].checked);
 }
 
@@ -311,27 +298,27 @@ fn media_dialogue_and_message_keep_independent_multiline_drafts() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { mMediaAction: 2, ..Default::default() });
     let media = crate::editor::editor_effects_more::MediaTypes::default();
-    m.effect_texts.insert(EE_SCREENS_SEET_S_MESSAGE, b"first\nsecond".to_vec());
-    m.effect_texts.insert(EE_SCREENS_SEET_S_FILE_NAME, b"voice.wav".to_vec());
+    m.set(RecordText::EffectMessage, b"first\nsecond", sim_world);
+    m.set(RecordText::EffectFile, b"voice.wav", sim_world);
     run(&mut m, &mut e, |c| {
-        media.call(c, EE_SCREENS_SEET_LOAD, sim_world);
+        media.call(c, DetailEvent::Load, sim_world);
         assert_eq!(&*c.edit_text(EffectText::Dialogue), b"first\nsecond");
         assert_eq!(&*c.edit_text(EffectText::Line), b"voice.wav");
         c.set_edit_text(EffectText::Dialogue, b"one\ntwo\nthree");
-        media.call(c, EE_SCREENS_SEET_STORE, sim_world);
+        media.call(c, DetailEvent::Store, sim_world);
     });
-    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_MESSAGE], b"one\ntwo\nthree");
-    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_FILE_NAME], b"voice.wav");
+    assert_eq!(m.text(RecordText::EffectMessage, sim_world), b"one\ntwo\nthree");
+    assert_eq!(m.text(RecordText::EffectFile, sim_world), b"voice.wav");
     assert!(m.model.lock().trigger_draft.effect_text.iter().all(|field| !field.visible));
     e.mMediaAction = 3;
     run(&mut m, &mut e, |c| {
-        media.call(c, EE_SCREENS_SEET_LOAD, sim_world);
+        media.call(c, DetailEvent::Load, sim_world);
         assert_eq!(&*c.edit_text(EffectText::Message), b"one\ntwo\nthree");
         c.set_edit_text(EffectText::Message, b"chat");
         assert_eq!(&*c.edit_text(EffectText::Dialogue), b"one\ntwo\nthree");
-        media.call(c, EE_SCREENS_SEET_STORE, sim_world);
+        media.call(c, DetailEvent::Store, sim_world);
     });
-    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_MESSAGE], b"chat");
+    assert_eq!(m.text(RecordText::EffectMessage, sim_world), b"chat");
 }
 
 #[test]
@@ -383,21 +370,23 @@ pub(super) fn replay_effect_radio(action: RadioAction, first: bool, sim_world: &
 #[test]
 fn military_group_round_trips_object_ids_through_the_effect_host() {
     let sim_world = &mut ee_sim::World::new();
-    let mut m = Mock { objects: vec![2], ..Mock::default() };
+    let id = sim_world.scenario_mut().new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects);
+    let mut m = Mock { entry: Some(id), ..Mock::default() };
+    Edit::Objects(&[2]).apply(sim_world.scenario_mut(), id).unwrap();
     let mut e = EeScenarioEffectFields { mAIAction: 1, ..Default::default() };
     let types = run(&mut m, &mut e, EffectTypes::new);
-    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_SHOW, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Load, sim_world));
     {
         let group = &mut m.model.lock().trigger_draft.military;
         assert_eq!(group.lines(0), ["Target 1", "Target 3"]);
         group.move_line(0, 1);
         group.move_line(1, 0);
     }
-    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_STORE, sim_world));
-    assert_eq!(m.objects, [3]);
+    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Store, sim_world));
+    assert_eq!(sim_world.scenario().element(id).unwrap().as_effect().unwrap().mObjects.items, [3]);
     m.model.lock().trigger_draft.military = Default::default();
-    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_LOAD, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Load, sim_world));
     assert_eq!(m.model.lock().trigger_draft.military.lines(1), ["Target 3"]);
 }
 
@@ -437,11 +426,31 @@ fn favorite_unit_choices_keep_class_order_and_prefer_air_for_mixed_domains() {
     let mut e =
         EeScenarioEffectFields { mAIAction: 6, mObject: 9, mIntValue1: 13, mIntValue2: 8, ..Default::default() };
     let ai = AiTypes::default();
-    run(&mut m, &mut e, |c| ai.call(c, EE_SCREENS_SEET_LOAD, sim_world));
-    let names = ops(&m, EE_SCREENS_SEET_OP_UNIT_NAME);
-    assert_eq!(names.iter().map(|i| i[2]).collect::<Vec<_>>(), [17, 9, 13, 8]);
+    run(&mut m, &mut e, |c| ai.call(c, DetailEvent::Load, sim_world));
+    assert_eq!(m.units, [17, 9, 13, 8]);
     let draft = &m.model.lock().trigger_draft;
     assert_eq!(draft.effect_choices[1].selected, Some(1));
     assert_eq!(draft.effect_choices[2].selected, Some(0));
     assert_eq!(draft.effect_choices[3].selected, Some(0));
+}
+
+#[test]
+fn effect_objects_clear_and_stale_ids_cannot_overwrite_replacements() {
+    use ee_sim::scenario::lists::ScenarioElementKind::Effects;
+    let world = &mut ee_sim::World::new();
+    let id = world.scenario_mut().new_element(Effects);
+    let mut host = Mock { entry: Some(id), ..Default::default() };
+    run(&mut host, &mut EeScenarioEffectFields::default(), |c| {
+        c.set_objects(&[5, 9, u32::MAX], world);
+        assert_eq!(c.objects(world), [5, 9, u32::MAX]);
+        c.set_objects(&[], world);
+        assert!(c.objects(world).is_empty());
+        world.scenario_mut().remove_element(id);
+        let replacement = world.scenario_mut().new_element(Effects);
+        c.set_objects(&[2], world);
+        c.set_effect_text(RecordText::EffectName, b"stale", world);
+        let effect = world.scenario().element(replacement).unwrap().as_effect().unwrap();
+        assert!(effect.mObjects.items.is_empty());
+        assert!(effect.mName.bytes_vec().is_empty());
+    });
 }

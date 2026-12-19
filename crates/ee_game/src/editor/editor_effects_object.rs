@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::editor::editor_effects::*;
-use crate::editor::editor_players::SeplHost;
 use std::sync::atomic::Ordering;
 
 /// `kSMObjectAction*`.
@@ -32,19 +31,19 @@ pub struct ObjectTypes {
 }
 
 impl ObjectTypes {
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+    pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
-            EE_SCREENS_SEET_CHANGE_ACTION => {
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+            DetailEvent::ChangeAction => {
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
                     self.family.current.store(s, Ordering::Relaxed);
                 }
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
                 self.update_name(c, sim_world);
             }
-            EE_SCREENS_SEET_STORE => {
+            DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mObjectAction = s as u32;
                     self.family.current.store(s, Ordering::Relaxed);
@@ -52,27 +51,27 @@ impl ObjectTypes {
                 if let Some(s) = c.target(1).selected {
                     c.fields.mObject = s as u32;
                 }
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_STORE, sim_world);
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
+                self.sub(c, cur(), DetailEvent::Store, sim_world);
             }
-            EE_SCREENS_SEET_HIDE => {
+            DetailEvent::Hide => {
                 c.hide(Caption, 0);
                 c.hide(Caption, 1);
                 c.hide_choice(0);
                 c.hide(Caption, 2);
                 c.hide_target(1);
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
             }
-            EE_SCREENS_SEET_LOAD => {
+            DetailEvent::Load => {
                 let action = c.fields.mObjectAction;
                 self.family.current.store(action as u32, Ordering::Relaxed);
                 c.select_choice(0, action as u32);
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
                 let o = c.fields.mObject;
                 c.select_target(1, o as u32);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
-            EE_SCREENS_SEET_SHOW => {
+            DetailEvent::Show => {
                 show_actions(
                     c,
                     IDS_OBJECT_EFFECT,
@@ -84,13 +83,13 @@ impl ObjectTypes {
                 label(c, 2, IDS_TRIGGER_SCREEN_TAB_OBJECT, 220.0, 641.0, 200.0, 20.0, sim_world);
                 c.show_target(1, [220.0, 666.0], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
             }
-            EE_SCREENS_SEET_UPDATE_NAME => self.update_name(c, sim_world),
+            DetailEvent::UpdateName => self.update_name(c, sim_world),
             _ => {}
         }
     }
 
     /// `UpdateName`: `<first word of the action> <object>` and the stance or attribute picked.
-    fn update_name<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
+    fn update_name<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
         if !default_named(c, sim_world) {
             return;
         }
@@ -128,7 +127,7 @@ impl ObjectTypes {
     }
 
     /// One action's slot (the empty actions 0..=4 have none).
-    fn sub<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut ee_sim::World) {
+    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         match k {
             TASK_OBJECT => task(c, &self.to_object, false, slot, sim_world),
             TASK_AREA => task(c, &self.to_area, true, slot, sim_world),
@@ -144,7 +143,7 @@ impl ObjectTypes {
 }
 
 /// "to" centred left of a column (`mLabels[k]` at (425, 641), 25 wide).
-fn to_label<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, sim_world: &mut ee_sim::World) {
+fn to_label<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, sim_world: &mut ee_sim::World) {
     c.set_rect(Caption, k, 425.0, 641.0, 25.0, 20.0);
     c.text_id(k, IDS_TO, sim_world);
     c.align(k, TextAlignment::Center);
@@ -153,16 +152,16 @@ fn to_label<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, sim_world: &mut ee_sim:
 
 /// `EESETSETObjectToObject` (the target object `mScenarioComboBoxes[2]`, the actions `mEffectComboBoxes[1]`) and
 /// `EESETSETObjectToArea` (the area `mScenarioComboBoxes[3]`, the actions `mEffectComboBoxes[0]`).
-fn task<H: SeplHost + ?Sized>(
+fn task<H: DetailHost + ?Sized>(
     c: &mut Fx<H>,
     actions: &ChoiceIds,
     area: bool,
-    slot: u32,
+    slot: DetailEvent,
     sim_world: &mut ee_sim::World,
 ) {
     let (scen, combo) = if area { (3, 0) } else { (2, 1) };
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             if let Some(s) = c.target(scen).selected {
                 if area {
                     c.fields.mTaskArea = s as u32;
@@ -177,7 +176,7 @@ fn task<H: SeplHost + ?Sized>(
                 }
             }
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 5);
             c.align(5, TextAlignment::Left);
             c.hide(Caption, 3);
@@ -185,7 +184,7 @@ fn task<H: SeplHost + ?Sized>(
             c.hide_target(scen);
             c.hide_choice(combo + 4);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let target = if area { c.fields.mTaskArea } else { c.fields.mTaskObject };
             let value = c.fields.mTaskAction as i32;
             c.select_target(scen, target as u32);
@@ -199,7 +198,7 @@ fn task<H: SeplHost + ?Sized>(
                 }
             }
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             to_label(c, 5, sim_world);
             let x = c.right(Caption, 5) + 5.0;
             let title = if area { IDS_AREA } else { IDS_TRIGGER_SCREEN_TAB_OBJECT };
@@ -221,7 +220,7 @@ fn task<H: SeplHost + ?Sized>(
                 lines.push(c.string(id, sim_world));
                 actions.push(id.wrapping_sub(TASK_ACTION_BASE) as i32);
             }
-            for (id, name) in c.calamities(sim_world) {
+            for (id, name) in c.h.calamities() {
                 actions.push(id.wrapping_add(6) as i32);
                 lines.push(c.string(name, sim_world));
             }
@@ -232,23 +231,23 @@ fn task<H: SeplHost + ?Sized>(
 }
 
 /// `EESETSETSetObjectStance`: the stance (`mEffectComboBoxes[1]`).
-fn stance<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn stance<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             if let Some(s) = c.choice(5).selected {
                 c.fields.mStance = s as u32;
             }
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 3);
             c.hide(Caption, 4);
             c.hide_choice(5);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let s = c.fields.mStance;
             c.select_choice(5, s as u32);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             to_label(c, 3, sim_world);
             let x = c.right(Caption, 3) + 5.0;
             label(c, 4, IDS_TRIGGER_EDITOR_STANCE, x, 641.0, 200.0, 20.0, sim_world);
@@ -262,9 +261,9 @@ fn stance<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim
 /// `EESETSETSetObjectAttribute` and `EESETSETSetObjectClassAttribute` (`class`: the armour attributes from 20,
 /// increase or decrease only): the attribute (`mEffectComboBoxes[0]`), the mode (`[1]`), percent (`mCheckBoxes[0]`),
 /// the amount (`mEditBoxes[0]`).
-fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32, sim_world: &mut ee_sim::World) {
+fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let percent = c.effect_check(0);
             c.fields.mUsesPercent = percent;
             // the original stores an unset selection when there is none: kept then
@@ -277,14 +276,14 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32, sim_wo
             let amount = c.amount().value();
             c.fields.mAttributeAmount = amount as u32;
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide_choice(5);
             c.hide_choice(4);
             c.hide(Caption, 3);
             c.hide_check(0);
             c.hide_amount();
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let (a, mode, amount, percent) =
                 (c.fields.mAttribute, c.fields.mAttributeMode, c.fields.mAttributeAmount, c.fields.mUsesPercent);
             if class {
@@ -302,7 +301,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32, sim_wo
                 c.set_checked(0, percent);
             }
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE_7695, 430.0, 616.0, 200.0, 20.0, sim_world);
             let ids = if class {
                 IDS_TRIGGER_ARMOR_ATTRIBUTE_FIRST..=IDS_CAMERA_FOCUS_PLUS
@@ -329,23 +328,23 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32, sim_wo
 }
 
 /// `EESETSETSetObjectOwner`: the new owner (`mPlayers[0]`).
-fn owner<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn owner<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let p = c.player(0);
             c.fields.mNewOwner = p as u32;
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 3);
             c.align(3, TextAlignment::Left);
             c.hide(Caption, 4);
             c.display_player(0, false);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let p = c.fields.mNewOwner;
             c.set_player(0, p as u32);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             to_label(c, 3, sim_world);
             let x = c.right(Caption, 3) + 5.0;
             label(c, 4, IDS_TRIGGER_EDITOR_OWNER, x, 641.0, 175.0, 20.0, sim_world);
@@ -359,21 +358,21 @@ fn owner<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim:
 }
 
 /// `EESETSETSetObjectName`: the class's new name (`mTextEditBox`).
-fn class_name<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn class_name<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let name = c.edit_text(EffectText::Line);
-            c.set_effect_text(EE_SCREENS_SEET_S_NEW_NAME, &name, sim_world);
+            c.set_effect_text(RecordText::EffectNewName, &name, sim_world);
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide_text(EffectText::Line);
             c.hide(Caption, 3);
         }
-        EE_SCREENS_SEET_LOAD => {
-            let name = c.effect_text(EE_SCREENS_SEET_S_NEW_NAME, sim_world);
+        DetailEvent::Load => {
+            let name = c.effect_text(RecordText::EffectNewName, sim_world);
             c.set_edit_text(EffectText::Line, &name);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             label(c, 3, IDS_TRIGGER_EDITOR_NAME, 430.0, 641.0, 150.0, 20.0, sim_world);
             c.show_text(EffectText::Line, 430.0, 666.0, 150);
         }
@@ -383,26 +382,26 @@ fn class_name<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee
 
 /// `EESETSETLogObject` (face an object): the degrees (`mEditBoxes[0]`) and snap (`mCheckBoxes[0]`) beside the
 /// object combo box.
-fn face_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn face_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let degrees = c.amount().value();
             c.fields.mAttributeAmount = degrees as u32;
             let snap = c.effect_check(0);
             c.fields.mUsesPercent = snap;
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 3);
             c.hide(Caption, 4);
             c.hide_check(0);
             c.hide_amount();
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let (degrees, snap) = (c.fields.mAttributeAmount, c.fields.mUsesPercent);
             c.set_amount(degrees as i32);
             c.set_checked(0, snap);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             let x = c.target_rect(1)[2] + 5.0;
             label(c, 3, IDS_DEGREES, x, 641.0, 100.0, 20.0, sim_world);
             let (x, y) = (c.target_rect(1)[2] + 5.0, c.target_rect(1)[1]);

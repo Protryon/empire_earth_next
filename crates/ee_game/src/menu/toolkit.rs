@@ -3,7 +3,7 @@
 
 use crate::menu::menus::*;
 use crate::menu::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
-use core::ffi::c_void;
+use crate::ui_runtime::world_form::FormKey;
 
 fn event_group(op: u32, a: u32, b: u32) -> Option<u32> {
     match op {
@@ -24,8 +24,8 @@ fn event_group(op: u32, a: u32, b: u32) -> Option<u32> {
 }
 
 /// Returns `None` for operations handled outside the form toolkit.
-pub(crate) fn op(form: *mut c_void, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
-    if let Some(r) = crate::hud::hud_direct::main_game(form as usize, op, a, sim_world) {
+pub(crate) fn op(form: Option<FormKey>, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+    if let Some(r) = crate::hud::hud_direct::main_game(FormKey::word(form), op, a, sim_world) {
         return Some(r);
     }
     if let Some(r) = event_group(op, a, b) {

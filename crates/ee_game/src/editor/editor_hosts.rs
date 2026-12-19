@@ -7,7 +7,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 
 use crate::editor::editor_area::*;
 use crate::editor::editor_calls as calls;
-use crate::editor::editor_effects::*;
+
 use crate::editor::editor_form::*;
 use crate::editor::editor_ids::*;
 use crate::editor::editor_object::*;
@@ -199,73 +199,11 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4], sim_world: &mut ee_sim::World) -> i32
     0
 }
 
-// ---------------------------------------------------------------------------------------- the effect screens
-
-/// The trigger tab family's statements (`EE_SCREENS_SEETX_*`, 0..199).
-pub(crate) fn seetx(
-    op: u32,
-    call: &mut crate::editor::editor_trigx::Statement<'_>,
-    i: &mut [i32; 4],
-    sim_world: &mut ee_sim::World,
-) -> i32 {
-    match op {
-        EE_SCREENS_SEETX_TRIGGER_CALL => {
-            calls::sets_call(trigger_tab(), i[0] as u32, 0, sim_world);
-        }
-        EE_SCREENS_SEETX_CALAMITY => {
-            let class = crate::ui_runtime::ui_objects::ui().map_or(0, |ui| {
-                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
-                    &ui.session.environment.calamities,
-                    i[0] as u32,
-                )
-            });
-            call.found(class);
-        }
-        _ => return seetx_set(op, i).unwrap_or(0),
-    }
-    0
+pub(crate) fn player_count() -> i32 {
+    let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
+    calls::with_players(players, |tab, _| tab.player_count()) as i32
 }
 
-/// Shared effect resources.
-fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
-    if (EE_SCREENS_SEETX_BEHAVIOR..=EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE as u32).contains(&op) {
-        let b = ee_data::tables::cp_behavior(i[0] as usize);
-        return Some(match (op - EE_SCREENS_SEETX_BEHAVIOR) as i32 {
-            EE_SCREENS_SEET_B_SETTABLE => b.mIsSettable as i32,
-            EE_SCREENS_SEET_B_INT1_MIN => b.mIntValue1Min,
-            EE_SCREENS_SEET_B_INT1_MAX => b.mIntValue1Max,
-            EE_SCREENS_SEET_B_INT2_MIN => b.mIntValue2Min,
-            EE_SCREENS_SEET_B_INT2_MAX => b.mIntValue2Max,
-            EE_SCREENS_SEET_B_FLOAT_MIN => b.mFloatSliderMin,
-            EE_SCREENS_SEET_B_FLOAT_MAX => b.mFloatSliderMax,
-            EE_SCREENS_SEET_B_FLOAT_SCALE => b.mFloatSliderScale,
-            _ => return None,
-        });
-    }
-    None
-}
-
-/// Remaining shared effect and condition operations.
-pub(crate) fn seet(op: u32, call: &mut crate::editor::editor_trigx::Statement<'_>) -> i32 {
-    match op {
-        EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
-            crate::editor::editor_form_ffi::set_trigger_text(
-                op == EE_SCREENS_SEET_OP_SET_TEXT_BOX,
-                call.input.split(|&c| c == 0).next().unwrap_or_default(),
-            );
-            0
-        }
-        EE_SCREENS_SEET_OP_NAME_BOX => {
-            call.write(&crate::editor::editor_form_ffi::editor_snapshot().trigger_draft.name)
-        }
-        EE_SCREENS_SEET_OP_PLAYER_COUNT => {
-            let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
-            calls::with_players(players, |tab, _| tab.player_count()) as i32
-        }
-        EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
-            crate::ui_runtime::ui_objects::ui().map_or(0, |ui| ui.session.environment.calamities.class_count() as i32)
-        }
-        EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => 129,
-        _ => 0,
-    }
+pub(crate) fn trigger_call(action: u32, world: &mut ee_sim::World) {
+    calls::sets_call(trigger_tab(), action, 0, world);
 }

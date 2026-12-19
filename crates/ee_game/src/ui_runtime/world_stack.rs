@@ -5,12 +5,9 @@ mod layers;
 
 use crate::frame::FrameGuard;
 use crate::ui_runtime::world_form::{self, Slot};
-use core::ffi::c_void;
 use ee_base::plat_ui::rect::UiRect;
 use std::sync::{Arc, Mutex};
-use world_form::WorldForm;
-
-pub(crate) type Handle = *mut c_void;
+use world_form::{FormKey, WorldForm};
 
 // Navigation keeps the registered owner alive through callbacks. A replacement
 // with the same database ID is a different form.
@@ -19,7 +16,7 @@ struct Layer(Arc<WorldForm>);
 
 impl PartialEq for Layer {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        self.0.key() == other.0.key()
     }
 }
 impl Eq for Layer {}
@@ -35,28 +32,24 @@ struct State {
 static STATE: Mutex<State> =
     Mutex::new(State { stack: Vec::new(), visible: Vec::new(), covered: false, input_requested: false });
 
-fn handle(address: usize) -> Handle {
-    core::ptr::with_exposed_provenance_mut(address)
-}
-
-pub(crate) fn current_form_ptr() -> Handle {
-    current().map_or(core::ptr::null_mut(), |form| handle(form.address()))
+pub(crate) fn current_key() -> Option<FormKey> {
+    STATE.lock().unwrap().stack.last().map(|layer| layer.0.key())
 }
 
 pub(crate) fn current() -> Option<Arc<WorldForm>> {
     STATE.lock().unwrap().stack.last().map(|layer| layer.0.clone())
 }
 
-pub(crate) fn form_by_id(id: u32) -> Handle {
-    world_form::by_id(id).map_or(core::ptr::null_mut(), |state| handle(state.address()))
+pub(crate) fn form_by_id(id: u32) -> Option<FormKey> {
+    world_form::by_id(id).map(|state| state.key())
 }
 
-pub(crate) fn is_visible(form: usize) -> bool {
-    STATE.lock().unwrap().visible.iter().any(|layer| layer.0.address() == form)
+pub(crate) fn is_visible(form: Option<FormKey>) -> bool {
+    STATE.lock().unwrap().visible.iter().any(|layer| Some(layer.0.key()) == form)
 }
 
-pub(crate) fn on_stack(form: Handle) -> bool {
-    STATE.lock().unwrap().stack.iter().any(|layer| layer.0.address() == form as usize)
+pub(crate) fn on_stack(form: Option<FormKey>) -> bool {
+    STATE.lock().unwrap().stack.iter().any(|layer| Some(layer.0.key()) == form)
 }
 
 pub(crate) fn visible_forms() -> Vec<Arc<WorldForm>> {
@@ -96,17 +89,17 @@ pub(crate) fn reset() {
     *STATE.lock().unwrap() = State::default();
 }
 
-pub(crate) fn forget(form: usize) {
+pub(crate) fn forget(form: FormKey) {
     let mut state = STATE.lock().unwrap();
-    state.stack.retain(|layer| layer.0.address() != form);
-    state.visible.retain(|layer| layer.0.address() != form);
+    state.stack.retain(|layer| layer.0.key() != form);
+    state.visible.retain(|layer| layer.0.key() != form);
 }
 
 // Hold the recursive frame guard through each transition, releasing the
 // collection mutex before calling game code that can query the same stack.
-pub(crate) fn push(form: Handle, sim_world: &mut ee_sim::World) {
+pub(crate) fn push(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let _guard = FrameGuard::hold();
-    if let Some(form) = world_form::get(form) {
+    if let Some(form) = form.and_then(world_form::get) {
         layers::push(&mut Live, Layer(form), sim_world);
     }
 }
@@ -116,16 +109,16 @@ pub(crate) fn pop(sim_world: &mut ee_sim::World) {
     layers::pop(&mut Live, sim_world);
 }
 
-pub(crate) fn pop_to(form: Handle, sim_world: &mut ee_sim::World) {
+pub(crate) fn pop_to(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let _guard = FrameGuard::hold();
-    if let Some(form) = world_form::get(form) {
+    if let Some(form) = form.and_then(world_form::get) {
         layers::pop_to(&mut Live, Layer(form), sim_world);
     }
 }
 
-pub(crate) fn swap(form: Handle, sim_world: &mut ee_sim::World) {
+pub(crate) fn swap(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let _guard = FrameGuard::hold();
-    if let Some(form) = world_form::get(form) {
+    if let Some(form) = form.and_then(world_form::get) {
         layers::swap_form(&mut Live, Layer(form), sim_world);
     }
 }
@@ -216,39 +209,34 @@ impl layers::StackHost for Live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::ptr::NonNull;
 
     #[test]
-    fn an_old_snapshot_cannot_dispatch_to_a_replacement_at_the_same_address() {
-        let mut token = 0u8;
-        let address = NonNull::from(&mut token);
-        let handle = address.as_ptr().cast();
-        let register = || {
-            world_form::register(address, world_form::FormSpec { form_id: 303, ..Default::default() });
-            Layer(world_form::get(handle).unwrap())
-        };
-        let snapshot = register();
-        snapshot.0.unregister();
+    fn a_stale_event_cannot_reach_a_replacement_with_the_same_database_id() {
+        let register = || world_form::register(world_form::FormSpec { form_id: 303, ..Default::default() });
+        let key = register();
+        let queued = FormKey::word(Some(key));
+        let snapshot = world_form::get(key).unwrap();
+        snapshot.unregister();
         let replacement = register();
-        assert!(snapshot != replacement);
-        assert!(!snapshot.0.registered());
-        assert!(replacement.0.registered());
-        replacement.0.unregister();
+        assert_ne!(key, replacement);
+        assert!(world_form::get_by_key(queued).is_none());
+        assert!(!snapshot.registered());
+        snapshot.unregister();
+        let live = world_form::get(replacement).unwrap();
+        assert!(live.registered());
+        live.unregister();
     }
 
     #[test]
     fn snapshots_preserve_stack_order_while_a_covering_world_hides_the_previous_one() {
         let sim_world = &mut ee_sim::World::new();
-        let mut first = 0u8;
-        let mut second = 0u8;
-        let a = NonNull::from(&mut first);
-        let b = NonNull::from(&mut second);
-        world_form::register(a, world_form::FormSpec { form_id: 301, ..Default::default() });
-        world_form::register(b, world_form::FormSpec { form_id: 302, ..Default::default() });
-        let a = a.as_ptr().cast();
-        let b = b.as_ptr().cast();
-        push(a, sim_world);
-        push(b, sim_world);
+        let a = world_form::register(world_form::FormSpec { form_id: 301, ..Default::default() });
+        let b = world_form::register(world_form::FormSpec { form_id: 302, ..Default::default() });
+        push(Some(a), sim_world);
+        push(Some(b), sim_world);
+        assert_eq!(current_key(), Some(b));
+        assert!(on_stack(Some(a)) && !is_visible(Some(a)));
+        assert!(is_visible(Some(b)));
         assert_eq!(stacked_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [301, 302]);
         assert_eq!(visible_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [302]);
         assert_eq!(
@@ -261,9 +249,9 @@ mod tests {
         finish_input();
         assert!(top_covered() && !input_requested());
         set_top_covered(false);
-        pop_to(a, sim_world);
+        pop_to(Some(a), sim_world);
         assert_eq!(visible_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [301]);
-        forget(a.expose_provenance());
+        forget(a);
         assert!(stack_snapshot().is_empty());
         reset();
         world_form::get(a).unwrap().unregister();

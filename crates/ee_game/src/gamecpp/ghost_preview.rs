@@ -1,7 +1,7 @@
 //! Presentation inputs for placement. Screen queries use the position at
 //! preview entry and only run when the simulation reaches the corresponding pick.
 
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_base::math::types::Ge2DPoint;
 use ee_sim::app::ghosts::{GhostPreview, MediaStep};
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};
 #[cfg(not(test))]
@@ -114,17 +114,14 @@ impl GhostHost for Preview<'_> {
     }
 
     fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
-        let mut tile = core::ptr::null_mut();
-        let mut point = Ge3DPoint::default();
-        let found = super::utilities::point_unit_or_tile_on(
+        let pick = super::utilities::point_unit_or_tile_on(
             super::records::world_rts(&self.owner.shared()).mMap as usize,
-            &self.screen,
-            &mut tile,
-            &mut point,
+            self.screen,
             true,
             sim_world,
         );
-        (found, [point.x, point.y, point.z])
+        let point = pick.position;
+        (pick.hit, [point.x, point.y, point.z])
     }
 
     fn pick(&self, sim_world: &mut ee_sim::World) -> u64 {
@@ -132,19 +129,13 @@ impl GhostHost for Preview<'_> {
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
-        let mut out = [0; 2];
-        let [x, y] = &mut out;
-        let mut tile = core::ptr::null_mut();
         super::utilities::point_tile_xy_on(
             super::records::world_rts(&self.owner.shared()).mMap as usize,
-            &self.screen,
-            &mut tile,
-            x,
-            y,
+            self.screen,
             true,
             sim_world,
-        );
-        out
+        )
+        .position
     }
 }
 

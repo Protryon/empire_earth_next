@@ -21,7 +21,7 @@ fn dispatch_toolbar(command: ToolbarCommand, sim_world: &mut ee_sim::World) {
 /// Registry key for the active editor model, resolved while the world lock is held.
 #[cfg(not(test))]
 fn editor_key() -> usize {
-    crate::ui_runtime::ui_objects::editor_form() as usize
+    crate::ui_runtime::ui_objects::editor_word()
 }
 
 #[cfg(not(test))]

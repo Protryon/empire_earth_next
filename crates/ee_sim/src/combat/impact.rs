@@ -50,7 +50,6 @@ const MISSILE_PROXIMITY_SQUARED: f32 = 2.25;
 
 /// An impact test's reads (the capture's CBGI and CBWI layout). The `*_read` fields and the values beside them are
 /// the lazy reads, written by the test.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatImpactIn {
     /// `EE_COMBAT_IMPACT_*`
@@ -97,7 +96,6 @@ pub struct EeCombatImpactIn {
 }
 
 /// An impact test's outcome.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatImpactOut {
     /// the test's answer

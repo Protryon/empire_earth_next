@@ -471,7 +471,11 @@ mod tests {
         assert_eq!(u.captures[0], (TAG_ARC, 28, 12));
         assert_eq!(
             u.captures[1],
-            (TAG_LAUNCH, std::mem::size_of::<EeCombatFlightIn>(), std::mem::size_of::<EeCombatFlightOut>())
+            (
+                TAG_LAUNCH,
+                <EeCombatFlightIn as crate::combat::capture::Plain>::WIRE_SIZE,
+                <EeCombatFlightOut as crate::combat::capture::Plain>::WIRE_SIZE
+            )
         );
     }
 

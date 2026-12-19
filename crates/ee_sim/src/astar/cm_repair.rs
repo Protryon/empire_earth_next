@@ -12,7 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::cm_query;
+use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
@@ -117,7 +117,12 @@ fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> ([E
 }
 
 /// `GetAdjacentAreaID`: inspect the tile and its neighbours in the same world.
-fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_area: (i32, i32), p: TilePoint) -> u16 {
+fn adjacent_area_id_in(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    region_and_area: (PathRegion, i32),
+    p: TilePoint,
+) -> u16 {
     if crate::astar::cm_host::map_size_in(world) < 0 {
         return 0;
     }
@@ -234,33 +239,33 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
             let (key, single) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
             world.areas_mut().path_area_mut(key).expect("allocated path area").base.area.serial = serial;
             let wall = (kind == TILE_UNIT_OBSTACLE).then(|| crate::astar::cm_host::wall_id_in(world, pt));
-            let region = |r: &mut EeAStarCmRecord, which: i32| -> u16 {
+            let region = |r: &mut EeAStarCmRecord, which: PathRegion| -> u16 {
                 let found = adjacent_area_id_in(world, r, (which, kind), pt);
                 if found != 0 {
                     return found;
                 }
                 let next = match which {
-                    cm_query::PATH_SPACE_REGION => &mut r.next_space_region,
-                    cm_query::PATH_NON_SPACE => &mut r.next_surface_region,
-                    cm_query::PATH_WATER_BODY => &mut r.next_water_body,
-                    _ => &mut r.next_land_mass,
+                    PathRegion::Space => &mut r.next_space_region,
+                    PathRegion::Surface => &mut r.next_surface_region,
+                    PathRegion::WaterBody => &mut r.next_water_body,
+                    PathRegion::LandMass => &mut r.next_land_mass,
                 };
                 let id = *next as u16;
                 *next = next.wrapping_add(1);
                 id
             };
-            let space_region = (terrain == TERRAIN_SPACE).then(|| region(r, cm_query::PATH_SPACE_REGION));
-            let surface_region = (terrain != TERRAIN_SPACE).then(|| region(r, cm_query::PATH_NON_SPACE));
+            let space_region = (terrain == TERRAIN_SPACE).then(|| region(r, PathRegion::Space));
+            let surface_region = (terrain != TERRAIN_SPACE).then(|| region(r, PathRegion::Surface));
             let mut water_body = None;
             let mut land_mass = None;
             if terrain == TERRAIN_DEEP_WATER {
-                water_body = Some(region(r, cm_query::PATH_WATER_BODY));
+                water_body = Some(region(r, PathRegion::WaterBody));
             } else if kind != TILE_FOREST {
-                land_mass = Some(region(r, cm_query::PATH_LAND_MASS));
+                land_mass = Some(region(r, PathRegion::LandMass));
                 if (terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER)
                     && (kind == TILE_WATER || (kind > TILE_MAP_EDGE && kind <= TILE_UNIT_OBSTACLE))
                 {
-                    water_body = Some(region(r, cm_query::PATH_WATER_BODY));
+                    water_body = Some(region(r, PathRegion::WaterBody));
                 }
             }
             let continent_id = r.continent_id_at_in(world, pt);
@@ -366,7 +371,7 @@ mod tests {
         let mut world = crate::World::new();
         repair_path_area(&mut world, r, 3, 4);
         assert_eq!(r.last_serial, 0);
-        assert_eq!(adjacent_area_id_in(&world, r, (1, 2), TilePoint { x: 3, y: 4 }), 0);
+        assert_eq!(adjacent_area_id_in(&world, r, (PathRegion::WaterBody, 2), TilePoint { x: 3, y: 4 }), 0);
     }
 
     #[test]

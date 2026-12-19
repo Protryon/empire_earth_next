@@ -14,7 +14,6 @@
 use crate::app::capture::Recording;
 use crate::cp::Selection;
 use std::collections::HashSet;
-use std::mem::offset_of;
 use std::sync::Arc;
 use std::thread::ThreadId;
 
@@ -69,12 +68,9 @@ fn record(scope: EeCpPlaceScope) -> capture_record::Record {
     r
 }
 
-/// FNV-1a 64 of the computer player's record up to its last member (the tail padding after the closing bools is
-/// whatever the allocation left).
+/// The CPEV codec ends at `mAttackStarted`, excluding the player's owned lists.
 fn fields_hash(fields: &EeCpFields) -> u64 {
-    let len = offset_of!(EeCpFields, mAttackStarted) + std::mem::size_of::<bool>();
-    let bytes = &crate::combat::captured::bytes_of(fields)[..len];
-    capture_record::fnv(FNV_BASIS, bytes)
+    capture_record::fnv(FNV_BASIS, &crate::combat::captured::bytes_of(fields))
 }
 
 /// A player may still be staged. Keep recording the unit argument even

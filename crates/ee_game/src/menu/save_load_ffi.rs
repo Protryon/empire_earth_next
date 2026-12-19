@@ -27,11 +27,11 @@ fn cancel_load(sim_world: &ee_sim::World) {
     use crate::ui_host::game_cpp::Cpp;
     let c = &mut Ffi;
     let back = if c.game_screen_active(sim_world) {
-        crate::ui_runtime::ui_objects::main_game_form()
+        crate::ui_runtime::ui_objects::main_game_word()
     } else {
-        crate::ui_runtime::ui_objects::editor_form()
+        crate::ui_runtime::ui_objects::editor_word()
     };
-    c.ev_open_form(back as usize);
+    c.ev_open_form(back);
 }
 
 /// The lines of a file list filled from `source` (`UIFileListBox::CreateEntries(1)`): the files of its folder (below

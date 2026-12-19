@@ -1,7 +1,7 @@
 //! Own scenario editor state by world form and dispatch lifecycle, input and tab callbacks.
 //! Posted actions retain the current editor for the duration of each callback.
 
-use core::ffi::c_void;
+use crate::ui_runtime::world_form::FormKey;
 
 use crate::editor::editor_events::{EditorEvent, QuickFile};
 use crate::editor::editor_form::*;
@@ -142,12 +142,12 @@ static EDITORS: registry::EditorRegistry = registry::EditorRegistry::new();
 
 /// Publish the editor before building the tabs that access its model.
 pub(crate) fn construct_editor(
-    form: *mut c_void,
+    form: FormKey,
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
 ) {
-    let shell = form as usize;
+    let shell = form.get();
     construct(
         &mut crate::editor::editor_sefmx::cpp,
         shell,
@@ -223,7 +223,7 @@ pub(crate) fn update_effect_slider(
 }
 
 pub(crate) fn edit_clause(edit: crate::editor::editor_trigger::ClauseEdit, sim_world: &mut ee_sim::World) {
-    let form = crate::ui_runtime::ui_objects::editor_form() as usize;
+    let form = crate::ui_runtime::ui_objects::editor_word();
     let mut action = None;
     update_model(form, |model| action = model.trigger_rows.edit(edit));
     if let Some(action) = action {
@@ -232,12 +232,12 @@ pub(crate) fn edit_clause(edit: crate::editor::editor_trigger::ClauseEdit, sim_w
 }
 
 pub(crate) fn change_trigger_options(update: impl FnOnce(&mut crate::editor::editor_trigger::TriggerOptions)) {
-    update_model(crate::ui_runtime::ui_objects::editor_form() as usize, |model| update(&mut model.trigger_options));
+    update_model(crate::ui_runtime::ui_objects::editor_word(), |model| update(&mut model.trigger_options));
 }
 
 /// Update one field without holding a model lock across any callbacks.
 pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
-    read_editor(crate::ui_runtime::ui_objects::editor_form() as usize, |form| {
+    read_editor(crate::ui_runtime::ui_objects::editor_word(), |form| {
         form.model.lock().trigger_draft.set(description, bytes);
     });
 }
@@ -248,7 +248,7 @@ pub(crate) fn player_selector(shell: usize) -> crate::editor::editor_players::Pl
 
 /// Release the editor registry and model before the event refreshes Units and Tech.
 pub(crate) fn choose_player(line: usize, sim_world: &mut ee_sim::World) {
-    let shell = crate::ui_runtime::ui_objects::editor_form() as usize;
+    let shell = crate::ui_runtime::ui_objects::editor_word();
     if read_editor(shell, |form| form.model.lock().player_selector.select(line)) == Some(true) {
         player_changed(sim_world);
     }
@@ -256,9 +256,9 @@ pub(crate) fn choose_player(line: usize, sim_world: &mut ee_sim::World) {
 
 pub(crate) fn player_changed(sim_world: &mut ee_sim::World) {
     let shell = crate::ui_runtime::ui_objects::editor_form();
-    if !shell.is_null() {
+    if let Some(shell) = shell {
         crate::editor::scenario_editor_ffi::dispatch(
-            shell as usize,
+            shell.get(),
             crate::editor::scenario_editor::EE_SCREENS_SE_NEW_PLAYER,
             sim_world,
         );
@@ -457,7 +457,7 @@ pub(crate) fn unit_rotation(shell: usize) -> crate::editor::editor_unit::UnitRot
 
 /// The Units tab's command gesture while it faces: a copy, drawn without holding the editor or model lock.
 pub(crate) fn facing_unit_command() -> Option<crate::input::command_units::gesture::Gesture> {
-    read_editor(crate::ui_runtime::ui_objects::editor_form() as usize, |form| {
+    read_editor(crate::ui_runtime::ui_objects::editor_word(), |form| {
         let model = form.model.lock();
         model.unit_command.facing.map(|_| model.unit_command.clone())
     })
@@ -465,7 +465,7 @@ pub(crate) fn facing_unit_command() -> Option<crate::input::command_units::gestu
 }
 
 pub(crate) fn editor_selection_box() -> Option<ee_base::math::types::GeRectangle> {
-    read_editor(crate::ui_runtime::ui_objects::editor_form() as usize, |form| {
+    read_editor(crate::ui_runtime::ui_objects::editor_word(), |form| {
         let model = form.model.lock();
         model.unit_selection.outline().or_else(|| model.object_selection.outline())
     })
@@ -474,15 +474,15 @@ pub(crate) fn editor_selection_box() -> Option<ee_base::math::types::GeRectangle
 
 /// The editor can be scaled after construction. Help popups and the minimap use the same live bounds.
 pub(crate) fn editor_bounds() -> Option<ee_base::plat_ui::rect::UiRect> {
-    crate::ui_runtime::world_form::get(crate::ui_runtime::ui_objects::editor_form()).map(|form| form.rectangle())
+    crate::ui_runtime::world_form::get(crate::ui_runtime::ui_objects::editor_form()?).map(|form| form.rectangle())
 }
 
 pub(crate) fn editor_snapshot() -> EditorModel {
-    read_editor(crate::ui_runtime::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
+    read_editor(crate::ui_runtime::ui_objects::editor_word(), EditorForm::snapshot).unwrap_or_default()
 }
 
 pub(crate) fn editor_handle(slot: u32) -> usize {
-    read_editor(crate::ui_runtime::ui_objects::editor_form() as usize, |form| form.get(slot)).unwrap_or_default()
+    read_editor(crate::ui_runtime::ui_objects::editor_word(), |form| form.get(slot)).unwrap_or_default()
 }
 
 pub(crate) fn select_tab(index: u32, sim_world: &mut ee_sim::World) {
@@ -501,7 +501,7 @@ pub(crate) fn select_group(flag: u32, index: usize, sim_world: &mut ee_sim::Worl
 
 /// The UI bridge and the scripted editor issue the same commands without looking up a button.
 pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
-    let shell = crate::ui_runtime::ui_objects::editor_form() as usize;
+    let shell = crate::ui_runtime::ui_objects::editor_word();
     let Some(owner) = read_editor(shell, |form| form.quick_action.load(core::sync::atomic::Ordering::Relaxed)) else {
         return;
     };
@@ -527,15 +527,15 @@ pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
 
 pub(crate) fn record_help(bytes: &[u8], delay_ms: u32) {
     let now = ee_base::plat_core::time::milliseconds64();
-    update_model(crate::ui_runtime::ui_objects::editor_form() as usize, |model| model.help.hover(bytes, delay_ms, now));
+    update_model(crate::ui_runtime::ui_objects::editor_word(), |model| model.help.hover(bytes, delay_ms, now));
 }
 
 pub(crate) fn set_load_text(bytes: &[u8]) {
-    update_model(crate::ui_runtime::ui_objects::editor_form() as usize, |model| model.status.set(bytes));
+    update_model(crate::ui_runtime::ui_objects::editor_word(), |model| model.status.set(bytes));
 }
 
 pub(crate) fn show_panels(show: bool) {
-    let shell = crate::ui_runtime::ui_objects::editor_form() as usize;
+    let shell = crate::ui_runtime::ui_objects::editor_word();
     let hidden = !show;
     let mut next = None;
     update_model(shell, |model| next = model.viewport.request(hidden));
@@ -559,12 +559,12 @@ pub(crate) fn deliver(event: EditorEvent, sim_world: &mut ee_sim::World) -> i32 
 
 /// Copy the latest drag while the form remains in the registry.
 pub(crate) fn unit_selection() -> Option<crate::editor::editor_object::selection::Selection> {
-    read_editor(crate::ui_runtime::ui_objects::editor_form() as usize, |form| form.model.lock().unit_selection)
+    read_editor(crate::ui_runtime::ui_objects::editor_word(), |form| form.model.lock().unit_selection)
 }
 
 /// World actions and the paint area share the live editor's brush.
 pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
-    update_model(crate::ui_runtime::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
+    update_model(crate::ui_runtime::ui_objects::editor_word(), |model| edit(&mut model.brush));
 }
 
 pub(crate) fn update_input(
@@ -573,7 +573,7 @@ pub(crate) fn update_input(
     sim_world: &mut ee_sim::World,
 ) {
     use crate::ui_runtime::ui_helpers::WorldInput;
-    EDITORS.dispatch(world.address(), |editor| match pass {
+    EDITORS.dispatch(world.key().get(), |editor| match pass {
         WorldInput::Keyboard => {
             if editor.update_keyboard(&mut Host, sim_world) {
                 crate::input::hud_shortcuts::live::Owner::Editor(editor).dispatch(sim_world);
@@ -597,14 +597,14 @@ pub(crate) fn editor_slot(
     match slot {
         Slot::Activate | Slot::Deactivate => None,
         Slot::Destroy => {
-            EDITORS.destroy(world.address(), |editor| destroy_editor(editor, sim_world))?;
+            EDITORS.destroy(world.key().get(), |editor| destroy_editor(editor, sim_world))?;
             Some(0)
         }
-        Slot::Open => EDITORS.dispatch(world.address(), |editor| {
+        Slot::Open => EDITORS.dispatch(world.key().get(), |editor| {
             editor.open(&mut Host, sim_world);
             0
         }),
-        Slot::Close => EDITORS.dispatch(world.address(), |editor| {
+        Slot::Close => EDITORS.dispatch(world.key().get(), |editor| {
             crate::editor::editor_sefmx::close(
                 &mut crate::editor::editor_sefmx::cpp,
                 &editor.session.camera,
@@ -612,7 +612,7 @@ pub(crate) fn editor_slot(
             );
             0
         }),
-        Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {
+        Slot::CopyData => EDITORS.dispatch(world.key().get(), |editor| {
             editor.copy_data(&mut Host, sim_world);
             0
         }),

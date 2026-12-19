@@ -1,3 +1,5 @@
+use super::FormKey;
+
 /// UI notifications with scalar arguments only. The queue retains its original
 /// message IDs and pointer-sized integer encoding.
 #[derive(Clone, Copy)]
@@ -12,7 +14,7 @@ pub(crate) enum UiSignal {
     Event(usize),
     EnterEditor { already_open: bool },
     CancelGame,
-    PushForm(usize),
+    PushForm(Option<FormKey>),
     RefreshGroup,
     Answer(usize),
     Capture { request: usize, plain: bool },
@@ -30,8 +32,8 @@ pub(crate) enum UiSignal {
     LagStatus { lag: u16, active: bool },
     PlayerLoadPercent { player: i32, percent: u32 },
     ScreenRequest,
-    OpenForm(usize),
-    CloseForm(usize),
+    OpenForm(Option<FormKey>),
+    CloseForm(Option<FormKey>),
     LoadSavedGame,
     CivilizationBuilder { source: usize, editor: bool },
     SelectTab { tab: u8, page: i32 },
@@ -55,7 +57,7 @@ impl UiSignal {
             Self::Event(key) => (0x40e, key, 0),
             Self::EnterEditor { already_open } => (0x411, usize::from(already_open), 0),
             Self::CancelGame => (0x412, 0, 0),
-            Self::PushForm(form) => (0x414, form, 0),
+            Self::PushForm(form) => (0x414, FormKey::word(form), 0),
             Self::RefreshGroup => (0x416, 0, 0),
             Self::Answer(key) => (0x417, 0, key),
             Self::Capture { request, plain } => (0x41b, request, usize::from(plain)),
@@ -73,10 +75,10 @@ impl UiSignal {
             Self::LagStatus { lag, active } => (0x442, usize::from(lag), usize::from(active)),
             Self::PlayerLoadPercent { player, percent } => (0x443, player as usize, percent as usize),
             Self::ScreenRequest => (crate::ui_runtime::ui_thread::EE_SCREENS_UI_MSG_SCREEN_REQUEST, 0, 0),
-            Self::CloseForm(form) => (0x419, form, 0),
+            Self::CloseForm(form) => (0x419, FormKey::word(form), 0),
             Self::LoadSavedGame => (0x408, 0, 0),
             Self::CivilizationBuilder { source, editor } => (0x420, source, usize::from(editor)),
-            Self::OpenForm(form) => (0x40d, form, 0),
+            Self::OpenForm(form) => (0x40d, FormKey::word(form), 0),
             Self::SelectTab { tab, page } => (0x421, usize::from(tab), page as usize),
             Self::PauseInformation(paused) => (0x427, usize::from(paused), 0),
             Self::HideMessages => (0x432, 0, 0),
@@ -129,7 +131,7 @@ fn scalar_ui_signals_preserve_message_ids_and_parameter_width() {
     assert_eq!(QuickLoad(7).words(), (0x40c, 7, 0));
     assert_eq!(Event(7).words(), (0x40e, 7, 0));
     assert_eq!(EnterEditor { already_open: true }.words(), (0x411, 1, 0));
-    assert_eq!(PushForm(7).words(), (0x414, 7, 0));
+    assert_eq!(PushForm(FormKey::from_word(7)).words(), (0x414, 7, 0));
     assert_eq!(Answer(7).words(), (0x417, 0, 7));
     assert_eq!(Capture { request: 7, plain: true }.words(), (0x41b, 7, 1));
     assert_eq!(ChangeRasterizer(-1, 3).words(), (0x41e, usize::MAX, 3));
@@ -138,11 +140,11 @@ fn scalar_ui_signals_preserve_message_ids_and_parameter_width() {
     assert_eq!(TransferProgress(-1, 55).words(), (0x439, usize::MAX, 55));
     assert_eq!(LagStatus { lag: 900, active: true }.words(), (0x442, 900, 1));
     assert_eq!(PlayerLoadPercent { player: -1, percent: 100 }.words(), (0x443, usize::MAX, 100));
-    assert_eq!(CloseForm(0).words(), (0x419, 0, 0));
+    assert_eq!(CloseForm(None).words(), (0x419, 0, 0));
     assert_eq!(LoadSavedGame.words(), (0x408, 0, 0));
     assert_eq!(CivilizationBuilder { source: 1, editor: false }.words(), (0x420, 1, 0));
     assert_eq!(CivilizationBuilder { source: 7, editor: true }.words(), (0x420, 7, 1));
-    assert_eq!(OpenForm(7).words(), (0x40d, 7, 0));
+    assert_eq!(OpenForm(FormKey::from_word(7)).words(), (0x40d, 7, 0));
     assert_eq!(SelectTab { tab: 3, page: -1 }.words(), (0x421, 3, usize::MAX));
     assert_eq!(PauseInformation(true).words(), (0x427, 1, 0));
     assert_eq!(PauseInformation(false).words(), (0x427, 0, 0));

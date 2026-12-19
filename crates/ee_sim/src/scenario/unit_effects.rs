@@ -589,8 +589,7 @@ mod live {
             }
         }
         fn rename(&mut self, target: RenameTarget, sim_world: &mut crate::World) -> RenameResult {
-            let Some(effect) = self.ctx.run_mut().and_then(|run| crate::scenario::entry::opt_elem_id(run.ctx.effect))
-            else {
+            let Some(effect) = self.ctx.run_mut().map(|run| run.effect) else {
                 return RenameResult::Complete;
             };
             self.scene.edit(|edit| edit.rename(effect, target), sim_world)

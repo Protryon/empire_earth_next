@@ -15,7 +15,7 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ui_runtime::world_stack;
+use crate::ui_runtime::{world_form::FormKey, world_stack};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::units::group_obj::PlayerGroups;
@@ -713,8 +713,8 @@ pub(crate) fn main_form_toolkit(form: usize, op: u32, a: i64, b: i64) -> Option<
         // The HUD refreshes the minimap every frame.
         EE_SCREENS_MF_OP_SET_DIRTY => 0,
         EE_SCREENS_MF_OP_IS_CURRENT => {
-            let current = world_stack::current_form_ptr();
-            (current.expose_provenance() == form) as i64
+            let current = world_stack::current_key();
+            (FormKey::word(current) == form) as i64
         }
         _ => return None,
     })
@@ -798,24 +798,24 @@ pub(crate) fn ui_message_manager(op: u32, a: i64, sim_world: &mut ee_sim::World)
             0
         }
         EE_SCREENS_UI_OP_HAS_MANAGER => crate::ui_runtime::ui_objects::manager().is_some() as i64,
-        EE_SCREENS_UI_OP_CURRENT_FORM => world_stack::current_form_ptr() as i64,
+        EE_SCREENS_UI_OP_CURRENT_FORM => FormKey::word(world_stack::current_key()) as i64,
         EE_SCREENS_UI_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(a as u32) as i64,
         // a model-backed form (iced_ui::nav) has no object: while its screen is the top one, the toolkit's current
         // form stands for it (the loading screen swaps the lobby's screen as it swapped its form)
         EE_SCREENS_UI_OP_FORM_BY_ID if !crate::iced_ui::creates_toolkit_form(a as u32) => {
             if crate::iced_ui::nav_top_form() == Some(a as u32) {
-                world_stack::current_form_ptr() as i64
+                FormKey::word(world_stack::current_key()) as i64
             } else {
                 0
             }
         }
-        EE_SCREENS_UI_OP_FORM_BY_ID => world_stack::form_by_id(a as u32) as i64,
+        EE_SCREENS_UI_OP_FORM_BY_ID => FormKey::word(world_stack::form_by_id(a as u32)) as i64,
         EE_SCREENS_UI_OP_SWAP => {
-            crate::iced_ui::swap_toolkit_form(a as world_stack::Handle, sim_world);
+            crate::iced_ui::swap_toolkit_form(FormKey::from_word(a as usize), sim_world);
             0
         }
         EE_SCREENS_UI_OP_PUSH => {
-            world_stack::push(a as world_stack::Handle, sim_world);
+            world_stack::push(FormKey::from_word(a as usize), sim_world);
             0
         }
         EE_SCREENS_UI_OP_POP => {
@@ -831,14 +831,14 @@ pub(crate) fn ui_message_manager(op: u32, a: i64, sim_world: &mut ee_sim::World)
         EE_SCREENS_UI_OP_POP_TO => {
             // the form the toolkit's top: the model-backed screens over it close (the chat input over the main game
             // form), as the toolkit's forms over it did
-            if world_stack::current_form_ptr() as i64 == a {
+            if FormKey::word(world_stack::current_key()) as i64 == a {
                 crate::iced_ui::nav_pop_over_toolkit(sim_world);
             }
-            world_stack::pop_to(a as world_stack::Handle, sim_world);
+            world_stack::pop_to(FormKey::from_word(a as usize), sim_world);
             0
         }
-        EE_SCREENS_UI_OP_ON_STACK => world_stack::on_stack(a as world_stack::Handle) as i64,
-        EE_SCREENS_UI_OP_VISIBLE => world_stack::is_visible(a as usize) as i64,
+        EE_SCREENS_UI_OP_ON_STACK => world_stack::on_stack(FormKey::from_word(a as usize)) as i64,
+        EE_SCREENS_UI_OP_VISIBLE => world_stack::is_visible(FormKey::from_word(a as usize)) as i64,
         EE_SCREENS_UI_OP_REDRAW => {
             crate::frame::request_redraw();
             0
@@ -895,12 +895,12 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64, sim_world: &mut ee_sim::World) ->
                 // overlays without resuming play, then replace the game form itself. A push
                 // would reopen the HUD on summary exit after the world has been cleared.
                 while crate::iced_ui::nav_pop_swapped(sim_world) {}
-                world_stack::swap(a as world_stack::Handle, sim_world);
+                world_stack::swap(FormKey::from_word(a as usize), sim_world);
                 0
             }
-            EE_SCREENS_UG_OP_FORM => world_stack::form_by_id(a as u32) as i64,
+            EE_SCREENS_UG_OP_FORM => FormKey::word(world_stack::form_by_id(a as u32)) as i64,
             EE_SCREENS_UG_OP_PUSH => {
-                world_stack::push(a as world_stack::Handle, sim_world);
+                world_stack::push(FormKey::from_word(a as usize), sim_world);
                 0
             }
             EE_SCREENS_UG_OP_COPY_LOCK => {

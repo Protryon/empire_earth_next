@@ -3,7 +3,6 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::input::command_units_ops;
@@ -66,11 +65,9 @@ pub(crate) fn cu_point_set(x: f32, y: f32, z: f32) {
 /// `EEPointUnitOrTile(GE2DPoint(x, y), tile, target, true)`.
 pub(crate) fn cu_point_at(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
     let screen = Ge2DPoint { x, y };
-    let mut tile: *mut c_void = core::ptr::null_mut();
-    let mut target = state(|s| s.target);
-    let hit = crate::gamecpp::utilities::point_unit_or_tile(&screen, &mut tile, &mut target, true, sim_world);
-    state(|s| s.target = target);
-    hit
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(screen, true, sim_world);
+    state(|s| s.target = pick.position);
+    pick.hit
 }
 
 // ---- the selected group's centre

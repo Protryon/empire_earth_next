@@ -5,6 +5,7 @@
 //! host) and a fleeing unit's point ahead (`EEGetRandomPointAhead`: 4..12 tiles from the unit along its
 //! goal-to-unit heading, +-20 degrees, on its land continent, up to 13 tries).
 
+use crate::astar::cm_query::PathRegion;
 use crate::world::game_hooks::{GameWorld, PendingDraw};
 use ee_base::math::um::{floor as um_floor, um_cos};
 
@@ -74,7 +75,7 @@ impl AheadTile {
     pub(crate) fn read(self, world: &crate::World) -> Option<u16> {
         let grid = crate::astar::cm_unit::RegionGrid::in_world(world).expect("the continent manager's record");
         let (width, height) = grid.dimensions();
-        self.resolve(width, height, |x, y| grid.region((x, y), LAND_MASS))
+        self.resolve(width, height, |x, y| grid.region((x, y), PathRegion::LandMass))
     }
 
     fn resolve(self, width: u32, height: u32, land: impl FnOnce(i32, i32) -> u16) -> Option<u16> {
@@ -85,9 +86,6 @@ impl AheadTile {
         }
     }
 }
-
-/// `kAIPathLandMass`
-pub const LAND_MASS: i32 = 2;
 
 trait AheadWorld {
     fn land_mass(&mut self, tile: AheadTile) -> Option<u16>;

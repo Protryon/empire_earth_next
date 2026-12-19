@@ -8,6 +8,7 @@
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_capture::{self as cap, Query};
 use crate::astar::cm_query;
+use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
@@ -76,7 +77,7 @@ pub fn in_same_continent(world: &crate::World, r: &EeAStarCmRecord, first: u64, 
 }
 
 /// `InSameArea(tiles, kind)`.
-pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bool {
+pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: PathRegion) -> bool {
     let mut q = Query::new(r, cap::Kind::InSameArea);
     q.points(&pairs(tiles));
     q.i(kind as i64);
@@ -281,7 +282,7 @@ impl EeAStarCmRecord {
     }
 
     /// `GetContinent(tile, region)` in `world`: the region id of the tile's path area.
-    pub fn region_id_in(&self, world: &crate::World, pt: TilePoint, region: i32) -> u16 {
+    pub fn region_id_in(&self, world: &crate::World, pt: TilePoint, region: PathRegion) -> u16 {
         let mut q = Query::new(self, cap::Kind::Continent);
         q.tile(pt.x as i64, pt.y as i64);
         q.i(region as i64);

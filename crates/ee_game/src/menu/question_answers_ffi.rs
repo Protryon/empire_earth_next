@@ -22,11 +22,7 @@ pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
         PendingSave::Message(message) => crate::editor::es_direct::save_send_wait(message),
         PendingSave::Action(action) => crate::commands::runtime::post_owned(action),
     }
-    crate::menu::save_load_ffi::dispatch(
-        &mut Form(core::ptr::null_mut(), core::ptr::null_mut()),
-        EE_SCREENS_SL_SAVED,
-        sim_world,
-    );
+    crate::menu::save_load_ffi::dispatch(&mut Form::model(), EE_SCREENS_SL_SAVED, sim_world);
 }
 
 /// Each table stores event ids only. Campaign deletion deliberately has no negative action.
@@ -63,11 +59,7 @@ pub(crate) fn scenario_exit() -> [Option<Question>; 2] {
 pub(crate) fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
     match answer {
         Question::Options(event) => {
-            let _ = crate::menu::main_game_options_ffi::dispatch(
-                &mut Form(core::ptr::null_mut(), core::ptr::null_mut()),
-                event,
-                sim_world,
-            );
+            let _ = crate::menu::main_game_options_ffi::dispatch(&mut Form::model(), event, sim_world);
         }
         Question::Campaign(event) => {
             let _ = crate::menu::campaign_editor_ffi::dispatch(event, sim_world);

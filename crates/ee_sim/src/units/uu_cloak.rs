@@ -5,6 +5,7 @@
 
 #[cfg(not(test))]
 pub use super::cu_misc::remove_cloak_effect;
+use crate::astar::cm_query::PathRegion;
 
 const TERRAIN_SPACE: i64 = 12;
 const ACTION_UNIT_ROTTING: i64 = 6002;
@@ -321,11 +322,11 @@ fn planet_query(world: &crate::World, origin: [i32; 2]) -> LandQuery {
 /// Validate the surface lookup without emitting the constructor's region
 /// capture. Deep space with no nearby land deliberately uses planet zero.
 pub(crate) fn planet_available(world: &crate::World, origin: [i32; 2]) -> bool {
-    use crate::astar::{cm_query, cm_unit::PATH_NON_SPACE, continent_grid::TilePoint, world_view::search_terrain};
+    use crate::astar::{cm_query, continent_grid::TilePoint, world_view::search_terrain};
     match planet_query(world, origin) {
         LandQuery::Fixed(_) => true,
         LandQuery::Region(x, y) => search_terrain(world)
-            .is_some_and(|grid| cm_query::region_id_at_in(world, grid, TilePoint { x, y }, PATH_NON_SPACE) != 0),
+            .is_some_and(|grid| cm_query::region_id_at_in(world, grid, TilePoint { x, y }, PathRegion::Surface) != 0),
     }
 }
 
@@ -340,11 +341,7 @@ pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitI
             } else {
                 world.continent_record.as_deref().expect("the continent manager's record is registered")
             };
-            manager.region_id_in(
-                world,
-                crate::astar::continent_grid::TilePoint { x, y },
-                crate::astar::cm_unit::PATH_NON_SPACE,
-            )
+            manager.region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, PathRegion::Surface)
         }
     };
     world.units_mut().get_mut(complex)?.complex.mPlanetID = planet;

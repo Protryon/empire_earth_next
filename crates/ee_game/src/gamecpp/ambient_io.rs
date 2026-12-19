@@ -24,7 +24,6 @@ use ee_base::fs::ResultCode as _;
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
-#[repr(C)]
 #[allow(non_snake_case)]
 struct SoundM {
     fields: EeAppAmbientSoundFields,

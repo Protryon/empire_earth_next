@@ -339,14 +339,14 @@ fn change_technology(
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::{entry, host::EeScenarioHost};
+    use crate::scenario::host::EeScenarioHost;
 
     impl TechnologyEffects for EeScenarioHost<'_> {
         fn change_technology(&mut self, player: i32, change: TechnologyChange, sim_world: &mut crate::World) {
             let owner = self.scene.owner();
             change_technology(
                 self.scene,
-                entry::opt_elem_id(self.ctx.host().effect),
+                self.ctx.effect(),
                 player,
                 change,
                 |handle, class, sim_world| {
@@ -371,7 +371,7 @@ mod live {
         }
 
         fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>, sim_world: &mut crate::World) {
-            let source = entry::opt_elem_id(self.ctx.host().effect);
+            let source = self.ctx.effect();
             let mut players = players.iter();
             let mut pending: Option<(crate::scenario::world_views::AttackPlan, i32)> = None;
             while let Some(plan) = self.scene.edit(

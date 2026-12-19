@@ -2,6 +2,7 @@
 //! writes the bodies make, recorded in order.
 
 #![allow(clippy::unnecessary_cast)]
+use crate::astar::cm_query::PathRegion;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -119,7 +120,7 @@ impl SearchTerrain for World {
     fn terrain_tilt(&mut self, _m: &GeTransformation, _roll: bool) -> f32 {
         0.0
     }
-    fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
+    fn continent_of(&mut self, _tile: Tile, _kind: PathRegion) -> u16 {
         1
     }
 

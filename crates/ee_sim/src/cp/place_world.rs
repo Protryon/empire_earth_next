@@ -7,6 +7,7 @@
 
 use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
 
@@ -23,7 +24,7 @@ pub(super) fn citizen_connected(
     let start = cm.continent_at_in(world, TilePoint { x: from[0], y: from[1] });
     let end = match target {
         CitizenTarget::Site { tile: [x, y], land_mass } if start == 0 => {
-            return cm.region_id_in(world, TilePoint { x, y }, 2) == land_mass
+            return cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == land_mass
         }
         CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
         CitizenTarget::Unit(unit) => {

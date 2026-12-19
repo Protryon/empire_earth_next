@@ -4,6 +4,7 @@
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+use crate::astar::cm_query::PathRegion;
 use crate::units::uu::k::UU_CATEGORY_NAVAL_CITIZEN;
 use crate::units::uu::k::UU_MOVEMENT_SEA;
 use crate::units::uu::{
@@ -196,13 +197,14 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
         keyed.sort_by_key(|k| k.0);
         tiles = keyed.into_iter().map(|k| k.1).collect();
         if me.class().category() != UU_CATEGORY_NAVAL_CITIZEN {
-            let kind = if me.class().domains() & UU_MOVEMENT_SEA != 0 { 1 } else { 2 };
-            let continent = reader.continent_of(me.tile_x(), me.tile_y(), kind);
+            let kind =
+                if me.class().domains() & UU_MOVEMENT_SEA != 0 { PathRegion::WaterBody } else { PathRegion::LandMass };
+            let continent = reader.continent_of([me.tile_x(), me.tile_y()], kind);
             let mut others = Vec::new();
             let mut i = tiles.len() as i64 - 1;
             while i >= 0 {
                 let t = tiles[i as usize];
-                if continent == 0 || continent == reader.continent_of(t[0], t[1], kind) {
+                if continent == 0 || continent == reader.continent_of(t, kind) {
                     i -= 1;
                     continue;
                 }

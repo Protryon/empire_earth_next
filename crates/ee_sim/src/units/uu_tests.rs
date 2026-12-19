@@ -2,6 +2,7 @@
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+use crate::astar::cm_query::PathRegion;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -227,10 +228,10 @@ impl crate::units::uu_place::DockTerrain for Mock {
     fn open_water_tile(&mut self, [x, y]: [u32; 2], _shore: Tile) -> bool {
         self.tiles.contains_key(&(x as i32, y as i32))
     }
-    fn footprint_continent(&mut self, _complex: u64, _kind: i32) -> u16 {
+    fn footprint_continent(&mut self, _complex: u64, _kind: PathRegion) -> u16 {
         1
     }
-    fn clear_channel(&mut self, _tiles: &[Tile], _kind: i32) -> bool {
+    fn clear_channel(&mut self, _tiles: &[Tile], _kind: PathRegion) -> bool {
         true
     }
 }
@@ -241,7 +242,7 @@ impl SearchTerrain for Mock {
     fn terrain_tilt(&mut self, _m: &GeTransformation, _roll: bool) -> f32 {
         0.0
     }
-    fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
+    fn continent_of(&mut self, _tile: Tile, _kind: PathRegion) -> u16 {
         1
     }
 

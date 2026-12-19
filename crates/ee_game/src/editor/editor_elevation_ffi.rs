@@ -2,13 +2,13 @@
 use std::sync::Arc;
 
 use super::editor_elevation::{BrushHost, BrushPick, ElevationTab};
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_base::math::types::Ge2DPoint;
 
 pub(super) struct CanvasHost;
 
 impl BrushHost for CanvasHost {
     fn current_mouse(&self, form: usize) -> Option<[f32; 2]> {
-        if crate::ui_runtime::world_stack::current_form_ptr() as usize != form {
+        if crate::ui_runtime::world_stack::current_key() != crate::ui_runtime::world_form::FormKey::from_word(form) {
             return None;
         }
         let p = crate::gamecpp::msg_direct::mouse_position();
@@ -21,16 +21,9 @@ impl BrushHost for CanvasHost {
         let hit = pick.project(
             at,
             [r.left, r.top, r.right, r.bottom],
+            || crate::gamecpp::utilities::point_tile_xy(point, false, world).position,
             || {
-                let mut tile = core::ptr::null_mut();
-                let (mut x, mut y) = (0, 0);
-                crate::gamecpp::utilities::point_tile_xy(&point, &mut tile, &mut x, &mut y, false, world);
-                [x, y]
-            },
-            || {
-                let mut tile = core::ptr::null_mut();
-                let mut ground = Ge3DPoint::default();
-                crate::gamecpp::utilities::point_unit_or_tile(&point, &mut tile, &mut ground, false, world);
+                let ground = crate::gamecpp::utilities::point_unit_or_tile(point, false, world).position;
                 [ground.x, ground.y]
             },
         );

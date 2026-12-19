@@ -9,15 +9,15 @@
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
+use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 
 /// Area effects and calamities use the non-space path region.
 pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
-    const AI_PATH_NON_SPACE: i32 = 4;
     world
         .continent_record
         .as_deref()
-        .map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, AI_PATH_NON_SPACE)))
+        .map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, PathRegion::Surface)))
 }
 
 pub fn unit_non_space_region(world: &crate::World, unit: u64) -> i32 {
@@ -50,7 +50,7 @@ impl EeAStarCmRecord {
     }
 
     /// Region at the unit's tile with its CNTQ record.
-    pub fn unit_region_id_in(&self, world: &crate::World, unit: u64, kind: i32) -> u16 {
+    pub fn unit_region_id_in(&self, world: &crate::World, unit: u64, kind: PathRegion) -> u16 {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
         self.region_id_in(world, TilePoint { x, y }, kind)
     }

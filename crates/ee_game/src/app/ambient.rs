@@ -77,7 +77,6 @@ impl Default for EeAppAmbientFields {
 }
 
 /// `EEAmbientSound`'s plain members (the sound object and the instance stay C++).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAppAmbientSoundFields {
     pub mSoundID: i32,

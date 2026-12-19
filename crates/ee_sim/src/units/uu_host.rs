@@ -4,6 +4,7 @@
 
 #![cfg(not(test))]
 
+use crate::astar::cm_query::PathRegion;
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -73,7 +74,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         let (result, recording) = sample_tilt(self.0, rec::MapSource::Active(0), m, axis);
         record_tilt(recording, result, m, axis)
     }
-    fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
+    fn continent_of(&mut self, [x, y]: Tile, kind: PathRegion) -> u16 {
         rec::order_terrain(self.0)
             .map_or(0, |r| r.region_id_in(self.0, crate::astar::continent_grid::TilePoint { x, y }, kind))
     }
@@ -204,12 +205,12 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
                     .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))
         })
     }
-    fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
+    fn footprint_continent(&mut self, complex: u64, kind: PathRegion) -> u16 {
         let mut tiles = Vec::new();
         let _note = super::uu_ffi::footprint_note(self.0, complex, &mut tiles);
         crate::astar::cm_unit::footprint_region_in(self.0, &tiles, kind)
     }
-    fn clear_channel(&mut self, tiles: &[Tile], kind: i32) -> bool {
+    fn clear_channel(&mut self, tiles: &[Tile], kind: PathRegion) -> bool {
         let pts: Vec<_> = tiles.iter().map(|&[x, y]| crate::astar::hull::EeHullPoint { x, y }).collect();
         rec::order_terrain(self.0).is_some_and(|r| {
             crate::astar::cm_queries::in_same_area(self.0, r, &pts, kind)

@@ -1,12 +1,10 @@
 //! The tech tree's named ids (ee/EETechTreeTechID.h: the vanilla epochs' positions, the techs the code names, the
-//! prerequisite bits), as plain (unscoped) C enums for the C++ headers; each comment gives the evidence for its
-//! name, "(provisional name)" marks an inferred one. A composed value's parts are in its comment (`[= a | b]`).
+//! prerequisite bits).
+//! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names)]
 
 /// The tech ids (provisional name). The epoch constants are the vanilla epochs' positions (epochs.yaml order); the
 /// epoch count is EEEpochCount(), from the data (the original fixed it at 15: kTechEpochAll / keettidEpochAll).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EETechTreeTechID {
     /// dbtechtree.dat epoch 0 record 'Epoch Paleo' (id +0x68 = 0); its mNameID 9065 'Epoch Prehistoric' (Language.rc); epoch title 30145 'Prehistoric Age'
@@ -114,8 +112,6 @@ pub enum EETechTreeTechID {
 }
 
 /// EETechTreeNode::mPrerequisiteFlags (+0x20): the prerequisites met so far; EETechTreeNode::SetPrerequisite 0x5cf995 sets one bit per prerequisite, the node is available at kPrerequisiteAll; Load sets the bits of empty prerequisites
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EETechPrerequisiteFlag {
     /// SetPrerequisite: an id 0..14 (an epoch root) (provisional name)

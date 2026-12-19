@@ -13,7 +13,6 @@ pub const EE_SCREENS_PING_DRAW: u32 = 33;
 const BARS: u32 = 5;
 
 /// `EEUICPing`'s members (its protected base) but the bars.
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Debug, Default)]
 pub struct EeScreensPingFields {

@@ -3,8 +3,6 @@
 //! C++ statement; game core round 24). A test binary has no game objects: these are only called by the bodies.
 #![cfg_attr(test, allow(dead_code))]
 
-use std::ffi::c_void;
-
 use ee_base::math::types::Ge2DPoint;
 
 use super::globals::get;
@@ -42,7 +40,7 @@ pub(crate) fn ui_lobby_update_player(x: i64, y: i64) {
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).
 pub(crate) fn ui_close_form() {
-    UiSignal::CloseForm(0).post();
+    UiSignal::CloseForm(None).post();
 }
 
 /// `gUserInterface->UpdateJITManufacturing()` (0x416).
@@ -61,14 +59,9 @@ pub(crate) fn ui_show_load_save_error() {
     }
 }
 
-/// `gUIManager->SwapForm(form)`.
-fn swap_form(form: *mut c_void, sim_world: &mut ee_sim::World) {
-    crate::iced_ui::swap_toolkit_form(form, sim_world);
-}
-
 /// `gUIManager->SwapForm(gUIManager->GetMainGameForm())`.
 pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
-    swap_form(crate::ui_runtime::ui_objects::main_game_form(), sim_world);
+    crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::main_game_form(), sim_world);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
@@ -79,17 +72,13 @@ pub(crate) fn ui_swap_to_splash(sim_world: &mut ee_sim::World) {
 
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
 pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
-    swap_form(crate::ui_runtime::ui_objects::editor_form(), sim_world);
+    crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::editor_form(), sim_world);
 }
 
 /// `gUIManager->GetMainGameForm()->SetUIState(state)`.
 pub(crate) fn main_form_set_ui_state(state: i64, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::hud::main_form_ffi::set_ui_state_of(
-        crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
-        state,
-        sim_world,
-    );
+    crate::hud::main_form_ffi::set_ui_state_of(crate::ui_runtime::ui_objects::main_game_word(), state, sim_world);
     #[cfg(test)]
     let _ = state;
 }

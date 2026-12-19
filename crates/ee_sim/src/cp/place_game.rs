@@ -15,6 +15,7 @@ use super::place_host::{AreaSite, Block, Building, CandidateAreas, Layout, SiteA
 use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
+use crate::astar::cm_query::PathRegion;
 use crate::units::player::PlayerMutation;
 impl Selection for AreaSite {
     type Matched<'w> = (Tile, i32);
@@ -82,7 +83,7 @@ impl crate::units::player::PlayerMutation for RecountMorale {
         let anchor = self.anchor.map(|unit| {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
             let cm = search_terrain(world).expect("live continent manager");
-            let continent = cm.region_id_in(world, TilePoint { x, y }, 2);
+            let continent = cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
             let (tx, ty) = crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_xy());
             (continent, [tx as i32, ty as i32])
         });
@@ -135,7 +136,10 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
                 return SiteSafety::Disconnected;
             }
             let regions = Regions.select_in(world).expect("live continent manager");
-            if !tiles.iter().any(|&[x, y]| regions.region_id_in(world, TilePoint { x, y }, 2) == continent) {
+            if !tiles
+                .iter()
+                .any(|&[x, y]| regions.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == continent)
+            {
                 return SiteSafety::Disconnected;
             }
         }
@@ -150,7 +154,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
                 pw::citizen_connected(world, regions, self.player.0, from, target)
             } else {
                 let [x, y] = self.tile;
-                regions.region_id_in(world, TilePoint { x, y }, 2) == continent
+                regions.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == continent
             };
             if !reachable {
                 return SiteSafety::Blocked;
@@ -392,7 +396,7 @@ impl PlaceHost for Game<'_> {
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {
         Regions
-            .read_in(self.world, |w, r| r.region_id_in(w, TilePoint { x: t[0], y: t[1] }, 2))
+            .read_in(self.world, |w, r| r.region_id_in(w, TilePoint { x: t[0], y: t[1] }, PathRegion::LandMass))
             .expect("live continent manager")
     }
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
@@ -695,7 +699,7 @@ impl SiteSearch {
         let class = grid.classes.get(crate::ids::ClassId::new(request.class.try_into().ok()?))?;
         let manager = search_terrain(world)?;
         let town = placement.town_tile();
-        let region = |[x, y]: Tile| manager.region_id_in(world, TilePoint { x, y }, 2);
+        let region = |[x, y]: Tile| manager.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
         let mut area = pl::SearchArea { size: class.fields.mTileSize, town, ..Default::default() };
         match request.mode {
             Ring | Tower => {

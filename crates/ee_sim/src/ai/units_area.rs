@@ -3,6 +3,7 @@
 
 use super::units_state::{d2, DANGER_CELL};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList as List;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
@@ -49,7 +50,11 @@ impl<'w> Areas<'w> {
     }
 
     pub fn region(&self, x: i32, y: i32, sea: bool) -> u16 {
-        self.cm.region_id_in(self.world, TilePoint { x, y }, if sea { 1 } else { 2 })
+        self.cm.region_id_in(
+            self.world,
+            TilePoint { x, y },
+            if sea { PathRegion::WaterBody } else { PathRegion::LandMass },
+        )
     }
 
     pub fn connected(&self, [x, y, tx, ty]: [i32; 4], sea: bool) -> Option<u16> {

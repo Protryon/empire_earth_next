@@ -1,8 +1,9 @@
 //! State shared by the game's HUD and scenario editor. The world stack and
-//! queued actions identify each form by its stable game record address.
+//! queued actions identify each form by a non-reusable registry key.
 
-use core::ffi::c_void;
+use core::num::NonZeroUsize;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_base::plat_ui::{
@@ -47,10 +48,39 @@ struct View {
 
 pub(crate) type EditorCiv = Arc<Mutex<crate::civilization::EeGameCivFields>>;
 
+/// A form instance, distinct from the database ID shared by its replacements.
+/// Only legacy event payloads carry a plain word, with zero meaning no form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FormKey(NonZeroUsize);
+
+impl FormKey {
+    fn fresh() -> Self {
+        // The civilization builder also accepts menu (1) and aligned player
+        // handles. Odd values from 3 keep editor keys distinct from both.
+        static NEXT: AtomicUsize = AtomicUsize::new(3);
+        let value = NEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(2))
+            .expect("form identity space exhausted");
+        Self(NonZeroUsize::new(value).unwrap())
+    }
+
+    pub(crate) fn from_word(word: usize) -> Option<Self> {
+        NonZeroUsize::new(word).map(Self)
+    }
+
+    pub(crate) fn get(self) -> usize {
+        self.0.get()
+    }
+
+    pub(crate) fn word(key: Option<Self>) -> usize {
+        key.map_or(0, Self::get)
+    }
+}
+
 pub(crate) struct WorldForm {
     editor: Option<EditorCiv>,
     pub(crate) hud: Option<Box<crate::hud::main_form_fields::RustMainGameForm>>,
-    address: usize,
+    key: FormKey,
     id: u32,
     layout: Layout,
     view: Mutex<View>,
@@ -58,39 +88,38 @@ pub(crate) struct WorldForm {
 
 // A lookup retains only the Rust state. No game callback runs under either
 // lock, so a handler may change the stack or release its own form.
-static FORMS: Mutex<BTreeMap<usize, Arc<WorldForm>>> = Mutex::new(BTreeMap::new());
+static FORMS: Mutex<BTreeMap<FormKey, Arc<WorldForm>>> = Mutex::new(BTreeMap::new());
 
 pub(crate) fn by_id(id: u32) -> Option<Arc<WorldForm>> {
     FORMS.lock().unwrap().values().find(|form| form.id == id).cloned()
 }
 
-pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
-    get_by_key(form as usize)
-}
-
-/// Form actions carry the registry key directly. No pointer is needed to retain the owner.
-pub(crate) fn get_by_key(key: usize) -> Option<Arc<WorldForm>> {
+pub(crate) fn get(key: FormKey) -> Option<Arc<WorldForm>> {
     FORMS.lock().unwrap().get(&key).cloned()
 }
 
-/// In production the registry only accepts allocations of the matching form type.
-/// Tests can use a token to exercise layout and stack operations without the game.
+pub(crate) fn get_by_key(word: usize) -> Option<Arc<WorldForm>> {
+    get(FormKey::from_word(word)?)
+}
+
 #[cfg(test)]
-pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
-    register_address(record.as_ptr() as usize, spec, None, None);
+pub(crate) fn register(spec: FormSpec) -> FormKey {
+    let key = FormKey::fresh();
+    register_form(key, spec, None, None);
+    key
 }
 
 pub(crate) fn register_hud(
     spec: FormSpec,
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-) -> *mut c_void {
+) -> FormKey {
     assert_eq!(spec.form_id, crate::iced_ui::FORM_MAIN_GAME);
-    let mut hud = Box::new(crate::hud::main_form_fields::RustMainGameForm::new(owner, session));
-    let form = core::ptr::from_mut(&mut *hud).cast::<c_void>();
-    crate::hud::main_form_fields::register_objects(form as usize);
-    register_address(form as usize, spec, Some(hud), None);
-    form
+    let hud = Box::new(crate::hud::main_form_fields::RustMainGameForm::new(owner, session));
+    let key = FormKey::fresh();
+    crate::hud::main_form_fields::register_objects(key.get());
+    register_form(key, spec, Some(hud), None);
+    key
 }
 
 pub(crate) fn group_owner(key: usize) -> Option<Arc<WorldForm>> {
@@ -107,25 +136,25 @@ pub(crate) fn group_owner(key: usize) -> Option<Arc<WorldForm>> {
         .cloned()
 }
 
-pub(crate) fn editor_owner(address: usize) -> Option<EditorCiv> {
-    get(address as *mut c_void)?.editor.clone()
+pub(crate) fn editor_owner(word: usize) -> Option<EditorCiv> {
+    get_by_key(word)?.editor.clone()
 }
 
-pub(crate) fn register_editor(editor: crate::civilization::EeGameCivFields) -> *mut c_void {
+pub(crate) fn register_editor(editor: crate::civilization::EeGameCivFields) -> FormKey {
     // The editor and its civilization share a stable identity for the builder.
     let owner = Arc::new(Mutex::new(editor));
-    let form = core::ptr::from_mut(&mut *owner.lock().unwrap()).cast::<c_void>();
-    register_address(
-        form as usize,
+    let key = FormKey::fresh();
+    register_form(
+        key,
         FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() },
         None,
         Some(owner),
     );
-    form
+    key
 }
 
-fn register_address(
-    address: usize,
+fn register_form(
+    key: FormKey,
     spec: FormSpec,
     hud: Option<Box<crate::hud::main_form_fields::RustMainGameForm>>,
     editor: Option<EditorCiv>,
@@ -133,18 +162,18 @@ fn register_address(
     let state = WorldForm {
         editor,
         hud,
-        address,
+        key,
         id: spec.form_id,
         layout: spec.layout,
         view: Mutex::new(View { music: spec.music, shadow: spec.use_tool_tips, ..View::default() }),
     };
-    let old = FORMS.lock().unwrap().insert(address, Arc::new(state));
+    let old = FORMS.lock().unwrap().insert(key, Arc::new(state));
     assert!(old.is_none(), "world form registered twice");
 }
 
 impl WorldForm {
-    pub(crate) fn address(&self) -> usize {
-        self.address
+    pub(crate) fn key(&self) -> FormKey {
+        self.key
     }
 
     /// A destroy callback may attempt to release its own form again.
@@ -154,11 +183,11 @@ impl WorldForm {
 
     /// A previous callback in a snapshot can unregister a later layer.
     pub(crate) fn registered(&self) -> bool {
-        FORMS.lock().unwrap().get(&self.address).is_some_and(|current| core::ptr::eq(self, current.as_ref()))
+        FORMS.lock().unwrap().contains_key(&self.key)
     }
 
     pub(crate) fn unregister(&self) {
-        let state = FORMS.lock().unwrap().remove(&self.address);
+        let state = FORMS.lock().unwrap().remove(&self.key);
         drop(state);
     }
 
@@ -248,20 +277,18 @@ mod tests {
     #[test]
     fn retained_editor_survives_unregistration_until_the_builder_closes() {
         let key = register_editor(Default::default());
-        let held = editor_owner(key as usize).unwrap();
+        let held = editor_owner(key.get()).unwrap();
         let weak = Arc::downgrade(&held);
         get(key).unwrap().unregister();
-        assert!(editor_owner(key as usize).is_none());
-        assert_eq!(core::ptr::from_mut(&mut *held.lock().unwrap()).cast::<c_void>(), key);
+        assert!(editor_owner(key.get()).is_none());
+        assert!(weak.upgrade().is_some());
         drop(held);
         assert!(weak.upgrade().is_none());
     }
 
     #[test]
     fn destroy_keeps_the_record_visible_but_claims_it_only_once() {
-        let mut token = 0u8;
-        let key = core::ptr::from_mut(&mut token).cast();
-        register(core::ptr::NonNull::from(&mut token), FormSpec { form_id: 303, ..Default::default() });
+        let key = register(FormSpec { form_id: 303, ..Default::default() });
         let form = get(key).unwrap();
         assert!(form.begin_destroy());
         assert!(!get(key).unwrap().begin_destroy());
@@ -271,9 +298,7 @@ mod tests {
 
     #[test]
     fn resizing_a_form_recomputes_its_bounds_and_preserves_its_view_state() {
-        let mut token = 0u8;
-        let key = core::ptr::from_mut(&mut token).cast();
-        register(core::ptr::NonNull::from(&mut token), FormSpec { form_id: 11, ..Default::default() });
+        let key = register(FormSpec { form_id: 11, ..Default::default() });
         let form = get(key).unwrap();
         assert_eq!(form.id(), 11);
         form.set_music(b"editor.mp3\0ignored");

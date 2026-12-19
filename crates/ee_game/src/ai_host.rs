@@ -1,7 +1,7 @@
 //! Game-side AI catalog and notifications. Simulation decisions
 //! and unit orders remain in ee_sim.
 
-use std::ffi::c_void;
+use ee_sim::ai::CpHandle;
 use std::sync::{mpsc, Mutex};
 
 #[cfg(not(test))]
@@ -42,24 +42,19 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
 /// idle, ee_ai_next_prepare logs it).
 pub fn engine_set(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    cp: *mut c_void,
+    cp: CpHandle,
     choice: u64,
     sim_world: &mut ee_sim::World,
 ) {
     let ai = entry_by_choice(choice).map_or(b"none".as_slice(), |e| e.id.as_slice());
-    next_state_set_ai(owner, ee_sim::ai::CpHandle::from_ptr(cp), ai, sim_world);
+    next_state_set_ai(owner, cp, ai, sim_world);
 }
 
 /// A computer player's AI for a scenario, a campaign or the editor's test: the seat starts its new AI with no state
 /// from the map it was saved in (a scenario file can carry the editor's previous test's state).
-pub fn engine_set_fresh(
-    owner: &crate::sim_world::WorldCell,
-    cp: *mut c_void,
-    choice: u64,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn engine_set_fresh(owner: &crate::sim_world::WorldCell, cp: CpHandle, choice: u64, sim_world: &mut ee_sim::World) {
     // the old AI's next state (its script and memory) and per-unit state are not the new AI's
-    crate::gamecpp::player_alloc::reset_scripts(owner, cp as u64, sim_world);
+    crate::gamecpp::player_alloc::reset_scripts(owner, cp, sim_world);
     engine_set(owner, cp, choice, sim_world);
 }
 

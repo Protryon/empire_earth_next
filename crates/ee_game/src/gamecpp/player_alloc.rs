@@ -37,8 +37,12 @@ fn retire(
     }
 }
 
-pub(crate) fn reset_scripts(owner: &crate::sim_world::WorldCell, player: u64, sim_world: &mut ee_sim::World) {
-    drop(retire(owner, PlayerRetirement::reset_scripts(player), sim_world));
+pub(crate) fn reset_scripts(
+    owner: &crate::sim_world::WorldCell,
+    player: ee_sim::ai::CpHandle,
+    sim_world: &mut ee_sim::World,
+) {
+    drop(retire(owner, PlayerRetirement::reset_scripts(player.player_handle()), sim_world));
 }
 
 #[cfg(not(test))]
@@ -106,7 +110,8 @@ fn script_reset_keeps_the_staged_player_and_controller_registered() {
         let world = &mut *sim_world;
         world.register_unplaced_player(Box::new(ee_sim::world::Player::new_computer()))
     };
-    reset_scripts(&owner, player, sim_world);
+    let cp = ee_sim::ai::CpHandle::resolve(sim_world, player).unwrap();
+    reset_scripts(&owner, cp, sim_world);
     ({
         let world = &*sim_world;
         assert!(world.player_by_handle(player).unwrap().computer().is_some())

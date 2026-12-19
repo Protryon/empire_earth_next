@@ -40,7 +40,6 @@ use ee_sim::geom::graphic_store::{
 };
 /// A song shared by the epoch catalog and the music thread. The media kind
 /// stays first so an EEMedia handle also identifies this song.
-#[repr(C)]
 pub(crate) struct EeGameMusicObject {
     media_kind: usize,
     pub(crate) fields: ee_data::tables::EeDataMusicFields,

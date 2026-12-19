@@ -3,7 +3,7 @@
 //! share the numeric form operations and model adapters here.
 
 use crate::iced_ui::custom_campaign::{CTL_CAMPAIGN_LIST, FORM_CUSTOM_CAMPAIGN};
-use core::ffi::c_void;
+use crate::ui_runtime::world_form::FormKey;
 use std::sync::Mutex;
 
 use crate::menu::menus::*;
@@ -15,8 +15,8 @@ pub(crate) static MENUS: Mutex<Menus> = Mutex::new(Menus {
     first_scenarios: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
 });
 
-/// The event's form and entity (`UIForm*`, `UIEntity*`).
-pub(crate) struct Form(pub(crate) *mut c_void, pub(crate) *mut c_void);
+/// Model-backed menus have no world form.
+pub(crate) struct Form(pub(crate) Option<FormKey>);
 
 /// The toolkit's list trigger that fires when the selection changes (`kListSelectionChanged`).
 const TRIGGER_SELECTION_CHANGED: u32 = 0x3eb;
@@ -199,7 +199,7 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
 /// The form of a model-backed screen that a call on "the event's form" names when the host has no form: the screen
 /// pushed last (its open's, its controls' events'), if there is one.
 fn event_form(host: &Form) -> Option<u32> {
-    if host.0.is_null() {
+    if host.0.is_none() {
         crate::iced_ui::nav_event_form()
     } else {
         None
@@ -236,7 +236,11 @@ impl ControlAnswer {
 impl Form {
     /// Host for menu events whose controls and state live on the navigation stack.
     pub(crate) fn model() -> Self {
-        Self(core::ptr::null_mut(), core::ptr::null_mut())
+        Self(None)
+    }
+
+    pub(crate) fn word(&self) -> usize {
+        FormKey::word(self.0)
     }
 
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
@@ -244,7 +248,7 @@ impl Form {
             crate::lobby::lobby_form_ffi::set_open_event(b);
             return 0;
         }
-        if self.0.is_null() {
+        if self.0.is_none() {
             use crate::menu::main_game_options::{
                 EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
             };
@@ -333,7 +337,7 @@ impl Form {
     /// A text, `None` when the host says it is missing (`usize::MAX`).
     pub(crate) fn get_checked(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         // no form: a model-backed screen's edit box (the chat input's line)
-        if self.0.is_null() && which == EE_SCREENS_TEXT_EDIT {
+        if self.0.is_none() && which == EE_SCREENS_TEXT_EDIT {
             if let Some(form) = crate::iced_ui::nav_top_form() {
                 return Some(control_call(form, arg, ControlCall::EditText).text());
             }
@@ -362,12 +366,12 @@ impl Form {
             return Some(t);
         }
         if let Some(t) =
-            crate::ui_host::game_texts::text(&mut crate::ui_host::game_cpp::Ffi, self.0 as usize, which, arg, sim_world)
+            crate::ui_host::game_texts::text(&mut crate::ui_host::game_cpp::Ffi, self.word(), which, arg, sim_world)
         {
             return t;
         }
         // (the original C++ host's cases are texts_calls.rs'; a text that is none of them is empty)
-        crate::ui_host::texts_calls::text(&mut crate::ui_host::game_cpp::Ffi, self.0 as usize, which, arg, sim_world)
+        crate::ui_host::texts_calls::text(&mut crate::ui_host::game_cpp::Ffi, self.word(), which, arg, sim_world)
             .unwrap_or(Some(Vec::new()))
     }
     pub(crate) fn get(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
@@ -381,7 +385,7 @@ impl Form {
         if which == crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
             return control_call(crate::iced_ui::FORM_PAUSE_MENU, arg, ControlCall::SetLabel(text)).value();
         }
-        if self.0.is_null() && which == EE_SCREENS_TEXT_LABEL {
+        if self.0.is_none() && which == EE_SCREENS_TEXT_LABEL {
             if let Some(form) = crate::iced_ui::nav_top_form() {
                 return control_call(form, arg, ControlCall::SetLabel(text)).value();
             }
@@ -421,7 +425,7 @@ impl Form {
         }
         if let Some(r) = crate::ui_host::game_texts::put(
             &mut crate::ui_host::game_cpp::Ffi,
-            self.0 as usize,
+            self.word(),
             which,
             arg,
             text,
@@ -430,15 +434,8 @@ impl Form {
         ) {
             return r;
         }
-        crate::ui_host::texts_calls::put(
-            &mut crate::ui_host::game_cpp::Ffi,
-            self.0 as usize,
-            which,
-            arg,
-            text,
-            sim_world,
-        )
-        .unwrap_or(0)
+        crate::ui_host::texts_calls::put(&mut crate::ui_host::game_cpp::Ffi, self.word(), which, arg, text, sim_world)
+            .unwrap_or(0)
     }
 }
 
@@ -631,9 +628,9 @@ impl MenuHost for Form {
     }
 }
 
-/// `EEScreenEvent::ProcessEvent`: the screen event `event` on `form` (`UIForm*`) from `entity`; `kErrorOK` (0).
-pub fn ee_screens_event(event: u32, form: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
-    let mut host = Form(form as *mut c_void, entity as *mut c_void);
+/// Dispatch a screen event on the retained world form or a model-backed menu.
+pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
+    let mut host = Form(form);
     // (first: its posted loads' codes carry a slot in bits 16..23)
     if let Some(result) = crate::civilization::civ_choice_ffi::dispatch(event, sim_world) {
         return result;
@@ -641,7 +638,7 @@ pub fn ee_screens_event(event: u32, form: usize, entity: usize, sim_world: &mut 
     if let Some(result) = crate::menu::campaign_editor_ffi::dispatch(event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world) {
+    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(host.word(), event, sim_world) {
         return result;
     }
     if let Some(result) = crate::menu::splash_ffi::dispatch(&mut host, event, sim_world) {

@@ -119,9 +119,11 @@ pub(super) fn capture_condition(
     input: &crate::combat::goals::EeCombatConditionIn,
     output: &crate::combat::goals::EeCombatConditionOut,
 ) {
-    let mut data = Vec::with_capacity(std::mem::size_of_val(input) + std::mem::size_of_val(output));
-    data.extend_from_slice(&crate::combat::captured::bytes_of(input));
-    data.extend_from_slice(&crate::combat::captured::bytes_of(output));
+    use super::capture::Plain;
+    use super::goals::{EeCombatConditionIn, EeCombatConditionOut};
+    let mut data = Vec::with_capacity(EeCombatConditionIn::WIRE_SIZE + EeCombatConditionOut::WIRE_SIZE);
+    input.write_le(&mut data);
+    output.write_le(&mut data);
     owner.fold_combat(EE_COMBAT_FOLD_CONDITION, &data);
 }
 

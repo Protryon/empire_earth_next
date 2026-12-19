@@ -115,7 +115,10 @@ pub use runtime::{draw_frame, FrameLeftovers};
 #[cfg(test)]
 use std::collections::BTreeSet;
 
-use crate::ui_runtime::{world_form::Slot, world_stack, world_stack::Handle as Cpp};
+use crate::ui_runtime::{
+    world_form::{FormKey, Slot},
+    world_stack,
+};
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
 
@@ -497,7 +500,7 @@ pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
 /// A model-backed screen can be opened before it is on the stack. Only world
 /// forms depend on an allocated manager entry.
 pub(crate) fn form_available(id: u32) -> bool {
-    nav::model_backed(id).is_some() || (creates_toolkit_form(id) && !world_stack::form_by_id(id).is_null())
+    nav::model_backed(id).is_some() || (creates_toolkit_form(id) && world_stack::form_by_id(id).is_some())
 }
 
 /// Navigate by screen ID. A swap removes exactly one layer, even when it crosses
@@ -531,7 +534,7 @@ pub(crate) fn current_form_is(id: u32) -> bool {
         return top == id;
     }
     // World-form lookups preserve the legacy equality of two absent handles.
-    creates_toolkit_form(id) && world_stack::current_form_ptr() == world_stack::form_by_id(id)
+    creates_toolkit_form(id) && world_stack::current_key() == world_stack::form_by_id(id)
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
@@ -625,7 +628,7 @@ pub(crate) fn nav_press(control: u32, sim_world: &mut ee_sim::World) -> bool {
 #[cfg(not(test))]
 fn game_state(sim_world: &mut ee_sim::World) -> nav::GameState {
     use crate::menu::save_load::{EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_SCREEN_ACTIVE};
-    let mut host = crate::menu::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    let mut host = crate::menu::menus_ffi::Form::model();
     nav::GameState {
         screen_active: host.op(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0, 0, sim_world) != 0,
         in_editor: host.op(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0, 0, sim_world) != 0,
@@ -867,7 +870,7 @@ fn pop_screen(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
             #[cfg(not(test))]
             if screen == ScreenId::ScenarioIntro {
                 // its close event: the briefing's blinking and sound stopped, the backdrop dropped
-                let mut host = crate::menu::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+                let mut host = crate::menu::menus_ffi::Form::model();
                 crate::menu::scenario_screens_ffi::dispatch(
                     &mut host,
                     crate::menu::scenario_screens::EE_SCREENS_SI_CLOSE,
@@ -1122,7 +1125,7 @@ pub(crate) fn nav_drawn(form: u32) -> bool {
 }
 
 /// A loading overlay gives way to a new world. With no overlay, replace the current world.
-pub(crate) fn swap_toolkit_form(form: Cpp, sim_world: &mut ee_sim::World) {
+pub(crate) fn swap_toolkit_form(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     if nav_pop_swapped(sim_world) {
         world_stack::push(form, sim_world);
     } else {
@@ -1189,9 +1192,8 @@ fn hud_mouseover(m: &mailbox::Mailbox, point: Point) -> Option<i64> {
 
 #[cfg(not(test))]
 /// The top form and its id (0 when there is none).
-fn top_form() -> (Cpp, u32) {
-    world_stack::current()
-        .map_or((std::ptr::null_mut(), 0), |form| (core::ptr::with_exposed_provenance_mut(form.address()), form.id()))
+fn top_form() -> (Option<FormKey>, u32) {
+    world_stack::current().map_or((None, 0), |form| (Some(form.key()), form.id()))
 }
 
 /// The UI thread, before each window event: the iced screens up (and the forms the toolkit draws), each new one's
@@ -1247,11 +1249,11 @@ fn pump_pass(sim_world: &mut ee_sim::World) {
             }
         });
         // The stack already contains each visible form above the HUD in draw order. Only
-        // toolkit forms have a clipping rectangle. Model-backed dialogs supply a null form.
+        // toolkit forms have a clipping rectangle. Model-backed dialogs supply no form key.
         if let Some(hud) = ids.iter().position(|&id| id == ScreenId::Hud) {
             let covers = stack[hud + 1..]
                 .iter()
-                .filter_map(|&(_, form)| crate::ui_runtime::world_form::get(form).map(|f| f.rectangle()))
+                .filter_map(|&(_, form)| form.and_then(crate::ui_runtime::world_form::get).map(|f| f.rectangle()))
                 .map(|r| [r.left, r.top, r.right, r.bottom])
                 .collect();
             mailbox(|m| m.hud.covering_rects = covers);
@@ -1308,13 +1310,13 @@ fn pump_pass(sim_world: &mut ee_sim::World) {
 
 /// The toolkit id of `form` (0 for none).
 #[cfg(not(test))]
-fn form_id_of(form: Cpp) -> u32 {
-    crate::ui_runtime::world_form::get(form).map_or(0, |f| f.id())
+fn form_id_of(form: Option<FormKey>) -> u32 {
+    form.and_then(crate::ui_runtime::world_form::get).map_or(0, |f| f.id())
 }
 
 /// Visible layers, bottom first. Lobby layers replace the underlying world forms.
 #[cfg(not(test))]
-fn iced_stack() -> Vec<(ScreenId, Cpp)> {
+fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
     if let Some(lobby) = lobby_screens::lobby_screens() {
         let (top, _) = top_form();
         return lobby.into_iter().map(|screen| (screen, top)).collect();
@@ -1329,19 +1331,18 @@ fn iced_stack() -> Vec<(ScreenId, Cpp)> {
         let id = form.id();
         toolkit.push(id);
         if shown {
-            visible.push((id, core::ptr::with_exposed_provenance_mut(form.address()), index));
+            visible.push((id, Some(form.key()), index));
         }
     }
     let layers = visible_layers(&visible, |&(id, _, _)| screen_for(id));
-    let toolkit_iced: Vec<(ScreenId, Cpp, usize)> =
+    let toolkit_iced: Vec<(ScreenId, Option<FormKey>, usize)> =
         layers.into_iter().map(|(screen, (_, form, index))| (screen, form, index)).collect();
-    // the model-backed screens drawn, each under the toolkit's forms stacked over it: no toolkit form (a null one;
-    // their hosts reach the manager without it)
+    // Model-backed screens are interleaved with the world stack and have no form key.
     let drawn = mailbox(|m| {
         m.nav.prune(&toolkit);
         m.nav.drawn(&toolkit)
     });
-    nav::merge(&toolkit_iced, &drawn, std::ptr::null_mut())
+    nav::merge(&toolkit_iced, &drawn, None)
 }
 
 /// The active scenario editor tab selects the shell, a sub-dialog, or the trigger page.

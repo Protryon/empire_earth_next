@@ -1,16 +1,4 @@
-//! The trigger tab's host ops that were C++ statement sequences (the scenario editor lane's round 4): the effect and
-//! condition screens' generic host (`ee_screenscpp_seet` / `ee_screenscpp_sect`, Scenario Editor/EESETSEffect.cpp:
-//! `SeetOp`'s sequences, the entry, its texts and objects, the scenario's lists, the place fills, the tech names and
-//! their sort), the object screen's (`ee_screenscpp_seob`, EESETSObject.cpp), the trigger screen's
-//! (`ee_screenscpp_setr`, EESETSTrigger.cpp, and `EESETriggerJump`), the trigger tab's (`ee_screenscpp_sets`,
-//! EESETriggerScreen.cpp), the area screen's (`ee_screenscpp_sear`, EESETSArea.cpp) and the instructions tab's
-//! (`ee_screenscpp_sein`, EESEInstructions.cpp); composed here of single C++ statements in the C++'s order.
-//!
-//! The statements are numbered once for the family (one C++ statement host per file: `ee_screenscpp_seetx` 0..199,
-//! `_seobx` 200.., `_setrx` 300.., `_setsx` 400.., `_searx` 500.., `_seinx` 600..). The live adapter
-//! (`editor_trigx_ffi.rs`) handles the model updates. Text is borrowed for one statement and object results
-//! return through a separate field, independent of the scalar operands.
-
+//! Shared statement sequences for object, trigger and area editing.
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
@@ -18,7 +6,6 @@ use ee_sim::scenario::fields::EeScenarioObjectFields;
 use ee_sim::scenario::lists::*;
 
 use crate::editor::editor_area::*;
-use crate::editor::editor_effects::*;
 use crate::editor::editor_object::*;
 use crate::editor::editor_trigger::*;
 
@@ -28,7 +15,6 @@ pub struct Statement<'a> {
     pub args: [usize; 3],
     pub input: &'a [u8],
     pub output: &'a mut [u8],
-    pub ids: &'a [u32],
     pub object: usize,
 }
 
@@ -53,28 +39,8 @@ pub type Trgx<'a> = dyn FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32;
 pub const EE_SCREENS_SEETX_OBJECT: u32 = 29;
 pub const EE_SCREENS_SEETX_OBJECT_NAME: u32 = 30;
 pub const EE_SCREENS_SEETX_TRIGGER: u32 = 31;
-pub const EE_SCREENS_SEETX_TRIGGER_NAME: u32 = 32;
-/// Calamity class i0 (found), its `mID`, `mNameID`; graphic effect i0 (found), its `mIsScenarioListed == true`,
-/// `mID`, `mNameStringId`.
-pub const EE_SCREENS_SEETX_CALAMITY: u32 = 33;
-pub const EE_SCREENS_SEETX_CALAMITY_ID: u32 = 34;
-pub const EE_SCREENS_SEETX_CALAMITY_NAME: u32 = 35;
-/// `gCPBehaviors[i0]`'s field `EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_*`.
-pub const EE_SCREENS_SEETX_BEHAVIOR: u32 = 40;
 /// The editor form's `TriggerCall(i0)`.
 pub const EE_SCREENS_SEETX_TRIGGER_CALL: u32 = 68;
-/// The scenario's effect i0 (found, its packed store id); the condition's. (71 and 73, an entry's record, went: the
-/// screens read it in the scenario store by id)
-pub const EE_SCREENS_SEETX_EFFECT_ENTRY: u32 = 70;
-pub const EE_SCREENS_SEETX_CONDITION_ENTRY: u32 = 72;
-/// The effect p0's text (`EE_SCREENS_SEETX_EFFECT_TEXT + k`, k 0..5: mNewName, mMessage, mFileName, mDescription,
-/// mText, mName) and its setter (`_SET_EFFECT_TEXT + k`); the condition's (k 0..2: mChatText, mText, mName).
-pub const EE_SCREENS_SEETX_EFFECT_TEXT: u32 = 74;
-pub const EE_SCREENS_SEETX_SET_EFFECT_TEXT: u32 = 80;
-pub const EE_SCREENS_SEETX_CONDITION_TEXT: u32 = 86;
-pub const EE_SCREENS_SEETX_SET_CONDITION_TEXT: u32 = 89;
-/// The effect p0's `mObjects.assign(p1, p1 + i0)`.
-pub const EE_SCREENS_SEETX_SET_OBJECTS: u32 = 92;
 /// The scenario's list i0: `SortList`, `MoveEntry(i1, i2 != 0)`, `DeleteEntry(i1)`, `DuplicateEntry(i1)`,
 /// `NewEntry`.
 pub const EE_SCREENS_SEETX_SM_SORT: u32 = 93;
@@ -282,11 +248,6 @@ fn string(x: &mut Trgx, id: i32) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// The language string `id` into a fresh text (empty when there is none).
-fn string_new(x: &mut Trgx, id: i32) -> Vec<u8> {
-    string(x, id).unwrap_or_default()
-}
-
 /// `text` as the C++ `sprintf` text pointer took it (up to its first NUL).
 fn c_str(t: &[u8]) -> &[u8] {
     &t[..t.iter().position(|&b| b == 0).unwrap_or(t.len())]
@@ -308,121 +269,6 @@ fn entry_list(x: &mut Trgx, list: ScenarioElementKind, op: i32, entry: i32) {
 /// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
 pub fn mbs_less(a: &[u8], b: &[u8]) -> bool {
     ee_base::plat_core::utf8::compare(c_str(a), c_str(b)) < 0
-}
-
-// ----------------------------------------------------------------- the effect and condition screens' generic host
-
-/// Compose a condition or effect request over the scenario records.
-pub fn seet(
-    x: &mut Trgx,
-    condition: bool,
-    op: u32,
-    call: &mut Statement<'_>,
-    i: &mut [i32; 4],
-    _f: &mut [f32; 4],
-) -> Option<i32> {
-    let p = call.args;
-    Some(match op {
-        EE_SCREENS_SEET_OP_FORMAT_NUMBER => {
-            use crate::gamecpp::scenario_text::{c_printf, PrintArg};
-            let format = string_new(x, i[2]);
-            let mut text = c_printf(c_str(&format), &[PrintArg::Number(i64::from(i[3]))]);
-            text.truncate(511); // The editor's 512-byte label buffer included its terminator.
-            call.write(&text)
-        }
-        EE_SCREENS_SEET_OP_OBJECT_NAME | EE_SCREENS_SEET_OP_TRIGGER_NAME => {
-            let (get, name) = if op == EE_SCREENS_SEET_OP_OBJECT_NAME {
-                (EE_SCREENS_SEETX_OBJECT, EE_SCREENS_SEETX_OBJECT_NAME)
-            } else {
-                (EE_SCREENS_SEETX_TRIGGER, EE_SCREENS_SEETX_TRIGGER_NAME)
-            };
-            let o = find(x, get, 0, 0, [i[2], 0, 0, 0]);
-            if o == 0 {
-                -1
-            } else {
-                let t = text(x, name, o, 0, [0; 3]);
-                call.write(&t)
-            }
-        }
-        EE_SCREENS_SEET_OP_CALAMITY => {
-            let c = find(x, EE_SCREENS_SEETX_CALAMITY, 0, 0, [i[2], 0, 0, 0]);
-            if c == 0 {
-                return Some(0);
-            }
-            i[2] = st(x, EE_SCREENS_SEETX_CALAMITY_ID, [c, 0, 0], [0; 4]);
-            i[3] = st(x, EE_SCREENS_SEETX_CALAMITY_NAME, [c, 0, 0], [0; 4]);
-            1
-        }
-        EE_SCREENS_SEET_OP_BEHAVIOR => {
-            // (an unknown field: the scale, the C++'s default)
-            let field = if (EE_SCREENS_SEET_B_SETTABLE..=EE_SCREENS_SEET_B_FLOAT_SCALE).contains(&i[3]) {
-                i[3]
-            } else {
-                EE_SCREENS_SEET_B_FLOAT_SCALE
-            };
-            st(x, EE_SCREENS_SEETX_BEHAVIOR + field as u32, [0; 3], [i[2], 0, 0, 0])
-        }
-        EE_SCREENS_SEET_OP_TSCREEN => {
-            let what = match i[2] {
-                EE_SCREENS_SEET_TS_HIDE_TEXT => SETS_HIDE_TEXT,
-                EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT => SETS_SHOW_ALPHA_SORT,
-                _ => SETS_SHOW_TEXT,
-            };
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [what, 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SEET_OP_TEXT_BOX => {
-            let t = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
-            call.write(&t)
-        }
-        // ---- the entry's ops (ee_screenscpp_seet's and ee_screenscpp_sect's own)
-        EE_SCREENS_SEET_OP_ENTRY => {
-            let get = if condition { EE_SCREENS_SEETX_CONDITION_ENTRY } else { EE_SCREENS_SEETX_EFFECT_ENTRY };
-            let e = find(x, get, 0, 0, [i[2], 0, 0, 0]);
-            call.found(e)
-        }
-        EE_SCREENS_SEET_OP_LIST => {
-            let list = if condition { ScenarioElementKind::Conditions } else { ScenarioElementKind::Effects };
-            entry_list(x, list, i[2], i[3]);
-            0
-        }
-        EE_SCREENS_SEET_OP_EFFECT_TEXT | EE_SCREENS_SEET_OP_SET_EFFECT_TEXT => {
-            let field = if condition {
-                match i[2] {
-                    EE_SCREENS_SEET_S_CHAT => 0,
-                    EE_SCREENS_SEET_S_TEXT => 1,
-                    _ => 2,
-                }
-            } else {
-                match i[2] {
-                    EE_SCREENS_SEET_S_NEW_NAME => 0,
-                    EE_SCREENS_SEET_S_MESSAGE => 1,
-                    EE_SCREENS_SEET_S_FILE_NAME => 2,
-                    EE_SCREENS_SEET_S_DESCRIPTION => 3,
-                    EE_SCREENS_SEET_S_TEXT => 4,
-                    _ => 5,
-                }
-            };
-            let (get, set) = if condition {
-                (EE_SCREENS_SEETX_CONDITION_TEXT, EE_SCREENS_SEETX_SET_CONDITION_TEXT)
-            } else {
-                (EE_SCREENS_SEETX_EFFECT_TEXT, EE_SCREENS_SEETX_SET_EFFECT_TEXT)
-            };
-            if op == EE_SCREENS_SEET_OP_EFFECT_TEXT {
-                let t = text(x, get + field, p[1], 0, [0; 3]);
-                call.write(&t)
-            } else {
-                put(x, set + field, p[1], call.input, [0; 3]);
-                0
-            }
-        }
-        EE_SCREENS_SEET_OP_SET_OBJECTS if !condition => {
-            let mut request = Statement { args: [p[1], 0, 0], ids: call.ids, ..Default::default() };
-            x(EE_SCREENS_SEETX_SET_OBJECTS, &mut request, &mut [call.ids.len() as i32, 0, 0, 0], &mut [0.0; 4]);
-            0
-        }
-        _ => return None,
-    })
 }
 
 // --------------------------------------------------------------------------------------- the object screen's host

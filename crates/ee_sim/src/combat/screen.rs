@@ -14,7 +14,6 @@ pub const EE_COMBAT_SCREEN_KIND_NEAR_OLD: i32 = 1;
 
 /// A screen's test (the capture's CBFS layout). `read` and `distance` are the screen's: whether it asked the host,
 /// and the answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatScreenIn {
     /// `EE_COMBAT_SCREEN_KIND_*`
@@ -28,7 +27,6 @@ pub struct EeCombatScreenIn {
 }
 
 /// `EEGetHitDistanceSquared`'s points (the capture's CBHD layout).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatHitDistanceIn {
     /// the unit's position

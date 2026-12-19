@@ -247,7 +247,7 @@ struct Militia {
 /// Compare both forces under the same borrow as the cooldown reservation.
 /// Keep the original unit order, including ties, until orders can run.
 fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attacking: &mut Scan) -> Option<Militia> {
-    let me = g.me_ptr;
+    let me = g.me_handle;
     let (x, y) = xy(citizen);
     let mut raiders = Vec::new();
     let (mut raider_hp, mut raider_attack) = (0.0f32, 0.0f32);
@@ -636,7 +636,7 @@ pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Op
     if zones == 0 {
         return None;
     }
-    let me = g.me_ptr;
+    let me = g.me_handle;
     let home = g.town_tile()?;
     let mut cursor = Scan::new(&g.me);
     let mut run = Vec::new();

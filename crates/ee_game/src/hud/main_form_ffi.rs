@@ -2,7 +2,7 @@
 //! (`User Interface Thread/EEUIFMainGame.cpp`): `call` is its record of one call (the form, the picked unit, the
 //! held text, the chat line's colour, name, text and flags, the dialog message).
 
-use core::ffi::c_void;
+use crate::ui_runtime::world_form::FormKey;
 
 use crate::hud::hud_direct::FormCallHead;
 use crate::ui_host::ui14a_direct::with_form_call;
@@ -125,10 +125,10 @@ pub(crate) fn lifecycle(
 ) -> isize {
     use crate::ui_runtime::world_form::Slot;
     if slot == Slot::Destroy {
-        crate::hud::hud_bodies_ffi::ee_screens_mfb_destroy(world.address());
+        crate::hud::hud_bodies_ffi::ee_screens_mfb_destroy(world.key().get());
         return 0;
     }
-    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), world.address(), |call| {
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), world.key().get(), |call| {
         let mut host = Host(call);
         match slot {
             Slot::Activate => main_form::activate(&mut host, sim_world),
@@ -161,9 +161,9 @@ pub fn ee_screens_main_form_show_information(call: &mut FormCallHead, sim_world:
     main_form::show_information(&mut Host(call), sim_world);
 }
 
-pub(crate) fn construct(form: *mut c_void, sim_world: &mut ee_sim::World) {
+pub(crate) fn construct(form: FormKey, sim_world: &mut ee_sim::World) {
     crate::input::camera_ffi::reset_grab(crate::input::camera::View::Game);
-    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form.expose_provenance(), |call| {
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form.get(), |call| {
         main_form::construct(&mut Host(call), sim_world)
     });
 }
@@ -186,7 +186,7 @@ pub(crate) fn update_input(
     sim_world: &mut ee_sim::World,
 ) {
     use crate::ui_runtime::ui_helpers::WorldInput;
-    let form = world.address();
+    let form = world.key().get();
     with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| match pass {
         WorldInput::Keyboard => {
             let mode = crate::hud::main_form_fields::with_fields(form, |record| {

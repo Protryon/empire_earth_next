@@ -311,7 +311,6 @@ pub const EE_SCREENS_MF_HIDDEN: i64 = 0;
 pub const EE_SCREENS_MF_SHOWN: i64 = 1;
 
 /// The host's in/out values of one op.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensMainFormIo {
     pub f: [f32; 4],

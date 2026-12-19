@@ -4,6 +4,7 @@
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+use crate::astar::cm_query::PathRegion;
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
     can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
@@ -285,8 +286,8 @@ pub(super) trait DockTerrain: SearchTerrain {
         thin: bool,
     ) -> Vec<Tile>;
     fn open_water_tile(&mut self, mesh: [u32; 2], shore: Tile) -> bool;
-    fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16;
-    fn clear_channel(&mut self, tiles: &[Tile], kind: i32) -> bool;
+    fn footprint_continent(&mut self, complex: u64, kind: PathRegion) -> u16;
+    fn clear_channel(&mut self, tiles: &[Tile], kind: PathRegion) -> bool;
 }
 
 /// `EEGetFanTiles` (0x24b3ed): the tile lines from the centre's tile out to `radius` at `steps + 1` angles from `from`
@@ -381,7 +382,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
     let complex = actor.0.complex;
     let mut found = false;
     let mut count = 0;
-    let kind = if facing_only { 1 } else { 3 };
+    let kind = if facing_only { PathRegion::WaterBody } else { PathRegion::Space };
     let offset = me.class().tile_size().max(1) as f32 * 0.5;
     let (mut x, mut y) = (me.tile_x() as f32 + offset, me.tile_y() as f32 + offset);
     if !facing_only {
@@ -431,7 +432,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
     };
     let end = yaw + TWO_PI;
     let continent =
-        if !facing_only { h.continent_of(floor(x), floor(y), kind) } else { h.footprint_continent(complex, kind) };
+        if !facing_only { h.continent_of([floor(x), floor(y)], kind) } else { h.footprint_continent(complex, kind) };
     let mut own = Vec::new();
     'search: loop {
         if !((count as f32) < 5.0) {
@@ -445,7 +446,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
             let reach = distance + half;
             let end_x = lrintf(reach * cos + x);
             let end_y = lrintf(reach * sin + y);
-            let here = h.continent_of(floor(m.m[0][3]), floor(m.m[1][3]), kind);
+            let here = h.continent_of([floor(m.m[0][3]), floor(m.m[1][3])], kind);
             let mut line = h.dock_line(&capture, [floor(x), floor(y)], [end_x, end_y], true);
             crate::units::uu::footprint_from(h, me, &mut own);
             line.retain(|t| !own.contains(t));

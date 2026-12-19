@@ -427,7 +427,7 @@ pub(super) fn apply_selection(
 ) {
     let local = input.recall().and_then(|recall| {
         let pl = player_by_slot(i64::from(recall.slot), sim_world);
-        let form = crate::ui_runtime::ui_objects::main_game_form() as usize;
+        let form = crate::ui_runtime::ui_objects::main_game_word();
         let panel = crate::hud::main_form_fields::main_group_key(form);
         (pl != 0 && recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
             pl,
@@ -532,23 +532,23 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         return;
     };
     let Ok(difficulty) = u8::try_from(get_i32(m, 3)) else { return };
-    let Some((player, difficulty_id, old)) = (|world: &mut ee_sim::World| {
+    let Some((cp, difficulty_id, old)) = (|world: &mut ee_sim::World| {
         let name_id = world.data().rules.game_options.difficulties.get(usize::from(difficulty))?.name_id;
-        let player = ee_sim::world::WorldView::from_world(world)?.player(id)?.handle();
-        let old = ee_sim::ai::next_game::engine_ai_of(world.player_by_handle(player).filter(|p| p.is_computer())?);
-        ee_sim::cp::difficulty::set_in(world, player, Some(difficulty));
-        Some((player, name_id, old))
+        let seat = ee_sim::world::WorldView::from_world(world)?.player(id)?.player();
+        if !seat.is_computer() {
+            return None;
+        }
+        let cp = ee_sim::ai::CpHandle::for_player(seat)?;
+        let old = ee_sim::ai::next_game::engine_ai_of(seat);
+        ee_sim::cp::difficulty::set_in(world, cp.player_handle(), Some(difficulty));
+        Some((cp, name_id, old))
     })(sim_world) else {
         return;
     };
+    let player = cp.player_handle();
     let switched = !old.is_empty() && old != ai.id;
     if switched {
-        crate::ai_host::engine_set_fresh(
-            owner,
-            std::ptr::with_exposed_provenance_mut(player as usize),
-            choice,
-            sim_world,
-        );
+        crate::ai_host::engine_set_fresh(owner, cp, choice, sim_world);
         crate::ai_host::engine_log(
             &sim_world.shared.log,
             &format!(
@@ -563,7 +563,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         res(&s, id);
         wstr::bytes(s.0)
     };
-    let civilization = crate::civilization::profile::Text::Civilization.read(player as u64, sim_world);
+    let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
     let player_name =
         if civilization.is_empty() { crate::gamecpp::player_name(player as P, sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));

@@ -571,7 +571,7 @@ fn reload_saved_game(
     super::state::clear(owner, state, sim_world);
     let Some(launch) = load_state(state, file, sim_world, world_cell) else { return PS_NOT_LOADED };
     if crate::gamecpp::records::state_record(st).mIsLoadedGame {
-        if !crate::ui_runtime::ui_objects::editor_form().is_null() {
+        if crate::ui_runtime::ui_objects::editor_form().is_some() {
             super::ui_editor_clear_selection(sim_world);
         }
         let queue = owner.shared().preload.clone();
@@ -917,20 +917,20 @@ fn restore_persistents(
             i += 1;
             continue;
         }
-        // (a chunk of each tag is of its kind: the helpers' tag is their kind)
+        use super::persistent::ChunkKind;
         let c = item;
-        match super::persistent::tag_of(item) as i64 {
-            PS_TAG_CHECKSUM => {
+        match ChunkKind::of(item) {
+            Some(ChunkKind::Checksum) => {
                 // `st->mChecksum = *chunk` (ESChecksum's operator=)
                 // (the chunk owns its set: never the state's)
                 let set = super::persistent::with_checksum(c, |src| src.clone());
                 super::records::edit_state_checksum(st, |dst| dst.clone_from(&set));
             }
-            PS_TAG_SEED => {
+            Some(ChunkKind::Seed) => {
                 let value = super::persistent::seed_value(c) as i32;
                 crate::gamecpp::records::edit_state(st, |r| r.mRandomSeed = value)
             }
-            PS_TAG_EFFECTS => {
+            Some(ChunkKind::Object(ObjectKind::Effects)) => {
                 let manager = super::persistent::chunk_object(c);
                 let old = crate::gamecpp::records::state_record(st).mEffectManager as P;
                 replace_restorable(
@@ -947,7 +947,7 @@ fn restore_persistents(
                 );
                 super::persistent::chunk_unown(c);
             }
-            PS_TAG_CAMERA => {
+            Some(ChunkKind::Camera) => {
                 if crate::gamecpp::records::state_record(st).mMinorVersion > 0x42 {
                     {
                         let value = super::persistent::camera_value(c);
@@ -957,7 +957,7 @@ fn restore_persistents(
                     default_map_center(state, sim_world);
                 }
             }
-            PS_TAG_MAP => {
+            Some(ChunkKind::Object(ObjectKind::Map)) => {
                 super::app_direct_ops::st_delete_map(
                     owner,
                     crate::gamecpp::records::state_record(st).mMap as P,
@@ -969,15 +969,17 @@ fn restore_persistents(
                 };
                 super::persistent::chunk_unown(c);
             }
-            PS_TAG_PLAYERS => {
+            Some(ChunkKind::Players) => {
                 restore_players(state, c, sim_world);
             }
-            PS_TAG_WORLD => teams = super::persist_world::restore_world(super::persistent::take_world(c), state),
-            PS_TAG_SCENARIO => {
+            Some(ChunkKind::World) => {
+                teams = super::persist_world::restore_world(super::persistent::take_world(c), state)
+            }
+            Some(ChunkKind::Object(ObjectKind::Scenario)) => {
                 set_scenario(owner, state, super::persistent::chunk_object(c), sim_world);
                 super::persistent::chunk_unown(c);
             }
-            PS_TAG_CALAMITIES => {
+            Some(ChunkKind::Calamities) => {
                 let old = crate::gamecpp::records::state_record(st).mCalamityHelper as P;
                 replace_restorable(
                     owner,
@@ -990,7 +992,7 @@ fn restore_persistents(
                 );
                 item = 0;
             }
-            PS_TAG_ENVIRONMENT => {
+            Some(ChunkKind::Object(ObjectKind::Environment)) => {
                 let manager = super::persistent::chunk_object(c);
                 let old = crate::gamecpp::records::state_record(st).mEnvironmentManager as P;
                 replace_restorable(
@@ -1004,8 +1006,8 @@ fn restore_persistents(
                 );
                 super::persistent::chunk_unown(c);
             }
-            PS_TAG_MULTIPLAYER => {}
-            _ => r = 3,
+            Some(ChunkKind::Multiplayer) => {}
+            None => r = 3,
         }
         delete_persistent(item, sim_world);
         i += 1;

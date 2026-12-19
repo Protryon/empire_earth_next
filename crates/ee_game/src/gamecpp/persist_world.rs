@@ -25,8 +25,7 @@ use ee_sim::world::game_hooks::LoadQueue;
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
 use super::P;
 
-/// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
-#[repr(C)]
+/// World snapshot fields. The save codec determines their wire order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePWorldHelperFields {
     pub mTimeOfDay: f32,
@@ -135,6 +134,22 @@ pub(super) fn load(
     main_form_io(file, major, minor, false)
 }
 
+fn save_fields(f: EePWorldHelperFields, file: Pf) {
+    file.write_ulong(f.mNumberOfWondersToWin);
+    file.write_f32(f.mTimeOfDay);
+    file.write_i8(f.mC36);
+    file.write_f32(f.mZoom);
+    file.write_ulong(f.mPopulationLimit);
+    file.write_f32(f.mGameSpeed);
+    file.write_bool(f.mVictoryEnabled);
+    file.write_bool(f.mUnitImprovementsAllowed);
+    file.write_bool(f.mTeamsLocked);
+    file.write_bool(f.mCheatsEnabled);
+    file.write_long(f.mTownIDCounter);
+    file.write_u16(f.mHerdIDCounter);
+    file.write_bool(f.mUsingCarbon);
+}
+
 /// The helper's plain members as Load reads them (the Carbon flag from 0.239 on).
 fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: Pf) {
     file.read_ulong(&mut f.mNumberOfWondersToWin);
@@ -204,20 +219,7 @@ pub(super) fn save(
 ) -> i32 {
     let file = Pf(file);
     super::teams::save(&saved.teams, file);
-    let f = saved.fields;
-    file.write_ulong(f.mNumberOfWondersToWin);
-    file.write_f32(f.mTimeOfDay);
-    file.write_i8(f.mC36);
-    file.write_f32(f.mZoom);
-    file.write_ulong(f.mPopulationLimit);
-    file.write_f32(f.mGameSpeed);
-    file.write_bool(f.mVictoryEnabled);
-    file.write_bool(f.mUnitImprovementsAllowed);
-    file.write_bool(f.mTeamsLocked);
-    file.write_bool(f.mCheatsEnabled);
-    file.write_long(f.mTownIDCounter);
-    file.write_u16(f.mHerdIDCounter);
-    file.write_bool(f.mUsingCarbon);
+    save_fields(saved.fields, file);
     if EESaveHasLiveState(major, minor) {
         let Some(source) = source else {
             return super::persistent::PF_FAILED as i32;
@@ -790,10 +792,32 @@ mod tests {
     }
 
     #[test]
-    fn the_helper_fields_mirror_the_class() {
-        // +0x1c..+0x3b on the 32-bit original: 0x20 bytes from mTimeOfDay
-        assert_eq!(std::mem::offset_of!(EePWorldHelperFields, mUsingCarbon), 0x1f);
-        assert_eq!(std::mem::offset_of!(EePWorldHelperFields, mHerdIDCounter), 0x18);
+    fn world_field_bytes_preserve_the_versioned_carbon_flag() {
+        let mut memory = super::super::persistent::MemFile::new(64, 1);
+        let fields = EePWorldHelperFields {
+            mNumberOfWondersToWin: 2,
+            mTimeOfDay: 1.0,
+            mC36: -1,
+            mVictoryEnabled: true,
+            mTownIDCounter: -2,
+            mHerdIDCounter: 0x1234,
+            mUsingCarbon: true,
+            ..Default::default()
+        };
+        save_fields(fields, Pf(memory.handle()));
+        assert_eq!(
+            memory.contents(),
+            [
+                2, 0, 0, 0, 0, 0, 128, 63, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 254, 255, 255, 255, 52,
+                18, 1
+            ]
+        );
+        for minor in [238, 239] {
+            memory.with_state(|f| f.set_position(0, 0).unwrap());
+            let mut loaded = EePWorldHelperFields::default();
+            load_fields(&mut loaded, 0, minor, Pf(memory.handle()));
+            assert_eq!(loaded, EePWorldHelperFields { mUsingCarbon: minor >= 239, ..fields });
+        }
     }
 
     #[test]

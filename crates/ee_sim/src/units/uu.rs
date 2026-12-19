@@ -17,6 +17,7 @@
 // (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::astar::cm_query::PathRegion;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu_tiles::{
@@ -707,7 +708,7 @@ impl<H: UuHost + ?Sized> PlacementRead for H {}
 /// The pure part of a tile search. A blocked line may call back into the
 /// game, so the candidate scan stops before testing that line.
 pub trait SearchTerrain: PlacementReader {
-    fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16;
+    fn continent_of(&mut self, tile: Tile, kind: PathRegion) -> u16;
     /// `gWorld.mMap->GetGroundPoint(point, out)`, `GetTerrainPitch` / `GetTerrainRoll(transformation)`
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32;

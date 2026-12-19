@@ -379,10 +379,7 @@ impl Default for EeHerdFields {
     }
 }
 
-/// A herd (player/tech round 11: a Rust allocation; was the C++ class `EEHerd : EEAIArea, EeHerdFields`, ee/EEHerd.h):
-/// the area first (the handle is its `EEAIArea*`: the continent manager's areas read the same way, astar objects.rs),
-/// then the herd's record. Made by `ee_cp_herd_new`/`ee_cp_herd_new_default`, freed by `ee_cp_herd_delete`.
-#[repr(C)]
+/// A herd and its area share one entry in the world’s area table.
 pub struct EeCpHerdObj {
     pub area: crate::astar::objects::EeAStarAreaObj,
     pub herd: EeHerdFields,

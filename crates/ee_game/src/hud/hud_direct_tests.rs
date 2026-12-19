@@ -253,7 +253,7 @@ fn the_main_game_events_ops_on_the_form_record() {
         crate::sim_world::cell(),
         Default::default(),
     );
-    let key = form.expose_provenance();
+    let key = form.get();
     with_fields(key, |fields| fields.mUIState = 6);
     assert_eq!(main_game(key, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), Some(6));
     assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1, &ee_sim::World::new()), Some(0));

@@ -153,16 +153,18 @@ impl SeplHost for Host {
         let op = if op == EE_SCREENS_SEPL_OP_PLAYER_SET
             && (i[1] == EE_SCREENS_SEPL_PV_CITIZENS || (i[1] == EE_SCREENS_SEPL_PV_AI && i[2] == 0))
         {
-            ({
-                let world = &mut *sim_world;
-                let id = ee_sim::ids::PlayerId::from_index(i[0] as usize).expect("editor player slot");
-                let cp = world.player(id).expect("editor computer player").objects.mComputerPlayer.raw() as u64;
+            let id = ee_sim::ids::PlayerId::from_index(i[0] as usize).expect("editor player slot");
+            if let Some(cp) = sim_world.player(id).and_then(ee_sim::ai::CpHandle::for_player) {
                 if i[1] == EE_SCREENS_SEPL_PV_CITIZENS {
-                    ee_sim::cp::player_game::set_citizen_percentage_in(world, cp, i[3] as f32 * 0.01);
+                    ee_sim::cp::player_game::set_citizen_percentage_in(
+                        sim_world,
+                        cp.player_handle(),
+                        i[3] as f32 * 0.01,
+                    );
                 } else {
-                    ee_sim::cp::player_ops::set_active_in(world, cp, i[3] != 0);
+                    ee_sim::cp::player_ops::set_active_in(sim_world, cp.player_handle(), i[3] != 0);
                 }
-            });
+            }
             EE_SCREENS_SEPL_OP_PLAYER_GET
         } else {
             op
@@ -170,12 +172,11 @@ impl SeplHost for Host {
         crate::editor::editor_world::host(sim_world, op, i, f, |i, f, sim_world| {
             if op == crate::editor::editor_players::EE_SCREENS_SEPL_OP_APPLY_ENGINE {
                 if (1..=16).contains(&i[0]) {
-                    let cp = (|world: &ee_sim::World| {
-                        let id = ee_sim::ids::PlayerId::from_index(i[0] as usize)?;
-                        Some(world.player(id)?.objects.mComputerPlayer)
-                    })(sim_world);
-                    if let Some(cp) = cp.filter(|cp| !cp.is_null()) {
-                        crate::ai_host::engine_set(self.0, cp.cast(), i[1] as u64, sim_world);
+                    let cp = ee_sim::ids::PlayerId::from_index(i[0] as usize)
+                        .and_then(|id| sim_world.player(id))
+                        .and_then(ee_sim::ai::CpHandle::for_player);
+                    if let Some(cp) = cp {
+                        crate::ai_host::engine_set(self.0, cp, i[1] as u64, sim_world);
                     }
                 }
                 0

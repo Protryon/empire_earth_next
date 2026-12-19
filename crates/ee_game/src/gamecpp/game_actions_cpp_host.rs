@@ -4,7 +4,6 @@
 
 use crate::commands::game_actions::{ActionKind, EeScreensGaFields};
 use core::cell::RefCell;
-use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex};
 use std::thread::ThreadId;
@@ -488,13 +487,11 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_PT_CALL => {
             let pt = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
-            let mut tile = i[1] as usize as *mut c_void;
-            let (mut x, mut y) = (i[2] as i32, i[3] as i32);
-            let found = crate::gamecpp::utilities::point_tile_xy(&pt, &mut tile, &mut x, &mut y, i[0] != 0, sim_world);
-            i[1] = tile as usize as i64;
-            i[2] = i64::from(x);
-            i[3] = i64::from(y);
-            i64::from(found)
+            let pick = crate::gamecpp::utilities::point_tile_xy(pt, i[0] != 0, sim_world);
+            i[1] = pick.tile.map_or(0, |tile| tile.as_handle() as i64);
+            i[2] = i64::from(pick.position[0]);
+            i[3] = i64::from(pick.position[1]);
+            i64::from(pick.hit)
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_COUNT) => {
             crate::gamecpp::map::tile_doppelgangers(p, sim_world).len() as i64

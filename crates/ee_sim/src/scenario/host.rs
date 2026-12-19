@@ -234,25 +234,25 @@ pub trait Host {
     }
 }
 
-/// Typed target for a scenario host call (`EeScenarioHostContext` or `EeScenarioRun`).
+/// Message expansion can see the originating effect without borrowing its run.
 pub enum ScenarioHostTarget<'a> {
-    Host(&'a mut crate::scenario::entry::EeScenarioHostContext),
+    Host { effect: Option<crate::ids::ScenarioElementId> },
     Run(&'a mut crate::scenario::run_state::EeScenarioRun),
 }
 
 impl ScenarioHostTarget<'_> {
     #[inline]
-    pub fn host(&self) -> &crate::scenario::entry::EeScenarioHostContext {
+    pub fn effect(&self) -> Option<crate::ids::ScenarioElementId> {
         match self {
-            Self::Host(h) => h,
-            Self::Run(r) => &r.ctx,
+            Self::Host { effect } => *effect,
+            Self::Run(r) => Some(r.effect),
         }
     }
 
     #[inline]
     pub fn run_mut(&mut self) -> Option<&mut crate::scenario::run_state::EeScenarioRun> {
         match self {
-            Self::Host(_) => None,
+            Self::Host { .. } => None,
             Self::Run(r) => Some(r),
         }
     }
@@ -344,13 +344,7 @@ impl Host for EeScenarioHost<'_> {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, sim_world);
     }
     fn set_player_attribute(&mut self, player: i32, request: SetAttribute, sim_world: &mut crate::World) {
-        crate::scenario::entry::set_player_attribute(
-            self.scene,
-            crate::scenario::entry::opt_elem_id(self.ctx.host().effect),
-            player,
-            request,
-            sim_world,
-        )
+        crate::scenario::entry::set_player_attribute(self.scene, self.ctx.effect(), player, request, sim_world)
     }
     fn tiles(&mut self, op: TileQuery, sim_world: &mut crate::World) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {

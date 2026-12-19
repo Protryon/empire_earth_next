@@ -17,6 +17,7 @@
 // (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::astar::cm_query::PathRegion;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -83,12 +84,12 @@ pub trait TransportMap {
     fn continent_number(&mut self, continent: u64) -> u16;
     fn continent_category(&mut self, continent: u64) -> u8;
     fn continent_by_id(&mut self, id: u16) -> u64;
-    fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16;
+    fn continent_of(&mut self, tile: Tile, kind: PathRegion) -> u16;
     fn continent_link(&mut self, row: u16, column: u16) -> bool;
     fn next_to_area(&mut self, x: i32, y: i32, id: u16) -> bool;
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16>;
     /// the continent's `GetShoreInRegion(id, out, kind)`, `GetShoreNextTo(id, out)` (the AREA record's calls)
-    fn shore_in_region(&mut self, continent: u64, id: u16, kind: i32) -> Vec<Tile>;
+    fn shore_in_region(&mut self, continent: u64, id: u16, kind: PathRegion) -> Vec<Tile>;
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile>;
     /// `EEGetBlockingUnits(player, unit_type, tile, 0, out)`'s answer
     fn blocked(&mut self, player: u64, unit_type: u32, tile: u64, sim_world: &crate::World) -> bool;
@@ -215,8 +216,12 @@ fn tile_distance_long(center: Tile, t: Tile) -> i32 {
 }
 
 /// The continent kind a transport's shore searches use: 1 (water) or 3 (space).
-fn shore_kind(t: &Un) -> i32 {
-    ((t.class().f().mDomains & TR_MOVEMENT_SPACE) | 4) as i32 >> 2
+fn shore_kind(t: &Un) -> PathRegion {
+    if t.class().f().mDomains & TR_MOVEMENT_SPACE != 0 {
+        PathRegion::Space
+    } else {
+        PathRegion::WaterBody
+    }
 }
 
 /// `GetRingTiles(x, y)`: the four sides first, then the corners.
@@ -756,7 +761,7 @@ pub fn shore_tile<H: TransportMap + ?Sized>(
     let t = Un(h.unit(transport));
     let to = h.continent_at(destination[0], destination[1]);
     let kind = shore_kind(&t);
-    let from_id = h.continent_of(from[0], from[1], kind);
+    let from_id = h.continent_of(from, kind);
     *out = [0, 0];
     let from_c = h.continent_at(from[0], from[1]);
     if from_c == to {
@@ -806,8 +811,8 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
     let from_c = h.continent_at(from[0], from[1]);
     let to_c = h.continent_at(destination[0], destination[1]);
     let kind = shore_kind(&t);
-    let from_id = h.continent_of(from[0], from[1], kind);
-    let to_id = h.continent_of(destination[0], destination[1], kind);
+    let from_id = h.continent_of(from, kind);
+    let to_id = h.continent_of(destination, kind);
     let mut id = 0u16;
     let mut tiles: Vec<Tile> = Vec::new();
     *out = [TR_NONE, TR_NONE];

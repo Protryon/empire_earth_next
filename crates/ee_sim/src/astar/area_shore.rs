@@ -7,12 +7,11 @@ use crate::astar::area_geom::{self, ShoreHost};
 use crate::astar::area_ops::{points, GeometryCapture};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_queries;
+use crate::astar::cm_query::PathRegion;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 
 const CATEGORY_LAND: u8 = 1;
-const PATH_WATER_BODY: i32 = 1;
-const PATH_SPACE_REGION: i32 = 3;
 
 fn shore(world: &crate::World, h: u64) -> Vec<EeHullPoint> {
     let Some(objects::AreaPayload::Continent(c)) = world.areas().payload(h) else {
@@ -40,7 +39,7 @@ impl ShoreHost for Manager<'_> {
     }
     fn region(&mut self, tile: EeHullPoint, space: bool) -> u16 {
         let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
-        self.record.region_id_in(self.world, pt, if space { PATH_SPACE_REGION } else { PATH_WATER_BODY })
+        self.record.region_id_in(self.world, pt, if space { PathRegion::Space } else { PathRegion::WaterBody })
     }
     fn map_size(&self) -> (u32, u32) {
         (self.record.width, self.record.height)
@@ -70,19 +69,19 @@ pub(crate) fn continent_shore_in_regions_in(
     record: &EeAStarCmRecord,
     h: u64,
     ids: &[u16],
-    region_type: i32,
+    region_type: PathRegion,
 ) -> Vec<(i32, i32)> {
     let own = shore(world, h);
     let mut tiles = Vec::new();
     let mut manager = Manager { world, record };
-    area_geom::shore_in_regions(&own, ids, region_type == PATH_SPACE_REGION, &mut manager, &mut tiles);
+    area_geom::shore_in_regions(&own, ids, region_type == PathRegion::Space, &mut manager, &mut tiles);
     if let Some(mut record) = GeometryCapture::TopLevel.begin(&world.shared.recording, Geometry::ShoreInRegions) {
         points(&mut record, &own, false);
         record.i32(ids.len() as i32);
         for &i in ids {
             record.i32(i32::from(i));
         }
-        record.i32(region_type);
+        record.i32(region_type as i32);
         points(&mut record, &tiles, false);
         record.commit();
     }
@@ -94,7 +93,7 @@ fn transport_shore_preserves_order_without_a_registered_manager() {
     let mut world = crate::World::new();
     let record = EeAStarCmRecord::new();
     assert!(continent_shore_next_to(&world, Some(&record), 17, 1).is_empty());
-    assert!(continent_shore_in_regions_in(&world, &record, 17, &[1], PATH_WATER_BODY).is_empty());
+    assert!(continent_shore_in_regions_in(&world, &record, 17, &[1], PathRegion::WaterBody).is_empty());
 
     let mut continent = Box::<objects::EeAStarContinentObj>::default();
     for pt in [EeHullPoint::new(3, 1), EeHullPoint::new(2, 4)] {
@@ -102,5 +101,5 @@ fn transport_shore_preserves_order_without_a_registered_manager() {
     }
     world.areas_mut().insert_continent_for_test(17, continent);
     assert_eq!(continent_shore_next_to(&world, None, 17, 0), [(2, 4), (3, 1)]);
-    assert_eq!(continent_shore_in_regions_in(&world, &record, 17, &[0], PATH_WATER_BODY), [(3, 1), (2, 4)]);
+    assert_eq!(continent_shore_in_regions_in(&world, &record, 17, &[0], PathRegion::WaterBody), [(3, 1), (2, 4)]);
 }

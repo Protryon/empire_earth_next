@@ -45,7 +45,7 @@ pub(crate) fn um_set_in_editor(manager: usize) {
 }
 pub(crate) fn um_clear_editor(manager: usize) {
     if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
-        fields.set_editor_form(core::ptr::null_mut());
+        fields.set_editor_form(None);
     }
 }
 

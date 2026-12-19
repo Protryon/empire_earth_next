@@ -421,7 +421,7 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
 
 /// The unit shown in the command panel.
 pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> usize {
-    let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_form() as usize);
+    let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_word());
     crate::hud::main_group::selected_unit(&mut crate::hud::main_group_ffi::Panel { group }, sim_world) as usize
 }
 
@@ -932,14 +932,13 @@ pub(super) fn select_visible_type(
 }
 
 pub(crate) fn selection_point(p: Ge2DPoint, sim_world: &ee_sim::World) {
-    let (_, _, point) = crate::ui_runtime::uit_pick::ground_point(p, false, sim_world);
-    geometry::UNIT_POINT.set(point);
+    geometry::UNIT_POINT.set(crate::gamecpp::utilities::point_unit_or_tile(p, false, sim_world).position);
 }
 
 pub(crate) fn uh_point(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
-    let (found, _, point) = crate::ui_runtime::uit_pick::ground_point(Ge2DPoint { x, y }, true, sim_world);
-    geometry::UNIT_POINT.set(point);
-    found
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
+    geometry::UNIT_POINT.set(pick.position);
+    pick.hit
 }
 
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
@@ -1137,7 +1136,7 @@ pub(crate) fn mf_wall_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     let Some(wall) = crate::hud::main_form_fields::wall(form) else { return };
     crate::ui_host::ui14a_direct::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
-        crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+        crate::ui_runtime::ui_objects::main_game_word(),
         |o| o.mWall = Some(wall),
         |c| main_form_ffi::ee_screens_wall_update(c, x, y, sim_world),
     );
@@ -1149,14 +1148,14 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     let Some(gate) = crate::hud::main_form_fields::gate(form) else { return };
     crate::ui_host::ui14a_direct::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
-        crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+        crate::ui_runtime::ui_objects::main_game_word(),
         |o| o.mGate = Some(gate),
         |c| main_form_ffi::ee_screens_gate_update(c, x, y, sim_world),
     );
 }
 
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
-    crate::ui_runtime::uit_pick::ground_tile(crate::rts::mouse::position(), x, y, true, sim_world);
+    [*x.0, *y.0] = crate::gamecpp::utilities::point_tile_xy(crate::rts::mouse::position(), true, sim_world).position;
 }
 
 pub(crate) fn gate_preview_at_mouse(
@@ -1353,10 +1352,10 @@ pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64) {
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
-    let (found, tile, point) = crate::ui_runtime::uit_pick::ground_point(Ge2DPoint { x, y }, true, sim_world);
-    call.o.mTile = core::num::NonZeroUsize::new(tile.expose_provenance());
-    geometry::MOUSE_POINT.set(point);
-    found
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
+    call.o.mTile = pick.tile.and_then(|t| core::num::NonZeroUsize::new(t.as_handle() as usize));
+    geometry::MOUSE_POINT.set(pick.position);
+    pick.hit
 }
 
 pub(crate) fn md_point_xy(
@@ -1367,9 +1366,10 @@ pub(crate) fn md_point_xy(
     tile_y: EeScreensShimLongOut,
     sim_world: &ee_sim::World,
 ) -> bool {
-    let (found, tile) = crate::ui_runtime::uit_pick::ground_tile(Ge2DPoint { x, y }, tile_x, tile_y, true, sim_world);
-    call.o.mTile = core::num::NonZeroUsize::new(tile.expose_provenance());
-    found
+    let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, true, sim_world);
+    [*tile_x.0, *tile_y.0] = pick.position;
+    call.o.mTile = pick.tile.and_then(|t| core::num::NonZeroUsize::new(t.as_handle() as usize));
+    pick.hit
 }
 
 pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -1731,7 +1731,7 @@ pub(crate) fn lobby_player_reset(slot: u32, sim_world: &ee_sim::World) {
 
 /// Only the HUD and editor have world records.
 pub(crate) fn uh_in_game_form() -> bool {
-    !crate::ui_runtime::world_stack::current_form_ptr().is_null()
+    crate::ui_runtime::world_stack::current_key().is_some()
 }
 
 // ---- EEUserInterface.cpp's UI thread game host (ug_*)

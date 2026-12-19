@@ -38,7 +38,7 @@ pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
 pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
-    crate::ui_runtime::world_form::get(core::ptr::with_exposed_provenance_mut(form))
+    crate::ui_runtime::world_form::get_by_key(form)
         .is_some_and(|world| world.rectangle().contains(world.mouse_location()))
 }
 
@@ -62,12 +62,12 @@ pub(crate) fn rc_ui_music_volume(volume: f32) {
 
 /// `gUIManager->GetMainGameForm() != NULL`.
 pub(crate) fn gv_main_form() -> bool {
-    !ui_objects::main_game_form().is_null()
+    ui_objects::main_game_form().is_some()
 }
 
 /// `gUIManager->GetMainGameForm()`.
 pub(crate) fn sci_main_form() -> usize {
-    ui_objects::main_game_form() as usize
+    ui_objects::main_game_word()
 }
 
 /// `gUIManager->GetInScenarioEditor()`.
@@ -125,7 +125,7 @@ pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World)
         ScreenAnswer::CloseCampaign => crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE_CALLBACK,
         ScreenAnswer::RestoreDefaults => crate::menu::settings_form::EE_SCREENS_GS_RESTORE_YES,
     };
-    crate::menu::menus_ffi::ee_screens_event(event, 0, 0, sim_world);
+    crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
 }
 
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {

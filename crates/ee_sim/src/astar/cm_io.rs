@@ -21,28 +21,6 @@ use crate::astar::hull::EeHullPoint;
 use crate::astar::objects::{AreaPayload, AreaTable};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
 
-/// Each record's offset in its object (bytes from the object's address; the area kinds' from the derived class's,
-/// which is also its `EEAIArea*`): the Rust objects' (`objects::LAYOUT`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeAStarCmLayout {
-    /// `EeAStarAreaRecord` in `EEAIArea`
-    pub area_record: usize,
-    /// `EEAIArea::mTiles`
-    pub area_tiles: usize,
-    pub continent: usize,
-    pub path_area: usize,
-    pub forest: usize,
-    pub hill: usize,
-    pub choke: usize,
-    pub rect: usize,
-    /// `EeAStarSectorRecord` in `EEAIPathSector`
-    pub sector: usize,
-    /// `EeAStarSubSectorRecord` in `EEAIPathSubSector`
-    pub sub_sector: usize,
-    /// `EEAIPathSubSector::mTiles`
-    pub sub_tiles: usize,
-}
-
 // ---- the tile helpers over the safe `astar::objects` table
 
 /// The forest `h`'s `GetResourceKind()` in `world`.

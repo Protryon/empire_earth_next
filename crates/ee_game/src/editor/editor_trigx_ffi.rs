@@ -25,11 +25,6 @@ fn record(
             .and_then(|id| Fields::read(owner, id, sim_world)?.trigger())
             .unwrap_or_default()
     };
-    let calamity = || {
-        crate::ui_runtime::ui_objects::ui().and_then(|ui| {
-            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, p[0] as u64)
-        })
-    };
     Some(match op {
         EE_SCREENS_SETRX_CONDITION_NOT | EE_SCREENS_SETRX_CONDITION_VALUE | EE_SCREENS_SETRX_CONDITION_OPERATOR => {
             ScenarioCondEntryId::from_raw(p[0] as u64)
@@ -59,9 +54,6 @@ fn record(
         DURATION => trigger(sim_world).mConditionDuration as i32,
         LOOPING => trigger(sim_world).mIsLooping as i32,
         CINEMATIC => trigger(sim_world).mIsInCinematic as i32,
-        // a calamity class's and a graphic effect's records (their casts)
-        EE_SCREENS_SEETX_CALAMITY_ID => calamity().map_or(0, |c| c.mID),
-        EE_SCREENS_SEETX_CALAMITY_NAME => calamity().map_or(0, |c| c.mNameID),
         _ => return None,
     })
 }
@@ -131,10 +123,6 @@ fn scenario(
     const SET_DURATION: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_DURATION as u32;
     const SET_LOOPING: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_LOOPING as u32;
     const SET_CINEMATIC: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_CINEMATIC as u32;
-    const EFFECT_TEXT_END: u32 = EE_SCREENS_SEETX_EFFECT_TEXT + 5;
-    const SET_EFFECT_TEXT_END: u32 = EE_SCREENS_SEETX_SET_EFFECT_TEXT + 5;
-    const CONDITION_TEXT_END: u32 = EE_SCREENS_SEETX_CONDITION_TEXT + 2;
-    const SET_CONDITION_TEXT_END: u32 = EE_SCREENS_SEETX_SET_CONDITION_TEXT + 2;
     const RECT_END: u32 = EE_SCREENS_SEARX_RECT + 3;
     let p = call.args;
     let eid = || ScenarioElementId::from_raw(p[0] as u64).expect("live scenario element id");
@@ -146,16 +134,6 @@ fn scenario(
     };
     let text =
         |field: RecordText, sim_world: &mut ee_sim::World| field.read(owner, eid(), sim_world).unwrap_or_default();
-    const EFFECT_TEXT: [RecordText; 6] = [
-        RecordText::EffectNewName,
-        RecordText::EffectMessage,
-        RecordText::EffectFile,
-        RecordText::EffectDescription,
-        RecordText::EffectText,
-        RecordText::EffectName,
-    ];
-    const CONDITION_TEXT: [RecordText; 3] =
-        [RecordText::ConditionChat, RecordText::ConditionText, RecordText::ConditionName];
     fn edit_lists<R>(
         _owner: &crate::sim_world::WorldCell,
         edit: impl FnOnce(&mut LiveLists<'_>) -> R,
@@ -176,26 +154,7 @@ fn scenario(
         EE_SCREENS_SEETX_TRIGGER => {
             call.found(scenario_entry(owner, ScenarioElementKind::Triggers, index(i[0]), sim_world))
         }
-        EE_SCREENS_SEETX_TRIGGER_NAME | EE_SCREENS_SETRX_NAME => call.write(&text(RecordText::TriggerName, sim_world)),
-        EE_SCREENS_SEETX_EFFECT_ENTRY => {
-            call.found(scenario_entry(owner, ScenarioElementKind::Effects, index(i[0]), sim_world))
-        }
-        EE_SCREENS_SEETX_CONDITION_ENTRY => {
-            call.found(scenario_entry(owner, ScenarioElementKind::Conditions, index(i[0]), sim_world))
-        }
-        EE_SCREENS_SEETX_EFFECT_TEXT..=EFFECT_TEXT_END => {
-            call.write(&text(EFFECT_TEXT[(op - EE_SCREENS_SEETX_EFFECT_TEXT) as usize], sim_world))
-        }
-        EE_SCREENS_SEETX_SET_EFFECT_TEXT..=SET_EFFECT_TEXT_END => {
-            commit(Edit::Text(EFFECT_TEXT[(op - EE_SCREENS_SEETX_SET_EFFECT_TEXT) as usize], input), sim_world)
-        }
-        EE_SCREENS_SEETX_CONDITION_TEXT..=CONDITION_TEXT_END => {
-            call.write(&text(CONDITION_TEXT[(op - EE_SCREENS_SEETX_CONDITION_TEXT) as usize], sim_world))
-        }
-        EE_SCREENS_SEETX_SET_CONDITION_TEXT..=SET_CONDITION_TEXT_END => {
-            commit(Edit::Text(CONDITION_TEXT[(op - EE_SCREENS_SEETX_SET_CONDITION_TEXT) as usize], input), sim_world)
-        }
-        EE_SCREENS_SEETX_SET_OBJECTS => commit(Edit::Objects(call.ids), sim_world),
+        EE_SCREENS_SETRX_NAME => call.write(&text(RecordText::TriggerName, sim_world)),
         // the manager's lists
         EE_SCREENS_SEETX_SM_SORT => {
             edit_lists(owner, |lists| sort(lists, ScenarioElementKind::from_slot(i[0] as u32)), sim_world);
@@ -372,7 +331,10 @@ fn statement(
             }
             use crate::editor::editor_hosts as hosts;
             match op {
-                0..=199 => hosts::seetx(op, call, i, sim_world),
+                EE_SCREENS_SEETX_TRIGGER_CALL => {
+                    hosts::trigger_call(i[0] as u32, sim_world);
+                    0
+                }
                 200..=299 => hosts::seobx(op, p, i, f, sim_world),
                 300..=399 => hosts::setrx(op, call),
                 400..=499 => hosts::setsx(op, f, sim_world),
@@ -395,19 +357,6 @@ fn live<'w>(
 }
 
 // ---- the hosts' entries (after editor_direct's toolkit answers; `None`: the C++ host's)
-
-/// The effect (`condition` false) or condition screen's generic host.
-pub(crate) fn seet(
-    owner: &'static crate::sim_world::WorldCell,
-    condition: bool,
-    op: u32,
-    p: &mut Statement<'_>,
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    trgx::seet(&mut live(owner, sim_world), condition, op, p, i, f)
-}
 
 /// The object screen's host.
 pub(crate) fn seob(

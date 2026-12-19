@@ -89,11 +89,8 @@ impl<'w> Roster<'w> {
 
     pub(super) fn computer(self, player: PlayerView<'_>) -> Option<CpHandle> {
         match self {
-            Self::Published(_) => {
-                let cp = CpHandle(player.computer_player_handle());
-                (!cp.is_null()).then_some(cp)
-            }
-            Self::Installed(_) => player.player().computer().map(|_| CpHandle(player.handle())),
+            Self::Published(_) => CpHandle::published(player),
+            Self::Installed(_) => CpHandle::for_player(player.player()),
         }
     }
 

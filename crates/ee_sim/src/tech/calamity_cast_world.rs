@@ -3,6 +3,7 @@
 use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
+use crate::astar::cm_query::PathRegion;
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
 use crate::World;
@@ -145,7 +146,6 @@ impl<'a> Cast<'a> {
 
 impl CastQueries for Cast<'_> {
     fn query(&mut self, c: &EeCalamityCall) -> EeCalamityReply {
-        use crate::astar::cm_unit::PATH_NON_SPACE;
         let mut out = EeCalamityReply::default();
         let (x, y) = (c.index as u32, c.index2 as u32);
         match c.op {
@@ -188,7 +188,7 @@ impl CastQueries for Cast<'_> {
                 } else {
                     TilePoint { x: c.index, y: c.index2 }
                 };
-                out.value = manager.region_id_in(world, tile, PATH_NON_SPACE).into();
+                out.value = manager.region_id_in(world, tile, PathRegion::Surface).into();
             }
             Op::InnerSphere => out.x = self.sphere,
             #[cfg(not(test))]

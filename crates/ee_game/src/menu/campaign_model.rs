@@ -3,36 +3,31 @@
 //! new/edited flags, over the edited campaign (`EECampaign`, which stays C++: its file format) and the files, both
 //! behind [`CampaignModelHost`] (`UI Events/EEScreens.cpp`'s `ee_screenscpp_ce_campaign`).
 //!
-//! The editor's events (`campaign_editor.rs`) reach it through the ops they always used (`EE_SCREENS_GAME_CE_*`,
-//! `EE_SCREENS_TEXT_CE_*`): [`CampaignModel::op`] answers them. Texts are the game's UTF-8 bytes; the scenario lists
-//! are sorted in byte order (`UWideString`'s `operator<` is `PlatMbsCmp`), names compare bytewise (`operator==`).
+//! The editor reads the entered password separately from the password stored in the campaign.
+//! Scenario lists are sorted in byte order.
 
-use crate::menu::campaign_editor::*;
-
-/// The host's calls (`EE_SCREENS_CEM_*`): the edited campaign's fields and files, the strings, the disk.
-pub const EE_SCREENS_CEM_STRING: u32 = 0; // (id) -> GetString's result; the text kept
-pub const EE_SCREENS_CEM_SET_FIELD: u32 = 1; // (field) text: the campaign's setter
-pub const EE_SCREENS_CEM_SET_SCENARIOS: u32 = 2; // text (each name ended by 0): SetCampaignScenarios
-pub const EE_SCREENS_CEM_LOAD: u32 = 3; // text: the campaign's Load("Campaigns\" + name, error, true); the error kept
-pub const EE_SCREENS_CEM_SAVE: u32 = 4; // -> the campaign's Save(error); the error kept
-pub const EE_SCREENS_CEM_LIST: u32 = 5; // -> ListScenarioFiles(lines, error, false, false); both kept
-pub const EE_SCREENS_CEM_DELETE: u32 = 6; // text: deletes data\Campaigns\<text> -> 1 when it worked
-pub const EE_SCREENS_CEM_RESET_BEGIN: u32 = 7; // Reset's start: the campaign's directory, the two paths
-pub const EE_SCREENS_CEM_LIST_FILES: u32 = 8; // (which) the campaigns' or scenarios' files into the kept set
-pub const EE_SCREENS_CEM_BUILT_IN: u32 = 9; // text -> EECampaignFormManager::GetBuiltInCampaign
-pub const EE_SCREENS_CEM_CHECK: u32 = 10; // (warned) text: the archived copy's sum against the file's; -> 1 warned now
-pub const EE_SCREENS_CEM_RESET_END: u32 = 11; // Reset's end: the paths and files released
-/// The host's texts (`ee_screenscpp_ce_campaign_text`).
-pub const EE_SCREENS_CEM_TEXT_FIELD: u32 = 0; // (field) the campaign's getter (the password: the campaign's)
-pub const EE_SCREENS_CEM_TEXT_SCENARIOS: u32 = 1; // the campaign's scenarios, each ended by 0
-pub const EE_SCREENS_CEM_TEXT_KEPT: u32 = 2; // the last string or error
-pub const EE_SCREENS_CEM_TEXT_LINES: u32 = 3; // the last scenario list's lines, each ended by 0
-pub const EE_SCREENS_CEM_TEXT_FILES: u32 = 4; // the kept file set, each ended by 0
-pub const EE_SCREENS_CEM_TEXT_EXTENSION: u32 = 5; // (which) gCampaignExtension, gScenarioExtension
-
-/// [`EE_SCREENS_CEM_LIST_FILES`]' and [`EE_SCREENS_CEM_TEXT_EXTENSION`]'s directories.
-pub const EE_SCREENS_CEM_CAMPAIGNS: u32 = 0;
-pub const EE_SCREENS_CEM_SCENARIOS: u32 = 1;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Author,
+    Email,
+    Background,
+    Civilization,
+    Description,
+    Password,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Directory {
+    Campaigns,
+    Scenarios,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CampaignList {
+    Campaigns,
+    Available,
+    Scenarios,
+    ScenarioList,
+}
 
 // the strings (ee/EEStringIDs.h)
 const IDS_CAMPAIGN_MUST_HAVE_AT_LEAST: u32 = 7114;
@@ -45,14 +40,26 @@ const IDS_CAMPAIGN_COULDNT_BE_DELETED: u32 = 7127;
 
 /// The edited campaign and the disk, as the model reaches them.
 pub trait CampaignModelHost {
-    /// `EE_SCREENS_CEM_*` with an argument and a text; its answer.
-    fn call(&mut self, op: u32, a: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
-    /// `EE_SCREENS_CEM_TEXT_*`: a pure read.
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
+    fn string(&mut self, id: u32) -> (i32, Vec<u8>);
+    fn field(&mut self, field: Field) -> Vec<u8>;
+    fn set_field(&mut self, field: Field, text: &[u8]);
+    fn scenarios(&mut self) -> Vec<Vec<u8>>;
+    fn set_scenarios(&mut self, lines: &[Vec<u8>]);
+    fn load(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> (bool, Vec<u8>);
+    fn save(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>);
+    fn list(&mut self, sim_world: &mut ee_sim::World) -> (bool, Vec<u8>, Vec<Vec<u8>>);
+    fn delete(&mut self, name: &[u8]) -> bool;
+    fn reset_begin(&mut self);
+    fn files(&mut self, directory: Directory) -> Vec<Vec<u8>>;
+    fn extension(&mut self, directory: Directory) -> Vec<u8>;
+    fn built_in(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> bool;
+    fn check(&mut self, quiet: bool, name: &[u8]) -> bool;
+    fn reset_end(&mut self);
 }
 
 /// The texts of a list ended each by a 0 byte.
-pub fn split_lines(bytes: &[u8]) -> Vec<Vec<u8>> {
+#[cfg(test)]
+fn split_lines(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut lines = Vec::new();
     let mut start = 0;
     for (i, &b) in bytes.iter().enumerate() {
@@ -65,7 +72,8 @@ pub fn split_lines(bytes: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// The lines, each ended by a 0 byte.
-pub fn join_lines(lines: &[Vec<u8>]) -> Vec<u8> {
+#[cfg(test)]
+fn join_lines(lines: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     for line in lines {
         out.extend_from_slice(line);
@@ -133,48 +141,22 @@ pub struct CampaignModel {
 }
 
 impl CampaignModel {
-    fn scenarios<H: CampaignModelHost + ?Sized>(h: &mut H) -> Vec<Vec<u8>> {
-        split_lines(&h.text(EE_SCREENS_CEM_TEXT_SCENARIOS, 0))
-    }
-    fn set_scenarios<H: CampaignModelHost + ?Sized>(h: &mut H, lines: &[Vec<u8>], sim_world: &mut ee_sim::World) {
-        h.call(EE_SCREENS_CEM_SET_SCENARIOS, 0, &join_lines(lines), sim_world);
-    }
-    /// `gResource->GetString(id, text)`: its result and the text.
-    fn string<H: CampaignModelHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim::World) -> (i32, Vec<u8>) {
-        let r = h.call(EE_SCREENS_CEM_STRING, id, &[], sim_world) as i32;
-        (r, h.text(EE_SCREENS_CEM_TEXT_KEPT, 0))
-    }
-    fn field<H: CampaignModelHost + ?Sized>(h: &mut H, which: u32) -> Vec<u8> {
-        h.text(EE_SCREENS_CEM_TEXT_FIELD, which)
-    }
-
     /// `AddScenario`: an available scenario to the end of the campaign's list; whether it was available.
-    pub fn add_scenario<H: CampaignModelHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        scenario: &[u8],
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
+    pub fn add_scenario<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, scenario: &[u8]) -> bool {
         let Some(i) = self.available.iter().position(|s| same(s, scenario)) else {
             return false;
         };
         self.available.remove(i);
-        let mut scenarios = Self::scenarios(h);
+        let mut scenarios = h.scenarios();
         scenarios.push(scenario.to_vec());
-        Self::set_scenarios(h, &scenarios, sim_world);
+        h.set_scenarios(&scenarios);
         self.password_entered = true;
         true
     }
 
     /// `MoveScenario`: a campaign scenario by `delta` places (the original's position arithmetic).
-    pub fn move_scenario<H: CampaignModelHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        scenario: &[u8],
-        delta: i32,
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
-        let mut scenarios = Self::scenarios(h);
+    pub fn move_scenario<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, scenario: &[u8], delta: i32) -> bool {
+        let mut scenarios = h.scenarios();
         let mut found = false;
         let mut index: i32 = 0;
         for s in &scenarios {
@@ -199,24 +181,19 @@ impl CampaignModel {
             position -= 1;
         }
         scenarios.insert(position as usize, scenario.to_vec());
-        Self::set_scenarios(h, &scenarios, sim_world);
+        h.set_scenarios(&scenarios);
         self.password_entered = true;
         true
     }
 
     /// `RemoveScenario`: a campaign scenario back to the sorted available list.
-    pub fn remove_scenario<H: CampaignModelHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        scenario: &[u8],
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
-        let mut scenarios = Self::scenarios(h);
+    pub fn remove_scenario<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, scenario: &[u8]) -> bool {
+        let mut scenarios = h.scenarios();
         let Some(i) = scenarios.iter().position(|s| same(s, scenario)) else {
             return false;
         };
         scenarios.remove(i);
-        Self::set_scenarios(h, &scenarios, sim_world);
+        h.set_scenarios(&scenarios);
         self.available.push(scenario.to_vec());
         sort(&mut self.available);
         self.password_entered = true;
@@ -224,22 +201,22 @@ impl CampaignModel {
     }
 
     /// `New`: the default texts, no scenarios, no password; the first string error.
-    pub fn new_campaign<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+    pub fn new_campaign<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H) -> i32 {
         let steps = [
-            (IDS_EECAMPAIGN, EE_SCREENS_CE_FIELD_NAME),
-            (IDS_SETUP_NONE_PROVIDED, EE_SCREENS_CE_FIELD_EMAIL),
-            (IDS_SETUP_NONE_PROVIDED_1BD3, EE_SCREENS_CE_FIELD_AUTHOR),
-            (IDS_NO_DESCRIPTION_PROVIDED, EE_SCREENS_CE_FIELD_DESCRIPTION),
+            (IDS_EECAMPAIGN, Field::Name),
+            (IDS_SETUP_NONE_PROVIDED, Field::Email),
+            (IDS_SETUP_NONE_PROVIDED_1BD3, Field::Author),
+            (IDS_NO_DESCRIPTION_PROVIDED, Field::Description),
         ];
         for (id, which) in steps {
-            let (r, text) = Self::string(h, id, sim_world);
+            let (r, text) = h.string(id);
             if r != 0 {
                 return r;
             }
-            h.call(EE_SCREENS_CEM_SET_FIELD, which, &text, sim_world);
+            h.set_field(which, &text);
         }
-        for scenario in Self::scenarios(h) {
-            self.remove_scenario(h, &scenario, sim_world);
+        for scenario in h.scenarios() {
+            self.remove_scenario(h, &scenario);
         }
         self.password.clear();
         self.password_entered = false;
@@ -248,14 +225,10 @@ impl CampaignModel {
     }
 
     /// `Delete`: a campaign file from the disk and the list; the error when it fails.
-    pub fn delete<H: CampaignModelHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        name: &[u8],
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
-        if h.call(EE_SCREENS_CEM_DELETE, 0, name, sim_world) == 0 {
-            self.error = Self::string(h, IDS_CAMPAIGN_COULDNT_BE_DELETED, sim_world).1;
+    pub fn delete<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, name: &[u8]) -> bool {
+        self.error.clear();
+        if !h.delete(name) {
+            self.error = h.string(IDS_CAMPAIGN_COULDNT_BE_DELETED).1;
             return false;
         }
         let stem = split_extension(name).map_or_else(|| c_view(name), |(stem, _)| stem);
@@ -268,51 +241,49 @@ impl CampaignModel {
 
     /// `GetIsUnlocked`: new, no password, or the entered one matches.
     pub fn unlocked<H: CampaignModelHost + ?Sized>(&self, h: &mut H) -> bool {
-        let password = Self::field(h, EE_SCREENS_CE_FIELD_PASSWORD);
+        let password = h.field(Field::Password);
         self.is_new || same(&password, b"") || same(&self.password, &password)
     }
 
     /// `Reset`: the user campaigns and the scenarios not in the campaign (sorted); a campaign scenario whose archived
     /// copy differs from the file warns once.
     pub fn reset<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
-        h.call(EE_SCREENS_CEM_RESET_BEGIN, 0, &[], sim_world);
-        h.call(EE_SCREENS_CEM_LIST_FILES, EE_SCREENS_CEM_CAMPAIGNS, &[], sim_world);
-        let files = split_lines(&h.text(EE_SCREENS_CEM_TEXT_FILES, 0));
-        let extension = h.text(EE_SCREENS_CEM_TEXT_EXTENSION, EE_SCREENS_CEM_CAMPAIGNS);
+        h.reset_begin();
+        let files = h.files(Directory::Campaigns);
+        let extension = h.extension(Directory::Campaigns);
         self.campaigns.clear();
         for file in &files {
             let name = strip_extension(file, &extension);
-            if h.call(EE_SCREENS_CEM_BUILT_IN, 0, &name, sim_world) == 0 {
+            if !h.built_in(&name, sim_world) {
                 self.campaigns.push(name);
             }
         }
         // (the original lists the scenarios into the same set: the campaigns' files come round again)
-        h.call(EE_SCREENS_CEM_LIST_FILES, EE_SCREENS_CEM_SCENARIOS, &[], sim_world);
-        let files = split_lines(&h.text(EE_SCREENS_CEM_TEXT_FILES, 0));
-        let extension = h.text(EE_SCREENS_CEM_TEXT_EXTENSION, EE_SCREENS_CEM_SCENARIOS);
+        let files = h.files(Directory::Scenarios);
+        let extension = h.extension(Directory::Scenarios);
         self.available.clear();
         let mut warned = false;
         for file in &files {
             let name = strip_extension(file, &extension);
-            if !Self::scenarios(h).iter().any(|s| same(s, &name)) {
+            if !h.scenarios().iter().any(|s| same(s, &name)) {
                 self.available.push(name);
                 sort(&mut self.available);
-            } else if h.call(EE_SCREENS_CEM_CHECK, warned as u32, &name, sim_world) != 0 {
+            } else if h.check(warned, &name) {
                 warned = true;
             }
         }
-        h.call(EE_SCREENS_CEM_RESET_END, 0, &[], sim_world);
+        h.reset_end();
         true
     }
 
     /// `ValidateName`, `ValidateOther` (any) and `ValidateScenarios`: the first error.
-    fn validate<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
-        if same(&Self::field(h, EE_SCREENS_CE_FIELD_NAME), b"") {
-            self.error = Self::string(h, IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN, sim_world).1;
+    fn validate<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H) -> bool {
+        if same(&h.field(Field::Name), b"") {
+            self.error = h.string(IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN).1;
             return false;
         }
-        if Self::scenarios(h).is_empty() {
-            self.error = Self::string(h, IDS_CAMPAIGN_MUST_HAVE_AT_LEAST, sim_world).1;
+        if h.scenarios().is_empty() {
+            self.error = h.string(IDS_CAMPAIGN_MUST_HAVE_AT_LEAST).1;
             return false;
         }
         true
@@ -321,13 +292,12 @@ impl CampaignModel {
     /// `Save`: validated, the entered password set, saved, the lists rescanned.
     pub fn save<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
         self.error.clear();
-        if !self.validate(h, sim_world) {
+        if !self.validate(h) {
             return false;
         }
-        let password = self.password.clone();
-        h.call(EE_SCREENS_CEM_SET_FIELD, EE_SCREENS_CE_FIELD_PASSWORD, &password, sim_world);
-        let saved = h.call(EE_SCREENS_CEM_SAVE, 0, &[], sim_world) != 0;
-        self.error = h.text(EE_SCREENS_CEM_TEXT_KEPT, 0);
+        h.set_field(Field::Password, &self.password);
+        let (saved, error) = h.save(sim_world);
+        self.error = error;
         if !saved {
             return false;
         }
@@ -344,8 +314,8 @@ impl CampaignModel {
         sim_world: &mut ee_sim::World,
     ) -> bool {
         self.error.clear();
-        let loaded = h.call(EE_SCREENS_CEM_LOAD, 0, name, sim_world) != 0;
-        self.error = h.text(EE_SCREENS_CEM_TEXT_KEPT, 0);
+        let (loaded, error) = h.load(name, sim_world);
+        self.error = error;
         if !loaded {
             return false;
         }
@@ -356,86 +326,39 @@ impl CampaignModel {
         r
     }
 
-    /// The editor's op as `campaign_editor.rs` issues it, answered here: `Some(answer)` for a call or put,
-    /// `None` for an op the model does not own.
-    pub fn op<H: CampaignModelHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        op: u32,
-        sim_world: &mut ee_sim::World,
-    ) -> Option<u32> {
-        Some(match op {
-            EE_SCREENS_GAME_CE_RESET => {
-                self.reset(h, sim_world);
-                0
-            }
-            EE_SCREENS_GAME_CE_NEW => self.new_campaign(h, sim_world) as u32,
-            EE_SCREENS_GAME_CE_UNLOCKED => self.unlocked(h) as u32,
-            EE_SCREENS_GAME_CE_PASSWORD_ENTERED => self.password_entered as u32,
-            EE_SCREENS_GAME_CE_SAVE => self.save(h, sim_world) as u32,
-            EE_SCREENS_GAME_CE_LIST_OK => self.list_ok as u32,
-            _ => return None,
-        })
+    pub fn field(&self, h: &mut impl CampaignModelHost, field: Field) -> Vec<u8> {
+        if field == Field::Password {
+            self.password.clone()
+        } else {
+            h.field(field)
+        }
     }
-
-    /// The model's texts (`EE_SCREENS_TEXT_CE_FIELD`, `_LIST`, `_ERROR`); `None` for another.
-    pub fn text<H: CampaignModelHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        which: u32,
-        arg: u32,
-        sim_world: &mut ee_sim::World,
-    ) -> Option<Vec<u8>> {
-        Some(match which {
-            EE_SCREENS_TEXT_CE_FIELD if arg >= EE_SCREENS_CE_FIELD_PASSWORD => self.password.clone(),
-            EE_SCREENS_TEXT_CE_FIELD => Self::field(h, arg),
-            EE_SCREENS_TEXT_CE_LIST => match arg {
-                EE_SCREENS_CE_LIST_CAMPAIGNS => join_lines(&self.campaigns),
-                EE_SCREENS_CE_LIST_AVAILABLE => join_lines(&self.available),
-                EE_SCREENS_CE_LIST_SCENARIOS => join_lines(&Self::scenarios(h)),
-                _ => {
-                    self.list_ok = h.call(EE_SCREENS_CEM_LIST, 0, &[], sim_world) != 0;
-                    self.error = h.text(EE_SCREENS_CEM_TEXT_KEPT, 0);
-                    h.text(EE_SCREENS_CEM_TEXT_LINES, 0)
-                }
-            },
-            EE_SCREENS_TEXT_CE_ERROR => self.error.clone(),
-            _ => return None,
-        })
+    pub fn set_field(&mut self, h: &mut impl CampaignModelHost, field: Field, text: &[u8]) {
+        if field == Field::Password {
+            self.password = c_view(text).to_vec();
+            self.password_entered = true;
+        } else {
+            h.set_field(field, text);
+        }
     }
-
-    /// The model's puts (`EE_SCREENS_TEXT_CE_SET_FIELD`, `_ADD`, `_REMOVE`, `_MOVE`, `_DELETE`, `_LOAD`); `None` for
-    /// another.
-    pub fn put<H: CampaignModelHost + ?Sized>(
+    pub fn list(
         &mut self,
-        h: &mut H,
-        which: u32,
-        arg: u32,
-        text: &[u8],
+        h: &mut impl CampaignModelHost,
+        list: CampaignList,
         sim_world: &mut ee_sim::World,
-    ) -> Option<u32> {
-        Some(match which {
-            EE_SCREENS_TEXT_CE_SET_FIELD if arg >= EE_SCREENS_CE_FIELD_PASSWORD => {
-                self.password = c_view(text).to_vec();
-                self.password_entered = true;
-                0
+    ) -> Vec<Vec<u8>> {
+        match list {
+            CampaignList::Campaigns => self.campaigns.clone(),
+            CampaignList::Available => self.available.clone(),
+            CampaignList::Scenarios => h.scenarios(),
+            CampaignList::ScenarioList => {
+                let (ok, error, lines) = h.list(sim_world);
+                self.list_ok = ok;
+                self.error = error;
+                lines
             }
-            EE_SCREENS_TEXT_CE_SET_FIELD => {
-                h.call(EE_SCREENS_CEM_SET_FIELD, arg, text, sim_world);
-                0
-            }
-            EE_SCREENS_TEXT_CE_ADD => self.add_scenario(h, text, sim_world) as u32,
-            EE_SCREENS_TEXT_CE_REMOVE => self.remove_scenario(h, text, sim_world) as u32,
-            EE_SCREENS_TEXT_CE_MOVE => self.move_scenario(h, text, arg as i32, sim_world) as u32,
-            EE_SCREENS_TEXT_CE_DELETE => {
-                self.error.clear();
-                self.delete(h, text, sim_world) as u32
-            }
-            EE_SCREENS_TEXT_CE_LOAD => self.load(h, text, sim_world) as u32,
-            _ => return None,
-        })
+        }
     }
 }
-
 #[cfg(test)]
 mod tests;

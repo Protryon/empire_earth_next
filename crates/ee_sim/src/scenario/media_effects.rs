@@ -362,7 +362,7 @@ mod live {
         fn change_text(&mut self, section: u32, clear: bool, sim_world: &mut crate::World) {
             MediaRequest::scenario_notice(ScenarioNotice::PrepareBriefing).submit(self.scene.owner(), sim_world);
             if section <= 2 && (clear || self.ctx.run_mut().is_some()) {
-                let effect = if clear { None } else { entry::opt_elem_id(self.ctx.host().effect) };
+                let effect = if clear { None } else { self.ctx.effect() };
                 self.scene.edit(
                     |edit| {
                         let Some((s, id)) = edit.current() else { return };
@@ -402,7 +402,7 @@ mod live {
         fn deliver_message(&mut self, target: MessageTarget, sim_world: &mut crate::World) {
             let scene = self.scene;
             let run = self.ctx.run_mut().expect("effect run");
-            let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
+            let effect = run.effect;
             let MessageTarget::Dialogue { cinematic } = target else {
                 scene.edit(|edit| edit.chat_log(effect, run.text.bytes()), sim_world);
                 return;
@@ -429,7 +429,7 @@ mod live {
         }
 
         fn end_after_dialogue(&mut self, sim_world: &mut crate::World) {
-            let effect = entry::opt_elem_id(self.ctx.host().effect);
+            let effect = self.ctx.effect();
             cinematic::end_after_dialogue(&mut self.scene.round(), effect, sim_world);
         }
 

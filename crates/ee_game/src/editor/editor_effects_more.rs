@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::editor::editor_effects::*;
-use crate::editor::editor_players::SeplHost;
 use crate::editor::editor_tscreen::EffectHelp;
 use std::sync::atomic::Ordering;
 
@@ -23,39 +22,39 @@ pub struct MediaTypes {
 }
 
 impl MediaTypes {
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+    pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
-            EE_SCREENS_SEET_CHANGE_ACTION => {
-                media(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+            DetailEvent::ChangeAction => {
+                media(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
                     self.family.current.store(s, Ordering::Relaxed);
                 }
-                media(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
-                media(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                media(c, cur(), DetailEvent::Show, sim_world);
+                media(c, cur(), DetailEvent::Load, sim_world);
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_MEDIA_EFFECT_FIRST), sim_world);
             }
-            EE_SCREENS_SEET_STORE => {
+            DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mMediaAction = s as u32;
                     self.family.current.store(s, Ordering::Relaxed);
                 }
-                media(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
-                media(c, cur(), EE_SCREENS_SEET_STORE, sim_world);
+                media(c, cur(), DetailEvent::Hide, sim_world);
+                media(c, cur(), DetailEvent::Store, sim_world);
             }
-            EE_SCREENS_SEET_HIDE => {
+            DetailEvent::Hide => {
                 c.hide(Caption, 0);
                 c.hide(Caption, 1);
                 c.hide_choice(0);
-                media(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+                media(c, cur(), DetailEvent::Hide, sim_world);
             }
-            EE_SCREENS_SEET_LOAD => {
+            DetailEvent::Load => {
                 let action = c.fields.mMediaAction;
                 load_action(c, &self.family, action as u32);
-                media(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
-                media(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                media(c, cur(), DetailEvent::Show, sim_world);
+                media(c, cur(), DetailEvent::Load, sim_world);
             }
-            EE_SCREENS_SEET_SHOW => show_actions(
+            DetailEvent::Show => show_actions(
                 c,
                 IDS_MEDIA_EFFECT,
                 206.0,
@@ -63,7 +62,7 @@ impl MediaTypes {
                 IDS_SEND_CHAT_MESSAGE,
                 sim_world,
             ),
-            EE_SCREENS_SEET_UPDATE_NAME => {
+            DetailEvent::UpdateName => {
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_MEDIA_EFFECT_FIRST), sim_world)
             }
             _ => {}
@@ -72,29 +71,29 @@ impl MediaTypes {
 }
 
 /// "File name (include .mp3 or .wav)".
-fn file_name_text<H: SeplHost + ?Sized>(c: &mut Fx<H>, sim_world: &mut ee_sim::World) -> Vec<u8> {
+fn file_name_text<H: DetailHost + ?Sized>(c: &mut Fx<H>, sim_world: &mut ee_sim::World) -> Vec<u8> {
     let mut text = c.string(IDS_FILE_NAME, sim_world);
     text.extend_from_slice(&c.string(IDS_INCLUDE_MP3_OR_WAV_EXTENSION, sim_world));
     text
 }
 
 /// A media action's slot: play sound, change text, send dialogue, send chat message.
-fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut ee_sim::World) {
+fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match (k, slot) {
         // play sound (`EESETSETMediaPlayGraphic`): the file name (`mTextEditBox`)
-        (0, EE_SCREENS_SEET_STORE) => {
+        (0, DetailEvent::Store) => {
             let name = c.edit_text(EffectText::Line);
-            c.set_effect_text(EE_SCREENS_SEET_S_FILE_NAME, &name, sim_world);
+            c.set_effect_text(RecordText::EffectFile, &name, sim_world);
         }
-        (0, EE_SCREENS_SEET_HIDE) => {
+        (0, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.hide_text(EffectText::Line);
         }
-        (0, EE_SCREENS_SEET_LOAD) => {
-            let name = c.effect_text(EE_SCREENS_SEET_S_FILE_NAME, sim_world);
+        (0, DetailEvent::Load) => {
+            let name = c.effect_text(RecordText::EffectFile, sim_world);
             c.set_edit_text(EffectText::Line, &name);
         }
-        (0, EE_SCREENS_SEET_SHOW) => {
+        (0, DetailEvent::Show) => {
             let text = file_name_text(c, sim_world);
             c.set_rect(Caption, 2, 220.0, 641.0, 250.0, 20.0);
             c.text(2, &text);
@@ -102,7 +101,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             c.show_text(EffectText::Line, 220.0, 666.0, 250);
         }
         // change text: the text object (`mEffectComboBoxes[1]`), clear or add a line (`mRadioButtons[0..2]`), the line
-        (1, EE_SCREENS_SEET_STORE) => {
+        (1, DetailEvent::Store) => {
             if let Some(s) = c.choice(5).selected {
                 c.fields.mTextObject = s as u32;
             }
@@ -110,10 +109,10 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             c.fields.mIsClearText = clear;
             if !clear {
                 let text = c.edit_text(EffectText::Line);
-                c.set_effect_text(EE_SCREENS_SEET_S_DESCRIPTION, &text, sim_world);
+                c.set_effect_text(RecordText::EffectDescription, &text, sim_world);
             }
         }
-        (1, EE_SCREENS_SEET_HIDE) => {
+        (1, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.hide_choice(5);
             c.hide_radio(0);
@@ -121,7 +120,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             c.hide(Caption, 3);
             c.hide_text(EffectText::Line);
         }
-        (1, EE_SCREENS_SEET_LOAD) => {
+        (1, DetailEvent::Load) => {
             let (object, clear) = (c.fields.mTextObject, c.fields.mIsClearText);
             c.select_choice(5, object as u32);
             if clear {
@@ -130,11 +129,11 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
                 c.hide_text(EffectText::Line);
             } else {
                 c.check(1);
-                let text = c.effect_text(EE_SCREENS_SEET_S_DESCRIPTION, sim_world);
+                let text = c.effect_text(RecordText::EffectDescription, sim_world);
                 c.set_edit_text(EffectText::Line, &text);
             }
         }
-        (1, EE_SCREENS_SEET_SHOW) => {
+        (1, DetailEvent::Show) => {
             label(c, 2, IDS_TEXT_OBJECT, 220.0, 641.0, 150.0, 20.0, sim_world);
             c.show_choice_ids(5, [220.0, 666.0], 0x96, IDS_TRIGGER_HINTS..=IDS_TRIGGER_HISTORY, sim_world);
             let x = c.choice_rect(5)[2] + 10.0;
@@ -147,7 +146,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             c.show_text(EffectText::Line, x, y, 250);
         }
         // send dialogue (`EESETSETMediaSendDialog`)
-        (2, EE_SCREENS_SEET_STORE) => {
+        (2, DetailEvent::Store) => {
             if let Some(s) = c.target(1).selected {
                 c.fields.mObject = s as u32;
             }
@@ -156,13 +155,13 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             let d = c.amount().value();
             c.fields.mDuration = d as u32;
             let message = c.edit_text(EffectText::Dialogue);
-            c.set_effect_text(EE_SCREENS_SEET_S_MESSAGE, &message, sim_world);
+            c.set_effect_text(RecordText::EffectMessage, &message, sim_world);
             let file = c.edit_text(EffectText::Line);
-            c.set_effect_text(EE_SCREENS_SEET_S_FILE_NAME, &file, sim_world);
+            c.set_effect_text(RecordText::EffectFile, &file, sim_world);
             let v = c.slider(0);
             c.fields.mIntValue1 = v.wrapping_sub(1) as i32;
         }
-        (2, EE_SCREENS_SEET_HIDE) => {
+        (2, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.display_player(0, false);
             c.hide(Caption, 3);
@@ -177,19 +176,19 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             c.hide(Caption, 7);
             c.hide(Caption, 8);
         }
-        (2, EE_SCREENS_SEET_LOAD) => {
+        (2, DetailEvent::Load) => {
             let (p, d, o, v) = (c.fields.mMessagePlayer, c.fields.mDuration, c.fields.mObject, c.fields.mIntValue1);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
-            let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE, sim_world);
+            let message = c.effect_text(RecordText::EffectMessage, sim_world);
             c.set_edit_text(EffectText::Dialogue, &message);
             c.select_target(1, o as u32);
-            let file = c.effect_text(EE_SCREENS_SEET_S_FILE_NAME, sim_world);
+            let file = c.effect_text(RecordText::EffectFile, sim_world);
             c.set_edit_text(EffectText::Line, &file);
             c.set_slider(0, v.wrapping_add(1) as i32, sim_world);
             show_camera_scroll_speed(c, sim_world);
         }
-        (2, EE_SCREENS_SEET_SHOW) => {
+        (2, DetailEvent::Show) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0, sim_world);
             let y = c.bottom(Caption, 2) + 3.0;
             c.locate_player(0, 220.0, y);
@@ -229,15 +228,15 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
         }
         // send chat message (`EESETSETMediaSendMessage`)
-        (3, EE_SCREENS_SEET_STORE) => {
+        (3, DetailEvent::Store) => {
             let p = c.player(0);
             c.fields.mMessagePlayer = p as u32;
             let d = c.amount().value();
             c.fields.mDuration = d as u32;
             let message = c.edit_text(EffectText::Message);
-            c.set_effect_text(EE_SCREENS_SEET_S_MESSAGE, &message, sim_world);
+            c.set_effect_text(RecordText::EffectMessage, &message, sim_world);
         }
-        (3, EE_SCREENS_SEET_HIDE) => {
+        (3, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.display_player(0, false);
             c.hide(Caption, 3);
@@ -245,14 +244,14 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
             c.hide(Caption, 4);
             c.hide_text(EffectText::Message);
         }
-        (3, EE_SCREENS_SEET_LOAD) => {
+        (3, DetailEvent::Load) => {
             let (p, d) = (c.fields.mMessagePlayer, c.fields.mDuration);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
-            let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE, sim_world);
+            let message = c.effect_text(RecordText::EffectMessage, sim_world);
             c.set_edit_text(EffectText::Message, &message);
         }
-        (3, EE_SCREENS_SEET_SHOW) => {
+        (3, DetailEvent::Show) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0, sim_world);
             let y = c.bottom(Caption, 2) + 3.0;
             c.locate_player(0, 220.0, y);
@@ -274,7 +273,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut
 
 /// `EESETSETMediaSendDialog::ShowCameraScrollSpeed` (the speed slider's event): "Off" at 0, "Snap" at 1, else the
 /// speed (the value - 1) into `mLabels[8]`.
-pub fn show_camera_scroll_speed<H: SeplHost + ?Sized>(c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
+pub fn show_camera_scroll_speed<H: DetailHost + ?Sized>(c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
     match c.slider(0) {
         0 => c.text_id(8, IDS_GAME_OFF, sim_world),
         1 => c.text_id(8, IDS_SNAP, sim_world),
@@ -293,49 +292,49 @@ pub struct GameTypes {
 }
 
 impl GameTypes {
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+    pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
-            EE_SCREENS_SEET_CHANGE_ACTION => {
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+            DetailEvent::ChangeAction => {
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
                     self.family.current.store(s, Ordering::Relaxed);
                 }
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world);
             }
-            EE_SCREENS_SEET_STORE => {
+            DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mGameAction = s as u32;
                     self.family.current.store(s, Ordering::Relaxed);
                 }
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_STORE, sim_world);
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
+                self.sub(c, cur(), DetailEvent::Store, sim_world);
             }
-            EE_SCREENS_SEET_HIDE => {
+            DetailEvent::Hide => {
                 c.hide(Caption, 0);
                 c.hide(Caption, 1);
                 c.hide_choice(0);
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
             }
-            EE_SCREENS_SEET_LOAD => {
+            DetailEvent::Load => {
                 let action = c.fields.mGameAction;
                 load_action(c, &self.family, action as u32);
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
-            EE_SCREENS_SEET_SHOW => {
+            DetailEvent::Show => {
                 show_actions(c, IDS_GAME_EFFECT, 206.0, IDS_TRIGGER_GAME_EFFECT_FIRST, IDS_AMBIENT_WEATHER, sim_world)
             }
-            EE_SCREENS_SEET_UPDATE_NAME => {
+            DetailEvent::UpdateName => {
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world)
             }
             _ => {}
         }
     }
 
-    fn sub<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut ee_sim::World) {
+    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         match k {
             0 => hour_slider(c, false, slot, sim_world),
             1 => cycle_time(c, slot, sim_world),
@@ -350,13 +349,13 @@ impl GameTypes {
 
 /// `EESETSETGameDayNight` (the hour 0..23) and `EESETSETGameStartCinematic` (`speed`: the game speed 0..29 shown
 /// as 0.1..3.0): `mSliders[0]` and its value label `mLabels[3]`; both store into `mDaylightHour`.
-fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32, sim_world: &mut ee_sim::World) {
+fn hour_slider<H: DetailHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let v = c.slider(0);
             c.fields.mDaylightHour = v as u32;
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.align(2, TextAlignment::Left);
             c.hide(Caption, 2);
             c.hide(Slider, 0);
@@ -364,7 +363,7 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32, sim_
             c.align(3, TextAlignment::Left);
             c.hide(Caption, 3);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let hour = c.fields.mDaylightHour;
             if speed {
                 let text = crate::editor::editor_tabsx::c_float_text(b"%#2.1f", ((hour as f32 + 1.0) * 0.1) as f64);
@@ -372,7 +371,7 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32, sim_
             }
             c.set_slider(0, hour as i32, sim_world);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             c.set_rect(Caption, 2, 220.0, 641.0, 100.0, 20.0);
             c.text_id(2, if speed { IDS_MSG_GAME_SPEED } else { IDS_24_HOUR_TIME }, sim_world);
             c.align(2, TextAlignment::Center);
@@ -394,23 +393,23 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32, sim_
 }
 
 /// `EESETSETGameCycleTime`: the day/night cycle time (`mEditBoxes[0]`).
-fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn cycle_time<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let v = c.amount().value();
             c.fields.mCycleTime = v as u32;
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.align(2, TextAlignment::Left);
             c.hide(Caption, 2);
             c.hide_amount();
             c.hide(Caption, 3);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let v = c.fields.mCycleTime;
             c.set_amount(v as i32);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             c.set_rect(Caption, 2, 220.0, 641.0, 200.0, 20.0);
             c.text_id(2, IDS_TRIGGER_EDITOR_DAY_NIGHT_CYCLE_TIME, sim_world);
             c.align(2, TextAlignment::Center);
@@ -427,15 +426,15 @@ fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee
 
 /// `EESETSETGameCalamity` and `EESETSETGameGraphicEffect` (`graphic`): the calamity or graphic effect
 /// (`mComboBoxes[1]`, its ids in `list`), its place by area or object (`mRadioButtons[0..2]`, `mComboBoxes[2]`).
-fn place<H: SeplHost + ?Sized>(
+fn place<H: DetailHost + ?Sized>(
     c: &mut Fx<H>,
     list: &ChoiceIds,
     graphic: bool,
-    slot: u32,
+    slot: DetailEvent,
     sim_world: &mut ee_sim::World,
 ) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             if let Some(s) = c.choice(1).selected {
                 if let Some(id) = list.get(s as usize) {
                     c.fields.mPlacedEffect = id as u32;
@@ -451,7 +450,7 @@ fn place<H: SeplHost + ?Sized>(
                 }
             }
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 2);
             c.hide_choice(1);
             c.hide_radio(0);
@@ -459,7 +458,7 @@ fn place<H: SeplHost + ?Sized>(
             c.hide(Caption, 3);
             c.hide_choice(2);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let e = c.fields;
             let pick = |c: &mut Fx<H>| {
                 let found = list.position(e.mPlacedEffect as i32);
@@ -494,7 +493,7 @@ fn place<H: SeplHost + ?Sized>(
                 c.bind_pair(0, RadioAction::Place);
             }
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             label(
                 c,
                 2,
@@ -507,7 +506,7 @@ fn place<H: SeplHost + ?Sized>(
             );
             let mut lines = Vec::new();
             list.clear();
-            let entries = if graphic { c.graphic_effects() } else { c.calamities(sim_world) };
+            let entries = if graphic { c.graphic_effects() } else { c.h.calamities() };
             for (id, name) in entries {
                 list.push(id as i32);
                 lines.push(c.string(name, sim_world));
@@ -528,18 +527,18 @@ fn place<H: SeplHost + ?Sized>(
 }
 
 /// `EESETSETGameAmbientWeather`: on or off (`mCheckBoxes[0]`).
-fn ambient_weather<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
+fn ambient_weather<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let on = c.effect_check(0);
             c.fields.mIsOn = on;
         }
-        EE_SCREENS_SEET_HIDE => c.hide_check(0),
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Hide => c.hide_check(0),
+        DetailEvent::Load => {
             let on = c.fields.mIsOn;
             c.set_checked(0, on);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             c.show_check(0, Some(IDS_ACTIVE_AMBIENT_WEATHER), 220.0, 666.0, 200);
         }
         _ => {}
@@ -560,58 +559,56 @@ pub struct AiTypes {
 }
 
 impl AiTypes {
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+    pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
-            EE_SCREENS_SEET_CHANGE_ACTION => {
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+            DetailEvent::ChangeAction => {
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
                     self.family.current.store(s, Ordering::Relaxed);
                 }
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST), sim_world);
             }
-            EE_SCREENS_SEET_STORE => {
+            DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mAIAction = s as u32;
                     self.family.current.store(s, Ordering::Relaxed);
                 }
                 let p = c.player(0);
                 c.fields.mPlayer = p as u32;
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_STORE, sim_world);
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
+                self.sub(c, cur(), DetailEvent::Store, sim_world);
             }
-            EE_SCREENS_SEET_HIDE => {
+            DetailEvent::Hide => {
                 c.hide(Caption, 0);
                 c.hide(Caption, 1);
                 c.hide_choice(0);
                 c.display_player(0, false);
                 c.hide(Caption, 2);
-                self.sub(c, cur(), EE_SCREENS_SEET_HIDE, sim_world);
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
             }
-            EE_SCREENS_SEET_LOAD => {
+            DetailEvent::Load => {
                 let (action, p) = (c.fields.mAIAction, c.fields.mPlayer);
                 load_action(c, &self.family, action as u32);
                 c.set_player(0, p as u32);
-                self.sub(c, cur(), EE_SCREENS_SEET_SHOW, sim_world);
-                self.sub(c, cur(), EE_SCREENS_SEET_LOAD, sim_world);
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
-            EE_SCREENS_SEET_SHOW => {
+            DetailEvent::Show => {
                 show_actions(c, IDS_AI_EFFECT, 206.0, IDS_TRIGGER_AI_EFFECT_FIRST, IDS_SET_FAVORITE_UNITS, sim_world);
                 label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0, sim_world);
                 c.locate_player(0, 220.0, 666.0);
                 c.player_flags(0, 0x94);
                 c.display_player(0, true);
             }
-            EE_SCREENS_SEET_UPDATE_NAME => {
-                rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST), sim_world)
-            }
+            DetailEvent::UpdateName => rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST), sim_world),
             _ => {}
         }
     }
 
-    fn sub<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: u32, sim_world: &mut ee_sim::World) {
+    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         match k {
             0 => military_target(c, slot, sim_world),
             1 => self.military_group(c, slot, sim_world),
@@ -625,9 +622,9 @@ impl AiTypes {
 
     /// `EESETSETCreateAIMilitaryGroup`: attack and favourites (`mCheckBoxes[0..2]`), the target by area or object
     /// (`mRadioButtons[0..2]`, `mScenarioComboBoxes[1]`), the objects to add and added (`mListBoxes[0..2]`).
-    fn military_group<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+    fn military_group<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         match slot {
-            EE_SCREENS_SEET_STORE => {
+            DetailEvent::Store => {
                 let s = c.target(1).selected;
                 let area = c.radio_checked(0);
                 c.fields.mUsesTargetArea = area;
@@ -646,7 +643,7 @@ impl AiTypes {
                 let added = c.model.lock().trigger_draft.military.added.clone();
                 c.set_objects(&added, sim_world);
             }
-            EE_SCREENS_SEET_HIDE => {
+            DetailEvent::Hide => {
                 c.hide_radio(0);
                 c.hide_radio(1);
                 c.hide_target(1);
@@ -658,7 +655,7 @@ impl AiTypes {
                 c.align(5, TextAlignment::Left);
                 c.model.lock().trigger_draft.military.visible = false;
             }
-            EE_SCREENS_SEET_LOAD => {
+            DetailEvent::Load => {
                 let e = c.fields;
                 let area = e.mUsesTargetArea;
                 c.check(if area { 0 } else { 1 });
@@ -671,7 +668,7 @@ impl AiTypes {
                 c.model.lock().trigger_draft.military.load(names, added);
                 c.bind_pair(0, RadioAction::Scenario);
             }
-            EE_SCREENS_SEET_SHOW => {
+            DetailEvent::Show => {
                 c.show_check(0, Some(IDS_SE_ATTACK), 4.0, 692.0, 85);
                 c.show_check(1, Some(IDS_FAVORITES), 4.0, 712.0, 85);
                 let x = 93.0;
@@ -698,14 +695,14 @@ impl AiTypes {
 
     /// `EESETSETSetAIAttribute`: the AI variable (`mComboBoxes[1]`, the settable behaviours `attributes`), its two
     /// integer values and its float (`mSliders[0..3]` with their range and value labels).
-    fn ai_attribute<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+    fn ai_attribute<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         match slot {
-            EE_SCREENS_SEET_STORE => {
+            DetailEvent::Store => {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
                 let Some(b) = c.choice(1).selected.and_then(|s| self.attributes.get(s as usize)) else {
                     return;
                 };
-                let scale = c.behavior(b as u32, EE_SCREENS_SEET_B_FLOAT_SCALE, sim_world);
+                let scale = c.h.behavior(b as usize).mFloatSliderScale;
                 c.fields.mAIAttribute = b as u32;
                 let v = c.text_int(6);
                 c.fields.mIntValue1 = v as i32;
@@ -714,7 +711,7 @@ impl AiTypes {
                 let v = c.slider(2);
                 c.fields.mFloatValue = v as f32 / scale as f32;
             }
-            EE_SCREENS_SEET_HIDE => {
+            DetailEvent::Hide => {
                 for k in [4, 7, 10, 3] {
                     c.hide(Caption, k);
                 }
@@ -742,7 +739,7 @@ impl AiTypes {
                 }
                 c.model.lock().trigger_draft.effect_help = EffectHelp::default();
             }
-            EE_SCREENS_SEET_LOAD => {
+            DetailEvent::Load => {
                 let e = c.fields;
                 let found = self.attributes.position(e.mAIAttribute as i32);
                 let at = found.unwrap_or(0);
@@ -754,7 +751,7 @@ impl AiTypes {
                 c.number(6, e.mIntValue1 as i32);
                 c.set_slider(1, e.mIntValue2 as i32, sim_world);
                 c.number(9, e.mIntValue2 as i32);
-                let mut scale = c.behavior(b as u32, EE_SCREENS_SEET_B_FLOAT_SCALE, sim_world);
+                let mut scale = c.h.behavior(b as usize).mFloatSliderScale;
                 if scale == 0 {
                     scale = 1;
                 }
@@ -763,13 +760,13 @@ impl AiTypes {
                 let text = ee_render::gx::cformat::format_g(e.mFloatValue as f64).into_bytes();
                 c.text(12, &text);
             }
-            EE_SCREENS_SEET_SHOW => {
+            DetailEvent::Show => {
                 label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE_7695, 405.0, 641.0, 200.0, 20.0, sim_world);
                 let mut lines = Vec::new();
                 self.attributes.clear();
-                let n = c.op(EE_SCREENS_SEET_OP_BEHAVIOR_COUNT, 0, 0, 0, 0, sim_world).max(0) as u32;
+                let n = c.h.behavior_count() as u32;
                 for i in 0..n {
-                    if c.behavior(i, EE_SCREENS_SEET_B_SETTABLE, sim_world) == 0 {
+                    if !c.h.behavior(i as usize).mIsSettable {
                         continue;
                     }
                     lines.push(c.string(i + IDS_CP_BEHAVIOR_FIRST, sim_world));
@@ -809,13 +806,19 @@ impl AiTypes {
     /// `EESETSETSetAIAttribute::ShowAttributeRanges` (also the attribute combo box's event): each slider of the
     /// behaviour at `line` given its range, its first value and the behaviour's help, or hidden when its range is
     /// empty.
-    pub fn show_ranges<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, line: u32, sim_world: &mut ee_sim::World) {
+    pub fn show_ranges<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, line: u32, sim_world: &mut ee_sim::World) {
         // the original reads past its list for a line out of range (the event's none): nothing then
         let Some(b) = self.attributes.get(line as usize) else { return };
         let b = b as u32;
         let help = b.wrapping_add(IDS_CP_BEHAVIOR_HELP_FIRST);
-        for k in 0..3u32 {
-            let (lo, hi) = (c.behavior(b, 1 + 2 * k as i32, sim_world), c.behavior(b, 2 + 2 * k as i32, sim_world));
+        let row = c.h.behavior(b as usize);
+        let ranges = [
+            (row.mIntValue1Min, row.mIntValue1Max),
+            (row.mIntValue2Min, row.mIntValue2Max),
+            (row.mFloatSliderMin, row.mFloatSliderMax),
+        ];
+        for (k, (lo, hi)) in ranges.into_iter().enumerate() {
+            let k = k as u32;
             let (title, range, value) = (4 + 3 * k, 5 + 3 * k, 6 + 3 * k);
             let controls = [(Caption, title), (Caption, value), (Slider, k), (Caption, range)];
             c.model.lock().trigger_draft.effect_help.show(k as usize, help, lo != hi);
@@ -832,7 +835,7 @@ impl AiTypes {
                 let v = c.slider(k);
                 c.number(value, v);
             } else {
-                let mut scale = c.behavior(b, EE_SCREENS_SEET_B_FLOAT_SCALE, sim_world);
+                let mut scale = row.mFloatSliderScale;
                 if scale == 0 {
                     scale = 1;
                 }
@@ -851,10 +854,10 @@ impl AiTypes {
     }
 
     /// `EESETSETSetFavoriteUnit`: the favourite air, land and sea unit types (`mComboBoxes[1..4]`).
-    fn favorite_units<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+    fn favorite_units<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
         let lists = [(1u32, &self.air), (2, &self.land), (3, &self.sea)];
         match slot {
-            EE_SCREENS_SEET_STORE => {
+            DetailEvent::Store => {
                 for (k, list) in lists {
                     let Some(s) = c.choice(k).selected else { continue };
                     let Some(t) = list.get(s as usize) else { continue };
@@ -865,7 +868,7 @@ impl AiTypes {
                     }
                 }
             }
-            EE_SCREENS_SEET_HIDE => {
+            DetailEvent::Hide => {
                 for k in [3, 4, 5] {
                     c.hide(Caption, k);
                 }
@@ -873,7 +876,7 @@ impl AiTypes {
                     c.hide_choice(k);
                 }
             }
-            EE_SCREENS_SEET_LOAD => {
+            DetailEvent::Load => {
                 let e = c.fields;
                 for (k, list) in lists {
                     let want = match k {
@@ -885,7 +888,7 @@ impl AiTypes {
                     c.select_choice(k, found.map_or(0, |p| p as u32));
                 }
             }
-            EE_SCREENS_SEET_SHOW => {
+            DetailEvent::Show => {
                 for (_, list) in lists {
                     list.clear();
                 }
@@ -907,8 +910,8 @@ impl AiTypes {
                     let (x, y) = (c.left(Caption, k + 2), c.bottom(Caption, k + 2) + 3.0);
                     let mut lines = Vec::new();
                     for t in list.snapshot() {
-                        let name = c.op(EE_SCREENS_SEET_OP_UNIT_NAME, 0, 0, t, 0, sim_world);
-                        lines.push(c.string(name as u32, sim_world));
+                        let name = c.h.unit_name(t, sim_world);
+                        lines.push(c.string(name, sim_world));
                     }
                     c.show_choice(k, [x, y], 200, lines);
                 }
@@ -920,9 +923,9 @@ impl AiTypes {
 
 /// `EESETSETModifyAIMilitaryTarget`: add or remove (`mRadioButtons[0..2]`), the target by area or object
 /// (`[2..4]`, `mScenarioComboBoxes[1]`), attack or defend (`[4..6]`).
-fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn military_target<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let s = c.target(1).selected;
             let area = c.radio_checked(2);
             c.fields.mUsesTargetArea = area;
@@ -939,14 +942,14 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &m
             let attack = c.radio_checked(4);
             c.fields.mIsAttack = attack;
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             for k in [0, 1, 3, 2, 4, 5] {
                 c.hide_radio(k);
             }
             c.hide_target(1);
             c.hide(Caption, 3);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let e = c.fields;
             let area = e.mUsesTargetArea;
             c.check(if area { 2 } else { 3 });
@@ -956,7 +959,7 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &m
             c.check(if e.mIsAttack { 4 } else { 5 });
             c.bind_pair(2, RadioAction::Scenario);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             radio(c, 0, IDS_TRIGGER_EDITOR_ADD, 405.0, 641.0);
             let y = c.radio_edge(0, 3) + 1.0;
             radio(c, 1, IDS_SE_REMOVE, 405.0, y);
@@ -980,22 +983,22 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &m
 }
 
 /// `EESETSETBuildObject` and `EESETSETMaintainObject` (one body): the object (`mScenarioComboBoxes[1]`).
-fn build_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn build_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             if let Some(s) = c.target(1).selected {
                 c.fields.mTargetObject = s as u32;
             }
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 3);
             c.hide_target(1);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let o = c.fields.mTargetObject;
             c.select_target(1, o as u32);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             label(c, 3, IDS_TRIGGER_SCREEN_TAB_OBJECT, 405.0, 641.0, 200.0, 20.0, sim_world);
             let y = c.bottom(Caption, 3) + 3.0;
             c.show_target(1, [405.0, y], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
@@ -1005,27 +1008,27 @@ fn build_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut 
 }
 
 /// `EESETSETToggleAI`: on or off (`mRadioButtons[0..2]`) and the AI behaviour (`mComboBoxes[1]`).
-fn toggle_ai<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32, sim_world: &mut ee_sim::World) {
+fn toggle_ai<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
-        EE_SCREENS_SEET_STORE => {
+        DetailEvent::Store => {
             let on = c.radio_checked(0);
             c.fields.mIsOn = on;
             if let Some(s) = c.choice(1).selected {
                 c.fields.mAIToggle = s as u32;
             }
         }
-        EE_SCREENS_SEET_HIDE => {
+        DetailEvent::Hide => {
             c.hide(Caption, 3);
             c.hide_choice(1);
             c.hide_radio(0);
             c.hide_radio(1);
         }
-        EE_SCREENS_SEET_LOAD => {
+        DetailEvent::Load => {
             let (on, toggle) = (c.fields.mIsOn, c.fields.mAIToggle);
             c.check(if on { 0 } else { 1 });
             c.select_choice(1, toggle as u32);
         }
-        EE_SCREENS_SEET_SHOW => {
+        DetailEvent::Show => {
             label(c, 3, IDS_AI_TOGGLE, 405.0, 641.0, 200.0, 20.0, sim_world);
             let y = c.bottom(Caption, 3) + 3.0;
             c.show_choice_ids(1, [405.0, y], 200, IDS_TRIGGER_ACTIVE..=IDS_TRIGGER_GATHER, sim_world);

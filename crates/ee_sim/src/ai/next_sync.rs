@@ -2,12 +2,8 @@
 
 /// As with synchronization, schedule slots come from the published RTS
 /// header. A human occupies a slot but does not enter the computer roster.
-pub(super) fn computer_players(view: Option<crate::world::view::ArenaView<'_>>) -> Vec<u64> {
-    view.into_iter()
-        .flat_map(|v| v.published_players())
-        .map(|p| p.computer_player_handle())
-        .filter(|&handle| handle != 0)
-        .collect()
+pub(super) fn computer_players(view: Option<crate::world::view::ArenaView<'_>>) -> Vec<super::CpHandle> {
+    view.into_iter().flat_map(|v| v.published_players()).filter_map(super::CpHandle::published).collect()
 }
 
 /// The unit checksum, then the physics counters, sampled before player synchronization.
@@ -161,11 +157,11 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     let mut dump = Vec::new();
     let mut published = crate::world::view_tests::FakeWorld::default();
     published.rts.mNumPlayers = 3;
-    published.rts.mPlayers[0] = std::ptr::from_ref(world.player_by_handle(a).unwrap()).addr();
-    published.rts.mPlayers[2] = std::ptr::from_ref(world.player_by_handle(b).unwrap()).addr();
+    published.rts.mPlayers[0] = a as usize;
+    published.rts.mPlayers[2] = b as usize;
     published.rts.mPlayers[3] = published.rts.mPlayers[0];
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
-    assert_eq!(computer_players(Some(view)), [a]);
+    assert_eq!(computer_players(Some(view)), [super::CpHandle(a)]);
     assert!(computer_players(None).is_empty());
     let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();
     assert_eq!(slots, [a, b]);
@@ -173,6 +169,10 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     assert_eq!(checksum(&world), 0);
     assert_eq!(sync_state_in(&world, slots.iter().copied(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
+    // A stale controller link must never redirect an AI turn to another seat.
+    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = ComputerPlayerHandle::from_raw(b as usize);
+    let view = crate::world::WorldView::fixture(&published).in_arena(&world);
+    assert!(computer_players(Some(view)).is_empty());
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");
 }
 

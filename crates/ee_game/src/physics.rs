@@ -39,7 +39,6 @@ use gc::net::PendingMessage;
 
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
 /// [`EePhysicsObject`]; EEPhysics.cpp is gone). The session owns its random stream.
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EePhysicsMembers {
@@ -81,8 +80,7 @@ impl TimerRestart {
     }
 }
 
-/// The RTS fields remain the prefix. The worker observes the timing published by its own World.
-#[repr(C)]
+/// The worker observes the timing published by its own World.
 pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
     pub shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -1795,7 +1793,8 @@ fn physics_owns_independent_queues_and_has_the_original_random_seed() {
     assert_eq!(a.shared.random.generate().to_bits(), expected.generate().to_bits());
     assert_eq!(a.shared.random.seed(), expected.seed);
     assert_eq!(b.shared.random.seed(), 1);
-    assert_eq!(core::mem::offset_of!(EePhysicsObject, rts), 0);
+    a.rts.mTicksRun.set(7);
+    assert_ne!(a.rts.mTicksRun.get(), b.rts.mTicksRun.get());
     a.destroy(sim_world);
     b.destroy(sim_world);
 }

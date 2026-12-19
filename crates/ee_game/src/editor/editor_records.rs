@@ -86,7 +86,7 @@ pub(crate) enum RecordText {
 }
 
 impl RecordText {
-    fn value(self, row: &ScenarioElement) -> Option<&ee_sim::wide_text::WideText> {
+    pub(super) fn value(self, row: &ScenarioElement) -> Option<&ee_sim::wide_text::WideText> {
         Some(match self {
             Self::ConditionName => &row.as_condition()?.mName,
             Self::ConditionText => &row.as_condition()?.mText,
@@ -159,7 +159,7 @@ impl Edit<'_> {
             }
         });
     }
-    fn apply(self, store: &mut ScenarioStore, id: ScenarioElementId) -> Option<()> {
+    pub(super) fn apply(self, store: &mut ScenarioStore, id: ScenarioElementId) -> Option<()> {
         match self {
             Self::Text(text, bytes) => text.assign(store.element_mut(id)?, bytes)?,
             Self::Objects(items) => store.element_mut(id)?.as_effect_mut()?.mObjects.assign(items),

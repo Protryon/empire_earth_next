@@ -509,7 +509,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         MenuAction::ModalDialog(act) => {
             let toolkit = super::super::toolkit_stack();
             if mailbox(|m| m.nav.modal_action(&toolkit, act)) {
-                crate::ui_runtime::ui_objects::UiSignal::CloseForm(0).post();
+                crate::ui_runtime::ui_objects::UiSignal::CloseForm(None).post();
             }
         }
     }

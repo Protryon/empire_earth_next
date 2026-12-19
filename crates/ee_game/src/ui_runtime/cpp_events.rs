@@ -64,14 +64,14 @@ pub(crate) fn dispatch_nav_event(code: u32, sim_world: &mut ee_sim::World) {
 }
 
 impl Event for ScreenEvent {
-    fn process(&self, form: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
+    fn process(&self, form: usize, _entity: usize, sim_world: &mut ee_sim::World) -> i32 {
         #[cfg(not(test))]
         {
             // A shortcut may outlive removal of the form it was bound to.
             let owner = if form == 0 {
                 None
             } else {
-                let Some(owner) = crate::ui_runtime::world_form::get(form as *mut _) else { return 0 };
+                let Some(owner) = crate::ui_runtime::world_form::get_by_key(form) else { return 0 };
                 Some(owner)
             };
             if self.code == EE_SCREENS_EV_LOAD_UNIT
@@ -82,12 +82,12 @@ impl Event for ScreenEvent {
             let [a, b] = self.args;
             match event_args(&mut crate::ui_host::game_cpp::Ffi, self.code, a, b, form, sim_world) {
                 Some(result) => result,
-                None => crate::menu::menus_ffi::ee_screens_event(self.code, form, entity, sim_world),
+                None => crate::menu::menus_ffi::ee_screens_event(self.code, owner.as_ref().map(|f| f.key()), sim_world),
             }
         }
         #[cfg(test)]
         {
-            let _ = (self.code, self.args, form, entity);
+            let _ = (self.code, self.args, form, _entity);
             0
         }
     }

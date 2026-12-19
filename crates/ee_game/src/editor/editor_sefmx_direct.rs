@@ -49,7 +49,7 @@ pub(crate) fn answer(
 ) -> Option<i32> {
     match op {
         EE_SCREENS_SEFMX_FORM_OPEN => {
-            if let Some(form) = world_form::get(ptr(p[1])) {
+            if let Some(form) = world_form::get_by_key(p[1]) {
                 form.open();
             }
         }
@@ -232,7 +232,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &m
         // ---- the text (`gSefxText`)
         EE_SCREENS_SEFMX_STRING => get_string(i[0] as i64, &SEFX_TEXT),
         EE_SCREENS_SEFMX_MUSIC_TEXT => {
-            if let Some(form) = world_form::get(ptr(p[1])) {
+            if let Some(form) = world_form::get_by_key(p[1]) {
                 form.set_music(&text_of(&SEFX_TEXT));
             }
         }
@@ -294,7 +294,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &m
             return Some(out(i, g));
         }
         EE_SCREENS_SEFMX_SET_RECTANGLE => {
-            if let Some(form) = world_form::get(ptr(p[1])) {
+            if let Some(form) = world_form::get_by_key(p[1]) {
                 form.set_rectangle(ge_rect(f));
             }
         }

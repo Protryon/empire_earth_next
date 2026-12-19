@@ -6,6 +6,7 @@
 mod checkpoint;
 pub use checkpoint::{AreaCheckpoint, AreaCheckpointError, AreaLoads};
 
+use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle};
 use crate::tech::area_effect::{self as ae, EeAreaEffectFields, EeAreaEffectTemplateFields, UnitEffectList};
 use crate::units::rec;
@@ -360,7 +361,7 @@ impl ae::AreaEffectHost for Regions<'_> {
         debug_assert_eq!(call.op, ae::EeAreaEffectOp::Continent);
         let manager = crate::astar::world_view::search_terrain(self.0).expect("area effects require installed terrain");
         let tile = crate::astar::continent_grid::TilePoint { x: call.a, y: call.b };
-        let region = manager.region_id_in(self.0, tile, crate::astar::cm_unit::PATH_NON_SPACE);
+        let region = manager.region_id_in(self.0, tile, PathRegion::Surface);
         ae::EeAreaEffectReply { value: i32::from(region), ..Default::default() }
     }
 }

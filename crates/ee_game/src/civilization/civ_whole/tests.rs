@@ -647,13 +647,13 @@ fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
     let sim_world = &mut ee_sim::World::new();
     use crate::ui_runtime::world_form;
     let key = world_form::register_editor(Default::default());
-    let source = world_form::editor_owner(key as usize).unwrap();
+    let source = world_form::editor_owner(key.get()).unwrap();
     let mut host = Fake::new();
-    let edit = crate::civilization::civ_edit::Editable::new(&mut host, key as usize, 0, Some(false), sim_world);
+    let edit = crate::civilization::civ_edit::Editable::new(&mut host, key.get(), 0, Some(false), sim_world);
     world_form::get(key).unwrap().unregister();
-    assert!(world_form::editor_owner(key as usize).is_none());
+    assert!(world_form::editor_owner(key.get()).is_none());
     assert!(edit.retained_editor(0).is_none());
-    assert!(std::sync::Arc::ptr_eq(&source, &edit.retained_editor(key as usize).unwrap()));
+    assert!(std::sync::Arc::ptr_eq(&source, &edit.retained_editor(key.get()).unwrap()));
 }
 
 /// The unlimited creator counts its costs up; its points left stay 0.

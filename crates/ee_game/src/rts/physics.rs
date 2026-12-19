@@ -22,7 +22,6 @@ use std::sync::Arc;
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class. The UI and the
 /// simulation thread share the record, so every member changes in place through a shared reference: the plain
 /// values are atomics ([`Plain`]), the thread, events, timer and lock are [`Slot`]s.
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EeRtsPhysicsFields {

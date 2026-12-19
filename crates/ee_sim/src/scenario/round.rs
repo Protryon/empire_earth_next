@@ -375,11 +375,10 @@ impl Schedule {
     pub(super) fn resume_trigger(
         &mut self,
         scene: super::world_views::ScenarioContext<'_>,
-        difficulty: i32,
         call: TriggerCall,
         sim_world: &mut crate::World,
     ) {
-        self.pending.as_mut().expect("pending trigger").check.resume(scene, difficulty, call, sim_world);
+        self.pending.as_mut().expect("pending trigger").check.resume(scene, call, sim_world);
     }
 }
 

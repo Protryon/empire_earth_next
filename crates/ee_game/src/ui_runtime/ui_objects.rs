@@ -4,21 +4,21 @@
 
 #![allow(non_snake_case)]
 
+use super::world_form::FormKey;
 use crate::menu::dialog::request::Answer;
-use core::ffi::c_void;
 use ee_base::ts::{Event, MessageThread};
 use ee_sim::scenario::elements::EESMDialogMessage;
 use ee_sim::world::ui_posts::UiPosts;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
 #[repr(C)]
 pub struct EeScreensUiManagerFields {
-    /// `EEUIFMainGame*`: `GetFormByID(11)` in the constructor
-    mMainGameForm: AtomicPtr<c_void>,
-    /// `EEUIFScenarioEditor*`: made by `CreateScenarioEditor`, deleted by `DeleteScenarioEditor`
-    mScenarioEditorForm: AtomicPtr<c_void>,
+    /// Main game form key initialized from database ID 11.
+    mMainGameForm: AtomicUsize,
+    /// Editor key, cleared when the editor is destroyed.
+    mScenarioEditorForm: AtomicUsize,
     pub mU134: u32,
     pub mU138: u32,
     _reserved_editor: u8,
@@ -35,12 +35,12 @@ impl EeScreensUiManagerFields {
         self.mInScenarioEditor.store(active, Ordering::Release);
     }
 
-    pub(crate) fn editor_form(&self) -> *mut c_void {
-        self.mScenarioEditorForm.load(Ordering::Acquire)
+    pub(crate) fn editor_form(&self) -> Option<FormKey> {
+        FormKey::from_word(self.mScenarioEditorForm.load(Ordering::Acquire))
     }
 
-    pub(crate) fn set_editor_form(&self, form: *mut c_void) {
-        self.mScenarioEditorForm.store(form, Ordering::Release);
+    pub(crate) fn set_editor_form(&self, form: Option<FormKey>) {
+        self.mScenarioEditorForm.store(FormKey::word(form), Ordering::Release);
     }
 
     pub(crate) fn reset_b13d(&self) {
@@ -292,13 +292,22 @@ pub(crate) fn ui_resume_graphics() {
     crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics();
 }
 
-/// Form addresses are identities. The world form registry owns their lifetimes.
-pub(crate) fn main_game_form() -> *mut c_void {
-    manager().map_or(core::ptr::null_mut(), |m| m.mMainGameForm.load(Ordering::Acquire))
+/// The world form registry owns the forms referenced by these keys.
+pub(crate) fn main_game_form() -> Option<FormKey> {
+    FormKey::from_word(manager()?.mMainGameForm.load(Ordering::Acquire))
 }
 
-pub(crate) fn editor_form() -> *mut c_void {
-    manager().map_or(core::ptr::null_mut(), |m| m.editor_form())
+pub(crate) fn editor_form() -> Option<FormKey> {
+    manager()?.editor_form()
+}
+
+/// Legacy host calls encode a missing form as zero.
+pub(crate) fn main_game_word() -> usize {
+    FormKey::word(main_game_form())
+}
+
+pub(crate) fn editor_word() -> usize {
+    FormKey::word(editor_form())
 }
 
 pub(crate) fn in_scenario_editor() -> bool {
@@ -351,15 +360,15 @@ pub(super) fn new_manager(
 /// callbacks must not unregister a manager installed in the meantime.
 #[cfg(not(test))]
 pub(super) fn forget_manager(rec: &EeScreensUiManagerFields) {
-    rec.mMainGameForm.store(core::ptr::null_mut(), Ordering::Release);
+    rec.mMainGameForm.store(0, Ordering::Release);
     crate::iced_ui::drop_form_managers();
     MANAGER.detach_manager(rec);
 }
 
-pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: *mut c_void) {
-    rec.mMainGameForm.store(main_game, Ordering::Release);
+pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: Option<FormKey>) {
+    rec.mMainGameForm.store(FormKey::word(main_game), Ordering::Release);
     rec.set_in_editor(false);
-    rec.set_editor_form(core::ptr::null_mut());
+    rec.set_editor_form(None);
     rec.reset_b13d();
 }
 
@@ -428,7 +437,7 @@ mod tests {
 
     #[test]
     fn records_keep_the_classes_layouts() {
-        let p = core::mem::size_of::<*mut c_void>();
+        let p = core::mem::size_of::<usize>();
         let l = core::mem::size_of::<i32>();
         assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mScenarioEditorForm), p);
         assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, _reserved_editor), 2 * p + 2 * l);
@@ -533,13 +542,13 @@ mod tests {
         let m = registry.matching(first).unwrap();
         assert!(std::ptr::eq(m.owner, crate::sim_world::cell()));
         m.set_in_editor(true);
-        m.set_editor_form(0x30 as *mut c_void);
+        m.set_editor_form(FormKey::from_word(0x30));
         m.mB13D.store(true, Ordering::Release);
-        set_forms(&m, 0x20 as *mut c_void);
-        assert_eq!(m.mMainGameForm.load(Ordering::Acquire), 0x20 as *mut c_void);
+        set_forms(&m, FormKey::from_word(0x20));
+        assert_eq!(m.mMainGameForm.load(Ordering::Acquire), 0x20);
         assert!(!m.mInScenarioEditor.load(Ordering::Acquire));
         assert!(!m.mB13D.load(Ordering::Acquire));
-        assert!(m.editor_form().is_null());
+        assert!(m.editor_form().is_none());
         m.set_in_editor(true);
         assert!(m.session.editor.in_editor());
         let next =

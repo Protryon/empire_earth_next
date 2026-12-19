@@ -127,7 +127,7 @@ pub(crate) fn view_bottom() -> f32 {
 
 /// `gUIManager->GetMainGameForm()` (NULL before the manager).
 fn main_form() -> usize {
-    crate::ui_runtime::ui_objects::main_game_form() as usize
+    crate::ui_runtime::ui_objects::main_game_word()
 }
 
 pub(crate) fn uim_main_form() -> usize {
@@ -135,7 +135,8 @@ pub(crate) fn uim_main_form() -> usize {
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
 pub(crate) fn um_editor_form(manager: usize) -> usize {
-    crate::ui_runtime::ui_objects::manager_for(manager).map_or(0, |m| m.editor_form() as usize)
+    crate::ui_runtime::ui_objects::manager_for(manager)
+        .map_or(0, |m| crate::ui_runtime::world_form::FormKey::word(m.editor_form()))
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
 pub(crate) fn gv_hot_key_mode() -> u32 {

@@ -48,11 +48,9 @@ impl campaign_editor::CampaignEditorUiHost for ModelHost {
         self.0.combo_selection_checked(control).map(|s| s as usize)
     }
 
-    fn is_unlocked(&mut self, sim_world: &mut ee_sim::World) -> bool {
-        crate::menu::campaign_model_ffi::call(crate::menu::campaign_editor::EE_SCREENS_GAME_CE_UNLOCKED, sim_world)
-            .is_some_and(|unlocked| unlocked != 0)
+    fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
+        crate::menu::campaign_model_ffi::unlocked()
     }
-
     fn description_top(&mut self) -> Option<u32> {
         Some(self.0.edit_top(campaign_editor::CTL_DESCRIPTION_EDIT))
     }

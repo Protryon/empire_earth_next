@@ -4,6 +4,7 @@
 use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
 use crate::scenario::fields::EeScenarioObjectFields;
+use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
@@ -354,26 +355,6 @@ fn prepare_area(
     Some(AreaPlacement { object, area, saved, search_kind })
 }
 
-#[derive(Clone, Copy)]
-struct Airport {
-    control: crate::ids::AtcId,
-    unit: crate::units::atc::Unit,
-}
-
-impl Airport {
-    /// Traffic type belongs to the part. The complex unit owns the air base.
-    fn resolve(world: &crate::World, handle: u64) -> Option<Self> {
-        let unit = world.units().get_by_handle(handle)?;
-        let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
-        let complex = world.units().get(unit.unit.mComplexUnit?)?;
-        if !world.class(complex.unit.mUnitClass?)?.fields.is_air_base() {
-            return None;
-        }
-        let control = (*world.player(complex.rts.mPlayer?)?.objects.mAirTraffic.get(kind.checked_sub(1)?)?)?;
-        Some(Self { control, unit: core::ptr::with_exposed_provenance_mut(complex.as_handle() as usize) })
-    }
-}
-
 enum Departure {
     Begin,
     Detached { mobile: bool },
@@ -521,7 +502,7 @@ fn finish_move(world: &mut crate::World, handle: u64, state: &mut EeScenarioRunS
         }
     }
     if let Some(airport) = Airport::resolve(world, handle) {
-        crate::units::atc::add_airport_in(world, airport.control, airport.unit);
+        airport.register(world);
     }
     let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return (0, 5000) };
     let Some(complex) = unit.complex_unit_in(world) else { return (0, 5000) };
@@ -672,7 +653,7 @@ mod live {
 
     impl PlacementEffects for EeScenarioHost<'_> {
         fn create_effect_units(&mut self, sim_world: &mut crate::World) {
-            entry::ee_scenario_en_effect_create_units(self.scene, self.ctx.host().effect, sim_world);
+            entry::create_units(self.scene, self.ctx.effect().expect("Create Units effect"), sim_world);
         }
         fn set_area_location(&mut self, (x, y): (f32, f32)) {
             self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
@@ -682,11 +663,8 @@ mod live {
             let scene = self.scene;
             let owner = scene.owner();
             let state = &mut run.state;
-            let mut phase = if unset {
-                PlacementPhase::Depart(Departure::Begin)
-            } else {
-                PlacementPhase::Assign(entry::opt_elem_id(run.ctx.effect))
-            };
+            let mut phase =
+                if unset { PlacementPhase::Depart(Departure::Begin) } else { PlacementPhase::Assign(Some(run.effect)) };
             loop {
                 let source = if matches!(phase, PlacementPhase::Restore(_)) {
                     views::ScenarioUnit::Handle(0)
@@ -700,9 +678,7 @@ mod live {
                     PlacementAction::Depart(action) => {
                         let Some(next) = action.resume(
                             sim_world,
-                            |airport, sim_world| {
-                                units::atc::ee_units_atc_remove_airport(owner, airport.control, airport.unit, sim_world)
-                            },
+                            |airport, sim_world| airport.remove(owner, sim_world),
                             |unit, sim_world| {
                                 units::cu_misc::take_off_map(
                                     &mut units::cu_body::game::Game::for_owner(owner),
@@ -846,7 +822,7 @@ mod live {
                         Source::Single(request) => *request,
                         Source::Object(scan) => {
                             let (object, step) = scan.advance(&records)?;
-                            run.ctx.object = entry::elem_ptr(object);
+                            run.object = Some(object);
                             match step {
                                 Step::Create { index, fields } => return Some(SpawnAction::Generate(index, fields)),
                                 Step::Copy(unit) => Request {
@@ -888,7 +864,7 @@ mod live {
         unit_type: i32,
         sim_world: &mut crate::World,
     ) {
-        let object = entry::opt_elem_id(host.ctx.host().object).expect("live scenario element id");
+        let object = host.ctx.run_mut().expect("effect run").object.expect("live scenario element id");
         spawn(host, Source::Single(Request { object, player, unit_type, copy_from: None }), sim_world);
     }
 
@@ -909,7 +885,7 @@ mod live {
             let Some(action) = scene.edit(|phase| stage.advance(phase, run, &mut source), sim_world) else { return };
             stage = match action {
                 SpawnAction::Generate(index, fields) => {
-                    let object = entry::opt_elem_id(run.ctx.object).expect("live creation object");
+                    let object = run.object.expect("live creation object");
                     crate::scenario::create::create_new(host, index, &fields, sim_world);
                     if host.ctx.run_state_mut().expect("effect run").lists().created.is_empty() {
                         return;
@@ -1036,6 +1012,19 @@ mod tests {
         unit.physical_model.location.m[0][3] = 8.;
         unit.physical_model.location.m[1][3] = 9.;
         (handle, control)
+    }
+
+    #[test]
+    fn a_stale_airport_cannot_register_a_reused_unit_slot() {
+        let owner = crate::scenario::world_views::TestOwner::new();
+        owner.update(|world| {
+            let (handle, control) = airport(world);
+            let old = Airport::resolve(world, handle).unwrap();
+            world.units_mut().remove_by_handle(handle).unwrap();
+            world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            old.register(world);
+            assert!(world.atcs().get(control).unwrap().slots.is_empty());
+        });
     }
 
     #[test]

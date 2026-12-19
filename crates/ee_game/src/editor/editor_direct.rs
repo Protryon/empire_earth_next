@@ -1,4 +1,4 @@
-//! Shared scenario data and localized text for the editor’s condition and effect pages.
+//! Shared player and object editor operations.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
@@ -6,51 +6,11 @@
 
 use crate::editor::editor_trigx::Statement;
 
-use crate::editor::editor_effects::*;
 use crate::hud::hud_direct::resource_string;
 
 /// The language string `id` (`gResource->GetString` into an empty string: empty when there is none).
 fn string(id: i32) -> Vec<u8> {
     resource_string(id as u32 as i64).unwrap_or_default().to_vec()
-}
-
-/// Read scenario data and localized strings shared by both trigger screens.
-pub fn seet(
-    _owner: &crate::sim_world::WorldCell,
-    condition: bool,
-    op: u32,
-    call: &mut Statement<'_>,
-    i: &[i32; 4],
-    sim_world: &ee_sim::World,
-) -> Option<i32> {
-    let p = call.args;
-    Some(match op {
-        // class i2's name string (`gUnitClassTable[i2]`'s record)
-        EE_SCREENS_SEET_OP_UNIT_NAME => {
-            let c = crate::gamecpp::records::uc_at_in(sim_world, i[2] as usize);
-            if c == 0 {
-                return Some(0);
-            }
-            crate::gamecpp::records::with_class(c, |rec| rec.fields.mNameStringID, sim_world) as i32
-        }
-        // the effect's objects (the effect screen's only: its record's list)
-        EE_SCREENS_SEET_OP_OBJECT_COUNT | EE_SCREENS_SEET_OP_OBJECT if !condition => {
-            ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
-                .and_then(|id| {
-                    (|world: &ee_sim::World| {
-                        let ids = &world.scenario().element(id)?.as_effect()?.mObjects.items;
-                        Some(if op == EE_SCREENS_SEET_OP_OBJECT_COUNT {
-                            ids.len() as i32
-                        } else {
-                            ids[i[2] as usize] as i32
-                        })
-                    })(sim_world)
-                })
-                .unwrap_or(0)
-        }
-        EE_SCREENS_SEET_OP_STRING => call.write(&string(i[2])),
-        _ => return None,
-    })
 }
 
 /// Shared world and player operations for the scenario editor.

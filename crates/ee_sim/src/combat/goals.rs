@@ -41,7 +41,6 @@ pub const EE_COMBAT_CONDITION_NONE: i32 = 0;
 pub const EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT: i32 = 1;
 
 /// One lazy read and its answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatRead {
     /// Capture tag
@@ -52,7 +51,6 @@ pub struct EeCombatRead {
 
 /// A trigger test's reads (the capture's CBTC layout). The store fills everything above `reads`; the test logs its
 /// lazy reads.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatConditionIn {
     /// Capture tag
@@ -121,7 +119,6 @@ pub struct EeCombatConditionIn {
 }
 
 /// A trigger test's outcome.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatConditionOut {
     /// the test's value (`bool` 0/1; the shots' `long`)
@@ -149,7 +146,6 @@ enum Step {
     FiringHigh = 14,
 }
 /// One operation of a step, its argument and (a read) its answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStepOp {
     /// Capture tag
@@ -160,7 +156,6 @@ pub struct EeCombatStepOp {
 
 /// A goal step's reads and its plan (the capture's CBGS layout). The store fills everything above `count`; the step
 /// logs its operations.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStepIn {
     /// CombatGoal capture tag
@@ -739,12 +734,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_records_are_the_capture_layout() {
+    fn the_encoded_lengths_match_the_captures() {
         // every field 4 bytes, no padding (ee/EECombatFormulas.h's capture writes the bytes)
-        assert_eq!(std::mem::size_of::<EeCombatRead>(), 8);
-        assert_eq!(std::mem::size_of::<EeCombatConditionIn>(), 39 * 4 + 4 * 8);
-        assert_eq!(std::mem::size_of::<EeCombatConditionOut>(), 8);
-        assert_eq!(std::mem::size_of::<EeCombatStepOp>(), 12);
-        assert_eq!(std::mem::size_of::<EeCombatStepIn>(), 7 * 4 + 12 * 12);
+        assert_eq!(<EeCombatRead as crate::combat::capture::Plain>::WIRE_SIZE, 8);
+        assert_eq!(<EeCombatConditionIn as crate::combat::capture::Plain>::WIRE_SIZE, 39 * 4 + 4 * 8);
+        assert_eq!(<EeCombatConditionOut as crate::combat::capture::Plain>::WIRE_SIZE, 8);
+        assert_eq!(<EeCombatStepOp as crate::combat::capture::Plain>::WIRE_SIZE, 12);
+        assert_eq!(<EeCombatStepIn as crate::combat::capture::Plain>::WIRE_SIZE, 7 * 4 + 12 * 12);
     }
 }

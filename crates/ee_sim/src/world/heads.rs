@@ -1,15 +1,10 @@
-//! The simulation's record-based object layouts. Each head is a `#[repr(C)]` struct of its leading prefix and its
-//! records in order, so a view can read a record at the constant `offset_of!` of its field.
+//! Unit class layout prefixes and owned world objects.
 
-use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-use crate::records::{EeClientFields, EeEnvironmentFields, EeGameStateFields, EeServerFields};
 use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks, EeCalamityTail};
-use ee_data::tables::EeDataTerrainFields;
 
 use crate::tech::area_effect::{
     EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks,
 };
-use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
@@ -19,15 +14,6 @@ use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLi
 pub struct UReferenceCounterHead {
     pub kind: usize,
     pub reference_count: u32,
-}
-
-/// The communications prefix of the server and the client: the comms, server and client pointers.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct NESynchronousCommunicationsHead {
-    pub comms: *mut core::ffi::c_void,
-    pub server: *mut core::ffi::c_void,
-    pub client: *mut core::ffi::c_void,
 }
 
 /// `EEUnitClass : UReferenceCounter, EeUnitsUnitClassFields, EeUnitsUnitClassLinks`.
@@ -49,70 +35,12 @@ pub struct UnitClassUpgradeHead {
 /// Compatibility alias for [`crate::world::player::Player`] while WP-A/WP-E callers migrate off `PlayerHead`.
 pub use crate::world::player::Player as PlayerHead;
 
-/// `EETechTreeNode : EeTechNodeFields` (no vtable).
-#[repr(C)]
-pub struct TechNodeHead {
-    pub fields: EeTechNodeFields,
-}
-
-/// `EETechTree : EeTechTreeFields` (no vtable).
-#[repr(C)]
-pub struct TechTreeHead {
-    pub fields: EeTechTreeFields,
-}
-
-/// `EECalamity : EeCalamityFields, EeCalamityLinks, EeCalamityTail` (no vtable since units round 19; the whole
-/// object since game core round 25: the Rust allocates it as this head).
-#[repr(C)]
+/// Live calamity state. Persistence handles the fields, links and tail separately.
 #[derive(Debug, Clone)]
 pub struct CalamityHead {
     pub fields: EeCalamityFields,
     pub links: EeCalamityLinks,
     pub tail: EeCalamityTail,
-}
-
-/// `EEEnvironmentManager : EeEnvironmentFields` (no vtable since game core round 24).
-#[repr(C)]
-pub struct EnvironmentManagerHead {
-    pub fields: EeEnvironmentFields,
-}
-
-/// `EEGameState : EeGameStateFields` (no TSLockable base and no vtable since LLE/UI round 13).
-#[repr(C)]
-pub struct GameStateHead {
-    pub fields: EeGameStateFields,
-}
-
-/// `EEGameOptions : EeAppOptionsFields` (no vtable).
-#[repr(C)]
-pub struct GameOptionsHead {
-    pub fields: EeAppOptionsFields,
-}
-
-/// `EEGameOptionsPlayer : EeAppOptionsPlayerFields` (no vtable).
-#[repr(C)]
-pub struct GameOptionsPlayerHead {
-    pub fields: EeAppOptionsPlayerFields,
-}
-
-/// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (no vtable since game core round 25).
-#[repr(C)]
-pub struct TerrainTableHead {
-    pub fields: EeDataTerrainFields,
-}
-
-/// `EEServer : NESynchronousServer, EeServerFields` (the server adds no member to its communications base).
-#[repr(C)]
-pub struct ServerHead {
-    pub comms: NESynchronousCommunicationsHead,
-    pub fields: EeServerFields,
-}
-
-/// `EEClient : NESynchronousClient, EeClientFields` (as the server).
-#[repr(C)]
-pub struct ClientHead {
-    pub comms: NESynchronousCommunicationsHead,
-    pub fields: EeClientFields,
 }
 
 /// Effect fields can be copied without extending a template's lifetime.
@@ -165,16 +93,5 @@ impl TemplateLink {
         let weak = std::sync::Arc::downgrade(template);
         let Self::Held(held) = std::mem::replace(self, Self::Released(weak)) else { unreachable!() };
         held
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_class_without_a_vtable_has_its_first_record_at_zero() {
-        assert_eq!(core::mem::offset_of!(TechNodeHead, fields), 0);
-        assert_eq!(core::mem::offset_of!(TechTreeHead, fields), 0);
     }
 }

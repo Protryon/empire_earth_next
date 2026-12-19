@@ -651,7 +651,6 @@ const TAG_HIT_DISTANCE: u32 = u32::from_le_bytes(*b"CBHD");
 const GOAL_ATTACK_UNIT: u32 = 2;
 
 /// CBDP's output: the point, then the target's id (-1: none).
-#[repr(C)]
 struct DropRecord {
     x: f32,
     y: f32,

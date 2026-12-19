@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::astar::cm_query::PathRegion;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -149,7 +150,7 @@ impl tr::TransportMap for TransportView<'_> {
     fn continent_by_id(&mut self, id: u16) -> u64 {
         self.manager.map_or(0, |r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
     }
-    fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
+    fn continent_of(&mut self, [x, y]: Tile, kind: PathRegion) -> u16 {
         self.manager.map_or(0, |r| r.region_id_in(self.world, crate::astar::continent_grid::TilePoint { x, y }, kind))
     }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
@@ -161,7 +162,7 @@ impl tr::TransportMap for TransportView<'_> {
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
         self.manager.map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()
     }
-    fn shore_in_region(&mut self, continent: u64, id: u16, kind: i32) -> Vec<Tile> {
+    fn shore_in_region(&mut self, continent: u64, id: u16, kind: PathRegion) -> Vec<Tile> {
         crate::astar::area_shore::continent_shore_in_regions_in(
             self.world,
             self.manager.expect("transport terrain"),

@@ -27,7 +27,6 @@ mod replay_copy {
     pub const EE_SCREENS_MM_COLOR_BLINK: u8 = 2;
 
     /// `CopyData`'s record: what the C++ read (in), what it applies (out).
-    #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct EeScreensMiniMapCopy {
         // in: the control's rectangle (left, top, right, bottom), the game window's size, gMiniMap's corners 0..3,
@@ -177,7 +176,6 @@ mod replay_draw {
     pub const EE_SCREENS_MM_DRAW_LEAVE: u8 = 12;
 
     /// `DrawPolygons`' plan: its steps (`count` of `steps`) and the clip rectangle (left, top, right, bottom).
-    #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct EeScreensMiniMapDraw {
         pub steps: [u8; 16],
@@ -217,7 +215,6 @@ mod replay_draw {
 /// `Update`'s record: the map's width (`mL195614`), height (`mL195610`) and size, the mini map's map-to-pixel
 /// matrix (in); the units texture's coordinate extent and the map's bounds in mini-map units (left, top, right,
 /// bottom) (out).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensMiniMapUpdate {
     pub width: i32,
@@ -284,7 +281,6 @@ mod replay_input {
 
     /// What the left release reads of the form's mouse: its location, the control's rectangle (left, top, right,
     /// bottom) and gMiniMap's pixel-to-map matrix (m00 m01 m03 m10 m11 m13).
-    #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct EeScreensMiniMapMouse {
         pub mouse: [f32; 2],

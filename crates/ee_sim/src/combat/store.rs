@@ -8,7 +8,6 @@ use crate::combat::shots::EeCombatHealWorkIn;
 use crate::combat::walks::EeCombatHandle;
 
 /// Fields used by combat queries and goal evaluation.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredUnit {
     /// the `RTSUnit*` the record is of (the `EEUnit*`'s address)
@@ -65,7 +64,6 @@ pub struct EeCombatStoredUnit {
 }
 
 /// Stats used by combat, with floats represented by their bits.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredStats {
     /// `mScale`, `mRange`, `mMaxVelocity`, `mAttack`

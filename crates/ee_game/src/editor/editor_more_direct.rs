@@ -261,9 +261,7 @@ pub(crate) fn seunx(
         }
         EE_SCREENS_SEUNX_MOUSE_TILE => {
             let pos = crate::gamecpp::msg_direct::mouse_position();
-            let mut point = ee_base::math::types::Ge3DPoint::default();
-            let mut tile = core::ptr::null_mut();
-            crate::gamecpp::utilities::point_unit_or_tile(&pos, &mut tile, &mut point, true, sim_world);
+            let point = crate::gamecpp::utilities::point_unit_or_tile(pos, true, sim_world).position;
             *f = [point.x, point.y, point.z, 0.0];
         }
         EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT => {
@@ -283,7 +281,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
             crate::ui_host::ui14a_direct::with_form_call(
                 crate::sim_world::WorldScope::outputs(sim_world),
-                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+                crate::ui_runtime::ui_objects::main_game_word(),
                 |call| {
                     if op == EE_SCREENS_SEUNX_GATE_UPDATE {
                         call.o.mGate = Some(unit_gate(p[1]));

@@ -76,7 +76,7 @@ pub fn status_name(s: u32) -> &'static CStr {
 /// A line of script output (print).
 pub type WriteFn = std::sync::Arc<dyn Fn(&CStr) + Send + Sync>;
 /// The extension's setup (`EECPLuaConfig::mOpen`): called with the `ai` table on top; may raise a Lua error.
-pub(crate) type OpenFn = fn(l: LuaCtx<'_>, context: *mut c_void);
+pub(crate) type OpenFn = fn(l: LuaCtx<'_>, player: super::CpHandle);
 /// Script file reader: given a game-relative path, returns the file bytes if present.
 pub type ReadFn = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 
@@ -111,7 +111,7 @@ pub struct Config {
     /// standalone replay interpreters never inherit another state's world.
     pub(crate) world: Option<(crate::world::view::WorldPublication, BindingOwner)>,
     pub(crate) open: Option<OpenFn>,
-    pub open_context: usize,
+    pub(crate) open_player: super::CpHandle,
 }
 
 /// The read token and owner are borrowed together by each unit binding.
@@ -981,9 +981,9 @@ fn setup(l: LuaCtx<'_>) {
     l.set_field(-2, c"random");
     l.push_cfunction(Function::new::<HostCb<CB_KEYS>>());
     l.set_field(-2, c"keys");
-    let (open_fn, open_ctx) = with_host(l, |h| (h.config.open, h.config.open_context));
+    let (open_fn, player) = with_host(l, |h| (h.config.open, h.config.open_player));
     if let Some(open) = open_fn {
-        open(l, open_ctx as *mut c_void);
+        open(l, player);
     }
     l.set_field(1, c"ai");
     l.get_field(1, c"string"); // 2 (also the strings' __index)
@@ -1155,7 +1155,7 @@ impl LuaHost {
         let host = self.host();
         std::sync::Weak::ptr_eq(original, &std::sync::Arc::downgrade(store))
             && std::sync::Arc::ptr_eq(&host.config.session, world.ai_session())
-            && host.config.open_context == player.as_ptr() as usize
+            && host.config.open_player == player
             && token.matches_world(world)
     }
 
@@ -1540,7 +1540,7 @@ pub(super) fn replay(run: impl FnOnce(LuaCtx<'_>, &LuaHost)) -> String {
         write: None,
         check_memory: false,
         open: None,
-        open_context: 0,
+        open_player: Default::default(),
     });
     assert!(host.is_open());
     run(host.ctx(), &host);
@@ -1604,7 +1604,7 @@ mod tests {
         }
     }
 
-    fn open_test(l: LuaCtx<'_>, _: *mut c_void) {
+    fn open_test(l: LuaCtx<'_>, _: crate::ai::CpHandle) {
         l.push_cfunction(Function::new::<TestCb<0>>());
         l.set_field(-2, c"cost");
         l.push_cfunction(Function::new::<TestCb<1>>());
@@ -1622,7 +1622,7 @@ mod tests {
             write: None,
             check_memory: false,
             open: Some(open_test),
-            open_context: 0,
+            open_player: Default::default(),
         }
     }
 
@@ -1973,7 +1973,7 @@ mod tests {
                         read: if flags & 2 != 0 { None } else { Some(make_reader(folder.to_path_buf())) },
                         write: if flags & 4 != 0 { None } else { Some(printed.writer()) },
                         open: if flags & 1 != 0 { Some(open_test) } else { None },
-                        open_context: 0,
+                        open_player: Default::default(),
                     };
                     let host = LuaHost::new(config);
                     out.push(format!("new {} open={}", &l[4..], host.is_open() as i32));

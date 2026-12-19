@@ -1053,7 +1053,7 @@ pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
 pub(crate) fn editor_form() -> P {
     #[cfg(not(test))]
     {
-        crate::ui_runtime::ui_objects::editor_form() as usize
+        crate::ui_runtime::ui_objects::editor_word()
     }
     #[cfg(test)]
     0

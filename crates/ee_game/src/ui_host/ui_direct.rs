@@ -18,7 +18,7 @@ static UNIT_SELECTED: AtomicBool = AtomicBool::new(false);
 
 /// The main game form's ops on the records, the main form's toolkit objects, the sound manager and the posts.
 pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
-    let main = ui_objects::main_game_form;
+    let main = ui_objects::main_game_word;
     Some(match op {
         EE_SCREENS_MF_OP_SET_UNIT_SELECTED => {
             UNIT_SELECTED.store(a != 0, Ordering::Relaxed);
@@ -26,11 +26,11 @@ pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
         }
         EE_SCREENS_MF_OP_UNIT_SELECTED => UNIT_SELECTED.load(Ordering::Relaxed) as i64,
         EE_SCREENS_MF_OP_REFRESH_MAIN_FORM => {
-            crate::hud::main_form_fields::with_fields(main() as usize, |r| r.mRefreshGroup = true);
+            crate::hud::main_form_fields::with_fields(main(), |r| r.mRefreshGroup = true);
             0
         }
         EE_SCREENS_MF_OP_MAIN_UI_STATE => {
-            crate::hud::main_form_fields::with_fields(main() as usize, |r| i64::from(r.mUIState)).unwrap_or(0)
+            crate::hud::main_form_fields::with_fields(main(), |r| i64::from(r.mUIState)).unwrap_or(0)
         }
         EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP => {
             crate::iced_ui::hud_model::record_group(a as u32, b != 0);
@@ -116,10 +116,10 @@ pub(crate) fn options_button_blink() {
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::hud::main_game::*;
     use crate::menu::main_game_options::EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF;
-    let main = ui_objects::main_game_form;
+    let main = ui_objects::main_game_word;
     match op {
         EE_SCREENS_GAME_MG_REFRESH_GROUP => {
-            crate::hud::main_form_fields::with_fields(main() as usize, |r| r.mRefreshGroup = true);
+            crate::hud::main_form_fields::with_fields(main(), |r| r.mRefreshGroup = true);
         }
         EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS => {
             // the behaviours' panel (entity group 9, background 0x97) closed

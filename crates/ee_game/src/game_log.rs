@@ -133,27 +133,22 @@ fn write_header(
     for i in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(i) else { continue };
         let pl = p.handle() as P;
-        let ai = crate::gamecpp::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).raw();
+        let ai = ee_sim::ai::CpHandle::for_player(p.player());
         let kind = if crate::gamecpp::records::player_is_human(pl, sim_world) {
             "human"
-        } else if ai != 0 {
+        } else if ai.is_some() {
             "computer"
         } else {
             "other"
         };
         // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
-        let engine = if ai != 0 {
-            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name_in(
-                owner,
-                ee_sim::ai::CpHandle::from(ai as u64),
-                sim_world,
-            ))
-            .into_owned()
+        let engine = if let Some(cp) = ai {
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name_in(owner, cp, sim_world)).into_owned()
         } else {
             "-".to_string()
         };
         // the computer player's personality and cheats (ee_sim ai personality.rs)
-        let (personality, cheats) = if ai != 0 {
+        let (personality, cheats) = if ai.is_some() {
             let id = u64::from(p.id());
             let settings = p.player().ai_switches(data.clone());
             let rule = settings.rule(id);

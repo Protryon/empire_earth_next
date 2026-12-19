@@ -766,13 +766,9 @@ pub(crate) fn apply_engines(
     let opt = crate::gamecpp::records::world_options_ptr(w);
     for i in 1..num_players(sim_world) {
         let pl = player(i, sim_world);
-        if pl == 0 {
+        let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) else {
             continue;
-        }
-        let cp = super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).raw();
-        if cp == 0 {
-            continue;
-        }
+        };
         // the options' slot is the seat's player id less one (the editor's player rows and the lobby use it so)
         let id = super::records::player_rts(pl, sim_world).mPlayerID as u64;
         if id == 0 || id > 16 {
@@ -783,7 +779,7 @@ pub(crate) fn apply_engines(
         let choice = crate::gamecpp::records::options_player(slot).mEngine;
         let picked =
             crate::cp_engine::ee_cp_engine_resolve(&sim_world.shared.log, choice as u64, u64::from(seed), id - 1, id);
-        crate::ai_host::engine_set_fresh(owner, cp as *mut c_void, picked, sim_world);
+        crate::ai_host::engine_set_fresh(owner, cp, picked, sim_world);
     }
 }
 
@@ -1062,10 +1058,8 @@ pub(crate) fn start_game(
         if pl == 0 {
             continue;
         }
-        let cp = super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).raw();
-        if cp != 0 {
-            // SAFETY: a live computer player
-            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp as u64, sim_world);
+        if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) {
+            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
         } else {
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64, sim_world);
         }

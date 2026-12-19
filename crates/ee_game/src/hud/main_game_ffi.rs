@@ -45,13 +45,13 @@ fn event_owner() -> &'static crate::sim_world::WorldCell {
 
 impl MainGameActions for Form {
     fn clear_ghosts(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_clear_ghosts(&mut Ffi, self.0 as usize, world);
+        game_calls::mg_clear_ghosts(&mut Ffi, self.word(), world);
     }
     fn clear_gate_ghosts(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_clear_gate_ghosts(&mut Ffi, self.0 as usize, world);
+        game_calls::mg_clear_gate_ghosts(&mut Ffi, self.word(), world);
     }
     fn set_ui_state(&mut self, state: i32, world: &mut ee_sim::World) {
-        game_calls::mg_set_ui_state(&mut Ffi, self.0 as usize, state, world);
+        game_calls::mg_set_ui_state(&mut Ffi, self.word(), state, world);
     }
     fn reset_pointer(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_pointer(&mut Ffi, 0);
@@ -63,13 +63,13 @@ impl MainGameActions for Form {
         game_calls::mg_show_dialog(&mut Ffi) as i32
     }
     fn set_entity_group(&mut self, group: u32, world: &mut ee_sim::World) {
-        game_calls::mg_entity_group(&mut Ffi, self.0 as usize, group, world);
+        game_calls::mg_entity_group(&mut Ffi, self.word(), group, world);
     }
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World) {
         game_calls::mg_shift(&mut Ffi, pressed, world);
     }
     fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32 {
-        game_calls::mg_to_editor(&mut Ffi, self.0 as usize, world, event_owner()) as i32
+        game_calls::mg_to_editor(&mut Ffi, self.word(), world, event_owner()) as i32
     }
     fn quick_save(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_quick_save(&mut Ffi);

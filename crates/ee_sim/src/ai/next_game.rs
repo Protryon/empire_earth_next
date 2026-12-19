@@ -9,6 +9,7 @@
 
 use super::next_scan::{living, Scan};
 use super::units_bind::{CommandSeat, Seat};
+use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::units::player::PlayerMutation;
@@ -413,8 +414,8 @@ impl<'t> Seat<'t> {
 }
 
 impl<'t> G<'t> {
-    fn for_seat(t: &'t WorldRead<'t>, me_ptr: CpHandle, world: &'t crate::World) -> Option<Self> {
-        let game = Seat::from_world(t, me_ptr, world)?;
+    fn for_seat(t: &'t WorldRead<'t>, me_handle: CpHandle, world: &'t crate::World) -> Option<Self> {
+        let game = Seat::from_world(t, me_handle, world)?;
         Some(Self { session: game.me.player().ai_session().clone(), game })
     }
 
@@ -901,7 +902,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
                     crate::astar::world_view::search_terrain(world)
-                        .map_or(0, |cm| cm.unit_region_id_in(world, u.handle(), 2))
+                        .map_or(0, |cm| cm.unit_region_id_in(world, u.handle(), PathRegion::LandMass))
                 } else {
                     0
                 },
@@ -1248,7 +1249,7 @@ impl ViewInputs {
                 }
                 site.room = (site.capacity - site.workers).max(0);
             } else {
-                let t = crate::cp::place_game::strategy_center(world, g.me_ptr.0, k);
+                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0, k);
                 site.x = t[0];
                 site.y = t[1];
             }
@@ -1654,12 +1655,12 @@ fn trace_sites(world: &crate::World, g: &G<'_>, v: &View) {
             None
         };
         let Some((c, k, owner)) = cause.and_then(|c| Some((c, c.class_in(world)?, c.player_in(world)?))) else {
-            trace(TraceSample::capture(world, g.me_ptr), None, "next.sitecheck", &format!("{head} cause=-"));
+            trace(TraceSample::capture(world, g.me_handle), None, "next.sitecheck", &format!("{head} cause=-"));
             continue;
         };
         let (cx, cy) = xy(&c);
         trace(
-            TraceSample::capture(world, g.me_ptr),
+            TraceSample::capture(world, g.me_handle),
             None,
             "next.sitecheck",
             &format!(
@@ -2095,7 +2096,6 @@ fn engine_log(session: &Session, text: &str) {
 }
 
 fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
-    let play = scripts.is_some();
     let source = session.clone();
     let config = Config {
         session: session.clone(),
@@ -2110,7 +2110,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         check_memory: true,
         world: scripts.map(|s| (s.world.publication(), s.source.binding())),
         open: scripts.map(|_| crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn),
-        open_context: if play { me.0 as usize } else { 0 },
+        open_player: scripts.map(|_| me).unwrap_or_default(),
     };
     LuaHost::new(config)
 }
@@ -2746,13 +2746,13 @@ impl crate::units::player::PlayerMutation for SiteCheck<'_> {
                 else {
                     return BLOCKED_UNEXPLORED;
                 };
-                let (_, state) = LiveNext::for_player(world, g.me_ptr);
+                let (_, state) = LiveNext::for_player(world, g.me_handle);
                 let g = &actor.read_in(world).expect("validated actor");
                 let unit = UnitView::from_world_id(world, unit).expect("validated resource");
                 state.apply(|s| site_blocked(world, g, s, &unit).0)
             }
             SiteTarget::Building([x, y]) => {
-                let (_, state) = LiveNext::for_player(world, g.me_ptr);
+                let (_, state) = LiveNext::for_player(world, g.me_handle);
                 let g = &actor.read_in(world).expect("validated actor");
                 state.apply(|s| build_unsafe(world, g, s, x, y))
             }
@@ -2770,7 +2770,7 @@ impl crate::units::player::PlayerMutation for NearbyEnemy<'_> {
         if g.map_in(world).is_none() {
             return false;
         }
-        let (_, state) = LiveNext::for_player(world, g.me_ptr);
+        let (_, state) = LiveNext::for_player(world, g.me_handle);
         let remembered = state.apply(|s| {
             (!s.capabilities.is_some_and(|c| c.sees_all)).then(|| site_threat(world, s, x, y, false).0 != 0)
         });

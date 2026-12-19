@@ -863,7 +863,12 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     first.published_rts = Some(WorldView::fixture(&a).fixture_records());
     second.published_rts = Some(WorldView::fixture(&b).fixture_records());
     let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
-    let player = crate::ai::CpHandle::from(handle);
+    let player = crate::ai::CpHandle::resolve(&first, handle).unwrap();
+    assert_eq!(player.player_handle(), handle);
+    assert!(crate::ai::CpHandle::resolve(&second, handle).is_none());
+    assert!(crate::ai::CpHandle::resolve(&first, 0).is_none());
+    let plain = first.register_unplaced_player(Box::new(crate::world::Player::new()));
+    assert!(crate::ai::CpHandle::resolve(&first, plain).is_none());
     let read = |world: &crate::World, cp: crate::ai::CpHandle| {
         use crate::cp::Selection;
         let seat = cp.select_in(world).map(|(player, _)| PlayerView::from_player(player));

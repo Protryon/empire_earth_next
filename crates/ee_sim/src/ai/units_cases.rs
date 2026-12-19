@@ -59,7 +59,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
         if let Some(selection) = &mut self.selection {
             let g = self.g;
             if let Some(unit) = selection.next_in(world, |world, st, id| g.own_in(world, st, id)?.unit_id()) {
-                let group = crate::units::player_lists::active_group(world, g.me_ptr.0);
+                let group = crate::units::player_lists::active_group(world, g.me_handle.0);
                 return Continue(Action::Select(group, unit));
             }
             self.selection = None;
@@ -95,7 +95,7 @@ pub(super) fn exec(
     let state = command.state();
     let owner = state.owner;
     if selection.is_some()
-        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_ptr.0), sim_world)
+        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_handle.0), sim_world)
     {
         return;
     }
@@ -110,7 +110,7 @@ pub(super) fn exec(
         selection,
         message: m,
         record,
-        slot: Some(CommandSlot { roster: g.t.view(), player: g.me_ptr.0 }),
+        slot: Some(CommandSlot { roster: g.t.view(), player: g.me_handle.0 }),
         restore: None,
         orders: Orders::default(),
     };

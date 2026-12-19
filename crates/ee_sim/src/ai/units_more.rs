@@ -182,9 +182,9 @@ fn push_cost(l: LuaCtx<'_>, g: &CommandSeat<'_>, node: Option<crate::ids::TechNo
     l.create_table(0, fields);
     let (paid, listed) = node
         .map(|node| {
-            CommandState::new(l.token(), l.owner(), g.me_ptr)
+            CommandState::new(l.token(), l.owner(), g.me_handle)
                 .query(|sim_world| {
-                    g.me_ptr.read_for(
+                    g.me_handle.read_for(
                         g.world_owner(),
                         |world, (player, _)| tech_ops::Price::prepare(world, player, node, unit_type),
                         sim_world,
@@ -213,8 +213,8 @@ fn push_cost(l: LuaCtx<'_>, g: &CommandSeat<'_>, node: Option<crate::ids::TechNo
 /// `ai.can_hurt(attacker_type, target_type)` -> whether the attacker's weapon hurts the target's family (the
 /// damage table)
 pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_CALL);
     let attacker = class_arg(l, s, 1);
     let target = class_arg(l, s, 2);
     let hurts = input
@@ -241,8 +241,8 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.wonders()` -> {victory, to_win, players = {{player, team, count}}, list = {{id, player, team, type, built,
 /// x, y}}}: the wonders; a wonder's tile only where the player has explored it (or "sees_all")
 pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_CALL);
     let Some(g) = input.command_seat(l) else { return 0 };
     // Resolve the roster and its victory target together. The fixed-size
     // snapshot is safe across Lua budget checks and leaves unit scans lazy.
@@ -331,8 +331,8 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.class(type)` -> static data from the class and the player's improvements (what the unit's panel shows)
 pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_RECORD);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_RECORD);
     let unit_type = class_arg(l, s, 1);
     let Some(g) = input.command_seat(l) else {
         l.push_nil();
@@ -420,8 +420,8 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.techs{epoch = n, id = tech, name = data id}` -> the player's tech tree nodes of epochs n..0 (default: the
 /// current epoch) in the tree's order, or the one node
 pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
+    let me_handle = input.player;
+    let s = StateRef::of(l, me_handle);
     let g = input.command_seat(l);
     let Some((g, tr)) = g.and_then(|g| tree(&g).map(|tr| (g, tr))) else {
         l.create_table(0, 0);
@@ -531,10 +531,17 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let [producible, affordable] = s.command().execute(|sim_world| {
             crate::units::player::PlayerEdit::run(
                 s.command().state().owner,
-                me_ptr.0,
+                me_handle.0,
                 |edit| {
                     [false, true].map(|afford| {
-                        crate::cp::player_game::can_produce_in(edit.world, me_ptr.0, (did, first, 1), afford, 3, None)
+                        crate::cp::player_game::can_produce_in(
+                            edit.world,
+                            me_handle.0,
+                            (did, first, 1),
+                            afford,
+                            3,
+                            None,
+                        )
                     })
                 },
                 sim_world,
@@ -552,8 +559,8 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.epoch(n)` -> epoch n's node: id, name, required_sol, current_sol, cost, available, researched; nil off the
 /// tree
 pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let state = StateRef::charged(l, me_ptr, COST_RECORD);
+    let me_handle = input.player;
+    let state = StateRef::charged(l, me_handle, COST_RECORD);
     let index: i64 = if is_int(l, 1) { l.to_integer(1) as i32 as i64 } else { -1 };
     let g = input.command_seat(l);
     let found = g.as_ref().and_then(|g| {
@@ -594,8 +601,8 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.improve_cost(class, what)` -> {food=, wood=, stone=, gold=, iron=, level=, max=}: the next level's cost of a
 /// class's improvement (what: "attack", "hit_points", "range", "speed" or its number), or nil
 pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_CALL);
     let unit_type = class_arg(l, s, 1);
     let mut what: i32 = -1;
     if is_int(l, 2) {
@@ -614,7 +621,7 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let Some(g) = input.command_seat(l) else { return 0 };
     let order = crate::units::player::ImprovementOrder { unit_type: unit_type as u32, index: what };
-    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_ptr.0, order)) else { return 0 };
+    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0, order)) else { return 0 };
     l.create_table(0, 7);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         set_int(l, name, c.cost[i]);
@@ -639,8 +646,8 @@ pub(super) fn lua_difficulty(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.tuning()` -> what the classic computer player reads from data for this seat (floats as thousandths, keys
 /// ending in _k)
 pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let state = StateRef::charged(l, me_ptr, COST_CALL + 40 * COST_RECORD / 10);
+    let me_handle = input.player;
+    let state = StateRef::charged(l, me_handle, COST_CALL + 40 * COST_RECORD / 10);
     let Some(g) = input.command_seat(l) else { return 0 };
     let mut tu = EeAiUnitsTuning::default();
     let Some((kind, difficulty, behavior)) = state.read(|w, _| {
@@ -932,8 +939,8 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    let line = StateRef::charged_query(l, me_ptr, COST_CALL, || Some(crate::ai::chat::Poll)).flatten();
+    let me_handle = me_of(l);
+    let line = StateRef::charged_query(l, me_handle, COST_CALL, || Some(crate::ai::chat::Poll)).flatten();
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);
@@ -962,8 +969,8 @@ const LUA_TNONE: i32 = -1;
 /// sequence; `ai.llm{url, api_key, model, timeout, enabled, think}` configures; `ai.llm(prompt[, system])` starts one
 /// request and returns the sequence to poll with (nil when disabled or busy)
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let state = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = input.player;
+    let state = StateRef::charged(l, me_handle, COST_CALL);
     let player = input.actor(l).map_or(0, |me| me.id() as i32);
     let kind = l.type_of(1);
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
@@ -1030,8 +1037,8 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.improve(unit, n)`: one level of improvement n for the unit's class
 pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
     if !is_int(l, 2) || !(0..=15).contains(&l.to_integer(2)) {
@@ -1041,8 +1048,8 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
         let unit_type = unit.class_in(world)?.unit_type() as u32;
-        let economy = crate::units::player_econ::game::EconomyView { world, player: me_ptr.0 };
-        Some((unit.id(), me_ptr.0 != 0 && economy.can_buy(unit_type, improvement, None, world)))
+        let economy = crate::units::player_econ::game::EconomyView { world, player: me_handle.0 };
+        Some((unit.id(), me_handle.0 != 0 && economy.can_buy(unit_type, improvement, None, world)))
     });
     let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
     if !affordable {
@@ -1061,8 +1068,8 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.gate(type, x, y)`: a gate of the class over the finished wall pieces at the tile, at once (EEBuildGate);
 /// cannot_place where no wall of five finished pieces lies
 pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let named = l.type_of(1) == LUA_TNIL || (l.type_of(1) == LUA_TSTRING && l.str_eq(1, c"gate"));
     let explicit = (!named || tree(&g).is_none()).then(|| class_arg(l, s, 1));
@@ -1077,7 +1084,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let (x, y) = tile?;
         let map = order_tiles(world, &g, &[(x, y)])?;
         st.ids2.clear();
-        let side = known.then(|| host_ops::gate_side(world, me_ptr, map, [x, y]));
+        let side = known.then(|| host_ops::gate_side(world, me_handle, map, [x, y]));
         Some((unit_type, tech, (x, y), side))
     });
     let Some((unit_type, tech, (x, y), side)) = plan else {
@@ -1109,32 +1116,28 @@ fn resource_of(g: &CommandSeat<'_>, k: i32) -> i32 {
 
 /// A live seat uses the published computer link. An admitted replay
 /// resolves the same slot in its own arena without a game header.
-fn recipient(input: BindingWorld<'_>, s: StateRef<'_>, slot: i32) -> Option<(u64, CpHandle)> {
+fn recipient(input: BindingWorld<'_>, s: StateRef<'_>, slot: i32) -> Option<(u64, Option<CpHandle>)> {
     if slot <= 0 {
         return None;
     }
     s.read(|world, _| {
         let p = input.slot_in(world, slot as usize)?;
         let cp = if input.world.is_some() {
-            p.computer_player_handle()
+            CpHandle::published(p)
         } else {
             if p.id() != slot as u32 {
                 return None;
             }
-            if p.player().computer().is_some() {
-                p.handle()
-            } else {
-                0
-            }
+            CpHandle::for_player(p.player())
         };
-        Some((p.handle(), CpHandle(cp)))
+        Some((p.handle(), cp))
     })
 }
 
 /// `ai.tribute(player, {food=, wood=, stone=, gold=, iron=})`: the resources given as a human's tribute
 pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::direct_command(l, me_ptr);
+    let me_handle = input.player;
+    let s = StateRef::direct_command(l, me_handle);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     if recipient(input, s, other).is_none_or(|(p, _)| p == g.me.handle()) || l.type_of(2) != LUA_TTABLE {
@@ -1158,7 +1161,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     s.command().submit(world_ops::GiveTribute {
-        from: me_ptr,
+        from: me_handle,
         sender: g.me.id() as i32,
         to: target,
         receiver,
@@ -1170,30 +1173,28 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
 pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
     let sender = g.me.id() as i32;
-    let Some((receiver, cp)) = recipient(input, s, other) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    if cp.is_null()
-        || !s.read(|world, _| {
-            let Some(receiver) = world.player_by_handle(receiver) else { return false };
-            if receiver.computer().is_none_or(|player| !player.objects.has_strategy()) {
-                return false;
-            }
-            crate::ai::next_game::next_event_add_in(
-                receiver,
-                crate::ai::next_value::ViewEvent {
-                    kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
-                    unit_type: sender,
-                    count: n,
-                },
-            );
-            true
-        })
-    {
+    let Some((_, Some(cp))) = recipient(input, s, other) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    if !s.read(|world, _| {
+        let Some((receiver, objects)) = cp.select_in(world) else { return false };
+        if !objects.has_strategy() {
+            return false;
+        }
+        crate::ai::next_game::next_event_add_in(
+            receiver,
+            crate::ai::next_value::ViewEvent {
+                kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
+                unit_type: sender,
+                count: n,
+            },
+        );
+        true
+    }) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     result(l, OK, 1, 0)
@@ -1201,8 +1202,8 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.trade(resource, "buy" or "sell", n)`: n lots of 100 bought with gold or sold for it (1 or 5 a call)
 pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::direct_command(l, me_ptr);
+    let me_handle = input.player;
+    let s = StateRef::direct_command(l, me_handle);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let mut resource: i32 = -1;
     if l.type_of(1) == LUA_TSTRING {
@@ -1319,8 +1320,8 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.garrison_fill(id, n)` -> ok: an own finished building's garrison raised by n with no citizen going in (only
 /// for an AI whose manifest entry declares "fills_garrison")
 pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let Some(g) = input.command_seat(l) else {
         l.push_boolean(false);
         return 1;
@@ -1355,7 +1356,7 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         })
     });
     trace(
-        s.read(|w, _| crate::ai::trace_line::TraceSample::capture(w, me_ptr)),
+        s.read(|w, _| crate::ai::trace_line::TraceSample::capture(w, me_handle)),
         c"next.garrison_fill",
         &format!("id={} n={} done={}", int_at(l, 1), n, done as i32),
     );
@@ -1366,8 +1367,8 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// TEST ONLY (EE_AI_TEST_SPAWN=1): `ai.test_spawn(type, x, y, player)` -> true: the cheat's unit (EEMHackANewUnit)
 /// is made. Off: false
 pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let unit_type = class_arg(l, s, 1);
     let Some(g) = input.command_seat(l) else {
         l.push_boolean(false);
@@ -1416,15 +1417,15 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.can_place(type, x, y)` -> whether the class can be placed there now
 pub(super) fn lua_can_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let unit_type = class_arg(l, s, 1);
     if unit_type < 0 || !is_int(l, 2) || !is_int(l, 3) {
         l.push_boolean(false);
         return 1;
     }
     let (x, y) = (int_at(l, 2), int_at(l, 3));
-    let ok = s.command().query(|sim_world| host_ops::can_place(input.owner, me_ptr, unit_type, x, y, sim_world));
+    let ok = s.command().query(|sim_world| host_ops::can_place(input.owner, me_handle, unit_type, x, y, sim_world));
     l.push_boolean(ok);
     1
 }
@@ -1477,8 +1478,8 @@ pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.place(type, mode, {x =, y =, first =, last =, units = {ids}, site = index})` -> x, y, gap: a building site
 /// by one of build()'s rules; nil: none
 pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
+    let me_handle = input.player;
+    let s = StateRef::of(l, me_handle);
     let unit_type = class_arg(l, s, 1);
     let mode: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
     let mode = PlacementMode::from_name(mode);
@@ -1526,7 +1527,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 site: site - 1,
                 units,
             };
-            Some(crate::cp::place_game::search_site(world, me_ptr.0, request, random))
+            Some(crate::cp::place_game::search_site(world, me_handle.0, request, random))
         })
     };
     if !admitted {
@@ -1597,8 +1598,8 @@ fn order_map_in(world: &crate::World, input: BindingWorld<'_>, standalone: bool)
 /// `ai.water_sites(x, y, {max = 64})` -> {{x, y}, ...}: the water tiles by the shore for docks, nearest first: the
 /// largest water body's shore next to the land mass at (x, y) and the tiles round it, explored ones only
 pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
+    let me_handle = input.player;
+    let s = StateRef::of(l, me_handle);
     l.create_table(0, 0);
     if !is_int(l, 1) || !is_int(l, 2) {
         return 1;
@@ -1644,8 +1645,8 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.area(id)` or `ai.area(x, y)` -> {id, category = 1 land / 2 water / 3 cliff / 4 space / 5 map edge, tiles}; nil
 /// for none
 pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_CALL);
     let info = if is_int(l, 1) && is_int(l, 2) {
         let (x, y) = (int_at(l, 1), int_at(l, 2));
         let standalone = l.standalone();
@@ -1669,8 +1670,8 @@ pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// The forest, hill and choke point bindings: (x, y, r or nearest, pick, seed) -> x, y, n
 fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: Feature) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_CALL);
     if !(1..=5).all(|i| is_int(l, i)) {
         return 0;
     }
@@ -1709,8 +1710,8 @@ pub(super) fn lua_choke_point(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.area_point(id, seed)` -> x, y: a random tile of the area; nil for none or an empty one
 pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    let s = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = me_of(l);
+    let s = StateRef::charged(l, me_handle, COST_CALL);
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
@@ -1729,8 +1730,8 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
 /// unexplored grid point on the land mass nearest (x, y), scored by its distance less half its distance from away;
 /// points within grid of a skip entry left out
 pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
+    let me_handle = input.player;
+    let s = StateRef::of(l, me_handle);
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
@@ -1825,8 +1826,8 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.wall_line(x1, y1, x2, y2)` -> {{x, y}, ...}: the tiles a wall between the two lays (EEGetWallLine), in order
 pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    let s = StateRef::of(l, me_ptr);
+    let me_handle = me_of(l);
+    let s = StateRef::of(l, me_handle);
     l.create_table(0, 0);
     if !(1..=4).all(|i| is_int(l, i)) {
         return 1;
@@ -1842,7 +1843,7 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
 /// look at one wall line (a land building on it or within 2 tiles; the open runs that follow a blocked tile, and
 /// whether five level tiles in a row lie on each)
 pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
+    let me_handle = input.player;
     let (s, map) = StateRef::on_order_map(l, input);
     let Some(published) = map.filter(|_| (1..=4).all(|i| is_int(l, i))) else {
         l.push_boolean(true);
@@ -1852,7 +1853,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = wall_line(l, s, ends);
     l.charge(COST_CALL + n * 25 * COST_SCAN);
-    let blocked = s.command().query(|sim_world| host_ops::wall_blocked(me_ptr, s, published, sim_world));
+    let blocked = s.command().query(|sim_world| host_ops::wall_blocked(me_handle, s, published, sim_world));
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {
@@ -1904,8 +1905,8 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
 /// `ai.wall_path(unit, x1, y1, x2, y2)` -> {{x, y}, ...}: the tile path an own unit would take inside the box of
 /// the two tiles (the classic wall planner's FindPath with the wall pather)
 pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::of(l, me_ptr);
+    let me_handle = input.player;
+    let s = StateRef::of(l, me_handle);
     l.create_table(0, 0);
     if !(2..=5).all(|i| is_int(l, i)) {
         return 1;
@@ -1966,8 +1967,8 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.wall_route_result(handle)` -> nil while it runs, the tiles {{x, y}, ...} when done (empty: no way), false for
 /// a handle it does not hold (read already, or a loaded game)
 pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_CALL);
+    let me_handle = input.player;
+    let s = StateRef::charged(l, me_handle, COST_CALL);
     let state = if is_int(l, 1) {
         let h = int_at(l, 1) as i64;
         route_state(s, h)

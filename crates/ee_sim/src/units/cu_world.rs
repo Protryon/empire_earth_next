@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
+use crate::astar::cm_query::PathRegion;
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
 use crate::units::cu_body::*;
@@ -357,7 +358,6 @@ pub(crate) enum Continent {
 }
 impl Continent {
     fn read(world: &crate::World, unit: u64, tile: (i64, i64)) -> Self {
-        use crate::astar::cm_unit::PATH_NON_SPACE;
         let domains = Query::Class(ClassField::Domains).get(world, unit);
         if domains & MOVEMENT_AIR != 0 {
             return Self::Flight(tile);
@@ -374,9 +374,9 @@ impl Continent {
             assert!(world.standalone_match(), "live continent manager");
             return Self::Different(false);
         };
-        let current = manager.unit_region_id_in(world, unit, PATH_NON_SPACE);
+        let current = manager.unit_region_id_in(world, unit, PathRegion::Surface);
         let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
-        Self::Different(current != manager.region_id_in(world, point, PATH_NON_SPACE))
+        Self::Different(current != manager.region_id_in(world, point, PathRegion::Surface))
     }
     pub(crate) fn target(world: &crate::World, unit: u64, other: u64) -> Self {
         let tile = (Query::TileX.get(world, other), Query::TileY.get(world, other));
@@ -399,7 +399,7 @@ pub(crate) fn different_planet(world: &crate::World, unit: u64, other: u64) -> b
         assert!(world.standalone_match(), "live continent manager");
         return true;
     };
-    i64::from(manager.unit_region_id_in(world, unit, crate::astar::cm_unit::PATH_NON_SPACE)) != planet
+    i64::from(manager.unit_region_id_in(world, unit, PathRegion::Surface)) != planet
 }
 
 #[cfg(test)]

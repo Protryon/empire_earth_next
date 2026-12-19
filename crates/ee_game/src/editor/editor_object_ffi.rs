@@ -178,7 +178,7 @@ impl ObjectPage {
                 a,
                 |mode, sim_world| {
                     crate::editor::scenario_editor_ffi::select_object_mode(
-                        crate::ui_runtime::ui_objects::editor_form() as usize,
+                        crate::ui_runtime::ui_objects::editor_word(),
                         mode,
                         sim_world,
                     )

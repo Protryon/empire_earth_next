@@ -335,7 +335,7 @@ mod tests {
             crate::sim_world::cell(),
             Default::default(),
         );
-        let address = form as usize;
+        let address = form.get();
         let time = TimeState::new();
         with_poll(address, |slot| {
             assert!(slot.is_none());
@@ -364,7 +364,7 @@ mod tests {
             crate::sim_world::cell(),
             session.clone(),
         );
-        let address = form as usize;
+        let address = form.get();
         assert_eq!(main_group_key(address), 0);
         assert_eq!(wall(address).unwrap().snapshot().start.x, -99.0);
         assert_eq!(gate(address).unwrap().snapshot().tile_x, -99);
@@ -380,7 +380,7 @@ mod tests {
         assert_eq!(with_shortcuts(address, |keys| keys.is_none()), Some(true));
         let scope = crate::sim_world::WorldScope::read();
         let mut call = crate::hud::hud_direct::FormCallHead::new(&scope);
-        call.o.mForm = form.expose_provenance();
+        call.o.mForm = form.get();
         assert_eq!(call.with_fields(|fields| op(fields, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0)), Some(None));
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
@@ -411,7 +411,7 @@ mod tests {
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
         remove_objects(address);
         let mut stale = crate::hud::hud_direct::FormCallHead::new(&scope);
-        stale.o.mForm = form.expose_provenance();
+        stale.o.mForm = form.get();
         assert!(stale.with_fields(|_| ()).is_none());
         let mut host = crate::ui_host::game_cpp::Fake::default();
         let mut io = EeScreensMainFormIo { n: [42, 0], ..Default::default() };

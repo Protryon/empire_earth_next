@@ -17,14 +17,9 @@ use crate::ui_host::{
 static SCENARIO_SCREENS: Mutex<ScenarioScreens> = Mutex::new(ScenarioScreens::new());
 
 /// One of the two forms' events; false for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> bool {
+pub(crate) fn dispatch(_host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> bool {
     is_scenario_event(event)
-        && crate::menu::scenario_screens::dispatch(
-            &mut Form(core::ptr::null_mut(), host.1),
-            &SCENARIO_SCREENS,
-            event,
-            sim_world,
-        )
+        && crate::menu::scenario_screens::dispatch(&mut Form::model(), &SCENARIO_SCREENS, event, sim_world)
 }
 
 impl ScenarioHost for Form {

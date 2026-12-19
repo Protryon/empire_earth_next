@@ -374,20 +374,15 @@ pub(crate) fn raise(
 
 // ---- Load and Save (ee_units map_save.rs over the records and the operations below)
 
-/// ee/EEMap.h's `EEMapSaveContext` (the map; the default and the last terrain tables).
-#[repr(C)]
-pub struct EeGamecppMxSaveContext {
+/// The map and terrain tables used during one load or save.
+struct MapTransfer {
+    owner: &'static crate::sim_world::WorldCell,
     map: P,
     file: FileHandle,
     major: u32,
     minor: u32,
     default: Option<super::db_media::TerrainIndex>,
     terrain: Option<super::db_media::TerrainIndex>,
-}
-
-struct MapTransfer {
-    owner: &'static crate::sim_world::WorldCell,
-    ctx: EeGamecppMxSaveContext,
 }
 
 fn context(
@@ -397,7 +392,7 @@ fn context(
     major: u32,
     minor: u32,
 ) -> MapTransfer {
-    MapTransfer { owner, ctx: EeGamecppMxSaveContext { map, file, major, minor, default: None, terrain: None } }
+    MapTransfer { owner, map, file, major, minor, default: None, terrain: None }
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
@@ -428,82 +423,70 @@ pub fn save(
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer {
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
-        ee_sim::units::player_save::SaveCtx::of(self.ctx.file).transfer(field)
+        ee_sim::units::player_save::SaveCtx::of(self.file).transfer(field)
     }
 }
 impl MapIo for MapTransfer {
     fn records(&self, sim_world: &ee_sim::World) -> MapRecords {
         {
             let world = &*sim_world;
-            let map = world.map_by_handle(self.ctx.map as u64).expect("map save requires its installed map");
+            let map = world.map_by_handle(self.map as u64).expect("map save requires its installed map");
             MapRecords::capture(&map.rts, &map.fields)
         }
     }
     fn apply(&mut self, change: MapChange, sim_world: &mut ee_sim::World) {
         {
             let world = &mut *sim_world;
-            let map = world.map_by_handle_mut(self.ctx.map as u64).expect("map load requires its installed map");
+            let map = world.map_by_handle_mut(self.map as u64).expect("map load requires its installed map");
             change.apply(&mut map.rts, &mut map.fields)
         }
     }
     fn create_map(&mut self, GridHeader { width, height, players }: GridHeader, sim_world: &mut ee_sim::World) {
-        super::map::rts_create(self.owner, self.ctx.map, width, height, players, false, sim_world);
+        super::map::rts_create(self.owner, self.map, width, height, players, false, sim_world);
     }
     fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, sim_world: &mut ee_sim::World) {
         let idx = if present {
-            let tile = super::map::map_load_tile(
-                self.owner,
-                self.ctx.map,
-                self.ctx.major,
-                self.ctx.minor,
-                self.ctx.file,
-                x,
-                y,
-                sim_world,
-            );
-            super::global_objects::with_map(self.ctx.map, |m| m.array_index_of_handle(tile as u64), sim_world)
+            let tile =
+                super::map::map_load_tile(self.owner, self.map, self.major, self.minor, self.file, x, y, sim_world);
+            super::global_objects::with_map(self.map, |m| m.array_index_of_handle(tile as u64), sim_world)
         } else {
             None
         };
-        super::global_objects::edit_map(self.ctx.map, |m| m.set_grid_slot(x as usize, y as usize, idx), sim_world);
+        super::global_objects::edit_map(self.map, |m| m.set_grid_slot(x as usize, y as usize, idx), sim_world);
     }
     fn save_tile(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> i32 {
-        map_save_tile(self.owner, self.ctx.map, self.ctx.file, x, y, sim_world)
+        map_save_tile(self.owner, self.map, self.file, x, y, sim_world)
     }
     fn load_mesh(&mut self, sim_world: &mut ee_sim::World) -> ee_base::fs::Result<()> {
-        let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();
-        super::global_objects::edit_map(
-            self.ctx.map,
-            |m| m.terrain.load(&mut FileFieldIo(self.ctx.file), &valid),
-            sim_world,
-        )
+        let valid = self.owner.terrain_views.read(self.map).valid_texture_sets();
+        super::global_objects::edit_map(self.map, |m| m.terrain.load(&mut FileFieldIo(self.file), &valid), sim_world)
     }
     fn save_mesh(&mut self, sim_world: &ee_sim::World) -> ee_base::fs::Result<()> {
-        crate::rts::map::read_terrain(self.ctx.map, |t| t.save(&mut FileFieldIo(self.ctx.file)), sim_world)
+        crate::rts::map::read_terrain(self.map, |t| t.save(&mut FileFieldIo(self.file)), sim_world)
     }
     fn choose_default(&mut self, saved: bool, sim_world: &mut ee_sim::World) {
-        self.ctx.default = super::map::pick_default_terrain(self.ctx.map, saved, sim_world);
+        self.default = super::map::pick_default_terrain(self.map, saved, sim_world);
     }
     fn valid_tile(&self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> bool {
-        crate::rts::map::read_terrain(self.ctx.map, |t| t.is_valid_tile(x as u32, y as u32), sim_world)
+        crate::rts::map::read_terrain(self.map, |t| t.is_valid_tile(x as u32, y as u32), sim_world)
     }
     fn select_terrain(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> Option<i32> {
-        let table = super::map::tile_terrain(self.ctx.map, x, y, sim_world);
-        self.ctx.terrain = table.map(|(id, _)| id);
+        let table = super::map::tile_terrain(self.map, x, y, sim_world);
+        self.terrain = table.map(|(id, _)| id);
         table.map(|(_, kind)| kind)
     }
     fn space_tile(&self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> bool {
-        crate::rts::map::read_terrain(self.ctx.map, |t| t.is_space_tile(x as u32, y as u32), sim_world)
+        crate::rts::map::read_terrain(self.map, |t| t.is_space_tile(x as u32, y as u32), sim_world)
     }
     fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32, sim_world: &mut ee_sim::World) {
-        map_set_terrain_type(self.ctx.map, x, y, terrain_type, sim_world);
+        map_set_terrain_type(self.map, x, y, terrain_type, sim_world);
     }
     fn load_selected_terrain(&mut self) {
-        let mut render = self.owner.terrain_views.write(self.ctx.map);
-        super::db_media::terrain_mesh(self.ctx.terrain, &mut render, true);
+        let mut render = self.owner.terrain_views.write(self.map);
+        super::db_media::terrain_mesh(self.terrain, &mut render, true);
     }
     fn apply_default(&mut self, [x, y]: [i32; 2], sim_world: &mut ee_sim::World) {
-        map_save_set_default(self.owner, self.ctx.map, self.ctx.default, x, y, sim_world);
+        map_save_set_default(self.owner, self.map, self.default, x, y, sim_world);
     }
     fn valid_cliff(&self, id: u32) -> bool {
         cliff_valid(id)
@@ -512,7 +495,7 @@ impl MapIo for MapTransfer {
         super::db_media::first_cliff_terrain() as u32
     }
     fn finish_load(&mut self, sim_world: &mut ee_sim::World) {
-        map_save_finish(self.owner, self.ctx.map, sim_world);
+        map_save_finish(self.owner, self.map, sim_world);
     }
 }
 
@@ -528,10 +511,10 @@ mod tests {
     }
 
     #[test]
-    fn the_save_context_is_the_cpp_one() {
-        use std::mem::{offset_of, size_of};
-        assert_eq!(offset_of!(EeGamecppMxSaveContext, major), 2 * size_of::<usize>());
-        assert_eq!(offset_of!(EeGamecppMxSaveContext, default), 2 * size_of::<usize>() + 2 * size_of::<u32>());
-        assert_eq!(size_of::<EeGamecppMxSaveContext>(), 4 * size_of::<usize>() + 2 * size_of::<u32>());
+    fn map_transfers_start_without_a_prior_terrain_selection() {
+        let file = super::super::persistent::MemFile::new(64, 1);
+        let c = context(crate::sim_world::cell(), 3, file.handle(), 0, 239);
+        assert_eq!((c.map, c.major, c.minor), (3, 0, 239));
+        assert!(c.default.is_none() && c.terrain.is_none());
     }
 }

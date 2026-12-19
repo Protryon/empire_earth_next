@@ -1,7 +1,4 @@
-//! The records C++ classes derive from or embed (the data records pass, docs/progress/headers.md "How to add a
-//! record"). Their C declarations, and those of the types they name, go to `include/rust/sim/records.h`
-//! (xtask split.rs), a header that declares no function, so a class header that includes only it is not rebuilt
-//! by a change to a function. A record is listed here by a `pub use` of its definition, or defined here.
+//! Shared simulation records and reexports used by the game and simulation crates.
 
 #![allow(non_snake_case)]
 
@@ -78,21 +75,7 @@ pub use crate::units::player_save::EeUnitsPlayerSaveIo;
 pub use crate::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatPoint};
 pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 
-// ---- the game core's records (defined here; game core rounds 18-19)
-// The game core's data records (the data records pass, census/PLAN.md): the plain members of the game's C++
-// classes as `#[repr(C)]` records the classes derive from, emitted by cbindgen into `rust/sim/records.h` (a header
-// of records only: no functions, so a class header includes it without depending on the FFI). C++ keeps reading
-// the members by name; Rust reads them typed, through the record's address (the world layout's `rts_world_fields`
-// and `world_fields` offsets for the world).
-//
-// - [`EeRtsWorldFields`]: `RTSWorld`'s plain members (its first base, after the vtable pointer);
-// - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
-//   the camera control and the `GE` math members stay C++ members of the class;
-// - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
-//   centre last; the checksum and the file spec stay C++ members;
-// - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
-// - [`EeEnvironmentFields`]: the weather manager's numbers. Storms live in the world's environment.
-
+// The world, session and weather records retain offset checks here and in ee_game.
 use ee_base::math::types as m;
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/EEWorld.h; was +0x74..+0xd8 of the original).

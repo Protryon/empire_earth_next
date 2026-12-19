@@ -5,7 +5,7 @@
 
 use core::ffi::c_void;
 
-use crate::ui_runtime::world_form::{self, FormSpec, Slot};
+use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
 
@@ -54,10 +54,10 @@ pub(crate) fn drop_form(form: usize, sim_world: &mut ee_sim::World) {
         return;
     }
     state.dispatch(Slot::Destroy, sim_world);
-    crate::ui_runtime::world_stack::forget(form);
+    crate::ui_runtime::world_stack::forget(state.key());
     state.unregister();
     if state.id() == crate::iced_ui::FORM_MAIN_GAME {
-        crate::hud::main_form_fields::remove_objects(state.address());
+        crate::hud::main_form_fields::remove_objects(state.key().get());
     }
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn new_hud(
 ) -> usize {
     let form = world_form::register_hud(data, owner, session);
     crate::hud::main_form_ffi::construct(form, sim_world);
-    form as usize
+    form.get()
 }
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
@@ -80,10 +80,10 @@ pub(crate) fn um_new_editor(manager: usize, sim_world: &mut ee_sim::World) {
     let form = world_form::register_editor(editor);
     crate::editor::editor_form_ffi::construct_editor(form, owner.owner, owner.session.clone(), sim_world);
     if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
-        fields.set_editor_form(form);
+        fields.set_editor_form(Some(form));
     } else {
         // Construction may reenter teardown. Do not attach to a replacement manager.
-        drop_form(form.expose_provenance(), sim_world);
+        drop_form(form.get(), sim_world);
     }
 }
 
@@ -110,10 +110,7 @@ pub(crate) fn ui_manager_delete(mgr: *mut c_void, sim_world: &mut ee_sim::World)
     if let Some(m) = crate::gamecpp::globals::sound_manager() {
         ee_audio::sound::menu_music::release(m);
     }
-    drop_form(
-        crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME).expose_provenance(),
-        sim_world,
-    );
+    drop_form(FormKey::word(crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME)), sim_world);
     crate::ui_runtime::world_stack::reset();
     // World forms release their private copies before the shared database bindings.
     crate::input::hotkeyobj::delete_all();

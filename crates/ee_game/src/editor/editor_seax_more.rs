@@ -114,7 +114,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             use crate::editor::editor_players::tech::{live, Side};
             if let Some(side) = Side::from_id(n(0) as u32) {
                 live::transfer(
-                    crate::ui_runtime::ui_objects::editor_form() as usize,
+                    crate::ui_runtime::ui_objects::editor_word(),
                     side,
                     n(1) as usize..=n(2) as usize,
                     sim_world,

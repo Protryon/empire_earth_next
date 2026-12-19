@@ -91,7 +91,7 @@ impl Session {
     }
 }
 
-/// Typed handle to a live computer player (`EEComputerPlayer*` / `Player` address; 0 = null).
+/// A computer player identity. Resolve against the supplied world before accessing state.
 #[cfg_attr(test, allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CpHandle(pub(crate) u64);
@@ -109,26 +109,29 @@ impl crate::cp::Selection for CpHandle {
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
-    #[inline]
-    pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
-        Self(p as u64)
+    /// Includes staged players whose script state exists before roster placement.
+    pub fn resolve(world: &crate::World, handle: u64) -> Option<Self> {
+        Self::for_player(world.player_by_handle(handle)?)
+    }
+
+    pub fn for_player(player: &crate::world::Player) -> Option<Self> {
+        player.computer()?;
+        Some(Self(player.as_handle()))
+    }
+
+    /// Published rosters also require the controller link to match its seat.
+    fn published(seat: crate::world::PlayerView<'_>) -> Option<Self> {
+        let cp = Self::for_player(seat.player())?;
+        (seat.computer_player_handle() == cp.0).then_some(cp)
+    }
+
+    pub fn player_handle(self) -> u64 {
+        self.0
     }
 
     #[inline]
     pub(crate) fn is_null(self) -> bool {
         self.0 == 0
-    }
-
-    #[inline]
-    pub(crate) fn as_ptr(self) -> *mut std::ffi::c_void {
-        std::ptr::with_exposed_provenance_mut(self.0 as usize)
-    }
-}
-
-impl From<*mut std::ffi::c_void> for CpHandle {
-    #[inline]
-    fn from(p: *mut std::ffi::c_void) -> Self {
-        Self(p as u64)
     }
 }
 

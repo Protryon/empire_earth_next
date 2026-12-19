@@ -115,22 +115,22 @@ fn ships_and_spaceships_by_their_footprints_region() {
     let mut input = land();
     input.reach.complex = Some((1, MOVEMENT_SEA, 2));
     assert_eq!(input.decide(&w, (0, 0)), Done(true));
-    assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: 1 });
-    assert!(region_matches(&w, 4, (0, 1), 1));
-    assert!(!region_matches(&w, 7, (0, 1), 1));
-    assert!(!region_matches(&w, 0, (1, 1), 1));
+    assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: PathRegion::WaterBody });
+    assert!(region_matches(&w, 4, (0, 1), PathRegion::WaterBody));
+    assert!(!region_matches(&w, 7, (0, 1), PathRegion::WaterBody));
+    assert!(!region_matches(&w, 0, (1, 1), PathRegion::WaterBody));
     input.reach.complex = Some((1, 8, 2));
-    assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: 3 });
-    assert!(region_matches(&w, 5, (0, 1), 3));
+    assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: PathRegion::Space });
+    assert!(region_matches(&w, 5, (0, 1), PathRegion::Space));
 }
 
 #[test]
 fn borrowed_region_checks_use_the_footprint_and_persist_a_planet_even_on_mismatch() {
     let mut world = reach_world();
     let tiles = [[1, 1], [0, 0]];
-    assert_eq!(footprint_region_in(&world, &tiles, super::super::cm_query::PATH_WATER_BODY), 4);
-    assert!(footprint_matches(&world, &tiles, (0, 1), super::super::cm_query::PATH_WATER_BODY));
-    assert!(!footprint_matches(&world, &tiles, (1, 0), super::super::cm_query::PATH_SPACE_REGION));
+    assert_eq!(footprint_region_in(&world, &tiles, PathRegion::WaterBody), 4);
+    assert!(footprint_matches(&world, &tiles, (0, 1), PathRegion::WaterBody));
+    assert!(!footprint_matches(&world, &tiles, (1, 0), PathRegion::Space));
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert!(!assign_and_check(&mut world, handle, (0, 1)));
     assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 1);
@@ -145,7 +145,7 @@ fn footprint_queries_leave_the_outer_reach_capture_in_charge() {
         let mut query = Query::in_world(&world, Kind::CanGetTo);
         query.i(41);
         query.tile(0, 1);
-        let result = footprint_matches(&world, &[[1, 1], [0, 0]], (0, 1), super::super::cm_query::PATH_WATER_BODY);
+        let result = footprint_matches(&world, &[[1, 1], [0, 0]], (0, 1), PathRegion::WaterBody);
         query.i(i64::from(result));
     });
     let payload: Vec<_> = [Kind::CanGetTo as i32, 41, 0, 1, 1].into_iter().flat_map(i32::to_le_bytes).collect();
@@ -201,4 +201,25 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     let other = crate::World::new();
     assert!(ReachInput::read(&other, handle).is_none());
     assert_eq!(connection_flags(&other, handle), (-1, 0));
+}
+
+#[test]
+fn region_queries_capture_the_original_kind_and_selected_id() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    use crate::astar::cm_capture::{Kind, CNTQ};
+    for (region, code, expected) in [
+        (PathRegion::WaterBody, 1, 4),
+        (PathRegion::LandMass, 2, 8),
+        (PathRegion::Space, 3, 5),
+        (PathRegion::Surface, 4, 3),
+    ] {
+        let world = reach_world();
+        let grid = RegionGrid::in_world(&world).unwrap();
+        let bytes = recorded_on("path region", world.shared.recording.clone(), |_| {
+            assert_eq!(grid.region((0, 1), region), expected);
+        });
+        let payload: Vec<_> =
+            [Kind::Continent as i32, 0, 1, code, i32::from(expected)].into_iter().flat_map(i32::to_le_bytes).collect();
+        assert_eq!(bytes, record_bytes(CNTQ, &payload));
+    }
 }

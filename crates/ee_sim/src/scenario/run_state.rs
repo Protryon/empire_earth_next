@@ -4,11 +4,9 @@
 // the record keeps the C++ member names
 #![allow(non_snake_case)]
 
-use std::ffi::c_void;
-
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
-use crate::ids::GroupId;
+use crate::ids::{GroupId, ScenarioElementId};
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
@@ -95,7 +93,8 @@ pub fn ee_scenario_run_state_new() -> EeScenarioRunState {
 
 /// Temporary values owned by one invocation of an effect.
 pub struct EeScenarioRun {
-    pub ctx: crate::scenario::entry::EeScenarioHostContext,
+    pub effect: ScenarioElementId,
+    pub object: Option<ScenarioElementId>,
     pub state: EeScenarioRunState,
     pub text: crate::wide_text::WideText,
     pub wall_pieces: Vec<u64>,
@@ -103,9 +102,10 @@ pub struct EeScenarioRun {
 
 impl EeScenarioRun {
     /// Creates a new effect run for `effect`.
-    pub fn new(effect: *mut c_void) -> Self {
+    pub fn new(effect: ScenarioElementId) -> Self {
         Self {
-            ctx: crate::scenario::entry::EeScenarioHostContext { effect, ..Default::default() },
+            effect,
+            object: None,
             state: ee_scenario_run_state_new(),
             text: crate::wide_text::WideText::new(),
             wall_pieces: Vec::new(),

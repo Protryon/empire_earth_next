@@ -197,7 +197,7 @@ fn in_range_to_hit_tests_range_continent_and_line_in_order() {
     assert!(in_range_to_hit(&mut w, UNIT, TARGET, sim_world));
     assert_eq!(w.log, [Capture, OtherContinent, Line]);
     assert_eq!(w.captures[0].0, u32::from_le_bytes(*b"CBRH"));
-    assert_eq!(w.captures[0].1.len(), std::mem::size_of::<EeCombatRangeIn>() + 4);
+    assert_eq!(w.captures[0].1.len(), <EeCombatRangeIn as crate::combat::capture::Plain>::WIRE_SIZE + 4);
     assert_eq!(&w.captures[0].1[24..], &1i32.to_le_bytes());
     // out of range: nothing after the capture
     let mut w = ranged();
@@ -575,7 +575,7 @@ fn dropping() -> World {
 fn drop_record(w: &World) -> (EeCombatDropIn, [f32; 3], i32) {
     let (tag, bytes) = w.captures.iter().find(|c| c.0 == u32::from_le_bytes(*b"CBDP")).unwrap();
     assert_eq!(*tag, u32::from_le_bytes(*b"CBDP"));
-    let n = std::mem::size_of::<EeCombatDropIn>();
+    let n = <EeCombatDropIn as crate::combat::capture::Plain>::WIRE_SIZE;
     assert_eq!(bytes.len(), n + 16);
     let input: EeCombatDropIn = crate::combat::capture::Plain::read_le(&mut &bytes[..n]);
     let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
