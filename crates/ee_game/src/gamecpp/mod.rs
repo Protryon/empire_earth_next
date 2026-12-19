@@ -396,7 +396,13 @@ pub(crate) fn calamity_io_call(
     loading: bool,
     sim_world: &ee_sim::World,
 ) -> i32 {
-    calamity_io::ee_gamecpp_calamity_io(db, core::ptr::with_exposed_provenance_mut(calamity), file, loading, sim_world)
+    // File callbacks also read the class registry. Keep the record guard out of them.
+    let mut record = records::with_calamity(calamity, Clone::clone);
+    let result = calamity_io::ee_gamecpp_calamity_io(db, &mut record, file, loading, sim_world);
+    if loading {
+        records::edit_calamity(calamity, |head| *head = record);
+    }
+    result
 }
 
 pub fn h(op: O, p: P, a: &[i64]) -> i64 {

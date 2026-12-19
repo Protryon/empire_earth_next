@@ -210,8 +210,8 @@ impl Drop for GameClass {
 }
 
 /// `GetCalamityClass`: the class of the enum, NULL out of range.
-pub fn ee_gamecpp_calamity_class_of(index: &Calamities, class_enum: u32) -> *mut c_void {
-    index.class(cc::ClassKey::Index(class_enum)).map_or(std::ptr::null_mut(), |row| row.handle as *mut c_void)
+pub fn ee_gamecpp_calamity_class_of(index: &Calamities, class_enum: u32) -> usize {
+    index.class(cc::ClassKey::Index(class_enum)).map_or(0, |row| row.handle as usize)
 }
 
 pub fn calamity_class_fields(index: &Calamities, kl: u64) -> Option<EeCalamityClassFields> {
@@ -406,8 +406,7 @@ pub fn calamity_dump_all(world: &ee_sim::World) -> String {
 }
 
 /// `EECalamity::GetOutOfSynchChecksum` (ee_tech calamity_record.rs checksum).
-pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
-    let c = c as P;
+pub fn ee_gamecpp_calamity_checksum(c: P) -> i32 {
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
     ee_sim::tech::calamity_record::checksum(&crate::gamecpp::records::calamity_fields(c), [at.x, at.y, at.z], tile)
@@ -722,7 +721,7 @@ mod tests {
             .handle as usize;
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mClass = class;
-        let handle = std::ptr::from_mut(&mut record).expose_provenance();
+        let handle = super::super::global_objects::CAPTURES.insert(record);
         for request in [
             WarpSound { handle, departing: true },
             WarpSound { handle, departing: false },
@@ -741,6 +740,7 @@ mod tests {
             assert_eq!(sound_of(handle, false), 0);
             assert_eq!(sound_of(handle, true), 0);
         }
+        super::super::global_objects::CAPTURES.remove(handle);
     }
 
     #[test]
@@ -753,12 +753,13 @@ mod tests {
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mClass = class;
         record.links.mSound = 42;
-        let handle = std::ptr::from_mut(&mut record).expose_provenance();
+        let handle = super::super::global_objects::CAPTURES.insert(record);
         for request in [OrderMedia::StartSecondary { handle }, OrderMedia::UpdateSecondary { handle }] {
             present_order(&owner, request, sim_world);
-            assert_eq!(record.links.mSound, 42);
-            assert_eq!(record.links.mSecondarySound, 0);
+            assert_eq!(super::super::records::calamity_links(handle).mSound, 42);
+            assert_eq!(super::super::records::calamity_links(handle).mSecondarySound, 0);
         }
+        super::super::global_objects::CAPTURES.remove(handle);
     }
 
     #[test]
@@ -768,13 +769,14 @@ mod tests {
         let owner = crate::sim_world::WorldCell::isolated();
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mSecondarySound = 42;
-        let handle = std::ptr::from_mut(&mut record).expose_provenance();
+        let handle = super::super::global_objects::CAPTURES.insert(record);
         present_order(&owner, OrderMedia::StopPrimary { handle }, sim_world);
-        assert_eq!(record.links.mSecondarySound, 42);
+        assert_eq!(super::super::records::calamity_links(handle).mSecondarySound, 42);
+        super::super::global_objects::CAPTURES.remove(handle);
     }
 
     #[test]
-    fn restored_disasters_transfer_the_same_boxes_to_the_session() {
+    fn restored_disasters_keep_their_keys_until_retirement() {
         let owner = crate::sim_world::WorldCell::isolated();
         let shared = owner.shared();
         let env = &shared.environment;
@@ -803,6 +805,9 @@ mod tests {
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
             .update(|sim_world| calamity_destroy_all(&owner, env, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
+        for handle in expected {
+            assert!(std::panic::catch_unwind(|| super::super::records::calamity_fields(handle)).is_err());
+        }
         assert_eq!(owner.calamity_classes.unload(db), 4);
     }
 

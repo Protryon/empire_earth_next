@@ -64,7 +64,7 @@ pub struct TechTreeHead {
 /// `EECalamity : EeCalamityFields, EeCalamityLinks, EeCalamityTail` (no vtable since units round 19; the whole
 /// object since game core round 25: the Rust allocates it as this head).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CalamityHead {
     pub fields: EeCalamityFields,
     pub links: EeCalamityLinks,

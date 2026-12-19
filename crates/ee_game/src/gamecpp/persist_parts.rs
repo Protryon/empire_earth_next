@@ -854,7 +854,7 @@ pub fn pch_load(
     for _ in 0..count {
         let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
-        super::calamity_io_call(db, std::ptr::from_mut(&mut calamity).expose_provenance(), file.0, true, sim_world);
+        super::calamity_io::ee_gamecpp_calamity_io(db, &mut calamity, file.0, true, sim_world);
         list.push(db.stage_restore(calamity, (major, minor)));
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
@@ -1257,9 +1257,14 @@ mod tests {
         assert_eq!(file.read_long(&mut count), 0);
         assert_eq!(count, 1);
         let mut decoded = CalamityHead::empty();
-        let record = std::ptr::from_mut(&mut decoded).expose_provenance();
         assert_eq!(
-            world.command(|sim_world| crate::gamecpp::calamity_io_call(&db, record, file.0, true, sim_world)),
+            world.command(|sim_world| crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(
+                &db,
+                &mut decoded,
+                file.0,
+                true,
+                sim_world
+            )),
             0
         );
         assert!(decoded.fields.mHasTargetUnit);
@@ -1302,8 +1307,7 @@ mod tests {
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = Pf(memory.handle());
         assert_eq!(file.write_long(1), 0);
-        let record = std::ptr::from_mut(&mut plague).expose_provenance();
-        assert_eq!(crate::gamecpp::calamity_io_call(&db, record, file.0, false, sim_world), 0);
+        assert_eq!(crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(&db, &mut plague, file.0, false, sim_world), 0);
         // One helper referencing slot zero, one saved unit ID, helper ID
         // and spread timer. Version 0.29 has no update timer or counter.
         for word in [1, 0, 1, 123, 5, 0] {

@@ -15,8 +15,6 @@
     clippy::too_many_arguments
 )]
 
-use std::ffi::c_void;
-
 use ee_base::fs::FileHandle;
 
 use crate::gamecpp::calamity_io::contagion;
@@ -282,7 +280,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
     }
     let n = env.calamities.class_count();
     for i in 0..n {
-        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, i) as P;
+        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, i);
         let mut r = Record::default();
         r.u32(i as u32);
         r.u32((kl != 0) as u32);
@@ -380,7 +378,7 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(0);
     r.u32(index as u32);
     r.i32(crate::gamecpp::records::calamity_class(super::records::calamity_links(k).mClass).mClassEnum as i32);
-    r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
+    r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k) as u32);
     let memory = super::persistent::MemFile::new_with(1000, true, 1);
     let file = memory.handle();
     // SAFETY: the live calamity and memory file
@@ -391,7 +389,7 @@ pub fn ee_gamecpp_capture_calamity_save(
     // SAFETY: as above
     r.i32(super::calamity_io_call(db, copy, file, true, sim_world));
     loaded_state(&mut r, copy);
-    r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
+    r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy) as u32);
     // SAFETY: the copy's record
     crate::gamecpp::records::edit_calamity(copy, |r| r.fields.mOriginatingUnitID = 0); // (no caster unit and an id: the destructor leaves the class's media alone)
     super::calamity_objects::calamity_delete(owner, copy, sim_world);

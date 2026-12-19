@@ -88,7 +88,7 @@ impl CalamityCheckpoint {
         let mut checkpoint = Self { next_helper_id: world.contagions.next_id, ..Self::default() };
         let mut slots = BTreeMap::new();
         for record in active.iter() {
-            let head = &record.owned;
+            let head = record.owned.read();
             let links = &head.links;
             let index = rows
                 .iter()
@@ -200,7 +200,7 @@ impl CalamityCheckpoint {
             head.links.mTargetLocation = order.location;
             head.tail.mTilePlaceHolder1 = order.tile;
             head.tail.mEffectGeneration.clone_from(&order.generations);
-            pending.push(ActiveRecord::new(head, class, false));
+            pending.push(ActiveRecord::new(world.active_casts.stage(head), class, false));
         }
         let mut manager = EeContagionManager::default();
         manager.next_id = self.next_helper_id;

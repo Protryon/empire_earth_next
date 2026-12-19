@@ -474,8 +474,11 @@ impl<T> OwnedRecords<T> {
         Self(RwLock::new(BTreeMap::new()))
     }
     pub(super) fn insert(&self, value: T) -> usize {
+        self.insert_shared(Arc::new(RwLock::new(value)))
+    }
+    fn insert_shared(&self, value: Arc<RwLock<T>>) -> usize {
         let key = next_key();
-        self.0.write().insert(key, Arc::new(RwLock::new(value)));
+        self.0.write().insert(key, value);
         key
     }
     pub(super) fn remove(&self, key: usize) {
@@ -633,31 +636,20 @@ pub fn world_fields(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::
     with_world_fields(shared, |f| *f)
 }
 
-/// Read the calamity record at `c` (a `CalamityHead`, published by ee_sim or the game's staging).
-pub fn with_calamity<R>(c: usize, f: impl FnOnce(&ee_sim::world::heads::CalamityHead) -> R) -> R {
-    if c >= FIRST_KEY {
-        let _access = CALAMITIES.shared();
-        return f(&CAPTURES.get(c).read_recursive());
-    }
-    assert_ne!(c, 0);
-    let _access = CALAMITIES.shared();
-    // SAFETY: the synchronous simulation callback or file operation keeps
-    // its CalamityHead alive and suspends changes for this borrow. The
-    // family lock excludes game writers and the closure cannot retain it.
-    f(unsafe { &*std::ptr::with_exposed_provenance::<ee_sim::world::heads::CalamityHead>(c) })
+/// Published before the first presentation callback. The simulation owns
+/// retirement even if a pending order fails or a staged load is discarded.
+pub(crate) fn publish_cast(record: ee_sim::tech::calamity_record::SharedCast) -> (usize, fn(usize)) {
+    (CAPTURES.insert_shared(record), |key| CAPTURES.remove(key))
 }
 
-/// Change the calamity record at `c`.
+pub fn with_calamity<R>(c: usize, f: impl FnOnce(&ee_sim::world::heads::CalamityHead) -> R) -> R {
+    let _access = CALAMITIES.shared();
+    f(&CAPTURES.get(c).read_recursive())
+}
+
 pub fn edit_calamity<R>(c: usize, f: impl FnOnce(&mut ee_sim::world::heads::CalamityHead) -> R) -> R {
-    if c >= FIRST_KEY {
-        let _access = CALAMITIES.exclusive();
-        return f(&mut CAPTURES.get(c).write());
-    }
-    assert_ne!(c, 0);
     let _access = CALAMITIES.exclusive();
-    // SAFETY: as in with_calamity, the owner lends the live record for
-    // this synchronous operation. The exclusive guard also rejects reentry.
-    f(unsafe { &mut *std::ptr::with_exposed_provenance_mut::<ee_sim::world::heads::CalamityHead>(c) })
+    f(&mut CAPTURES.get(c).write())
 }
 
 /// A copy of the calamity's plain members.
@@ -1135,6 +1127,10 @@ mod tests {
         assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| calamity_class(kl))).is_err());
         assert!(std::panic::catch_unwind(|| with_calamity(c, |_| edit_calamity_class(kl, |_| ()))).is_err());
         assert!(std::panic::catch_unwind(|| calamity_fields(0)).is_err());
+        assert!(panics(|| {
+            calamity_fields(7);
+        }));
+        assert!(panics(|| edit_calamity(7, |_| ())));
         // the class's contagion functor is under the same lock
         let fu = FUNCTORS.insert(Default::default());
         edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);

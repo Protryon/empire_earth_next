@@ -217,7 +217,7 @@ pub(crate) fn seetx(
                 crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
                     &ui.session.environment.calamities,
                     i[0] as u32,
-                ) as usize
+                )
             });
             call.found(class);
         }

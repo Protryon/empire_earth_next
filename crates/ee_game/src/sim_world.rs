@@ -35,6 +35,7 @@ fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
     let media = graphics.media();
     let mut world = World::with_render_resources(media.models.model_reader(), media.camera.clone());
+    world.active_casts.set_publisher(crate::gamecpp::global_objects::publish_cast);
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -259,10 +260,10 @@ impl WorldCell {
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
         let graphics = crate::graphics_owner::start();
-        let access = WorldStore::new(World::with_render_resources(
-            graphics.media().models.model_reader(),
-            graphics.media().camera.clone(),
-        ));
+        let mut world =
+            World::with_render_resources(graphics.media().models.model_reader(), graphics.media().camera.clone());
+        world.active_casts.set_publisher(crate::gamecpp::global_objects::publish_cast);
+        let access = WorldStore::new(world);
         let shared = access.shared();
         Self {
             voices: Default::default(),

@@ -1644,7 +1644,7 @@ pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
         crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
             &ui.session.environment.calamities,
             calamity as u32,
-        ) as usize
+        )
     })
 }
 
