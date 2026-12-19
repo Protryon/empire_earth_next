@@ -671,10 +671,15 @@ function M.find_site(view, memory, class)
         end
         return nil
     end
-    -- (airports, anti-air, space and wonder sites: not ported; the town centre's rings)
+    -- Other sites use the town centre rings.
     local tx, ty = R.town(view)
     if tx == nil then
         return nil
+    end
+    if class == C.space_dock then
+        -- Space docks straddle the coast. The engine checks their border
+        -- and launch side, so a full extra ring of land is unnecessary.
+        return R.find_site(class, tx, ty, {max = 30})
     end
     return R.find_site(class, tx, ty, {min = 3, max = 20, margin = true})
 end
@@ -806,6 +811,23 @@ local function cancel_stalled(view, memory)
     end
 end
 
+-- On a Space Age deathmatch opening, older requests can exhaust all
+-- four attempts every step. Try one queued dock first so the fleet can
+-- launch while there are still builders and resources.
+local function first_dock(view, memory, bm)
+    if not memory.t.space or not memory.t.deathmatch or view.epoch ~= 14 or #R.of_type(C.space_dock) > 0 then
+        return nil
+    end
+    local tech = U().class_tech(view, C.space_dock)
+    if tech and tech.producible and not tech.obsolete then
+        for i, req in ipairs(bm.q[tech.epoch + 1]) do
+            if req.class == C.space_dock then
+                return bm.q[tech.epoch + 1], i
+            end
+        end
+    end
+end
+
 function M.update(view, memory)
     local bm = M.state(memory)
     if view.time <= bm.next_update then
@@ -813,15 +835,16 @@ function M.update(view, memory)
     end
     cancel_stalled(view, memory)
     local tried, started = 0, false
-    for e = 1, view.epoch + 1 do
+    local priority, index = first_dock(view, memory, bm)
+    for e = priority and 0 or 1, view.epoch + 1 do
         if started or tried >= 4 then
             break
         end
-        local list = bm.q[e]
-        local left = #list
+        local list = e == 0 and priority or bm.q[e]
+        local left = e == 0 and 1 or #list
         while left > 0 and not started and tried < 4 do
             left = left - 1
-            local req = table.remove(list, 1)
+            local req = table.remove(list, e == 0 and index or 1)
             local t = U().class_tech(view, req.class)
             if t ~= nil and t.obsolete then
                 -- dropped

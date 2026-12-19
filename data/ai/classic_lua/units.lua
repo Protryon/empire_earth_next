@@ -433,7 +433,13 @@ function M.request(view, memory, class, n)
         for _, p in ipairs(others) do
             local pt = M.class_tech(view, p)
             if pt ~= nil and pt.available then
-                if R.class_of(p).building then
+                -- A space carrier is a mobile producer. The building flag
+                -- also covers it, but citizens cannot construct one.
+                if p == C.space_carrier then
+                    if (um.waiting[p] or 0) == 0 and not M.in_production(view, p) then
+                        M.request(view, memory, p, 1)
+                    end
+                elseif R.class_of(p).building then
                     B.queue(view, memory, p, false, false)
                 else
                     M.request(view, memory, p, 1)

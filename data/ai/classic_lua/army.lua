@@ -39,7 +39,7 @@ local KIND_SPECIAL, KIND_SIEGE, KIND_ARTILLERY, KIND_HERO, KIND_ANTI_TANK, KIND_
 local KIND_ANTI_SUB_HELICOPTER, KIND_MECH_ZEUS, KIND_SUBMARINE = 0x1c, 0x1e, 0x15
 local KIND_CARRIER = 0xf                -- kAIKindAircraftCarrier
 local CARRIER = "s11_enterprise_aircraft_carrier"
-local SPACE_CARRIER = "sp15_space_carrier"           -- kUnitTypeSp15SpaceCarrier   -- kUnitTypeS11EnterpriseAircraftCarrier
+local SPACE_CARRIER = C.space_carrier
 -- EECPUGatherCarrierFightersCount's carrier fighters (the three the data has)
 local FIGHTERS = {"a_carrierfighter11_corsair1", "a_carrierfighter12_f_14", "a_carrierfighter13_avenger"}
 
@@ -4401,6 +4401,12 @@ function M.step(view, memory)
         a.groups[g.id] = g
     end
     if view.time % 60000 < 1000 and not G.over_share(800) then
+        if memory.t.space and view.epoch == 14 then
+            print(string.format("classic_lua fleet docks=%d carriers=%d corvettes=%d fighters=%d capitals=%d",
+                #ai.units{type = C.space_dock, built = true}, #ai.units{type = SPACE_CARRIER},
+                #ai.units{type = "sp15_space_corvette"}, #ai.units{type = "sp15_space_fighter"},
+                #ai.units{type = "sp15_capital_ship"}))
+        end
         local n, units, slots = 0, 0, 0
         for _, g in ipairs(G.all(a)) do
             n = n + 1

@@ -6541,3 +6541,18 @@ The Bronze games isolate the main tradeoff. Both players reached Dark in 8/8, Mi
 ### 8.101 Shorter land attack waits from played openings (2026-12-19)
 
 All 16 first-Copper saves reproduced uninterrupted play after repairing projectile owner restoration and high-ground bonus replay. In 32 seat-swapped Classic matches a 12-unit early release reduced median time to attack assignment from 630 to 540 seconds. Economy improved by 7.1% against unchanged players in the same starting positions. Median paired Bronze time was unchanged. One win and one loss with 30 games capped leave the military outcome open. The 12-unit rule was subsequently promoted on economy and timing grounds. See the [campaign results and reproduction steps](CLASSIC_AI_CAMPAIGN.md#shorter-muster-results).
+
+### 8.102 Space Age deathmatch fleet production (2026-12-19)
+
+Reproduced with two Hard Classic Lua players on Small maps, Space Age to Space Age, Deathmatch resources and no cheats. On seed 2 both players asked for ships. Some older building queues repeatedly used all four attempts before the first space dock. Fighters sent requests for their mobile producer, a space carrier, to the construction queue. Even after prioritizing the first dock and training carriers, the docks accepted orders but all eight players on Planets Earth, Large, Mars and Small went 15 minutes without a live ship.
+
+The generic Lua site search accepted inland sites. Require the engine's space dock footprint and shoreline test at the center of the 2×2 site. Search up to 30 tiles without the generic extra margin. Try one queued dock first in Space Age deathmatch on space maps, within the existing four-attempt budget. A failed attempt leaves the remaining budget available. Train the carrier at a dock, and check pending and in-progress carrier orders before requesting another for a fighter.
+
+Run the production regression from the repository root with a fresh output directory.
+
+```sh
+cargo build --release -p ee_game --bin ee-sim
+python3 -I tools/classic_ai/space.py build/sim/space-regression
+```
+
+The test uses seeds 2 and 5 across Planets Earth, Mars, Satellite, Large and Small. It checks the lobby, script errors and the actual fleet sampled each minute for 20 game minutes. All 20 players fielded a combat ship. The first observation was at a median of five minutes, with the latest just over seven minutes. All 20 had carriers, 12 had corvettes, 16 had fighters and three had capital ships. Counts overlap. The test checks production only. It does not grade navigation, invasion success or victory.

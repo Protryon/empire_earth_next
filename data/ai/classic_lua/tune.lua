@@ -33,6 +33,7 @@ M.C = {
     cyber_factory = "b_cyber_factory",      -- 0x45
     cyber_lab = "b_cyber_laboratory",
     space_dock = "b_space_dock",
+    space_carrier = "sp15_space_carrier",
     fish = "res_fish",                      -- 0x13b
     robotic_farm = "b_robotic_farm",        -- 0x33a
     priest_tower = "b_priest_tower",

@@ -3514,6 +3514,14 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         skip_player_checks: false,
                         ignore_owner: true,
                     };
+                    // Generic placement permits inland docks whose production
+                    // can never launch. The dock check takes the center of the
+                    // 2x2 footprint, while Lua build orders take its origin.
+                    if unit_type == crate::cp::placement::names::CP_TYPE_SPACE_DOCK
+                        && !crate::units::uu_cloak::space_dock_site_open(&mut &*world, tx + 1, ty + 1, me_handle.0)
+                    {
+                        continue;
+                    }
                     if can_place_unit_on_tile_in(world, req).0
                         && (!margin
                             || block_takes_at(
