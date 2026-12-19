@@ -101,6 +101,16 @@ class HospitalTests(unittest.TestCase):
         self.assertEqual((sample["intercepts"], sample["guards"]), (1, 2))
         self.assertEqual((sample["fallbacks"], sample["escorts"]), (1, 3))
 
+    def test_tower_losses_by_activity_at_first_hit(self):
+        line = "next next.death unit=citizen x=5 y=7 d=20 epoch=4 killer=3:b_guard_tower_bronze:t kd=4 doing=iron now=move"
+        sample = hospital.inspect([event(1, line), event(2, line.replace("citizen", "boat")),
+                                   event(3, line.replace(":t ", ":s ")), event(4, line, 3),
+                                   event(5, line)], 2, until_ms=4)
+        self.assertEqual(sample["tower_citizen"], 1)
+        self.assertEqual(sample["tower_boat"], 1)
+        self.assertEqual(sample["tower_task_iron"], 1)
+        self.assertEqual(sample["tower_task_move"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

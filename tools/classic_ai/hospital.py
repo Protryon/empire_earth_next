@@ -13,6 +13,7 @@ LOSSES = re.compile(r"cp losses citizens=(\d+) buildings=(\d+) .* citizens_by_di
 COVER = re.compile(r"hospital\.cover group=\d+ troops=(\d+)")
 POST = re.compile(r"hospital\.post group=\d+ troops=(\d+)")
 DEATH = re.compile(r"cp unit\.death unit=(?:arch|inf|cav)\d")
+TOWER = re.compile(r"next next\.death unit=(citizen|boat) .* killer=([23]):\w+:t .* doing=(\w+)")
 HIT = re.compile(r"combat hit source=(\d+) .* hp=(\d+)")
 SEND = re.compile(r"hospital\.send id=(\d+) .* d2=(\d+)")
 FINISH = re.compile(r"hospital\.finish id=(\d+) reason=(\w+) near=(\d+) ms=(\d+) gain=(-?\d+)")
@@ -39,6 +40,11 @@ def inspect(lines, seat, until_ms=None):
             for key, count in zip(("lost_citizens", "lost_buildings", "near_town", "mid_town", "far_town",
                                    "by_player", "by_gaia", "unknown"), losses.groups()):
                 counts[key] += int(count)
+        elif tower := TOWER.match(msg):
+            if int(tower[2]) != seat:
+                counts["tower_" + tower[1]] += 1
+                if tower[1] == "citizen":
+                    counts["tower_task_" + tower[3]] += 1
         elif "hospital.screen worker=" in msg:
             counts["screen_samples"] += 1
         elif "hospital.press group=" in msg:

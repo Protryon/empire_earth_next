@@ -326,6 +326,46 @@ python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/post" --common-t
 python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/post"
 ```
 
+#### Interception without retreats
+
+The worker guard accounts for nearly all the aggregate civilian survival gain in this sample. Keep it experimental. The two policies prevent similar numbers of civilian losses, but their effects differ sharply by seat. Neither improved the win count, and both increased land military deaths.
+
+Run Intercept from the same 16 played Copper saves on the updated simulator above. Reuse the verified control and Post replays. Both candidate seats use the same ten-second guard orders and the same eligibility checks as Post, including a completed hospital and a wounded attacker. Intercept only scans when a wounded attacker triggers the check. It issues no hospital moves or group fallback orders, so the extra scan during fallback also disappears. This isolates the guard in its original context. It does not test assigning guards to every threatened worker.
+
+For each seat stop the event counts at the earliest finish of all three games. That gives 5,721 periodic samples per policy. This common cutoff changes some totals from the preceding two-way comparison. All three policies finished with five wins, five losses and 22 caps, with identical outcomes for every position and 24 Bronze completions per policy.
+
+| Matched event count | Classic | Post (combined) | Intercept alone |
+|---|---:|---:|---:|
+| Citizen deaths | 4,780 | 4,476 | 4,479 |
+| Land citizen deaths attributed to towers | 170 | 373 | 304 |
+| Building losses | 1,446 | 1,320 | 1,313 |
+| Land military deaths | 5,139 | 5,270 | 5,301 |
+| Credited damage | 2,986,194 | 3,132,898 | 3,040,565 |
+| Recorded income | 2,261,484 | 2,274,740 | 2,281,515 |
+
+Intercept issued orders in 14 of 32 games. Combining seats per seed, it reduced citizen losses on six seeds, increased them on two and tied on eight. Building losses improved on three seeds and worsened on four. Seed 42 p3 alone lost 144 fewer buildings, more than the net reduction of 133. Damage increased on seven seeds and fell on three. Intercept retained 301 of the combined policy's 304 net saved citizens, but only 54,371 of its 146,704 extra damage. Aggregate changes do not identify individual citizens saved.
+
+**Guard timing.** On 108 of 156 orders a listed guard hit its assigned enemy within ten seconds. This includes projectiles already in flight. The original Post traces lack guard IDs. For each worker merge consecutive or overlapping orders, then exclude windows that lack a full ten seconds on either side free of other orders for that worker. Count windows with a recorded hit on the worker in the preceding ten seconds, the first ten seconds of the assignment and the ten seconds after the last reservation expires.
+
+| Policy | Comparable windows | Before | First ten seconds | After |
+|---|---:|---:|---:|---:|
+| Post | 119 | 4 | 8 | 7 |
+| Intercept | 73 | 1 | 2 | 1 |
+
+There is little evidence for a spike at expiry. The trace cannot establish worker survival or continuous guard presence from silence, and orders for one citizen can affect nearby workers.
+
+**Two difficult positions.** On seed 41 p3, citizen losses were 619 for Classic, 732 for Post and 660 for Intercept. All four Intercept orders came in minutes 87–88. In the last 20 minutes alone, enemy longswords accounted for 210 worker deaths under Intercept. On seed 46 p3, the three policies lost 143, 421 and 260 citizens respectively. Enemy Bronze guard towers accounted for 1, 273 and 127 of those deaths. That seat explains 126 of the 134 additional land citizen deaths attributed to towers with Intercept. Of its 127 victims, 55 were assigned to stone and 26 to farming at first hit or the recorded fallback activity. The next test should examine repeated work orders into known tower range, especially around tiles (60–79, 50–59) on seed 46. Check for displaced workers staying idle and income losses alongside safety.
+
+**Reproduction.** Apply `tools/classic_ai/intercept.patch` directly to a fresh Classic army module and run the Copper harness in both seats under the name `intercept`. It is a standalone patch. Keep the same verified bank and engine for all policies. The guard analysis uses the full game traces. The Bash comparison below uses the three-way cutoff.
+
+```bash
+bank=build/sim/pressure-up
+python3 -I tools/classic_ai/hospital_trial.py "$bank/verified" "$bank/post" "$bank/intercept" \
+  --positions {32..47}-p{2,3}
+python3 -I tools/classic_ai/intercept.py "$bank/post"
+python3 -I tools/classic_ai/intercept.py "$bank/intercept"
+```
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
