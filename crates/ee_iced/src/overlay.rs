@@ -73,6 +73,8 @@ impl Backdrop {
 /// the caller's: any value that tells its screens apart (the game's screen ids).
 pub struct Layer<'a, M, R = Renderer, K = u32> {
     pub key: K,
+    /// Widget to focus before processing input on the first frame of a new top layer.
+    pub initial_focus: Option<&'static str>,
     pub element: Element<'a, M, R>,
 }
 
@@ -192,14 +194,13 @@ impl<K: Copy + PartialEq> Session<K> {
         self.text_focused = false;
         self.focusable_bounds.clear();
         for (index, layer) in layers.into_iter().enumerate() {
-            let cache = self
-                .caches
-                .iter()
-                .position(|(k, _)| *k == layer.key)
-                .map(|at| self.caches.swap_remove(at).1)
-                .unwrap_or_default();
-            let mut ui = UserInterface::build(layer.element, logical, cache, renderer);
+            let cache = self.caches.iter().position(|(k, _)| *k == layer.key).map(|at| self.caches.swap_remove(at).1);
+            let new_layer = cache.is_none();
+            let mut ui = UserInterface::build(layer.element, logical, cache.unwrap_or_default(), renderer);
             let cursor = if Some(index) == top {
+                if let Some(id) = layer.initial_focus.filter(|_| new_layer) {
+                    ui.operate(renderer, &mut iced_core::widget::operation::focusable::focus::<()>(id.into()));
+                }
                 // runs of events at the same cursor (a synthetic click is at its own)
                 let mut start = 0;
                 while start < events.len() {

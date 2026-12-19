@@ -160,7 +160,7 @@ fn leaving_a_button_removes_the_help_panel_after_a_redraw() {
             &mut renderer,
             SIZE,
             cursor,
-            vec![ee_iced::Layer { key: 19u32, element: dialog.view::<Cpu>(SIZE) }],
+            vec![ee_iced::Layer { key: 19u32, initial_focus: None, element: dialog.view::<Cpu>(SIZE) }],
             &mut iced_core::clipboard::Null,
             |_, _| {},
         );

@@ -79,7 +79,7 @@ fn frame_layers<M>(
 ) -> Vec<M> {
     let size = Size::new(W as f32, H as f32);
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
-    let layers = layers.iter().map(|&(key, view)| Layer { key, element: view(size) }).collect();
+    let layers = layers.iter().map(|&(key, view)| Layer { key, initial_focus: None, element: view(size) }).collect();
     let mut clipboard = iced_core::clipboard::Null;
     session.run(&mut renderer, size, Point::new(1.0, 1.0), layers, &mut clipboard, |renderer, index| {
         buffer.present(renderer, if index == 0 { backdrop } else { Backdrop::Keep })
@@ -213,6 +213,32 @@ fn name_input(_: Size) -> Element<'static, Typed, Cpu> {
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+#[test]
+fn initial_focus_accepts_first_frame_text_and_does_not_reclaim_focus_after_escape() {
+    use crate::events;
+    use ee_base::plat_ui::event::{Event as Platform, Modifiers};
+    let mut session = Session::default();
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let mut frame = |session: &mut Session| {
+        let input = iced_widget::text_input("", "").id("chat").on_input(Typed::Input);
+        let layer = Layer { key: 18, initial_focus: Some("chat"), element: input.into() };
+        session.run(
+            &mut renderer,
+            Size::new(W as f32, H as f32),
+            Point::ORIGIN,
+            vec![layer],
+            &mut iced_core::clipboard::Null,
+            |_, _| (),
+        )
+    };
+    session.push(events::to_iced(&Platform::Text("/note".into())).unwrap());
+    assert_eq!(frame(&mut session), vec![Typed::Input("/note".into())]);
+    session.push(events::to_iced(&events::key_down(0x1B, Modifiers::empty())).unwrap());
+    frame(&mut session);
+    frame(&mut session);
+    assert!(!session.text_focused());
 }
 
 #[test]

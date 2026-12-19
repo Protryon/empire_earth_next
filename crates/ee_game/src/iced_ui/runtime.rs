@@ -1465,7 +1465,11 @@ fn draw_frame_into(
                 overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {
                     layers
                         .iter()
-                        .map(|s| ee_iced::overlay::Layer { key: s.id().layer(), element: s.view(size) })
+                        .map(|s| ee_iced::overlay::Layer {
+                            key: s.id().layer(),
+                            initial_focus: matches!(s, Screen::ChatInput(_)).then_some(chat_input::INPUT_ID),
+                            element: s.view(size),
+                        })
                         .collect()
                 });
         });

@@ -19,6 +19,7 @@ use crate::menu::chat::{
 pub const FORM_CHAT_INPUT: u32 = 18;
 /// Edit box control ID (`dbuicontrols.csv`, `chat_text_edit_box`).
 pub const CTL_EDIT: u32 = 1;
+pub(crate) const INPUT_ID: &str = "chat_input";
 /// Radio button control IDs (`dbuicontrols.csv`).
 pub const CTL_ALLY: u32 = 2;
 pub const CTL_ALL: u32 = 3;
@@ -292,6 +293,7 @@ impl ChatInputDialog {
         // Chat edit box (`chat_text_edit_box`, control 1: solid black fill with silver border)
         let er = theme::scale_frac_rect(RECT_EDIT, size);
         let input = text_input("", &self.snapshot.text)
+            .id(INPUT_ID)
             .size(15.0 * sy)
             .font(theme::sans(iced_core::font::Weight::Normal))
             .padding([4.0 * sy, 6.0 * sx])

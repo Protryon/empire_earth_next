@@ -15,6 +15,16 @@ pub fn log_line(event: &Event, ui: bool, width: u64, height: u64) -> String {
     format!("EE-WINDOW-EVENT {event:?} ui {} window {width}x{height}\n", i32::from(ui))
 }
 
+/// A HUD shortcut can open an iced dialog between key down and key up. Release
+/// the original device key even when the dialog owns the release. The device
+/// ignores key ups for keys it never received.
+fn device_event(event: &Event, consumed: bool) -> Option<ee_base::input::DeviceEvent> {
+    if consumed && !matches!(event, Event::KeyUp(_)) {
+        return None;
+    }
+    ee_base::input::DeviceEvent::from_window_event(event)
+}
+
 /// The pump: one window event handled (true), or none waiting (false).
 #[cfg(not(test))]
 fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
@@ -72,13 +82,12 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
         let line = log_line(&event, ui, u64::from(width), u64::from(height));
         ee_base::error::debug_out(line.as_bytes());
     }
-    if crate::iced_ui::offer(&event) {
-        // an iced screen's (its buttons and wheel, and keys while one of its text inputs has the focus; the
-        // pointer's moves stay the game's)
-        return true;
+    let consumed = crate::iced_ui::offer(&event);
+    if let Some(input) = device_event(&event, consumed) {
+        ee_base::input::system::handle_event(input);
     }
-    if let Some(device_event) = ee_base::input::DeviceEvent::from_window_event(&event) {
-        ee_base::input::system::handle_event(device_event);
+    if consumed {
+        return true;
     }
     crate::ui_runtime::ui_thread_ffi::ee_screens_ui_event(&event, sim_world);
     true
@@ -98,6 +107,15 @@ pub fn install(_: &'static crate::sim_world::WorldCell) {}
 mod tests {
     use super::*;
     use ee_base::plat_ui::event::{KeyEvent, Modifiers};
+
+    #[test]
+    fn chat_releases_the_hud_shortcut_without_forwarding_typing() {
+        use ee_base::input::DeviceEvent;
+        let enter = KeyEvent { scan_code: 28, virtual_key: 13, modifiers: Modifiers::empty(), repeat: false };
+        assert_eq!(device_event(&Event::KeyDown(enter), false), Some(DeviceEvent::Key { scan_code: 28, down: true }));
+        assert_eq!(device_event(&Event::KeyUp(enter), true), Some(DeviceEvent::Key { scan_code: 28, down: false }));
+        assert_eq!(device_event(&Event::KeyDown(enter), true), None);
+    }
 
     #[test]
     fn the_log_line_reads_the_event() {
