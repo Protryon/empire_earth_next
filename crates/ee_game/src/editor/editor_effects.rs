@@ -488,13 +488,13 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn name_box(&self) -> std::sync::Arc<[u8]> {
         self.model.lock().trigger_draft.name.clone()
     }
-    pub(crate) fn effect_text(&self, field: RecordText, world: &ee_sim::World) -> Vec<u8> {
+    pub(crate) fn record_text(&self, field: RecordText, world: &ee_sim::World) -> Vec<u8> {
         self.entry
             .and_then(|id| field.value(world.scenario().element(id)?))
             .map(|value| value.bytes_vec())
             .unwrap_or_default()
     }
-    pub(crate) fn set_effect_text(&self, field: RecordText, text: &[u8], world: &mut ee_sim::World) {
+    pub(crate) fn set_record_text(&self, field: RecordText, text: &[u8], world: &mut ee_sim::World) {
         if let Some(id) = self.entry {
             let _ = Edit::Text(field, text).apply(world.scenario_mut(), id);
         }
@@ -570,18 +570,18 @@ pub(crate) fn first_word(text: &[u8]) -> &[u8] {
 }
 
 /// Whether the effect still has a default `<...>` name.
-pub(crate) fn default_named<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, sim_world: &mut ee_sim::World) -> bool {
-    c.effect_text(RecordText::EffectName, sim_world).first() == Some(&b'<')
+pub(crate) fn default_named<H: DetailHost + ?Sized>(c: &mut Fx<H>, sim_world: &mut ee_sim::World) -> bool {
+    c.record_text(RecordText::EffectName, sim_world).first() == Some(&b'<')
 }
 
 /// The new name into the effect and the trigger tab's name box.
-pub(crate) fn rename<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, name: &[u8], sim_world: &mut ee_sim::World) {
-    c.set_effect_text(RecordText::EffectName, name, sim_world);
+pub(crate) fn rename<H: DetailHost + ?Sized>(c: &mut Fx<H>, name: &[u8], sim_world: &mut ee_sim::World) {
+    c.set_record_text(RecordText::EffectName, name, sim_world);
     c.set_name_box(name);
 }
 
 /// `"<" + first word of the string id + ">"` (the media, game and AI types' names).
-pub(crate) fn rename_by_action<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, id: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn rename_by_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, id: u32, sim_world: &mut ee_sim::World) {
     if default_named(c, sim_world) {
         let s = c.string(id, sim_world);
         let mut name = b"<".to_vec();
@@ -656,7 +656,7 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
             trigger(c, DetailEvent::Store, sim_world);
             trigger(c, DetailEvent::UpdateName, sim_world);
             let name = c.name_box();
-            c.set_effect_text(RecordText::EffectName, &name, sim_world);
+            c.set_record_text(RecordText::EffectName, &name, sim_world);
         }
         DetailEvent::Store => {
             if let Some(s) = c.target(0).selected {

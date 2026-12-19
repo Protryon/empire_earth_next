@@ -103,8 +103,8 @@ fn at<H: DetailHost + ?Sized, F: Default>(h: &mut H, model: SharedEditorModel, e
 
 /// `Load`'s first lines: the trigger tab's text box shown, its name and text boxes set to the entry's.
 fn show_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText; 2], sim_world: &mut ee_sim::World) {
-    let name = c.effect_text(fields[0], sim_world);
-    let text = c.effect_text(fields[1], sim_world);
+    let name = c.record_text(fields[0], sim_world);
+    let text = c.record_text(fields[1], sim_world);
     let mut model = c.model.lock();
     model.trigger_toolbar.description_visible = true;
     model.trigger_draft.set(false, &name);
@@ -116,8 +116,8 @@ fn store_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText;
         let draft = &c.model.lock().trigger_draft;
         (draft.name.clone(), draft.description.clone())
     };
-    c.set_effect_text(fields[0], &name, sim_world);
-    c.set_effect_text(fields[1], &text, sim_world);
+    c.set_record_text(fields[0], &name, sim_world);
+    c.set_record_text(fields[1], &text, sim_world);
 }
 
 fn list_op(what: u32, k: i32) -> Option<ListEdit> {
@@ -287,7 +287,7 @@ impl ConditionScreen {
     fn refresh<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
         let Some(e) = self.entry(h, sel, sim_world) else { return };
         let mut c = self.cx(h, Some(e));
-        if !default_named(&mut c, sim_world) {
+        if c.record_text(RecordText::ConditionName, sim_world).first() != Some(&b'<') {
             return;
         }
         let ty = self.ty.load(Ordering::Relaxed);
@@ -314,7 +314,8 @@ impl ConditionScreen {
         let mut full = b"<".to_vec();
         full.extend_from_slice(&name);
         full.push(b'>');
-        rename(&mut c, &full, sim_world);
+        c.set_record_text(RecordText::ConditionName, &full, sim_world);
+        c.set_name_box(&full);
     }
 }
 
@@ -657,6 +658,47 @@ mod tests {
             assert_eq!(TypeChoice::Effect(n).select(&mut types), (1..=6).contains(&n));
         }
         assert_eq!(types, TriggerTypes { condition: 7, effect: 6 });
+    }
+
+    #[test]
+    fn condition_refresh_updates_generated_names_and_preserves_custom_names() {
+        struct Labels(ScenarioElementId);
+        impl DetailHost for Labels {
+            fn entry(&mut self, index: u32, _: &ee_sim::World) -> Option<ScenarioElementId> {
+                assert_eq!(index, 1);
+                Some(self.0)
+            }
+            fn string(&mut self, id: u32) -> Vec<u8> {
+                match id {
+                    IDS_TRIGGER_PLAYER => b"Player %lu".to_vec(),
+                    _ if id == IDS_TRIGGER_CONDITION_TYPE_BASE + C_PLAYER_ATTRIBUTE => b"Player-Attribute".to_vec(),
+                    _ => panic!("unexpected string {id}"),
+                }
+            }
+            fn edit_list(&mut self, _: ListEdit, _: &mut ee_sim::World) {
+                unreachable!()
+            }
+        }
+        let screen = ConditionScreen {
+            ty: AtomicU32::new(C_PLAYER_ATTRIBUTE),
+            owner: crate::sim_world::cell(),
+            types: Default::default(),
+        };
+        {
+            let players = &mut screen.types.model.lock().trigger_draft.condition_players;
+            players.count = Some(2);
+            players.set_player(0, 7);
+        }
+        let world = &mut ee_sim::World::new();
+        let id = world.scenario_mut().new_element(ee_sim::scenario::lists::ScenarioElementKind::Conditions);
+        let mut host = Labels(id);
+        for (old, want) in [("<Condition1>", "<Player-Attribute Player 1>"), ("Custom", "Custom")] {
+            Edit::Text(RecordText::ConditionName, old.as_bytes()).apply(world.scenario_mut(), id).unwrap();
+            screen.types.model.lock().trigger_draft.set(false, old.as_bytes());
+            screen.refresh(&mut host, 0, world);
+            assert_eq!(RecordText::ConditionName.read(screen.owner, id, world).unwrap(), want.as_bytes());
+            assert_eq!(&*screen.types.model.lock().trigger_draft.name, want.as_bytes());
+        }
     }
 
     #[test]

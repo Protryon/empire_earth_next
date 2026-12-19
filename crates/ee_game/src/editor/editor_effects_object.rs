@@ -361,14 +361,14 @@ fn class_name<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_worl
     match slot {
         DetailEvent::Store => {
             let name = c.edit_text(EffectText::Line);
-            c.set_effect_text(RecordText::EffectNewName, &name, sim_world);
+            c.set_record_text(RecordText::EffectNewName, &name, sim_world);
         }
         DetailEvent::Hide => {
             c.hide_text(EffectText::Line);
             c.hide(Caption, 3);
         }
         DetailEvent::Load => {
-            let name = c.effect_text(RecordText::EffectNewName, sim_world);
+            let name = c.record_text(RecordText::EffectNewName, sim_world);
             c.set_edit_text(EffectText::Line, &name);
         }
         DetailEvent::Show => {

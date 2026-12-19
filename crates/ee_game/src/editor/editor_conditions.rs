@@ -279,10 +279,10 @@ fn chat<H: DetailHost + ?Sized>(
     match slot {
         DetailEvent::Store => {
             let text = model.lock().trigger_draft.chat.clone();
-            c.set_effect_text(RecordText::ConditionChat, &text, sim_world);
+            c.set_record_text(RecordText::ConditionChat, &text, sim_world);
         }
         DetailEvent::Load => {
-            let text = c.effect_text(RecordText::ConditionChat, sim_world);
+            let text = c.record_text(RecordText::ConditionChat, sim_world);
             model.lock().trigger_draft.set_chat(&text);
         }
         DetailEvent::Show => {
@@ -444,10 +444,10 @@ mod tests {
         let mut h = Rec::default();
         let id = sim_world.scenario_mut().new_element(ee_sim::scenario::lists::ScenarioElementKind::Conditions);
         let mut c = Cx { model: types.model.clone(), h: &mut h, entry: Some(id), fields: *fields };
-        c.set_effect_text(RecordText::ConditionChat, b"caf\xe9", sim_world);
+        c.set_record_text(RecordText::ConditionChat, b"caf\xe9", sim_world);
         types.call(&mut c, ty, slot, sim_world);
         *fields = c.fields;
-        h.chat = c.effect_text(RecordText::ConditionChat, sim_world);
+        h.chat = c.record_text(RecordText::ConditionChat, sim_world);
         sim_world.scenario_mut().remove_element(id);
         h
     }

@@ -448,7 +448,7 @@ fn effect_objects_clear_and_stale_ids_cannot_overwrite_replacements() {
         world.scenario_mut().remove_element(id);
         let replacement = world.scenario_mut().new_element(Effects);
         c.set_objects(&[2], world);
-        c.set_effect_text(RecordText::EffectName, b"stale", world);
+        c.set_record_text(RecordText::EffectName, b"stale", world);
         let effect = world.scenario().element(replacement).unwrap().as_effect().unwrap();
         assert!(effect.mObjects.items.is_empty());
         assert!(effect.mName.bytes_vec().is_empty());

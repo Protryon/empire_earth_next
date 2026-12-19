@@ -82,14 +82,14 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
         // play sound (`EESETSETMediaPlayGraphic`): the file name (`mTextEditBox`)
         (0, DetailEvent::Store) => {
             let name = c.edit_text(EffectText::Line);
-            c.set_effect_text(RecordText::EffectFile, &name, sim_world);
+            c.set_record_text(RecordText::EffectFile, &name, sim_world);
         }
         (0, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.hide_text(EffectText::Line);
         }
         (0, DetailEvent::Load) => {
-            let name = c.effect_text(RecordText::EffectFile, sim_world);
+            let name = c.record_text(RecordText::EffectFile, sim_world);
             c.set_edit_text(EffectText::Line, &name);
         }
         (0, DetailEvent::Show) => {
@@ -108,7 +108,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.fields.mIsClearText = clear;
             if !clear {
                 let text = c.edit_text(EffectText::Line);
-                c.set_effect_text(RecordText::EffectDescription, &text, sim_world);
+                c.set_record_text(RecordText::EffectDescription, &text, sim_world);
             }
         }
         (1, DetailEvent::Hide) => {
@@ -128,7 +128,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
                 c.hide_text(EffectText::Line);
             } else {
                 c.check(1);
-                let text = c.effect_text(RecordText::EffectDescription, sim_world);
+                let text = c.record_text(RecordText::EffectDescription, sim_world);
                 c.set_edit_text(EffectText::Line, &text);
             }
         }
@@ -154,9 +154,9 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             let d = c.amount().value();
             c.fields.mDuration = d as u32;
             let message = c.edit_text(EffectText::Dialogue);
-            c.set_effect_text(RecordText::EffectMessage, &message, sim_world);
+            c.set_record_text(RecordText::EffectMessage, &message, sim_world);
             let file = c.edit_text(EffectText::Line);
-            c.set_effect_text(RecordText::EffectFile, &file, sim_world);
+            c.set_record_text(RecordText::EffectFile, &file, sim_world);
             let v = c.slider(0);
             c.fields.mIntValue1 = v.wrapping_sub(1) as i32;
         }
@@ -179,10 +179,10 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             let (p, d, o, v) = (c.fields.mMessagePlayer, c.fields.mDuration, c.fields.mObject, c.fields.mIntValue1);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
-            let message = c.effect_text(RecordText::EffectMessage, sim_world);
+            let message = c.record_text(RecordText::EffectMessage, sim_world);
             c.set_edit_text(EffectText::Dialogue, &message);
             c.select_target(1, o as u32);
-            let file = c.effect_text(RecordText::EffectFile, sim_world);
+            let file = c.record_text(RecordText::EffectFile, sim_world);
             c.set_edit_text(EffectText::Line, &file);
             c.set_slider(0, v.wrapping_add(1) as i32, sim_world);
             show_camera_scroll_speed(c, sim_world);
@@ -233,7 +233,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             let d = c.amount().value();
             c.fields.mDuration = d as u32;
             let message = c.edit_text(EffectText::Message);
-            c.set_effect_text(RecordText::EffectMessage, &message, sim_world);
+            c.set_record_text(RecordText::EffectMessage, &message, sim_world);
         }
         (3, DetailEvent::Hide) => {
             c.hide(Caption, 2);
@@ -247,7 +247,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             let (p, d) = (c.fields.mMessagePlayer, c.fields.mDuration);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
-            let message = c.effect_text(RecordText::EffectMessage, sim_world);
+            let message = c.record_text(RecordText::EffectMessage, sim_world);
             c.set_edit_text(EffectText::Message, &message);
         }
         (3, DetailEvent::Show) => {
