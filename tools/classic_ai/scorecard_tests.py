@@ -26,6 +26,14 @@ class ScorecardTests(unittest.TestCase):
         self.assertEqual(result["economy"], 111)
         self.assertEqual(scorecard.snapshots(data, 0, 300000, 3)["zero_army_streak"], 0)
 
+    def test_army_can_have_no_strength(self):
+        last = sample(120000, 6, 0)
+        last["players"][1]["strength"] = 0
+        result = scorecard.snapshots([sample(60000, 30, 5), last], 0, 120000, 2)
+        self.assertEqual(result["zero_army_streak"], 0)
+        self.assertEqual(result["zero_strength_streak"], 1)
+        self.assertEqual(result["zero_citizens_streak"], 1)
+
     def test_does_not_use_later_snapshot(self):
         with self.assertRaisesRegex(ValueError, "no samples"):
             scorecard.snapshots([sample(5000, 1, 2)], 0, 4000, 2)

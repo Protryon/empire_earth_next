@@ -31,7 +31,7 @@ def snapshots(samples, start, end, seat):
     result = {k: last[k] for k in ("epoch", "citizens", "army", "strength", "buildings", "towers")}
     result["economy"] = last["value"] + sum(last["resources"].values())
     result["snapshot_ms"] = minutes[max(minutes)]["game_ms"]
-    for key in ("army", "citizens"):
+    for key in ("army", "strength", "citizens"):
         fielded = False
         streak = longest = 0
         for player in timeline:
@@ -56,6 +56,7 @@ def position(folder, name, game, seat, end, prices):
             events = hospital.inspect(lines, p, end)
         row = dict(result=final["result"], bronze_ms=final["bronze_ms"],
                    **snapshots(samples, game["start_ms"], end, p))
+        row.update({"end_" + key: final[key] for key in ("citizens", "army", "strength", "economy")})
         row.update({k: events[k] for k in EVENTS})
         row.update({k: sides[p][k] for k in COSTS})
         result.update({prefix + k: v for k, v in row.items()})
