@@ -443,6 +443,31 @@ python3 -I tools/classic_ai/hospital.py "$control" "$trial"
 
 **Next test.** On fresh openings with the updated engine, compare unrestricted Recall with a version that requires repeated nearby hits before issuing forced moves. Log worker IDs and the route home to distinguish workers sent back through danger from those already on the way. Track whether waiting for another hit sacrifices the early protection seen on 36 p2.
 
+#### Comparing the value of losses on both sides
+
+A military exchange is favorable when the opponent loses more military replacement value. A broader measure of economic impact compares each side's recorded income after subtracting the replacement value of all lost mobile units. Subtract the opponent's result from our own, then subtract the same difference in the verified control. This last step accounts for unequal starting positions and seat-specific time windows. Combine both seats before counting better and worse seeds.
+
+Use the five listed tech tree resource costs at equal weight. A Maceman costs 30 food and 30 iron, a citizen costs 50 food and a fishing boat costs 50 wood. This estimates replacement value at the class recorded on death. It omits discounts, upgrade history, training time and resource scarcity. Count worker deaths from individual events, including boats. These can differ from the periodic loss counter at the cutoff. Include ships and siege in military losses and count priests, prophets and emissaries separately as support. Ignore path points. Check the categories again before using this on other epochs or units. Unpriced or ambiguous unit types stop scoring. The existing traces omit building classes on destruction, so keep building counts separate.
+
+Income is observed receipts in the comparison window. It captures changes in production, time spent walking, displaced work and other receipts together. Subtracting hypothetical lost gathering again would double count some effects. The difference is a comparison metric, neither a cash balance nor a valuation of surviving assets. Count all causes of loss, including noncombat deaths. Use each position's earliest finish across all compared replays. The two seats can have different cutoffs, so even the verified control can have a nonzero aggregate advantage.
+
+**Historical comparison.** Rescore the four previous policies on the original engine across 32 seats using 5,721 income samples per side. These trials each changed one policy against pre-Recall Classic. The following table uses resource units.
+
+| Policy | Own military losses | Enemy military losses | Own worker losses | Enemy worker losses | Own income | Enemy income | Net advantage vs control |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Classic | 407,680 | 406,880 | 240,100 | 240,400 | 2,261,484 | 2,257,356 | 0 |
+| Post | 416,300 | 409,905 | 224,450 | 241,900 | 2,274,740 | 2,236,515 | +44,452 |
+| Intercept | 416,470 | 407,315 | 224,400 | 245,700 | 2,281,515 | 2,244,475 | +44,532 |
+| Recall | 412,450 | 397,080 | 218,650 | 242,850 | 2,279,679 | 2,234,558 | +49,848 |
+
+The last column also incorporates support costs. Post and Intercept differ by only 80 resources in total on this measure. The aggregate does not establish whether hospital withdrawals helped.
+
+```bash
+bank=build/sim/pressure-up
+python3 -I tools/classic_ai/exchange.py "$bank/verified" "$bank/post" "$bank/intercept" \
+  build/sim/tower-recall/cross/verified
+```
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
