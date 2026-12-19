@@ -525,6 +525,68 @@ python3 -I tools/classic_ai/scorecard.py "$bank/verified" "$bank/post" "$bank/in
 python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/post"
 ```
 
+#### Individual hospital withdrawals at 40% and 50%
+
+**Decision.** Keep both variants experimental. Earlier withdrawals improved recovery, but the four seeds affected by the threshold change each lost more citizens and gave up ground on resource exchange after combining seats. Neither variant added a win. Recheck on the [new militia baseline](CLASSIC_TACTICS_REFINEMENT.md) before considering promotion.
+
+Use the same 16 historical Copper saves, simulator and scripts as the preceding trial at `df400bbac6`. The later militia dispatch change at `06bc836ebe` is outside this comparison. Run 64 new games in both seats against standard Recall and reuse the archived controls, Post and Intercept. Repeat checks of the saved controls matched all 99,286 communication ticks. In the [five-policy scorecard](classic_individual_withdrawals.csv), `verified` means Recall alone. Event comparisons share the earliest finish per position. Hospital performance below uses entire games.
+
+- **Solo 40** disables Post's six-second group fallback. The original individual hospital orders, worker guard, defense, obsolescence and population checks remain. Removing the group fallback also removes its extra opportunities to assign guards.
+- **Solo 50** changes individual eligibility from at most 40% to at most 50% health. A unit in the additional band must hold if it is screening a worker. Only the original 40% trigger can dispatch guards. Changing the fight can still change how often that trigger occurs.
+
+| Measure | Recall | Post | Solo 40 | Solo 50 |
+|---|---:|---:|---:|---:|
+| Wins / losses / caps | 5 / 5 / 22 | 5 / 4 / 23 | 5 / 4 / 23 | 5 / 4 / 23 |
+| Bronze arrivals | 26 | 26 | 26 | 26 |
+| Zero citizens at actual end | 6 | 6 | 6 | 6 |
+| Zero strength at actual end | 7 | 6 | 6 | 6 |
+| Citizen losses | 4,492 | 4,686 | 4,481 | 4,544 |
+| Buildings lost | 1,343 | 1,329 | 1,287 | 1,299 |
+| Land military deaths | 5,211 | 5,113 | 5,138 | 5,269 |
+| Damage credited | 2,629,136 | 2,614,253 | 2,529,348 | 2,506,382 |
+| Income | 2,206,154 | 2,251,129 | 2,219,678 | 2,219,517 |
+| Citizens at matched sample | 4,022 | 4,057 | 4,044 | 4,035 |
+| Economy at matched sample | 1,331,793 | 1,366,396 | 1,355,450 | 1,331,314 |
+| Army at matched sample | 1,796 | 1,805 | 1,872 | 1,775 |
+| Strength at matched sample | 13,933,679 | 13,739,667 | 12,997,812 | 13,823,721 |
+| Military exchange | 0 | +5,325 | +5,500 | −4,860 |
+| Net advantage change | 0 | +80,819 | +62,412 | +30,757 |
+
+At 40%, removing fallback reduced citizen deaths by 205 versus Post, including 133 on seed 41. It also reduced damage by 84,905 and strength by 741,855. Seed 43 accounted for 711,412 of that strength decline. Both individual variants repeated Post's seed 32 p2 cap with zero strength and zero citizens.
+
+| Full-game withdrawal counts | Post | Solo 40 | Solo 50 |
+|---|---:|---:|---:|
+| Guard orders | 152 | 167 | 161 |
+| Withdrawals | 194 | 253 | 252 |
+| Reached 90% health | 40 | 44 | 65 |
+| Dealt damage again after recovery | 38 | 43 | 62 |
+| Disappeared | 119 | 149 | 147 |
+| Disappeared within five seconds | 63 | 87 | 96 |
+| Timed out | 32 | 54 | 39 |
+| Pending | 3 | 6 | 1 |
+
+Solo 50 recovered 18 of 31 completed withdrawals starting above 40% health. The other 13 comprised seven disappearances and six timeouts. This describes a subset of orders, not an estimate of how many units would have died without retreat. The two individual policies had identical checksum traces in 27 of 32 positions. Differences below are Solo 50 minus Solo 40.
+
+| Position | Recoveries | Citizen losses | Strength | Net advantage |
+|---|---:|---:|---:|---:|
+| 36 p2 | +7 | +18 | −289,598 | −7,283 |
+| 43 p2 | −1 | −1 | +517,176 | +2,364 |
+| 43 p3 | 0 | +2 | +158,577 | −3,857 |
+| 45 p3 | 0 | +27 | +705,004 | −7,103 |
+| 47 p2 | +15 | +17 | −265,250 | −15,776 |
+
+**Next test.** Require local cover before releasing a soldier above 40%. Log nearby healthy allies, visible opponents and threatened workers at the decision. Compare with Solo 40 on the same militia build and include fresh openings. Check seed 47 p2 for the cost of withdrawing troops while an attack is succeeding.
+
+**Reproduction.** Prepare the Post army module as above, then set `M.escort = false` for Solo 40. For Solo 50 also apply `tools/classic_ai/hospital_early.patch` to that candidate directory. Use a separate candidate script directory for each seat. Extract the two local archives under `build/sim/recall-stack` into one fresh directory and set `bank` to its path to rescore the stored runs. The `hp_gt40` counts are a subset of `hp_gt20`.
+
+```bash
+python3 -I tools/classic_ai/scorecard.py "$bank/verified" "$bank/intercept" "$bank/post" \
+  "$bank/solo40" "$bank/solo50" > scores.csv
+for trial in solo40 solo50; do
+  python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/$trial"
+done
+```
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
