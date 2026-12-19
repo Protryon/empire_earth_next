@@ -45,6 +45,7 @@ class OperationsTests(unittest.TestCase):
             event(63300, 2, "group gone id=2 task=attack lost=3"), hit(63400, 9),
         ], 800000)
         self.assertEqual(plan["departure_ms"], 200)
+        self.assertEqual(operations.summarize([plan])["median_departure_s"], 0.2)
         self.assertEqual(plan["damage"], 15)
         self.assertEqual(plan["objective_damage"], 10)
 

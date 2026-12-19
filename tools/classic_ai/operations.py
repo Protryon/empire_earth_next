@@ -110,12 +110,13 @@ def inspect(lines, end_ms):
 def summarize(rows):
     eligible = [r for r in rows if r["mature"]]
     assigned = [r for r in eligible if r["attack_ms"] is not None]
+    departures = [r["departure_ms"] for r in assigned if r["departure_ms"] is not None]
     return dict(plans=len(rows), releases=sum(r["released"] for r in rows),
                 mature=len(eligible), assigned=len(assigned), fighting=sum(r["fighting"] for r in assigned),
                 near_goal=sum(r["near_goal"] for r in assigned),
                 rosters=sum(r["roster"] for r in assigned),
                 outside=sum(r["outside_ms"] is not None for r in assigned),
-                departures=sum(r["departure_ms"] is not None for r in assigned),
+                departures=len(departures), median_departure_s=statistics.median(departures)/1000 if departures else None,
                 damaging=sum(r["objective_damage"] > 0 for r in assigned),
                 damage=sum(r["damage"] for r in assigned),
                 objective_damage=sum(r["objective_damage"] for r in assigned),

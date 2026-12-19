@@ -149,6 +149,31 @@ The 150-minute bank at revision `c130720a8d` found a new mismatch on seed 38. Th
 
 Version 0.288 stores the deadline on each complex unit. Older saves still read with a zero deadline. A fresh seed 38 opening reproduced the same checksums through Copper. Reloading that new checkpoint matched all 6,017 remaining communication ticks through game end. Keep the original evidence and replace both experimental seats for this seed when analyzing the corrected trial.
 
+#### 16-unit trial results
+
+Keep 12 as the default. Increasing the minimum to 16 produced five wins, five losses and 22 games still open after 150 minutes. Both policies reached Bronze in exactly the same 25 of 32 starting positions when compared with the unchanged controls. The median paired change in Bronze time was zero. Mean final economy fell from 42,808 to 41,359 (−3.4%), and mean citizens fell from 127.6 to 121.1. The economy comparison was mixed across seeds, with seven increases, six decreases and three ties.
+
+The table below compares the two opponents in the 32 experimental games. Each side occupied each starting position once. Follow-up counts use the 11-minute rule. Time starts at plan creation.
+
+| Measure | 12 units | 16 units |
+|---|---:|---:|
+| Early releases across all plans | 98 | 70 |
+| Plans with sufficient follow-up | 167 | 172 |
+| Observed attack assignments | 142 | 143 |
+| Median units at assignment | 12 | 14 |
+| Median seconds to assignment | 360 | 630 |
+| Observed departures | 137 | 141 |
+| Median seconds to departure | 390 | 630 |
+| Groups observed fighting | 137 | 137 |
+| Groups observed within eight tiles | 60 | 54 |
+| Groups dealing damage within eight tiles | 69 | 63 |
+| Attributed enemy HP lost near objectives | 352,276 | 242,935 |
+| All attributed enemy HP lost | 824,165 | 762,729 |
+
+The minimum applies to early release only. The normal deadline can send a smaller group. Damage uses the victim's position, so ranged units can hit near the objective even when the center stays farther away. The 16-unit rule dealt less objective-area damage on eight seeds, more on five and the same on three. Seed 41 accounted for 92,415 of the 109,341 HP difference. Treat the total cautiously. The results give no reason to accept the longer wait. On seed 41 with the candidate in p3, p2 group 33 alone dealt 71,978 HP near the objective. It released with 36 units. All 83 sampled attack tasks retained the same target tile (58, 39), with 81 samples in combat over roughly 42 minutes. That force exceeded both minimums. The next useful measurement is what these prolonged fights destroy and whether the attacker gains ground.
+
+The original hit trace identified projectiles by their own IDs. The corrected trace credits their launchers. All 30 experimental replays on the 15 unaffected saves reproduced the original tick files byte for byte. Seed 38 used the repaired checkpoint for both seats and its control. Across the 16 controls, 100,565 resumed ticks matched uninterrupted play. Local raw runs are under `build/sim/copper150`. The corrected comparison is in `build/sim/immune38/formed/{results,summary,operations}.json`. The original bank's automatic summary still includes the divergent seed 38 and omits launcher attribution. Use fresh output paths with the commands above to reproduce on the current checkout.
+
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
 ## Run a direct comparison

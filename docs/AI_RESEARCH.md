@@ -6556,3 +6556,7 @@ python3 -I tools/classic_ai/space.py build/sim/space-regression
 ```
 
 The test uses seeds 2 and 5 across Planets Earth, Mars, Satellite, Large and Small. It checks the lobby, script errors and the actual fleet sampled each minute for 20 game minutes. All 20 players fielded a combat ship. The first observation was at a median of five minutes, with the latest just over seven minutes. All 20 had carriers, 12 had corvettes, 16 had fighters and three had capital ships. Counts overlap. The test checks production only. It does not grade navigation, invasion success or victory.
+
+### 8.103 Classic land attack threshold (2026-12-19)
+
+Keep the 12-unit minimum. Waiting for 16 delayed median observed departure by four minutes. The 32 seat-swapped matches ended with five wins each and 22 unresolved. Median paired Bronze time was unchanged and mean economy was 3.4% lower for 16 against unchanged controls in the same seats. See the [trial results](CLASSIC_AI_CAMPAIGN.md#16-unit-trial-results) for objective-area damage, an outlying seed, and the save 0.288 correction.
