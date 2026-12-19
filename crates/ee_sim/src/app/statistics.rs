@@ -316,11 +316,11 @@ pub(super) struct StatsWorld {
 pub(super) struct StatsRecord {
     /// the player's world slot
     pub slot: usize,
-    pub score: u32,
-    pub economy_score: u32,
-    pub epoch_score: u32,
-    pub military_score: u32,
-    pub tech_score: u32,
+    pub score: i32,
+    pub economy_score: i32,
+    pub epoch_score: i32,
+    pub military_score: i32,
+    pub tech_score: i32,
     /// the name's suffix number (" #n"; None: no suffix)
     pub suffix: Option<i32>,
     pub is_local: bool,
@@ -404,12 +404,12 @@ fn top_up(h: &mut impl StatsHost, w: &StatsWorld, players: &[usize], slot: usize
 
 /// A player's score parts: (score, the "military" (economy record), "units" (epoch record), "economy" (military
 /// record), tech), named as the C++'s locals.
-fn score<H: StatsHost>(h: &mut H, w: &StatsWorld, slot: usize) -> (u32, i32, i32, i32, i32) {
+fn score<H: StatsHost>(h: &mut H, w: &StatsWorld, slot: usize) -> (i32, i32, i32, i32, i32) {
     let mut score: u32 = 0;
     let (mut military, mut units, mut economy, mut tech, mut gathered, mut start): (i32, i32, i32, i32, i32, i32) =
         (0, 0, 0, 0, 0, 0);
     if w.players[slot].id == 0 {
-        return (0x7fffffff, 0, 0, 0, 0);
+        return (i32::MAX, 0, 0, 0, 0);
     }
     h.compact(slot);
     let add = |a: i32, b: u32| (a as u32).wrapping_add(b) as i32;
@@ -461,7 +461,7 @@ fn score<H: StatsHost>(h: &mut H, w: &StatsWorld, slot: usize) -> (u32, i32, i32
     let floor = if w.is_scenario { score as i32 } else { 0 };
     let bonus = if bonus <= floor { floor } else { bonus };
     military = military.wrapping_add(bonus);
-    let score = (tech.wrapping_add(economy).wrapping_add(units).wrapping_add(military)) as u32;
+    let score = tech.wrapping_add(economy).wrapping_add(units).wrapping_add(military);
     (score, military, units, economy, tech)
 }
 
@@ -498,14 +498,14 @@ pub(super) fn record_statistics(h: &mut impl StatsHost, w: &StatsWorld) -> Stats
         }
         let (score, military, units, economy, tech) = score(h, w, slot);
         scored.push((
-            score as i32,
+            score,
             StatsRecord {
                 slot,
                 score,
-                economy_score: military as u32,
-                epoch_score: units as u32,
-                military_score: economy as u32,
-                tech_score: tech as u32,
+                economy_score: military,
+                epoch_score: units,
+                military_score: economy,
+                tech_score: tech,
                 suffix,
                 ..StatsRecord::default()
             },

@@ -275,3 +275,24 @@ fn scoring_cannot_publish_to_a_replacement_session() {
     let mut other = crate::World::new();
     scores.publish(&mut other, &[], ArchiveSettings { teams: [0; 16], recording: Default::default() });
 }
+
+#[test]
+fn negative_military_score_stays_signed_and_sorts_below_zero() {
+    let mut f = Fake::default();
+    // Player 1 loses 1 building (-15) and 2 units (-10) -> military_score = -25.
+    f.values.insert((1, 1), (1, 1, 0));
+    f.values.insert((1, 4), (2, 2, 0));
+    let mut w = world();
+    w.base = [0; 5];
+    w.level = [0; 5];
+    w.players.truncate(3); // Gaia (0), human (1), computer (2)
+    let r = record_statistics(&mut f, &w);
+    let p1 = r.records.iter().find(|x| x.slot == 1).unwrap();
+    let p2 = r.records.iter().find(|x| x.slot == 2).unwrap();
+    assert_eq!(p1.military_score, -25);
+    assert_eq!(p1.score, -25);
+    assert_eq!(p2.military_score, 0);
+    // Gaia (0) first, then computer (score 0), then human (score -25).
+    let order: Vec<usize> = r.records.iter().map(|x| x.slot).collect();
+    assert_eq!(order, vec![0, 2, 1]);
+}
