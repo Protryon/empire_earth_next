@@ -468,6 +468,12 @@ python3 -I tools/classic_ai/exchange.py "$bank/verified" "$bank/post" "$bank/int
   build/sim/tower-recall/cross/verified
 ```
 
+#### Check survival before comparing resource exchanges
+
+Use `python3 -I tools/classic_ai/scorecard.py CONTROL POST INTERCEPT > scores.csv` with distinct directory names. Each row compares one policy and seat to the opponent in that same replay. The control is the unmodified mirror on that simulator build. For each seed and seat, all variants share the earlier finish for event counts. The opponent columns start with `enemy_`. Resource columns `worker`, `military`, `support` and `loss` are estimated costs. The net advantage change compares the two sides with their counterparts in the control. Positive favors the candidate.
+
+Read results and Bronze times at the actual end, then check both sides' workers, income, economy, army count, strength, damage and buildings before using exchange value to compare close contests. Snapshots use the first report in each game minute through the cutoff. Check `snapshot_ms` for the last included sample. Economy is assets plus stock. The two zero streaks count consecutive sampled minutes without citizens or army after first observing a positive count. Initial buildup does not count. A zero sample can be temporary, and sampling can miss shorter losses. A good resource balance can coexist with a defeat or a period with no army.
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.

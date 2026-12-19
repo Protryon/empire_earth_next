@@ -72,6 +72,16 @@ def balance(own, enemy):
                 net_advantage=own["net"] - enemy["net"])
 
 
+def matched(folders):
+    control, *trials = map(hospital_trial.load, folders)
+    positions = {(seed, p) for seed, seat in control for p in (2, 3) if seat is None}
+    if not positions or any(set(t) != positions for t in trials):
+        raise ValueError("each trial must cover both seats of every verified seed")
+    for seed, seat in sorted(positions):
+        games = [control[seed, None], *(t[seed, seat] for t in trials)]
+        yield seed, seat, games, hospital_trial.horizon(games)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("verified", type=Path)
@@ -80,14 +90,9 @@ def main():
     args = parser.parse_args()
     costs = prices(args.tree)
     folders = [args.verified, *args.trials]
-    control, *trials = map(hospital_trial.load, folders)
-    positions = {(seed, p) for seed, seat in control for p in (2, 3) if seat is None}
-    if not positions or any(set(t) != positions for t in trials):
-        parser.error("each trial must cover both seats of every verified seed")
     totals = [(Counter(), Counter()) for _ in folders]
     by_seed = [Counter() for _ in folders]
-    for seed, seat in sorted(positions):
-        end = hospital_trial.horizon([control[seed, None], *(t[seed, seat] for t in trials)])
+    for seed, seat, _, end in matched(folders):
         for i, folder in enumerate(folders):
             name = f"{seed}-p{seat}" if i else str(seed)
             with (folder / name / "trace").open(errors="replace") as lines:
