@@ -1,6 +1,5 @@
--- Run with Lua 5.5 and the candidate directory containing the patched resource.lua.
-local root = assert(arg[1], "supply a patched classic_lua directory")
-local crossing = arg[2] ~= "site"
+-- Run from the repository root with Lua 5.5.
+local root = "data/ai/classic_lua"
 package.loaded["classic_lua.tune"] = {C = {}}
 local R = dofile(root .. "/resource.lua")
 local function point(x, y) return {x=x, y=y} end
@@ -17,11 +16,11 @@ assert(not risk(10,20,10,20))
 assert(risk(20,20,20,20))
 assert(not risk(15,20,10,20)) -- already under fire, heading out
 assert(not risk(5,20,10,20)) -- beyond the end of the segment
-assert(risk(5,20,35,20) == crossing)
-assert(risk(20,5,20,35) == crossing)
-assert(risk(5,27,35,27) == crossing)
+assert(risk(5,20,35,20))
+assert(risk(20,5,20,35))
+assert(risk(5,27,35,27))
 assert(not risk(5,28,35,28))
-assert(risk(35,35,5,5) == crossing)
+assert(risk(35,35,5,5))
 R.note_tower(memory, tower, 5000)
 assert(#memory.worker_towers == 1)
 R.begin_step{time=120000}
@@ -32,12 +31,13 @@ R.note_tower(memory, {x=50, y=50, range=400}, 125001)
 assert(#memory.worker_towers == 1)
 
 -- The worker can already be absent. The killer must still be visible and hostile.
-if arg[3] == "death" then
+do
     package.loaded["classic_lua.resource"] = R
     local militia = dofile(root .. "/militia.lua")
     local visible = {
         [4] = {x=20, y=20, type="b_guard_tower_bronze", player=3, range=500},
         [5] = {x=20, y=20, type="b_guard_tower_bronze", player=4, range=500},
+        [8] = {player=3},
         [6] = {x=20, y=20, type="inf04_short_sword", player=3, range=100},
     }
     ai = {unit=function(id) return visible[id] end}
@@ -49,10 +49,11 @@ if arg[3] == "death" then
     assert(noted("citizen", 4) and noted("female_citizen", 4))
     assert(not noted("citizen", 5) and not noted("citizen", 6))
     assert(not noted("citizen", nil) and not noted("citizen", 7))
+    assert(not noted("citizen", 8))
     assert(not noted("inf04_short_sword", 4))
 end
 
-if arg[4] == "recall" then
+do
     package.loaded["classic_lua.resource"] = R
     local militia = dofile(root .. "/militia.lua")
     local m, count = {}, 0

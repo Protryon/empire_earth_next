@@ -541,6 +541,51 @@ function M.in_claim(view, memory, x, y)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- Remember guard towers that actually fired on an own citizen. Only public
+-- attack events with a visible attacker call this. Expire stale sightings.
+local CHECK_CROSSING = true
+function M.note_tower(memory, tower, time)
+    local list = memory.worker_towers or {}
+    memory.worker_towers = list
+    local radius = math.max(1, ((tower.range or 0) + 99) // 100) + 1
+    for k = #list, 1, -1 do
+        local t = list[k]
+        if t.x == tower.x and t.y == tower.y then
+            t.until_ms, t.radius = time + 120000, radius
+            return
+        end
+        if t.until_ms <= time then table.remove(list, k) end
+    end
+    list[#list + 1] = {x = tower.x, y = tower.y, radius = radius, until_ms = time + 120000}
+    print(string.format("classic_lua tower.note x=%d y=%d radius=%d", tower.x, tower.y, radius))
+end
+
+-- The direct segment is an estimate. Let workers already under fire move
+-- toward safety if their distance from the tower increases throughout.
+function M.tower_risk(memory, unit, target)
+    if not memory.worker_towers or not unit or not target then return false end
+    local dx, dy = target.x - unit.x, target.y - unit.y
+    local len2 = dx * dx + dy * dy
+    for _, t in ipairs(memory.worker_towers) do
+        if sStep.time < t.until_ms then
+            local r2 = t.radius * t.radius
+            local x, y = t.x - unit.x, t.y - unit.y
+            local along = x * dx + y * dy
+            local cross = x * dy - y * dx
+            local at_site = d2(target.x, target.y, t.x, t.y) <= r2
+            if at_site or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
+                if memory.tower_log ~= sStep.time then
+                    memory.tower_log = sStep.time
+                    print(string.format("classic_lua tower.skip kind=%s site=%d from=%d,%d to=%d,%d tower=%d,%d",
+                        target.kind or target.type or "?", at_site and 1 or 0, unit.x, unit.y, target.x, target.y, t.x, t.y))
+                end
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- the danger checks
 
 -- EECPBuildManager::HasEnemyNear: armed enemy units in the box of a region (9 tiles) round a tile. With the
@@ -670,7 +715,7 @@ function M.find_farm(view, memory, needs_drop, near, unit)
             elseif tx ~= nil then
                 ok = ai.reach(tx, ty, u.x, u.y)
             end
-            ok = ok and has_room(memory, u)
+            ok = ok and has_room(memory, u) and not M.tower_risk(memory, unit, u)
             if ok and needs_drop and not M.drop_near(u.x, u.y, r, true) then
                 ok = false   -- (inNeedsDropSite: the centre has a drop site)
             end
@@ -707,7 +752,7 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             for _, id in ipairs(c.u) do
                 local v = M.unit(id)
                 if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
-                    if has_room(memory, v) then
+                    if has_room(memory, v) and not M.tower_risk(memory, unit, v) then
                         u = v
                         break
                     end
@@ -733,7 +778,7 @@ function M.find_forest_target(view, memory, count, unit)
     end
     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
         local u = M.unit(id)
-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
+        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then
             return u
         end
     end

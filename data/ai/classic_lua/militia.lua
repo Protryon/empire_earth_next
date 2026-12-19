@@ -257,6 +257,11 @@ local function note_danger(memory, victim, attacker, time)
     end
 end
 
+local function enemy_guard_tower(memory, a)
+    return a and a.type and a.type:find("b_guard_tower_", 1, true) == 1
+        and a.player and a.player > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player]
+end
+
 -- the micro step's events: a hit on an own land citizen by another player's unit seen
 function M.on_events(memory, events, time)
     local personality = memory.t ~= nil and memory.t.personality or nil
@@ -268,6 +273,13 @@ function M.on_events(memory, events, time)
     -- in that time, the herd there is given up
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
+        -- A lethal first hit can remove the worker before ai.unit returns it.
+        if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
+            local a = ai.unit(e.killer)
+            if enemy_guard_tower(memory, a) then
+                R.note_tower(memory, a, time)
+            end
+        end
         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then
             local h = memory.tower_hits[e.unit]
             if time - h.t <= 5000 then
@@ -280,6 +292,9 @@ function M.on_events(memory, events, time)
         elseif e.kind == "attacked" and e.attacker ~= nil then
             local v = ai.unit(e.unit)
             local a = ai.unit(e.attacker)
+            if v and v.category == "citizen" and enemy_guard_tower(memory, a) then
+                R.note_tower(memory, a, time)
+            end
             if v ~= nil and a ~= nil and v.category == "citizen" and a.category == "building" and a.player ~= nil
                 and a.player > 0 and a.player ~= memory.me and R.is_animal(v.target) then
                 memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time}
@@ -338,6 +353,39 @@ end
 -- EECPRMFleeRaids: the gatherers within 8 tiles of a danger zone (30 s) go home and onto the idle list
 function M.flee(view, memory)
     local rm = R.state(memory)
+    -- Apply the same tower memory to existing work orders. A safe destination
+    -- does not guarantee a safe path or a safe return to the drop site.
+    if memory.worker_towers and view.town_x and view.town_x >= 0 then
+        local run, chosen = {}, {}
+        local gather, build, other = 0, 0, 0
+        for k = #memory.worker_towers, 1, -1 do
+            local t = memory.worker_towers[k]
+            local r = t.radius + 3
+            if view.time >= t.until_ms then
+                table.remove(memory.worker_towers, k)
+            elseif R.d2(view.town_x, view.town_y, t.x, t.y) > r * r and #run < 12 then
+                local ids = ai.units{category = "citizen", near = {t.x, t.y, r}}
+                for _, id in ipairs(ids) do
+                    if #run >= 12 then break end
+                    local u = ai.unit(id)
+                    if u and not u.inside and not chosen[id] and (u.action == "gather" or u.action == "build"
+                        or u.action == "idle" or u.action == "explore")
+                        and ai.reach(u.x, u.y, view.town_x, view.town_y) then
+                        chosen[id] = true
+                        run[#run + 1] = id
+                        if u.action == "gather" then gather = gather + 1
+                        elseif u.action == "build" then build = build + 1
+                        else other = other + 1 end
+                    end
+                end
+            end
+        end
+        if #run > 0 then
+            for _, id in ipairs(run) do R.add_idle(rm, id) end
+            retreat(memory, run, view.town_x, view.town_y, view.time)
+            print(string.format("classic_lua tower.recall gather=%d build=%d other=%d", gather, build, other))
+        end
+    end
     -- the herds given up: they expire after 10 minutes; the hunters within their range leave
     if rm.herd_bans ~= nil and #rm.herd_bans > 0 and view.town_x ~= nil and view.town_x >= 0 then
         for k = #rm.herd_bans, 1, -1 do

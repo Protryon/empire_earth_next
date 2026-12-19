@@ -858,6 +858,7 @@ local function assign_gatherers(view, memory)
                         local target = R.find_farm(view, memory, needs_drop, near, idle[1])
                         while target ~= nil and wanted > 0 and #idle > 0 do
                             if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+                                if R.tower_risk(memory, idle[1], target) then break end
                                 local u = take()
                                 R.send_to_gather(memory, u.id, target)
                                 wanted = wanted - 1
@@ -870,18 +871,19 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 then
                         -- the idle farms
                         for _, f in ipairs(R.farms(memory, true, math.min(wanted, #idle))) do
-                            local u = take()
-                            if u == nil then
-                                break
+                            local u = idle[1]
+                            if u == nil then break end
+                            if not R.tower_risk(memory, u, f) then
+                                take()
+                                R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
+                                wanted = wanted - 1
                             end
-                            R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
-                            wanted = wanted - 1
                         end
                     end
                     if wanted > 0 then
                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), true)) do
                             local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) then
+                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
                                 take()
                                 R.send_to_gather(memory, u.id, a)
                                 wanted = wanted - 1
@@ -897,7 +899,7 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 then
                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), false)) do
                             local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) then
+                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
                                 take()
                                 R.send_to_gather(memory, u.id, a)
                                 wanted = wanted - 1
@@ -907,12 +909,13 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 and not rm.uses_fishing then
                         -- the unfinished farms: the citizens build them
                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do
-                            local u = take()
-                            if u == nil then
-                                break
+                            local u = idle[1]
+                            if u == nil then break end
+                            if not R.tower_risk(memory, u, f) then
+                                take()
+                                ai.repair({u.id}, f.id)
+                                wanted = wanted - 1
                             end
-                            ai.repair({u.id}, f.id)
-                            wanted = wanted - 1
                         end
                     end
                     if wanted > 0 and fishes(view, memory) then
@@ -941,6 +944,7 @@ local function assign_gatherers(view, memory)
                     if target ~= nil then
                         local n = math.min(wanted, #idle)
                         while n > 0 and #idle > 0 do
+                            if R.tower_risk(memory, idle[1], target) then break end
                             local u = take()
                             R.send_to_gather(memory, u.id, target)
                             n = n - 1
@@ -951,6 +955,7 @@ local function assign_gatherers(view, memory)
                     local n = math.min(wanted, #idle)
                     while target ~= nil and n > 0 and #idle > 0 do
                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+                            if R.tower_risk(memory, idle[1], target) then break end
                             local u = take()
                             R.send_to_gather(memory, u.id, target)
                             n = n - 1

@@ -2,6 +2,8 @@
 
 **Classic versus Classic is the primary benchmark.** Compare a frozen incumbent with one change in a single game. Swap computer seats and average within each seed. Focus on Bronze and later play. Evaluate the ability to protect a productive economy, commit forces to a target, reinforce or defend and convert an advantage into a win. Epoch time is a diagnostic of spending and readiness.
 
+**Shipped baseline.** Classic now remembers visible guard towers that fired on its workers, avoids dangerous assignments and recalls exposed workers. The standard army remains unchanged. Post and Intercept are separate experiments. Run `lua tools/classic_ai/tower_tests.lua` with Lua 5.5 from the repository root to check the production policy.
+
 ## Human playtests
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
@@ -393,9 +395,9 @@ Recall reduced tower deaths in seven cases and citizen deaths in five. Of 246 re
 - On 46 p3 with Post, tower deaths fell from 273 to 252 while total citizen losses rose from 421 to 434 and building losses from 36 to 67. With Intercept, tower deaths rose from 127 to 169 and total losses from 260 to 297. Both earned less.
 - On 42 p3, citizen losses fell from 387 to 233 while idle share rose from 4.735% to 6.092%.
 
-**Decision.** Keep all four variants experimental. The next comparison should run Recall alone with the shipped army against unmodified Classic on both sides of all 16 Copper saves. Check the ten seeds outside this diagnostic cohort separately, including income and buildings lost. Investigate return trips and repeated builder orders on 46 p3 before combining Recall with guards. These capped games cannot establish a win-rate improvement.
+**Pilot decision.** Keep all four variants experimental pending the full bank. The next comparison should run Recall alone with the shipped army against unmodified Classic on both sides of all 16 Copper saves. Check the ten seeds outside this diagnostic cohort separately, including income and buildings lost. Investigate return trips and repeated builder orders on 46 p3 before combining Recall with guards. These capped games cannot establish a win-rate improvement.
 
-**Reproduction.** Start with a fresh candidate directory and use the Copper harness above. Keep the incumbent army module for each case. Apply the patches in order, stopping after the first for Cross or the second for Death + Cross. For Site, set `CHECK_CROSSING` to false in the patched resource module and pass `site` instead of `cross` to the fixture. Omit the trailing fixture arguments for patches left out. Use Lua 5.5.
+**Historical reproduction.** Use revision `40d1daaa98` for the pre-Recall baseline, patches and configurable test fixture. Start with a fresh candidate directory and use the Copper harness above. Keep the incumbent army module for each case. Apply the patches in order, stopping after the first for Cross or the second for Death + Cross. For Site, set `CHECK_CROSSING` to false in the patched resource module and pass `site` instead of `cross` to the fixture. Omit the trailing fixture arguments for patches left out. Use Lua 5.5.
 
 ```bash
 candidate=build/sim/tower-candidate
@@ -411,7 +413,7 @@ For each position, use `hospital_trial.horizon` on the verified control, incumbe
 
 #### Recall with the standard army across all 16 seeds
 
-**Decision.** Keep Recall experimental. Most of the benefit came from the six seeds selected for the pilot. The ten other seeds had little tower exposure, lower credited damage and two slower wins. No position changed outcome.
+**Release decision.** Ship Recall alone as the new Classic baseline. Citizen losses improved on seven seeds and worsened on one. The other eight tied. The full bank also lost fewer buildings and recorded slightly more income. Most of the benefit came from the six seeds selected for the pilot. The ten other seeds had little tower exposure, lower credited damage and two slower wins. No position changed outcome.
 
 Run both seats on seeds 32–47 from the same verified Copper saves, with the standard army on both sides. Reuse the five pilot replays with that exact setup and run the 27 remaining positions. Use the same simulator as the preceding trials and the Classic scripts at `40d1daaa98`. This comparison predates the dock placement and pathfinding changes in `33d5d5b558` and `e5ef3468e3`. The ten outside seeds are part of the existing campaign bank and have appeared in earlier experiments.
 
@@ -429,7 +431,7 @@ Use each pair's earlier end for trace events, with 5,757 income samples per poli
 
 Combining both seats per seed, citizen losses fell on seven seeds, rose on one and tied on eight. Seed 36 alone accounted for 71 of the 102 fewer tower deaths. Removing it still leaves 31 fewer tower deaths and 318 fewer citizen losses. Outside the six pilot seeds, only three of 20 positions diverged. On 41 p2, one builder recall coincided with 13 fewer citizen losses and 45,450 less damage. On 44 p3, six gatherer recall attempts coincided with five tower deaths instead of one. Several victims were moving near the tower, but the trace cannot link a specific move to a recall. On 32 p3, the later win had the same worker losses.
 
-**Checks and reproduction.** Apply the three patches above and run the Copper harness with one worker per seed, playing its seats sequentially. A custom launcher initially tried to stage both seats concurrently. Eleven jobs failed before simulation and ran successfully after their other seat finished. All 32 pairs used the same checkpoint as their control. Compare the two `ticks` files line by line and record the first unequal sample in `first_tick_diff_ms` on both rows. All 12 differing pairs matched through the samples preceding the candidate's first `tower.note`. The other 20 matched to the end. Recall logged 185 worker assignments across the bank, including eight outside the pilot.
+**Checks and reproduction.** At revision `40d1daaa98`, apply the three patches above and run the Copper harness with one worker per seed, playing its seats sequentially. A custom launcher initially tried to stage both seats concurrently. Eleven jobs failed before simulation and ran successfully after their other seat finished. All 32 pairs used the same checkpoint as their control. Compare the two `ticks` files line by line and record the first unequal sample in `first_tick_diff_ms` on both rows. All 12 differing pairs matched through the samples preceding the candidate's first `tower.note`. The other 20 matched to the end. Recall logged 185 worker assignments across the bank, including eight outside the pilot.
 
 ```bash
 control=build/sim/pressure-up/verified
