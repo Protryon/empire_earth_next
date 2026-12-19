@@ -259,23 +259,10 @@ pub(crate) fn seax(
             crate::gamecpp::mrecord::word(p as P, 4) as i32 as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE => {
-            #[cfg(not(test))]
-            {
-                let mouse = crate::gamecpp::msg_direct::mouse_position();
-                let pt = [mouse.x, mouse.y];
-                crate::gamecpp::picker::pick_default_at(
-                    match owner {
-                        Some(owner) => owner,
-                        None => return 0,
-                    },
-                    pt,
-                    0,
-                    false,
-                    sim_world,
-                ) as usize as isize
-            }
-            #[cfg(test)]
-            0
+            let Some(owner) = owner else { return 0 };
+            let mouse = crate::gamecpp::msg_direct::mouse_position();
+            let pt = [mouse.x, mouse.y];
+            crate::gamecpp::picker::pick_default_at(owner, pt, 0, true, sim_world) as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE => {
             crate::gamecpp::unit_dereference(
