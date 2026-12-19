@@ -42,6 +42,10 @@ def play(args, seed, out, scripts, cap, save=None):
     with (out / "log").open("w") as log:
         subprocess.run(sim.command(args.exe, stage, flags), env=dict(os.environ, EE_AI_SCRIPTS=str(scripts)),
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1900)
+    return read_result(out)
+
+
+def read_result(out):
     report = json.loads((out / "report.json").read_text())
     if report["exit_code"] or "SIM next.error" in (out / "log").read_text(errors="replace"):
         raise ValueError(f"failed simulation or Lua errors in {out}")
@@ -80,7 +84,7 @@ def check_load(src, out, copper):
         raise ValueError(f"wrong scripts or AI memory in {out}")
 
 
-def compare(src, out):
+def compare(src, out, *, allow_drift=False):
     traces = []
     for path in (src / "ticks", out / "ticks"):
         lines = sim_oracle.tick_lines(path)
@@ -88,6 +92,9 @@ def compare(src, out):
             raise ValueError(f"incomplete ticks in {path}")
         traces.append(lines)
     status, detail = sim_oracle.load_difference(*traces)
+    if status == "differs" and allow_drift:
+        _, index, fields = detail
+        return dict(equal_ticks=index, fields=fields)
     if status != "ok":
         raise ValueError(f"replay {out} {status} {detail}")
     return detail[1]
@@ -129,11 +136,28 @@ def resume(args, row, seat=None):
     scripts = args.output / f"p{seat}" if seat else args.root / "control"
     out = args.output / f"{seed}-p{seat}" if seat else args.output / str(seed)
     report = play(args, seed, out, scripts, args.seconds, save)
+    return assess(args, row, seat, out, report)
+
+
+def assess(args, row, seat, out, report, rerun=play):
+    seed, copper = row["seed"], row["copper_ms"]
+    src = args.root / str(seed)
     check_load(src, out, copper)
-    ticks = None if seat else compare(src, out)
+    ticks = None if seat else compare(src, out, allow_drift=True)
+    drift = None
+    if isinstance(ticks, dict):
+        drift = ticks
+        print(seed, "differs from uninterrupted game", drift, flush=True)
+        repeat = args.root / "repeat" / str(seed)
+        rerun(args, seed, repeat, args.root / "control", args.seconds, src / "copper.sav")
+        check_load(src, repeat, copper)
+        # Both restarts must match from their first tick, without shifting the comparison.
+        if digest(out / "ticks") != digest(repeat / "ticks"):
+            raise ValueError(f"non-deterministic reload for seed {seed}")
+        ticks = compare(out, repeat)
     print(out, report["outcome"], ticks, flush=True)
     return dict(seed=seed, candidate=seat, start_ms=copper, end_ms=report["game_ms"], verified_ticks=ticks,
-                sha256=row["sha256"],
+                sha256=row["sha256"], uninterrupted_drift=drift,
                 players=measures(report, out / "trace", copper))
 
 
@@ -184,6 +208,11 @@ def experiment(args, pool, config):
         summary = summarize(results)
         # Each candidate plays both sides of the same save. Match it to its own seat in the A/A replay.
         controls = {v["seed"]: v for v in checks}
+        for label, drifted in (("exact", False), ("reload_only", True)):
+            subset = [g for g in results if bool(controls[g["seed"]]["uninterrupted_drift"]) == drifted]
+            if subset:
+                summary[label] = summarize(subset)
+                summary[label]["seed_ids"] = sorted({g["seed"] for g in subset})
         matched = [(game["players"][game["candidate"]],
                     controls[game["seed"]]["players"][str(game["candidate"])]) for game in results]
         summary["vs_unchanged_seat"] = dict(

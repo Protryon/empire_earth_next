@@ -21,6 +21,8 @@ class CopperTests(unittest.TestCase):
         ticks = self.out / "ticks"
         ticks.write_text("LOADED ms=100 pt=1\nCT 1 ms=200 rng=a\nCT 2 ms=300 rng=b\n")
         self.assertEqual(copper.compare(self.src, self.out), 2)
+        ticks.write_text("CT 1 ms=200 rng=a\nCT 2 ms=300 rng=c\n")
+        self.assertEqual(copper.compare(self.src, self.out, allow_drift=True), dict(equal_ticks=1, fields=["rng"]))
         for end in ["", "CT 2 ms=300 rng=c\n", "CT 3 ms=300 rng=b\n"]:
             ticks.write_text("CT 1 ms=200 rng=a\n" + end)
             with self.assertRaises(ValueError):
@@ -41,6 +43,29 @@ class CopperTests(unittest.TestCase):
             trace.write_text(bad)
             with self.assertRaises(ValueError):
                 copper.check_load(self.src, self.out, 100)
+
+    def test_repeat_must_match_the_loaded_tail(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        args = SimpleNamespace(root=self.src, seconds=60)
+        original = self.src / "16"
+        original.mkdir()
+        (original / "ticks").write_text("CT 1 ms=200 rng=a\n")
+        (self.out / "ticks").write_text("CT 1 ms=200 rng=b\n")
+        repeat = self.src / "repeat" / "16"
+        repeat.mkdir(parents=True)
+        row = dict(seed=16, copper_ms=100, sha256="saved")
+        report = dict(outcome="time-cap", game_ms=200)
+        with patch.object(copper, "check_load"), patch.object(copper, "measures"):
+            def assess():
+                return copper.assess(args, row, None, self.out, report, lambda *a: None)
+            (repeat / "ticks").write_text("CT 1 ms=200 rng=c\n")
+            with self.assertRaisesRegex(ValueError, "non-deterministic"):
+                assess()
+            (repeat / "ticks").write_text("CT 1 ms=200 rng=b\n")
+            result = assess()
+            self.assertEqual(result["uninterrupted_drift"], dict(equal_ticks=0, fields=["rng"]))
+            self.assertEqual(result["verified_ticks"], 1)
 
     def test_swapped_modules(self):
         alt = self.src / "candidate"
