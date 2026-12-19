@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import statistics
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_scorecard
@@ -65,7 +66,7 @@ def extract(folder, run):
     opponent_name = starts[str(opponent["index"])]["engine"]
     winner = decisive_winner(report)
     mixed = ai_scorecard.mixed_share(classic, opponent)
-    row = dict(seed=run["seed"], seat=int(seat), opponent=opponent_name, outcome=report["outcome"],
+    row = dict(map=run["map"], size=run["size"], seed=run["seed"], seat=int(seat), opponent=opponent_name, outcome=report["outcome"],
                winner=winner, mixed=mixed, score=mixed if winner is None else float(winner == int(seat)),
                epoch_ms=epochs, army=classic["army"], strength=classic["strength"], citizens=classic["citizens"],
                low_food_samples=0, zero_iron_samples=0, triggered=False)
@@ -99,9 +100,32 @@ def extract(folder, run):
     return row, packet
 
 
+def paired_scores(base, candidate):
+    """Average the two seat differences per seed. Reject incomplete or duplicated games."""
+    def index(rows):
+        result = {}
+        for row in rows:
+            key = tuple(row[k] for k in ("map", "size", "opponent", "seed", "seat"))
+            if key in result:
+                raise ValueError(f"duplicate game {key}")
+            result[key] = row["score"]
+        return result
+
+    old, new = index(base), index(candidate)
+    if not old or old.keys() != new.keys():
+        raise ValueError("unmatched candidate games")
+    pairs = {}
+    for key, score in new.items():
+        pairs.setdefault(key[:-1], {})[key[-1]] = score - old[key]
+    if any(set(seats) != {2, 3} for seats in pairs.values()):
+        raise ValueError("both computer orders required")
+    return {key: statistics.mean(seats.values()) for key, seats in pairs.items()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bench", type=Path)
+    parser.add_argument("--baseline", type=Path, help="compare against another bench with the same settings")
     args = parser.parse_args()
     rows, packets = [], {}
     for run in json.loads((args.bench / "results.json").read_text())["runs"]:
@@ -118,6 +142,18 @@ def main():
     (args.bench / "classic-key.json").write_text(json.dumps(rows, indent=2) + "\n")
     (args.bench / "classic-positions.json").write_text(json.dumps([packets[k] for k in sorted(packets)], indent=2) + "\n")
     print(f"{len(packets)} distinct positions from {len(rows)} games")
+    if args.baseline:
+        baseline = json.loads((args.baseline / "results.json").read_text())["runs"]
+        settings = ("map", "size", "seed", "engine", "difficulty", "ai", "cheats", "personality", "sets")
+        def setup(run):
+            return [run[k] for k in settings] + [run["report"]["setup"]]
+        current = json.loads((args.bench / "results.json").read_text())["runs"]
+        if sorted(map(setup, baseline), key=str) != sorted(map(setup, current), key=str):
+            raise ValueError("game settings differ")
+        scores = paired_scores([extract(args.baseline, run)[0] for run in baseline], rows)
+        for key, delta in sorted(scores.items()):
+            print(f"{key} delta={delta:+.4f}")
+        print(f"Mean paired change {statistics.mean(scores.values()):+.4f}")
 
 
 if __name__ == "__main__":

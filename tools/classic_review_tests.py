@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from classic_review import CHOICES, decisive_winner, review, snapshot
+from classic_review import CHOICES, decisive_winner, paired_scores, review, snapshot
 
 
 class ReviewTests(unittest.TestCase):
@@ -29,6 +29,18 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             decisive_winner(report | dict(winners=[1]))
         self.assertIsNone(decisive_winner(report | dict(outcome="time-cap")))
+
+    def test_compare_both_seats_once(self):
+        first = dict(map="Continental", size="Small", opponent="ageofai", seed=19, seat=2, score=0.25)
+        second = first | dict(seat=3, score=0.75)
+        old = [first, second]
+        new = [second, first | dict(score=0.5)]
+        self.assertEqual(list(paired_scores(old, new).values()), [0.125])
+        for bad in ([first], [first, first], [first, second | dict(seed=20)]):
+            with self.assertRaises(ValueError):
+                paired_scores(old, bad)
+        with self.assertRaises(ValueError):
+            paired_scores([first], [first])
 
     def test_growth_exceptions(self):
         for change in (dict(seconds=1199), dict(epoch=1), dict(citizens=34), dict(citizens=50),
