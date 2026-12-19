@@ -100,3 +100,28 @@ assert(m.militia.fight[6] == 24000)
 m = start()
 m.cp = {epoch=1}
 hit(m, 0, 100, "fight 6,5,4")
+
+-- Optional first argument selects the staged soldier-only trial.
+if arg and arg[1] then
+    M = dofile(arg[1])
+    soldiers = {4}
+    units[4].range, units[1].range = 500, 500
+    units[7] = {id=7, player=3, x=1, y=3, category="soldier", hp=1, attack=1}
+    ai.seen = function() return {3, 7} end
+    ai.attack = function(ids, target)
+        orders[#orders+1] = target .. ":" .. table.concat(ids, ",")
+    end
+    local function defend(epoch, near_hp, far_hp, expected)
+        local memory = start()
+        memory.cp = {epoch=epoch}
+        units[7].hp = far_hp
+        hit(memory, 0, near_hp, expected)
+    end
+    -- Both defenders are needed. The soldier can finish the farther raider,
+    -- but the citizen stays on the nearest even if its HP is already reserved.
+    defend(2, 40, 1, "3:1;7:4")
+    defend(2, 1, 40, "3:4,1")
+    defend(1, 40, 1, "3:4,1")
+    units[4].range = 100
+    defend(2, 40, 1, "3:4,1")
+end

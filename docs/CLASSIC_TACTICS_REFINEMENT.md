@@ -99,6 +99,45 @@ python -I tools/classic_ai/scorecard.py @arms | Set-Content -Encoding ASCII "$di
 python -I tools/classic_ai/focus_score.py @arms | Set-Content -Encoding ASCII "$dir/coverage.csv"
 ```
 
+## Soldier-only focus fire
+
+**Keep nearest-target behavior in production.** The soldier-only overlay
+changed one assignment in 24 games. Out of 536 militia fights, 420 had
+multiple raiders and 267 of those included soldiers. The single redirect
+was on seed 23 in player 3's seat at 3,346,125 ms. Eight soldiers and
+15 citizens faced 14 raiders. Citizens always retained their nearest target.
+
+That game accounted for the full +3,458 resource balance change, +1,495
+military exchange and four fewer citizen deaths. It also lost ten more
+buildings and ended with 776 less economy. Eleven paired seeds tied.
+The winner on seed 27 stayed the same in both seat assignments. The other
+22 games reached the cap. One change gives too little evidence to promote.
+
+The [positions](classic_soldier_focus_positions.csv) and
+[coverage](classic_soldier_focus_coverage.csv) use the same verified
+checkpoints and release executable as the 12-seed focus confirmation.
+Scoring includes the benchmark updates at `e2dde7942f`. The
+`multiple_with_soldiers` count includes fights without a second target in
+range. The defender composition columns describe the whole call.
+
+Reuse the confirmation bank above. Run from the repository root with
+Lua 5.5 for the mixed-defense checks.
+
+```powershell
+$dir = "build/soldier-focus-repro"
+New-Item -ItemType Directory -Path "$dir/classic_lua"
+Copy-Item data/ai/classic_lua/militia.lua "$dir/classic_lua/"
+git apply --directory=$dir tools/classic_ai/refine_soldier_focus.patch
+if ($LASTEXITCODE) { throw "Soldier patch failed" }
+lua tools/classic_ai/militia_tests.lua "$dir/classic_lua/militia.lua"
+python -I tools/classic_ai/copper.py @common --name soldiers --candidate "$dir/classic_lua"
+$arms = @("$bank/verified","$bank/soldiers")
+python -I tools/classic_ai/exchange.py @arms
+python -I tools/classic_ai/hospital.py @arms --common-time
+python -I tools/classic_ai/scorecard.py @arms | Set-Content -Encoding ASCII "$dir/positions.csv"
+python -I tools/classic_ai/focus_score.py @arms | Set-Content -Encoding ASCII "$dir/coverage.csv"
+```
+
 ## Independent experiments
 
 Each patch changes one behavior against that baseline. None is enabled in

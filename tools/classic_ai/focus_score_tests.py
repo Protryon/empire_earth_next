@@ -18,7 +18,7 @@ class FocusScoreTests(unittest.TestCase):
             lines.extend([event(i, 2, f"militia fight citizens={c} soldiers={s} raiders=2"),
                           event(i, 3, "trial.focus redirected=8"),
                           event(i, 2, "trial.focus redirected=2")])
-        self.assertEqual(coverage(lines, 2, 3), dict(fights=3, multiple_raiders=3,
+        self.assertEqual(coverage(lines, 2, 3), dict(fights=3, multiple_raiders=3, multiple_with_soldiers=2,
                          changed_calls=3, redirected=6, mixed_calls=1,
                          citizen_only_calls=1, soldier_only_calls=1))
 
@@ -31,3 +31,8 @@ class FocusScoreTests(unittest.TestCase):
         for at, n in [(2, 1), (1, 2)]:
             with self.assertRaises(ValueError):
                 coverage([fight, event(at, 2, f"trial.focus redirected={n}")], 2, 2)
+
+    def test_soldier_limit_in_mixed_defense(self):
+        fight = event(1, 2, "militia fight citizens=3 soldiers=1 raiders=2")
+        with self.assertRaises(ValueError):
+            coverage([fight, event(1, 2, "trial.focus redirected=2 soldiers_only=1")], 2, 2)

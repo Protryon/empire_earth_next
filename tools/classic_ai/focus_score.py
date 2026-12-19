@@ -15,7 +15,7 @@ FOCUS = re.compile(r"trial\.focus redirected=(\d+)\b")
 
 
 def coverage(lines, seat, cutoff):
-    counts = dict.fromkeys(("fights", "multiple_raiders", "changed_calls", "redirected",
+    counts = dict.fromkeys(("fights", "multiple_raiders", "multiple_with_soldiers", "changed_calls", "redirected",
                             "citizen_only_calls", "soldier_only_calls", "mixed_calls"), 0)
     pending = None
     for line in lines:
@@ -26,6 +26,7 @@ def coverage(lines, seat, cutoff):
             citizens, soldiers, raiders = map(int, fight.groups())
             counts["fights"] += 1
             counts["multiple_raiders"] += raiders > 1
+            counts["multiple_with_soldiers"] += raiders > 1 and soldiers > 0
             pending = (event[1], citizens, soldiers, raiders)
         elif focus := FOCUS.search(event[3]):
             if pending is None or pending[0] != event[1]:
@@ -34,6 +35,8 @@ def coverage(lines, seat, cutoff):
             n = int(focus[1])
             if raiders < 2 or not 0 < n <= citizens + soldiers:
                 raise ValueError("invalid number of targets or defenders")
+            if "soldiers_only=1" in event[3] and n > soldiers:
+                raise ValueError("more soldier redirects than dispatched soldiers")
             kind = "mixed" if citizens and soldiers else "soldier_only" if soldiers else "citizen_only"
             counts[kind + "_calls"] += 1
             counts["changed_calls"] += 1
