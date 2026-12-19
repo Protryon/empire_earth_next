@@ -200,6 +200,41 @@ Of 256 orders, 215 followed a damaging hit by the same unit within 30 seconds. I
 
 Keep this experimental. Seed 37 p3 accounted for 27 of the 49 recoveries. Land deaths fell on four seeds but rose by 63 on seed 36, and the aggregate economic cost was substantial. At distances up to 20 tiles, 39 of 143 orders ended in recovery versus 10 of 113 farther away. This split is exploratory. Next test the distance limit alone, then test earlier withdrawal under concentrated fire with a minimum number of healthy attackers left covering the retreat. Check home losses and damage near the objective before expanding to all 16 seeds.
 
+#### Hospital follow-up — defense and coordinated withdrawal
+
+The first pilot's economy measure combines live assets and stock. Live assets include the technology-tree prices of the army, citizens and buildings. Across the ten matched seats, live value increased by 8,744 and stock fell by 41,818. That explains the net decline of 33,074. Recorded post-checkpoint income fell from 867,087 to 851,652 (1.8%). These are 30-second counters, so they can omit the last partial interval. Stock also changes with spending and refunds.
+
+The geography matters. Pilot citizen deaths within 15 tiles of town fell by 66, while deaths at 15–29 tiles rose by 94 and deaths at 30 or more rose by 98. The counters use distance to the town at death. They cannot establish that a particular retreat exposed a worker. The pilot already excluded groups on defense orders, but an attacking group can also be screening an expansion.
+
+Seed 36 p2 and seed 37 p3 account for 27,120 of the 33,074 net deficit. Replaying both controls and both original pilot seats with `EE_AI_EXP=spending` produced byte-identical tick files. The table shows pilot minus same-seat control, summing each purchase category across the five resources. Purchases do not identify which soldiers or buildings replaced losses.
+
+| Seat | Income | Citizens | Soldiers | Buildings | Techs | Epochs | Total purchases | Final stock | Final assets |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 36 p2 | −6,848 | +1,100 | +4,400 | +1,430 | 0 | 0 | +6,930 | −13,163 | −1,540 |
+| 37 p3 | −6,813 | +650 | +240 | +3,146 | −100 | +7,656 | +11,592 | −17,393 | +4,976 |
+
+Seed 36 p2 lost 60 more land troops. Seed 37 p3 ended an epoch ahead of its control and held 28 more army units. A low resource balance can therefore reflect productive investment as well as casualties and disruption. The economy measure gives no credit for an epoch purchase itself.
+
+**Follow-up design.** Repeat both seats on the same five first-Copper saves at the 150-minute cap. Keep the pilot's 40% threshold and 60-tile range. Both new variants restrict withdrawals to ordinary mission-2 land attacks. Skip new withdrawals when visible armed enemies are within 12 tiles of town, the attacker is within that radius, or at least three friendly citizens are within eight tiles of it. These checks apply when issuing orders and do not recall troops already recovering. Exclude units without a known tech, obsolete techs and classes more than one epoch old. Skip armies at their military population allowance or at 95% total population. This is a strategic proxy for excess troops. Several checks changed together so the trial cannot isolate their individual effects.
+
+The coordinated variant also lets the rest of the group fight for six seconds. If the casualty is still recovering, the hospital remains clear and the group is still fighting, order eligible nearby group members within 12 tiles of the initial casualty position back to the same site in formation. Reserve them for 20 seconds. This is a local fallback with delayed cover. Distant, obsolete and locally defending soldiers stay behind. The trace counts troops ordered, including repeat participants. It does not prove each escort reached the hospital.
+
+| Ten matched seats | Classic | Pilot | Guarded | Guarded + fallback |
+|---|---:|---:|---:|---:|
+| Withdrawals reaching 90% / orders | — | 49/256 | 7/148 | 26/161 |
+| Land deaths | 2,313 | 2,290 | 2,264 | 2,333 |
+| Citizen deaths | 1,709 | 1,835 | 1,886 | 1,826 |
+| Building losses | 519 | 598 | 596 | 573 |
+| Recorded income | 867,087 | 851,652 | 846,033 | 857,481 |
+| Final assets plus stock | 519,553 | 486,479 | 474,633 | 485,793 |
+| Final army | 343 | 461 | 479 | 483 |
+| Credited damage | 1,138,206 | 1,211,096 | 1,256,172 | 1,246,397 |
+| Mature plan damage near goal | 135,421 | 142,308 | 151,497 | 170,842 |
+
+All games capped. Coordinated fallback issued 70 group orders involving 317 troop assignments. 25 of 26 recovered attackers dealt damage again. Citizen deaths increased on every seed after combining the seats (+39, +14, +31, +5, +28). The guarded variant's reduction in land deaths was concentrated on seed 47 (44 of 49 net). Keep Classic unchanged. The next test should preserve a screen between enemies and outlying gatherers, including sites with only one or two workers, and check this on additional openings before promotion.
+
+To reproduce, use the hospital commands above with `tools/classic_ai/hospital_guard.patch` applied to a clean copy of the shipped army module. Run with a fresh experiment name for each variant. Set `M.escort = true` in that copy for the second variant. The two versions differ by that switch alone. For purchase totals set `EE_AI_EXP=spending` on both verification and candidate runs. Use the same executable and data throughout. The original follow-up used engine SHA-256 `a7f1429546a01cf34fd302d27b231ef0cb71682cf9eaf6ed798d7b3b540c0582` with the same five verified controls as the pilot. Rebuild and rerun controls when pathfinding changes.
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.

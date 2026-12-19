@@ -6,6 +6,10 @@ from pathlib import Path
 import re
 
 EVENT = re.compile(r"debugstring EE-AI (\d+) p([23]) (.*)")
+INCOME = re.compile(r"cp income got=([\d/-]+) gatherers=([\d/]+)")
+SPEND = re.compile(r"(\w+)=(-?\d+(?:/-?\d+){4})")
+LOSSES = re.compile(r"cp losses .* citizens_by_distance=(\d+)/(\d+)/(\d+) citizens_by_killer=(\d+)/(\d+)/(\d+)")
+COVER = re.compile(r"hospital\.cover group=\d+ troops=(\d+)")
 DEATH = re.compile(r"cp unit\.death unit=(?:arch|inf|cav)\d")
 HIT = re.compile(r"combat hit source=(\d+) .* hp=(\d+)")
 SEND = re.compile(r"hospital\.send id=(\d+) .* d2=(\d+)")
@@ -20,7 +24,21 @@ def inspect(lines, seat):
         if not event or int(event[2]) != seat:
             continue
         at, msg = int(event[1]), event[3]
-        if DEATH.match(msg):
+        if income := INCOME.match(msg):
+            counts["income"] += sum(map(int, income[1].split("/")))
+            counts["gatherer_samples"] += sum(map(int, income[2].split("/")))
+            counts["samples"] += 1
+        elif msg.startswith("cp spend "):
+            for kind, costs in SPEND.findall(msg.partition(" |")[0]):
+                counts["spent_" + kind] += sum(map(int, costs.split("/")))
+        elif losses := LOSSES.match(msg):
+            for key, count in zip(("near_town", "mid_town", "far_town", "by_player", "by_gaia", "unknown"),
+                                  losses.groups()):
+                counts[key] += int(count)
+        elif cover := COVER.search(msg):
+            counts["fallbacks"] += 1
+            counts["escorts"] += int(cover[1])
+        elif DEATH.match(msg):
             counts["land_deaths"] += 1
         elif hit := HIT.match(msg):
             unit, damage = map(int, hit.groups())
@@ -78,7 +96,13 @@ def main():
             with (path / "trace").open(errors="replace") as lines:
                 sample = inspect(lines, seat)
             player = row["players"][str(seat)]
-            for key in ("army", "strength", "economy", "lost_citizens", "lost_buildings"):
+            report = json.loads((path / "report.json").read_text())
+            final = next(p for p in report["players"] if p["index"] == seat)
+            sample["stock"] = sum(final["resources"].values())
+            sample["assets"] = final["value"]
+            if sample["stock"] + sample["assets"] != player["economy"]:
+                raise ValueError(f"wrong report for {path}")
+            for key in ("citizens", "army", "strength", "economy", "lost_citizens", "lost_buildings"):
                 sample[key] = player[key]
             sample["bronze"] = int(player["bronze_ms"] is not None)
             sample[player["result"]] += 1

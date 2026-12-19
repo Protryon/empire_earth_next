@@ -43,6 +43,31 @@ class HospitalTests(unittest.TestCase):
         self.assertEqual(data["dead_in_5s"], 1)
         self.assertEqual(data["short_completed"], 0)
 
+    def test_income_and_defense_by_seat(self):
+        lines = [
+            event(100, "cp income got=10/0/0/6/0 gatherers=2/0/0/1/0"),
+            event(200, "cp income got=0/4/7/0/1 gatherers=0/1/3/0/1"),
+            event(200, "cp income got=99/0/0/0/0 gatherers=99/0/0/0/0", 3),
+            event(200, "cp losses citizens=6 buildings=2 other=1 citizens_by_distance=1/2/3 citizens_by_killer=4/0/2"),
+            event(300, "next next.print classic_lua hospital.cover group=12 troops=5"),
+        ]
+        sample = hospital.inspect(lines, 2)
+        self.assertEqual(sample["income"], 28)
+        self.assertEqual(sample["samples"], 2)
+        self.assertEqual(sample["gatherer_samples"], 8)
+        self.assertEqual([sample[k] for k in ("near_town", "mid_town", "far_town")], [1, 2, 3])
+        self.assertEqual((sample["by_player"], sample["unknown"]), (4, 2))
+        self.assertEqual((sample["fallbacks"], sample["escorts"]), (1, 5))
+
+    def test_purchase_costs_exclude_stock(self):
+        sample = hospital.inspect([
+            event(1, "cp spend soldiers=30/0/0/0/10 citizens=50/0/0/0/0 | f=888"),
+            event(2, "cp spend soldiers=40/10/0/0/0 citizens=0/0/0/0/0"),
+        ], 2)
+        self.assertEqual(sample["spent_soldiers"], 90)
+        self.assertEqual(sample["spent_citizens"], 50)
+        self.assertNotIn("spent_f", sample)
+
     def test_duplicate_retreat_is_invalid(self):
         with self.assertRaises(ValueError):
             hospital.inspect([event(0, SEND), event(100, SEND)], 2)
