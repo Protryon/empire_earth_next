@@ -1,0 +1,32 @@
+"""Offline checks for the development decision exporter."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from classic_review import CHOICES, review, snapshot
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.state = snapshot(
+            "debugstring EE-AI 1200062 p2 next next.print classic_lua t=1200 e=0 cit=35/180 pop=38/400 "
+            "gat=2/10/3/4/5/11 want=17/7/2/1/9 stock=26/25/70/90/46 centres=21 "
+            "need=12834/3660/840/1670/5814 adv=true | f=26 w=25 s=70 g=90 i=46"
+        )
+
+    def test_current_information_only(self):
+        self.assertEqual(set(self.state), {"seconds", "epoch", "citizens", "advancing", "idle", "gatherers", "stock"})
+        self.assertEqual(self.state["idle"], 2)
+        self.assertEqual(self.state["gatherers"]["iron"], 11)
+        self.assertEqual(self.state["stock"]["food"], 26)
+        self.assertEqual(review(self.state), CHOICES[1])
+
+    def test_growth_exceptions(self):
+        for change in (dict(seconds=1199), dict(epoch=1), dict(citizens=34), dict(citizens=50),
+                       dict(advancing=False), dict(gatherers={"food": 11})):
+            self.assertEqual(review(self.state | change), CHOICES[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
