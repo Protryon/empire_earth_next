@@ -508,6 +508,21 @@ impl TeamChoice {
             TeamChoice::Random => TeamChoice::None,
         }
     }
+
+    pub fn all() -> [Self; 10] {
+        [
+            TeamChoice::None,
+            TeamChoice::Numbered(1),
+            TeamChoice::Numbered(2),
+            TeamChoice::Numbered(3),
+            TeamChoice::Numbered(4),
+            TeamChoice::Numbered(5),
+            TeamChoice::Numbered(6),
+            TeamChoice::Numbered(7),
+            TeamChoice::Numbered(8),
+            TeamChoice::Random,
+        ]
+    }
 }
 
 /// One row of the 8-player staging matrix.
@@ -1114,6 +1129,7 @@ pub enum Message {
     KickPlayer(u16),
     BanPlayer(u16),
     CycleObserverKind(usize),
+    SetObserverKind(usize, ObserverKind),
     // Game settings (Host-only)
     GameModeSelected(usize),
     MapTypeSelected(usize),
@@ -1559,13 +1575,23 @@ impl LobbyStagingScreen {
                 if !self.snapshot.is_host {
                     return Vec::new();
                 }
-                let Some(obs) = self.snapshot.observers.get_mut(idx) else { return Vec::new() };
+                let Some(obs) = self.snapshot.observers.get(idx) else { return Vec::new() };
                 if matches!(obs.kind, ObserverKind::Human { .. }) {
                     return Vec::new();
                 }
                 let next = obs.kind.next_non_human();
-                obs.kind = next.clone();
-                vec![Action::SetObserverKind { slot: idx, kind: next }]
+                self.update(Message::SetObserverKind(idx, next))
+            }
+            Message::SetObserverKind(idx, kind) => {
+                if !self.snapshot.is_host {
+                    return Vec::new();
+                }
+                let Some(obs) = self.snapshot.observers.get_mut(idx) else { return Vec::new() };
+                if matches!(obs.kind, ObserverKind::Human { .. }) || obs.kind == kind {
+                    return Vec::new();
+                }
+                obs.kind = kind.clone();
+                vec![Action::SetObserverKind { slot: idx, kind }]
             }
             Message::GameModeSelected(idx) => {
                 if !self.snapshot.is_host || idx >= self.snapshot.texts.game_types.len() {
@@ -2182,6 +2208,7 @@ impl LobbyStagingScreen {
                 LobbyCombo::new(skin.combo_button.clone(), current.clone(), val_px, sx, sy, is_host)
                     .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(next_msg)
+                    .list(options.iter().enumerate().map(|(i, o)| (o.clone(), on_select(i))).collect(), Some(selected))
                     .into();
             let elem: Element<'a, Message, R> =
                 if is_host { ProbeWrap::new(key, current, combo).into() } else { combo };
@@ -2413,12 +2440,14 @@ impl LobbyStagingScreen {
 
             // Player Name / Slot Kind combo (`x = 605..755`)
             let slot_label = self.snapshot.slot_label(&slot.kind);
+            let slot_menu = self.snapshot.slot_menu();
             let show_kind_btn = is_host && idx > 0;
             let kind_msg = if is_host && !slot.kind.is_human() { Some(Message::CycleSlotKind(idx)) } else { None };
             let kind_combo: Element<'a, Message, R> =
                 LobbyCombo::new(skin.combo_button.clone(), slot_label.clone(), row_px, sx, sy, show_kind_btn)
                     .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(kind_msg)
+                    .list(slot_menu_lines(&self.snapshot, idx), slot_menu.iter().position(|k| *k == slot.kind))
                     .into();
             let kind_elem: Element<'a, Message, R> = if is_host && !slot.kind.is_human() {
                 ProbeWrap::new(SLOT_KIND_KEYS[idx], slot_label, kind_combo).into()
@@ -2430,10 +2459,15 @@ impl LobbyStagingScreen {
             if active {
                 // Team combo (`x = 765..801`)
                 let team_label = slot.team.label().to_owned();
+                let teams = TeamChoice::all();
                 let team_combo: Element<'a, Message, R> =
                     LobbyCombo::new(skin.combo_button.clone(), team_label.clone(), row_px, sx, sy, can_edit)
                         .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                         .on_press_maybe(can_edit.then_some(Message::CycleSlotTeam(idx)))
+                        .list(
+                            teams.into_iter().map(|t| (t.label(), Message::SetSlotTeam(idx, t))).collect(),
+                            teams.iter().position(|&t| t == slot.team),
+                        )
                         .into();
                 layers.push(place_design(
                     [765.0, y0, 802.0, y1],
@@ -2462,6 +2496,7 @@ impl LobbyStagingScreen {
                 ));
 
                 // Live per-slot CitizenCombo (`PlayerOptionsCtrl.cfg`: `1..=20`, host-only in RandomMap)
+                let citizen_values = &self.assets.skin.layout.staging.citizen_values;
                 let citizens_label = slot.citizens.clamp(1, 20).to_string();
                 let citizens_combo: Element<'a, Message, R> = LobbyCombo::new(
                     skin.combo_button.clone(),
@@ -2473,6 +2508,10 @@ impl LobbyStagingScreen {
                 )
                 .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                 .on_press_maybe(can_edit_citizens.then_some(Message::CycleSlotCitizens(idx)))
+                .list(
+                    citizen_values.iter().map(|&v| (v.to_string(), Message::SetSlotCitizens(idx, v))).collect(),
+                    citizen_values.iter().position(|&v| v == slot.citizens.clamp(1, 20)),
+                )
                 .into();
                 layers.push(place_design(
                     [845.0, y0, 895.0, y1],
@@ -2534,6 +2573,17 @@ impl LobbyStagingScreen {
                 LobbyCombo::new(skin.combo_button.clone(), label.clone(), row_px, sx, sy, is_host)
                     .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(kind_msg)
+                    .list(
+                        vec![
+                            (t.observe.clone(), Message::SetObserverKind(idx, ObserverKind::Open)),
+                            (t.slot_closed.clone(), Message::SetObserverKind(idx, ObserverKind::Closed)),
+                        ],
+                        match obs.kind {
+                            ObserverKind::Open => Some(0),
+                            ObserverKind::Closed => Some(1),
+                            ObserverKind::Human { .. } => None,
+                        },
+                    )
                     .into();
             layers.push(place_design(
                 [605.0, y0, 755.0, y0 + 20.0],
@@ -2586,6 +2636,11 @@ fn transparent_input_style(_theme: &iced_core::Theme, _status: text_input::Statu
         value: Color::WHITE,
         selection: ROW_SELECTED_BG,
     }
+}
+
+/// The slot menu's lines for slot `idx`: each kind's label and its choice.
+fn slot_menu_lines(snapshot: &Snapshot, idx: usize) -> Vec<(String, Message)> {
+    snapshot.slot_menu().into_iter().map(|kind| (snapshot.slot_label(&kind), Message::SetSlotKind(idx, kind))).collect()
 }
 
 #[cfg(test)]
