@@ -474,6 +474,51 @@ Use `python3 -I tools/classic_ai/scorecard.py CONTROL POST INTERCEPT > scores.cs
 
 Read results and Bronze times at the actual end, then check both sides' workers, income, economy, army count, strength, damage and buildings before using exchange value to compare close contests. Snapshots use the first report in each game minute through the cutoff. Check `snapshot_ms` for the last included sample. Economy is assets plus stock. The zero streaks count consecutive sampled minutes without citizens, army units or military strength after first observing a positive value. The `end_` fields report the actual final position, including play beyond the common cutoff. Initial buildup does not count. A zero sample can be temporary, and sampling can miss shorter losses. A good resource balance can coexist with a defeat or a period with no army.
 
+#### Hospital withdrawals and guards on top of Recall
+
+**Decision.** Keep Recall as the baseline. Neither army policy gained a win. Both improved the estimated economic exchange, but the benefit was uneven and both lost more citizens in aggregate. [Both sides of every matched position](classic_recall_hospitals.csv) include the actual end state and the earlier common cutoff. `verified` means Recall alone. Post and Intercept both include Recall.
+
+Use Classic at `df400bbac6` with the release simulator SHA-256 `fd25e86376f80671aaefcd72ed309dec8a64abe083b20c244333ba339d3bb96f`, before the later fleet changes at `5951ffca65`. Restore the historical Copper saves for seeds 32–47 and run both seats through minute 150. Each control ran twice with matching reload checksums across 99,286 communication ticks. The 64 candidate replays each changed one player's army module. This measures changes after Copper on the rebuilt simulator. Earlier experiments used different simulation rules.
+
+| Measure | Recall | + Post | + Intercept |
+|---|---:|---:|---:|
+| Wins / losses / caps | 5 / 5 / 22 | 5 / 4 / 23 | 5 / 5 / 22 |
+| Bronze arrivals | 26 | 26 | 26 |
+| Zero citizens at actual end | 6 | 6 | 5 |
+| Zero military strength at actual end | 7 | 6 | 8 |
+| Citizen deaths | 4,492 | 4,686 | 4,607 |
+| Land citizen deaths to towers | 143 | 122 | 153 |
+| Buildings lost | 1,343 | 1,329 | 1,315 |
+| Land military deaths | 5,211 | 5,113 | 5,212 |
+| Damage credited | 2,629,136 | 2,614,253 | 2,606,369 |
+| Income | 2,206,154 | 2,251,129 | 2,248,787 |
+| Idle share | 2.56% | 2.41% | 2.36% |
+| Citizens at matched sample | 4,022 | 4,057 | 3,986 |
+| Economy at matched sample | 1,331,793 | 1,366,396 | 1,367,853 |
+| Army units at matched sample | 1,796 | 1,805 | 1,832 |
+| Strength at matched sample | 13,933,679 | 13,739,667 | 13,313,465 |
+| Military replacement value lost | 391,515 | 390,815 | 391,940 |
+| Opposing military value lost | 391,515 | 396,140 | 386,275 |
+| Military exchange | 0 | +5,325 | −5,665 |
+| Net advantage change | 0 | +80,819 | +110,955 |
+| Seeds better / worse / tied on net advantage | — | 6 / 4 / 6 | 7 / 3 / 6 |
+
+- **32 p2** was the only outcome change. Post held out to the cap with six army units, zero strength and zero citizens. Recall lost at 138.5 minutes and Intercept at 141.2.
+- **41 p3** explains 212 extra citizen losses and 97 extra buildings lost for Post. Income rose from 50,510 to 81,514. Outside seed 41, Post lost 18 fewer citizens in aggregate. Intercept ended this position with 180 citizens but zero military strength.
+- **42 p3** ended with 174 citizens and 37,125 strength under Recall. Intercept fell to 59 and zero. Post ended with 178 and 92,403.
+- **47 p2** gained 31,406 in net advantage with Intercept but fell from 1,056,824 to 84,008 strength. The opposing army also shrank from 46,000 to 7,920 strength. Post retained 864,607 strength. Relative trades and absolute capacity answer different questions.
+
+**Hospital use through actual game ends.** Post issued 194 withdrawals. Forty reached 90% health and 38 of those dealt damage again. Another 119 disappeared, 63 within five seconds. Of 32 timeouts, 21 recorded a health gain. Three orders remained pending. Among completed withdrawals, 5 of 60 starting at or below 20% health recovered, against 35 of 131 above 20% through 40%. Distance alone did little to separate recoveries here, with 26 of 124 within 20 tiles and 14 of 67 farther out. These are observations of orders, not unique soldiers or proof that a different threshold would save them. Post issued 152 guard orders versus 280 for Intercept. Group fallback and guard timing also change, so the difference cannot be attributed to healing alone.
+
+**Next comparison.** Keep the worker guard rule fixed and isolate individual withdrawals from group fallback. Test an earlier health threshold with the same home defense, overpopulation and obsolescence checks. Compare immediate deaths, returns to combat, civilian losses and strength left near the objective alongside economic exchange.
+
+**Reproduction.** Use the historical saves and the Post and Intercept army patch instructions above, with the shipped Recall scripts on both sides. Verify the reloads again on any new engine. After extracting the local replay archive into a fresh directory, set `bank` to that directory. The scorecard uses common windows and the hospital summary below uses actual ends.
+
+```bash
+python3 -I tools/classic_ai/scorecard.py "$bank/verified" "$bank/post" "$bank/intercept" > scores.csv
+python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/post"
+```
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.

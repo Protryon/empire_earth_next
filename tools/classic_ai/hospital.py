@@ -19,6 +19,7 @@ DEATH = re.compile(r"cp unit\.death unit=(?:arch|inf|cav)\d")
 TOWER = re.compile(r"next next\.death unit=(citizen|boat) .* killer=([23]):\w+:t .* doing=(\w+)")
 HIT = re.compile(r"combat hit source=(\d+) .* hp=(\d+)")
 SEND = re.compile(r"hospital\.send id=(\d+) .* d2=(\d+)")
+HEALTH = re.compile(r" hp=(\d+) max=(\d+) ")
 FINISH = re.compile(r"hospital\.finish id=(\d+) reason=(\w+) near=(\d+) ms=(\d+) gain=(-?\d+)")
 
 
@@ -82,14 +83,22 @@ def inspect(lines, seat, until_ms=None):
             unit = int(send[1])
             if unit in pending:
                 raise ValueError(f"duplicate retreat for {unit}")
-            pending[unit] = int(send[2]) <= 20**2
+            hp = HEALTH.search(msg)
+            band = None
+            if hp and int(hp[2]) > 0:
+                band = "hp_le20" if int(hp[1]) * 5 <= int(hp[2]) else "hp_gt20"
+            pending[unit] = (int(send[2]) <= 20**2, band)
             recovered.discard(unit)
             counts["sent"] += 1
             if unit in last_hit and at - last_hit[unit] <= 30000:
                 counts["recent_hit"] += 1
         elif finish := FINISH.search(msg):
             unit = int(finish[1])
-            if pending.pop(unit):
+            short, band = pending.pop(unit)
+            if band:
+                counts[band + "_completed"] += 1
+                counts[band + "_" + finish[2]] += 1
+            if short:
                 counts["short_completed"] += 1
                 counts["short_healed"] += int(finish[2] == "healed")
             if finish[2] == "timeout" and int(finish[5]) > 0:

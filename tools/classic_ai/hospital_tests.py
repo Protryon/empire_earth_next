@@ -44,6 +44,17 @@ class HospitalTests(unittest.TestCase):
         self.assertEqual(data["dead_in_5s"], 1)
         self.assertEqual(data["short_completed"], 0)
 
+    def test_withdrawals_by_starting_health(self):
+        low = SEND.replace("hp=5", "hp=4")
+        data = hospital.inspect([event(0, low), event(5000, HEAL),
+                                 event(6000, SEND), event(11000, HEAL),
+                                 event(12000, low)], 2)
+        self.assertEqual(data["hp_le20_completed"], 1)
+        self.assertEqual(data["hp_le20_healed"], 1)
+        self.assertEqual(data["hp_gt20_completed"], 1)
+        self.assertEqual(data["hp_gt20_healed"], 1)
+        self.assertEqual(data["pending"], 1)
+
     def test_income_and_defense_by_seat(self):
         lines = [
             event(100, "cp income got=10/0/0/6/0 gatherers=2/0/0/1/0"),
