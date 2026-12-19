@@ -73,3 +73,13 @@ Before scoring candidates on seeds 48–63, select four comparisons from the dev
 4. **Combo** applies Solo 40 and Reserve together. Both affect the pool of available soldiers and their effects may overlap. Use `prepare.sh DIR solo40 reserve` to reproduce it.
 
 Use both seats, the same simulator, 150-minute horizon, restored controls and policy files. These four comparisons test whether the development signals generalize. The other follow-up variants remain exploratory on seeds 32–47.
+
+## Follow-up results
+
+**Timber** gained two wins from caps and lost a win to a cap. Income fell by 58,168, citizen deaths rose by 17 and one more seat ended without military strength. The relative resource balance was up 2,269 with eight seeds on each side.
+
+One timber position required a repair. At 5,199,875 ms on seed 32 p3, the opponent exhausted its Lua instruction budget mobilizing 115 workers against 47 raiders. The original run is excluded. Commit `4469f82969` batches roster updates in the same order. With the fix on both sides, the control matched all 7,251 samples, and two candidate retries matched each other to the cap. The first observed difference from the rejected run was at 5,200,125 ms. Removing this position changes the relative balance to −7,755 and leaves the win count unchanged. All other trials use the pinned scripts.
+
+**Cohort** changed 14 positions, converted a cap to a win on 35 p2 and gained one Bronze arrival. Income improved on ten seeds and fell on three. Citizen deaths fell by 54. The economic advantage improved by 22,044 and remained positive after removing the best seed. This qualifies for a fifth fresh comparison, selected after the follow-up results and before any fresh candidate results. The outcome measures do not directly measure how tightly the units traveled.
+
+**Buffer** produced 436 rate-limited log entries. Income increased by 71,256 and citizen deaths fell by 73, but there were 165 more building losses and military strength fell by 1,710,890. Two wins fell to caps, one cap became a win and another became a loss. Despite one extra Bronze arrival, the 23 paired arrivals averaged 12.6 seconds later. Reject this spending rule.
