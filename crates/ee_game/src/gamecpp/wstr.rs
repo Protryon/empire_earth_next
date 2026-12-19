@@ -228,6 +228,7 @@ pub(crate) fn add_chat_player_line(pl: P, text: &[u8], sim_world: &ee_sim::World
 }
 
 /// Frees a string in place (it is unallocated after).
+#[cfg(test)]
 pub(crate) fn free_wide(s: &mut UWideString) {
     *s = UWideString::unallocated();
 }

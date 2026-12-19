@@ -21,7 +21,7 @@ pub mod digest;
 pub mod driver;
 pub mod dump;
 pub mod editor;
-pub mod fault;
+pub use ee_game_platform::fault;
 pub mod ffi;
 pub mod finite;
 pub mod host;

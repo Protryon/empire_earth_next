@@ -1599,25 +1599,23 @@ impl Driver {
         }
     }
 
-    /// The process's start: the platform switches, the environment and the start line (after [`install`]).
-    pub fn start_process(&self, data: &str, config: &str, ai_trace: bool, games: &str, sim_world: &mut ee_sim::World) {
+    /// Snapshot the command line without mutating the C runtime environment.
+    #[cfg(not(test))]
+    pub(crate) fn configure_ai(&self, inputs: &mut ee_sim::ai::Inputs) {
+        inputs.trace |= self.process.ai_trace;
+        if !self.base.cheats.is_empty() {
+            inputs.cheats = Some(self.base.cheats.clone());
+        }
+        if !self.base.personality.is_empty() {
+            inputs.personalities = Some(self.base.personality.clone());
+        }
+    }
+
+    pub fn start_process(&self, sim_world: &mut ee_sim::World) {
         let o = self.opt().clone();
+        let games = self.process.games.as_str();
         self.game.set_switches(&self.switches(), sim_world);
-        if !data.is_empty() {
-            self.game.set_env("EE_DATA_ROOT", data);
-        }
-        if !config.is_empty() {
-            self.game.set_env("EE_CONFIG", config);
-        }
-        if ai_trace {
-            self.game.set_env("EE_AI_TRACE", "1");
-        }
-        if !o.cheats.is_empty() {
-            self.game.set_env("EE_AI_CHEATS", &o.cheats);
-        }
-        if !o.personality.is_empty() {
-            self.game.set_env("EE_AI_PERSONALITY", &o.personality);
-        }
+        ee_base::plat_core::sim::set_driver_paths(&self.process.data, &self.process.config);
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();
         }

@@ -59,6 +59,7 @@ impl Default for EETestCommsMirror {
 }
 
 /// The mirror the probe reads (exported unmangled only under `test_profile`).
+#[cfg_attr(feature = "test_profile", expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(feature = "test_profile", no_mangle)]
 pub static gEETestComms: EETestCommsMirror = EETestCommsMirror::new();
 
@@ -81,6 +82,7 @@ pub fn fill(m: &mut EETestComms, fields: Option<[u32; 4]>) {
 /// actions and events replace the communications object under that lock (EEAJoinOrHostAGame's delete and new when a
 /// game is set up), and a read between the delete and the new (the legacy tour's crash here) used a freed object.
 /// When the lock is busy the mirror keeps its last values until the next present.
+#[cfg_attr(feature = "test_profile", expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(feature = "test_profile", no_mangle)]
 pub extern "C" fn EETestCommsRefresh() {
     #[cfg(not(test))]

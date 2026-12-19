@@ -109,39 +109,6 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     checksum
 }
 
-#[cfg(all(windows, not(test)))]
-enum EntryCmd<'a> {
-    ComInit,
-    ComUninit,
-    CreateMutex(&'a [u8], &'a mut (*mut std::ffi::c_void, u32)),
-    CloseMutex(*mut std::ffi::c_void),
-}
-
-#[cfg(all(windows, not(test)))]
-fn exec_entry(cmd: EntryCmd<'_>) -> i64 {
-    // SAFETY: The Windows entry code owns the COM and mutex lifetimes and
-    // passes a NUL-terminated mutex name kept alive through CreateMutexA.
-    unsafe {
-        match cmd {
-            EntryCmd::ComInit => i64::from(windows_sys::Win32::System::Com::CoInitialize(std::ptr::null())),
-            EntryCmd::ComUninit => {
-                windows_sys::Win32::System::Com::CoUninitialize();
-                0
-            }
-            EntryCmd::CreateMutex(name, out) => {
-                use windows_sys::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
-                let handle = CreateMutexA(std::ptr::null(), 0, name.as_ptr().cast());
-                *out = (handle, if handle.is_null() { 0 } else { GetLastError() });
-                0
-            }
-            EntryCmd::CloseMutex(h) => {
-                windows_sys::Win32::Foundation::CloseHandle(h);
-                0
-            }
-        }
-    }
-}
-
 /// `sscanf(text, "%ld", &value)`: the value when the text starts (after white space) with a number, else `previous`.
 pub fn entry_scan_long(text: &[u8], previous: i32) -> i32 {
     let mut i = 0;
@@ -479,22 +446,6 @@ use run_sys::*;
 const ENTRY_S_OK: i64 = 0;
 const ENTRY_S_FALSE: i64 = 1;
 
-/// `CoInitialize(NULL)` on Windows (S_OK elsewhere).
-fn com_initialize() -> i64 {
-    #[cfg(all(windows, not(test)))]
-    return exec_entry(EntryCmd::ComInit);
-    #[allow(unreachable_code)]
-    ENTRY_S_OK
-}
-
-/// `CoUninitialize()` on Windows.
-fn com_uninitialize() {
-    #[cfg(all(windows, not(test)))]
-    {
-        exec_entry(EntryCmd::ComUninit);
-    }
-}
-
 /// EEEmptyShutdown: the network's shutdown routine does nothing.
 fn empty_shutdown(_shutdown: bool) {}
 
@@ -534,14 +485,11 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
     panic_log.set(std::sync::Arc::downgrade(&session.shared.log)).expect("fresh panic sink");
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
-    #[cfg_attr(not(windows), allow(unused_unsafe))]
-    #[cfg_attr(test, allow(unused_unsafe))]
-    unsafe {
+    {
         #[cfg(all(windows, feature = "test_profile"))]
-        windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
+        ee_game_platform::load_test_presentation();
         #[cfg(windows)]
-        let instance: *mut std::ffi::c_void =
-            windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(core::ptr::null());
+        let instance = ee_game_platform::executable_module() as *mut std::ffi::c_void;
         #[cfg(not(windows))]
         let instance: *mut std::ffi::c_void = std::ptr::null_mut();
         #[cfg(not(test))]
@@ -551,7 +499,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             super::rast::update_game_viewport(|viewport| *viewport = Default::default());
             world.command(|sim_world| crate::fixture::ffi::ee_fixture_configure(world, sim_world));
         }
-        let mut splash = super::start_screen::StartScreen::new(instance as usize);
+        let mut splash = super::start_screen::StartScreen::new();
         let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
         // the simulation: any number of copies at once
         if sim || EECreateInstanceMutex() {
@@ -560,7 +508,12 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             set_app_name("Empire Earth Expansion", 0x66);
             start_window_system();
             super::window_pump::install(world);
-            let com = com_initialize();
+            #[cfg(all(windows, not(test)))]
+            let apartment = ee_game_platform::Apartment::initialize();
+            #[cfg(all(windows, not(test)))]
+            let com = apartment.status();
+            #[cfg(any(not(windows), test))]
+            let com = ENTRY_S_OK;
             crate::gamecpp::gameops_direct::verify(com == ENTRY_S_OK || com == ENTRY_S_FALSE, 3600);
             ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
@@ -630,7 +583,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                 ee_base::util::system::shutdown(initialized);
                 super::startup::release_data_path();
             }
-            com_uninitialize();
+            #[cfg(all(windows, not(test)))]
+            drop(apartment);
             stop_window_system();
         }
         drop(splash);
@@ -638,11 +592,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
     drop(net_rt);
     0
 }
-
-/// The single-instance mutex's handle (was Empire Earth.cpp's sInstanceMutex).
-#[cfg(all(windows, not(test)))]
-static INSTANCE_MUTEX: std::sync::atomic::AtomicPtr<std::ffi::c_void> =
-    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
 /// The single-instance mutex's name. TEST ONLY: under the UI fixture (EE_TEST_UI), EE_TEST_INSTANCE=<name> names
 /// the mutex per instance, so that a two-instance test (tools/harness/lan_game.py) can run both games on one
@@ -674,12 +623,7 @@ pub fn EECreateInstanceMutex() -> bool {
     #[cfg(all(windows, not(test)))]
     {
         let name = instance_mutex_name_of_environment();
-        let mut res = (std::ptr::null_mut(), 0u32);
-        // CreateMutexA reads a NUL-ended name
-        exec_entry(EntryCmd::CreateMutex(name.as_bytes_with_nul(), &mut res));
-        let (handle, error) = res;
-        INSTANCE_MUTEX.store(handle, std::sync::atomic::Ordering::Relaxed);
-        !handle.is_null() && error == 0
+        ee_game_platform::claim_instance(&name)
     }
     #[cfg(all(windows, test))]
     {
@@ -696,7 +640,7 @@ pub fn EECreateInstanceMutex() -> bool {
 /// single-instance mutex closed and the preferences saved.
 pub(super) fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
-    exec_entry(EntryCmd::CloseMutex(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed)));
+    ee_game_platform::release_instance();
     super::preferences::save_g_prefs();
 }
 

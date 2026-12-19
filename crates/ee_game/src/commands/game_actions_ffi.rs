@@ -2,7 +2,6 @@
 //! record through dispatch. The remaining native host cases use the original object and argument layout.
 
 use crate::gamecpp::camera_io::CameraIoHost;
-use core::ffi::c_void;
 use ee_base::fs::FileHandle;
 use ee_sim::world::game_hooks::SharedWorld;
 
@@ -896,7 +895,11 @@ fn direct_case(
                 sim_world,
             ) as i64,
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_DEFAULT_TARGET) => {
-                cal::ee_gamecpp_calamity_class_default_target(screen.action_owner(), p as *mut c_void, sim_world) as i64
+                cal::ee_gamecpp_calamity_class_default_target(
+                    screen.action_owner(),
+                    &crate::gamecpp::records::calamity_class(p as usize),
+                    sim_world,
+                ) as i64
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_ORDER_AT_CURSOR) => {
                 let pt = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };

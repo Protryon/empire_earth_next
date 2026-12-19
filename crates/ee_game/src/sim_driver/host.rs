@@ -131,7 +131,6 @@ pub trait Game: Send + Sync {
     fn rules_problems(&self) -> Vec<String>;
     fn engine_choice(&self, name: &str) -> i32;
     fn engine_ids(&self) -> Vec<String>;
-    fn set_env(&self, name: &str, value: &str);
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
     fn tick_hook(&self);
@@ -309,9 +308,6 @@ impl Game for CppGame {
     }
     fn engine_ids(&self) -> Vec<String> {
         super::sim_host::engine_ids()
-    }
-    fn set_env(&self, name: &str, value: &str) {
-        super::stdio::set_env(name, value)
     }
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr> {
         #[cfg(not(test))]

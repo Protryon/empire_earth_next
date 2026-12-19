@@ -46,7 +46,6 @@ pub fn sim_driver_main(args: &[String], sim_world: &mut ee_sim::World) -> i32 {
             }
         }
     };
-    let (data, config, ai_trace, games_name) = (p.data.clone(), p.config.clone(), p.ai_trace, p.games.clone());
     let d = match driver::install(Box::new(game), events, o, p, games, start) {
         Ok(d) => d,
         Err(e) => {
@@ -62,16 +61,11 @@ pub fn sim_driver_main(args: &[String], sim_world: &mut ee_sim::World) -> i32 {
             return 66;
         }
     };
-    d.start_process(&data, &config, ai_trace, &games_name, sim_world);
+    d.start_process(sim_world);
     // the game's debug strings to the driver; on Windows the fault report (POSIX: EESim.cpp's signal handler)
     ee_base::plat_core::sim::set_debug_handler(Some(ee_sim_driver_debug));
     #[cfg(windows)]
     super::fault::install("EE-SIM");
-    // Each headless benchmark process needs only one software rasterizer thread.
-    #[cfg(all(unix, not(target_os = "macos")))]
-    if std::env::var_os("LP_NUM_THREADS").is_none() {
-        super::stdio::set_env("LP_NUM_THREADS", "1");
-    }
     EE_SIM_DRIVER_CONTINUE
 }
 
@@ -94,20 +88,10 @@ pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) ->
     }
     #[cfg(unix)]
     {
-        if !sanitized() {
+        if !super::fault::sanitized() {
             super::fault::install_posix();
         }
         EE_SIM_DRIVER_CONTINUE
-    }
-}
-
-/// A sanitizer's runtime is in the process (an `--sanitize address` or `thread` build: its own fault report).
-#[cfg(unix)]
-fn sanitized() -> bool {
-    // SAFETY: lookups of the runtimes' entry symbols in the process
-    unsafe {
-        !libc::dlsym(libc::RTLD_DEFAULT, c"__asan_init".as_ptr()).is_null()
-            || !libc::dlsym(libc::RTLD_DEFAULT, c"__tsan_init".as_ptr()).is_null()
     }
 }
 

@@ -288,6 +288,7 @@ pub fn init(sim_world: &mut ee_sim::World) {
 /// `player` must be a live `EEPlayer` pointer.
 ///
 /// cbindgen:ignore
+#[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(

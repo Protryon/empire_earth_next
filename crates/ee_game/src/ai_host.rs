@@ -18,7 +18,7 @@ use crate::cp_engine::{classic_entry, entry_by_choice};
 pub(crate) fn inputs() -> ee_sim::ai::Inputs {
     let read = |name: &str| std::env::var(name).ok();
     let flag = |name: &str| read(name).is_some_and(|v| v.starts_with('1'));
-    ee_sim::ai::Inputs {
+    let mut inputs = ee_sim::ai::Inputs {
         llm_available: ee_net::llm::available(),
         scripts: read("EE_AI_NEXT_SCRIPT")
             .filter(|v| !v.is_empty())
@@ -31,7 +31,11 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
         demand: read("EE_AI_DEMAND"),
         cheats: read("EE_AI_CHEATS"),
         experiments: read("EE_AI_EXP"),
+    };
+    if let Some(driver) = crate::sim_driver::driver::driver() {
+        driver.configure_ai(&mut inputs);
     }
+    inputs
 }
 
 /// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands

@@ -922,17 +922,12 @@ impl GraphicsPlat for Plat {
 #[cfg(not(test))]
 const FP_PRECISION_24: u32 = 0x20000;
 
-#[cfg(all(not(test), windows))]
-#[link(name = "kernel32")]
-extern "system" {
-    fn Sleep(milliseconds: u32);
-}
-
 /// `EEGraphics::Main` (exported under its MSVC name on Windows x64 so `tools/harness/timeshim.c` caps frame rate by
 /// `Sleep`'s caller return address inside `EEGraphics::Main`).
 ///
 /// cbindgen:ignore
 #[cfg(not(test))]
+#[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?Main@EEGraphics@@SAKPEAX@Z")]
 #[inline(never)]
 pub fn ee_rtsgcpp_main(graphics: usize) -> u32 {
@@ -940,10 +935,7 @@ pub fn ee_rtsgcpp_main(graphics: usize) -> u32 {
     main_start(&mut Ffi, &mut Plat, graphics);
     while main_pass(&mut Ffi, &mut Plat, graphics) {
         #[cfg(windows)]
-        // SAFETY: Sleep accepts any millisecond count. Keep this direct call for the Windows time shim.
-        unsafe {
-            Sleep(1);
-        }
+        ee_game_platform::frame_sleep();
         #[cfg(not(windows))]
         ee_base::plat_core::time::sleep(1);
     }

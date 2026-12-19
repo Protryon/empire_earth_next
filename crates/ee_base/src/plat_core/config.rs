@@ -447,7 +447,7 @@ fn make_directories(path: &[u8]) -> bool {
 }
 
 fn choose_path() -> Vec<u8> {
-    if let Some(path) = getenv("EE_CONFIG") {
+    if let Some(path) = super::sim::config_override().or_else(|| getenv("EE_CONFIG")) {
         return path;
     }
     let primary = primary_path();
@@ -502,7 +502,7 @@ impl Store {
         let Some(mut user) = user_directory() else {
             return false;
         };
-        if getenv("EE_CONFIG").is_some() || !make_directories(&user) {
+        if super::sim::config_override().or_else(|| getenv("EE_CONFIG")).is_some() || !make_directories(&user) {
             return false;
         }
         user.push(SEPARATOR);

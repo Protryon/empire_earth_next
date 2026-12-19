@@ -296,7 +296,7 @@ fn executable_directory() -> io::Result<PathBuf> {
 
 /// The data root as a native path: `EE_DATA_ROOT` when set (POSIX: made canonical), else the executable's directory.
 pub(crate) fn native_data_root() -> io::Result<PathBuf> {
-    match std::env::var_os("EE_DATA_ROOT") {
+    match super::sim::data_root_override() {
         Some(env) if !env.is_empty() => {
             let env = PathBuf::from(env);
             // Windows' canonical form is a `\\?\` path, which the game's paths never are
@@ -321,7 +321,7 @@ pub fn data_root() -> io::Result<Vec<u8>> {
     #[cfg(windows)]
     {
         // EE_DATA_ROOT as written (the separator added when it lacks one), else the executable's directory
-        let mut path = match std::env::var_os("EE_DATA_ROOT") {
+        let mut path = match super::sim::data_root_override() {
             Some(env) if !env.is_empty() => env.to_string_lossy().into_owned().into_bytes(),
             _ => executable_directory()?.to_string_lossy().into_owned().into_bytes(),
         };

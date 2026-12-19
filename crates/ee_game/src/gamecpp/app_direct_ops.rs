@@ -129,11 +129,6 @@ mod imp {
         pub(crate) use ee_render::gx::ffi::game_size;
     }
 
-    #[inline]
-    fn ptr<T>(h: usize) -> *mut T {
-        core::ptr::with_exposed_provenance_mut(h)
-    }
-
     fn startup(directory: bool) -> UString {
         startup_path(directory)
     }

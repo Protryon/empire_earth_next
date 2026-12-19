@@ -15,8 +15,6 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison)]
 
-use std::ffi::c_void;
-
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData};
 use ee_sim::tech::calamity_record::EeCalamityFields;
@@ -444,14 +442,11 @@ fn pick_unit_at_mouse(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::
 /// `GetDefaultTarget`: a unit class's: the id of the unit under the mouse, -1 if none; -1 for the others.
 pub fn ee_gamecpp_calamity_class_default_target(
     session: &crate::sim_world::WorldCell,
-    kl: *mut c_void,
+    class: &EeCalamityClassFields,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let kl = kl as P;
     let mut id: i32 = -1;
-    if cc::ee_calamity_class_target_kind(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32)
-        != cc::EE_CALAMITY_TARGET_UNIT
-    {
+    if cc::ee_calamity_class_target_kind(class.mClassEnum) != cc::EE_CALAMITY_TARGET_UNIT {
         return id;
     }
     let u = pick_unit_at_mouse(session, sim_world);

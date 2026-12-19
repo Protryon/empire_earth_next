@@ -1278,10 +1278,10 @@ dependencies = [
 name = "ee_game"
 version = "0.1.0"
 dependencies = [
- "backtrace",
  "ee_audio",
  "ee_base",
  "ee_data",
+ "ee_game_platform",
  "ee_iced",
  "ee_lobby_api",
  "ee_lobby_client",
@@ -1293,11 +1293,18 @@ dependencies = [
  "iced_test",
  "iced_tiny_skia",
  "iced_widget",
- "libc",
  "parking_lot",
  "serde",
  "serde_json",
  "time",
+]
+
+[[package]]
+name = "ee_game_platform"
+version = "0.1.0"
+dependencies = [
+ "backtrace",
+ "libc",
  "windows-sys 0.61.2",
 ]
 
