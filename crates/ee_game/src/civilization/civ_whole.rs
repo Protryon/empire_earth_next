@@ -1280,7 +1280,7 @@ pub(super) fn format_label(format: &[u8], value: LabelValue<'_>) -> Vec<u8> {
     let mut bytes = match value {
         LabelValue::Percent(n) => crate::editor::editor_tabsx::c_float_text(format, f64::from(n)),
         LabelValue::FileName(name) => {
-            let name = name.split(|&b| b == 0).next().unwrap_or_default();
+            let name = ee_base::ustring::until_nul(name);
             c_format(format, &[EeScreensSeltArg::Text(name)])
         }
     };

@@ -261,7 +261,7 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
                 let mut spec = TempSpec::new();
                 spec.0.basic_init();
                 spec.0.init(&r.volume.0, &r.directory.0);
-                r.archives[k].name_member(&mut spec.0, &lowered_text.0);
+                r.archives[k].name_member(&mut spec.0, lowered_text.0.bytes());
                 let _ = write!(out, " {} {} {}", file.length(), digest(file.contents()) as i32, r.spec_text(&spec.0));
             }
             out

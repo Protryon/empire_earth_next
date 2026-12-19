@@ -1,4 +1,4 @@
-//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s sections, events
+//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s events
 //! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::real`), the platform layer, and `ee_base` fs/error/util.
 //! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
 
@@ -15,29 +15,23 @@ pub use ee_base::fs::spec::read_plat_file;
 #[cfg(not(test))]
 pub use ee_base::plat_core::time::sleep;
 
-/// The Thread System's objects as the sound objects hold them: std-backed sections, events and threads.
+/// The manager and conductor own their locks. Node pool calls can retain a shared lock across cleanup.
+/// Tests trace guard lifetimes while acquiring the same reentrant mutex.
+#[cfg(not(test))]
+pub(crate) type Section = parking_lot::ReentrantMutex<()>;
+
+/// The scheduler owns the sound events and threads.
 #[cfg(not(test))]
 mod threads {
     use super::WaitAny;
-    use ee_base::ts::{self, MessageThread, ReentrantMutex, SCHEDULER};
+    use ee_base::ts::{self, MessageThread, SCHEDULER};
     use std::sync::Arc;
 
-    /// A `TSCriticalSection`.
-    pub(crate) type Section = Arc<ReentrantMutex>;
     /// A `TSEvent`.
     pub(crate) type Event = Arc<ts::Event>;
     /// A `TSThread` (registered with the scheduler).
     pub(crate) type Thread = Arc<MessageThread>;
 
-    pub(crate) fn section_new() -> Section {
-        Arc::new(ReentrantMutex::new())
-    }
-    /// `DestroyCriticalSection`: the section goes with its last holder.
-    pub(crate) fn section_free(_section: &Section) {}
-    pub(crate) fn locked<R>(section: &Section, f: impl FnOnce() -> R) -> R {
-        let _guard = section.lock();
-        f()
-    }
     pub(crate) fn event_new(manual: bool) -> Event {
         Arc::new(ts::Event::new(manual))
     }
@@ -147,9 +141,8 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete, ee_soundcpp_find_file,
     ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference, ee_soundcpp_path_reference,
     ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new, event_set, event_wait,
-    event_wait_any, first_module, general_midi_set, load_spim, locked, module_is_valid, module_unload, next_module,
-    read_plat_file, section_free, section_new, sleep, thread_free, thread_set_name, thread_spawn, Event, Section,
-    Thread,
+    event_wait_any, first_module, general_midi_set, load_spim, module_is_valid, module_unload, next_module,
+    read_plat_file, sleep, thread_free, thread_set_name, thread_spawn, Event, Section, Thread,
 };
 
 /// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).

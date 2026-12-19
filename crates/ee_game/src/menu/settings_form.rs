@@ -424,11 +424,6 @@ fn split_list(list: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// The texts of a C string field (up to its first 0).
-fn c_text(text: &[u8]) -> &[u8] {
-    &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())]
-}
-
 fn music_off<H: SettingsActions>(host: &mut H, sim_world: &mut ee_sim::World) {
     host.set_conductor_enabled(false, sim_world);
     host.ui_music_volume(0.0);
@@ -557,7 +552,7 @@ fn port_show_audio<H: SettingsHost>(
         }
     }
     let device = host.text(EE_SCREENS_TEXT_AUDIO_DEVICE, defaults as u32, sim_world);
-    let device = c_text(&device);
+    let device = ee_base::ustring::until_nul(&device);
     let selection = {
         let s = lock(state);
         s.output_devices.iter().rposition(|d| d.as_slice() == device).map_or(0, |i| i as u32 + 1)

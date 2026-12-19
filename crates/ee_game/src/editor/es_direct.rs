@@ -10,7 +10,7 @@ use crate::ui_host::game_cpp::{IntroFlag, PlayerInformation};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::FileHandle;
-use ee_base::ustring::UWideString;
+use ee_base::ustring::{save_wide_text, until_nul};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals::{get, set};
@@ -524,7 +524,7 @@ pub fn lp_set_name(p: usize, name: EeScreensShimText) {
 
 /// `EEShimOut(out, GOP(p)->mName)`.
 pub fn lp_name(p: usize, out: EeScreensShimOut) {
-    out.0.extend(wstr::bytes(gobj::opt_player_name(p)));
+    str_direct::out_wide(out, gobj::opt_player_name(p));
 }
 
 /// `gWorld.GetLobbyOptions().mPlayers[slot].mName = EEShimText(name)`.
@@ -694,8 +694,7 @@ pub fn rc_campaign_update_checksum(sim_world: &mut ee_sim::World) {
 
 /// `EECampaignFormManager::GetBuiltInCampaign(EEShimText(text))`.
 pub fn cem_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    let name = str_direct::shim_c_text(text);
-    crate::campaign::built_in_campaign(name.split(|&b| b == 0).next().unwrap_or(&[]), sim_world) as u32
+    crate::campaign::built_in_campaign(until_nul(text.bytes()), sim_world) as u32
 }
 
 pub fn tp_campaign_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
@@ -862,11 +861,6 @@ pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
 
 // ---- the settings' and the globals' strings set from a text
 
-/// `ustring = UString(text)` (the temporary made, assigned, freed).
-fn assign_ustring_from_shim(target: gobj::LoadName, text: EeScreensShimText) {
-    target.assign(&ee_base::ustring::UString::from_bytes(text.bytes()));
-}
-
 /// `gPlayerName = EEShimText(text)`.
 pub fn tp_player(text: EeScreensShimText) {
     str_direct::assign_wide_text(settings_member(gobj::SET_PLAYER_NAME), text);
@@ -879,8 +873,7 @@ pub fn tp_rasterizer_setting(text: EeScreensShimText) {
 
 /// `snprintf(settings.mAudioDevice, sizeof, "%s", text)`: the text cut to 127 bytes and terminated.
 pub fn tp_audio_device(text: EeScreensShimText) {
-    let text = str_direct::shim_c_text(text);
-    let bytes = &text[..text.len().saturating_sub(1)];
+    let bytes = until_nul(text.bytes());
     records::with_settings_mut(|s| {
         let device = &mut s.mAudioDevice;
         let n = bytes.len().min(device.len() - 1);
@@ -893,12 +886,12 @@ pub fn tp_audio_device(text: EeScreensShimText) {
 
 /// `gGamePreferences.mSettings.SetLoadSavedGameName(EEShimString(text))`: `mLastGameFile = UString(text)`.
 pub fn tp_load_saved_name(text: EeScreensShimText) {
-    assign_ustring_from_shim(gobj::LoadName::SavedGame, text);
+    gobj::LoadName::SavedGame.assign_bytes(text.bytes());
 }
 
 /// `SetLoadScenarioName(EEShimString(text))`: `mLastScenarioFile = UString(text)`.
 pub fn tp_load_scenario_name(text: EeScreensShimText) {
-    assign_ustring_from_shim(gobj::LoadName::Scenario, text);
+    gobj::LoadName::Scenario.assign_bytes(text.bytes());
 }
 
 pub fn rc_save_send(sim_world: &mut ee_sim::World) {
@@ -925,7 +918,7 @@ pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_
 
 /// `EEShimOut(out, UWideString(GOPT(options)->mMapType))` (the copy's text is the string's).
 pub fn gt_map_type(options: usize, out: EeScreensShimOut) {
-    out.0.extend(wstr::bytes(options + gobj::OPT_MAP_TYPE));
+    str_direct::out_wide(out, options + gobj::OPT_MAP_TYPE);
 }
 
 // ---- the display devices (LLE/UI round 11: the list is Rust's, gamecpp utilities.rs `display_list`; the C++
@@ -1260,9 +1253,7 @@ pub fn cl_read_ulong(mut file: FileHandle, value: crate::ui_host::game_cpp::EeSc
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(mut file: FileHandle) -> i32 {
-    crate::gamecpp::wstr::with_handle(str_direct::scratch(S::kScratchChatLogString), |value| {
-        value.load(&mut file).code()
-    })
+    str_direct::read_chat_line(&mut file).code()
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
@@ -1277,7 +1268,7 @@ pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
 
 /// `EEShimText(text).Save(file)`.
 pub fn cl_write_string(mut file: FileHandle, text: EeScreensShimText) -> i32 {
-    UWideString::from_bytes(text.bytes()).save(&mut file).code()
+    save_wide_text(&mut file, text.bytes()).code()
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
@@ -1344,9 +1335,15 @@ pub fn send_change_formation(formation: &ee_sim::formations::units::Formation) {
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
 fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::OwnedMessage {
     let cts = net::global().get(EeNetCommsField::CtsProcessed) as i64;
-    let name = str_direct::shim_c_text(name);
-    let values =
-        [V::integer(0), V::integer(post), V::integer(cts), now(), V::integer(0), V::integer(0), V::string(&name)];
+    let values = [
+        V::integer(0),
+        V::integer(post),
+        V::integer(cts),
+        now(),
+        V::integer(0),
+        V::integer(0),
+        V::string(name.bytes()),
+    ];
     ee_net::net::server::OwnedMessage::new(
         new_record(M::kMessageLoadOrSaveGame as u8, &values),
         crate::lle::nemsg::release,
@@ -1384,12 +1381,12 @@ pub fn sc_send_start_loading(flag: u8, time: i32) {
 }
 
 pub fn tp_ch_chat(text: EeScreensShimText) {
-    send_record(M::kMessageInGameChat, &[V::string(&str_direct::shim_c_text(text))]);
+    send_record(M::kMessageInGameChat, &[V::string(text.bytes())]);
 }
 
 pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     let v = long(i64::from(value));
-    send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, V::string(&str_direct::shim_c_text(text))]);
+    send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, V::string(text.bytes())]);
 }
 
 /// `(UIManager*)gUIManager`.
@@ -1461,12 +1458,12 @@ fn settings_member(offset: usize) -> usize {
 
 /// `EEShimOut(out, gGamePreferences.mSettings.mLastAutoSave)`.
 pub fn last_auto_save(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(settings_member(gobj::SET_LAST_AUTO_SAVE)));
+    str_direct::out_wide(o, settings_member(gobj::SET_LAST_AUTO_SAVE));
 }
 
 /// `EEShimOut(out, gGamePreferences.mSettings.mLastQuickSave)`.
 pub fn last_quick_save(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(settings_member(gobj::SET_LAST_QUICK_SAVE)));
+    str_direct::out_wide(o, settings_member(gobj::SET_LAST_QUICK_SAVE));
 }
 
 /// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.

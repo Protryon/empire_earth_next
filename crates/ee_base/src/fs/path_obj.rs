@@ -45,7 +45,7 @@ impl FoundFile {
 }
 
 /// Name a member before transferring the spec and contents to the returned file.
-pub(super) fn new_archive_member(archive: &ArchiveFile, name: &UString, member: MemoryBuffer) -> FoundFile {
+pub(super) fn new_archive_member(archive: &ArchiveFile, name: &[u8], member: MemoryBuffer) -> FoundFile {
     let mut spec = TempSpec::startup();
     archive.name_member(&mut spec.0, name);
     FoundFile(MemoryFile::with_spec(spec, member).into_spec())
@@ -146,96 +146,28 @@ impl FsPath {
     /// memory file named after its archive), and its directory in `out_directory`; kErrorNotFound when neither has
     /// it.
     pub fn find_file(&self, name: &UString, out_directory: &mut FileSpec) -> Result<FoundFile> {
-        self.lookup(name, out_directory)
+        path_find(&self.directories, &self.archives, name.bytes(), Some(out_directory)).map(FoundFile)
     }
 
     pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile> {
-        let name = crate::ustring::UString::from_bytes(name);
-        self.lookup(&name, &mut TempSpec::startup().0)
+        path_find(&self.directories, &self.archives, name, None).map(FoundFile)
     }
 
-    fn lookup(&self, name: &UString, out_directory: &mut FileSpec) -> Result<FoundFile> {
-        let mut file = TempSpec::startup();
-        let mut member: Option<MemoryBuffer> = None;
-        let mut archive = 0usize;
-        path_find(
-            &self.directories,
-            &self.archives,
-            name,
-            &mut file.0,
-            out_directory,
-            &mut member,
-            &mut archive,
-            &startup_volume(),
-            &startup_directory(),
-        )?;
-        if let Some(member) = member {
-            let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
-            lowered.change_case(false);
-            Ok(new_archive_member(&self.archives[archive], &lowered, member))
-        } else {
-            Ok(FoundFile(TempSpec::clone_from(&file.0)))
-        }
-    }
-
-    /// `FindFile(inName)`: whether the path has the file (the found file deleted).
     pub fn has_file(&self, name: &UString) -> bool {
-        let mut directory = TempSpec::startup();
-        let mut file = TempSpec::startup();
-        let mut member: Option<MemoryBuffer> = None;
-        let mut archive = 0usize;
-        path_find(
-            &self.directories,
-            &self.archives,
-            name,
-            &mut file.0,
-            &mut directory.0,
-            &mut member,
-            &mut archive,
-            &startup_volume(),
-            &startup_directory(),
-        )
-        .is_ok()
+        self.has_file_bytes(name.bytes())
     }
 
-    /// `FindFile(inName)` taking a Rust byte slice.
     pub fn has_file_bytes(&self, name: &[u8]) -> bool {
-        let text = crate::ustring::UString::from_bytes(name);
-        self.has_file(&text)
+        self.find_owned(name).is_ok()
     }
 
     /// `GetFileArchiveStatus(inName, outArchived)`: false when the path lacks the file; else whether it was found in
     /// an archive (its volume, directory and file differ from the directory's it was found in).
     pub fn archive_status(&self, name: &UString, archived: &mut bool) -> bool {
         let mut directory = TempSpec::startup();
-        let mut file = TempSpec::startup();
-        let mut member: Option<MemoryBuffer> = None;
-        let mut archive = 0usize;
-        if path_find(
-            &self.directories,
-            &self.archives,
-            name,
-            &mut file.0,
-            &mut directory.0,
-            &mut member,
-            &mut archive,
-            &startup_volume(),
-            &startup_directory(),
-        )
-        .is_err()
-        {
-            return false;
-        }
+        let Ok(mut found) = self.find_file(name, &mut directory.0) else { return false };
         let d = &directory.0;
-        let mut mem_spec = TempSpec::startup();
-        let f = if member.is_some() {
-            let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
-            lowered.change_case(false);
-            self.archives[archive].name_member(&mut mem_spec.0, &lowered);
-            &mem_spec.0
-        } else {
-            &file.0
-        };
+        let f = found.spec_mut();
         *archived = !(ustring_compare(f.volume.bytes(), d.volume.bytes()) == 0
             && ustring_compare(f.directory.bytes(), d.directory.bytes()) == 0
             && ustring_compare(f.file.bytes(), d.file.bytes()) == 0);

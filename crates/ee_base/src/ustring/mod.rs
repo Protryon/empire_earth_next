@@ -28,6 +28,7 @@ mod handle;
 mod record;
 mod wide;
 
+pub use fileio::{load_wide_text, save_wide_text};
 pub use handle::*;
 #[cfg(test)]
 use record::set_default_allocation;
@@ -36,6 +37,11 @@ pub use record::{compare, compare_count, CopySpan};
 #[cfg(test)]
 use wide::set_wide_default_allocation;
 use wide::WideRecord;
+
+/// Borrow the prefix before the first NUL, or the entire slice if unterminated.
+pub fn until_nul(bytes: &[u8]) -> &[u8] {
+    std::ffi::CStr::from_bytes_until_nul(bytes).map_or(bytes, std::ffi::CStr::to_bytes)
+}
 
 /// `strncmp(a, b, n) == 0` over strings whose bytes past their slices read as the terminator.
 fn strneq(a: &[u8], b: &[u8], n: u32) -> bool {

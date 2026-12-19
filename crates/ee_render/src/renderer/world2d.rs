@@ -3,6 +3,8 @@
 //!
 //! Built on the CPU each frame and tested without a device; drawn by [`super::world2d_pass::World2dPass`].
 
+use glam::{Vec2, Vec4};
+
 use super::frame::{Rect, Rgba};
 use super::models::Compare;
 use super::textures::TextureId;
@@ -92,10 +94,10 @@ impl World2dLine {
             (false, false) => None,
             (start_kept, _) => {
                 let t = (bound - a0) / (a1 - a0);
-                let lerp2 = |p: [f32; 2], q: [f32; 2]| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-                let lerp = |p: f32, q: f32| p + (q - p) * t;
-                let (sc, ec) = (self.start_color, self.end_color);
-                let cut = Rgba::new(lerp(sc.r, ec.r), lerp(sc.g, ec.g), lerp(sc.b, ec.b), lerp(sc.a, ec.a));
+                let lerp2 = |p: [f32; 2], q: [f32; 2]| Vec2::from(p).lerp(Vec2::from(q), t).to_array();
+                let channels = |c: Rgba| Vec4::new(c.r, c.g, c.b, c.a);
+                let [r, g, b, a] = channels(self.start_color).lerp(channels(self.end_color), t).to_array();
+                let cut = Rgba::new(r, g, b, a);
                 let (point, uv) = (lerp2(self.start, self.end), lerp2(self.uv_start, self.uv_end));
                 Some(if start_kept {
                     World2dLine { end: point, end_color: cut, uv_end: uv, ..*self }

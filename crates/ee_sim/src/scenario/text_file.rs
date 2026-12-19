@@ -57,9 +57,7 @@ impl<'a> Transfer<'a> {
     }
 }
 
-fn before_nul(bytes: &[u8]) -> &[u8] {
-    bytes.split(|&b| b == 0).next().unwrap_or_default()
-}
+use ee_base::ustring::until_nul as before_nul;
 
 impl ValidationError {
     pub fn details(&self) -> (u16, ErrorArgs<'_>) {

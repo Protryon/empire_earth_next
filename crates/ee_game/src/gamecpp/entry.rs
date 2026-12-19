@@ -342,9 +342,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     full.extend_from_slice(name_c.to_bytes());
     // the found file's name (the file itself is not kept)
     let (opened, file_bytes) = {
-        let fs_name = ee_base::ustring::UString::from_bytes(&full);
-        let mut dir = TempSpec::startup();
-        match super::startup::with_data_path(|path| path.find_file(&fs_name, &mut dir.0)) {
+        match super::startup::with_data_path(|path| path.find_owned(&full)) {
             Some(Ok(mut found)) => (ENTRY_OK, found.spec_mut().file.bytes().to_vec()),
             Some(Err(error)) => (error.code() as i64, Vec::new()),
             None => (ee_base::fs::Error::NotFound.code() as i64, Vec::new()),

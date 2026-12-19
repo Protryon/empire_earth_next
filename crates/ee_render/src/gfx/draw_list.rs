@@ -1015,10 +1015,7 @@ fn fog_fade(fog: &FogAttributes, camera_inverse: &GeTransformation, location: &G
     }
 }
 
-/// Preserve the old C string boundary for embedded NULs without allocating a terminated copy.
-fn visible_text(text: &[u8]) -> &[u8] {
-    text.split(|&byte| byte == 0).next().unwrap_or_default()
-}
+use ee_base::ustring::until_nul as visible_text;
 
 /// `f` on the renderer's tables in the held system.
 fn live<R>(system: &mut System, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {

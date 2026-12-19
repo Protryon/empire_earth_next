@@ -9,6 +9,7 @@ publish.workspace = true
 crate-type = ["rlib"]
 
 [dependencies]
+parking_lot = { version = "0.12", features = ["arc_lock"] }
 ee_base = { path = "../ee_base" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 # relay_host (the lockstep's sockets over the lobby relay) and src/lobby (the Internet lobby service)

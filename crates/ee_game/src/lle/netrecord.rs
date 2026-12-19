@@ -39,7 +39,7 @@ pub(super) fn release(id: usize) {
 }
 
 fn text(bytes: &[u8]) -> Vec<u8> {
-    bytes.split(|&byte| byte == 0).next().unwrap_or_default().to_vec()
+    ee_base::ustring::until_nul(bytes).to_vec()
 }
 
 impl EeNeRecordObj {

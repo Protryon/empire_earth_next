@@ -238,7 +238,7 @@ impl WorldForm {
     pub(crate) fn set_music(&self, bytes: &[u8]) {
         let mut view = self.view.lock().unwrap();
         view.music.clear();
-        view.music.extend_from_slice(bytes.split(|&b| b == 0).next().unwrap_or_default());
+        view.music.extend_from_slice(ee_base::ustring::until_nul(bytes));
     }
 
     pub(crate) fn activation_music(&self) -> Vec<u8> {

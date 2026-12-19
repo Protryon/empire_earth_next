@@ -268,7 +268,8 @@ impl EeSoundManager {
     }
 
     fn locked<R>(&self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> R {
-        sys::locked(&self.lock, || self.run(f))
+        let _guard = self.lock.lock();
+        self.run(f)
     }
 }
 
@@ -290,7 +291,7 @@ fn create(path: SoundPath, mixer: Option<MixerId>, category_count: u32, channel_
     let channels =
         if channel_count != 0 { channel_count } else { spim(mixer).get_channel_count.expect("SPIMGetChannelCount")() };
     let state = SoundManager::new(category_count, channels);
-    let lock = sys::section_new();
+    let lock = sys::Section::default();
     let finished = sys::event_new(true);
     let exit = sys::event_new(true);
     let mgr = Arc::new(EeSoundManager {
@@ -345,7 +346,8 @@ fn destroy(m: SoundManagerId) {
     }
     sys::event_free(&me.finished);
     sys::event_free(&me.exit);
-    sys::section_free(&me.lock);
+    #[cfg(test)]
+    me.lock.record_destroy();
     me.run(|s, h| s.destroy(h));
     #[cfg(test)]
     let path = *me.path.lock().unwrap();
@@ -435,8 +437,10 @@ impl SoundManagerId {
     }
 
     /// The manager's lock alone, around a node-only call (`None`: no such manager).
-    fn node_locked<R>(self, f: impl FnOnce() -> R) -> Option<R> {
-        self.get().map(|me| sys::locked(&me.lock, f))
+    pub(super) fn node_locked<R>(self, f: impl FnOnce() -> R) -> Option<R> {
+        let me = self.get()?;
+        let _guard = me.lock.lock();
+        Some(f())
     }
 
     /// The manager's mixer plug-in (`None`: no such manager).
@@ -656,12 +660,6 @@ impl SoundManagerId {
     /// `StopAllOneShotSounds`.
     pub fn stop_all_one_shots(self) {
         self.locked(|s, h| s.stop_all_one_shots(h));
-    }
-
-    /// `GetCriticalSection` (a `TSCriticalSection` handle).
-    #[cfg(test)]
-    pub(crate) fn critical_section(self) -> Option<sys::Section> {
-        self.get().map(|me| me.lock.clone())
     }
 
     /// `GetIsMuted` (read by the scavenger's pass).

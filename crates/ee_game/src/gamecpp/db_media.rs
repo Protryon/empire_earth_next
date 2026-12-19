@@ -21,7 +21,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, terrains, Animal};
-use ee_data::media::{self, MediaLock, MediaUse};
+use ee_data::media::{self, MediaUse};
 use ee_data::tables::{
     animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
@@ -158,28 +158,10 @@ pub(super) fn read_records(
     result
 }
 
-/// The terrains' and buttons' lock (was EEDataTextFile.cpp's `sDatabaseLock`).
-static TABLES_LOCK: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
+/// Terrain and button callbacks can reenter the database on the loading thread.
+static TABLES_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
 
-/// The tables' lock as the use count's lock.
-struct TablesLock;
-
-impl MediaLock for TablesLock {
-    fn enter(&self) {
-        TABLES_LOCK.enter();
-    }
-    fn leave(&self) {
-        TABLES_LOCK.leave();
-    }
-    fn sleep(&self) {
-        ee_base::plat_core::time::sleep(1);
-    }
-}
-
-/// Stop at the first NUL in a database texture name.
-fn before_nul(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())]
-}
+use ee_base::ustring::until_nul as before_nul;
 
 /// fprintf(file, "%s", text) on a media dump file (its stream).
 fn print(file: FileHandle, text: &[u8], sim_world: &mut ee_sim::World) {
@@ -543,7 +525,6 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
         return;
     };
     with_terrain(t, |terrain| {
-        let lock = TablesLock;
         let usage = &terrain.usage;
         let id = TextureSetId(terrain.members.mTextureSetID.load(Ordering::Relaxed) as u32);
         if load {
@@ -556,7 +537,7 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
                     attach(t, set);
                 }
             };
-            let Ok(()) = media::acquire(usage, &lock, load_step, after, false);
+            let Ok(()) = media::acquire(usage, &TABLES_LOCK, load_step, after, false);
         } else {
             let unload = || {
                 let f = terrain.fields;
@@ -573,7 +554,7 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
                 }
                 true
             };
-            media::release(usage, &lock, unload);
+            media::release(usage, &TABLES_LOCK, unload);
         }
     })
 }
@@ -581,14 +562,13 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
 /// EETerrainTable::AttachTextures: the loaded textures (columns mirrored) into a texture set, once any load is done.
 pub fn terrain_attach(t: TerrainIndex, texture_set: &mut TerrainTextureSet) {
     with_terrain(t, |terrain| {
-        let lock = TablesLock;
         let usage = &terrain.usage;
         let attach_step = || {
             if use_count(usage) > 0 {
                 attach(t, texture_set);
             }
         };
-        media::locked(usage, &lock, attach_step);
+        media::locked(usage, &TABLES_LOCK, attach_step);
     })
 }
 
@@ -789,11 +769,11 @@ impl ee_data::db_tables::Button for EeGameButton {
     }
 
     fn load_media(&self, load: bool) -> i32 {
-        let lock = TablesLock;
         if load {
-            media::acquire(&self.usage, &lock, || button_load_texture(self), || {}, true).map_or(DB_NO_TEXTURE, |()| 0)
+            media::acquire(&self.usage, &TABLES_LOCK, || button_load_texture(self), || {}, true)
+                .map_or(DB_NO_TEXTURE, |()| 0)
         } else {
-            media::release(&self.usage, &lock, || {
+            media::release(&self.usage, &TABLES_LOCK, || {
                 let held = self.texture.lock().unwrap_or_else(|e| e.into_inner()).take();
                 if let Some(texture) = held {
                     tex_dereference(texture);
@@ -856,7 +836,7 @@ pub fn button_reload() -> i32 {
         use_texture_pack: true,
     };
     let mut result = DB_OK;
-    TABLES_LOCK.enter();
+    let _guard = TABLES_LOCK.lock();
     description.pixel_depth = pixel_depth();
     description.create_mipmaps = false;
     description.num_mip_levels_to_drop = button_mip_drop();
@@ -869,7 +849,6 @@ pub fn button_reload() -> i32 {
             result = super::texture_manager::reload(row.name(), &description) as i64;
         }
     }
-    TABLES_LOCK.leave();
     result as i32
 }
 
@@ -1042,13 +1021,7 @@ mod tests {
             runs += 1;
             Err(7)
         };
-        struct NoLock;
-        impl MediaLock for NoLock {
-            fn enter(&self) {}
-            fn leave(&self) {}
-            fn sleep(&self) {}
-        }
-        assert_eq!(media::acquire(&usage, &NoLock, load, || {}, true), Err(7));
+        assert_eq!(media::acquire(&usage, &parking_lot::ReentrantMutex::new(()), load, || {}, true), Err(7));
         assert_eq!((runs, usage.count()), (1, 0));
     }
 

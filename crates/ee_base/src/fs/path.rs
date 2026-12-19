@@ -7,47 +7,53 @@ use std::ffi::{CStr, CString};
 
 use crate::fs::archive_obj::ArchiveFile;
 use crate::fs::error::{Error, Result};
-use crate::fs::memfile::MemoryBuffer;
-use crate::fs::spec::{FileSpec, TempSpec};
+use crate::fs::spec::{startup_directory, startup_volume, FileSpec, TempSpec};
+use crate::plat_core::utf8;
 
-/// `FindFile(name, outFile, outDirectory)`'s search: the directories in order (each searched by a copy of its spec,
-/// so no search handle is shared between threads), then the archives (the name lower-cased). A file found in a
-/// directory is left in `found` and in `out_directory`; a member found in archive `*out_archive` is handed back in
-/// `*out_member` and `out_directory` becomes that archive's file. `NotFound` when neither has it.
-#[allow(clippy::too_many_arguments)]
+/// Search a private copy of each directory before trying the archives.
+/// The returned file owns its name and any decompressed member bytes.
 pub fn path_find(
     directories: &[TempSpec],
     archives: &[Box<ArchiveFile>],
-    name: &UString,
-    found: &mut FileSpec,
-    out_directory: &mut FileSpec,
-    out_member: &mut Option<MemoryBuffer>,
-    out_archive: &mut usize,
-    startup_volume: &UString,
-    startup_directory: &UString,
-) -> Result<()> {
-    let Ok(pattern) = CString::new(name.bytes()) else {
-        return Err(Error::NotFound);
-    };
-    for d in directories {
-        let mut directory = TempSpec::clone_from(&d.0);
-        if directory.0.first_file(&pattern, found, startup_volume, startup_directory).is_ok() {
-            out_directory.assign(found);
-            directory.0.close_search();
-            return Ok(());
+    name: &[u8],
+    out_directory: Option<&mut FileSpec>,
+) -> Result<TempSpec> {
+    let name = crate::ustring::until_nul(name);
+    if !directories.is_empty() {
+        let pattern = CString::new(name).map_err(|_| Error::NotFound)?;
+        let mut found = TempSpec::startup();
+        let volume = startup_volume();
+        let root = startup_directory();
+        for d in directories {
+            let mut directory = TempSpec::clone_from(&d.0);
+            if directory.0.first_file(&pattern, &mut found.0, &volume, &root).is_ok() {
+                if let Some(out) = out_directory {
+                    out.assign(&found.0);
+                }
+                directory.0.close_search();
+                return Ok(found);
+            }
         }
     }
-    let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
-    lowered.change_case(false);
-    for (i, archive) in archives.iter().enumerate() {
-        if let Some((member, Ok(()))) = archive.find_member(lowered.bytes()) {
-            out_directory.assign(archive.archive_file());
-            *out_member = Some(member);
-            *out_archive = i;
-            return Ok(());
+    if !archives.is_empty() {
+        let lowered = archive_key(name);
+        for archive in archives {
+            if let Some((member, Ok(()))) = archive.find_member(&lowered) {
+                if let Some(out) = out_directory {
+                    out.assign(archive.archive_file());
+                }
+                return Ok(super::path_obj::new_archive_member(archive, &lowered, member).into_spec());
+            }
         }
     }
     Err(Error::NotFound)
+}
+
+/// Preserve the original fixed-width case conversion for legacy and invalid bytes.
+pub(super) fn archive_key(name: &[u8]) -> Vec<u8> {
+    let mut key = crate::ustring::until_nul(name).to_vec();
+    utf8::map_in_place(&mut key, utf8::fold);
+    key
 }
 
 /// `ListFiles`' walk of the directories: every match of `pattern` in each directory, named relative to it, handed

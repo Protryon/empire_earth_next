@@ -610,8 +610,8 @@ fn replay(lines: Vec<String>) {
                         } as i32 as i64
                     }
                     "locksct" => {
-                        s.lock_send_communications_tick();
-                        s.unlock_send_communications_tick();
+                        let _tick = s.lock_send_communications_tick();
+                        s.with_communications_tick(|| ());
                     }
                     "slot" => {
                         if w[2] == "1" {

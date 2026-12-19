@@ -92,7 +92,7 @@ impl GameMessage {
     }
 
     fn assign_text(&mut self, bytes: &[u8]) {
-        self.string = Arc::from(bytes.split(|&b| b == 0).next().unwrap_or_default());
+        self.string = Arc::from(ee_base::ustring::until_nul(bytes));
     }
 }
 

@@ -122,10 +122,12 @@ pub enum Lock {
 
 /// One recursive section per lock domain. Allocate on first use, after
 /// releasing the world borrow. Outstanding guards own their section.
+type UpgradeGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, ()>;
+
 #[derive(Default)]
 pub(crate) struct UpgradeLocks {
-    database: OnceLock<Arc<ee_base::ts::ReentrantMutex>>,
-    buttons: OnceLock<Arc<ee_base::ts::ReentrantMutex>>,
+    database: OnceLock<Arc<parking_lot::ReentrantMutex<()>>>,
+    buttons: OnceLock<Arc<parking_lot::ReentrantMutex<()>>>,
 }
 impl std::fmt::Debug for UpgradeLocks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -136,7 +138,7 @@ impl std::fmt::Debug for UpgradeLocks {
     }
 }
 impl UpgradeLocks {
-    fn enter(&self, lock: Lock) -> ee_base::ts::ReentrantArcGuard {
+    fn enter(&self, lock: Lock) -> UpgradeGuard {
         match lock {
             Lock::Database => &self.database,
             Lock::Upgrade => &self.buttons,
@@ -838,7 +840,7 @@ struct MediaJob {
     locks: Arc<UpgradeLocks>,
     domain: Option<LoadKind>,
     signal: Option<Arc<Completion>>,
-    guard: Option<ee_base::ts::ReentrantArcGuard>,
+    guard: Option<UpgradeGuard>,
 }
 
 impl MediaJob {

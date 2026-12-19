@@ -24,7 +24,7 @@ impl ClassRow {
 
     /// Match the class name copy's NUL termination and UTF-8 substitution.
     fn script_name(&self) -> std::borrow::Cow<'_, str> {
-        let bytes = self.script().split(|&b| b == 0).next().unwrap_or_default();
+        let bytes = ee_base::ustring::until_nul(self.script());
         String::from_utf8_lossy(bytes)
     }
 

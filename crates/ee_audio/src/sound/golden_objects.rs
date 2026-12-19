@@ -6,7 +6,7 @@
 //!
 //! `EE_SOUND_OBJECTS_GOLDEN=<file> cargo test -p ee_audio --lib golden_objects -- --nocapture` replays a long run.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -33,7 +33,6 @@ struct World {
     wait_script: Vec<i32>,
     last_thread: Option<Arc<dyn Fn() + Send + Sync + 'static>>,
     precision: u32,
-    sections: Vec<Option<TsSection>>,
     events: Vec<Option<TsEvent>>,
     threads: Vec<Option<TsThread>>,
     specs: Vec<Option<Vec<u8>>>,
@@ -96,10 +95,6 @@ fn bits(f: f32) -> String {
 }
 
 // ---- the Thread System
-struct TsSection {
-    id: i32,
-    depth: i32,
-}
 struct TsEvent {
     id: i32,
 }
@@ -123,9 +118,9 @@ pub(crate) mod fakes {
         dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete,
         ee_soundcpp_find_file, ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference,
         ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new,
-        event_set, event_wait, event_wait_any, first_module, general_midi_set, load_spim, locked, module_is_valid,
-        module_unload, next_module, read_plat_file, section_free, section_new, sleep, thread_free, thread_set_name,
-        thread_spawn, Event, Section, Thread,
+        event_set, event_wait, event_wait_any, first_module, general_midi_set, load_spim, module_is_valid,
+        module_unload, next_module, read_plat_file, sleep, thread_free, thread_set_name, thread_spawn, Event, Section,
+        Thread,
     };
 }
 
@@ -133,44 +128,67 @@ pub(crate) mod fakes {
 pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
 /// The fakes' Thread System objects: indexes into the world's tables (1-based).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Section(usize);
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Event(usize);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Thread(usize);
 
-pub(crate) fn section_new() -> Section {
-    let id = next_ts();
-    t(format!("cs+{id}"));
-    Section(w(|w| alloc(&mut w.sections, TsSection { id, depth: 0 })))
+/// Trace lock lifetimes around real acquisitions. The replay records the original
+/// destroy call even when another reader still owns a reference to the lock.
+pub(crate) struct Section {
+    id: i32,
+    depth: parking_lot::ReentrantMutex<Cell<i32>>,
 }
-pub(crate) fn section_free(s: &Section) {
-    if let Some(sec) = w(|w| w.sections.get_mut(s.0 - 1).and_then(Option::take)) {
-        t(format!("cs-{}/{}", sec.id, sec.depth));
+
+impl Default for Section {
+    fn default() -> Self {
+        let id = next_ts();
+        t(format!("cs+{id}"));
+        Self { id, depth: Default::default() }
     }
 }
-fn section_enter(s: &Section) {
-    let id = w(|w| {
-        let sec = w.sections[s.0 - 1].as_mut().unwrap();
-        sec.depth += 1;
-        sec.id
-    });
-    t(format!("E{id}"));
+
+impl Section {
+    pub(crate) fn lock(&self) -> SectionGuard<'_> {
+        let depth = self.depth.lock();
+        depth.set(depth.get() + 1);
+        t(format!("E{}", self.id));
+        SectionGuard { id: self.id, depth }
+    }
+
+    pub(crate) fn record_destroy(&self) {
+        t(format!("cs-{}/{}", self.id, self.depth.lock().get()));
+    }
 }
-fn section_leave(s: &Section) {
-    let id = w(|w| {
-        let sec = w.sections[s.0 - 1].as_mut().unwrap();
-        sec.depth -= 1;
-        sec.id
-    });
-    t(format!("L{id}"));
+
+pub(crate) struct SectionGuard<'a> {
+    id: i32,
+    depth: parking_lot::ReentrantMutexGuard<'a, Cell<i32>>,
 }
-pub(crate) fn locked<R>(s: &Section, f: impl FnOnce() -> R) -> R {
-    section_enter(s);
-    let r = f();
-    section_leave(s);
-    r
+
+impl Drop for SectionGuard<'_> {
+    fn drop(&mut self) {
+        self.depth.set(self.depth.get() - 1);
+        t(format!("L{}", self.id));
+    }
 }
+
+#[test]
+fn reentrant_audio_callbacks_keep_other_threads_out_until_the_last_guard_drops() {
+    let section = Section::default();
+    let available_to_worker =
+        || std::thread::scope(|scope| scope.spawn(|| section.depth.try_lock().is_some()).join().unwrap());
+    {
+        let outer = section.lock();
+        {
+            let nested = section.lock();
+            assert_eq!(nested.depth.get(), 2);
+        }
+        assert_eq!(outer.depth.get(), 1);
+        assert!(!available_to_worker());
+    }
+    assert!(available_to_worker());
+}
+
 pub(crate) fn event_new(manual: bool) -> Event {
     let id = next_ts();
     t(format!("ev+{id}{}", if manual { "m" } else { "" }));
@@ -963,7 +981,7 @@ impl Replay {
                     (Some(m), None) if which != 3 => {
                         // the C++ `SetVolume(node)`, `SetPan(node)`, `SetPitch(node)` took the lock before testing
                         // the node (the Rust calls take a node, so the driver takes it)
-                        crate::sound::sys::locked(&m.critical_section().expect("a live manager"), || ());
+                        m.node_locked(|| ()).expect("a live manager");
                         OK
                     }
                     _ => OK,
@@ -1016,8 +1034,10 @@ impl Replay {
                 format!("{r} {}", bits(m.and_then(SoundManagerId::master_volume).unwrap_or(0.0)))
             }
             "misc" => {
-                let lock = m.and_then(SoundManagerId::critical_section).is_some();
-                let av = m.and_then(SoundManagerId::available_channels).unwrap_or(0);
+                // Each live manager owns a lock, including when no channels are available.
+                let available = m.and_then(SoundManagerId::available_channels);
+                let lock = available.is_some();
+                let av = available.unwrap_or(0);
                 let delay = m.and_then(SoundManagerId::highest_timer_delay).unwrap_or(0);
                 let max = m.and_then(SoundManagerId::max_channels).unwrap_or(0);
                 let ahead = status(m, SoundManagerId::mix_ahead);

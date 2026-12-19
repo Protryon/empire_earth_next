@@ -71,9 +71,7 @@ pub fn header(category: &[u8], cost: &[u8]) -> Vec<u8> {
 
 use ee_base::plat_core::utf8;
 
-fn before_nul(text: &[u8]) -> &[u8] {
-    &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())]
-}
+use ee_base::ustring::until_nul as before_nul;
 
 fn lower(text: &[u8]) -> Vec<u8> {
     let mut b = text.to_vec();

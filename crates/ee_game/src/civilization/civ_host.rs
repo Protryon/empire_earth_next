@@ -45,10 +45,7 @@ impl Host {
     }
 }
 
-/// The text up to its first NUL (the C++ cases' `UWideString(theBytes.c_str())`).
-fn c_str(text: &[u8]) -> &[u8] {
-    text.iter().position(|&b| b == 0).map_or(text, |n| &text[..n])
-}
+use ee_base::ustring::until_nul as c_str;
 
 /// The main game form's civilization builder button (0) or the large builder alert (else) (`EECBMainButton`).
 fn main_button(which: i64) -> u32 {

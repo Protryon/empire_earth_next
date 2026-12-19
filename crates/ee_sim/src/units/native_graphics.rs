@@ -22,7 +22,7 @@ fn name<'a>(file: &mut NativeFields<'a>) -> Result<&'a [u8], &'static str> {
     let len = file.number()? as usize;
     let (bytes, rest) = file.0.split_at_checked(len).ok_or("truncated graphic name")?;
     file.0 = rest;
-    Ok(bytes.split(|&b| b == 0).next().unwrap_or_default())
+    Ok(ee_base::ustring::until_nul(bytes))
 }
 
 // Preload creates an entry for every dbsounds slot, including empty names.

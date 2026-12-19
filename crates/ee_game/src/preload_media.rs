@@ -12,7 +12,7 @@ use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::ustring::UString;
 use ee_data::db_tables::media;
-use ee_data::media::{MediaLock, MediaUse};
+use ee_data::media::MediaUse;
 use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 use ee_sim::world::environment::Environment;
@@ -57,9 +57,9 @@ fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
             0 => Ok(()),
             status => Err(status),
         };
-        ee_data::media::acquire(&row.usage, &RustMediaLock, load, || {}, false).err().unwrap_or(0)
+        ee_data::media::acquire(&row.usage, &MEDIA_LOCK, load, || {}, false).err().unwrap_or(0)
     } else {
-        ee_data::media::release(&row.usage, &RustMediaLock, || loader.unload(row));
+        ee_data::media::release(&row.usage, &MEDIA_LOCK, || loader.unload(row));
         0
     }
 }
@@ -167,7 +167,7 @@ impl EeGameMusicObject {
     fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<i32, ConductorError>) -> Result<(), ConductorError> {
         ee_data::media::acquire(
             &self.usage,
-            &RustMediaLock,
+            &MEDIA_LOCK,
             || load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)),
             || {},
             true,
@@ -181,7 +181,7 @@ impl EeGameMusicObject {
     /// The last use unloads the score; a busy conductor keeps that use for the retry.
     fn unload_with(&self, unload: impl FnOnce(i32) -> Result<(), ConductorError>) -> Result<(), ConductorError> {
         let mut result = Ok(());
-        ee_data::media::release(&self.usage, &RustMediaLock, || {
+        ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
             result = unload(self.score_id());
             if result == Err(ConductorError::Busy) {
                 return false;
@@ -359,7 +359,7 @@ pub(crate) fn print(file: FileHandle, line: &[u8]) {
     if file.is_null() {
         return;
     }
-    let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
+    let text = ee_base::ustring::until_nul(line);
     file.try_with(|f| f.spec_mut().write_stream(text));
 }
 
@@ -404,7 +404,7 @@ impl Sound {
     fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> Result<(), NoSample> {
         ee_data::media::acquire(
             &self.usage,
-            &RustMediaLock,
+            &MEDIA_LOCK,
             || self.load_sample(load).map(drop).ok_or(NoSample),
             || {},
             false,
@@ -412,7 +412,7 @@ impl Sound {
     }
 
     fn unload_with(&self, unload: impl FnOnce(u32)) {
-        ee_data::media::release(&self.usage, &RustMediaLock, || {
+        ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
             unload(self.sample());
             self.sample.store(0, Ordering::Release);
             true
@@ -503,53 +503,8 @@ fn unload_sample(id: u32) {
     }
 }
 
-/// Safe re-entrant mutex for the sounds' and songs' use-count lock (replaces `sDatabaseLock`).
-struct RecursiveLock {
-    state: std::sync::Mutex<(Option<std::thread::ThreadId>, usize)>,
-    ready: std::sync::Condvar,
-}
-
-impl RecursiveLock {
-    const fn new() -> Self {
-        Self { state: std::sync::Mutex::new((None, 0)), ready: std::sync::Condvar::new() }
-    }
-
-    fn enter(&self) {
-        let me = std::thread::current().id();
-        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        while g.0.is_some() && g.0 != Some(me) {
-            g = self.ready.wait(g).unwrap_or_else(|e| e.into_inner());
-        }
-        g.0 = Some(me);
-        g.1 += 1;
-    }
-
-    fn leave(&self) {
-        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        g.1 = g.1.saturating_sub(1);
-        if g.1 == 0 {
-            g.0 = None;
-            self.ready.notify_one();
-        }
-    }
-}
-
-static RUST_LOCK: RecursiveLock = RecursiveLock::new();
-
-/// [`RUST_LOCK`] as the use count's lock.
-struct RustMediaLock;
-
-impl MediaLock for RustMediaLock {
-    fn enter(&self) {
-        RUST_LOCK.enter();
-    }
-    fn leave(&self) {
-        RUST_LOCK.leave();
-    }
-    fn sleep(&self) {
-        lock_sleep();
-    }
-}
+/// Serializes use counts for graphics, samples and songs. Media callbacks can reenter.
+static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
 
 // ---- EEGraphicObject
 
@@ -1050,12 +1005,6 @@ pub fn load_music(file: FileHandle) -> i32 {
     }
     *catalog() = next;
     result
-}
-
-// ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
-
-fn lock_sleep() {
-    ee_base::plat_core::time::sleep(1);
 }
 
 /// The first user loads the sample.

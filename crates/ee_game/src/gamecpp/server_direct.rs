@@ -26,9 +26,7 @@ pub(crate) fn game_version() -> Vec<u8> {
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
 // Use the same platform comparisons on bounded slices.
-fn text(bytes: &[u8]) -> &[u8] {
-    bytes.split(|&byte| byte == 0).next().unwrap_or_default()
-}
+use ee_base::ustring::until_nul as text;
 
 pub(super) fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
     ee_base::plat_core::utf8::compare_folded(text(a), text(b)) == 0
@@ -168,7 +166,7 @@ pub(crate) fn ui_open_main_game_form() {
 }
 
 pub(crate) fn display_message(text: &[u8], cancel: bool, flag: bool) {
-    let text = text.split(|&b| b == 0).next().unwrap_or_default();
+    let text = ee_base::ustring::until_nul(text);
     let handler: Option<fn(&[u8])> = if cancel { Some(|_| ui_cancel_game()) } else { None };
     error_display(text, handler, flag);
 }

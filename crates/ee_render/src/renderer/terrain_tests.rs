@@ -60,6 +60,28 @@ fn the_lights_are_the_directional_ones_with_a_colour_turned_towards_the_light() 
 }
 
 #[test]
+fn lighting_preserves_the_z_first_sum_and_ignores_invalid_horizontal_water_normals() {
+    let lights = TerrainLights::gather([0.0; 3], [(LIGHT_DIRECTIONAL, [1.0; 3], [-1.0; 3])]);
+    // Adding x first would round away the 0.25 before y and z cancel.
+    assert_eq!(lights.terrain_light([0.25, -1.0e20, 1.0e20]), [0.25; 3]);
+    let water = TerrainLights::gather([0.0; 3], [(LIGHT_DIRECTIONAL, [0.25, 1.0, 0.5], [f32::NAN, 0.0, -0.5])]);
+    assert_eq!(water.water_light(), [0.125, 0.5, 0.25]);
+}
+
+#[test]
+fn row_products_match_the_scalar_accumulation_bit_for_bit() {
+    let a = [[1.0e20, -1.0e20, 0.25, 0.5], [0.125, 0.375, -5.5, 123.4], [-0.0; 4], [1.5, -7.0, 12.0, 1.0]];
+    let b = [[1.0, 2.0, -0.75, 0.0], [1.0, 3.0, 0.625, 0.0], [1.0, 4.0, 6.5, 0.0], [1.0, 0.0, -4.125, 1.0]];
+    let product = multiply(&a, &b);
+    for (row, actual) in a.iter().zip(product) {
+        for (col, value) in actual.into_iter().enumerate() {
+            let expected: f32 = (0..4).map(|i| row[i] * b[i][col]).sum();
+            assert_eq!(value.to_bits(), expected.to_bits());
+        }
+    }
+}
+
+#[test]
 fn a_rectangle_touches_the_chunks_under_it_inside_the_grid() {
     let r = PointRect { x: 60, y: 0, w: 10, h: 65 };
     assert_eq!(r.chunks((200, 200)).collect::<Vec<_>>(), [(0, 0), (1, 0), (0, 1), (1, 1)]);

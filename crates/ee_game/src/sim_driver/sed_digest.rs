@@ -2098,7 +2098,7 @@ pub fn head_of(text: &[u8], limit: usize) -> &[u8] {
 fn append_export_lines(out: &mut Vec<String>, text: &[u8]) {
     for line in text.split_inclusive(|&b| b == b'\n') {
         for chunk in line.chunks(1023) {
-            let chunk = chunk.split(|&b| b == 0).next().unwrap_or_default();
+            let chunk = ee_base::ustring::until_nul(chunk);
             let end = chunk.iter().rposition(|&b| !matches!(b, b'\n' | b'\r')).map_or(0, |i| i + 1);
             out.push(format!("  | {}", String::from_utf8_lossy(&chunk[..end])));
         }

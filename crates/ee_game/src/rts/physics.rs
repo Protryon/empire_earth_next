@@ -15,8 +15,8 @@ use crate::sim_world::WorldScope;
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
 use ee_base::time::Timer;
-use ee_base::ts::ReentrantMutex;
 use ee_base::ts::{Event, MessageThread};
+use parking_lot::ReentrantMutex;
 use std::sync::Arc;
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class. The UI and the
@@ -55,7 +55,7 @@ pub struct EeRtsPhysicsFields {
     pub mTimerTick: Slot<Event>,
     /// the ctor's timer (the game's, shared with the startup that made it)
     pub mTimer: Slot<Timer>,
-    pub mServerMessageQueueLock: Slot<ReentrantMutex>,
+    pub mServerMessageQueueLock: Slot<ReentrantMutex<()>>,
 }
 
 /// A plain value of 32 bits or fewer shared by the UI and the simulation thread: read and written whole, as the
@@ -410,7 +410,7 @@ pub fn construct<P: PhysicsPlat>(
     p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     p.event_wait(f.mThreadCreated.get().as_deref(), u32::MAX);
     p.thread_set_name(thread.as_deref(), b"Physics");
-    f.mServerMessageQueueLock.set(Some(Arc::new(ReentrantMutex::new())));
+    f.mServerMessageQueueLock.set(Some(Arc::default()));
     let made = f.mServerMessageQueueLock.is_some();
     p.verify(made, 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
 }

@@ -12,7 +12,7 @@ use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
-use ee_base::ustring::UString;
+use ee_base::ustring::until_nul;
 use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -91,10 +91,8 @@ pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
 pub(crate) fn cem_find_campaign() -> i64 {
     let mut joined = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
-    str_direct::campaign_extension(EeScreensShimOut::of(&mut joined));
-    let name = UString::from_bytes(&joined);
-    let mut directory = ee_base::fs::spec::TempSpec::startup();
-    let status = slots::with_campaign_path(0, |path| match path.find_file(&name, &mut directory.0) {
+    joined.extend_from_slice(gobj::gCampaignExtension);
+    let status = slots::with_campaign_path(0, |path| match path.find_owned(&joined) {
         Ok(found) => {
             slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle());
             0
@@ -107,14 +105,11 @@ pub(crate) fn cem_find_campaign() -> i64 {
 /// `archive->FindFile("Scenarios\\" + gU52A280 + EEShimText(text) + gScenarioExtension, kScratchCampaignEditorFile)`.
 pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> ee_base::fs::Result<()> {
     let mut joined = Vec::from(&b"Scenarios\\"[..]);
-    str_direct::scenario_prefix(EeScreensShimOut::of(&mut joined));
-    let t = shim_bytes(text);
-    let t_cut = &t[..t.iter().position(|&b| b == 0).unwrap_or(t.len())];
-    joined.extend_from_slice(t_cut);
-    str_direct::scenario_extension(EeScreensShimOut::of(&mut joined));
-    let name = UString::from_bytes(&joined);
+    joined.extend_from_slice(gobj::gU52A280);
+    joined.extend_from_slice(until_nul(text.bytes()));
+    joined.extend_from_slice(gobj::gScenarioExtension);
     crate::menu::file_archive::with(archive, |a| {
-        let (found, status) = archive_find_file(a, &name).ok_or(ee_base::fs::Error::NotFound)?;
+        let (found, status) = archive_find_file(a, &joined).ok_or(ee_base::fs::Error::NotFound)?;
         slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle());
         status
     })
@@ -197,7 +192,7 @@ pub(crate) fn options_from_last_game(sim_world: &ee_sim::World) {
 
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
 pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) {
-    (*sample.0, *id.0) = startup::load_sound(&str_direct::shim_c_text(file), false).unwrap_or(startup::NO_SOUND);
+    (*sample.0, *id.0) = startup::load_sound(file.bytes(), false).unwrap_or(startup::NO_SOUND);
 }
 
 /// `EEDeleteCommunications(gCommunications)`.
@@ -386,10 +381,7 @@ pub(crate) fn send_connection_request(name: EeScreensShimText) {
 /// `EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(host), port, payload.ptr, payload.len)`.
 pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) {
     let proto = slots::PGS_PROTOCOL.get();
-    let h = str_direct::shim_c_text(host);
-    // SAFETY: payload bytes valid for payload.len
-    let data = payload.bytes();
-    pr_send_single(proto, &h[..h.len().saturating_sub(1)], port as u16, data);
+    pr_send_single(proto, until_nul(host.bytes()), port as u16, payload.bytes());
 }
 
 fn load_protocol(slot: &slots::Handle) {
@@ -602,7 +594,7 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 
 /// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
 pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
-    let name = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchPgsFileName));
+    let name = str_direct::campaign_name();
     let err = str_direct::scratch(S::kScratchPgsError);
     crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false, sim_world) as u32
 }
@@ -1319,8 +1311,7 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
 
 pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64, sim_world: &ee_sim::World) {
     let name = crate::gamecpp::player_name(player as usize, sim_world);
-    let fmt = crate::gamecpp::wstr::bytes(str_direct::scratch(S::kScratchMFFormat));
-    let text = format_str_ulong(&fmt, &name, time as u32);
+    let text = format_str_ulong(str_direct::wonder_format(), &name, time as u32);
     call.text.assign_bytes(&text);
 }
 
@@ -1745,26 +1736,15 @@ pub(crate) fn ug_physics_post(message: u64, owner: &crate::sim_world::WorldCell)
     crate::gamecpp::msg_direct::physics_post(owner, message as u32);
 }
 
-fn scenario_extension() -> Vec<u8> {
-    let mut extension = Vec::new();
-    str_direct::scenario_extension(EeScreensShimOut::of(&mut extension));
-    extension
-}
-
-fn scen_default_name() -> UString {
-    // Preserve the original UString's fixed-capacity append semantics.
-    let mut name = UString::from_bytes(b"ScenDefault");
-    name.append_bytes(&scenario_extension());
-    name
-}
+// The original fixed-capacity append had no space for an extension.
+const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 
 /// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\Scenarios\\"))`.
 pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
-    let name = scen_default_name();
     persist_save::save_game(
         owner,
-        name.bytes(),
+        DEFAULT_SCENARIO,
         ee_base::time::current_time() as u32,
         true,
         b"data\\Scenarios\\",
@@ -1785,8 +1765,7 @@ pub(crate) fn ug_file_name_length(file: FileHandle) -> u64 {
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
 pub(crate) fn ug_file_scenario_at(file: FileHandle) -> u64 {
-    let name = file.with(|f| f.spec().file.text_bytes().to_vec());
-    ee_base::ustring::find(&name, &scenario_extension(), 0) as u64
+    file.with(|f| ee_base::ustring::find(f.spec().file.text_bytes(), gobj::gScenarioExtension, 0) as u64)
 }
 
 /// `SIM_RUN`.
@@ -1799,8 +1778,7 @@ pub(crate) fn ug_load_scendefault(
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    let name = scen_default_name();
-    persist_save::load_from_directory(name.bytes(), true, true, b"data\\Scenarios\\", false, sim_world, world_cell)
+    persist_save::load_from_directory(DEFAULT_SCENARIO, true, true, b"data\\Scenarios\\", false, sim_world, world_cell)
         as i64
 }
 

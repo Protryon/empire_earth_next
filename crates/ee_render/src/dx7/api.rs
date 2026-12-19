@@ -50,20 +50,6 @@ pub struct IRect {
     pub bottom: i32,
 }
 
-/// A GX surface the plug-in holds (`GXSurface*`): GX's id for it as a non-zero number, never an address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GxSurface(core::num::NonZeroUsize);
-
-impl GxSurface {
-    pub fn new(number: usize) -> Option<GxSurface> {
-        core::num::NonZeroUsize::new(number).map(GxSurface)
-    }
-
-    pub fn get(self) -> usize {
-        self.0.get()
-    }
-}
-
 /// Typed ids of GX objects: GX's number for each, so the recorders' traces read the number.
 macro_rules! gx_id {
     ($(#[$doc:meta])* $name:ident) => {
@@ -72,6 +58,15 @@ macro_rules! gx_id {
         pub struct $name(core::num::NonZeroUsize);
 
         impl $name {
+            /// Slabs count from zero. DX7 reserves zero for an absent object.
+            pub(crate) fn of_index(index: usize) -> Self {
+                Self::new(index + 1).expect("a GX index fits a nonzero ID")
+            }
+
+            pub(crate) fn index(self) -> usize {
+                self.get() - 1
+            }
+
             pub fn new(number: usize) -> Option<$name> {
                 core::num::NonZeroUsize::new(number).map($name)
             }
@@ -88,6 +83,10 @@ macro_rules! gx_id {
     };
 }
 
+gx_id!(
+    /// A surface held by the display plug-in.
+    GxSurface
+);
 gx_id!(
     /// A GX display the plug-in holds (`GXDirectDraw*`, or the `GXDirect3D*` interface of one): GX's id for it.
     GxDisplay

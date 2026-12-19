@@ -159,7 +159,7 @@ pub(crate) fn display_shim_message() {
 
 /// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchCEMMessage), true, NULL, NULL, true)`.
 pub(crate) fn cem_differs_show() {
-    message(&scratch_text(S::kScratchCEMMessage), None, true)
+    message(&crate::ui_host::str_direct::campaign_message(), None, true)
 }
 
 /// Only Yes transfers the pending save to the close queue.

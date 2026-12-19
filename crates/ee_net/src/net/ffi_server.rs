@@ -639,11 +639,9 @@ impl ServerId {
     pub fn with_communications_tick<R>(self, apply: impl FnOnce() -> R) -> Option<R> {
         Some(self.live()?.with_communications_tick(apply))
     }
-    pub fn lock_send_communications_tick(self) -> Result<(), NetError> {
-        self.op(|srv| srv.lock_send_communications_tick())
-    }
-    pub fn unlock_send_communications_tick(self) -> Result<(), NetError> {
-        self.op(|srv| srv.unlock_send_communications_tick())
+    /// Keep the original server's lock through callbacks that may change the active session.
+    pub fn lock_send_communications_tick(self) -> Option<super::server::TickGuard> {
+        Some(self.live()?.lock_send_communications_tick())
     }
     pub fn sim_communications_tick(self) -> Result<(), NetError> {
         self.op(|srv| srv.sim_communications_tick())

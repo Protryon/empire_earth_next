@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Mutex;
 
-use crate::net::rlock::RLock;
+use parking_lot::ReentrantMutex;
 
 /// A C++ `NEMessage*` (0: none).
 pub type Msg = usize;
@@ -131,8 +131,8 @@ struct XState<F> {
 
 pub struct MsgMgr<H: Host> {
     pub host: H,
-    s_lock: RLock,
-    x_lock: RLock,
+    s_lock: ReentrantMutex<()>,
+    x_lock: ReentrantMutex<()>,
     s: Mutex<SState>,
     x: Mutex<XState<H::File>>,
 }
@@ -152,8 +152,8 @@ impl<H: Host> MsgMgr<H> {
     pub fn new(host: H) -> Self {
         MsgMgr {
             host,
-            s_lock: RLock::new(),
-            x_lock: RLock::new(),
+            s_lock: ReentrantMutex::new(()),
+            x_lock: ReentrantMutex::new(()),
             s: Mutex::new(SState {
                 sent: vec![Sent::default(); RING],
                 current: 0,

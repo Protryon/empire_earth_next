@@ -411,7 +411,7 @@ impl Message<'_> {
                     return Err(());
                 }
                 let choice = Civilization {
-                    name: name.split(|&byte| byte == 0).next().unwrap_or_default().to_vec(),
+                    name: ee_base::ustring::until_nul(name).to_vec(),
                     upgrades: self.list.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect(),
                 };
                 let grant = GrantRules { can_buy, allow_custom, local };
@@ -504,7 +504,7 @@ fn apply_local(
             };
             let Supplement::Chat(text) = extra else { return false };
             let Some(manager) = world.scenario_mut().manager_mut(manager) else { return false };
-            manager.data.mLastChatText.assign_bytes(text.split(|&b| b == 0).next().unwrap_or_default());
+            manager.data.mLastChatText.assign_bytes(ee_base::ustring::until_nul(text));
         }
         _ => unreachable!(),
     }

@@ -10,16 +10,10 @@ use crate::menu::file_archive;
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{self, FileHandle, FsFile};
-use ee_base::ustring::{startup_path, UString};
+use ee_base::ustring::{startup_path, until_nul};
 
 use crate::ui_host::game_cpp::{EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
 use crate::ui_host::scratch::{values as slots, SpecSlot as S};
-
-/// A shim's text cut at its first NUL, NUL-terminated (`UString(std::string(bytes).c_str())`'s).
-fn c_text(t: EeScreensShimText) -> Vec<u8> {
-    let bytes = t.bytes();
-    bytes.iter().copied().take_while(|&b| b != 0).chain([0]).collect()
-}
 
 // ---- the file specs
 
@@ -48,7 +42,7 @@ pub(crate) fn set_directory_startup(s: FileHandle, tail: &[u8]) {
 
 /// `spec->SetFile(text)`.
 fn set_file(s: FileHandle, t: EeScreensShimText) {
-    s.with(|f| f.spec_mut().file.assign_bytes(&c_text(t)));
+    s.with(|f| f.spec_mut().file.assign_bytes(t.bytes()));
 }
 
 /// `EEShimOut(out, spec->GetFile())`.
@@ -65,7 +59,7 @@ pub(crate) fn spec_set_volume_startup(s: FileHandle) {
 }
 
 pub(crate) fn spec_set_directory_startup(s: FileHandle, t: EeScreensShimText) {
-    set_directory_startup(s, &c_text(t))
+    set_directory_startup(s, until_nul(t.bytes()))
 }
 
 /// `spec->Open(kFileAccessRead)`.
@@ -183,10 +177,8 @@ pub(crate) fn tt_cs_progress_delete() {
 
 /// `gDataPath->FindFile(UString(file), spec)`: the file found on the data path (its name cut at its first NUL).
 pub(crate) fn find_data_file(file: &[u8]) -> fs::Result<FileHandle> {
-    let name = UString::from_bytes(file.split(|&b| b == 0).next().unwrap_or_default());
-    let mut directory = TempSpec::startup();
-    let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut directory.0))
-        .unwrap_or(Err(fs::Error::NotFound))?;
+    let found =
+        crate::gamecpp::startup::with_data_path(|path| path.find_owned(file)).unwrap_or(Err(fs::Error::NotFound))?;
     Ok(found.into_handle())
 }
 
@@ -312,11 +304,10 @@ pub(crate) fn cem_file_close() {
 
 /// Checksum of the editor's selected scenario file.
 pub(crate) fn cem_file_checksum(t: EeScreensShimText) -> u64 {
-    let mut pattern: Vec<u8> = c_text(t);
-    pattern.pop();
-    crate::ui_host::str_direct::scenario_extension(EeScreensShimOut::of(&mut pattern));
-    let pattern = UString::from_bytes(&pattern);
+    let mut pattern = until_nul(t.bytes()).to_vec();
+    pattern.extend_from_slice(crate::gamecpp::global_objects::gScenarioExtension);
+    let pattern = std::ffi::CString::new(pattern).expect("scenario pattern excludes NULs");
     spec_slot(S::kScratchCampaignEditorDirectory).with(|directory| {
-        u64::from(crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr()))
+        u64::from(crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_c_str()))
     })
 }

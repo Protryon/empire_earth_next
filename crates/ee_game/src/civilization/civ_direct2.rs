@@ -387,7 +387,7 @@ pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
         return;
     }
     let b = raw_bytes(&text);
-    let line = b.split(|&v| v == 0).next().unwrap_or_default();
+    let line = ee_base::ustring::until_nul(b);
     let yes = Question::Civilization { which: i64::from(answer), form };
     crate::menu::dialog_inputs_ffi::show(
         crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION,

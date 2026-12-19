@@ -20,7 +20,7 @@ use ee_base::fs;
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
 use crate::net::recplay::{RecPlay, MODE_PLAYING};
-use crate::net::rlock::RLock;
+use parking_lot::ReentrantMutex;
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 3;
@@ -326,9 +326,9 @@ pub struct Client<H: ClientHost + 'static> {
     self_handle: AtomicUsize,
     lag: OnceLock<LagLoss<ClientQ<H>>>,
     rec: OnceLock<RecPlay<ClientQ<H>>>,
-    incoming_lock: RLock,
+    incoming_lock: ReentrantMutex<()>,
     incoming: Mutex<VecDeque<Msg>>,
-    outgoing_lock: RLock,
+    outgoing_lock: ReentrantMutex<()>,
     outgoing: Mutex<VecDeque<Msg>>,
     last_tick_response: AtomicUsize,
     protocol: AtomicUsize,
@@ -366,9 +366,9 @@ impl<H: ClientHost> Client<H> {
             self_handle: AtomicUsize::new(0),
             lag: OnceLock::new(),
             rec: OnceLock::new(),
-            incoming_lock: RLock::new(),
+            incoming_lock: ReentrantMutex::new(()),
             incoming: Mutex::new(VecDeque::new()),
-            outgoing_lock: RLock::new(),
+            outgoing_lock: ReentrantMutex::new(()),
             outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: AtomicUsize::new(0),
             protocol: AtomicUsize::new(protocol),

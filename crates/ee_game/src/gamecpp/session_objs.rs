@@ -13,9 +13,9 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
 
-use ee_base::ts::ReentrantMutex;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
 use ee_sim::world::game_hooks::SharedWorld;
+use parking_lot::ReentrantMutex;
 use std::sync::{Arc, Weak};
 
 use super::net::Net;
@@ -288,11 +288,11 @@ pub(super) enum SessionLock {
     Attempt,
 }
 
-static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<ReentrantMutex>>> = Mutex::new(BTreeMap::new());
+static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<ReentrantMutex<()>>>> = Mutex::new(BTreeMap::new());
 
 fn install_locks(key: P, kinds: &[SessionLock]) {
     for &kind in kinds {
-        let section = Arc::new(ReentrantMutex::new());
+        let section = Arc::new(ReentrantMutex::new(()));
         let previous = LOCKS.lock().unwrap().insert((key, kind), section);
         assert!(previous.is_none());
     }
@@ -302,14 +302,13 @@ fn remove_locks(key: P) {
     LOCKS.lock().unwrap().retain(|&(id, _), _| id != key);
 }
 
-pub(super) fn session_lock(key: P, kind: SessionLock, enter: bool) {
-    // Drop the table lock before blocking so the owner can leave.
+pub(super) type SectionGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, ()>;
+
+pub(super) fn session_lock(key: P, kind: SessionLock) -> SectionGuard {
+    // Release the table before waiting. The guard retains this exact lock
+    // even if a callback retires the session or replaces its transport.
     let section = LOCKS.lock().unwrap().get(&(key, kind)).cloned().expect("session lock is live");
-    if enter {
-        section.enter();
-    } else {
-        section.leave();
-    }
+    section.lock_arc()
 }
 
 /// EEServer's constructor body: the members, the fast selection, the three locks (search, fast selection, attempt).
@@ -376,7 +375,7 @@ pub fn server_new(
             p.mCTSendIntervalStepDown as u32,
         )
     });
-    let name_bytes = name.split(|&byte| byte == 0).next().unwrap_or_default();
+    let name_bytes = ee_base::ustring::until_nul(name);
     let server = ServerId::new_game(
         Box::new(GameServer(id, owner)),
         Box::new(nemsg::GameQueue),
@@ -881,13 +880,18 @@ mod tests {
             let locks = LOCKS.lock().unwrap();
             Arc::downgrade(&locks[&(first, SessionLock::Fast)])
         };
-        for enter in [true, true, false, false] {
-            session_lock(first, SessionLock::Fast, enter);
-        }
+        let outer = session_lock(first, SessionLock::Fast);
+        let inner = session_lock(first, SessionLock::Fast);
+        let other = session_lock(second, SessionLock::Fast);
         remove_locks(first);
+        drop(inner);
+        let retained = weak.upgrade().expect("outer guard retains the retired section");
+        let contender = retained.clone();
+        assert!(std::thread::spawn(move || contender.try_lock().is_none()).join().unwrap());
+        drop(outer);
+        assert!(std::thread::spawn(move || retained.try_lock().is_some()).join().unwrap());
         assert!(weak.upgrade().is_none());
-        session_lock(second, SessionLock::Fast, true);
-        session_lock(second, SessionLock::Fast, false);
+        drop(other);
         remove_locks(second);
     }
 

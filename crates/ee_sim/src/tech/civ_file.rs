@@ -78,7 +78,7 @@ fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u
     let mut out = CivFile::default();
     match ee_data::ffi::civ_read(bytes, file) {
         Ok((name, keys)) => {
-            out.name = Some(name.split(|&b| b == 0).next().unwrap_or(&[]).to_vec());
+            out.name = Some(ee_base::ustring::until_nul(&name).to_vec());
             for (key, line) in keys {
                 match tables.find_upgrade_key(rules, &key) {
                     Some(u) => out.upgrades.push(u),
@@ -162,7 +162,7 @@ impl UpgradeRequest<'_> {
         let name_id = if unrestricted || game.allow_custom {
             0
         } else {
-            let file = self.name.split(|&b| b == 0).next().unwrap_or_default();
+            let file = ee_base::ustring::until_nul(&self.name);
             let characters = ee_base::plat_core::utf8::char_len(self.name) as u32;
             let (matches, id) = tables.match_file(file, self.name, characters, self.upgrades);
             if !matches {

@@ -4,7 +4,6 @@
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
-use ee_base::ts::ReentrantMutex;
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
@@ -27,27 +26,9 @@ struct PickerFields {
 
 /// The renderer holds this recursive section across the frame. A separate guard
 /// bounds each mutable borrow of the picker within that interval.
-pub(crate) fn lock_default(enter: bool) {
-    static SECTION: ReentrantMutex = ReentrantMutex::new();
-    let section = &SECTION;
-    if enter {
-        section.enter()
-    } else {
-        section.leave()
-    }
-}
-
-struct PickGuard;
-impl PickGuard {
-    fn acquire() -> Self {
-        lock_default(true);
-        Self
-    }
-}
-impl Drop for PickGuard {
-    fn drop(&mut self) {
-        lock_default(false);
-    }
+pub(crate) fn lock_default() -> parking_lot::ReentrantMutexGuard<'static, ()> {
+    static SECTION: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
+    SECTION.lock()
 }
 
 /// EEUnitPicker::Contains: search the active entries from the last one.
@@ -65,7 +46,7 @@ pub(crate) fn pick_default_at(
     sim_world: &mut ee_sim::World,
 ) -> P {
     let _world = super::WorldReadGuard::acquire();
-    let _guard = PickGuard::acquire();
+    let _guard = lock_default();
     let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources, sim_world);
     if reference && unit != 0 {
         super::unit_reference(owner, unit, sim_world);
@@ -385,7 +366,7 @@ pub enum PickScope {
 /// a type inside a screen rectangle's frustum.
 pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_world: &ee_sim::World) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
-    let _guard = PickGuard::acquire();
+    let _guard = lock_default();
     let mut picker = unit_picker();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(sim_world.shared.models.clone());

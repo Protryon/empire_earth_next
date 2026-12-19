@@ -321,6 +321,11 @@ impl UWideString {
             self.rec_mut().assign_from(src);
         }
     }
+    /// Equivalent to assigning a newly constructed wide string, including its
+    /// capacity rules. Empty input clears the text and retains the buffer.
+    pub fn assign_text(&mut self, source: &[u8]) {
+        self.rec_mut().assign_text(source);
+    }
     /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         self.rec_mut().assign_bytes(source);
@@ -376,7 +381,7 @@ impl UWideString {
     pub fn load(&mut self, file: &mut dyn FsFile) -> crate::fs::Result<()> {
         uwstring_load(self.rec_mut(), file)
     }
-    /// `Save`: the byte size (without the terminator's), then the bytes.
+    /// The stored size and payload both include the trailing NUL.
     pub fn save(&self, file: &mut dyn FsWrite) -> crate::fs::Result<()> {
         self.read(|r| uwstring_save(r, file))
     }

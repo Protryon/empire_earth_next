@@ -146,6 +146,26 @@ pub fn ee_gamecpp_client_timeout_warning(remaining: u32) {
     wstr::add_chat(text.0);
 }
 
+/// Physical locks and the temporary ping pause share the protocol's
+/// lifetime rules. Retain the original target until that scope ends.
+pub(super) enum SessionGuard {
+    Section { _guard: Option<session_objs::SectionGuard> },
+    Options(std::sync::Arc<ee_base::ts::ReadWriteLock>),
+    World,
+    Ping(net::Net),
+}
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        match self {
+            Self::Options(lock) => lock.write_unlock(),
+            Self::World => super::world_write_lock(false),
+            Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
+            Self::Section { .. } => {}
+        }
+    }
+}
+
 impl SessHost for session_objs::Frame {
     fn record_bytes(&self, message: u64) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
         super::mrecord::fixed_fields(message as P)
@@ -157,36 +177,33 @@ impl SessHost for session_objs::Frame {
     fn client<R>(&mut self, edit: impl FnOnce(&mut ee_sim::records::EeClientFields) -> R) -> R {
         session_objs::with_client_tail(self.comms, edit)
     }
-    fn lock(&mut self, lock: Lock, on: bool) {
+    type Guard = SessionGuard;
+
+    fn acquire(&mut self, lock: Lock) -> SessionGuard {
         use session_objs::SessionLock;
-        let kind = match lock {
-            Lock::CommunicationsTick => {
-                if let Some(server) = n(self).server {
-                    if on {
-                        server.lock_send_communications_tick().ok();
-                    } else {
-                        server.unlock_send_communications_tick().ok();
-                    }
-                }
-                return;
-            }
+        let section = match lock {
+            Lock::CommunicationsTick => n(self).server.and_then(|server| server.lock_send_communications_tick()),
             Lock::WriteOptions => {
-                super::entry_options_write_lock(on, &self.owner().expect("live session owner").shared());
-                return;
+                let shared = self.owner().expect("live session owner").shared();
+                let options = super::records::lobby_options_ptr(&shared);
+                let lock = super::ts_lock(super::global_objects::options_lock(options));
+                lock.write_lock();
+                return SessionGuard::Options(lock);
             }
             Lock::WriteWorld => {
-                super::world_write_lock(on);
-                return;
+                super::world_write_lock(true);
+                return SessionGuard::World;
             }
             Lock::Ping => {
-                n(self).sv_set(EeNetSvSet::Ping, !on as u32);
-                return;
+                let transport = n(self);
+                transport.sv_set(EeNetSvSet::Ping, 0);
+                return SessionGuard::Ping(transport);
             }
-            Lock::SlotSearch => SessionLock::Search,
-            Lock::Removal => SessionLock::Attempt,
-            Lock::FastSelection => SessionLock::Fast,
+            Lock::SlotSearch => Some(session_objs::session_lock(self.comms, SessionLock::Search)),
+            Lock::Removal => Some(session_objs::session_lock(self.comms, SessionLock::Attempt)),
+            Lock::FastSelection => Some(session_objs::session_lock(self.comms, SessionLock::Fast)),
             Lock::PhysicsQueue => {
-                let sec = self
+                let queue = self
                     .owner()
                     .expect("live session owner")
                     .physics()
@@ -195,15 +212,10 @@ impl SessHost for session_objs::Frame {
                     .mServerMessageQueueLock
                     .get()
                     .expect("live server queue lock");
-                if on {
-                    sec.enter();
-                } else {
-                    sec.leave();
-                }
-                return;
+                Some(queue.lock_arc())
             }
         };
-        session_objs::session_lock(self.comms, kind, on);
+        SessionGuard::Section { _guard: section }
     }
 
     fn multiplayer_game(&self) -> bool {

@@ -108,7 +108,6 @@ mod stubs {
 mod imp {
     use core::ffi::c_void;
 
-    use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::RawHost;
@@ -167,9 +166,8 @@ mod imp {
     fn exec(cmd: AppCmd<'_>, sim_world: &mut ee_sim::World) -> i64 {
         match cmd {
             AppCmd::DataPathFindFile(name_h, out) => {
-                let name = ee_base::ustring::UString::from_bytes(&wstr::bytes(name_h));
-                let mut dir = TempSpec::startup();
-                let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut dir.0))
+                let name = wstr::bytes(name_h);
+                let found = crate::gamecpp::startup::with_data_path(|path| path.find_owned(&name))
                     .unwrap_or(Err(ee_base::fs::Error::NotFound));
                 let (spec, r) = match found {
                     Ok(found) => (found.into_handle(), 0),

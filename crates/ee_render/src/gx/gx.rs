@@ -2,6 +2,7 @@
 //! tracking and presentation. Everything that talks to a GPU goes through [`Backend`], so all of this runs against a fake
 //! in `cargo test`; the real backend is thin (`gpu.rs`).
 
+use slab::Slab;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -321,8 +322,7 @@ pub type PresentHook = fn(PresentedFrame<'_>);
 pub struct Gx<B: Backend, P: Platform> {
     pub backend: B,
     pub plat: P,
-    surfaces: Vec<Option<Surface>>,
-    free: Vec<SurfaceId>,
+    surfaces: Slab<Surface>,
     // the device
     started: bool,
     failed: bool,
@@ -366,8 +366,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         Gx {
             backend,
             plat,
-            surfaces: Vec::new(),
-            free: Vec::new(),
+            surfaces: Slab::new(),
             started: false,
             failed: false,
             adapter: AdapterInfo::default(),
@@ -400,13 +399,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     // ---- the object table
 
     pub fn add_surface(&mut self, surface: Surface) -> SurfaceId {
-        if let Some(id) = self.free.pop() {
-            self.surfaces[id] = Some(surface);
-            id
-        } else {
-            self.surfaces.push(Some(surface));
-            self.surfaces.len() - 1
-        }
+        self.surfaces.insert(surface)
     }
 
     fn remove_surface(&mut self, id: SurfaceId) {
@@ -414,16 +407,15 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             self.last_present_source = None;
         }
         self.backend.release_surface(id);
-        self.surfaces[id] = None;
-        self.free.push(id);
+        self.surfaces.remove(id);
     }
 
     pub fn s(&self, id: SurfaceId) -> &Surface {
-        self.surfaces[id].as_ref().expect("a live surface")
+        &self.surfaces[id]
     }
 
     pub fn m(&mut self, id: SurfaceId) -> &mut Surface {
-        self.surfaces[id].as_mut().expect("a live surface")
+        &mut self.surfaces[id]
     }
 
     /// `Top`: a mip level's chain top (itself otherwise).
@@ -432,7 +424,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     }
 
     pub fn live_surfaces(&self) -> usize {
-        self.surfaces.iter().filter(|s| s.is_some()).count()
+        self.surfaces.len()
     }
 
     pub fn add_ref(&mut self, id: SurfaceId) -> u32 {
@@ -956,7 +948,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     /// follows it on the queue. False when nothing was presented yet.
     pub fn draw_overlay(&mut self, draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
         let Some(source) = self.last_present_source else { return false };
-        if self.surfaces.get(source).is_none_or(Option::is_none) {
+        if !self.surfaces.contains(source) {
             return false;
         }
         self.for_gpu_write(source);
@@ -971,7 +963,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     /// GX's later draws load what the pass drew. False when no scene was drawn yet.
     pub fn draw_into_frame(&mut self, draw: &mut dyn FnMut(&crate::renderer::FrameTargets<'_>)) -> bool {
         let Some(target) = self.scene_target.or(self.last_present_source) else { return false };
-        if self.surfaces.get(target).is_none_or(Option::is_none) {
+        if !self.surfaces.contains(target) {
             if self.scene_target == Some(target) {
                 self.scene_target = None;
             }
@@ -1385,9 +1377,12 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         other: Option<SurfaceId>,
         access: impl FnOnce(&mut [u8], Option<&mut [u8]>),
     ) {
-        fn locked(slot: &mut Option<Surface>) -> Option<&mut [u8]> {
-            let surface = slot.as_mut().filter(|s| s.locked)?;
-            surface.memory.as_deref_mut()
+        fn locked(surface: &mut Surface) -> Option<&mut [u8]> {
+            if surface.locked {
+                surface.memory.as_deref_mut()
+            } else {
+                None
+            }
         }
 
         if let Some(other) = other.filter(|&o| o != id) {

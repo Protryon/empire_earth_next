@@ -276,13 +276,13 @@ impl ArchiveFile {
 
     /// `FindFile`'s names for the member found (`SetVolume`, `SetDirectory`, `SetFile`): the archive's volume, its
     /// directory and file name as a directory, the lower-cased name.
-    pub fn name_member(&self, member: &mut FileSpec, name: &UString) {
+    pub fn name_member(&self, member: &mut FileSpec, name: &[u8]) {
         let file = self.archive_file();
         member.volume.assign_bytes(file.volume.bytes());
         let directory = Local::concat(&file.directory, &file.file);
         let directory = Local::concat_bytes(&directory.0, b"\\");
         member.directory.assign_bytes(directory.0.bytes());
-        member.file.assign_bytes(name.bytes());
+        member.file.assign_bytes(name);
     }
 
     /// Lists all archive member names matching `pattern`.
@@ -608,6 +608,15 @@ mod tests {
         let found = path.find_file(&name, &mut source.0).expect("found in the archive");
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();
+        assert!(path.has_file_bytes(b"A.TXT\0ignored"));
+        assert!(path.has_file(&name));
+        let mut archived = false;
+        assert!(path.archive_status(&name, &mut archived));
+        assert!(archived);
+        let (found_direct, status) =
+            crate::fs::cppobj::archive_find_file(path.archive(0).unwrap(), b"A.TXT\0ignored").unwrap();
+        assert_eq!(status, Ok(()));
+        assert_eq!(found_direct.as_file().file_name_bytes(), b"a.txt");
         assert!(matches!(path.find_owned(b"absent"), Err(Error::NotFound)));
         drop(path);
         assert_eq!(owned.as_file().file_name_bytes(), b"a.txt");

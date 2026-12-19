@@ -37,7 +37,7 @@ static DEFAULT_ALLOCATION: AtomicUsize = AtomicUsize::new(256);
 
 /// Length up to the first NUL byte.
 pub(crate) fn c_len(bytes: &[u8]) -> usize {
-    bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())
+    super::until_nul(bytes).len()
 }
 
 /// `new char[capacity]`, zero-filled.
@@ -421,13 +421,10 @@ impl Record {
 
 /// Decode Windows-1252 for legacy saves and for malformed UTF-8 in any input.
 pub(crate) fn convert_loaded(bytes: &[u8], mode: TextDecoding) -> Option<(Box<[u8]>, u32)> {
-    if mode == TextDecoding::Windows1252 || !utf8::is_valid(bytes) {
-        let converted = utf8::from_cp1252(bytes);
-        let new_cap = converted.len() as u32 + 1;
-        Some((allocate_bytes(&converted), new_cap))
-    } else {
-        None
-    }
+    let mut converted = super::fileio::decode_legacy(bytes, mode)?;
+    converted.push(0);
+    let new_cap = converted.len() as u32;
+    Some((converted.into_boxed_slice(), new_cap))
 }
 
 /// `UString::SetDefaultAllocationLength`.

@@ -617,7 +617,7 @@ pub fn sed_direct_text(
     Some(match op {
         O::SaveTextName => {
             let text = s.unwrap_or("").as_bytes();
-            let bytes = text.split(|&b| b == 0).next().unwrap_or_default();
+            let bytes = ee_base::ustring::until_nul(text);
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),

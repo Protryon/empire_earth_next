@@ -239,7 +239,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
             path.extend_from_slice(file.0.file.bytes());
             let script = ee_base::plat_sys::game_file::read_text(&path).ok();
             if let Some(g) = script.and_then(|text| script_generator(file.0.file.bytes(), &text)) {
-                let module = g.module.split(|&c| c == 0).next().unwrap_or_default();
+                let module = ee_base::ustring::until_nul(&g.module);
                 if module == b"Default" {
                     let display = g.string_id.and_then(|id| {
                         let w = super::wstr::WStr::new();

@@ -4,7 +4,6 @@
 //!
 //! - `comms`: `NESynchronousCommunications`' state, the base class's fields the C++ base, the server and the
 //!   client share;
-//! - `rlock`: a lock a thread may take again while it holds it (the engine's critical sections are Win32's);
 //! - `msgmgr`: `NEMessageManager`, the server's ring of the last 50 sent messages with the slots that still owe an
 //!   answer, the clients' response times and CPU loads, and the per-slot file transfer queues;
 //! - `lagloss`: `NELagLossSimulator` (with the `NETimestampedMessage`s it queued), the client's simulated lag and
@@ -40,8 +39,6 @@ pub mod qhost;
 pub mod recplay;
 /// cbindgen:ignore
 pub mod relay_host;
-/// cbindgen:ignore
-pub mod rlock;
 /// cbindgen:ignore
 pub mod server;
 /// cbindgen:ignore

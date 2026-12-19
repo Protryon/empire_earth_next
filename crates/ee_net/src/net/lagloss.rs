@@ -20,13 +20,13 @@ use std::sync::Mutex;
 use ee_base::random::URandom;
 
 use crate::net::qhost::*;
-use crate::net::rlock::RLock;
+use parking_lot::ReentrantMutex;
 
 const LOSS_SCALE: f32 = 99.0;
 
 pub struct LagLoss<H: QHost> {
     pub host: H,
-    lock: RLock,
+    lock: ReentrantMutex<()>,
     /// (release time, message), sorted by time
     list: Mutex<Vec<(u32, Msg)>>,
     random: Mutex<URandom>,
@@ -51,7 +51,7 @@ impl<H: QHost> LagLoss<H> {
         let seed = host.time();
         LagLoss {
             host,
-            lock: RLock::new(),
+            lock: ReentrantMutex::new(()),
             list: Mutex::new(Vec::new()),
             random: Mutex::new(URandom { seed }),
             thread: ThreadSlot::new(),

@@ -43,7 +43,7 @@ impl<'a> ChatMessage<'a> {
 impl From<ChatMessage<'_>> for ChatLogEntry {
     /// UI messages originally copy C strings, including their first-NUL cutoff.
     fn from(line: ChatMessage<'_>) -> Self {
-        let bytes = |v: &[u8]| v.split(|&b| b == 0).next().unwrap_or_default().to_vec();
+        let bytes = |v: &[u8]| ee_base::ustring::until_nul(v).to_vec();
         Self { colour: line.colour, name: bytes(line.name), text: bytes(line.text), time: line.time, kind: line.kind }
     }
 }

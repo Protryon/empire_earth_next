@@ -42,8 +42,8 @@ use gc::net::PendingMessage;
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EePhysicsMembers {
-    /// the save and load requests' lock (an ee_base `ReentrantMutex`)
-    mSaveGameLock: Slot<ee_base::ts::ReentrantMutex>,
+    /// Save and load callbacks may enqueue further requests while a batch is draining.
+    mSaveGameLock: Slot<parking_lot::ReentrantMutex<()>>,
     /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
     pub mInputMessagesProcessed: Plain<i32>,
     /// GetOutOfSynchChecksum's last result (written, never read)
@@ -195,7 +195,7 @@ pub(crate) fn new_physics(
     );
     #[cfg(test)]
     let _ = (graphics, timer);
-    worker.members.mSaveGameLock.set(Some(Arc::new(ee_base::ts::ReentrantMutex::default())));
+    worker.members.mSaveGameLock.set(Some(Arc::new(parking_lot::ReentrantMutex::new(()))));
     Physics::from_worker(Arc::clone(&worker)).init(sim_world);
     worker
 }
@@ -1714,7 +1714,7 @@ fn delayed_save_callback_cannot_reopen_a_retired_queue() {
 #[test]
 fn save_batch_includes_reentrant_requests_and_releases_each_reference() {
     let worker = Arc::<EePhysicsObject>::default();
-    let lock = Arc::new(ee_base::ts::ReentrantMutex::default());
+    let lock = Arc::new(parking_lot::ReentrantMutex::new(()));
     worker.members.mSaveGameLock.set(Some(Arc::clone(&lock)));
     let record = worker.as_ref();
     let physics = Physics::from_worker(worker.clone());

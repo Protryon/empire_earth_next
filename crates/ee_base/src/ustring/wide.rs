@@ -77,18 +77,30 @@ impl WideRecord {
     /// `UWideString(const char*)`: room for two bytes a character and the terminator, or the bytes and the terminator
     /// when they need more (port, decision D6).
     pub fn from_bytes(source: &[u8]) -> Self {
-        let src = &source[..c_len(source)];
+        let mut text = Self::blank();
+        text.set_constructed_text(super::until_nul(source));
+        text
+    }
+
+    fn set_constructed_text(&mut self, src: &[u8]) {
         let length = mbslen(src);
-        let byte_length = nbcnt(src, length);
-        let mut capacity = length.wrapping_mul(2).wrapping_add(2);
-        if capacity < byte_length + 1 {
-            capacity = byte_length + 1;
+        let byte_length = src.len() as u32;
+        let capacity = length.wrapping_mul(2).wrapping_add(2).max(byte_length + 1);
+        self.fit(capacity);
+        self.buf_mut()[..src.len()].copy_from_slice(src);
+        self.buf_mut()[src.len()] = 0;
+        self.byte_length = byte_length;
+        self.length = length;
+    }
+
+    /// Assign as if from a newly constructed record, without allocating that record.
+    pub fn assign_text(&mut self, source: &[u8]) {
+        let src = super::until_nul(source);
+        if src.is_empty() {
+            self.clear();
+        } else {
+            self.set_constructed_text(src);
         }
-        let mut s = Self { string: allocate(capacity), byte_length, length, capacity };
-        let buf = s.buf_mut();
-        buf[..src.len()].copy_from_slice(src);
-        buf[src.len()] = 0;
-        s
     }
 
     /// `UWideString` from a Rust `&str`.
@@ -458,6 +470,24 @@ pub(crate) fn set_wide_default_allocation(length: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_assign_preserves_assignment_capacity_and_contents() {
+        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for initial in [0, 1, 128, 500] {
+            for src in [&b""[..], b"abc", b"hi\0ignored", "😀😀".as_bytes(), b"\xf8\x8e"] {
+                let mut actual = WideRecord::with_characters(initial);
+                let mut expected = WideRecord::with_characters(initial);
+                actual.assign_text(src);
+                expected.assign_from(&WideRecord::from_bytes(src));
+                assert_eq!(actual.buf(), expected.buf());
+                assert_eq!(
+                    (actual.capacity, actual.length, actual.byte_length),
+                    (expected.capacity, expected.length, expected.byte_length)
+                );
+            }
+        }
+    }
 
     #[test]
     fn clone_owns_its_buffer_and_preserves_wire_size() {

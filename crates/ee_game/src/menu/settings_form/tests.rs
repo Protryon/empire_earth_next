@@ -24,8 +24,8 @@ fn the_host_texts() {
     assert_eq!(split_list(b"A0\0\0dev 2\0"), [b"A0".to_vec(), Vec::new(), b"dev 2".to_vec()]);
     assert!(split_list(b"").is_empty());
     assert!(split_list(b"unended").is_empty());
-    assert_eq!(c_text(b"dev\0rest"), b"dev");
-    assert_eq!(c_text(b"dev"), b"dev");
+    assert_eq!(ee_base::ustring::until_nul(b"dev\0rest"), b"dev");
+    assert_eq!(ee_base::ustring::until_nul(b"dev"), b"dev");
 }
 
 #[test]

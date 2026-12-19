@@ -4,7 +4,7 @@
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
 
 use crate::dx7::screen::CaptureState;
-use std::num::NonZeroUsize;
+use slab::Slab;
 use std::sync::Arc;
 
 use crate::gx::abi::*;
@@ -17,86 +17,18 @@ use crate::gx::plat::RealPlatform;
 use crate::gx::surface::SurfaceId;
 use crate::renderer::system::{self, System};
 
+pub use crate::dx7::api::{GxDevice as DeviceId, GxDisplay as DirectDrawId};
 pub use crate::gx::gx::{FrameImage, PresentHook, PresentedFrame};
 pub use crate::renderer::system::log_line;
 
 pub(crate) type GxCore = Gx<WgpuBackend, RealPlatform>;
 
-macro_rules! slot_id {
-    ($(#[$doc:meta])* $name:ident) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub struct $name(NonZeroUsize);
-
-        impl $name {
-            fn index(self) -> usize {
-                self.0.get() - 1
-            }
-
-            fn of_index(index: usize) -> Self {
-                $name(NonZeroUsize::MIN.saturating_add(index))
-            }
-
-            /// The id as a number, for the DX7 layer's untyped object slots (`dx7::api::H`).
-            pub fn get(self) -> usize {
-                self.0.get()
-            }
-
-            /// The id a number from [`Self::get`] names; `None` for 0.
-            pub fn new(raw: usize) -> Option<Self> {
-                NonZeroUsize::new(raw).map($name)
-            }
-        }
-    };
-}
-
-slot_id!(
-    /// A display object (`GXDirectDraw`).
-    DirectDrawId
-);
-slot_id!(
-    /// A 3D device (`GXDevice`).
-    DeviceId
-);
-
-/// A table of reference-counted objects; a freed slot is reused.
-pub(crate) struct Slots<T>(Vec<Option<T>>);
-
-impl<T> Default for Slots<T> {
-    fn default() -> Self {
-        Slots(Vec::new())
-    }
-}
-
-impl<T> Slots<T> {
-    fn insert(&mut self, value: T) -> usize {
-        if let Some(index) = self.0.iter().position(Option::is_none) {
-            self.0[index] = Some(value);
-            index
-        } else {
-            self.0.push(Some(value));
-            self.0.len() - 1
-        }
-    }
-
-    fn get(&self, index: usize) -> &T {
-        self.0.get(index).and_then(Option::as_ref).expect("a live GX object")
-    }
-
-    fn get_mut(&mut self, index: usize) -> &mut T {
-        self.0.get_mut(index).and_then(Option::as_mut).expect("a live GX object")
-    }
-
-    fn remove(&mut self, index: usize) {
-        self.0[index] = None;
-    }
-}
-
 /// GX's state: the core over wgpu and its object tables.
 pub(crate) struct Display {
     pub(crate) gx: GxCore,
-    displays: Slots<DirectDraw>,
-    devices: Slots<Device>,
+    // Only live references use these IDs. Vacancies can be reused in any order.
+    displays: Slab<DirectDraw>,
+    devices: Slab<Device>,
     /// the screens' capture count (`DX7Screen`'s `sScreensCaptured`, `sFirstCaptureWasAttachedToDesktop`)
     capture: CaptureState,
 }
@@ -105,8 +37,8 @@ impl Display {
     pub(crate) fn new(settings: Arc<DisplaySettings>) -> Display {
         Display {
             gx: Gx::with_settings(WgpuBackend::default(), RealPlatform, settings),
-            displays: Slots::default(),
-            devices: Slots::default(),
+            displays: Slab::new(),
+            devices: Slab::new(),
             capture: CaptureState::default(),
         }
     }
@@ -180,13 +112,13 @@ impl Display {
     }
 
     pub(crate) fn dd_add_ref(&mut self, dd: DirectDrawId) -> u32 {
-        let object = self.displays.get_mut(dd.index());
+        let object = &mut self.displays[dd.index()];
         object.references += 1;
         object.references
     }
 
     pub(crate) fn dd_release(&mut self, dd: DirectDrawId) -> u32 {
-        let object = self.displays.get_mut(dd.index());
+        let object = &mut self.displays[dd.index()];
         object.references -= 1;
         let count = object.references;
         if count == 0 {
@@ -204,12 +136,12 @@ impl Display {
     }
 
     pub(crate) fn dd_get_display_mode(&self, dd: DirectDrawId) -> GxSurfaceDesc {
-        self.displays.get(dd.index()).display_mode()
+        self.displays[dd.index()].display_mode()
     }
 
     /// No mode switch: the game renders at this size and the frame is scaled to the window.
     pub(crate) fn dd_set_display_mode(&mut self, dd: DirectDrawId, mode: directdraw::DisplayMode) {
-        self.displays.get_mut(dd.index()).mode = mode;
+        self.displays[dd.index()].mode = mode;
     }
 
     pub(crate) fn dd_set_cooperative_level(
@@ -218,13 +150,13 @@ impl Display {
         window: Option<ee_base::plat_winit::GameWindow>,
         flags: u32,
     ) {
-        let object = self.displays.get_mut(dd.index());
+        let object = &mut self.displays[dd.index()];
         object.window = window;
         object.cooperative_flags = flags;
     }
 
     pub(crate) fn dd_create_surface(&mut self, dd: DirectDrawId, desc: &GxSurfaceDesc) -> Result<SurfaceId, GxResult> {
-        directdraw::create_surface(&mut self.gx, self.displays.get(dd.index()), desc)
+        directdraw::create_surface(&mut self.gx, &self.displays[dd.index()], desc)
     }
 
     /// The adapter's description, vendor and device ids.
@@ -277,7 +209,7 @@ impl Display {
     // ---- devices
 
     pub(crate) fn device_release(&mut self, device: DeviceId) -> u32 {
-        let object = self.devices.get_mut(device.index());
+        let object = &mut self.devices[device.index()];
         object.references -= 1;
         let count = object.references;
         if count == 0 {
@@ -288,11 +220,11 @@ impl Display {
     }
 
     pub(crate) fn device_set_render_target(&mut self, device: DeviceId, target: SurfaceId) -> GxResult {
-        device::set_render_target(&mut self.gx, self.devices.get_mut(device.index()), target)
+        device::set_render_target(&mut self.gx, &mut self.devices[device.index()], target)
     }
 
     pub(crate) fn device_set_viewport(&mut self, device: DeviceId, viewport: GxViewport) {
-        self.devices.get_mut(device.index()).viewport = viewport;
+        self.devices[device.index()].viewport = viewport;
     }
 
     pub(crate) fn device_clear(
@@ -303,7 +235,7 @@ impl Display {
         color: u32,
         z: f32,
     ) -> GxResult {
-        device::clear(&mut self.gx, self.devices.get_mut(device.index()), rects, flags, color, z)
+        device::clear(&mut self.gx, &mut self.devices[device.index()], rects, flags, color, z)
     }
 }
 

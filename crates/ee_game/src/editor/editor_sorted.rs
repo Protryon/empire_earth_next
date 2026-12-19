@@ -125,13 +125,9 @@ mod order {
         pub first: bool,
     }
 
-    fn before_nul(t: &[u8]) -> &[u8] {
-        t.split(|&b| b == 0).next().unwrap_or_default()
-    }
-
     pub fn less(list: &str, a: &Item, b: &Item) -> bool {
         use ee_base::plat_core::utf8;
-        let (x, y) = (before_nul(&a.name), before_nul(&b.name));
+        let (x, y) = (ee_base::ustring::until_nul(&a.name), ee_base::ustring::until_nul(&b.name));
         match list {
             "types" => a.first || utf8::compare(x, y) < 0,
             "techs" | "techs2" => utf8::compare(x, y) < 0,

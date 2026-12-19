@@ -23,8 +23,11 @@ use ee_base::fs;
 use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, BLOCK};
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
-use crate::net::rlock::RLock;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
+use parking_lot::ReentrantMutex;
+
+/// The lock outlives a server lookup, including removal during a callback.
+pub type TickGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, ()>;
 
 pub use crate::net::comms::Comms;
 pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
@@ -668,12 +671,12 @@ pub struct Server<H: ServerHost + 'static> {
     /// mChecksumResponses and mOOSSlots under mChecksumResponsesLock
     checks: Mutex<Checks>,
     is_oos: AtomicBool,
-    inputs_lock: RLock,
+    inputs_lock: ReentrantMutex<()>,
     inputs: Mutex<VecDeque<Msg>>,
-    s2aw_lock: RLock,
+    s2aw_lock: ReentrantMutex<()>,
     s2aw: Mutex<Vec<S2aw>>,
-    pause_lock: RLock,
-    sct_lock: RLock,
+    pause_lock: ReentrantMutex<()>,
+    sct_lock: Arc<ReentrantMutex<()>>,
     send_to_slot: Mutex<BTreeMap<u8, u8>>,
     protocol: AtomicUsize,
     server: AtomicUsize,
@@ -728,12 +731,12 @@ impl<H: ServerHost> Server<H> {
             rec: OnceLock::new(),
             checks: Mutex::new(Checks::default()),
             is_oos: AtomicBool::new(false),
-            inputs_lock: RLock::new(),
+            inputs_lock: ReentrantMutex::new(()),
             inputs: Mutex::new(VecDeque::new()),
-            s2aw_lock: RLock::new(),
+            s2aw_lock: ReentrantMutex::new(()),
             s2aw: Mutex::new(Vec::new()),
-            pause_lock: RLock::new(),
-            sct_lock: RLock::new(),
+            pause_lock: ReentrantMutex::new(()),
+            sct_lock: Arc::default(),
             send_to_slot: Mutex::new(BTreeMap::new()),
             protocol: AtomicUsize::new(0),
             server: AtomicUsize::new(0),
@@ -999,12 +1002,10 @@ impl<H: ServerHost> Server<H> {
         apply()
     }
 
-    pub fn lock_send_communications_tick(&self) {
-        self.sct_lock.enter();
+    pub fn lock_send_communications_tick(&self) -> TickGuard {
+        self.sct_lock.lock_arc()
     }
-    pub fn unlock_send_communications_tick(&self) {
-        self.sct_lock.leave();
-    }
+
     /// SimGameRunning (TEST ONLY): running or paused
     pub fn sim_game_running(&self) -> bool {
         let g = self.game_state.load(SeqCst);

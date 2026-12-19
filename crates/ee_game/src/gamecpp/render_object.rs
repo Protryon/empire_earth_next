@@ -1535,7 +1535,7 @@ pub fn fill_render_lists(
     if info.picked_unit != 0 && super::records::with_unit_in(info.picked_unit, |u| u.unit.mHitPoints, sim_world) <= 0 {
         info.picked_unit = 0;
     }
-    super::picker::lock_default(true);
+    let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
     let sight = super::map::Sight::capture(player, sim_world);
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
@@ -1590,7 +1590,7 @@ pub fn fill_render_lists(
             }
         }
     }
-    super::picker::lock_default(false);
+    drop(picker_guard);
     fill_ghost_records(owner, session, sim_world);
     // port (R5a.3): what EEROUnits::DrawUnitModel read from the live unit after the lock was released, read here
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool

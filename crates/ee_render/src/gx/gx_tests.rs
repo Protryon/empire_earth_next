@@ -860,6 +860,60 @@ fn text_refuses_the_primary_and_z_and_ignores_empty_bounds() {
 // ---- the object table
 
 #[test]
+fn dx7_ids_reserve_zero_and_round_trip_live_slab_indices() {
+    use crate::dx7::api::{GxDevice, GxDisplay, GxSurface};
+    assert_eq!(GxDisplay::new(0), None);
+    assert_eq!(GxDevice::new(0), None);
+    assert_eq!(GxSurface::new(0), None);
+    let mut displays = slab::Slab::new();
+    let first = GxDisplay::of_index(displays.insert(dd()));
+    let second = GxDisplay::of_index(displays.insert(dd()));
+    assert_eq!(first.get(), 1);
+    assert_eq!(second.get(), 2);
+    displays[second.index()].references += 1;
+    displays.remove(first.index());
+    let next = GxDisplay::of_index(displays.insert(dd()));
+    assert_eq!(first, next);
+    assert_eq!(displays[second.index()].references, 2);
+    assert_eq!(displays[next.index()].references, 1);
+
+    let mut g = gx();
+    let index = target(&mut g, 2, 2);
+    let surface = GxSurface::of_index(index);
+    let mut devices = slab::Slab::new();
+    let device = GxDevice::of_index(devices.insert(directdraw::create_device(&mut g, surface.index())));
+    assert_eq!(device.get(), 1);
+    assert_eq!(surface.get(), 1);
+    assert_eq!(g.s(index).references, 2);
+    device::destroy_device(&mut g, &mut devices.remove(device.index()));
+    assert_eq!(g.s(index).references, 1);
+}
+
+#[test]
+fn surface_slots_reuse_the_last_release_and_keep_live_pixels_in_place() {
+    let mut g = gx();
+    let first = offscreen(&mut g, 2, 2);
+    let live = offscreen(&mut g, 3, 3);
+    let last = offscreen(&mut g, 4, 4);
+    assert_eq!((first, live, last), (0, 1, 2));
+    g.lock(live, None, 0).unwrap();
+    g.with_locked_pixels(live, None, |bytes, _| bytes[0] = 42);
+    assert_eq!(g.release(first), 0);
+    assert_eq!(g.release(last), 0);
+    assert_eq!(g.live_surfaces(), 1);
+    g.with_locked_pixels(live, Some(first), |_, _| panic!("vacant target"));
+    g.with_locked_pixels(last, Some(live), |_, _| panic!("vacant source"));
+    g.with_locked_pixels(first, None, |_, _| panic!("released surface"));
+    assert_eq!(offscreen(&mut g, 5, 5), last);
+    assert_eq!(offscreen(&mut g, 6, 6), first);
+    assert_eq!(g.live_surfaces(), 3);
+    assert_eq!(g.s(last).width, 5);
+    assert_eq!(g.s(first).width, 6);
+    assert_eq!(g.s(live).memory().unwrap()[0], 42);
+    assert_eq!(g.unlock(live), GX_OK);
+}
+
+#[test]
 fn releases_cascade_and_handles_are_freed() {
     let mut g = gx();
     let parent = target(&mut g, 2, 2);

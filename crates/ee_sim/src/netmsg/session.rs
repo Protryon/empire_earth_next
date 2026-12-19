@@ -165,7 +165,9 @@ pub trait SessHost {
     /// The callback borrows only the live tail. Release it before any other host call.
     fn server<R>(&mut self, edit: impl FnOnce(&mut EeServerFields) -> R) -> R;
     fn client<R>(&mut self, edit: impl FnOnce(&mut EeClientFields) -> R) -> R;
-    fn lock(&mut self, lock: Lock, on: bool);
+    /// The guard owns its synchronization target across reentrant host calls.
+    type Guard;
+    fn acquire(&mut self, lock: Lock) -> Self::Guard;
     fn multiplayer_game(&self) -> bool;
     fn load_type(&self) -> u32;
     fn game_state(&self) -> u8;
@@ -407,10 +409,10 @@ pub fn connection_request<H: SessHost + ?Sized>(
     sim_world: &crate::World,
 ) {
     let mut ok = true;
-    s.h.lock(Lock::CommunicationsTick, true);
-    s.h.lock(Lock::WriteOptions, true);
-    s.h.lock(Lock::Ping, true);
-    s.h.lock(Lock::SlotSearch, true);
+    let send_tick = s.h.acquire(Lock::CommunicationsTick);
+    let options_write = s.h.acquire(Lock::WriteOptions);
+    let pause_ping = s.h.acquire(Lock::Ping);
+    let slot_search = s.h.acquire(Lock::SlotSearch);
     if !s.h.version_match() {
         s.h.respond(ConnectionReply {
             slot: slot as u8,
@@ -609,10 +611,10 @@ pub fn connection_request<H: SessHost + ?Sized>(
         let player_slot = i64::from(s.player.fields.mSlot);
         s.h.store_slot(player_slot as usize, &s.player);
     }
-    s.h.lock(Lock::SlotSearch, false);
-    s.h.lock(Lock::Ping, false);
-    s.h.lock(Lock::WriteOptions, false);
-    s.h.lock(Lock::CommunicationsTick, false);
+    drop(slot_search);
+    drop(pause_ping);
+    drop(options_write);
+    drop(send_tick);
 }
 
 /// `EEServer::BootPlayer`: in a running game drops the player; the host leaving tells every client the host is gone;
@@ -638,13 +640,13 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
         let error = if exiting { CONNECTION_GAME_EXITING } else { CONNECTION_REMOVED_BY_HOST };
         s.h.local_response(error, ResponseSlots { send_to: i64::from(SLOT_SERVER), lobby: 0xff, origin: SLOT_SERVER });
     } else {
-        s.h.lock(Lock::Removal, true);
+        let removal = s.h.acquire(Lock::Removal);
         for i in 0..16i64 {
             if i64::from(s.send_to(i)) != slot {
                 continue;
             }
             if s.game_state() == 0 {
-                s.h.lock(Lock::WriteOptions, true);
+                let options_write = s.h.acquire(Lock::WriteOptions);
                 s.player = s.h.load_slot(i as usize);
                 let xfer = s.player.fields.mTransferID;
                 s.h.abort_transfer(xfer);
@@ -670,7 +672,7 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                 let player_slot = i64::from(s.player.fields.mSlot);
                 s.h.lobby_player(player_slot);
                 s.h.store_slot(player_slot as usize, &s.player);
-                s.h.lock(Lock::WriteOptions, false);
+                drop(options_write);
             }
             if exiting {
                 s.h.respond(ConnectionReply {
@@ -704,7 +706,7 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
             s.h.erase_slot(i as u8);
             break;
         }
-        s.h.lock(Lock::Removal, false);
+        drop(removal);
     }
 }
 
@@ -734,10 +736,10 @@ pub fn server_remove<H: SessHost + ?Sized>(
         let p = s.h.player(player as usize);
         s.h.chat_player(text, p, sim_world);
         if !booted {
-            s.h.lock(Lock::CommunicationsTick, true);
+            let send_tick = s.h.acquire(Lock::CommunicationsTick);
             let send_slot = s.h.player_send_to(player as u8, sim_world);
             s.h.unregister(send_slot);
-            s.h.lock(Lock::CommunicationsTick, false);
+            drop(send_tick);
         }
         s.h.remove_player(player as u32, sim_world);
     }
@@ -788,7 +790,7 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_wor
         let dump = u32::from(s.h.value(m, 4) != 0);
         let rate = s.h.value(m, 2) & 0xff;
         let tick = s.h.physics_tick([inputs, ticks as u32, checksum, dump, rate as u32]);
-        s.h.lock(Lock::PhysicsQueue, true);
+        let queue_lock = s.h.acquire(Lock::PhysicsQueue);
         s.h.queue(tick);
         for i in 0..count {
             let input = s.h.input(m, i);
@@ -802,17 +804,17 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_wor
                 }
             }
         }
-        s.h.lock(Lock::PhysicsQueue, false);
+        drop(queue_lock);
     } else {
-        s.h.lock(Lock::PhysicsQueue, true);
+        let queue_lock = s.h.acquire(Lock::PhysicsQueue);
         if s.server {
             s.h.increment_cts();
-            s.h.lock(Lock::PhysicsQueue, false);
+            drop(queue_lock);
             s.h.cts_in_physics(); // the original reads it and drops it
         } else {
             s.h.cts_in_physics();
             s.h.increment_cts();
-            s.h.lock(Lock::PhysicsQueue, false);
+            drop(queue_lock);
         }
         for i in 0..count {
             let input = s.h.input(m, i);
@@ -828,7 +830,7 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_wor
 pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
     match s.h.message_type(m) {
         NE_CONNECTION_CHECK_RESPONSE => {
-            s.h.lock(Lock::SlotSearch, true);
+            let slot_search = s.h.acquire(Lock::SlotSearch);
             let origin = s.h.origin(m);
             let mut i = 0i64;
             while i < 16 {
@@ -843,7 +845,7 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_worl
                 let quality = ping_quality(ping);
                 s.h.ping_stat(i as u8, quality);
             }
-            s.h.lock(Lock::SlotSearch, false);
+            drop(slot_search);
         }
         NE_COMMUNICATIONS_TICK => communications_tick(s, m, sim_world),
         NE_CONNECTION_REQUEST => {
@@ -938,19 +940,19 @@ pub fn prepare_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, execute: 
     let message_type = s.h.message_type(m);
     if SELECTION_TYPES.contains(&message_type) {
         if !s.migrating() {
-            s.h.lock(Lock::FastSelection, true);
+            let selection_lock = s.h.acquire(Lock::FastSelection);
             let id = s.fast_id(true);
             s.h.set_fast_id(m, id);
             s.executing(true);
             execute(s.h);
             s.executing(false);
-            s.h.lock(Lock::FastSelection, false);
+            drop(selection_lock);
         }
     } else if s.h.is_game(m) {
-        s.h.lock(Lock::FastSelection, true);
+        let selection_lock = s.h.acquire(Lock::FastSelection);
         let id = s.fast_id(false);
         s.h.set_fast_id(m, id);
-        s.h.lock(Lock::FastSelection, false);
+        drop(selection_lock);
     }
 }
 
@@ -1012,7 +1014,7 @@ pub fn client_start_game<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &m
 /// The player slot info (the player, its send-to slot, its firewall flag, its address) applied to the world's player
 fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
     let r = s.record(m);
-    s.h.lock(Lock::WriteWorld, true);
+    let world_write = s.h.acquire(Lock::WriteWorld);
     let p = s.h.player(r.u8(1) as usize);
     if p != 0 {
         s.h.set_slot(p, r.u8(2), sim_world);
@@ -1021,7 +1023,7 @@ fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut c
             s.h.set_firewall(p, r.bool(3), sim_world);
         }
     }
-    s.h.lock(Lock::WriteWorld, false);
+    drop(world_write);
 }
 
 /// `EEServer::HandleLobbyInput`, `EEClient::HandleLobbyInput`: player info (the server also refreshes WON's game
@@ -1035,7 +1037,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut
             if s.server {
                 if origin != SLOT_SERVER {
                     let r = s.record(m);
-                    s.h.lock(Lock::WriteOptions, true);
+                    let options_write = s.h.acquire(Lock::WriteOptions);
                     player_from_record(s, m, &r);
                     let ping = r.f32_bits(5);
                     s.player.fields.mStartingCitizens = r.i32(8) as u32;
@@ -1055,7 +1057,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut
                     let local = !(slot != 0 && s.send_to(slot) != SLOT_SERVER);
                     s.player.fields.mIsLocal = local;
                     s.h.store_slot(slot as usize, &s.player);
-                    s.h.lock(Lock::WriteOptions, false);
+                    drop(options_write);
                     s.h.lobby_player(slot);
                 }
             } else if origin != s.h.my_send_to_slot() {
@@ -1074,10 +1076,10 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut
                 s.player.fields.mSlot = r.i32(1) as u32;
                 let ui_slot = s.h.client(|t| i32::from(t.mUISlotNumber));
                 s.player.fields.mIsLocal = r.i32(1) == ui_slot;
-                s.h.lock(Lock::WriteOptions, true);
+                let options_write = s.h.acquire(Lock::WriteOptions);
                 let slot = i64::from(s.player.fields.mSlot);
                 s.h.store_slot(slot as usize, &s.player);
-                s.h.lock(Lock::WriteOptions, false);
+                drop(options_write);
                 s.h.slot_update(r.i32(1) as u8, &s.player.fields, sim_world);
             }
         }
@@ -1086,7 +1088,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut
             if s.server {
                 let origin = s.h.origin(m);
                 if origin != SLOT_SERVER && s.h.value(m, 3) & 0xff == 3 {
-                    s.h.lock(Lock::WriteOptions, true);
+                    let options_write = s.h.acquire(Lock::WriteOptions);
                     s.player = s.h.load_slot(slot as usize);
                     let mut xfer = s.h.value(m, 2) as u32;
                     if xfer == 0xffff {
@@ -1096,7 +1098,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut
                     s.player.fields.mTransferID = 0;
                     let player_slot = i64::from(s.player.fields.mSlot);
                     s.h.store_slot(player_slot as usize, &s.player);
-                    s.h.lock(Lock::WriteOptions, false);
+                    drop(options_write);
                 }
                 if s.h.value(m, 3) & 0xff == 4 {
                     s.h.display(IDS_FILE_TRANSFER_FAILED, false, true);
@@ -1477,6 +1479,15 @@ mod tests {
         BecomeClient,
         Leave(i64, Leave, u64),
     }
+    type LockLog = std::rc::Rc<std::cell::RefCell<Vec<(Lock, bool)>>>;
+    struct RecordedGuard(LockLog, Lock);
+
+    impl Drop for RecordedGuard {
+        fn drop(&mut self) {
+            self.0.borrow_mut().push((self.1, false));
+        }
+    }
+
     struct Script {
         events: Vec<Event>,
         records: Vec<(u8, Vec<i64>)>,
@@ -1499,7 +1510,7 @@ mod tests {
         incoming: LobbyPlayer,
         checksum: u32,
         players: u8,
-        locks: Vec<(Lock, bool)>,
+        locks: LockLog,
         client: EeClientFields,
         server: EeServerFields,
     }
@@ -1514,8 +1525,11 @@ mod tests {
         fn client<R>(&mut self, edit: impl FnOnce(&mut EeClientFields) -> R) -> R {
             edit(&mut self.client)
         }
-        fn lock(&mut self, lock: Lock, on: bool) {
-            self.locks.push((lock, on));
+        type Guard = RecordedGuard;
+
+        fn acquire(&mut self, lock: Lock) -> RecordedGuard {
+            self.locks.borrow_mut().push((lock, true));
+            RecordedGuard(self.locks.clone(), lock)
         }
         fn multiplayer_game(&self) -> bool {
             self.multiplayer
@@ -1791,7 +1805,7 @@ mod tests {
             incoming: LobbyPlayer::default(),
             checksum: 0,
             players: 0,
-            locks: Vec::new(),
+            locks: LockLog::default(),
 
             client: client_record(),
             server: server_record(),
@@ -1855,7 +1869,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            h.locks,
+            *h.locks.borrow(),
             vec![
                 (Lock::CommunicationsTick, true),
                 (Lock::WriteOptions, true),

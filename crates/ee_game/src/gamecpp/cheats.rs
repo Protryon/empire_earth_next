@@ -112,7 +112,7 @@ pub(crate) fn parse(
     parameter: &mut i32,
     sim_world: &mut ee_sim::World,
 ) {
-    let text = text.split(|&byte| byte == 0).next().unwrap_or_default();
+    let text = ee_base::ustring::until_nul(text);
     game_cheats().parse(&mut Host(None, Some(owner)), text, code, parameter, sim_world);
 }
 

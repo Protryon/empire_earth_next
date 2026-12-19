@@ -1098,9 +1098,8 @@ fn restore_players(state: StagedGame, helper: P, sim_world: &mut ee_sim::World) 
 pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
     let header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let name = ee_base::ustring::UString::from_bytes(if name.contains(&0) { &[] } else { name });
-    let mut directory = ee_base::fs::spec::TempSpec::startup();
-    let (mut r, found) = match super::startup::with_data_path(|path| path.find_file(&name, &mut directory.0)) {
+    let name = if name.contains(&0) { &[] } else { name };
+    let (mut r, found) = match super::startup::with_data_path(|path| path.find_owned(name)) {
         Some(Ok(found)) => (PF_OK, Some(found.into_handle())),
         Some(Err(error)) => (i64::from(error.code()), None),
         None => (i64::from(ee_base::fs::Error::NotFound.code()), None),
@@ -1148,7 +1147,7 @@ const PS_MAX_PATH: usize = 260;
 /// longer than `PLAT_MAX_PATH`.
 fn text_twin_path(volume: &[u8], directory: &[u8], file: &[u8]) -> Option<Vec<u8>> {
     let name = super::persist_text::save_text_name(file, u32::try_from(file.len()).ok()?, false);
-    let name = name.split(|&c| c == 0).next().unwrap_or(&[]);
+    let name = ee_base::ustring::until_nul(&name);
     if volume.len().checked_add(directory.len())?.checked_add(name.len())? > PS_MAX_PATH {
         return None;
     }

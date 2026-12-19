@@ -907,7 +907,7 @@ pub fn spec_text(spec: FileHandle) -> Vec<u8> {
 
 /// `fputs` to an FOpen'ed spec.
 pub fn spec_puts(spec: FileHandle, text: &[u8]) {
-    let first = text.split(|&b| b == 0).next().unwrap_or_default();
+    let first = ee_base::ustring::until_nul(text);
     spec.try_with(|f| f.spec_mut().write_stream(first));
 }
 

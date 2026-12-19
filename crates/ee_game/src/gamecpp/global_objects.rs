@@ -874,6 +874,11 @@ impl LoadName {
     pub(crate) fn assign(self, value: &ee_base::ustring::UString) {
         super::wstr::narrow::assign_record(self.slot(), value);
     }
+
+    #[cfg(not(test))]
+    pub(crate) fn assign_bytes(self, value: &[u8]) {
+        super::wstr::narrow::assign(self.slot(), value);
+    }
 }
 
 pub(crate) enum NetworkName {

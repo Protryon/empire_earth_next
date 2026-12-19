@@ -37,7 +37,7 @@ static NODES: Mutex<Vec<Option<NodeSlot>>> = Mutex::new(Vec::new());
 /// The free node handles (the pool's free slots, LIFO).
 static POOL: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `sSoundNodePoolLock`.
-static POOL_LOCK: Mutex<Option<sys::Section>> = Mutex::new(None);
+static POOL_LOCK: Mutex<Option<Arc<sys::Section>>> = Mutex::new(None);
 
 fn nodes() -> std::sync::MutexGuard<'static, Vec<Option<NodeSlot>>> {
     NODES.lock().unwrap_or_else(|e| e.into_inner())
@@ -47,22 +47,21 @@ fn pool() -> std::sync::MutexGuard<'static, Vec<usize>> {
     POOL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn pool_lock() -> Option<sys::Section> {
+fn pool_lock() -> Option<Arc<sys::Section>> {
     POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// `f` under the pool's lock (when there is one).
 fn with_pool_lock<R>(f: impl FnOnce() -> R) -> R {
-    match pool_lock() {
-        Some(lock) => sys::locked(&lock, f),
-        None => f(),
-    }
+    let lock = pool_lock();
+    let _guard = lock.as_ref().map(|lock| lock.lock());
+    f()
 }
 
 /// `CreateSoundPoolLock`: a new section (a previous one is dropped without its `DestroyCriticalSection`, as the
 /// original left it).
 pub(crate) fn create_pool_lock() {
-    *POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sys::section_new());
+    *POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::default());
 }
 
 /// `GetNewSoundInstance`: a cleared node with one reference, taken under the pool's lock.
@@ -149,7 +148,8 @@ pub fn pool_cleanup() {
     let Some(lock) = pool_lock() else {
         return;
     };
-    sys::locked(&lock, || {
+    {
+        let _guard = lock.lock();
         let freed = std::mem::take(&mut *pool());
         let mut tbl = nodes();
         for h in freed {
@@ -157,8 +157,9 @@ pub fn pool_cleanup() {
                 *slot = None;
             }
         }
-    });
-    sys::section_free(&lock);
+    }
+    #[cfg(test)]
+    lock.record_destroy();
     *POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 

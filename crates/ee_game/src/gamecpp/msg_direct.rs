@@ -149,9 +149,9 @@ pub(crate) fn lobby_read_unlock(sim_world: &ee_sim::World) {
     super::ts_lock(lobby_lock(sim_world)).read_unlock();
 }
 
-/// The communications' `mFastSelectionLock` (the server's or the client's) entered or left.
-pub(crate) fn fast_selection_lock(enter: bool) {
-    super::session_objs::session_lock(get!(gCommunications) as P, super::session_objs::SessionLock::Fast, enter);
+/// Hold the current server or client's selection lock until the selection sequence releases it.
+pub(super) fn fast_selection_lock() -> super::session_objs::SectionGuard {
+    super::session_objs::session_lock(get!(gCommunications) as P, super::session_objs::SessionLock::Fast)
 }
 
 // ---- the threads (the physics', the graphics', the data preloading's)

@@ -13,6 +13,8 @@
 //! No render state here: the pass ([`super::terrain_pass`]'s water draw) knows its few: alpha blending, depth
 //! LESS_EQUAL without writes, no culling, the texture modulating the corner colour, the scene's linear fog.
 
+use glam::Vec3;
+
 use super::terrain::{
     corners_by_material, CornerAt, CornerColor, MaterialDraw, PlannedPolygon, TerrainCorner, WindowUpload,
 };
@@ -53,7 +55,7 @@ pub fn water_polygons(plan: &VisiblePlan) -> Vec<PlannedPolygon> {
 
 /// The water's light on its colour: (colour x light), per channel.
 pub fn water_color(color: [f32; 3], light: [f32; 3]) -> [f32; 3] {
-    [color[0] * light[0], color[1] * light[1], color[2] * light[2]]
+    (Vec3::from(color) * Vec3::from(light)).to_array()
 }
 
 /// The frame's water from the plan, the water materials' textures (material i's, in list order: None where a

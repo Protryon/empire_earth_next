@@ -1518,7 +1518,7 @@ fn delete_database(
 
 /// Keep the original path bytes, including non-UTF8 game asset names.
 fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
-    let name = name.split(|&b| b == 0).next().unwrap_or_default();
+    let name = ee_base::ustring::until_nul(name);
     let extensions = [b".wav", b".mp3"];
     if name.len() > 4 && extensions.iter().any(|ext| name[name.len() - 4..].eq_ignore_ascii_case(*ext)) {
         return play(name);

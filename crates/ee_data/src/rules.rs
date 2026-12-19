@@ -396,7 +396,7 @@ fn load_combat(c: &mut Content, d: &Node, r: &mut CombatRules) -> Res<()> {
 /// Decode a standalone match's gameoptions.yaml against the schema
 /// defaults. Other rule documents belong to the caller's own snapshot.
 pub(crate) fn game_options_from_bytes(bytes: &[u8]) -> Res<GameOptionRules> {
-    let document = Content::parse_document("gameoptions", bytes)?;
+    let document = Content::parse_document("gameoptions", bytes::Bytes::copy_from_slice(bytes))?;
     let mut options = GameOptionRules::default();
     load_game_options(&document, &mut options)?;
     Ok(options)

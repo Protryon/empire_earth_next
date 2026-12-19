@@ -33,8 +33,7 @@ thread_local! {
 
 /// Bytes as a C string (cut at a NUL, as the C++'s `c_str` is read).
 fn c_text(bytes: &[u8]) -> CString {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    CString::new(&bytes[..end]).unwrap_or_default()
+    CString::new(ee_base::ustring::until_nul(bytes)).unwrap_or_default()
 }
 
 /// `kFileAccessRead`.
@@ -114,9 +113,7 @@ fn read_text_table(table: &str) -> Option<Vec<u8>> {
     let mut name = TEXT_DIRECTORY.with_borrow(Clone::clone);
     name.extend_from_slice(table);
     name.extend_from_slice(extension.as_bytes());
-    let name = ee_base::ustring::UString::from_bytes(c_text(&name).as_bytes());
-    let mut directory = ee_base::fs::spec::TempSpec::startup();
-    let found = super::startup::with_data_path(|path| path.find_file(&name, &mut directory.0))?.ok()?;
+    let found = super::startup::with_data_path(|path| path.find_owned(&name))?.ok()?;
     let spec = found.into_handle();
     let data = read_whole_file(spec);
     file_delete(spec);
@@ -251,7 +248,7 @@ pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Resul
     let mut file = directory.clone();
     file.extend_from_slice(&stem);
     file.extend_from_slice(extension.as_bytes());
-    if super::startup::with_data_path(|path| path.has_file_bytes(c_text(&file).as_bytes())) != Some(true) {
+    if super::startup::with_data_path(|path| path.has_file_bytes(&file)) != Some(true) {
         let mut m = file.clone();
         m.extend_from_slice(b": the db table is missing");
         return failed(&m, sim_world);

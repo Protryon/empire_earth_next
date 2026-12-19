@@ -8,7 +8,7 @@
 
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::ui_host::game_cpp::EeScreensShimText;
-use crate::ui_host::scratch::WideSlot as S;
+use crate::ui_host::str_direct;
 
 // ---- gMouse, gUnitPicker, the sound manager
 
@@ -60,18 +60,14 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim:
 /// outer preview's file or release its archive member.
 /// The caller frees the file.
 fn map_file(name: &[u8]) -> Option<ee_base::fs::FileHandle> {
-    use ee_base::{
-        fs::{path_obj::FsPath, spec::TempSpec},
-        ustring::UString,
-    };
+    use ee_base::fs::path_obj::FsPath;
 
     if let Ok(resource) = crate::ui_host::ui15a_direct::find_save_game_file(name, b"") {
         return Some(resource);
     }
 
     let path = FsPath::startup_directory_path(b"");
-    let mut directory = TempSpec::startup();
-    let found = path.find_file(&UString::from_bytes(name), &mut directory.0).ok()?;
+    let found = path.find_owned(name).ok()?;
     Some(found.into_handle())
 }
 
@@ -224,12 +220,10 @@ pub(crate) fn chat_line(t: &[u8]) {
     crate::editor::es_direct::add_chat_log(EeScreensShimText::of(t), 0);
 }
 pub(crate) fn sbt_chat_add_string() {
-    let value = crate::gamecpp::wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchSBTString));
-    chat_line(&value);
+    chat_line(str_direct::status_string());
 }
 pub(crate) fn mf_chat_log_error(rec: &FormCallHead) {
-    let bytes = rec.text.bytes().to_vec();
-    chat_line(&bytes);
+    chat_line(rec.text.bytes());
 }
 /// `strlen(R(rec)->mText)`.
 pub(crate) fn sbt_text_length(rec: &FormCallHead) -> i64 {
@@ -237,8 +231,6 @@ pub(crate) fn sbt_text_length(rec: &FormCallHead) -> i64 {
 }
 /// `SBC(call).mText += EEScratch<UWideString>(kScratchSBSuffix)`.
 pub(crate) fn sb_text_append_suffix(call: &mut BoxCallHead) {
-    let mut text = call.text.bytes().to_vec();
-    let suffix = crate::gamecpp::wstr::bytes(crate::ui_host::str_direct::scratch(S::kScratchSBSuffix));
-    text.extend_from_slice(&suffix);
-    call.text.assign_bytes(&text);
+    let suffix = str_direct::status_suffix();
+    call.text.with_wide(|text| text.append_bytes(suffix));
 }

@@ -174,8 +174,7 @@ fn add_user_directory(path: &mut FsPath, user: &[u8]) {
 
 /// The file `name` on `path`, as a handle the caller frees.
 pub(crate) fn path_find_file(path: &FsPath, name: &CStr) -> fs::Result<FileHandle> {
-    let name = UString::from_bytes(name.to_bytes());
-    Ok(path.find_file(&name, &mut TempSpec::startup().0)?.into_handle())
+    Ok(path.find_owned(name.to_bytes())?.into_handle())
 }
 
 /// A found file's handle and `ERROR_OK`, or no file and the search's status.
@@ -743,10 +742,7 @@ pub(crate) fn replace_editor_scenarios(names: &[Vec<u8>]) {
     );
 }
 
-/// Names are byte strings. Keep the original UWideString boundary at the first NUL.
-fn list_name(value: &[u8]) -> &[u8] {
-    value.split(|&b| b == 0).next().unwrap_or_default()
-}
+use ee_base::ustring::until_nul as list_name;
 
 pub(crate) fn list_push(list: &mut Vec<Vec<u8>>, value: &[u8]) {
     list.push(list_name(value).to_vec());

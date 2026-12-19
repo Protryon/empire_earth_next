@@ -556,28 +556,50 @@ fn stage_index(setting: StageSetting) -> (usize, u32) {
     }
 }
 
+/// Record the real mutex and guard lifetimes in the driver's call stream.
+pub(super) struct TextureLock {
+    gate: std::sync::Arc<parking_lot::ReentrantMutex<()>>,
+    id: usize,
+}
+
+impl Default for TextureLock {
+    fn default() -> Self {
+        Self { gate: Default::default(), id: id(&replay(|r| r.expect_answer(b"LockCreate"))[0]) }
+    }
+}
+
+impl Drop for TextureLock {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            assert!(!self.gate.is_locked());
+            replay(|r| {
+                let d = r.world.depth.get(&self.id).copied().unwrap_or(0).to_string();
+                r.expect(&cat(&[b"LockDestroy ", &tok(self.id), b" depth ", d.as_bytes()]));
+            });
+        }
+    }
+}
+
+impl TextureLock {
+    pub(super) fn lock_arc(&self) -> impl Sized {
+        struct Leave(usize);
+        impl Drop for Leave {
+            fn drop(&mut self) {
+                if !std::thread::panicking() {
+                    replay(|r| r.expect(&cat(&[b"LockLeave ", &tok(self.0)])));
+                }
+            }
+        }
+        let guard = self.gate.lock_arc();
+        replay(|r| r.expect(&cat(&[b"LockEnter ", &tok(self.id)])));
+        (guard, Leave(self.id))
+    }
+}
+
 impl ManagerHost for Mock {
     type Manager = usize;
     type Texture = usize;
-
-    type Lock = usize;
     type File = usize;
-
-    fn lock_create(&self) -> usize {
-        id(&replay(|r| r.expect_answer(b"LockCreate"))[0])
-    }
-    fn lock_destroy(&self, &lock: &usize) {
-        replay(|r| {
-            let d = r.world.depth.get(&lock).copied().unwrap_or(0).to_string();
-            r.expect(&cat(&[b"LockDestroy ", &tok(lock), b" depth ", d.as_bytes()]));
-        });
-    }
-    fn lock_enter(&self, &lock: &usize) {
-        replay(|r| r.expect(&cat(&[b"LockEnter ", &tok(lock)])));
-    }
-    fn lock_leave(&self, &lock: &usize) {
-        replay(|r| r.expect(&cat(&[b"LockLeave ", &tok(lock)])));
-    }
     type Path = MockPath;
     type DumpFile = usize;
 

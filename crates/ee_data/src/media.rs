@@ -52,12 +52,22 @@ impl MediaUse {
     }
 }
 
-/// The unit's lock (reentrant) and the platform's sleep.
+/// A reentrant lock held only for media bookkeeping and callbacks that require it.
 pub trait MediaLock {
-    fn enter(&self);
-    fn leave(&self);
-    /// `PlatSleep(1)`.
-    fn sleep(&self);
+    type Guard<'a>
+    where
+        Self: 'a;
+    fn hold(&self) -> Self::Guard<'_>;
+    fn sleep(&self) {
+        ee_base::plat_core::time::sleep(1);
+    }
+}
+
+impl MediaLock for parking_lot::ReentrantMutex<()> {
+    type Guard<'a> = parking_lot::ReentrantMutexGuard<'a, ()>;
+    fn hold(&self) -> Self::Guard<'_> {
+        self.lock()
+    }
 }
 
 /// The first use loads: see the module. Returns the load's result (`Ok` for a later user).
@@ -68,35 +78,34 @@ pub fn acquire<E>(
     after: impl FnOnce(),
     reset_on_failure: bool,
 ) -> Result<(), E> {
-    let mut result = Ok(());
-    lock.enter();
-    if usage.count() == 0 {
+    {
+        let guard = lock.hold();
+        if usage.count() != 0 {
+            usage.set_count(usage.count().wrapping_add(1));
+            drop(guard);
+            usage.wait(lock);
+            // Synchronize with the loader's final unlock before returning.
+            drop(lock.hold());
+            return Ok(());
+        }
         usage.set_count(1);
         usage.set_loading(true);
-        lock.leave();
-        result = load();
-        if result.is_err() && reset_on_failure {
-            lock.enter();
-            usage.set_count(0);
-            lock.leave();
-        }
-        lock.enter();
-        after();
-        usage.set_loading(false);
-    } else {
-        usage.set_count(usage.count().wrapping_add(1));
-        lock.leave();
-        usage.wait(lock);
-        lock.enter();
     }
-    lock.leave();
+    let result = load();
+    if result.is_err() && reset_on_failure {
+        let _guard = lock.hold();
+        usage.set_count(0);
+    }
+    let _guard = lock.hold();
+    after();
+    usage.set_loading(false);
     result
 }
 
 /// The last use unloads: see the module.
 pub fn release(usage: &MediaUse, lock: &impl MediaLock, unload: impl FnOnce() -> bool) {
     usage.wait(lock);
-    lock.enter();
+    let _guard = lock.hold();
     match usage.count() {
         0 => {}
         1 => {
@@ -106,15 +115,13 @@ pub fn release(usage: &MediaUse, lock: &impl MediaLock, unload: impl FnOnce() ->
         }
         n => usage.set_count(n - 1),
     }
-    lock.leave();
 }
 
 /// Waits for a load to end and runs `step` under the lock.
 pub fn locked(usage: &MediaUse, lock: &impl MediaLock, step: impl FnOnce()) {
     usage.wait(lock);
-    lock.enter();
+    let _guard = lock.hold();
     step();
-    lock.leave();
 }
 
 #[cfg(test)]
@@ -129,17 +136,48 @@ mod tests {
     /// Records its steps.
     struct LogLock;
 
-    impl MediaLock for LogLock {
-        fn enter(&self) {
-            LOG.lock().unwrap().push("enter".into());
-        }
-        fn leave(&self) {
+    struct LogGuard;
+    impl Drop for LogGuard {
+        fn drop(&mut self) {
             LOG.lock().unwrap().push("leave".into());
+        }
+    }
+    impl MediaLock for LogLock {
+        type Guard<'a> = LogGuard;
+        fn hold(&self) -> LogGuard {
+            LOG.lock().unwrap().push("enter".into());
+            LogGuard
         }
         fn sleep(&self) {
             LOG.lock().unwrap().push("sleep".into());
         }
     }
+    #[test]
+    fn loading_releases_the_section_and_callbacks_can_reenter() {
+        let lock = parking_lot::ReentrantMutex::new(());
+        let usage = MediaUse::default();
+        acquire(
+            &usage,
+            &lock,
+            || {
+                assert!(!lock.is_locked());
+                Ok::<_, ()>(())
+            },
+            || {
+                assert!(lock.is_owned_by_current_thread());
+                let _nested = lock.lock();
+            },
+            false,
+        )
+        .unwrap();
+        release(&usage, &lock, || {
+            assert!(lock.is_owned_by_current_thread());
+            true
+        });
+        assert!(!lock.is_locked());
+        assert_eq!(usage.count(), 0);
+    }
+
     fn ok() -> Result<(), u8> {
         LOG.lock().unwrap().push("load".into());
         Ok(())

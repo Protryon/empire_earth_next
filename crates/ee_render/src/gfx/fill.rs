@@ -550,19 +550,6 @@ pub trait OpacityHost {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
-/// `GETransformation::Apply(point)` (the C++ inline's sums in its order)
-fn apply_point(m: &[[f32; 4]; 4], p: [f32; 3]) -> [f32; 3] {
-    [
-        p[2] * m[0][2] + p[1] * m[0][1] + p[0] * m[0][0] + m[0][3],
-        p[0] * m[1][0] + p[2] * m[1][2] + p[1] * m[1][1] + m[1][3],
-        p[0] * m[2][0] + p[2] * m[2][2] + p[1] * m[2][1] + m[2][3],
-    ]
-}
-
-fn point3(p: ee_base::math::types::Ge3DPoint) -> [f32; 3] {
-    [p.x, p.y, p.z]
-}
-
 const EE_GFX_FILL_HIDDEN_MOVED: u8 = 0x10;
 const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
 
@@ -630,25 +617,18 @@ pub fn unit_opacity_from_facts(
         result = appearance.apply(result, &mut opacity, free_camera);
     }
     if facts.land_building && !in_cinematic && !orthographic {
-        let (center, scale, frame, index);
-        if let Some((_, anim, physical)) = facts.complex {
-            index = anim;
-            scale = physical.scale;
-            frame = physical.frame;
-            center = apply_point(&physical.location.m, point3(host.model_center(facts.unit, index, sim_world)));
+        let (location, scale, frame, index) = if let Some((_, anim, physical)) = facts.complex {
+            (physical.location, physical.scale, physical.frame, anim)
         } else {
             let (x, y) = facts.tile_xy;
-            let mut m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-            m[0][3] = x as i32 as f32 + 0.5;
-            m[1][3] = y as i32 as f32 + 0.5;
-            m[2][3] = host.mesh_z(m[0][3], m[1][3]);
-            index = 0;
-            frame = 0;
-            scale = facts.stats_scale;
-            center = apply_point(&m, point3(host.model_center(facts.unit, index, sim_world)));
-        }
+            let mut location = GeTransformation::IDENTITY;
+            location.m[0][3] = x as i32 as f32 + 0.5;
+            location.m[1][3] = y as i32 as f32 + 0.5;
+            location.m[2][3] = host.mesh_z(location.x(), location.y());
+            (location, facts.stats_scale, 0, 0)
+        };
+        let point = location.apply_point(host.model_center(facts.unit, index, sim_world));
         let radius = host.model_radius(facts.unit, index, frame, sim_world);
-        let point = ee_base::math::types::Ge3DPoint { x: center[0], y: center[1], z: center[2] };
         (result, opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, opacity);
     }
     UnitOpacity { opacity, translucent: result }

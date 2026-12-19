@@ -64,7 +64,7 @@ pub(crate) fn next_after<T: Copy>(map: &BTreeMap<Vec<u8>, T>, key: Option<&[u8]>
 /// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without an
 /// open stream).
 pub fn write_dump(file: ee_base::fs::FileHandle, text: &[u8]) {
-    let text = text.split(|&b| b == 0).next().unwrap_or_default();
+    let text = ee_base::ustring::until_nul(text);
     file.with(|f| f.spec_mut().write_stream(text));
 }
 

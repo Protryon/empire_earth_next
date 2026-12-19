@@ -2,6 +2,7 @@
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use ee_base::ustring::until_nul;
 use ee_sim::scenario::fields::EeScenarioObjectFields;
 use ee_sim::scenario::lists::*;
 
@@ -248,11 +249,6 @@ fn string(x: &mut Trgx, id: i32) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// `text` as the C++ `sprintf` text pointer took it (up to its first NUL).
-fn c_str(t: &[u8]) -> &[u8] {
-    &t[..t.iter().position(|&b| b == 0).unwrap_or(t.len())]
-}
-
 /// The scenario's list `list`'s entry operation (`EE_SCREENS_SEOB_SM_*`; the screens' list buttons).
 fn entry_list(x: &mut Trgx, list: ScenarioElementKind, op: i32, entry: i32) {
     let l = list as i32;
@@ -268,7 +264,7 @@ fn entry_list(x: &mut Trgx, list: ScenarioElementKind, op: i32, entry: i32) {
 
 /// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
 pub fn mbs_less(a: &[u8], b: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare(c_str(a), c_str(b)) < 0
+    ee_base::plat_core::utf8::compare(until_nul(a), until_nul(b)) < 0
 }
 
 // --------------------------------------------------------------------------------------- the object screen's host
@@ -354,7 +350,7 @@ pub fn seob(
         }
         EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN => {
             let t = text(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
-            put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
+            put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEOBX_SET_NAME, o, until_nul(&t), [0; 3]);
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_EXISTS => (o != 0) as i32,
@@ -390,10 +386,16 @@ pub fn seob(
                 }
                 _ => Vec::new(),
             };
-            call.write(c_str(&t))
+            call.write(until_nul(&t))
         }
         EE_SCREENS_SEOB_OP_OBJ_SET_NAME => {
-            put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEOBX_SET_NAME, o, c_str(call.input), [0; 3]);
+            put(
+                &mut |op, p, i, f| x(op, p, i, f, sim_world),
+                EE_SCREENS_SEOBX_SET_NAME,
+                o,
+                until_nul(call.input),
+                [0; 3],
+            );
             let t = text(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
             put(&mut |op, p, i, f| x(op, p, i, f, sim_world), EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
@@ -510,9 +512,9 @@ pub fn setr(x: &mut Trgx, op: u32, _p: [usize; 3], i: &mut [i32; 4]) -> Option<i
         }
         EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN => {
             let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SETRX_SET_NAME, t, c_str(&name), [0; 3]);
+            put(x, EE_SCREENS_SETRX_SET_NAME, t, until_nul(&name), [0; 3]);
             let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SETRX_SET_TEXT, t, c_str(&all), [0; 3]);
+            put(x, EE_SCREENS_SETRX_SET_TEXT, t, until_nul(&all), [0; 3]);
             0
         }
         EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN => {
@@ -658,9 +660,9 @@ pub fn sear(x: &mut Trgx, op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option
                 return Some(0);
             }
             let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SEARX_SET_NAME, area, c_str(&name), [0; 3]);
+            put(x, EE_SCREENS_SEARX_SET_NAME, area, until_nul(&name), [0; 3]);
             let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SEARX_SET_TEXT, area, c_str(&all), [0; 3]);
+            put(x, EE_SCREENS_SEARX_SET_TEXT, area, until_nul(&all), [0; 3]);
             st(x, EE_SCREENS_SEARX_SET_SELECT_MODE, [area, 0, 0], [i[1], 0, 0, 0]);
             0
         }

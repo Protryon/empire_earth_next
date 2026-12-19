@@ -9,28 +9,18 @@ pub(crate) mod values;
 pub(crate) enum WideSlot {
     kScratchCBFormat,
     kScratchCBString,
-    kScratchCEMFormat,
-    kScratchCEMMessage,
     kScratchCFFormat,
     kScratchCFText,
     kScratchCampaignEditorKept,
-    kScratchCampaignEditorTranslated,
     kScratchCampaignError,
-    kScratchChatLogString,
     kScratchCivcName,
     kScratchLobbyMissing,
-    kScratchMFFormat,
     kScratchPdcsName,
     kScratchPgsError,
-    kScratchPgsFileName,
-    kScratchSBSuffix,
-    kScratchSBTString,
     kScratchShimMessage,
-    kScratchTextFormat,
-    kScratchTextOut,
 }
 impl WideSlot {
-    pub(crate) const COUNT: usize = Self::kScratchTextOut as usize + 1;
+    pub(crate) const COUNT: usize = Self::kScratchShimMessage as usize + 1;
 }
 
 #[cfg(not(test))]

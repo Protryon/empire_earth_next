@@ -13,6 +13,8 @@ name = "eemodel_gate"
 path = "src/bin/eemodel_gate.rs"
 
 [dependencies]
+slab = "0.4.11"
+glam = "0.25"
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 ee_sim = { path = "../ee_sim" }

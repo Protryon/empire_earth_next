@@ -158,19 +158,18 @@ impl Host for Dm<'_> {
 impl SoundConductor {
     /// Runs `f` under the lock with the decisions' view.
     fn with<R>(&self, id: ConductorId, f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields) -> R) -> R {
-        sys::locked(&self.lock, || {
-            let (mut table, mut fields, mixer, loader) = {
-                let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                (std::mem::take(&mut i.table), i.fields, i.mixer, i.loader)
-            };
-            let mut dm = Dm { id, c: self, mixer, loader };
-            let r = f(&mut table, &mut dm, &mut fields);
+        let _guard = self.lock.lock();
+        let (mut table, mut fields, mixer, loader) = {
             let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            i.table = table;
-            i.fields = fields;
-            i.loader = dm.loader;
-            r
-        })
+            (std::mem::take(&mut i.table), i.fields, i.mixer, i.loader)
+        };
+        let mut dm = Dm { id, c: self, mixer, loader };
+        let r = f(&mut table, &mut dm, &mut fields);
+        let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        i.table = table;
+        i.fields = fields;
+        i.loader = dm.loader;
+        r
     }
 
     fn fields(&self) -> ConductorFields {
@@ -180,7 +179,7 @@ impl SoundConductor {
 
 /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
 pub(crate) fn create() -> ConductorId {
-    let lock = sys::section_new();
+    let lock = sys::Section::default();
     conductors().insert(SoundConductor {
         lock,
         performance: AtomicUsize::new(0),
@@ -203,7 +202,8 @@ pub(crate) fn destroy(c: ConductorId) {
     if cond.fields().state == 1 {
         cond.with(c, |t, h, f| t.uninitialize(h, f));
     }
-    sys::section_free(&cond.lock);
+    #[cfg(test)]
+    cond.lock.record_destroy();
     conductors().remove(c);
 }
 
@@ -322,7 +322,8 @@ impl ConductorId {
     pub fn set_music_folder(self, folder: &[u8]) -> Result<(), ConductorError> {
         let cond = lookup(self).ok_or(ConductorError::Invalid)?;
         let v = without_last_character(folder);
-        sys::locked(&cond.lock, || *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v);
+        let _guard = cond.lock.lock();
+        *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v;
         Ok(())
     }
 
@@ -382,7 +383,7 @@ mod tests {
 
     fn conductor() -> SoundConductor {
         SoundConductor {
-            lock: crate::sound::sys::section_new(),
+            lock: crate::sound::sys::Section::default(),
             performance: AtomicUsize::new(0),
             folder: Mutex::new(b"x".to_vec()),
             inner: Mutex::new(Inner {

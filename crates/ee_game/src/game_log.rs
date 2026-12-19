@@ -152,7 +152,7 @@ fn write_header(
             let id = u64::from(p.id());
             let settings = p.player().ai_switches(data.clone());
             let rule = settings.rule(id);
-            let name = rule.id.split(|&b| b == 0).next().unwrap_or(&[]);
+            let name = ee_base::ustring::until_nul(&rule.id);
             (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.mDifficulty))
         } else {
             ("-".to_string(), "-".to_string())
