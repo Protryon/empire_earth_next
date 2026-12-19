@@ -1085,6 +1085,13 @@ function M.step(view, mem)
         for _, g in ipairs(M.all(mem)) do
             print(string.format("group id=%d task=%s state=%s units=%d str=%d x=%d y=%d tx=%d ty=%d lost=%d", g.id, g.task,
                 g.state, #g.units, g.strength or 0, g.cx or -1, g.cy or -1, g.x, g.y, g.lost or 0))
+            -- Keep each roster below the 400-byte script trace limit even with ten-digit IDs.
+            if g.task == "attack" then
+                for first = 1, #g.units, 28 do
+                    print(string.format("group.roster id=%d home=%d,%d units=%s", g.id, view.town_x, view.town_y,
+                        table.concat(g.units, ",", first, math.min(first + 27, #g.units))))
+                end
+            end
         end
     end
 end

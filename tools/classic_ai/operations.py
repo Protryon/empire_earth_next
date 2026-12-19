@@ -8,11 +8,39 @@ import statistics
 PLAN = re.compile(r"army.attack id=(\d+) kind=\d+ mission=2 target=\d+ size=\d+ held=(\d+) slots=(\d+).* carriers=\d+ \|")
 GROUP = re.compile(r"group id=(\d+) task=(\w+) state=(\w+) units=(\d+) str=\d+ x=(-?\d+) y=(-?\d+) tx=(-?\d+) ty=(-?\d+)")
 RELEASE = re.compile(r"army.release id=(\d+) filled=(\d+) cancelled=(\d+)")
+ROSTER = re.compile(r"group.roster id=(\d+) home=(-?\d+),(-?\d+) units=([\d,]+)")
+HIT = re.compile(r"debugstring EE-AI (\d+) p([23]) combat hit source=(\d+) victim=\d+ owner=\d+ x=(-?\d+) y=(-?\d+) hp=(\d+)")
+GONE = re.compile(r"group gone id=(\d+) ")
+
+
+def within(x, y, tx, ty, radius):
+    return min(x, y, tx, ty) >= 0 and (x - tx)**2 + (y - ty)**2 <= radius**2
 
 
 def inspect(lines, end_ms):
     plans = {}
+    # Only the most recent attack sample can credit a hit. A roster can
+    # span several lines. Replace it at the next group sample or disband.
+    samples, owners, positions = {}, {}, {}
+
+    def clear(key):
+        old = samples.pop(key, None)
+        if old:
+            for unit in old["units"]:
+                if owners.get((key[0], unit)) == key:
+                    del owners[key[0], unit]
+
     for line in lines:
+        hit = HIT.match(line)
+        if hit:
+            at, player, source, x, y, hp = map(int, hit.groups())
+            key = owners.get((player, source))
+            if key and 0 <= at - samples[key]["at"] <= 31000:
+                plan = plans[key]
+                plan["damage"] += hp
+                if within(x, y, *samples[key]["goal"], 8):
+                    plan["objective_damage"] += hp
+            continue
         event = re.match(r"debugstring EE-AI (\d+) p([23]) next next.print (.*)", line)
         if not event:
             continue
@@ -20,9 +48,12 @@ def inspect(lines, end_ms):
         start = PLAN.search(msg)
         if start:
             group, held, slots = map(int, start.groups())
+            clear((player, group))
+            positions[player, group] = []
             plans[player, group] = dict(player=player, group=group, created=at, held=held, slots=slots,
                                         mature=end_ms - at >= 660000, peak=held, attack_ms=None,
-                                        fighting=False, near_goal=False, released=False)
+                                        fighting=False, near_goal=False, released=False,
+                                        roster=False, outside_ms=None, departure_ms=None, damage=0, objective_damage=0)
             continue
         release = RELEASE.search(msg)
         if release:
@@ -30,12 +61,40 @@ def inspect(lines, end_ms):
             if plan:
                 plan.update(released=True, filled=int(release[2]), cancelled=int(release[3]))
             continue
+        gone = GONE.match(msg)
+        if gone:
+            clear((player, int(gone[1])))
+            continue
+        roster = ROSTER.match(msg)
+        if roster:
+            key = player, int(roster[1])
+            sample = samples.get(key)
+            if not sample or sample["at"] != at:
+                continue
+            plan = plans[key]
+            plan["roster"] = True
+            for unit in map(int, roster[4].split(",")):
+                owners[player, unit] = key
+                sample["units"].append(unit)
+            hx, hy = int(roster[2]), int(roster[3])
+            x, y = sample["center"]
+            if min(x, y, hx, hy) >= 0 and not within(x, y, hx, hy, 12):
+                if plan["outside_ms"] is None:
+                    plan["outside_ms"] = at - plan["created"]
+                if plan["departure_ms"] is None and any(within(px, py, hx, hy, 12) for px, py in positions[key]):
+                    plan["departure_ms"] = at - plan["created"]
+            continue
         sample = GROUP.match(msg)
         if not sample:
             continue
-        plan = plans.get((player, int(sample[1])))
+        key = player, int(sample[1])
+        clear(key)
+        plan = plans.get(key)
         if plan is None:
             continue
+        x, y, tx, ty = map(int, sample.groups()[4:])
+        if int(sample[4]) > 0 and min(x, y) >= 0:
+            positions[key].append((x, y))
         plan["peak"] = max(plan["peak"], int(sample[4]))
         if sample[2] != "attack" or int(sample[4]) == 0:
             continue
@@ -43,8 +102,8 @@ def inspect(lines, end_ms):
             plan["attack_ms"] = at - plan["created"]
             plan["first_force"] = int(sample[4])
         plan["fighting"] |= sample[3] == "fighting"
-        x, y, tx, ty = map(int, sample.groups()[4:])
-        plan["near_goal"] |= min(x, y, tx, ty) >= 0 and (x - tx)**2 + (y - ty)**2 <= 64
+        samples[key] = dict(at=at, center=(x, y), goal=(tx, ty), units=[])
+        plan["near_goal"] |= within(x, y, tx, ty, 8)
     return list(plans.values())
 
 
@@ -54,6 +113,12 @@ def summarize(rows):
     return dict(plans=len(rows), releases=sum(r["released"] for r in rows),
                 mature=len(eligible), assigned=len(assigned), fighting=sum(r["fighting"] for r in assigned),
                 near_goal=sum(r["near_goal"] for r in assigned),
+                rosters=sum(r["roster"] for r in assigned),
+                outside=sum(r["outside_ms"] is not None for r in assigned),
+                departures=sum(r["departure_ms"] is not None for r in assigned),
+                damaging=sum(r["objective_damage"] > 0 for r in assigned),
+                damage=sum(r["damage"] for r in assigned),
+                objective_damage=sum(r["objective_damage"] for r in assigned),
                 median_wait_s=statistics.median(r["attack_ms"] for r in assigned)/1000 if assigned else None,
                 median_force=statistics.median(r["first_force"] for r in assigned) if assigned else None)
 

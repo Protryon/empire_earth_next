@@ -229,6 +229,40 @@ pub mod game {
     use super::*;
     use crate::units::{cu_fwd_view::OwnedLiveUnit, cu_view::UnitEdit, host_fwd, rec};
 
+    // Capture at health settlement, before report can suspend or re-enter. Use
+    // the actual HP delta so a finishing blow never counts overkill.
+    fn trace_hit(world: &crate::World, unit: u64, hit: Hit, before: i32, after: i32) {
+        use crate::world::{PlayerView, UnitView, WorldView};
+        if hit.player == 0 || before <= after || hit.attacker == 0 {
+            return;
+        }
+        let Some(id) = u8::try_from(hit.player).ok().and_then(crate::ids::PlayerId::new) else { return };
+        let Some(player) = PlayerView::from_world(world, id) else { return };
+        if !crate::ai::personality::trace_on(player.player().ai_session()) {
+            return;
+        }
+        let Some(source) = UnitView::from_world_handle(world, hit.attacker) else { return };
+        let Some(target) = UnitView::from_world_handle(world, unit) else { return };
+        let Some(enemy) = target.player_in(world) else { return };
+        if enemy.id() == 0 || player.enemy(enemy.id() as usize) == 0 {
+            return;
+        }
+        let (x, y) = target.tile_xy();
+        let now = WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+        let text = format!(
+            "source={} victim={} owner={} x={x} y={y} hp={}",
+            source.id(),
+            target.id(),
+            enemy.id(),
+            before - after.max(0)
+        );
+        crate::ai::trace_line::TraceSample::from_player(now, Some(player)).write(
+            Some("combat"),
+            b"hit",
+            text.as_bytes(),
+        );
+    }
+
     fn loss_in(w: &mut crate::World, unit: u64, hit: Hit, points: i32, complex: bool) -> Damage {
         let attacker = hit.player;
         let Some(u) = w.units().get_by_handle(unit) else { return Damage::Depleted };
@@ -510,6 +544,7 @@ pub mod game {
                             HealthChange { hit_points: self.defense.points, damage: self.damage, source: self.source };
                         let unload;
                         (self.points, self.tracers, unload) = health_after_hit(world, unit, change);
+                        trace_hit(world, unit, self.hit, self.defense.points, self.points);
                         self.phase = Phase::Report;
                         if let Some(unload) = unload {
                             return Work::Unload(unload);

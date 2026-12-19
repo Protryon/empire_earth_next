@@ -122,6 +122,27 @@ Against the same starting position, the candidate gained one Bronze on seed 16 a
 
 The 12-unit rule was promoted after review of the economy and timing gains. Earlier assignments with smaller forces produced four additional observations near a target versus the unchanged games. The win evidence is too sparse to decide whether that trade helps. Next compare the same rule with a 16-unit minimum, and track actual departure and target damage. Use fresh seeds and a longer horizon to confirm any gain before raising the threshold.
 
+#### Testing a 16-unit minimum
+
+The follow-up uses fresh Prehistoric starts on seeds 32–47 with the same lobby rules as above. Both players use the promoted 12-unit rule in the controls. The candidate changes just the minimum to 16. Extend the limit to 150 minutes. Compare the seats within each seed and keep timed-out games separate from wins and losses.
+
+```sh
+bank=build/sim/copper150
+mkdir -p build/sim/formed/classic_lua
+cp data/ai/classic_lua/army.lua build/sim/formed/classic_lua/
+git apply --directory=build/sim/formed tools/classic_ai/formed.patch
+python3 -I tools/classic_ai/copper.py "$bank" --seconds 9000 --seeds $(seq 32 47)
+python3 -I tools/classic_ai/copper.py "$bank" --seconds 9000 --seeds $(seq 32 47) --verify
+python3 -I tools/classic_ai/copper.py "$bank" --seconds 9000 --seeds $(seq 32 47) \
+  --candidate build/sim/formed/classic_lua --name formed
+python3 -I tools/classic_ai/operations.py "$bank/verified"
+python3 -I tools/classic_ai/operations.py "$bank/formed"
+```
+
+- A departure requires an observed group center inside the 12-tile home radius followed by a center outside it on the attack task. A group only seen outside counts separately. Changing membership can move the center. These samples cannot establish individual routes.
+- Combat traces record enemy HP lost at hit settlement, excluding overkill. The source and victim use game unit IDs. The analyzer attributes a hit to the most recent sampled attack roster for at most 31 seconds, ending earlier on replacement or disbanding. This can miss early hits and misattribute changes between samples. A hit within eight tiles of that sample's objective counts as objective-area damage. A nearby victim can be a different unit from the intended target.
+- Compare groups with at least 11 minutes of follow-up. Earlier traces lack roster and hit lines. Use the roster coverage count to distinguish missing telemetry from no launches or damage.
+
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
 ## Run a direct comparison
