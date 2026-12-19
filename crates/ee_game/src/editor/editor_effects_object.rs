@@ -84,7 +84,6 @@ impl ObjectTypes {
                 c.show_target(1, [220.0, 666.0], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
             }
             DetailEvent::UpdateName => self.update_name(c, sim_world),
-            _ => {}
         }
     }
 

@@ -78,7 +78,6 @@ impl PlayerTypes {
                 c.display_player(0, true);
             }
             DetailEvent::UpdateName => self.update_name(c, sim_world),
-            _ => {}
         }
     }
 

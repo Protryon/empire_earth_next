@@ -38,10 +38,8 @@ use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart};
 use ee_sim::geom::graphic_store::{
     GraphicAllocation, GraphicLibrary, GraphicMediaLoader, GraphicParts, GraphicRow, GraphicTable, GRAPHIC_NAMES,
 };
-/// A song shared by the epoch catalog and the music thread. The media kind
-/// stays first so an EEMedia handle also identifies this song.
+/// A song shared by the epoch catalog and the music thread.
 pub(crate) struct EeGameMusicObject {
-    media_kind: usize,
     pub(crate) fields: ee_data::tables::EeDataMusicFields,
     usage: MediaUse,
     filename: Box<[u8]>,
@@ -150,7 +148,6 @@ impl EeGameMusicObject {
         let mut name = ee_data::tables::music_file_name(record).0;
         name.extend_from_slice(b".sgt");
         Arc::new(Self {
-            media_kind: EE_MEDIA_KIND_MUSIC,
             fields,
             usage: MediaUse::default(),
             filename: name.into_boxed_slice(),
@@ -1095,11 +1092,6 @@ pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
 pub(crate) fn load_music_file(file: FileHandle) -> i32 {
     load_music(file)
 }
-
-// ---- EEMedia's kinds (LLE/UI round 8: were its vtable's LoadMedia/UnloadMedia overrides)
-
-/// `EEMusicObject`.
-pub const EE_MEDIA_KIND_MUSIC: usize = 2;
 
 /// Ignore cleared or stale selections in the debug sound controls.
 pub(crate) fn sound_set_volume(sound: usize, volume: f32) {

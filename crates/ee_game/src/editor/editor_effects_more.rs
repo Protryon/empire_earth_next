@@ -65,7 +65,6 @@ impl MediaTypes {
             DetailEvent::UpdateName => {
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_MEDIA_EFFECT_FIRST), sim_world)
             }
-            _ => {}
         }
     }
 }
@@ -330,7 +329,6 @@ impl GameTypes {
             DetailEvent::UpdateName => {
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world)
             }
-            _ => {}
         }
     }
 
@@ -604,7 +602,6 @@ impl AiTypes {
                 c.display_player(0, true);
             }
             DetailEvent::UpdateName => rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST), sim_world),
-            _ => {}
         }
     }
 
