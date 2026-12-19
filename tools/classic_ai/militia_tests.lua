@@ -1,0 +1,81 @@
+-- Run from the repository root with Lua 5.5.
+local function d2(x, y, a, b)
+    return (x - a)^2 + (y - b)^2
+end
+
+package.loaded["classic_lua.resource"] = {
+    d2 = d2,
+    state = function(memory) return memory.rm end,
+    add_idle = function() end,
+    drops = function() return {} end,
+}
+local units = {
+    [1] = {id=1, player=2, x=1, y=1, category="citizen", hp=100, attack=1},
+    [2] = {id=2, player=2, x=2, y=1, category="citizen", hp=100, attack=1},
+    [3] = {id=3, player=3, x=1, y=2, category="soldier", hp=100, attack=1},
+}
+local residents, orders = {1}, {}
+ai = {
+    unit = function(id) return units[id] end,
+    units = function(q) return q.category == "citizen" and residents or {} end,
+    seen = function() return {3} end,
+    keys = function(t)
+        local ids = {}
+        for id in pairs(t) do ids[#ids+1] = id end
+        table.sort(ids)
+        return ids
+    end,
+    move = function(ids, _, _, options)
+        assert(options.forced)
+        orders[#orders+1] = "run " .. table.concat(ids, ",")
+    end,
+    attack = function(ids, target)
+        assert(target == 3)
+        orders[#orders+1] = "fight " .. table.concat(ids, ",")
+    end,
+}
+
+local M = dofile("data/ai/classic_lua/militia.lua")
+local function start()
+    residents = {1}
+    return {me=2, town_x=30, town_y=1, t={personality={militia=true}}, rm={}}
+end
+
+local function hit(memory, time, enemy_hp, expected)
+    orders = {}
+    units[3].hp = enemy_hp
+    M.on_events(memory, {{kind="attacked", unit=1, attacker=3}}, time)
+    local result = table.concat(orders, ";")
+    assert(result == expected, time .. " expected " .. expected .. ", got " .. result)
+end
+
+local m = start()
+hit(m, 0, 100, "run 1")
+hit(m, 4000, 25, "")
+hit(m, 8000, 40, "fight 1")
+hit(m, 12000, 100, "run 1")
+
+m = start()
+hit(m, 0, 100, "run 1")
+hit(m, 8000, 60, "")
+hit(m, 12000, 60, "fight 1")
+
+m = start()
+hit(m, 0, 100, "run 1")
+residents = {1, 2}
+hit(m, 4000, 60, "fight 2")
+
+-- A second real retreat resets the hold. A fresh assessment with favorable
+-- odds must not interrupt that hold.
+m = start()
+hit(m, 0, 100, "run 1")
+hit(m, 4000, 100, "run 1")
+hit(m, 8000, 25, "")
+hit(m, 12000, 40, "fight 1")
+
+m = start()
+m.rm = {danger={{x=1,y=1}}, lists={food={1}}}
+package.loaded["classic_lua.resource"].RES = {"food"}
+M.flee({time=100, town_x=30, town_y=1}, m)
+hit(m, 4100, 25, "")
+hit(m, 8100, 25, "fight 1")

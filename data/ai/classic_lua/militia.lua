@@ -10,6 +10,9 @@ local M = {}
 local MILITIA_RANGE, MILITIA_TOWER_RANGE, DEFEND_RANGE = 10, 12, 30
 local ODDS_K = 1500
 local MILITIA_MS = 4000
+-- Give evacuees two full decision intervals to withdraw. In the third,
+-- only recall them if the defenders have a decisive advantage.
+local HOLD_MS, RECALL_MS, RECALL_K = 2 * MILITIA_MS, 3 * MILITIA_MS, 2250
 local FLEE_RANGE, DANGER_RANGE, HOME_RANGE, MAX_RAIDERS, DEFENDERS = 8, 10, 12, 2, 4
 local NAVAL_RANGE = 12   -- kNavalFleeRange
 
@@ -31,6 +34,16 @@ local function soldiers_of(ids)
     return out, hp, at
 end
 
+local function retreat(memory, ids, x, y, time)
+    local mi = memory.militia or {}
+    memory.militia = mi
+    mi.retreat = mi.retreat or {}
+    for _, id in ipairs(ids) do
+        mi.retreat[id] = time
+    end
+    ai.move(ids, x, y, {forced = true})
+end
+
 local function add_zone(memory, x, y, time)
     local rm = R.state(memory)
     rm.danger = rm.danger or {}
@@ -49,6 +62,13 @@ local function militia(memory, victim, attacker_player, time)
         return
     end
     mi.last = time
+    if mi.retreat ~= nil then
+        for _, id in ipairs(ai.keys(mi.retreat)) do
+            if time - mi.retreat[id] >= RECALL_MS then
+                mi.retreat[id] = nil
+            end
+        end
+    end
     local x, y = victim.x, victim.y
     local raiders, rhp, rat = soldiers_of(ai.seen{player = attacker_player, near = {x, y, MILITIA_RANGE}})
     -- (with the manifest's sees_all the odds count every raider, seen or not, as the classic's: ai.enemy_force; the
@@ -95,26 +115,48 @@ local function militia(memory, victim, attacker_player, time)
         end
     end
     local rm = R.state(memory)
-    if hp * at * 1000 >= ODDS_K * rhp * rat then
+    -- Never count evacuees toward a fight they cannot join. Keep the
+    -- full list for retreat so a fresh threat can still redirect them.
+    local full_strength = hp * at * 1000
+    local required = ODDS_K * rhp * rat
+    local eligible = citizens
+    if mi.retreat ~= nil then
+        local strong = full_strength >= RECALL_K * rhp * rat
+        eligible = {}
+        for _, c in ipairs(citizens) do
+            local fled = mi.retreat[c.id]
+            if fled ~= nil and (not strong or time - fled < HOLD_MS) then
+                hp, at = hp - (c.hp or 0), at - (c.attack or 0)
+            else
+                eligible[#eligible + 1] = c
+            end
+        end
+    end
+    -- When only the full force could fight, let the retreat continue.
+    -- Reissuing it would restart the timer on each reassessment.
+    if hp * at * 1000 >= required then
         local all = {}
         local nhp, nat = 0, 0
         for _, s in ipairs(soldiers) do
             all[#all + 1] = s
             nhp, nat = nhp + (s.hp or 0), nat + (s.attack or 0)
         end
-        table.sort(citizens, function(a, b)
+        table.sort(eligible, function(a, b)
             local da, db = R.d2(a.x, a.y, x, y), R.d2(b.x, b.y, x, y)
             if da ~= db then
                 return da < db
             end
             return a.id < b.id
         end)
-        for _, c in ipairs(citizens) do
-            if nhp * nat * 1000 >= ODDS_K * rhp * rat then
+        for _, c in ipairs(eligible) do
+            if nhp * nat * 1000 >= required then
                 break
             end
             all[#all + 1] = c
             nhp, nat = nhp + (c.hp or 0), nat + (c.attack or 0)
+            if mi.retreat ~= nil then
+                mi.retreat[c.id] = nil
+            end
             R.add_idle(rm, c.id)
         end
         print(string.format("classic_lua militia fight citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", #all - #soldiers,
@@ -141,7 +183,7 @@ local function militia(memory, victim, attacker_player, time)
         for _, s in ipairs(soldiers) do
             mi.fight[s.id] = time + 20000
         end
-    else
+    elseif full_strength < required then
         local hx, hy
         local tx, ty = memory.town_x, memory.town_y
         if tower ~= nil and not near(tower, x, y, 3) then
@@ -161,14 +203,14 @@ local function militia(memory, victim, attacker_player, time)
             end
         end
         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,
-            #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower ~= nil and 1 or 0))
+            #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0))
         if hx ~= nil and #citizens > 0 then
             local ids = {}
             for _, c in ipairs(citizens) do
                 ids[#ids + 1] = c.id
                 R.add_idle(rm, c.id)
             end
-            ai.move(ids, hx, hy, {forced = true})
+            retreat(memory, ids, hx, hy, time)
             add_zone(memory, x, y, time)
         end
     end
@@ -339,7 +381,7 @@ function M.flee(view, memory)
         for _, id in ipairs(run) do
             R.add_idle(rm, id)
         end
-        ai.move(run, view.town_x, view.town_y, {forced = true})
+        retreat(memory, run, view.town_x, view.town_y, view.time)
         print(string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))
     end
 end
