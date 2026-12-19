@@ -31,7 +31,7 @@ for policy in "$@"; do
                 apply_policy "$patches/overnight/cover.patch"
             fi
             ;;
-        shortage|drops|budget|reserve|flank|timber|cohort)
+        shortage|drops|budget|reserve|flank|timber|cohort|buffer)
             apply_policy "$patches/overnight/$policy.patch"
             ;;
         *) echo "Unknown policy $policy" >&2; exit 2 ;;

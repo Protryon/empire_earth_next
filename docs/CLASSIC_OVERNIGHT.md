@@ -19,6 +19,7 @@ The development bank has 16 played Prehistoric openings (32–47), restored at f
 
 ## Follow-up comparisons
 
+- **buffer** tests the earlier spending decision. Starting two minutes into Copper or a later epoch, protect half the next epoch cost from extra land soldier purchases when there are at least 60 citizens, at least 24 soldiers, the standing target is met and no visible armed enemy is within 32 tiles of town.
 - **timber** narrows the shortage adjustment. Move two desired slots from stone to wood only below 120 wood with at least 800 stone and enough margin over queued demand. The broader rule chose food as the donor on 6,996 of its 11,459 wood adjustments. These count changes in desired staffing and may leave actual staffing unchanged.
 - **cohort** keeps raid size constant and selects the soldiers closest to the pool's center when its outermost soldier is over twelve tiles from that center. Preserve the original order of selected units. Check whether leaving distant troops behind helps the raid fight together.
 - **intercept** uses the existing `tools/classic_ai/intercept.patch` directly on Classic to measure the effect of guards alone on this militia build.
