@@ -72,3 +72,40 @@ The local runner still referenced a removed port option. Commit `110de487a8` res
 - `classic-cal-a1` used the smoke settings with seed 19, two workers and two repeats. All four games finished. Both seat orders matched under the trace comparator (324 and 287 lines).
 - `classic-cal-b1` finished 16 of 16 games in 32 seconds including staging. Sampling Linux process RSS every quarter second saw 16 concurrent processes, 3.48 GiB peak combined RSS and 20.12 GiB minimum system memory available. RSS can count shared pages more than once. Both seed 19 traces matched the two-worker run after excluding profiling timings. All 20 games reached 180 seconds with zero Lua errors.
 - These are launch and determinism checks only. The first full-length jobs should be the six historical reproductions, then the sustained capacity comparison. No Classic behavior has changed and no JEV calls were made.
+
+## Running the development screen
+
+Use the release binary and hashes from the pilot for this series. A first implementation of local review is in `tools/classic_review.py`. It reads the existing minute traces, locates Classic by the engine start record and writes two local files. `classic-positions.json` contains the decision, current economy and choices. `classic-key.json` associates the position hash with the run, scripted suggestion, actual game outcome, population, army and epoch times. Do not use this exporter on confirmation games. No requests are sent to JEV.
+
+```sh
+python3 -I tools/classic_review_tests.py
+python3 -I tools/sim_bench.py --name classic-baseline --seeds 16-23 --jobs 16 \
+  --exe "$PWD/build/rust/release/ee-sim" --data build/data-root \
+  --difficulty Hard --sizes Small --maps Continental --cheats none \
+  --engine 'classic_lua,ageofai;ageofai,classic_lua' --game-seconds 5400 --sample-seconds 60
+python3 -I tools/classic_review.py build/sim/bench/classic-baseline
+```
+
+Repeat the benchmark with a fresh name and `--ai-scripts /absolute/path/to/overlay`. The directory should contain just `classic_lua/units.lua` for the food experiment. Verify an unchanged file first. The folder hash includes the overlay even when the file is identical. Compare gameplay lines after checking the expected manifest header separately.
+
+```sh
+python3 -I tools/classic_review.py build/sim/bench/classic-candidate \
+  --baseline build/sim/bench/classic-baseline
+```
+
+The comparison requires both engine orders and matching settings. Independently verify binary and script revisions. A single computer winner in the game's winner list counts even if the allied idle human also won. A time cap uses mixed share. Unknown or ambiguous outcomes stop the comparison. Average the two seat changes within a seed. This command reports descriptive changes only. Confirmation still needs the held-out design and seed-level uncertainty analysis above.
+
+### What the first six reproductions changed
+
+All six games reached 90 minutes. The old iron-release diagnosis did not recur in the minute traces. No sampled Stone advance had zero iron workers. A short release between samples would be invisible. The stronger signal was a lengthy delay before Stone when Classic played p2 on seeds 19 and 39. Changes in sampled assignments alone cannot establish a cause.
+
+| Seed | Classic seat | Stone minute | Copper minute | Prehistoric samples advancing with ≤10 food workers | Final army |
+|---|---|---:|---:|---:|---:|
+| 19 | p2 | 71.9 | — | 49 | 0 |
+| 19 | p3 | 25.2 | 46.9 | 1 | 81 |
+| 39 | p2 | 64.1 | 83.6 | 56 | 74 |
+| 39 | p3 | 27.0 | 48.0 | 0 | 64 |
+| 50 | p2 | 26.7 | 54.0 | 0 | 79 |
+| 50 | p3 | 28.4 | 48.8 | 0 | 28 |
+
+Section 8.98 of the research log already tried lowering the unconditional citizen exemption to 35 workers and lost ground. Test a narrower intervention. While a Stone advance is ordered, at or after minute 20, with 35–49 workers and at most ten food gatherers, apply the usual reserve check to citizen purchases. Outside this condition retain the 50-worker rule. The development exporter uses the minute's citizen count as a proxy for the live worker count and prefers the first low-food sample per game. These samples support offline review and cannot establish the exact purchase tick. The test-only Lua marker records whether the conditional branch was visited.

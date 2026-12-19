@@ -66,7 +66,9 @@ def extract(folder, run):
     opponent_name = starts[str(opponent["index"])]["engine"]
     winner = decisive_winner(report)
     mixed = ai_scorecard.mixed_share(classic, opponent)
-    row = dict(map=run["map"], size=run["size"], seed=run["seed"], seat=int(seat), opponent=opponent_name, outcome=report["outcome"],
+    row = dict(map=run["map"], size=run["size"], seed=run["seed"], seat=int(seat),
+               opponent=opponent_name, outcome=report["outcome"],
+               citizens_lost=ai_scorecard.losses(trace).get(seat, (0, 0))[1],
                winner=winner, mixed=mixed, score=mixed if winner is None else float(winner == int(seat)),
                epoch_ms=epochs, army=classic["army"], strength=classic["strength"], citizens=classic["citizens"],
                low_food_samples=0, zero_iron_samples=0, triggered=False)
@@ -75,7 +77,7 @@ def extract(folder, run):
         for line in lines:
             if f" p{seat} next next.print " not in line:
                 continue
-            if "food_test protect" in line:
+            if "food_test " in line:
                 row["triggered"] = True
             if "classic_lua t=" not in line:
                 continue
@@ -128,26 +130,30 @@ def main():
     parser.add_argument("--baseline", type=Path, help="compare against another bench with the same settings")
     args = parser.parse_args()
     rows, packets = [], {}
-    for run in json.loads((args.bench / "results.json").read_text())["runs"]:
+    current = json.loads((args.bench / "results.json").read_text())["runs"]
+    for run in current:
         row, packet = extract(args.bench, run)
         rows.append(row)
         if packet:
             packets[packet["id"]] = packet
         ages = " ".join(f"{ms/60000:.1f}" for ms in row["epoch_ms"][1:] if ms >= 0)
         print(f'{row["seed"]} p{row["seat"]} mixed={row["mixed"]:.3f} army={row["army"]} '
-              f'low_food={row["low_food_samples"]} zero_iron={row["zero_iron_samples"]} '
+              f'lost={row["citizens_lost"]} low_food={row["low_food_samples"]} zero_iron={row["zero_iron_samples"]} '
               f'triggered={row["triggered"]} epochs={ages}')
     if not rows:
         raise ValueError("empty bench")
     (args.bench / "classic-key.json").write_text(json.dumps(rows, indent=2) + "\n")
     (args.bench / "classic-positions.json").write_text(json.dumps([packets[k] for k in sorted(packets)], indent=2) + "\n")
     print(f"{len(packets)} distinct positions from {len(rows)} games")
+    wins = sum(r["winner"] == r["seat"] for r in rows)
+    capped = sum(r["outcome"] == "time-cap" for r in rows)
+    print(f"Classic wins={wins} losses={len(rows) - wins - capped} capped={capped} "
+          f"mean score={statistics.mean(r['score'] for r in rows):.4f}")
     if args.baseline:
         baseline = json.loads((args.baseline / "results.json").read_text())["runs"]
         settings = ("map", "size", "seed", "engine", "difficulty", "ai", "cheats", "personality", "sets")
         def setup(run):
             return [run[k] for k in settings] + [run["report"]["setup"]]
-        current = json.loads((args.bench / "results.json").read_text())["runs"]
         if sorted(map(setup, baseline), key=str) != sorted(map(setup, current), key=str):
             raise ValueError("game settings differ")
         scores = paired_scores([extract(args.baseline, run)[0] for run in baseline], rows)
