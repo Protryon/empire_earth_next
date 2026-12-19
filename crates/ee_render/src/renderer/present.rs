@@ -452,6 +452,7 @@ impl Presenter {
             p.stats.submit += p.lap();
         }
         image.present();
+        present.window.reveal_if_deferred();
         if let Some(p) = &mut self.profile {
             p.stats.swap += p.lap();
         }
