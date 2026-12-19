@@ -607,19 +607,6 @@ impl Driver {
         self.checksum_line(owner, physics.pt, sim_world);
         let time = physics.game_ms;
         let options = self.opt().clone();
-        // --save-at: the save requests, as EEPhysics::AutoSave sends one (quiet, no autosave trimmed)
-        loop {
-            let k = {
-                let mut run = lock(&self.run);
-                if run.next_save >= options.saves.len() || time < options.saves[run.next_save].0 {
-                    break;
-                }
-                run.next_save += 1;
-                run.next_save - 1
-            };
-            self.game.request_save(&format!("{}{}", Self::save_name(k), self.game.extension(0)), sim_world);
-            self.note(&format!("SAVE {k} requested at game ms {time} PT {}", physics.pt));
-        }
         loop {
             let path = {
                 let mut run = lock(&self.run);
@@ -638,6 +625,21 @@ impl Driver {
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
+        let save_ready = !options.save_copper
+            || epochs.iter().enumerate().skip(1).any(|(i, &epoch)| i as i64 != current && epoch >= 2);
+        // --save-at: the save requests, as EEPhysics::AutoSave sends one (quiet, no autosave trimmed)
+        loop {
+            let k = {
+                let mut run = lock(&self.run);
+                if !save_ready || run.next_save >= options.saves.len() || time < options.saves[run.next_save].0 {
+                    break;
+                }
+                run.next_save += 1;
+                run.next_save - 1
+            };
+            self.game.request_save(&format!("{}{}", Self::save_name(k), self.game.extension(0)), sim_world);
+            self.note(&format!("SAVE {k} requested at game ms {time} PT {}", physics.pt));
+        }
 
         {
             let mut notes = Vec::new();

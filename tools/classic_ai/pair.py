@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 AI = ROOT / "data/ai"
 
 
-def prepare(out, candidate):
+def prepare(out, candidate, candidate_engine="classic_alt"):
     manifest = json.loads((AI / "ais.json").read_text())
     entry, = [e for e in manifest["ais"] if e["id"] == "classic_lua"]
     manifest["ais"].append(dict(entry, id="classic_alt", name="Classic candidate", script="classic_alt.main"))
@@ -24,7 +24,7 @@ def prepare(out, candidate):
         dest.mkdir()
         for name in sorted(files):
             src = base / name
-            if seat == "classic_alt" and candidate and (candidate / name).exists():
+            if seat == candidate_engine and candidate and (candidate / name).exists():
                 src = candidate / name
             data = src.read_bytes().replace(b"\r\n", b"\n")
             hashes[f"{seat}/{name}"] = hashlib.sha256(data).hexdigest()

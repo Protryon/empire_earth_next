@@ -2,6 +2,30 @@
 
 **Classic versus Classic is the primary benchmark.** Compare a frozen incumbent with one change in a single game. Swap computer seats and average within each seed. Focus on Bronze and later play. Evaluate the ability to protect a productive economy, commit forces to a target, reinforce or defend and convert an advantage into a win. Epoch time is a diagnostic of spending and readiness.
 
+## Primary benchmark from a played opening
+
+Start 16 Classic mirrors from Prehistoric on Hard Small Continental with no cheat sets. The default development seeds are 16 through 31. Save on the first communications tick where either computer has completed Copper. Waiting for both can skip the leader's Bronze decision. Keep the lagging player's Stone economy intact. A candidate must preserve opening behavior until **its own** player reaches Copper and accept the saved Classic Lua memory layout.
+
+Run from the repository root with a fresh bank directory. Each command uses up to 16 workers. Repeat any overrides of `--data`, `--exe`, `--seeds` and `--seconds` across commands. The default cap is 90 minutes of total game time from Prehistoric. Allow the first command to finish before loading any saves.
+
+```sh
+cargo build --release -p ee_game --bin ee-sim
+python3 -I tools/classic_ai/copper_tests.py
+python3 -I tools/classic_ai/copper.py build/sim/copper16
+python3 -I tools/classic_ai/copper.py build/sim/copper16 --verify
+# Example with the experimental replacement module prepared below
+python3 -I tools/classic_ai/copper.py build/sim/copper16 \
+  --candidate build/sim/standing/classic_lua --name standing
+```
+
+1. The collection run continues after the save to supply the uninterrupted reference. Each seed gets a report, log, trace, tick checksums and save. `bank.json` records first Copper in game milliseconds and a SHA-256 for the save. Missing Copper stays visible and blocks the experiment. Never silently substitute a different seed.
+2. Verification reloads each save with unchanged scripts. Require the right time, script names and both serialized AI memory hashes. Compare every resumed communications tick through the end using the existing save/load oracle, which accounts for the session input counter. The load header precedes engine repairs. Compare gameplay starting at the first subsequent tick. Rebuild the bank when the binary or checkout AI/database changes.
+3. Each candidate runs twice from the identical save. The engine IDs remain attached to their saved seats. Only the replacement modules change seats. Keep the generated script directories and their source hashes with the results. Use a fresh experiment name per change. Saves and traces stay local under `build/sim`.
+
+Read `results.json` for both players in each game and `summary.json` for the comparison. Count 16 independent seeds and 32 paired games. Bronze reach includes every seat, and timing gaps use only games where both finished Bronze. Times are available from game start and from the common checkpoint. Track surviving citizens, value plus stockpiles, towers, army, strength, citizen and building losses, raids and town pushes. Launches indicate activity. Use losses and outright victories to judge damage. Keep capped games separate from wins. Final values can reflect different exposure times in games that ended early. The summary reports candidate minus opponent and also compares the candidate with the unchanged replay in the same seat.
+
+Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.

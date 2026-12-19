@@ -44,6 +44,7 @@ pub struct Options {
     pub autosave_ms: i32,
     /// `--save-at MS=FILE`, in game-ms order
     pub saves: Vec<(i32, String)>,
+    pub save_copper: bool,
     pub load_save: String,
     pub scenario: String,
     /// learning, roman, pacific, asian ("" none)
@@ -97,6 +98,7 @@ impl Default for Options {
             group_sweep: false,
             autosave_ms: 0,
             saves: Vec::new(),
+            save_copper: false,
             load_save: String::new(),
             scenario: String::new(),
             campaign: String::new(),
@@ -488,6 +490,7 @@ pub fn parse_command_line(
             "--port-offset",
             "--autosave-ms",
             "--save-at",
+            "--save-copper",
             "--load-save",
             "--scenario",
             "--campaign",
@@ -534,6 +537,10 @@ pub fn parse_command_line(
             "--group-sweep" => o.group_sweep = true,
             "--port-offset" => o.port_offset = c_atol(&v),
             "--autosave-ms" => o.autosave_ms = c_atol(&v),
+            "--save-copper" => {
+                o.save_copper = true;
+                o.saves.push((0, absolute(&v)));
+            }
             "--save-at" => match v.find('=') {
                 Some(eq) if eq != 0 && eq + 1 != v.len() => {
                     o.saves.push((c_atol(&v[..eq]), absolute(&v[eq + 1..])));
@@ -573,6 +580,9 @@ pub fn parse_command_line(
     }
     if !in_range(o) || o.pt_rate < 1 || o.pt_rate > 250 {
         return Command::Bad("an option is out of range (--help)".into(), 64);
+    }
+    if o.save_copper && o.saves.len() != 1 {
+        return Command::Bad("--save-copper takes one file and cannot be combined with --save-at".into(), 64);
     }
     // (a stable sort: saves at the same time keep their order)
     o.saves.sort_by_key(|s| s.0);
@@ -619,6 +629,7 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
   --autosave-ms N        the game's autosave period in PT time (default 0: none; the game and the harness: 600000)
   --save-at MS=FILE      save the game at the first communications tick at or after game ms MS (repeatable); the
                          file is copied to FILE at the end of the run
+  --save-copper FILE     save once when the first nonlocal player reaches Copper (exclusive with --save-at)
   --load-save FILE       load this saved game (the game's Load Game screen) instead of starting from the lobby
   --scenario FILE        play this scenario (.scn) instead of a random map: the lobby's game type Scenario, the
                          Play Scenario screen, Load, Start (the scenario's own players and options)
