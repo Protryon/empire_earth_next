@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hospital
+import hospital_trial
 
 
 def event(at, msg, seat=2):
@@ -78,9 +79,27 @@ class HospitalTests(unittest.TestCase):
         self.assertEqual(sample["pending"], 1)
         self.assertEqual((sample["lost_citizens"], sample["lost_buildings"]), (2, 1))
 
+    def test_multi_policy_window(self):
+        control = dict(seed=40, verified_ticks=100, sha256="save", start_ms=10, end_ms=300)
+        trials = [dict(control, end_ms=t) for t in (350, 200, 500)]
+        self.assertEqual(hospital_trial.horizon([control, *trials]), 200)
+        trials[0]["sha256"] = "other"
+        with self.assertRaises(ValueError):
+            hospital_trial.horizon([control, *trials])
+
     def test_duplicate_retreat_is_invalid(self):
         with self.assertRaises(ValueError):
             hospital.inspect([event(0, SEND), event(100, SEND)], 2)
+
+    def test_intercept_is_distinct_from_fallback(self):
+        sample = hospital.inspect([
+            event(1, "next next.print classic_lua hospital.press group=7 ready=6 enemies=1"),
+            event(2, "next next.print classic_lua hospital.post group=7 troops=2 worker=4 enemy=8"),
+            event(3, "next next.print classic_lua hospital.cover group=7 troops=3"),
+        ], 2)
+        self.assertEqual(sample["press_decisions"], 1)
+        self.assertEqual((sample["intercepts"], sample["guards"]), (1, 2))
+        self.assertEqual((sample["fallbacks"], sample["escorts"]), (1, 3))
 
 
 if __name__ == "__main__":

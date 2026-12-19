@@ -1,0 +1,102 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4320,4 +4320,5 @@
+ -- the first casualty for six seconds before falling back to the same site.
+ M.escort = true
++M.intercept = false
+
+ function M.triage(view, memory, a)
+@@ -4331,7 +4332,56 @@
+         return tech and not tech.obsolete and (cls(u.type).epoch or 0) >= view.epoch - 1
+     end
++    -- Keep pressing a locally outnumbered defense. Count only healthy nearby
++    -- group members and visible armed opponents, never the enemy's global totals.
++    local function pressing(g, plan)
++        local cols = ai.get(g.units, {"x", "y", "hp", "hp_max", "inside"})
++        local ready = 0
++        for k, id in ipairs(g.units) do
++            if not G.committed[id] and not cols.inside[k] and cols.hp[k] and cols.hp_max[k]
++                and cols.hp[k] * 2 > cols.hp_max[k]
++                and d2(cols.x[k], cols.y[k], plan.x, plan.y) <= 144 then
++                ready = ready + 1
++            end
++        end
++        if ready < 4 then return false end
++        local enemies = #ai.seen{enemy = true, armed = true, category = "soldier",
++                                 near = {plan.x, plan.y, 14}, limit = ready}
++        if ready < 2 * enemies then return false end
++        print(string.format("classic_lua hospital.press group=%d ready=%d enemies=%d", g.id, ready, enemies))
++        return true
++    end
++    -- One pair per attack group at a time. Give the closest healthy troops
++    -- a short intercept order, then hand them back to the attack commander.
++    local function intercept(g, worker, enemy, e)
++        if not M.intercept then return false end
++        if now < (g.post_until or 0) then return g.post_enemy == enemy end
++        if G.over_share(700) then return false end
++        local cols = ai.get(g.units, {"x", "y", "hp", "hp_max", "inside", "attack"})
++        local first, second, d1, d3 = nil, nil, 145, 145
++        for k, id in ipairs(g.units) do
++            if not G.committed[id] and not cols.inside[k] and cols.hp[k] and cols.hp_max[k]
++                and cols.hp[k] * 2 > cols.hp_max[k] and (cols.attack[k] or 0) > 0 then
++                local d = d2(cols.x[k], cols.y[k], e.x, e.y)
++                if d < d1 then
++                    second, d3, first, d1 = first, d1, id, d
++                elseif d < d3 then
++                    second, d3 = id, d
++                end
++            end
++        end
++        if not first then return false end
++        local ids = {first, second}
++        if ai.attack(ids, enemy) ~= "ok" then return false end
++        g.post_until, g.post_enemy = now + 10000, enemy
++        for _, id in ipairs(ids) do
++            a.cover[id], G.committed[id], g.aims[id] = g.post_until, true, nil
++        end
++        print(string.format("classic_lua hospital.post group=%d troops=%d worker=%d enemy=%d",
++            g.id, #ids, worker, enemy))
++        return true
++    end
+     -- Leave the local screen under ordinary combat orders. Check individual
+     -- workers too, including a lone gatherer just behind the fighting line.
+-    local function defending(u)
++    local function defending(g, u, unit)
+         if d2(u.x, u.y, view.town_x, view.town_y) <= GUARD_RADIUS * GUARD_RADIUS then return true end
+         local workers = ai.units{category = "citizen", near = {u.x, u.y, 14}, limit = 3}
+@@ -4350,4 +4400,7 @@
+                         -- worker and a visible threat (allow a lateral offset).
+                         if de <= 64 or dw + d2(u.x, u.y, e.x, e.y) <= de + 32 then
++                            if intercept(g, id, enemy, e) then
++                                return G.committed[unit] == true
++                            end
+                             if now >= (a.screen_trace or 0) then
+                                 a.screen_trace = now + 10000
+@@ -4407,11 +4460,18 @@
+                     and #ai.seen{enemy = true, armed = true, near = {h.x, h.y, 8}} == 0 then
+                     local ids = {}
++                    local press = pressing(g, plan)
+                     for _, id in ipairs(g.units) do
+                         local u = ai.unit(id)
+-                        if not G.committed[id] and eligible(u) and d2(u.x, u.y, plan.x, plan.y) <= 144
+-                            and not defending(u) and ai.reach(u.x, u.y, h.x, h.y) then
++                        if not G.committed[id] and eligible(u) and (not press or u.hp * 2 <= u.hp_max) and d2(u.x, u.y, plan.x, plan.y) <= 144
++                            and not defending(g, u, id) and ai.reach(u.x, u.y, h.x, h.y) then
+                             ids[#ids + 1] = id
+                         end
+                     end
++                    -- An intercept later in the scan can reserve an earlier member.
++                    if M.intercept then
++                        for k = #ids, 1, -1 do
++                            if G.committed[ids[k]] then table.remove(ids, k) end
++                        end
++                    end
+                     if #ids > 0 and ai.move(ids, h.x, h.y, {forced = true, formation = true}) == "ok" then
+                         for _, id in ipairs(ids) do
+@@ -4428,5 +4488,5 @@
+                 if hp and mx and hp > 0 and hp * 100 <= mx * 40 and not G.committed[id] then
+                     local u = ai.unit(id)
+-                    if eligible(u) and not defending(u) then
++                    if eligible(u) and not defending(g, u, id) then
+                         local site, best = nil, 60 * 60 + 1
+                         for _, sid in ipairs(sites) do

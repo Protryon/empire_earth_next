@@ -11,6 +11,7 @@ SPEND = re.compile(r"(\w+)=(-?\d+(?:/-?\d+){4})")
 LOSSES = re.compile(r"cp losses citizens=(\d+) buildings=(\d+) .* citizens_by_distance=(\d+)/(\d+)/(\d+) "
                     r"citizens_by_killer=(\d+)/(\d+)/(\d+)")
 COVER = re.compile(r"hospital\.cover group=\d+ troops=(\d+)")
+POST = re.compile(r"hospital\.post group=\d+ troops=(\d+)")
 DEATH = re.compile(r"cp unit\.death unit=(?:arch|inf|cav)\d")
 HIT = re.compile(r"combat hit source=(\d+) .* hp=(\d+)")
 SEND = re.compile(r"hospital\.send id=(\d+) .* d2=(\d+)")
@@ -40,6 +41,11 @@ def inspect(lines, seat, until_ms=None):
                 counts[key] += int(count)
         elif "hospital.screen worker=" in msg:
             counts["screen_samples"] += 1
+        elif "hospital.press group=" in msg:
+            counts["press_decisions"] += 1
+        elif post := POST.search(msg):
+            counts["intercepts"] += 1
+            counts["guards"] += int(post[1])
         elif cover := COVER.search(msg):
             counts["fallbacks"] += 1
             counts["escorts"] += int(cover[1])

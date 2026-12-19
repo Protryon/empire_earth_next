@@ -265,6 +265,67 @@ python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/screen" --common
 python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/screen" --common-time --seeds 32 33 34 35 38 39 40 42 43 44 46
 ```
 
+#### Local advantage and worker interception
+
+Use eight diagnostic positions from the screen trial. Seeds 34, 37, 40, 42, 43, 45 and 47 use p3. Seed 36 uses p2, where the screen repeatedly blocked retreats. These are selected examples with a single candidate seat per seed. They cannot establish win rates. The control and candidates load the same played Copper checkpoint. Use a common cutoff at the earliest finish among the policies in each comparison, but always count each game's actual outcome.
+
+**Press** checks the battlefield six seconds after a casualty withdraws. Count available group members above half health within 12 tiles of that order and visible armed enemy soldiers within 14. With at least four healthy troops and a two-to-one advantage, keep the healthy troops in combat. This local estimate misses unseen reserves and excludes towers. It does not read the enemy's actual army size.
+
+**Post** adds a worker guard to Press. When a worker triggers the screen, order up to two of the closest available armed group members above half health within 12 tiles of the threat to attack it. Reserve those troops for ten seconds. Other eligible members may withdraw past that threat during the reservation. A different threat can still block withdrawal. The original population, obsolescence and home-defense checks still apply to retreats. Interception orders do not establish that the guards arrived or protected the worker for the whole interval.
+
+**Earlier engine** at `b358d5188e`, before the pathfinding and militia changes. Each column spans 1,594 samples.
+
+| Measure | Classic | Screen | Press | Post |
+|---|---:|---:|---:|---:|
+| Citizen deaths | 1,103 | 1,144 | 1,178 | 1,132 |
+| Building losses | 358 | 430 | 486 | 413 |
+| Land deaths | 1,712 | 1,640 | 1,728 | 1,786 |
+| Credited damage | 860,703 | 855,078 | 892,623 | 909,400 |
+| Recorded income | 710,678 | 695,224 | 688,100 | 728,144 |
+| Recovered / withdrawals | — | 14/91 | 15/82 | 58/235 |
+
+On seed 40, seven healthy soldiers stayed in combat at the first fallback decision. Both new variants finished the game, with Press winning at 146:52 and Post at 143:39. Classic won at 140:27 and Screen reached the 150-minute cap. The seven other positions capped for every policy. On seed 42, Post reduced the excess building losses from 80 to 58 but lost 18 more citizens than Classic. Post's 175 intercepts freed up more soldiers to retreat. Of 58 recoveries, 56 dealt damage again. The boost in recoveries came with 126 disappearances during withdrawal, including 79 within five seconds.
+
+
+**Updated engine** at `85d0968e23` includes the movement fixes and militia evacuation change together. The simulator SHA-256 was `0974a8b3f8dc21cf90a914bb801daf2bf1fbac433f1c8a3a3eff9d418dc65325`. The initial states are the existing played Copper saves, including the repaired seed 38. This tests post-Copper behavior on the new engine. It does not test how the new movement code changes the opening. Verify the checkpoint digest and both AI memories, then play each unchanged control twice on this build. The two tick files matched byte for byte on every seed, covering 98,529 communication ticks. This is a comparison between restarts. The old uninterrupted games used different rules.
+
+On the same eight diagnostic positions, each column spans 1,508 samples. Seed 34 p3 won and the rest capped in every column. The seed 40 victory from the previous build no longer occurred in the control.
+
+| Measure | Classic | Press | Post |
+|---|---:|---:|---:|
+| Citizen deaths | 1,192 | 1,160 | 1,005 |
+| Building losses | 644 | 651 | 489 |
+| Land deaths | 1,584 | 1,575 | 1,602 |
+| Credited damage | 787,687 | 811,073 | 800,661 |
+| Recorded income | 629,109 | 633,853 | 643,386 |
+| Recovered / withdrawals | — | 2/33 | 15/88 |
+
+**All 16 seeds, updated engine.** Expand Post to both seats, 32 games in total. The table counts events through each pair's earlier finish. There were 5,736 samples per policy.
+
+| Measure | Classic | Post | Change |
+|---|---:|---:|---:|
+| Citizen deaths | 4,782 | 4,477 | −6.4% |
+| Building losses | 1,446 | 1,320 | −8.7% |
+| Land deaths | 5,152 | 5,286 | +2.6% |
+| Credited damage | 3,004,758 | 3,148,619 | +4.8% |
+| Recorded income | 2,270,816 | 2,284,058 | +0.6% |
+
+Combining seats within seeds, Post dealt more damage on nine, less on one and the same on six. Citizen deaths fell on six, rose on two and tied on eight. Of the 305 fewer deaths, 187 came from the eight diagnostic positions and 118 from the other 24. Building losses dropped by 155 in the diagnostic positions but increased by 29 elsewhere. Seed 46 p2 lost 197 fewer citizens and advanced an extra epoch. Seed 46 p3 lost 278 more citizens and finished with seven fewer alive. The worst building regression was seed 32 p2 (+46), which lost about ten minutes earlier.
+
+All 32 positions retained their original outcomes (five wins, five losses, 22 capped) and 24 seats reached Bronze in each policy. Across actual game ends, Post had 1,919 army units against 1,785 in matched controls, with 8.9% more total strength. The two policies did not play exactly the same duration. Post issued 190 intercept orders with 345 troop assignments and 230 withdrawals. Of those withdrawals, 44 reached 90% health, 40 dealt damage again, 137 disappeared, 39 timed out and ten were pending. Among disappearances, 79 occurred within five seconds. The number of credited damage events after healing alone cannot tell us whether the withdrawals improved survival.
+
+Keep Post experimental. The benefits to workers and offensive damage warrant a separate test of interception without sending wounded soldiers or their group home. In particular, examine seeds 41 and 46 from p3 and measure how often a worker is left exposed after the ten-second reservation ends. Check a fresh set of openings before promotion.
+
+**Reproduction.** Apply `hospital_guard.patch`, `hospital_screen.patch` and `hospital_press.patch` in order from `tools/classic_ai` to a clean candidate copy of `classic_lua/army.lua`. Press uses the resulting file. Post sets `M.intercept = true` in the same copy. Prepare separate tournament directories with the existing Copper harness. A fresh bank on the latest engine will produce different opening states from the historical bank used here. The scorer accepts standard `results.json` or a selected subset in the same format called `sample.json`. It requires each requested position in every trial. Run from the repository root with the updated local dataset as follows.
+
+```sh
+bank=build/sim/pressure-up
+python3 -I tools/classic_ai/hospital_trial.py "$bank/verified" "$bank/press" "$bank/post" \
+  --positions 34-p3 36-p2 37-p3 40-p3 42-p3 43-p3 45-p3 47-p3
+python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/post" --common-time
+python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/post"
+```
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
