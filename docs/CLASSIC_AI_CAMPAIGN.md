@@ -24,6 +24,8 @@ python3 -I tools/classic_ai/duel.py build/sim/bench/classic-duel-aa --control
 
 ### Screen one candidate
 
+The first experiment is reproducible below. The candidate was rejected. See [AI research §8.100](AI_RESEARCH.md) for the results and next experiment.
+
 The first candidate changes only `keep_standing_army` in `main.lua`. The original parity rule from [AI research](AI_RESEARCH.md) §8.80 subtracts live forces. It can request up to five more troops every 30 seconds even with a full standing force. From Copper onward, count live, requested and in-production military together. Keep attack-group recruitment, emergency responses and the epoch scheduler unchanged. Compare the original and candidate with this isolated patch.
 
 ```sh

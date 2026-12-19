@@ -6518,3 +6518,22 @@ pressure, the stock correction, the lost builders, and personalities as data.
 5. **Still to port:** `save_load.py` (save gate) and `game_batch.py`, or use `ai_bench`.
 6. **Before any merge:** `tools/gates.sh`, the macOS/Linux builds, and republishing the data bundle (new rules
    document).
+
+### 8.100 Direct Classic duels from Copper onward (2026-12-19)
+
+The [Classic campaign](CLASSIC_AI_CAMPAIGN.md) now uses a frozen incumbent and one candidate in the same game. The 10-minute Bronze control used seed 16 twice in each order. After normalizing engine IDs and the harness input counter all four gameplay traces matched (813 lines including the manifest header). Both seats had the same privileges. Only the candidate's `main.lua` changed in the following comparison.
+
+**Question.** Would counting existing military toward the automatic standing army target free resources for development and planned attacks? Section 8.80 kept the legacy calculation for parity. The test patch in `tools/classic_ai/standing.patch` also counts live troops from Copper onward. Orders for specific groups and the epoch scheduler were unchanged.
+
+**Result. Drop this variant.** Hard Small Continental, balanced, no cheat sets. Two orders of seeds 16 and 21 at each age, also seeds 18 and 23 for Bronze. All 16 games reached the 90-minute cap. No decisive wins and no Lua errors. The scores below are shares of economy, military and technology at the cap, not win rates.
+
+| Start | Games | Incumbent share | Candidate share | Incumbent / candidate final army |
+|---|---:|---:|---:|---:|
+| Copper | 4 | 57.57% | 42.43% | 57.5 / 33.3 |
+| Bronze | 8 | 55.61% | 44.39% | 49.4 / 28.5 |
+| Dark | 4 | 50.30% | 49.70% | 45.8 / 35.5 |
+| Overall, weighted by games | 16 | 54.77% | 45.23% | 50.5 / 31.4 |
+
+The Bronze games isolate the main tradeoff. Both players reached Dark in 8/8, Middle in 5/8 and Renaissance in 1/8. Median Dark time was 44.81 vs 44.51 minutes and Middle was 72.87 vs 72.93 among those reaching it. Each created 93 attack groups. The incumbent launched eight raids and three town pushes, the candidate two raids and zero pushes. The candidate lost 745 citizens against 465 and ended with fewer citizens (144.6 vs 160.5 on average). The sample uses only four distinct map seeds. It supports rejecting this broad change for now.
+
+**Next test.** Follow each attack group's requested slots through fulfillment, cancellation, departure and damage to the target. Separate soldiers committed to operations from the free home reserve. The existing attack-group count is a planning event and the raid and push counters cover only those specific orders. Count actual committed forces and threats before trying a narrower production change. Preserve live defense when a field army is away. Test against unchanged Classic with swapped seats and include standard-start follow-through for later epochs reached with an established economy.
