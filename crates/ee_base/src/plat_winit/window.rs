@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -65,10 +65,12 @@ struct Snapshot {
     fullscreen: bool,
     fixed: bool,
     restore_x11_topmost: bool,
+    deferred_visible: bool,
 }
 
 static WINDOW: Mutex<Option<Snapshot>> = Mutex::new(None);
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+static HAS_DEFERRED_VISIBLE: AtomicBool = AtomicBool::new(false);
 
 fn snapshot() -> std::sync::MutexGuard<'static, Option<Snapshot>> {
     WINDOW.lock().unwrap_or_else(|e| e.into_inner())
@@ -79,7 +81,21 @@ fn next_id() -> NonZeroUsize {
 }
 
 pub(super) fn reset() {
+    HAS_DEFERRED_VISIBLE.store(false, Ordering::Release);
     *snapshot() = None;
+}
+
+fn take_deferred_visible(id: NonZeroUsize) -> bool {
+    if !HAS_DEFERRED_VISIBLE.load(Ordering::Acquire) {
+        return false;
+    }
+    let mut current = snapshot();
+    let reveal =
+        current.as_mut().filter(|info| info.id == id).is_some_and(|info| std::mem::take(&mut info.deferred_visible));
+    if reveal {
+        HAS_DEFERRED_VISIBLE.store(false, Ordering::Release);
+    }
+    reveal
 }
 
 pub(super) fn resized(size: PhysicalSize<u32>) {
@@ -208,6 +224,7 @@ impl GameWindow {
                 fullscreen: options.fullscreen,
                 fixed: false,
                 restore_x11_topmost: false,
+                deferred_visible: false,
             });
             return Ok(Self(id));
         }
@@ -215,9 +232,21 @@ impl GameWindow {
             if state.window.is_some() {
                 return Err(WindowError::new("the game window already exists"));
             }
-            let window = el
-                .create_window(attributes(title, position, size, options))
-                .map_err(|error| WindowError::new(error.to_string()))?;
+            #[cfg_attr(not(windows), allow(unused_mut))]
+            let mut attrs = attributes(title, position, size, options);
+            #[cfg(windows)]
+            let deferred_visible = !options.hidden;
+            #[cfg(not(windows))]
+            let deferred_visible = false;
+            #[cfg(windows)]
+            {
+                // winit 0.30 calls ShowWindow(SW_SHOW) inside WM_CREATE while the window still has
+                // CW_USEDEFAULT bounds, before request_inner_size and set_fullscreen run. Keep it
+                // hidden until the first black frame is presented (reveal_if_deferred / raise) so
+                // no white rectangle flashes and the startup splash logo remains visible.
+                attrs.visible = false;
+            }
+            let window = el.create_window(attrs).map_err(|error| WindowError::new(error.to_string()))?;
             let window = Arc::new(window);
             #[cfg(target_os = "macos")]
             if options.fullscreen {
@@ -226,6 +255,7 @@ impl GameWindow {
             #[cfg(windows)]
             super::native::attach(&window);
             let native = read_native(&window);
+            HAS_DEFERRED_VISIBLE.store(deferred_visible, Ordering::Release);
             *snapshot() = Some(Snapshot {
                 id,
                 size: window.inner_size(),
@@ -234,6 +264,7 @@ impl GameWindow {
                 fullscreen: options.fullscreen,
                 fixed: false,
                 restore_x11_topmost: options.topmost && native.is_some_and(|handle| handle.kind() == NativeKind::X11),
+                deferred_visible,
             });
             state.window = Some(window);
             Ok(Self(id))
@@ -276,6 +307,7 @@ impl GameWindow {
     }
 
     pub fn show(self, visible: bool) {
+        let _ = take_deferred_visible(self.0);
         with_window(move |window| {
             window.set_visible(visible);
             // X11 window managers may forget the above hint on unmap. An initially
@@ -284,6 +316,13 @@ impl GameWindow {
                 window.set_window_level(WindowLevel::AlwaysOnTop);
             }
         });
+    }
+
+    /// Shows the window once its first frame has been presented, if initial visibility was deferred.
+    pub fn reveal_if_deferred(self) {
+        if take_deferred_visible(self.0) {
+            with_window(|window| window.set_visible(true));
+        }
     }
 
     /// Enters or leaves borderless fullscreen. False when the window refused.
@@ -360,9 +399,13 @@ impl GameWindow {
         with_window(|window| window.set_minimized(true));
     }
 
-    /// Restores and focuses the window.
+    /// Restores and focuses the window, revealing it first if initial visibility was deferred.
     pub fn raise(self) {
-        with_window(|window| {
+        let reveal = take_deferred_visible(self.0);
+        with_window(move |window| {
+            if reveal {
+                window.set_visible(true);
+            }
             window.set_minimized(false);
             window.focus_window();
         });
@@ -488,6 +531,40 @@ mod tests {
         assert!(window.surface_window().is_none());
         next.destroy();
         assert!(GameWindow::current().is_none());
+        SIM_MODE.set(0);
+    }
+
+    #[test]
+    fn deferred_visibility_reveals_once_and_ignores_stale_handles() {
+        use crate::plat_core::sim::SIM_MODE;
+
+        let _guard = crate::plat_core::test_globals();
+        SIM_MODE.set(1);
+        let first = GameWindow::create("", None, (640, 480), WindowOptions::default()).unwrap();
+        let stale = first;
+        if let Some(info) = snapshot().as_mut() {
+            info.deferred_visible = true;
+            HAS_DEFERRED_VISIBLE.store(true, Ordering::Release);
+        }
+        assert!(take_deferred_visible(first.0));
+        assert!(!take_deferred_visible(first.0));
+
+        // Reset clears deferred visibility for a later handle.
+        if let Some(info) = snapshot().as_mut() {
+            info.deferred_visible = true;
+            HAS_DEFERRED_VISIBLE.store(true, Ordering::Release);
+        }
+        first.destroy();
+        assert!(!HAS_DEFERRED_VISIBLE.load(Ordering::Acquire));
+
+        let second = GameWindow::create("", None, (640, 480), WindowOptions::default()).unwrap();
+        if let Some(info) = snapshot().as_mut() {
+            info.deferred_visible = true;
+            HAS_DEFERRED_VISIBLE.store(true, Ordering::Release);
+        }
+        assert!(!take_deferred_visible(stale.0));
+        assert!(take_deferred_visible(second.0));
+        second.destroy();
         SIM_MODE.set(0);
     }
 }

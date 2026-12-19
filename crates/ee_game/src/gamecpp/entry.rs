@@ -546,12 +546,12 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             let mut initialized = world.command(|sim_world| {
                 super::startup::initialize_services(net_rt.net_handle(), world, &session, sim_world)
             });
-            if !sim {
-                splash.stop();
-            }
             if initialized {
                 let shared = session.shared.clone();
                 world.command(|sim_world| super::startup::show_menu(world, sim_world));
+                if !sim {
+                    splash.stop();
+                }
                 world.command(|sim_world| super::startup::initialize_runtime(world, sim_world));
                 world.command(|sim_world| crate::fixture::ffi::ee_fixture_start(world, sim_world)); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
@@ -577,6 +577,9 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     super::startup::release_data_path();
                 }
             } else {
+                if !sim {
+                    splash.stop();
+                }
                 session.shared.begin_shutdown();
                 ee_base::util::system::shutdown(initialized);
                 super::startup::release_data_path();
