@@ -147,18 +147,18 @@ pub fn is_goal_node<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, 
         let dx = x.wrapping_sub(goal.goal_x);
         let dy = y.wrapping_sub(goal.goal_y);
         if goal.check_corners && dx.wrapping_abs() == 1 && dy.wrapping_abs() == 1 {
-            result = accept_tile(goal, view, x.wrapping_add(dx), y.wrapping_add(dy), false);
+            result = accept_tile(goal, view, goal.goal_x, y, false);
             if result {
-                result = accept_tile(goal, view, x.wrapping_sub(dx), y.wrapping_sub(dy), false);
+                result = accept_tile(goal, view, x, goal.goal_y, false);
             }
         }
     }
     result
 }
 
-/// 0x19138 / 0xea7b (`SearchDone`): failed when the open lists ran dry, when the current node next to the goal is not
-/// enterable, or when the revs reached `GetMaxRevs()` (also when it is -1); a failure takes the nearest tile if
-/// allowed. Updates `search_failed` and `took_nearest`.
+/// A popped goal wins even on the last permitted expansion. A missing node
+/// means exhaustion or a budget stop. Only the former selects the nearest
+/// fallback here, since a budget stop can still have an open frontier.
 pub fn search_done<V: PathView + ?Sized>(
     goal: &mut EeAStarPathGoal,
     view: &mut V,
@@ -176,10 +176,11 @@ pub fn search_done<V: PathView + ?Sized>(
             if x.wrapping_sub(goal.goal_x).wrapping_abs() <= 1 && y.wrapping_sub(goal.goal_y).wrapping_abs() <= 1 {
                 goal.search_failed = !accept_tile(goal, view, x, y, true);
                 goal.took_nearest = goal.accept_nearest;
+                return;
             }
         }
     }
     if !goal.search_failed {
-        goal.search_failed = goal.revs >= goal.max_revs;
+        goal.search_failed = goal.max_revs != -1 && goal.revs >= goal.max_revs;
     }
 }

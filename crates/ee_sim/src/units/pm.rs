@@ -1344,8 +1344,19 @@ pub(crate) fn clip_step(
         Kind::Projectile | Kind::Missile | Kind::Building => return clip_step_base(c, mv, io, sim_world),
     };
     if retried {
-        let elapsed = if matches!(k, Kind::Naval | Kind::Spaceship) { c.t.tick_time * 0.33 } else { c.t.tick_time };
-        write_cx(c, u, |cx| cx.mCollisionResolutionCount += elapsed, sim_world);
+        // A brief slide lets ships round a coast without a fresh search.
+        // Continuing to discount every blocked tick triples the wait for
+        // a new path, even when the ship is pinned against a tile edge.
+        let elapsed = c.t.tick_time;
+        write_cx(
+            c,
+            u,
+            |cx| {
+                let grace = matches!(k, Kind::Naval | Kind::Spaceship) && cx.mCollisionResolutionCount < 500.;
+                cx.mCollisionResolutionCount += if grace { elapsed * 0.33 } else { elapsed };
+            },
+            sim_world,
+        );
     }
     moved
 }
@@ -2043,6 +2054,12 @@ fn move_by_push(
             }
             c.h.refresh_transformation(u.obj, sim_world);
         } else {
+            // A rejected lateral move never reaches finish_push. Keep
+            // advancing the ship's recovery timer when pinned by terrain.
+            if !on_ground {
+                let elapsed = c.t.tick_time;
+                write_cx(c, u, |cx| cx.mCollisionResolutionCount += elapsed, sim_world);
+            }
             stopped = true;
         }
     } else {
@@ -2112,7 +2129,12 @@ impl super::step::UnitStep<'_> {
                     .is_some_and(|v| v.command_type() == ACTION_IDLE)
             },
         );
-        if clear {
+        // Zero velocity between attempts is normal when a route is blocked.
+        // Keep the wait accumulated for the AI until it can request a detour.
+        let waiting = cx.mCurrentPhysicsAction == 0
+            && cx.mCollisionState != 0
+            && unit.waypoints.as_deref().is_some_and(|path| !path.is_empty());
+        if clear && !waiting {
             if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
                 unit.complex.mCollisionResolutionCount = 0.;
             }
@@ -2208,6 +2230,8 @@ pub enum ContactResult {
 
 pub(super) enum ContactEdit {
     Other { dx: f32, dy: f32, stop: bool, tie: Option<f32> },
+    Follow(f32),
+    Pass { dx: f32, dy: f32, limit: f32, naval: bool },
     Yield(YieldMotion),
     Overlap(Overlap, Option<Ge3DPoint>),
 }
@@ -2313,7 +2337,18 @@ impl Contact {
             ContactStage::Moving(kind) => kind,
             _ => return Self::push(pair),
         };
-        self.moving(pair.motion, pair.other, matches!(kind, Kind::Naval | Kind::Spaceship))
+        self.moving(
+            pair.motion,
+            pair.other,
+            matches!(kind, Kind::Naval | Kind::Spaceship),
+            pair.friendly
+                && (matches!(kind, Kind::Naval | Kind::SubmergedNaval | Kind::Spaceship)
+                    || (kind == Kind::Land
+                        && (pair.motion.state == 1
+                            || (pair.motion.velocity > 0.
+                                && pair.motion.velocity < pair.motion.max_velocity * 0.25
+                                && pair.other.velocity == 0.)))),
+        )
     }
 }
 
@@ -2321,6 +2356,26 @@ impl Contact {
     pub(super) fn apply(self, arena: &mut impl CollisionUnits, edit: ContactEdit) -> ContactResult {
         let Self { u, o, .. } = self;
         match edit {
+            ContactEdit::Pass { dx, dy, limit, naval } => {
+                if let Some(cx) = arena.body(u) {
+                    add_push(cx, dx, dy);
+                    if cx.mVelocity > limit {
+                        apply_velocity(cx, limit);
+                    }
+                    // Surface ships and spacecraft charge the combined push
+                    // once in move_by_push, regardless of fleet density.
+                    if !naval {
+                        cx.mCollisionResolutionCount += self.tick.tick_time;
+                    }
+                }
+                ContactResult::Done(false)
+            }
+            ContactEdit::Follow(speed) => {
+                if let Some(cx) = arena.body(u) {
+                    apply_velocity(cx, speed);
+                }
+                ContactResult::Done(false)
+            }
             ContactEdit::Yield(next) => self.yield_motion(arena, next),
             ContactEdit::Overlap(geometry, goal) => self.overlap(arena, geometry, goal),
             ContactEdit::Other { dx, dy, stop, tie } => {
@@ -2366,6 +2421,7 @@ impl Contact {
         own: CollisionMotion,
         other: CollisionMotion,
         naval: bool,
+        avoid_friendly: bool,
     ) -> std::ops::ControlFlow<ContactResult, ContactEdit> {
         let Self { o, tick, .. } = self;
         let speed = own.radius;
@@ -2381,7 +2437,44 @@ impl Contact {
         let mut other_direction = forward(&other_location);
         direction.normalize();
         other_direction.normalize();
-        let mut angle = um_abs(um_arccos(direction.dot(other_direction)));
+        let alignment = direction.dot(other_direction).clamp(-1., 1.);
+        // A stopped unit's heading says nothing about its course. Use its
+        // actual position and relative velocity to avoid backing both ships
+        // into each other. The terrain clip still checks the lateral push.
+        if avoid_friendly && own.goal_kind == super::location::GOAL_LOCATION {
+            let dx = other_location.x() - location.x();
+            let dy = other_location.y() - location.y();
+            let ahead = dx * direction.x + dy * direction.y;
+            let side = dx * direction.y - dy * direction.x;
+            let clearance = 0.5 * (own.radius + other.radius);
+            let closing = dx * (direction.x * own.velocity - other_direction.x * other.velocity)
+                + dy * (direction.y * own.velocity - other_direction.y * other.velocity);
+            if own.velocity <= 0. || ahead <= 0. || closing <= 0. {
+                return Break(ContactResult::Done(false));
+            }
+            if ahead >= clearance * 2. {
+                return Break(ContactResult::Done(false));
+            }
+            if alignment > 0.98 && other.velocity >= own.max_velocity * 0.35 {
+                return if side.abs() < clearance && own.velocity > other.velocity {
+                    Continue(ContactEdit::Follow(other.velocity))
+                } else {
+                    Break(ContactResult::Done(false))
+                };
+            }
+            if side.abs() < clearance {
+                // Keep to the clear side. In a head-on tie both take their own right.
+                let lateral = if side > 0.05 { -own.max_velocity } else { own.max_velocity };
+                return Continue(ContactEdit::Pass {
+                    naval,
+                    dx: direction.y * lateral,
+                    dy: -direction.x * lateral,
+                    limit: own.max_velocity * 0.75,
+                });
+            }
+            return Break(ContactResult::Done(false));
+        }
+        let mut angle = um_abs(um_arccos(alignment));
         while angle > PI {
             angle -= PI;
         }
@@ -2412,6 +2505,23 @@ impl Contact {
         } else {
             false
         };
+        // A friendly ship moving ahead on the same course is a leader,
+        // not a crossing obstacle. The normal yield impulse can push the
+        // follower forward while repeatedly halving its cruising speed.
+        if avoid_friendly
+            && naval
+            && near
+            && alignment > 0.
+            && own.velocity > 0.
+            && other.velocity > 0.
+            && own.state == 0
+        {
+            return if own.velocity > other.velocity {
+                Continue(ContactEdit::Follow(other.velocity))
+            } else {
+                Break(ContactResult::Done(false))
+            };
+        }
         if crossing {
             if t > 0.0 && t < CONTACT_WINDOW {
                 t = -t;

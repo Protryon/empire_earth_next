@@ -277,6 +277,7 @@ impl PlayerGroupSlots {
 /// Projection of one fixed member list at successive path centres.
 pub trait PathLayout {
     fn positions(&self, center: [f32; 3]) -> Vec<[f32; 3]>;
+    fn radius(&self, index: usize) -> f32;
 }
 
 /// Only immutable data can be inspected together. Release all records before
@@ -2103,6 +2104,54 @@ pub struct PathDelivery {
     paths: Vec<Vec<[f32; 3]>>,
 }
 
+/// Keep the slot order through a narrow section. Try smaller offsets only
+/// when the normal fallback would stack members at the center. Reject the
+/// whole adjustment if any member leaves the area or overlaps a neighbor.
+pub(super) fn fit_group_slots(
+    layout: &impl PathLayout,
+    slots: &mut [[f32; 3]],
+    center: [f32; 3],
+    in_area: impl Fn([f32; 3]) -> bool,
+) {
+    let tile = |p: [f32; 3]| (um_floor(p[0]), um_floor(p[1]));
+    let mut at_center = 0;
+    let mut outside = Vec::new();
+    for (i, &slot) in slots.iter().enumerate() {
+        if !in_area(slot) {
+            outside.push(i);
+            at_center += 1;
+        } else if tile(slot) == tile(center) {
+            at_center += 1;
+        }
+    }
+    if !outside.is_empty() && at_center > 1 {
+        let mut candidate: Vec<[f32; 3]> = Vec::with_capacity(slots.len());
+        'scale: for scale in [0.75, 0.5] {
+            candidate.clear();
+            for (i, &[x, y, z]) in slots.iter().enumerate() {
+                let p = [center[0] + scale * (x - center[0]), center[1] + scale * (y - center[1]), z];
+                if !in_area(p) {
+                    continue 'scale;
+                }
+                for (j, &q) in candidate.iter().enumerate() {
+                    let dx = p[0] - q[0];
+                    let dy = p[1] - q[1];
+                    let spacing = layout.radius(i) + layout.radius(j);
+                    if tile(p) == tile(q) || dx * dx + dy * dy < spacing * spacing {
+                        continue 'scale;
+                    }
+                }
+                candidate.push(p);
+            }
+            slots.copy_from_slice(&candidate);
+            return;
+        }
+    }
+    for i in outside {
+        slots[i] = center;
+    }
+}
+
 impl PathDelivery {
     pub(super) fn plan(world: &World, records: &impl GroupRecords, g: GroupId, key: i64, r: PathRequest) -> Self {
         let group = group_in(world, g);
@@ -2130,14 +2179,14 @@ impl PathDelivery {
                 if slots.is_empty() {
                     slots.push(point);
                 }
-                let area = records.path_area_at(um_floor(point[0]) as i64, um_floor(point[1]) as i64);
+                if let Some(layout) = &layout {
+                    let area = records.path_area_at(um_floor(point[0]) as i64, um_floor(point[1]) as i64);
+                    fit_group_slots(layout, &mut slots, point, |slot| {
+                        records.slot_area_at(um_floor(slot[0]) as i64, um_floor(slot[1]) as i64) == Some(area)
+                    });
+                }
                 for path in paths.iter_mut().rev() {
-                    let slot = *slots.last().expect("a slot");
-                    let (sx, sy) = (um_floor(slot[0]) as i64, um_floor(slot[1]) as i64);
-                    match records.slot_area_at(sx, sy) {
-                        Some(a) if a == area => path.push(slot),
-                        _ => path.push(point),
-                    }
+                    path.push(*slots.last().expect("a slot"));
                     if slots.len() > 1 {
                         slots.pop();
                     }

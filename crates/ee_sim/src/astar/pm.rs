@@ -3712,6 +3712,16 @@ pub(crate) enum WaypointProbe {
     Advance,
 }
 
+/// A partial path must not be extended while the manager is still
+/// computing its continuation. This read must also work during capture.
+pub(crate) fn pending_route(step: &crate::units::step::UnitStep<'_>) -> bool {
+    step.world
+        .path_manager
+        .as_ref()
+        .and_then(|m| m.queues())
+        .is_some_and(|m| !m.is_path_done(step.handle, step.id) || m.has_auto_path(step.handle, step.id))
+}
+
 impl WaypointProbe {
     /// Only use the caller's live identity. Captures and missing-unit
     /// diagnostics must still leave the world before calling their writers.

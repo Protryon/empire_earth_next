@@ -1263,3 +1263,13 @@ fn firing_ring_joins_the_rings_and_sorts_by_distance() {
     let tied = combine_rings([10., 10., 0.], vec![[9, 10]], vec![[10, 11]]);
     assert_eq!(tied, [[10, 11], [9, 10]]);
 }
+
+#[test]
+fn routing_ship_keeps_the_last_bend_before_its_start_tile() {
+    let mut m = Mock::with_tiles(32, 32);
+    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
+    // Routes are stored destination first. Dropping point five cuts the corner.
+    let mut path: Vec<_> = (0..6).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
+    path.push([7.5, 3.5, 0.]);
+    assert!(crate::units::uu_place::naval_path(&mut m, ship, &path).contains(&5));
+}

@@ -33,6 +33,7 @@ struct World {
     move_on_goal: Option<(GroupId, u64)>,
     next_path: i32,
     immediate: bool,
+    slot_spacing: Option<f32>,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
     log: Vec<String>,
     current: u64,
@@ -148,10 +149,14 @@ impl World {
     }
 }
 
-struct TestLayout(usize);
+struct TestLayout(usize, f32);
 impl PathLayout for TestLayout {
+    fn radius(&self, _: usize) -> f32 {
+        1.
+    }
+
     fn positions(&self, center: [f32; 3]) -> Vec<[f32; 3]> {
-        (0..self.0).map(|i| [center[0] + i as f32, center[1], 0.0]).collect()
+        (0..self.0).map(|i| [center[0] + i as f32 * self.1, center[1], 0.0]).collect()
     }
 }
 
@@ -165,7 +170,7 @@ impl GroupRecords for World {
     }
     type Layout<'a> = TestLayout;
     fn path_layout(&self, _: u64, units: &[u64]) -> TestLayout {
-        TestLayout(units.len())
+        TestLayout(units.len(), self.slot_spacing.unwrap_or(1.))
     }
 
     fn player_group_slots(&self, _player: u64) -> PlayerGroupSlots {
@@ -2774,4 +2779,32 @@ fn fill_after_release_links_even_an_ineligible_member_without_appending() {
     assert_eq!(world.units().holders(id), holders);
     assert_eq!(references(&world, active), 2);
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, crate::ids::GroupId::from_raw(active.to_raw()));
+}
+
+#[test]
+fn routing_group_narrows_at_an_area_boundary_without_stacking_on_the_leader() {
+    // Each area is four tiles wide. The first two centers have room for
+    // a two-tile offset but a four-tile offset would leave the area.
+    let mut w = World { immediate: true, slot_spacing: Some(4.), ..Default::default() };
+    let a = w.unit(0x10, 1, 7, 0);
+    let b = w.unit(0x20, 2, 7, 0);
+    let g = w.arena.clone().edit(|world| new(&mut w, GroupKind::Active, PLAYER, 0, world));
+    w.arena.clone().edit(|world| {
+        add(&mut w, g, a, world);
+        add(&mut w, g, b, world);
+        request_all_paths(&mut w, g, world);
+    });
+    assert_eq!(w.group_paths.len(), 2);
+    assert_eq!(w.group_paths[0].1, [[3.5, 1.5, 0.], [7.5, 2.5, 0.]]);
+    assert_eq!(w.group_paths[1].1, [[1.5, 1.5, 0.], [5.5, 2.5, 0.]]);
+    w.arena.clone().edit(|world| dereference(&mut w, g, world));
+}
+
+#[test]
+fn routing_group_does_not_squeeze_large_units_into_overlapping_slots() {
+    let center = [1.5, 1.5, 0.];
+    let mut slots = [[0.5, 1.5, 0.], [3.5, 1.5, 0.], [5.5, 1.5, 0.]];
+    // At 75% the ships would be on distinct tiles but their hulls overlap.
+    fit_group_slots(&TestLayout(3, 2.), &mut slots, center, |p| p[0] < 3.5 || p[0] == 4.5);
+    assert_eq!(slots, [[0.5, 1.5, 0.], center, center]);
 }

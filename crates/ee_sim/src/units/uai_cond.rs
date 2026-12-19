@@ -371,7 +371,13 @@ impl super::step::UnitStep<'_> {
             collisions: u.complex.mCollisionResolutionCount,
         };
         let kind = goal.and_then(|g| self.world.goals().get(g)).map_or(0, |g| g.kind);
-        if !motion.wait_expired(kind, random) {
+        // A blocked detour has already paid the normal obstacle wait.
+        // Retry sooner if it failed to carry the mover off the same tile.
+        let retry = kind == GOAL_LOCATION
+            && u.complex.mCollisionState == 1
+            && u.rts.mTileX == u.complex.mCollisionTile.mX
+            && u.rts.mTileY == u.complex.mCollisionTile.mY;
+        if !motion.wait_expired(kind, if retry { random * SHORT_WAIT } else { random }) {
             return false;
         }
         self.world.units_mut().get_mut(key).unwrap().complex.mCollisionResolutionCount = 0.;

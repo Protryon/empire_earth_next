@@ -192,14 +192,13 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: u64, path: &[[f32; 3
     kept.push(0);
     let mut start_y = floor(path[0][1]);
     let mut start_x = floor(path[0][0]);
-    let mut point: Tile = [0, 0];
     let mut skipped = 0;
     let mut skipping = false;
     let stands = |h: &mut dyn PlacementReader, t: Tile| can_stand_at(h, t, unit);
     let mut i = 1;
     while i < count - 1 {
         let keep = 'test: {
-            if i <= 4 || skipped > 3 {
+            if i <= 4 || skipped > 3 || !super::waypoints::straight_through(path, i as usize) {
                 break 'test true;
             }
             if h.goal(unit) == GOAL_ATTACK_UNIT && count as f32 - h.range(unit) > i as f32 {
@@ -207,7 +206,6 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: u64, path: &[[f32; 3
             }
             let y = floor(path[i as usize][1]);
             let x = floor(path[i as usize][0]);
-            point = [x, y];
             if h.naval_obstacle([x, y]) {
                 break 'test true;
             }
@@ -260,8 +258,8 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: u64, path: &[[f32; 3
             kept.push(i as u32);
             skipped = 0;
             skipping = false;
-            start_x = point[0];
-            start_y = point[1];
+            start_x = floor(path[i as usize][0]);
+            start_y = floor(path[i as usize][1]);
         } else {
             skipped += 1;
             skipping = true;

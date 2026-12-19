@@ -713,3 +713,19 @@ fn advancing_an_auto_goal_observes_the_route_after_the_last_recorded_probe() {
     world.units_mut().get_mut(key).unwrap().waypoints = None;
     assert_eq!(AfterPath::CheckRoute.resume(UnitStep::for_tick(&mut world, unit), false), Answer(false));
 }
+
+#[test]
+fn routing_group_members_keep_the_same_turn_out_of_a_choke() {
+    let path = [[1., 1., 0.], [2., 1., 0.], [2., 2., 0.], [2., 3., 0.]];
+    for nearby in 1..=3 {
+        let route = skip_near_start(&path, &mut |i| i < nearby);
+        assert_eq!(route, path[1..], "nearby sectors: {nearby}");
+    }
+    assert_eq!(skip_near_start(&path[1..], &mut |_| true), Vec::<[f32; 3]>::new());
+}
+
+#[test]
+fn routing_naval_thinning_keeps_channel_bends_and_reversals() {
+    let path = [[1., 1., 0.], [2., 1., 0.], [2., 2., 0.], [2., 1., 0.]];
+    assert_eq!(thin_path(&path, 3), path);
+}

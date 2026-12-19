@@ -463,13 +463,13 @@ fn path_goal_node_and_corners() {
     assert!(!path_goals::is_goal_node(&g, &mut v, Some((2, 4))));
     assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 4))));
     assert!(v.q.is_empty());
-    // a neighbour of the (blocked) goal; a diagonal needs both corners: (3, 4)... corners of (3, 3): (2, 2) and (4, 4)
+    // A diagonal approach requires both tiles flanking the blocked destination.
     assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 3))));
     v.q.clear();
-    assert!(!path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
     assert_eq!(
         v.q.iter().filter(|q| q.starts_with("has")).cloned().collect::<Vec<_>>(),
-        ["has 4 4", "has 2 2", "has 4 4"]
+        ["has 4 4", "has 4 3", "has 3 4"]
     );
     g.check_corners = false;
     assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
@@ -487,7 +487,7 @@ fn path_search_done_flags() {
     assert!(!g.search_failed && !g.took_nearest);
     path_goals::search_done(&mut g, &mut v, None, false);
     assert!(g.search_failed && g.took_nearest);
-    // next to an enterable goal: not failed, until the revs reach the limit (-1: at once)
+    // next to an enterable goal: not failed, until the revs reach the limit (-1: unlimited)
     let mut g = path_goal(false, false);
     path_goals::search_done(&mut g, &mut v, Some((3, 3)), false);
     assert!(!g.search_failed && g.took_nearest);
@@ -497,5 +497,25 @@ fn path_search_done_flags() {
     let mut g = path_goal(false, false);
     g.max_revs = -1;
     path_goals::search_done(&mut g, &mut v, Some((1, 1)), false);
-    assert!(g.search_failed && !g.took_nearest);
+    assert!(!g.search_failed && !g.took_nearest);
+}
+
+#[test]
+fn routing_blocked_goal_checks_the_two_flanking_tiles() {
+    let g = path_goal(false, false);
+    for (row, expected) in [(b".......", true), (b"....X..", false)] {
+        let mut v = World::new(vec![b".......", b".......", b".......", row, b"....X..", b".......", b"......."]);
+        assert_eq!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))), expected);
+    }
+}
+
+#[test]
+fn routing_arrival_wins_on_the_last_expansion_or_without_a_limit() {
+    for limit in [-1, 10] {
+        let mut g = path_goal(false, false);
+        g.max_revs = limit;
+        g.revs = 10;
+        path_goals::search_done(&mut g, &mut World::new(OPEN.to_vec()), Some((4, 4)), true);
+        assert!(!g.search_failed, "limit {limit}");
+    }
 }

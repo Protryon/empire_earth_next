@@ -1577,6 +1577,12 @@ fn lay_out_formation<H: AgHost + ?Sized>(
             assign_nearest(&recording, &members, &mut slots, location);
         }
     }
+    if kind == GOAL_LOCATION {
+        super::ag_destinations::adjust(sim_world, &mut slots);
+        if !queued {
+            super::ag_destinations::keep_berths(sim_world, &mut slots);
+        }
+    }
     give_slot_goals(h, g, &gs, &slots, scan.tile, sim_world);
 }
 

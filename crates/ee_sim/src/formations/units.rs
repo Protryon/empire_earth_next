@@ -381,6 +381,10 @@ impl<'a> PathFormation<'a> {
 }
 
 impl crate::units::group_obj::PathLayout for PathFormation<'_> {
+    fn radius(&self, index: usize) -> f32 {
+        self.radii[index]
+    }
+
     fn positions(&self, center: Vec3) -> Vec<Vec3> {
         let frame = EeFormationFrame { center, ..self.frame };
         let slots = place(&self.recording, self.kind, self.min_radius, &frame, &self.radii, &|j, k| {

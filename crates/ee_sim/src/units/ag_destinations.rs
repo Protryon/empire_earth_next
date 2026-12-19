@@ -1,0 +1,538 @@
+//! Check formation slots against terrain, local connectivity and congestion before issuing moves.
+use super::{
+    ag::Slot,
+    group::{EE_MOVEMENT_LAND, EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE},
+};
+use crate::astar::{
+    cm_query::{region_id_at_in, PathRegion},
+    continent_grid::TilePoint,
+    world_view::search_terrain,
+};
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, BinaryHeap};
+
+type Tile = [i32; 2];
+
+fn neighbors([x, y]: Tile) -> [Tile; 4] {
+    [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]
+}
+
+// Only change a regular slot if the obstacle search proves it is sealed.
+// A limited search on an open map can be inconclusive. For replacement
+// slots, use only tiles reached from the mover by actual cardinal steps.
+fn explore(start: Tile, goal: Tile, open: impl Fn(Tile) -> bool) -> (BTreeSet<Tile>, bool) {
+    let mut seen = BTreeSet::from([start]);
+    let mut reached = BTreeSet::from([start]);
+    let mut queue = BinaryHeap::from([Reverse((0, start))]);
+    while let Some(Reverse((_, pt))) = queue.pop() {
+        if pt == goal || reached.len() >= 256 {
+            return (reached, false);
+        }
+        for next in neighbors(pt) {
+            if seen.insert(next) && open(next) {
+                reached.insert(next);
+                queue.push(Reverse((next[0].abs_diff(goal[0]) + next[1].abs_diff(goal[1]), next)));
+            }
+        }
+    }
+    (reached, true)
+}
+
+fn tile(slot: &Slot) -> [i32; 2] {
+    [slot.position[0].floor() as i32, slot.position[1].floor() as i32]
+}
+
+// Projecting formation slots onto the shore can reverse their order. If
+// a ship already occupies a teammate's berth, keep it there when this
+// also preserves the teammate's route and shortens the longer trip.
+// Only exchange identical ships in the same navigation region.
+// Queued moves start from a future position.
+pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
+    let Some(grid) = search_terrain(world) else { return };
+    let distance = |a: Tile, b: Tile| a[0].abs_diff(b[0]).pow(2) + a[1].abs_diff(b[1]).pow(2);
+    for i in 0..slots.len() {
+        let Some(unit) = crate::world::UnitView::from_world_handle(world, slots[i].unit) else { continue };
+        let Some(class) = unit.class_in(world) else { continue };
+        let region = match class.domains() {
+            EE_MOVEMENT_SEA => PathRegion::WaterBody,
+            EE_MOVEMENT_SPACE => PathRegion::Space,
+            _ => continue,
+        };
+        let (x, y) = unit.tile_xy();
+        let origin = [x as i32, y as i32];
+        let target = tile(&slots[i]);
+        if origin == target {
+            continue;
+        }
+        let Some(j) = slots.iter().position(|s| s.unit != 0 && tile(s) == origin) else { continue };
+        let Some(other) = crate::world::UnitView::from_world_handle(world, slots[j].unit) else { continue };
+        if !other.is_complex() || unit.class_id() != other.class_id() {
+            continue;
+        }
+        // Keep fresh assignments intact. A live location order distinguishes
+        // a repeated fleet command from a move to a new destination.
+        let goal = other
+            .active_goal_in(world)
+            .filter(|g| g.0 == super::location::GOAL_LOCATION)
+            .map(|_| other.active_goal_handle())
+            .or_else(|| {
+                other.goal_in(world).filter(|g| g.0 == super::location::GOAL_LOCATION).map(|_| other.goal_handle())
+            });
+        let Some(goal) = goal else { continue };
+        let order = super::location::get_in(world, goal);
+        let [x, y, _] = order.location;
+        if order.auto_waypoint || [x.floor() as i32, y.floor() as i32] != target {
+            continue;
+        }
+        let (x, y) = other.tile_xy();
+        let from = [x as i32, y as i32];
+        let area = |[x, y]: Tile| region_id_at_in(world, grid, TilePoint { x, y }, region);
+        let home = area(origin);
+        if home == 0 || area(target) != home || area(from) != home {
+            continue;
+        }
+        if distance(from, target) >= distance(origin, target).max(distance(from, origin)) {
+            continue;
+        }
+        let mut view = super::uu_cases::View(world);
+        if super::uu::can_stand_at(&mut view, target, slots[j].unit)
+            && super::uu::can_stand_at(&mut view, origin, slots[i].unit)
+        {
+            let handle = slots[i].unit;
+            slots[i].unit = slots[j].unit;
+            slots[j].unit = handle;
+        }
+    }
+}
+
+pub(super) fn adjust(world: &crate::World, slots: &mut [Slot]) {
+    let Some(map) = world.map() else { return };
+    let mut taken = BTreeSet::new();
+    for index in 0..slots.len() {
+        let slot = &slots[index];
+        if slot.unit == 0 {
+            continue;
+        }
+        let Some(unit) = crate::world::UnitView::from_world_handle(world, slot.unit) else { continue };
+        let Some(class) = unit.class_in(world) else { continue };
+        let (region, limit) = match class.domains() {
+            EE_MOVEMENT_SEA => (PathRegion::WaterBody, 32),
+            EE_MOVEMENT_SPACE => (PathRegion::Space, 32),
+            EE_MOVEMENT_LAND => (PathRegion::LandMass, 6),
+            _ => continue,
+        };
+        let stats = unit.stats();
+        let fields = &class.unit_class().fields;
+        let allowed = |[x, y]: [i32; 2]| {
+            map.tile(x.into(), y.into()).is_some_and(|t| {
+                let terrain = t.terrain_type();
+                (0..32).contains(&terrain)
+                    && (terrain as usize) < fields.mTerrainTypes.len()
+                    && super::cls_answers::can_move_on_terrain(
+                        fields,
+                        stats.as_ref().map(|s| &s.upgrade().fields),
+                        terrain,
+                    )
+            })
+        };
+        let target = tile(slot);
+        let land = region == PathRegion::LandMass;
+        // A* can finish beside a blocked tile. Avoid assigning that tile as
+        // the final land slot in the first place. The placement query honors
+        // passable gates, foundations and the mover's terrain upgrades.
+        let standable = |pt| super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, slot.unit);
+        let grid = search_terrain(world);
+        let area = |[x, y]: [i32; 2]| grid.map_or(0, |g| region_id_at_in(world, g, TilePoint { x, y }, region));
+        let (x, y) = unit.tile_xy();
+        let origin = [x as i32, y as i32];
+        let home = area(origin);
+        // A moving unit is likely to leave before this formation arrives.
+        // Only a cluster of stationary bodies warrants moving a valid slot.
+        let occupied = |[x, y]: Tile| {
+            map.tile(x.into(), y.into()).is_some_and(|t| {
+                t.units().iter().any(|&id| {
+                    id != slot.unit
+                        && world.units().get_by_handle(id).is_some_and(|other| {
+                            other.complex.mIsCollidable != 0
+                                && other.unit.mHitPoints > 0
+                                && other.complex.mVelocity == 0.
+                        })
+                })
+            })
+        };
+        let open = |pt| allowed(pt) && standable(pt);
+        // A permitted coastal tile can belong to a pocket cut off by
+        // shallow water or planet terrain even within one coarse region.
+        let sealed = |pt| neighbors(pt).iter().any(|&p| !open(p)) && explore(pt, origin, open).1;
+        let mut isolated_berth = false;
+        if open(target) {
+            if target == origin {
+                continue;
+            }
+            let exits = neighbors(target);
+            let crowded = land && occupied(target) && exits.iter().filter(|&&p| occupied(p)).count() >= 2;
+            let dest = area(target);
+            let other_area = home != 0 && dest != 0 && dest != home;
+            if !crowded && !other_area {
+                if !sealed(target) {
+                    continue;
+                }
+                isolated_berth = !land;
+            }
+        }
+        // Reserve even the slots later in the formation before moving the first member.
+        if taken.is_empty() {
+            taken.extend(slots.iter().filter(|s| s.unit != 0).map(tile));
+        }
+        // Do not route through the crowded slot to find a replacement on
+        // its far side. Keep searching around it for the nearest free tile.
+        let reachable = land.then(|| explore(origin, target, |p| p != target && open(p)).0);
+        let mut replacement = if isolated_berth {
+            Some(target)
+        } else {
+            nearest(target, origin, limit, |pt| {
+                !taken.contains(&pt)
+                    && (home == 0 || area(pt) == home)
+                    && reachable.as_ref().is_none_or(|tiles| tiles.contains(&pt) && !occupied(pt))
+                    && open(pt)
+            })
+        };
+        if let Some(berth) = replacement.filter(|&p| !land && (isolated_berth || sealed(p))) {
+            let reached = explore(origin, berth, open).0;
+            // Preserve the formation when the ship can already get within
+            // one tile, including a diagonal approach beside a busy dock.
+            let close = reached.iter().any(|p| p[0].abs_diff(berth[0]) <= 1 && p[1].abs_diff(berth[1]) <= 1);
+            if !close {
+                replacement = nearest(target, origin, limit, |pt| {
+                    !taken.contains(&pt) && reached.contains(&pt) && (home == 0 || area(pt) == home) && open(pt)
+                });
+            }
+        }
+        if let Some([x, y]) = replacement.filter(|&p| p != target) {
+            taken.insert([x, y]);
+            slots[index].position[0] = x as f32 + 0.5;
+            slots[index].position[1] = y as f32 + 0.5;
+        }
+    }
+}
+
+// Visit square rings, preferring the near side of a coast on equal distances.
+fn nearest(
+    [tx, ty]: [i32; 2],
+    [ox, oy]: [i32; 2],
+    limit: i32,
+    mut accepts: impl FnMut([i32; 2]) -> bool,
+) -> Option<[i32; 2]> {
+    let mut best = None;
+    for r in 1..=limit {
+        if best.is_some_and(|(d, _, _)| d < r * r) {
+            break;
+        }
+        for a in -r..r {
+            for [dx, dy] in [[a, -r], [r, a], [-a, r], [-r, -a]] {
+                let x = tx.saturating_add(dx);
+                let y = ty.saturating_add(dy);
+                let key = (dx * dx + dy * dy, x.abs_diff(ox).saturating_add(y.abs_diff(oy)), [x, y]);
+                if best.is_none_or(|b| key < b) && accepts([x, y]) {
+                    best = Some(key);
+                }
+            }
+        }
+    }
+    best.map(|(_, _, p)| p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn coast(domain: u8) -> (crate::World, [Slot; 3]) {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 12;
+        map.rts.mL195610 = 12;
+        map.reserve_tiles(144);
+        map.reset_grid(144);
+        let terrain = if domain == EE_MOVEMENT_SPACE { 12 } else { 1 };
+        for x in 0..12 {
+            for y in 0..12 {
+                let (slot, _) = map.take_next_tile(0.0).unwrap();
+                map.set_grid_slot(x, y, Some(slot));
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(terrain * i32::from(x < 6));
+            }
+        }
+        world.install_map(map);
+        let id = crate::ids::ClassId::new(4);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mDomains = domain;
+        class.fields.mTerrainTypes[if domain == EE_MOVEMENT_LAND { 0 } else { terrain as usize }] = true;
+        world.unit_classes_mut().insert(id, class);
+        let slots = std::array::from_fn(|_| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mTileX = if domain == EE_MOVEMENT_LAND { 9 } else { 2 };
+            u.rts.mTileY = 5;
+            u.unit.mUnitClass = Some(id);
+            let (_, unit) = world.units_mut().insert(u, true);
+            Slot { unit, position: [7.5, 5.5, 0.0], heading: 1.0 }
+        });
+        (world, slots)
+    }
+
+    #[test]
+    fn identical_ships_keep_occupied_berths_when_it_shortens_the_longest_trip() {
+        use crate::astar::cm::EeAStarCmTable as Table;
+        for domain in [EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE] {
+            let (mut world, mut slots) = coast(domain);
+            let (id, area) = world.areas_mut().alloc(Table::PathAreas);
+            let rec = &mut world.areas_mut().path_area_mut(id).unwrap().rec;
+            rec.id = 1;
+            if domain == EE_MOVEMENT_SEA {
+                rec.water_body = 4;
+            } else {
+                rec.space_region = 5;
+            }
+            let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
+            let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+            rec.path_area_id = 1;
+            rec.is_stale = false;
+            let grid = crate::astar::world_view::install_manager(&mut world);
+            grid.width = 12;
+            grid.height = 12;
+            grid.sub_sector_ids = Some(vec![1; 144].into());
+            let tables = &mut grid.tables_mut().tables;
+            tables[Table::PathSubSectors as usize] = vec![0, sub];
+            tables[Table::PathAreas as usize] = vec![0, area];
+            let slots = &mut slots[..2];
+            slots[0].position = [2.5, 10.5, 0.];
+            slots[1].position = [2.5, 5.5, 0.];
+            let original = slots.to_vec();
+            let peer = slots[1].unit;
+            world.units_mut().get_by_handle_mut(peer).unwrap().rts.mTileY = 8;
+            keep_berths(&world, slots);
+            assert_eq!(slots, original);
+            let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+            world.goals_mut().set_kind_state(
+                goal.to_raw(),
+                crate::world::goal::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
+                    location: slots[0].position,
+                    ..Default::default()
+                }),
+            );
+            world.units_mut().get_by_handle_mut(peer).unwrap().complex.mGoalState = Some(goal);
+            // Sending the other ship from y=3 to y=10 would lengthen the trip.
+            world.units_mut().get_by_handle_mut(peer).unwrap().rts.mTileY = 3;
+            keep_berths(&world, slots);
+            assert_eq!(slots, original);
+            world.units_mut().get_by_handle_mut(peer).unwrap().rts.mTileY = 8;
+            keep_berths(&world, slots);
+            assert_eq!(slots[0].unit, peer);
+            assert_eq!(slots[1].unit, original[0].unit);
+            assert_eq!(slots[0].position, original[0].position);
+            assert_eq!(slots[1].position, original[1].position);
+        }
+    }
+
+    #[test]
+    fn ships_preserve_a_berth_with_a_diagonal_approach() {
+        for domain in [EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE] {
+            let (mut world, mut slots) = coast(domain);
+            for [x, y] in neighbors([4, 7]) {
+                world.map_mut().unwrap().tile_mut(x.into(), y.into()).unwrap().set_terrain_type(0);
+            }
+            slots[0].position = [4.25, 7.25, 0.];
+            adjust(&world, &mut slots[..1]);
+            assert_eq!(slots[0].position, [4.25, 7.25, 0.]);
+        }
+    }
+
+    #[test]
+    fn ships_avoid_isolated_berths_and_keep_a_narrow_channel() {
+        for domain in [EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE] {
+            let (mut world, mut slots) = coast(domain);
+            let terrain = if domain == EE_MOVEMENT_SPACE { 12 } else { 1 };
+            for x in 0..6 {
+                world.map_mut().unwrap().tile_mut(x, 6).unwrap().set_terrain_type(0);
+            }
+            slots[0].position = [2.5, 7.5, 0.];
+            adjust(&world, &mut slots[..1]);
+            assert!(tile(&slots[0])[1] < 6);
+            world.map_mut().unwrap().tile_mut(4, 6).unwrap().set_terrain_type(terrain);
+            slots[0].position = [2.5, 7.5, 0.];
+            adjust(&world, &mut slots[..1]);
+            assert_eq!(tile(&slots[0]), [2, 7]);
+        }
+    }
+
+    #[test]
+    fn ships_complete_clear_short_fallbacks_but_never_cut_corners_or_extend_auto_legs() {
+        use crate::units::{
+            location::{EeUnitsLocationGoal, GOAL_LOCATION},
+            step::UnitStep,
+        };
+        for domain in [EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE] {
+            for (blocked, auto, near, heading_x) in [
+                (false, false, false, 0.),
+                (true, false, false, 0.),
+                (false, true, false, 0.),
+                (false, false, true, -1.),
+                (false, false, true, 0.),
+                (false, false, true, std::f32::consts::FRAC_1_SQRT_2),
+                (false, false, true, 1.),
+                (true, false, true, 1.),
+            ] {
+                let (mut world, slots) = coast(domain);
+                let ship = slots[0].unit;
+                let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+                let location = if near { [4.5, 5.5, 0.] } else { [4.25, 3.75, 0.] };
+                world.goals_mut().set_kind_state(
+                    goal.to_raw(),
+                    crate::world::goal::GoalKind::Location(EeUnitsLocationGoal {
+                        location,
+                        auto_waypoint: auto,
+                        ..Default::default()
+                    }),
+                );
+                if blocked {
+                    world.map_mut().unwrap().tile_mut(3, 5).unwrap().set_terrain_type(0);
+                }
+                let u = world.units_mut().get_by_handle_mut(ship).unwrap();
+                u.physical_model.location = super::super::pm::rotation(-heading_x.asin(), 0., 0.);
+                u.complex.mGoalState = Some(goal);
+                u.complex.mHasArrived = true;
+                u.waypoints = Some(Box::default());
+                u.waypoints.as_mut().unwrap().add([2.5, 5.5, 0.], [0.; 3]);
+                UnitStep::for_tick(&mut world, ship).advance_waypoint(false);
+                let u = world.units().get_by_handle(ship).unwrap();
+                let points = u.waypoints.as_deref().unwrap().locations();
+                if blocked || auto || (near && heading_x <= 0.) {
+                    assert!(points.is_empty());
+                } else if near {
+                    assert_eq!(points, [[3.5, 5.5, 0.], location]);
+                    assert!(!u.complex.mHasArrived);
+                } else {
+                    assert_eq!(points, [[3.5, 4.5, 0.], location]);
+                    assert!(!u.complex.mHasArrived);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fleet_keeps_later_valid_berth_and_splits_blocked_slots() {
+        for domain in [EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE] {
+            let (world, mut slots) = coast(domain);
+            slots[2].position = [5.25, 5.75, 0.0];
+            let reserved = slots[2];
+            adjust(&world, &mut slots);
+            assert_eq!(slots[2], reserved);
+            assert_eq!(tile(&slots[0]), [5, 4]);
+            assert_eq!(tile(&slots[1]), [5, 6]);
+            assert_eq!(slots[0].heading, 1.0);
+        }
+    }
+
+    #[test]
+    fn infantry_stays_on_land_and_preserves_a_goal_without_a_local_alternative() {
+        let (world, mut slots) = coast(EE_MOVEMENT_LAND);
+        slots[0].position = [4.5, 5.5, 0.0];
+        slots[1].position = [-10.5, 5.5, 0.0];
+        let original = slots;
+        adjust(&world, &mut slots);
+        assert_eq!(slots[0].position, [6.5, 5.5, 0.0]);
+        assert_eq!(&slots[1..], &original[1..]);
+    }
+
+    #[test]
+    fn infantry_avoids_blocked_land_without_displacing_a_valid_slot() {
+        let (mut world, mut slots) = coast(EE_MOVEMENT_LAND);
+        slots[2].position = [8.25, 5.75, 0.0];
+        let original = slots;
+        let id = crate::ids::ClassId::new(5);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mBlocksTile = true;
+        world.unit_classes_mut().insert(id, class);
+        let mut obstacle = Box::new(crate::world::Unit::new(true));
+        obstacle.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        obstacle.unit.mUnitClass = Some(id);
+        obstacle.unit.mHitPoints = 100;
+        let (key, handle) = world.units_mut().insert(obstacle, true);
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(handle);
+        adjust(&world, &mut slots);
+        assert_eq!(slots[2], original[2]);
+        assert_ne!(tile(&slots[0]), tile(&slots[1]));
+        for slot in &slots[..2] {
+            assert_ne!(tile(slot), [7, 5]);
+            assert_ne!(tile(slot), [8, 5]);
+        }
+        // A passable foundation on that same tile must not redirect a formation.
+        world.units_mut().get_mut(key).unwrap().complex.mIsFoundation = true;
+        slots = original;
+        adjust(&world, &mut slots);
+        assert_eq!(slots, original);
+    }
+
+    #[test]
+    fn land_slots_outside_a_sealed_pocket_stay_on_the_movers_side() {
+        let (mut world, mut slots) = coast(EE_MOVEMENT_LAND);
+        for y in 0..12 {
+            world.map_mut().unwrap().tile_mut(8, y).unwrap().set_terrain_type(1);
+        }
+        adjust(&world, &mut slots);
+        let assigned: BTreeSet<_> = slots.iter().map(tile).collect();
+        assert_eq!(assigned.len(), 3);
+        assert!(assigned.iter().all(|p| p[0] >= 9));
+    }
+
+    #[test]
+    fn land_slot_behind_a_wall_with_a_gap_keeps_its_precise_position() {
+        let (mut world, mut slots) = coast(EE_MOVEMENT_LAND);
+        for y in 0..11 {
+            world.map_mut().unwrap().tile_mut(8, y).unwrap().set_terrain_type(1);
+        }
+        slots[0].position = [7.125, 5.25, 0.];
+        let original = slots;
+        adjust(&world, &mut slots);
+        assert_eq!(slots, original);
+    }
+
+    #[test]
+    fn land_formation_avoids_packed_slots_but_can_move_past_an_isolated_unit() {
+        let (mut world, mut slots) = coast(EE_MOVEMENT_LAND);
+        let original = slots;
+        for (i, [x, y]) in [[7, 5], [7, 4], [7, 6]].into_iter().enumerate() {
+            let mut other = Box::new(crate::world::Unit::new(true));
+            other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            other.unit.mUnitClass = Some(crate::ids::ClassId::new(4));
+            other.unit.mHitPoints = 10;
+            other.complex.mIsCollidable = 1;
+            other.complex.mVelocity = 0.5;
+            let (id, h) = world.units_mut().insert(other, true);
+            world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
+            adjust(&world, &mut slots);
+            assert_eq!(slots, original);
+            world.units_mut().get_mut(id).unwrap().complex.mVelocity = 0.;
+            adjust(&world, &mut slots);
+            if i < 2 {
+                assert_eq!(slots, original);
+            }
+        }
+        let assigned: BTreeSet<_> = slots.iter().map(tile).collect();
+        assert_eq!(assigned.len(), 3);
+        for [x, y] in assigned {
+            assert!(world.map().unwrap().tile(x.into(), y.into()).unwrap().units().is_empty());
+        }
+    }
+
+    #[test]
+    fn limited_search_does_not_claim_an_open_region_is_sealed() {
+        let (reached, sealed) = explore([0, 0], [1000, 0], |_| true);
+        assert!(!sealed);
+        assert!(!reached.contains(&[1000, 0]));
+    }
+
+    #[test]
+    fn search_checks_next_ring_for_a_closer_tile_and_breaks_ties_toward_origin() {
+        assert_eq!(nearest([5, 5], [11, 5], 6, |p| [[2, 2], [1, 5], [9, 5]].contains(&p)), Some([9, 5]));
+    }
+}

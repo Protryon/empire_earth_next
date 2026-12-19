@@ -51,6 +51,7 @@ pub(crate) struct Mock {
     pub(crate) walls: Vec<Tile>,
     /// the bounded path the path manager answers
     pub(crate) path: Vec<Ge3DPoint>,
+    pub(crate) unreachable_join: Option<Tile>,
     pub(crate) pursuer: u64,
     pub(crate) retarget: bool,
     /// the statements, in order
@@ -399,6 +400,9 @@ impl MoveHost for Mock {
     fn find_bounded_path(&mut self, unit: u64, to: Tile, _sim_world: &mut crate::World) -> Vec<Ge3DPoint> {
         let kind = bounded_kind(self.unit_class_fields(unit).mDomains);
         self.say(format!("find {kind} {} {}", to[0], to[1]));
+        if self.unreachable_join == Some(to) {
+            return Vec::new();
+        }
         self.path.clone()
     }
     fn start_action(&mut self, _unit: u64, action: i32, _sim_world: &mut crate::World) {
@@ -521,13 +525,14 @@ fn find_path_takes_a_bounded_path_ending_at_the_tile() {
         Ge3DPoint { x: 5.2, y: 2.4, z: 0.0 },
     ];
     find_path(&mut m, c, u, sim_world);
-    // the goal tile is the destination (no waypoints): index -1 takes the unit's position, tile (2, 2)
-    assert!(has(&m, "find 1 2 2"));
+    // With no waypoint, the order itself supplies the detour destination.
+    assert!(has(&m, "find 1 5 2"));
+    assert!(has(&m, "waypoint 5.5 2.5 0 false"));
     // The stale entry is discarded. Blocker footprint precedes line tiles
     // and the new path destination is excluded from the line.
     let tiles: Vec<_> = m.u(u).cx.mBoundedPathTiles.iter().map(|p| [p.mX, p.mY]).collect();
-    assert_eq!(tiles, [[3, 2], [4, 2], [5, 2]]);
-    assert_eq!(m.u(u).cx.mCollisionState, 2);
+    assert_eq!(tiles, [[3, 2], [4, 2], [2, 2]]);
+    assert_eq!(m.u(u).cx.mCollisionState, 1);
 }
 
 #[test]
@@ -543,11 +548,12 @@ fn find_path_with_waypoints_replaces_them_with_the_path() {
         Ge3DPoint { x: 5.1, y: 2.9, z: 0.0 },
     ];
     find_path(&mut m, c, u, sim_world);
-    // the last point is replaced by the waypoint; the first (the unit's tile) and the last are skipped
+    // the last point is replaced by the waypoint; only the starting tile is skipped
     let i = m.log.iter().position(|l| l == "merge").expect("merged");
     assert_eq!(m.log[i + 1], "drop_path");
     assert_eq!(m.log[i + 2], "waypoint 3.5 2.5 0 false");
-    assert_eq!(m.log.len(), i + 3);
+    assert_eq!(m.log[i + 3], "waypoint 5.5 2.5 0 false");
+    assert_eq!(m.log.len(), i + 4);
     assert_eq!(m.u(u).cx.mCollisionState, 1);
     assert!(!m.u(u).cx.mHasArrived);
 }
@@ -660,13 +666,13 @@ fn detour_and_advance_record_collision_state_on_the_same_unit() {
     let (id, unit) = world.units_mut().insert(u, true);
     RouteEdit::Detour { path, trim: true }.install(&mut UnitStep::for_tick(&mut world, unit));
     let u = world.units().get(id).unwrap();
-    assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[4., 5., 1.], [6., 5., 1.]]);
+    assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[4., 5., 1.], [6., 5., 1.], [7., 5., 1.]]);
     assert_eq!(u.complex.mCollisionResolutionCount, 0.);
     assert_eq!(u.complex.mCollisionState, 1);
     assert!(!u.complex.mHasArrived);
     RouteEdit::Advance { blocked: true }.install(&mut UnitStep::for_tick(&mut world, unit));
     let u = world.units().get(id).unwrap();
-    assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[6., 5., 1.]]);
+    assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[6., 5., 1.], [7., 5., 1.]]);
     assert_eq!(u.complex.mCollisionState, 2);
 }
 
@@ -1086,4 +1092,165 @@ fn repeated_detour_waits_for_blocker_release_before_stopping() {
     assert_eq!(cx.mVelocity, 0.);
     assert_eq!(cx.mCollisionResolutionCount, 0.);
     assert_eq!(cx.mCurrentPhysicsAction, 6);
+}
+
+#[test]
+fn routing_retry_on_the_same_tile_remembers_failed_exits_until_the_unit_moves() {
+    let mut cx = EeUnitsComplexUnitFields::default();
+    let retry = |cx: &mut EeUnitsComplexUnitFields, tile| {
+        let motion = Motion { cx, tile, velocity_floor: 0. };
+        assert!(!motion.begin_detour([26, 61]));
+    };
+    retry(&mut cx, [28, 62]);
+    cx.mCollisionState = 1;
+    cx.mBoundedPathTiles.extend([[27, 61], [28, 62], [26, 61]].map(bounded_tile));
+    retry(&mut cx, [28, 62]);
+    let blocked: Vec<_> = cx.mBoundedPathTiles.iter().map(|p| [p.mX, p.mY]).collect();
+    assert_eq!(blocked, [[27, 61]]);
+    cx.mBoundedPathTiles.push(bounded_tile([28, 63]));
+    retry(&mut cx, [28, 62]);
+    assert_eq!(cx.mBoundedPathTiles.len(), 2);
+    retry(&mut cx, [29, 63]);
+    assert!(cx.mBoundedPathTiles.is_empty());
+    cx.mBoundedPathTiles.push(bounded_tile([28, 63]));
+    cx.mCollisionState = 0;
+    retry(&mut cx, [29, 63]);
+    assert!(cx.mBoundedPathTiles.is_empty());
+}
+
+#[test]
+fn routing_final_approach_uses_only_open_sides_of_the_last_step() {
+    let from = [60, 25];
+    let to = [61, 25];
+    assert_eq!(final_approach(from, to, |_| true), Some([[60, 26], [61, 26]]));
+    for blocked in [[60, 26], [61, 26]] {
+        assert_eq!(final_approach(from, to, |pt| pt != blocked), Some([[60, 24], [61, 24]]));
+    }
+    assert_eq!(final_approach(from, to, |pt| pt[0] != 61), None);
+    for target in [from, [61, 26], [62, 25]] {
+        assert_eq!(final_approach(from, target, |_| panic!("not a single cardinal step")), None);
+    }
+    assert_eq!(final_approach(from, [60, 24], |_| true), Some([[61, 25], [61, 24]]));
+}
+
+#[test]
+fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 10;
+    map.rts.mL195610 = 10;
+    map.reserve_tiles(100);
+    map.reset_grid(100);
+    for x in 0..10 {
+        for y in 0..10 {
+            let (slot, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+        }
+    }
+    world.install_map(map);
+    let class = crate::ids::ClassId::new(2);
+    let mut c = crate::world::UnitClass::new();
+    c.fields.mDomains = MV_MOVEMENT_LAND;
+    c.fields.mTerrainTypes[0] = true;
+    world.unit_classes_mut().insert(class, c);
+    let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    world.goals_mut().set_kind_state(
+        goal.to_raw(),
+        crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [6.8, 4.5, 0.], ..Default::default() }),
+    );
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(class);
+    unit.rts.mTileX = 5;
+    unit.rts.mTileY = 4;
+    unit.complex.mGoalState = Some(goal);
+    unit.complex.mCollisionState = 1;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let original = vec![Ge3DPoint::new(5.5, 4.5, 0.), Ge3DPoint::new(6.8, 4.5, 0.)];
+    let mut path = original.clone();
+    assert!(retry_final_leg(&world, handle, &mut path));
+    assert_eq!(path.len(), 4);
+    assert_eq!(path[3].x, 6.8);
+    for y in [3, 5] {
+        world.map_mut().unwrap().tile_mut(6, y).unwrap().set_terrain_type(1);
+    }
+    path = original;
+    assert!(!retry_final_leg(&world, handle, &mut path));
+    let attack = world.goals_mut().alloc(MV_GOAL_ATTACK_UNIT as u8, false, 0);
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(attack);
+    assert!(retry_final_leg(&world, handle, &mut path));
+    assert_eq!(path.len(), 2);
+}
+
+#[test]
+fn ship_detours_leave_cardinal_exits_open_but_respect_the_blocker() {
+    for domain in [MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE] {
+        let mut m = Mock::map(10, 10);
+        let c = m.class(|c| c.mDomains = domain);
+        let u = m.add(2.5, 2.5, c);
+        let blocker = m.add(3.5, 2.5, c);
+        m.u(u).blocking = blocker;
+        let g = m.goal(MockGoal {
+            kind: MV_GOAL_LOCATION,
+            location: Ge3DPoint { x: 3.5, y: 3.5, z: 0. },
+            ..Default::default()
+        });
+        m.u(u).goal = g;
+        m.path = vec![Ge3DPoint::new(2.5, 2.5, 0.), Ge3DPoint::new(2.5, 3.5, 0.), Ge3DPoint::new(3.5, 3.5, 0.)];
+        find_path(&mut m, c, u, &mut crate::World::new());
+        let excluded: Vec<_> = m.u(u).cx.mBoundedPathTiles.iter().map(|p| [p.mX, p.mY]).collect();
+        assert!(excluded.contains(&[3, 2]));
+        assert!(!excluded.contains(&[2, 3]), "{excluded:?}");
+        assert_eq!(m.u(u).cx.mCollisionState, 1);
+    }
+}
+
+#[test]
+fn land_rejoins_beyond_a_blocked_step_when_the_distant_join_fails() {
+    let mut m = Mock::map(14, 6);
+    let c = m.class(|c| c.mDomains = MV_MOVEMENT_LAND);
+    let u = m.add(11.5, 2.5, c);
+    let point = |x: i32, y: i32| Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, 0.);
+    m.u(u).waypoints = (1..=10).rev().map(|x| point(x, 2)).collect();
+    m.unreachable_join = Some([3, 2]);
+    m.path = vec![point(11, 2), point(11, 3), point(10, 3), point(9, 3), point(9, 2)];
+    find_path(&mut m, c, u, &mut crate::World::new());
+    assert!(has(&m, "find 1 3 2"));
+    assert!(has(&m, "find 1 9 2"));
+    let path: Vec<_> = m.u(u).waypoints.iter().copied().map(floor_tile).collect();
+    assert_eq!(&path[..4], &[[11, 3], [10, 3], [9, 3], [9, 2]]);
+    assert_eq!(&path[4..], &(1..9).rev().map(|x| [x, 2]).collect::<Vec<_>>());
+}
+
+#[test]
+fn failed_local_rejoin_leaves_the_original_route_for_collision_recovery() {
+    for domain in [MV_MOVEMENT_LAND, MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE] {
+        let mut m = Mock::map(14, 6);
+        let c = m.class(|c| c.mDomains = domain);
+        let u = m.add(11.5, 2.5, c);
+        m.u(u).waypoints = (1..=10).rev().map(|x| Ge3DPoint::new(x as f32 + 0.5, 2.5, 0.)).collect();
+        find_path(&mut m, c, u, &mut crate::World::new());
+        let searches = m.log.iter().filter(|line| line.starts_with("find ")).count();
+        assert_eq!(searches, if domain == MV_MOVEMENT_LAND { 2 } else { 1 });
+        assert_eq!(m.u(u).cx.mCollisionState, 2);
+        assert_eq!(m.u(u).waypoints.len(), 10);
+        assert!(!has(&m, "merge"));
+    }
+}
+
+#[test]
+fn only_failed_multistep_land_routes_get_a_wider_detour_search() {
+    let normal = detour_limit(MV_MOVEMENT_LAND, 0, 5);
+    for legs in [3, 4, 5] {
+        assert!(detour_limit(MV_MOVEMENT_LAND, 2, legs) > normal);
+        assert_eq!(detour_limit(MV_MOVEMENT_LAND, 1, legs), normal);
+        for domain in [MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE, MV_MOVEMENT_AIR] {
+            assert_eq!(detour_limit(domain, 2, legs), normal);
+        }
+    }
+    for legs in [0, 1] {
+        assert_eq!(detour_limit(MV_MOVEMENT_LAND, 2, legs), normal);
+    }
 }

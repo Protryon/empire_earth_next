@@ -74,6 +74,26 @@ pub struct Motion<'a> {
 }
 
 impl Motion<'_> {
+    // Replanning from the same tile must not immediately send us back
+    // down the previous failed leg. Forget exclusions after moving, on a
+    // fresh route, or after a bounded number of exclusions.
+    pub(super) fn begin_detour(self, destination: Tile) -> bool {
+        if self.tile != destination {
+            let cx = &mut *self.cx;
+            let last = [cx.mCollisionTile.mX, cx.mCollisionTile.mY];
+            if cx.mCollisionState != 1 || last != self.tile || cx.mBoundedPathTiles.len() >= 24 {
+                cx.mBoundedPathTiles.clear();
+            } else {
+                cx.mBoundedPathTiles.retain(|p| {
+                    let t = [p.mX, p.mY];
+                    t != self.tile && t != destination
+                });
+            }
+            cx.mCollisionTile = bounded_tile(self.tile);
+        }
+        self.arrive(destination)
+    }
+
     pub(super) fn arrive(self, destination: Tile) -> bool {
         if self.tile != destination {
             return false;
@@ -211,11 +231,15 @@ impl<'a> Route<'a> {
 
     fn start(&self) -> (i32, Option<Ge3DPoint>) {
         let count = self.len();
-        (count, (count != 0 && (self.unit_domains & MV_MOVEMENT_SEA == 0 || count >= 3)).then(|| self.point(0)))
+        (
+            count,
+            (count != 0 && (self.unit_domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) == 0 || count >= 3))
+                .then(|| self.point(0)),
+        )
     }
 
     pub(super) fn bounded_index(&self, count: i32) -> i32 {
-        if self.domains & (MV_MOVEMENT_AIR | MV_MOVEMENT_SEA) == 0 {
+        if self.domains & (MV_MOVEMENT_AIR | MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) == 0 {
             return (count - 1).min(7);
         }
         for i in 0..count {
@@ -268,6 +292,17 @@ pub enum DetourStart {
 pub enum Obstacle {
     One(Tile),
     Footprint(u64),
+}
+
+// A failed search leaves state 2. Before abandoning a multi-step land
+// route, allow a wider search around a crowded passage with the same
+// blocker exclusions. Short final approaches use their own recovery.
+pub(super) fn detour_limit(domains: u8, state: u16, remaining: usize) -> i32 {
+    if domains == MV_MOVEMENT_LAND && state == 2 && remaining > 1 {
+        256
+    } else {
+        50
+    }
 }
 
 pub(super) fn bounded_kind(domains: u8) -> i32 {
@@ -558,19 +593,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_wor
     #[cfg(not(test))]
     let detour = h.arrival_or_detour((class, unit), count, tile, sim_world);
     #[cfg(test)]
-    let detour = if h
-        .motion(
-            unit,
-            |motion| {
-                if motion.tile != tile {
-                    motion.cx.mBoundedPathTiles.clear();
-                }
-                motion.arrive(tile)
-            },
-            sim_world,
-        )
-        .unwrap_or(tile == [0, 0])
-    {
+    let detour = if h.motion(unit, |motion| motion.begin_detour(tile), sim_world).unwrap_or(tile == [0, 0]) {
         None
     } else {
         let (index, obstacle, capture) = h.detour((class, unit), count, sim_world);
@@ -589,14 +612,19 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_wor
     let from = [floor_unsigned(position.x) as i32, floor_unsigned(position.y) as i32];
     let to = [floor_unsigned(goal_point.x) as i32, floor_unsigned(goal_point.y) as i32];
     let mut line = h.tile_line(&capture, from, to, false, true);
-    if (from[0] - to[0]).abs() == 1 && (from[1] - to[1]).abs() == 1 {
-        line.push([from[0], to[1]]);
-        line.push([to[0], from[1]]);
-    }
     let selected = h.route(
         class,
         unit,
         |route| {
+            // A ship clipping a diagonal corner may have just one open
+            // cardinal exit. Keep that exit available to the bounded search.
+            if route.unit_domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) == 0
+                && from[0].abs_diff(to[0]) == 1
+                && from[1].abs_diff(to[1]) == 1
+            {
+                line.push([from[0], to[1]]);
+                line.push([to[0], from[1]]);
+            }
             if count > 1 {
                 line.push(floor_tile(route.point(0)));
             }
@@ -604,15 +632,40 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_wor
         },
         sim_world,
     );
-    goal_point = selected.unwrap_or_else(|| h.path_input(unit, sim_world).position);
+    // With no queued waypoint, route to the goal destination resolved
+    // above. Routing back to the current tile cannot clear a blocker.
+    goal_point = selected.unwrap_or(goal_point);
     tile = floor_tile(goal_point);
     h.change_motion(unit, MotionChange::Line { line, target: tile }, sim_world);
     let mut path = h.find_bounded_path(unit, tile, sim_world);
+    // A distant join can be occupied or outside the local search budget.
+    // Try the first waypoint beyond the blocked step without clearing the
+    // exclusions. The normal splice retains the rest of the order.
+    if path.is_empty() && index > 1 {
+        let near = h.route(
+            class,
+            unit,
+            |route| (route.unit_domains == MV_MOVEMENT_LAND && route.len() > 1).then(|| route.point(1)),
+            sim_world,
+        );
+        if let Some(point) = near {
+            let join = floor_tile(point);
+            if join != from && join != to && join != tile {
+                path = h.find_bounded_path(unit, join, sim_world);
+                goal_point = point;
+                tile = join;
+            }
+        }
+    }
     if path.len() > 1 {
         let last = *path.last().expect("a path");
         if floor(last.x) == tile[0] && floor(last.y) == tile[1] {
             path.pop();
             path.push(goal_point);
+            if count == 1 && !retry_final_leg(sim_world, unit, &mut path) {
+                h.failed_detour(unit, goal, sim_world);
+                return;
+            }
             h.install_route(unit, RouteEdit::Detour { path, trim: true }, sim_world);
             return;
         }
@@ -868,13 +921,68 @@ fn flight_points(
 fn detour_points(path: Vec<Ge3DPoint>, previous: &[[f32; 3]], trim: bool, tile: Tile) -> Vec<[f32; 3]> {
     let mut points: Vec<_> = path.into_iter().map(|p| [p.x, p.y, p.z]).collect();
     super::waypoints::merge(&mut points, previous);
-    if trim {
-        points.pop();
-        if points.first().is_some_and(|p| [floor(p[0]), floor(p[1])] == tile) {
-            points.remove(0);
-        }
+    // The bounded result runs from the mover to the join point. After
+    // merging, the tail is the original destination, even on a one-leg route.
+    if trim && points.first().is_some_and(|p| [floor(p[0]), floor(p[1])] == tile) {
+        points.remove(0);
     }
     points
+}
+
+// A one-step search cannot exclude its own destination. If the same
+// approach failed twice, try the two perpendicular lanes in stable order.
+// Keep every leg cardinal so that a blocked corner cannot be cut.
+fn final_approach(from: Tile, to: Tile, mut clear: impl FnMut(Tile) -> bool) -> Option<[Tile; 2]> {
+    let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+    if dx.abs() + dy.abs() != 1 {
+        return None;
+    }
+    for sign in [1, -1] {
+        let offset = |[x, y]: Tile| [x - sign * dy, y + sign * dx];
+        let lane = [offset(from), offset(to)];
+        if clear(lane[0]) && clear(lane[1]) {
+            return Some(lane);
+        }
+    }
+    None
+}
+
+// Reject an identical, blocked final approach when neither side is
+// open. Reinstalling it as a successful detour resets collision recovery
+// on every search, so the unit can remain stuck indefinitely.
+fn retry_final_leg(world: &crate::World, handle: u64, path: &mut Vec<Ge3DPoint>) -> bool {
+    let [start, end] = path.as_slice() else { return true };
+    let from = floor_tile(*start);
+    let to = floor_tile(*end);
+    if from[0].abs_diff(to[0]) + from[1].abs_diff(to[1]) != 1 {
+        return true;
+    }
+    let Some(unit) = world.units().get_by_handle(handle) else { return true };
+    let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return true };
+    if !matches!(unit.complex.mCollisionState, 1 | 2)
+        || from != [unit.rts.mTileX, unit.rts.mTileY]
+        || view.class_in(world).is_none_or(|c| c.domains() != MV_MOVEMENT_LAND)
+        || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
+        || super::location::get_in(world, view.goal_handle()).auto_waypoint
+    {
+        return true;
+    }
+    let Some(map) = world.map() else { return true };
+    let Some(lane) = final_approach(from, to, |pt| {
+        map.tile(pt[0].into(), pt[1].into()).is_some_and(|t| t.units().is_empty())
+            && super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, handle)
+    }) else {
+        return false;
+    };
+    path.splice(
+        1..1,
+        lane.map(|[x, y]| Ge3DPoint {
+            x: x as f32 + 0.5,
+            y: y as f32 + 0.5,
+            z: map.tile(x.into(), y.into()).expect("checked side tile").height(),
+        }),
+    );
+    true
 }
 
 impl RouteEdit {

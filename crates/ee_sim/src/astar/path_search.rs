@@ -2334,6 +2334,32 @@ mod tests {
     }
 
     #[test]
+    fn routing_land_column_reaches_the_far_side_of_a_single_gap() {
+        let world = &mut crate::World::new();
+        let mut fake =
+            Fake { map_size: 12, walls: (0..12).filter(|&y| y != 8).map(|y| (5, y)).collect(), ..Default::default() };
+        let h = fake.new_tile(TileSpec { map: 0x5000, kind: 1 }, world);
+        for y in 1..=4 {
+            let order = TileStart { unit: 0x900 + y as u64, tiles: [(2, y), (9, y)], limit: -1, max_revs: Some(-1) };
+            assert!(!fake.start_tile(h, order, world));
+            configure(
+                fake.session(),
+                Some(h),
+                |_, s| {
+                    let path = s.path();
+                    assert!(!s.goal().flags[FAILED], "member {y}: {path:?}");
+                    assert_eq!(path.first(), Some(&TilePoint { x: 9, y }));
+                    assert_eq!(path.last(), Some(&TilePoint { x: 2, y }));
+                    assert!(path.contains(&TilePoint { x: 5, y: 8 }));
+                    assert!(path.iter().all(|p| p.x != 5 || p.y == 8));
+                },
+                world,
+            );
+        }
+        fake.delete_tile(h, world);
+    }
+
+    #[test]
     fn blocked_tiles_are_marked_before_the_search() {
         let mut fake = Fake { map_size: 8, blocked: vec![TilePoint { x: 2, y: 2 }], ..Default::default() };
         let mut s = PathSearch::new(false, 1, 0x5000);

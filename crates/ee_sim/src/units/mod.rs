@@ -25,6 +25,7 @@
 
 pub mod actions;
 pub mod ag;
+mod ag_destinations;
 pub mod ag_fields;
 pub mod ag_host;
 pub mod ag_sweep;

@@ -179,6 +179,7 @@ struct Times {
 
 /// The driver's state.
 pub struct Driver {
+    path_trace: Option<Mutex<super::path_trace::Trace>>,
     pub(super) input_tape: Option<super::input_tape::Tape>,
     game: Box<dyn Game>,
     events: EeSimDriverEvents,
@@ -262,6 +263,7 @@ pub fn install(
         )
     };
     let d = Driver {
+        path_trace: super::path_trace::Trace::open(batch)?.map(Mutex::new),
         input_tape,
         game,
         events,
@@ -380,6 +382,9 @@ impl Driver {
     fn flush_outputs(&self, mut exit_status: i32) -> i32 {
         if let Some(tape) = &self.input_tape {
             exit_status = trace_status(exit_status, "input tape", tape.flush());
+        }
+        if let Some(trace) = &self.path_trace {
+            exit_status = trace_status(exit_status, "path trace", lock(trace).flush());
         }
         let recording = {
             let mut guard = lock(&self.out);
@@ -607,6 +612,9 @@ impl Driver {
         self.checksum_line(owner, physics.pt, sim_world);
         let time = physics.game_ms;
         let options = self.opt().clone();
+        if let Some(trace) = &self.path_trace {
+            lock(trace).sample(time, sim_world);
+        }
         loop {
             let path = {
                 let mut run = lock(&self.run);

@@ -202,13 +202,11 @@ fn tile_clip_step(
     io: &mut Ge3DPoint,
     shore: Shore,
     sim_world: &mut crate::World,
-) -> (bool, bool, bool, bool) {
-    let mut blocker = 0u64;
+) -> (bool, bool) {
     let mut x = floor(io.x);
     let mut y = floor(io.y);
     let mut tried_x = false;
     let mut tried_y = false;
-    let mut slowed = true;
     let mut tile = c.h.step_tile(u.obj, [x, y], sim_world);
     let mut result = tile != StepTile::Missing;
     if tile != StepTile::Missing {
@@ -219,6 +217,9 @@ fn tile_clip_step(
             if tile == StepTile::Current {
                 break;
             }
+            // A slide probes a different tile. Only its first impassable
+            // occupant can block the waypoint, never a previous probe.
+            let mut blocker = 0;
             result = false;
             if let StepTile::Open(ai_value) = tile {
                 result = true;
@@ -228,10 +229,10 @@ fn tile_clip_step(
                 }
                 if result {
                     for unit in c.h.occupants(x, y, sim_world) {
-                        blocker = unit;
-                        result = c.h.passable_by(blocker, u.obj, sim_world)
-                            || (shore == Shore::Land && c.h.unbuilt_land_building(blocker, sim_world));
+                        result = c.h.passable_by(unit, u.obj, sim_world)
+                            || (shore == Shore::Land && c.h.unbuilt_land_building(unit, sim_world));
                         if !result {
+                            blocker = unit;
                             break;
                         }
                     }
@@ -260,29 +261,27 @@ fn tile_clip_step(
                     io.x = io.x - mv.x;
                     io.y = io.y - mv.y;
                     io.z = io.z - mv.z;
-                    tile = StepTile::Missing;
-                    slowed = false;
+                    // A fully blocked step needs the same retry accounting as a slide.
+                    return (false, true);
                 }
             }
-            if slowed {
-                if !tried_x {
-                    io.x = io.x - mv.x;
-                    x = floor(io.x);
-                    tile = c.h.step_tile(u.obj, [x, y], sim_world);
-                    result = tile != StepTile::Missing;
-                    tried_x = true;
-                } else if !tried_y {
-                    io.x = io.x + mv.x;
-                    io.y = io.y - mv.y;
-                    x = floor(io.x);
-                    y = floor(io.y);
-                    tile = c.h.step_tile(u.obj, [x, y], sim_world);
-                    result = tile != StepTile::Missing;
-                    tried_y = true;
-                } else {
-                    io.x = io.x - mv.x;
-                    tile = StepTile::Missing;
-                }
+            if !tried_x {
+                io.x = io.x - mv.x;
+                x = floor(io.x);
+                tile = c.h.step_tile(u.obj, [x, y], sim_world);
+                result = tile != StepTile::Missing;
+                tried_x = true;
+            } else if !tried_y {
+                io.x = io.x + mv.x;
+                io.y = io.y - mv.y;
+                x = floor(io.x);
+                y = floor(io.y);
+                tile = c.h.step_tile(u.obj, [x, y], sim_world);
+                result = tile != StepTile::Missing;
+                tried_y = true;
+            } else {
+                io.x = io.x - mv.x;
+                tile = StepTile::Missing;
             }
             if tile == StepTile::Missing {
                 break;
@@ -293,7 +292,7 @@ fn tile_clip_step(
         io.y = io.y - mv.y;
         result = false;
     }
-    (result, slowed, tried_x, tried_y)
+    (result, tried_x || tried_y)
 }
 
 /// Return whether the step stands and whether it charged a retry. The
@@ -307,7 +306,7 @@ pub(super) fn terrain_clip(
     sim_world: &mut crate::World,
 ) -> (bool, bool) {
     let shore = if matches!(kind, Kind::Land | Kind::Hovercraft) { Shore::Land } else { Shore::Water };
-    let (mut result, slowed, tried_x, tried_y) = tile_clip_step(c, u, mv, io, shore, sim_world);
+    let (mut result, retried) = tile_clip_step(c, u, mv, io, shore, sim_world);
     if result {
         result = clip_step_base(c, mv, io, sim_world);
     }
@@ -317,7 +316,7 @@ pub(super) fn terrain_clip(
             c.h.adjust_dive_depth(u.obj, io, sim_world);
         }
     }
-    (result, slowed && (tried_x || tried_y))
+    (result, retried)
 }
 
 /// `EEPMSpaceship::ClipStep`: terrain, edge and diagonal corners (units never block), retried without x, then y,

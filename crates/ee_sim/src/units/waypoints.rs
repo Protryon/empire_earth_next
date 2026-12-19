@@ -61,27 +61,26 @@ pub fn auto_waypoint_limit(sea: bool, region_size: i32, formation_rank: i32) -> 
     }
 }
 
-/// `SetGroupPathGoals`' skip of the path's first points near the start sector: `near(i)` whether point `i`'s
-/// sector's centre is within one of the start's (at most three skipped); the points kept.
+/// Removing an interior waypoint is safe only if travel continues along
+/// the same straight line. Keep reversals and ambiguous zero-length legs.
+pub(super) fn straight_through(path: &[[f32; 3]], i: usize) -> bool {
+    let [a, b, c] = [path[i - 1], path[i], path[i + 1]];
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let (ex, ey) = (c[0] - b[0], c[1] - b[1]);
+    dx * ey == dy * ex && dx * ex + dy * ey > 0.0
+}
+
+/// Skip at most three nearby points, stopping at the first shared turn
+/// so members in adjacent sectors still follow the same detour.
 pub fn skip_near_start(path: &[[f32; 3]], near: &mut dyn FnMut(usize) -> bool) -> Vec<[f32; 3]> {
-    let mut out = Vec::with_capacity(path.len());
-    let mut skip = true;
-    let mut skipped = 0;
-    for (i, p) in path.iter().enumerate() {
-        if skip {
-            if skipped >= 3 {
-                skip = false;
-            } else if near(i) {
-                skipped += 1;
-            } else {
-                skip = false;
-            }
+    let mut skip = 0;
+    while skip < path.len().min(3) && near(skip) {
+        if skip > 0 && skip + 1 < path.len() && !straight_through(path, skip) {
+            break;
         }
-        if !skip {
-            out.push(*p);
-        }
+        skip += 1;
     }
-    out
+    path[skip..].to_vec()
 }
 
 impl EeUnitsWaypoints {
@@ -163,10 +162,13 @@ pub fn take_path_skip(tile: (i64, i64), path: &[[f32; 3]]) -> usize {
     }
 }
 
-/// The naval citizens' and priests' `AdjustPath`: when smoothing, every `step`-th point and both ends.
+/// The naval citizens' and priests' `AdjustPath`: when smoothing, keep bends, both ends and every `step`-th point.
 pub fn thin_path(path: &[[f32; 3]], step: i32) -> Vec<[f32; 3]> {
     let n = path.len() as i32;
-    (0..n).filter(|&i| i == n - 1 || i == 0 || i % step == 0).map(|i| path[i as usize]).collect()
+    (0..n)
+        .filter(|&i| i == n - 1 || i == 0 || i % step == 0 || !straight_through(path, i as usize))
+        .map(|i| path[i as usize])
+        .collect()
 }
 
 /// `EEPathManager::MergeWaypoints`: when one of the waypoints (last first) lies on a tile of `path`, the waypoints
@@ -400,7 +402,71 @@ impl UnitStep<'_> {
                 unit.complex.mCollisionState = 2;
             }
         }
+        let continuation = if blocked { None } else { self.ship_continuation() };
         self.edit_path(PathEdit::Remove(PathRemoval::Next));
+        if let Some(points) = continuation {
+            for point in points {
+                self.append_waypoint(point, false);
+            }
+            if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                u.complex.mHasArrived = false;
+            }
+        }
+    }
+
+    // A nearest-tile fallback can end well before a ship's location goal.
+    // Only continue an exhausted route along a short, fully clear line.
+    // Leave automatic legs, pending searches and deliberate stops alone.
+    fn ship_continuation(&self) -> Option<Vec<[f32; 3]>> {
+        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        let u = self.world.units().get(self.key?)?;
+        let path = u.waypoints.as_deref()?;
+        if path.len() != 1 || !u.complex.mHasArrived {
+            return None;
+        }
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        if !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+            || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
+        {
+            return None;
+        }
+        let goal = super::location::get_in(self.world, view.goal_handle());
+        let [x, y, _] = goal.location;
+        let (tx, ty) = (um::floor(x), um::floor(y));
+        let (sx, sy) = (u.rts.mTileX, u.rts.mTileY);
+        let [wx, wy, _] = path.front()?.location;
+        let (dx, dy) = (sx.abs_diff(tx), sy.abs_diff(ty));
+        if goal.auto_waypoint
+            || (sx, sy) != (um::floor(wx), um::floor(wy))
+            || dx.max(dy) > 16
+            || dx.max(dy) < 2
+            || crate::astar::pm::pending_route(self)
+        {
+            return None;
+        }
+        // A two-tile fallback can stop a ship just outside its berth.
+        // Finish a forward approach, but never turn back into the fleet.
+        if dx * dx + dy * dy == 4 {
+            let heading = super::pm::forward(&u.physical_model.location);
+            let ahead = heading.x * (tx - sx) as f32 + heading.y * (ty - sy) as f32;
+            // A diagonal approach still points toward an axial berth.
+            // Require at least half of the two-tile leg to be forward.
+            if ahead < 1.0 {
+                return None;
+            }
+        }
+        let line = crate::combat::geometry::tile_line(sx, sy, tx, ty, true, true);
+        let clear = |x, y| super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle);
+        let mut points = Vec::new();
+        for pair in line.windows(2) {
+            let [(a, b), (x, y)] = [pair[0], pair[1]];
+            if !clear(x, y) || (x != a && y != b && (!clear(a, y) || !clear(x, b))) {
+                return None;
+            }
+            points.push([x as f32 + 0.5, y as f32 + 0.5, goal.location[2]]);
+        }
+        *points.last_mut()? = goal.location;
+        Some(points)
     }
 
     fn edit_path(&mut self, edit: PathEdit<'_>) -> bool {

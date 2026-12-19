@@ -377,12 +377,7 @@ impl MoveHost for ClsGame<'_> {
         // Destination callbacks may have replaced the path. Keep the original count.
         (|world: &mut crate::World| {
             let mut step = super::step::UnitStep::for_tick(world, unit);
-            if step.motion().map_or(tile == [0, 0], |motion| {
-                if motion.tile != tile {
-                    motion.cx.mBoundedPathTiles.clear();
-                }
-                motion.arrive(tile)
-            }) {
+            if step.motion().map_or(tile == [0, 0], |motion| motion.begin_detour(tile)) {
                 return None;
             }
             // The blocker and its footprint are both simulation data. Record
@@ -502,17 +497,28 @@ impl MoveHost for ClsGame<'_> {
         RoutePlan::Edit(route).apply(self.owner, unit, sim_world);
     }
     fn find_bounded_path(&mut self, unit: u64, to: Tile, sim_world: &mut crate::World) -> Vec<Ge3DPoint> {
-        let (map, kind, from) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+        let (map, kind, from, limit) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
             self.owner,
             |world, u| {
                 let at = u.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
                 let domains = u.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mDomains);
-                (world.map().map_or(0, |m| m.as_handle()), mv::bounded_kind(domains), at)
+                let limit = u.map_or(50, |u| {
+                    mv::detour_limit(domains, u.complex.mCollisionState, u.waypoints.as_deref().map_or(0, |p| p.len()))
+                });
+                (world.map().map_or(0, |m| m.as_handle()), mv::bounded_kind(domains), at, limit)
             },
             sim_world,
         );
-        let (_, path) =
-            crate::astar::pm_entry::find_bounded_path(self.owner, unit, map, kind, from, (to[0], to[1]), 50, sim_world);
+        let (_, path) = crate::astar::pm_entry::find_bounded_path(
+            self.owner,
+            unit,
+            map,
+            kind,
+            from,
+            (to[0], to[1]),
+            limit,
+            sim_world,
+        );
         path.iter().map(|p| Ge3DPoint { x: p.x, y: p.y, z: p.z }).collect()
     }
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {

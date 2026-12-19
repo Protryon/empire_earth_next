@@ -23,6 +23,7 @@ use crate::units::store::{EeUnitRecord, UnitView};
 pub const EE_MOVEMENT_AIR: u8 = 1;
 pub const EE_MOVEMENT_LAND: u8 = 2;
 pub const EE_MOVEMENT_SEA: u8 = 4;
+pub const EE_MOVEMENT_SPACE: u8 = 8;
 /// `kUnitCategorySubmergedNaval`
 pub const EE_UNIT_CATEGORY_SUBMERGED_NAVAL: i64 = 0xa;
 /// `kActionFindUnexploredArea` (ee/EEUnitAction.h)
