@@ -35,7 +35,9 @@ def read_game(folder, run):
     trace = folder / "runs" / (run["id"] + ".trace.txt")
     events = []
     counts = dict(attack_groups=0, attack_slots=0, raids=0, pushes=0, deployments=0, lost=0, enemy_lost=0)
+    at_bronze = None
     times = row["epoch_ms"]
+    bronze = times[3] if len(times) > 3 else None
     copper = times[2] if len(times) > 2 else None
     with trace.open() as stream:
         for line in stream:
@@ -43,6 +45,8 @@ def read_game(folder, run):
             if not m or copper is None or int(m[1]) < copper:
                 continue
             ms, player, body = int(m[1]), int(m[2]), m[3]
+            if bronze is not None and ms >= bronze and at_bronze is None:
+                at_bronze = counts.copy()
             loss = re.match(r"cp losses citizens=(\d+)", body)
             if loss:
                 counts["lost" if player == seat else "enemy_lost"] += int(loss[1])
@@ -64,6 +68,9 @@ def read_game(folder, run):
                     counts[key] += 1
     row["start"], row["advances"] = milestones(times, events)
     row["post_copper"] = counts if copper is not None else None
+    if at_bronze is not None:
+        row["post_bronze"] = {k: counts[k] - at_bronze[k] for k in counts}
+        row["post_bronze"]["seconds"] = (run["report"]["game_ms"] - bronze) / 1000
     return row
 
 
@@ -89,6 +96,9 @@ def summarize(rows):
     active = [r["post_copper"] for r in rows if r["post_copper"] is not None]
     if active:
         print("post-Copper totals", {k: sum(r[k] for r in active) for k in active[0]})
+    bronze = [r["post_bronze"] for r in rows if "post_bronze" in r]
+    if bronze:
+        print("from Bronze", {k: sum(r[k] for r in bronze) for k in bronze[0]})
     print("means", {k: round(statistics.mean(r[k] for r in rows), 4)
                     for k in ("citizens", "army", "strength", "score")})
     wins = sum(r["winner"] == r["seat"] for r in rows)
@@ -100,9 +110,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bench", type=Path, nargs="+")
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--seeds", type=int, nargs="+", help="explicit complete seed blocks to include")
     args = parser.parse_args()
     rows = [read_game(d, run) for d in args.bench
-            for run in json.loads((d / "results.json").read_text())["runs"]]
+            for run in json.loads((d / "results.json").read_text())["runs"]
+            if not args.seeds or run["seed"] in args.seeds]
+    if args.seeds and set(args.seeds) != {r["seed"] for r in rows}:
+        parser.error("missing seed")
     classic_review.seat_pairs(rows)
     summarize(rows)
     if args.json:
