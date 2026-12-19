@@ -607,6 +607,10 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
+            if cx != 0 {
+                let launcher = super::records::with_unit(cx, |rec| rec.complex.mOwner, sim_world);
+                add_held_ghost(super::records::unit_handle_opt(launcher, sim_world), &mut dead, &mut simple, sim_world);
+            }
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) } else { 0 };
             for q in 0..queues {
                 let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);

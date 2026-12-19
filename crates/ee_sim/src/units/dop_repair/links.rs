@@ -200,17 +200,37 @@ pub(in crate::units) fn stage_owner_and_mine(world: &mut World, id: UnitId) -> R
         return Err("missing native mine");
     }
     let handle = unit.as_handle();
+    let owner = refs.owner;
+    if owner != 0 && owner != u32::MAX && complex(world, owner).is_none() {
+        world_save::native_target(world, crate::ids::SavedUnitId::new(owner), true)?;
+    }
     if owner_and_mine(world, handle) {
         return Err("missing native owner");
     }
     Ok(())
 }
 
+/// An in-flight projectile holds its launcher even after the launcher leaves
+/// the player's roster. Resolve the archived owner before binding any links.
+/// The temporary ghost hold lasts until the first tick.
+#[cfg(not(test))]
+pub(super) fn missing_owner(world: &World, target: u64) -> Option<u32> {
+    let owner = world.units().get_by_handle(target)?.pending_load_refs()?.owner;
+    (owner != 0 && owner != u32::MAX && complex(world, owner).is_none()).then_some(owner)
+}
+
 fn owner_and_mine(world: &mut World, target: u64) -> bool {
     let Some(unit) = world.units().get_by_handle(target) else { return false };
     let (owner, mine) = unit.pending_load_refs().map(|p| (p.owner, p.mine)).unwrap_or_default();
     let expected = owner != 0 && owner != u32::MAX;
-    let owner = if expected { complex(world, owner) } else { None };
+    let owner = expected
+        .then(|| {
+            complex(world, owner).or_else(|| {
+                let ghost = world_save::made_ghost(world, owner)?;
+                world.units().id_of_handle(ghost.complex)
+            })
+        })
+        .flatten();
     let mine = if mine == u32::MAX || unit.unit.mUnitClass.is_none() { None } else { ee_unit(world, mine) };
     let units = world.units_mut();
     let c = &mut units.get_by_handle_mut(target).unwrap().complex;
@@ -541,6 +561,21 @@ mod tests {
         unit.pending_load_refs_mut().owner = 82;
         assert!(matches!(References { allow_ghosts: true }.apply(&mut world, target), ControlFlow::Continue(true)));
         assert_eq!(world.units().get(id).unwrap().complex.mLastAttacker, None);
+    }
+
+    #[test]
+    fn projectile_keeps_its_removed_launcher_alive_across_restore() {
+        let mut world = World::new();
+        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(owner).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+        let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
+        GhostInit::new(record, 12, 7).unwrap().apply(&mut world, handle);
+        world.units_mut().get_mut(id).unwrap().pending_load_refs_mut().owner = 42;
+        let count = world.units().holders(owner).unwrap();
+        assert!(!owner_and_mine(&mut world, target));
+        assert_eq!(world.units().get(id).unwrap().complex.mOwner, Some(owner));
+        assert_eq!(world.units().holders(owner), Some(count + 1));
     }
 
     #[test]

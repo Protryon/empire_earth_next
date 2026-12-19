@@ -159,6 +159,15 @@ impl PendingRepair {
         if matches!(phase, RepairPhase::StartIdle) {
             cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE, sim_world);
         }
+        if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
+            use crate::units::world_save::{request_ghost, GhostRequest};
+            if let Some(id) = links::missing_owner(sim_world, unit) {
+                if let GhostRequest::Create(init) = request_ghost(sim_world, id) {
+                    let handle = crate::units::u12a_small::game::create_unit(owner, sim_world);
+                    init.apply(sim_world, handle);
+                }
+            }
+        }
         let mut repair = Repair { walk: GoalRepairs::new(version, phase), stranded: false };
         let mut stage = Stage::Goals(Returned::Start);
         while let Some(work) = (&mut repair, stage).commit_in(owner, unit, sim_world) {

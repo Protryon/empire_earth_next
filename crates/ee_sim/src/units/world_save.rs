@@ -1434,7 +1434,7 @@ pub(crate) enum GhostRequest {
     Create(GhostInit),
 }
 
-fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
+pub(super) fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
     world.world_save_ghosts.made.iter().find_map(|&handle| {
         let unit = world.units().get_by_handle(handle as u64)?;
         (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle as u64, unit))

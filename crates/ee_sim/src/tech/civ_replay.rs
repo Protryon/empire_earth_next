@@ -22,6 +22,7 @@ pub struct Replay {
     target: i32,
     remaining: Option<std::vec::IntoIter<u32>>,
     deferred: Vec<u32>,
+    saved_high_ground: Option<f32>,
     #[cfg(not(test))]
     pending: Option<PreparedUpgrade>,
 }
@@ -34,6 +35,7 @@ impl Replay {
             target: 0,
             remaining: None,
             deferred: Vec::new(),
+            saved_high_ground: None,
             #[cfg(not(test))]
             pending: None,
         }
@@ -74,6 +76,11 @@ impl Replay {
         debug_assert_eq!(self.player, edit.player);
         if self.remaining.is_none() {
             let Some(player) = edit.world.player_by_handle(edit.player) else { return Break(false) };
+            // The player archive stores the effective bonus. Replaying purchases
+            // rebuilds class stats, but must not stack this player stat on itself.
+            if self.kind == Reapply {
+                self.saved_high_ground = Some(player.saved.mHighGroundBonus);
+            }
             let civ = &player.civilization;
             self.target = if self.kind == Level21 { 0 } else { player.rts.mPlayerID as i32 };
             let list = if self.kind == Deferred { &civ.mDeferredUpgrades } else { &civ.mPurchasedUpgrades };
@@ -100,6 +107,9 @@ impl Replay {
             }
         }
         if let Some(player) = edit.world.player_by_handle_mut(edit.player) {
+            if let Some(bonus) = self.saved_high_ground.take() {
+                player.saved.mHighGroundBonus = bonus;
+            }
             let list = &mut player.civilization.mDeferredUpgrades;
             match self.kind {
                 Reapply => {
@@ -139,6 +149,23 @@ mod tests {
             replay.prepare(CivilizationEdit::new(&mut world, player.into()), Some(false)).break_value(),
             Some(true)
         );
+    }
+
+    #[test]
+    fn save_repair_preserves_the_archived_high_ground_bonus_even_on_failure() {
+        for success in [true, false] {
+            let mut world = crate::World::new();
+            let mut p = Box::new(crate::world::Player::new());
+            p.saved.mHighGroundBonus = 0.2;
+            p.civilization.mPurchasedUpgrades.push(crate::tech::civ::make_upgrade(1, 1));
+            let player = world.register_unplaced_player(p);
+            let mut replay = Replay::new(ReplayKind::Reapply, player);
+            assert!(replay.prepare(CivilizationEdit::new(&mut world, player.into()), None).is_continue());
+            world.player_by_handle_mut(player).unwrap().saved.mHighGroundBonus += 0.2;
+            let result = replay.prepare(CivilizationEdit::new(&mut world, player.into()), Some(success));
+            assert_eq!(result.break_value(), Some(success));
+            assert_eq!(world.player_by_handle(player).unwrap().saved.mHighGroundBonus, 0.2);
+        }
     }
 
     #[test]
