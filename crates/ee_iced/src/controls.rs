@@ -1091,6 +1091,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
         let over = cursor.is_over(layout.bounds());
         if over != state.hovered {
             state.hovered = over;
+            shell.request_redraw();
             if let Some(hover) = &self.on_hover {
                 shell.publish(hover(over));
             }
@@ -1100,6 +1101,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
                 state.open = !state.open;
                 state.hovered_item = Some(self.selected);
                 shell.capture_event();
+                shell.request_redraw();
             }
         }
     }
@@ -1234,9 +1236,14 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
         shell: &mut Shell<'_, M>,
     ) {
         let b = layout.bounds();
-        if let Some(pos) = cursor.position_in(b) {
-            let idx = ((pos.y / self.item_height) as usize).min(self.options.len().saturating_sub(1));
-            self.state.hovered_item = Some(idx);
+        if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. })) {
+            let hovered = cursor
+                .position_in(b)
+                .map(|pos| ((pos.y / self.item_height) as usize).min(self.options.len().saturating_sub(1)));
+            if self.state.hovered_item != hovered {
+                self.state.hovered_item = hovered;
+                shell.request_redraw();
+            }
         }
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
             if let Some(pos) = cursor.position_in(b) {
@@ -1249,6 +1256,7 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
             } else {
                 self.state.open = false;
             }
+            shell.request_redraw();
         }
     }
 
@@ -1266,7 +1274,7 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
         _theme: &iced_core::Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) {
         let b = layout.bounds();
         renderer.fill_quad(
@@ -1278,6 +1286,10 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
             Background::Color(self.skin.menu_background),
         );
         let pad_x = 4.0;
+        let hovered = cursor
+            .position_in(b)
+            .map(|pos| ((pos.y / self.item_height) as usize).min(self.options.len().saturating_sub(1)));
+        let highlighted = hovered.or(self.state.hovered_item).unwrap_or(self.selected);
         for (i, option) in self.options.iter().enumerate() {
             let row = Rectangle {
                 x: b.x + 1.0,
@@ -1285,7 +1297,7 @@ impl<M, R: crate::UiRenderer> overlay::Overlay<M, iced_core::Theme, R> for Combo
                 width: (b.width - 2.0).max(0.0),
                 height: self.item_height,
             };
-            let is_hl = self.state.hovered_item == Some(i) || i == self.selected;
+            let is_hl = highlighted == i;
             if is_hl {
                 renderer.fill_quad(
                     renderer::Quad { bounds: row, border: Border::default(), ..renderer::Quad::default() },

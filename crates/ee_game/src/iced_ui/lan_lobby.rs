@@ -395,7 +395,9 @@ pub enum Message {
     CancelCreateGame,
     ToggleOptionFlag(LobbyOptionFlag),
     CycleConnectionSpeed,
+    SetConnectionSpeed(usize),
     CycleLanUsername,
+    SetLanUsername(usize),
     AddLanUsername,
     RemoveLanUsername,
     ChangeLanBroadcastPort,
@@ -721,8 +723,14 @@ impl LanLobbyScreen {
             Message::CycleConnectionSpeed => {
                 let count = self.snapshot.texts.connection_speeds.len().max(1);
                 let next = (self.snapshot.options.connection_speed_index + 1) % count;
-                self.snapshot.options.connection_speed_index = next;
-                vec![Action::SetConnectionSpeed(next)]
+                self.update(Message::SetConnectionSpeed(next))
+            }
+            Message::SetConnectionSpeed(idx) => {
+                if idx >= self.snapshot.texts.connection_speeds.len() {
+                    return Vec::new();
+                }
+                self.snapshot.options.connection_speed_index = idx;
+                vec![Action::SetConnectionSpeed(idx)]
             }
             Message::CycleLanUsername => {
                 let names = &self.snapshot.options.usernames;
@@ -730,7 +738,10 @@ impl LanLobbyScreen {
                     return Vec::new();
                 }
                 let cur = names.iter().position(|n| n == &self.snapshot.options.selected_username).unwrap_or(0);
-                let next = names[(cur + 1) % names.len()].clone();
+                self.update(Message::SetLanUsername((cur + 1) % names.len()))
+            }
+            Message::SetLanUsername(idx) => {
+                let Some(next) = self.snapshot.options.usernames.get(idx).cloned() else { return Vec::new() };
                 self.snapshot.options.selected_username = next.clone();
                 self.snapshot.player_name = next.clone();
                 vec![Action::SetPlayerName(next)]
@@ -1027,6 +1038,14 @@ impl LanLobbyScreen {
             LobbyCombo::new(skin.combo_button.clone(), speed_val.clone(), lbl_px, sx, sy, true)
                 .lobby_font(&self.fonts, default, sy)
                 .on_press_maybe(Some(Message::CycleConnectionSpeed))
+                .list(
+                    t.connection_speeds
+                        .iter()
+                        .enumerate()
+                        .map(|(i, s)| (s.clone(), Message::SetConnectionSpeed(i)))
+                        .collect(),
+                    Some(o.connection_speed_index),
+                )
                 .into();
         layers.push(place_design(opt.speed_combo, size, ProbeWrap::new("lan_opt_speed", speed_val, speed_combo)));
         layers.push(place_design(
@@ -1052,6 +1071,10 @@ impl LanLobbyScreen {
             LobbyCombo::new(skin.combo_button.clone(), user_val.clone(), lbl_px, sx, sy, true)
                 .lobby_font(&self.fonts, default, sy)
                 .on_press_maybe(Some(Message::CycleLanUsername))
+                .list(
+                    o.usernames.iter().enumerate().map(|(i, n)| (n.clone(), Message::SetLanUsername(i))).collect(),
+                    o.usernames.iter().position(|n| n == &user_val),
+                )
                 .into();
         layers.push(place_design(opt.username_combo, size, ProbeWrap::new("lan_opt_username", user_val, user_combo)));
         layers.push(place_design(

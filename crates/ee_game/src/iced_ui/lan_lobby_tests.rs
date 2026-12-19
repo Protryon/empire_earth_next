@@ -963,3 +963,50 @@ fn the_host_form_s_name_is_seen_in_every_status_of_its_field() {
         assert_eq!(name_input_style(&Theme::Dark, status).value, Color::WHITE, "{status:?}");
     }
 }
+
+#[test]
+fn options_combos_open_dropdown_lists_and_pick_directly() {
+    theme::load_test_fonts();
+    let mut snap = browser();
+    snap.active_tab = LanTab::Options;
+    snap.options.connection_speed_index = 0;
+    snap.options.usernames = vec!["Alpha".into(), "Beta".into(), "Gamma".into()];
+    snap.options.selected_username = "Alpha".into();
+    let mut screen = LanLobbyScreen::new(Assets::synthetic(), snap);
+
+    let probe_bounds = |s: &LanLobbyScreen, key: &str| {
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        ee_iced::probe::probe(s.view::<Cpu>(DESIGN), DESIGN, &mut renderer)
+            .into_iter()
+            .find(|p| p.key == key)
+            .unwrap()
+            .bounds
+    };
+
+    // Connection speed: pick index 2 directly.
+    let speed = probe_bounds(&screen, "lan_opt_speed");
+    let line = speed.height.round().max(12.0);
+    let mut ui = simulator(&screen);
+    ui.point_at(speed.center());
+    ui.simulate(ee_iced::events::click_at(speed.center()));
+    let pick2 = iced_core::Point::new(speed.center_x(), speed.y + speed.height + 1.0 + 2.5 * line);
+    ui.point_at(pick2);
+    ui.simulate(ee_iced::events::click_at(pick2));
+    let msgs: Vec<_> = ui.into_messages().collect();
+    assert_eq!(msgs, [Message::SetConnectionSpeed(2)]);
+    assert_eq!(screen.update(msgs[0].clone()), [Action::SetConnectionSpeed(2)]);
+
+    // LAN username: pick "Gamma" (index 2) directly.
+    let user = probe_bounds(&screen, "lan_opt_username");
+    let uline = user.height.round().max(12.0);
+    let mut ui = simulator(&screen);
+    ui.point_at(user.center());
+    ui.simulate(ee_iced::events::click_at(user.center()));
+    let pick_gamma = iced_core::Point::new(user.center_x(), user.y + user.height + 1.0 + 2.5 * uline);
+    ui.point_at(pick_gamma);
+    ui.simulate(ee_iced::events::click_at(pick_gamma));
+    let msgs: Vec<_> = ui.into_messages().collect();
+    assert_eq!(msgs, [Message::SetLanUsername(2)]);
+    assert_eq!(screen.update(msgs[0].clone()), [Action::SetPlayerName("Gamma".into())]);
+    assert_eq!(screen.snapshot().player_name, "Gamma");
+}
