@@ -1,0 +1,17 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1276,4 +1276,14 @@
+     if view.time >= rm.next_wanted then
+         update_wanted(view, memory)
++        -- Leave food and metals alone. Use only the slack in a large stone stockpile.
++        if view.epoch >= 2 and view.citizens >= 60 and view.stock.wood < 120 and view.stock.stone >= 800
++            and rm.wanted.stone >= 5 and #rm.lists.wood > 0 then
++            local tiers = demand(view, memory)
++            if tiers[1].wood > view.stock.wood and tiers[1].stone + tiers[2].stone + 300 < view.stock.stone then
++                rm.wanted.wood = rm.wanted.wood + 2
++                rm.wanted.stone = rm.wanted.stone - 2
++                print("classic_lua trial.timber from=stone to=wood n=2")
++            end
++        end
+         rm.next_wanted = view.time + 5000
+     end

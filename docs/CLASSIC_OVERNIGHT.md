@@ -17,6 +17,12 @@ The development bank has 16 played Prehistoric openings (32–47), restored at f
 | reserve | Keep a quarter of the raid pool at home, up to eight, and wait if an armed opponent is seen near town | Fewer attacks, exposed workers |
 | flank | Prefer nearer reachable remembered settlements, granaries and town centers for a large push | Diverted attacks and losses to towers |
 
+## Follow-up comparisons
+
+- **timber** narrows the shortage adjustment. Move two desired slots from stone to wood only below 120 wood with at least 800 stone and enough margin over queued demand. The broader rule chose food as the donor on 6,996 of its 11,459 wood adjustments. These count changes in desired staffing and may leave actual staffing unchanged.
+- **cohort** keeps raid size constant and selects the soldiers closest to the pool's center when its outermost soldier is over twelve tiles from that center. Preserve the original order of selected units. Check whether leaving distant troops behind helps the raid fight together.
+- **intercept** uses the existing `tools/classic_ai/intercept.patch` directly on Classic to measure the effect of guards alone on this militia build.
+
 All new behavior starts at the candidate's own Copper or later. The older assault, local defense and hospital eligibility checks still apply. A trigger log records evaluation and may precede later rejection. Compare checksums and commands before inferring a change in play.
 
 ## Reading the scores

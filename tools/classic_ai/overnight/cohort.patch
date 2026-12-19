@@ -1,0 +1,45 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4018,6 +4018,40 @@
+     local n = math.min(o.max, #pool.units - o.keep)
+     local ids = {}
+-    for k = 1, n do
+-        ids[k] = pool.units[k]
++    -- If the pool is scattered, leave distant stragglers behind. Keep roster
++    -- order within the chosen set so the membership test does not reorder it.
++    if view.epoch >= 2 and #pool.units > n then
++        local cols = ai.get(pool.units, {"x", "y"})
++        local x, y, count = 0, 0, 0
++        for k = 1, #pool.units do
++            if cols.x[k] and cols.y[k] then
++                x, y, count = x + cols.x[k], y + cols.y[k], count + 1
++            end
++        end
++        if count >= n then
++            x, y = x // count, y // count
++            local ranked = {}
++            for k = 1, #pool.units do
++                if cols.x[k] and cols.y[k] then
++                    ranked[#ranked + 1] = {k=k, d=d2(x, y, cols.x[k], cols.y[k])}
++                end
++            end
++            if #ranked > n then
++                table.sort(ranked, function(a, b)
++                    if a.d == b.d then return a.k < b.k end
++                    return a.d < b.d
++                end)
++                if ranked[#ranked].d > 12 * 12 then
++                    local take = {}
++                    for k = 1, n do take[ranked[k].k] = true end
++                    for k, id in ipairs(pool.units) do
++                        if take[k] then ids[#ids + 1] = id end
++                    end
++                    print(string.format("classic_lua trial.cohort sent=%d outer=%d", n, ranked[#ranked].d))
++                end
++            end
++        end
++    end
++    if #ids == 0 then
++        for k = 1, n do ids[k] = pool.units[k] end
+     end
+     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = -1, y = -1, home_x = view.town_x,
