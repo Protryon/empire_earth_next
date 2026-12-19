@@ -751,47 +751,96 @@ fn fleet_edge_escape_only_publishes_a_connected_route() {
     assert_eq!(edge_route([1, 58], [14, 50], |[x, _]| x != 4), None);
 }
 
-#[test]
-fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
-    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+fn fleet_berth_fixture(domain: u8, terrain: i32) -> (crate::World, u64, [f32; 3]) {
     use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
-    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
-        let mut world = crate::World::new();
-        let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 12;
-        map.rts.mL195610 = 12;
-        map.reserve_tiles(144);
-        map.reset_grid(144);
-        for x in 0..12 {
-            for y in 0..12 {
-                let (slot, _) = map.take_next_tile(0.0).unwrap();
-                map.set_grid_slot(x, y, Some(slot));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(terrain);
-            }
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 32;
+    map.rts.mL195610 = 32;
+    map.reserve_tiles(1024);
+    map.reset_grid(1024);
+    for x in 0..32 {
+        for y in 0..32 {
+            let (slot, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(terrain);
         }
-        world.install_map(map);
-        let class_id = crate::ids::ClassId::new(4);
-        let mut class = crate::world::UnitClass::new();
-        class.fields.mDomains = domain;
-        class.fields.mTerrainTypes[terrain as usize] = true;
-        world.unit_classes_mut().insert(class_id, class);
-        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
-        let location = [5.5, 6.5, 0.];
+    }
+    world.install_map(map);
+    let class_id = crate::ids::ClassId::new(4);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mDomains = domain;
+    class.fields.mTerrainTypes[terrain as usize] = true;
+    world.unit_classes_mut().insert(class_id, class);
+    let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let location = [5.5, 6.5, 0.];
+    world.goals_mut().set_kind_state(
+        goal.to_raw(),
+        crate::world::goal::GoalKind::Location(EeUnitsLocationGoal { location, ..Default::default() }),
+    );
+    let mut ship = Box::new(crate::world::Unit::new(true));
+    ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.unit.mUnitClass = Some(class_id);
+    ship.rts.mTileX = 3;
+    ship.rts.mTileY = 4;
+    ship.complex.mGoalState = Some(goal);
+    ship.complex.mActiveGroup = Some(world.groups_mut().alloc(Default::default()));
+    let mut path = Box::<EeUnitsWaypoints>::default();
+    path.add([3.5, 6.5, 0.], [3.5, 4.5, 0.]);
+    ship.waypoints = Some(path);
+    let (_, handle) = world.units_mut().insert(ship, true);
+    (world, handle, location)
+}
+
+#[test]
+fn long_fallback_continues_only_after_arrival_and_only_to_a_reachable_berth() {
+    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+    use crate::units::location::EeUnitsLocationGoal;
+    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+        let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
+        let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
+        unit.rts.mTileY = 6;
+        let goal = unit.complex.mGoalState.unwrap();
+        let location = [21.5, 6.5, 0.];
         world.goals_mut().set_kind_state(
             goal.to_raw(),
             crate::world::goal::GoalKind::Location(EeUnitsLocationGoal { location, ..Default::default() }),
         );
-        let mut ship = Box::new(crate::world::Unit::new(true));
-        ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        ship.unit.mUnitClass = Some(class_id);
-        ship.rts.mTileX = 3;
-        ship.rts.mTileY = 4;
-        ship.complex.mGoalState = Some(goal);
-        ship.complex.mActiveGroup = Some(world.groups_mut().alloc(Default::default()));
-        let mut path = Box::<EeUnitsWaypoints>::default();
-        path.add([3.5, 6.5, 0.], [3.5, 4.5, 0.]);
-        ship.waypoints = Some(path);
-        let (_, handle) = world.units_mut().insert(ship, true);
+        assert!(UnitStep::for_tick(&mut world, handle).ship_continuation().is_none());
+        world.units_mut().get_by_handle_mut(handle).unwrap().complex.mHasArrived = true;
+        let tail = UnitStep::for_tick(&mut world, handle).ship_continuation().unwrap();
+        assert_eq!(tail.last(), Some(&location));
+        world.map_mut().unwrap().tile_mut(21, 6).unwrap().set_terrain_type(0);
+        assert!(UnitStep::for_tick(&mut world, handle).ship_continuation().is_none());
+    }
+}
+
+#[test]
+fn stranded_fleet_uses_a_free_lane_once_and_keeps_its_berth() {
+    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+        let (mut world, handle, location) = fleet_berth_fixture(domain, terrain);
+        let mut peer = Box::new(crate::world::Unit::new(true));
+        peer.complex.mIsCollidable = 1;
+        let (_, other) = world.units_mut().insert(peer, true);
+        world.map_mut().unwrap().tile_mut(3, 5).unwrap().add_unit_raw(other);
+        assert!(UnitStep::for_tick(&mut world, handle).fleet_escape());
+        let unit = world.units().get_by_handle(handle).unwrap();
+        let path = unit.waypoints.as_deref().unwrap();
+        assert_eq!(path.front().unwrap().location, [4.5, 4.5, 0.]);
+        assert_eq!(path.back().unwrap().location, location);
+        assert_eq!(unit.complex.mCollisionState, 1);
+        assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
+        world.map_mut().unwrap().tile_mut(5, 6).unwrap().add_unit_raw(other);
+        assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
+    }
+}
+
+#[test]
+fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
+    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+        let (mut world, handle, location) = fleet_berth_fixture(domain, terrain);
         world.map_mut().unwrap().tile_mut(4, 5).unwrap().set_terrain_type(0);
         assert!(UnitStep::for_tick(&mut world, handle).fleet_finish(location).is_none());
         world.map_mut().unwrap().tile_mut(4, 5).unwrap().set_terrain_type(terrain);
@@ -804,7 +853,7 @@ fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
         world.map_mut().unwrap().tile_mut(5, 5).unwrap().set_terrain_type(terrain);
         let mut peer = Box::new(crate::world::Unit::new(true));
         peer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        peer.unit.mUnitClass = Some(class_id);
+        peer.unit.mUnitClass = world.units().get_by_handle(handle).unwrap().unit.mUnitClass;
         peer.unit.mHitPoints = 10;
         peer.complex.mIsCollidable = 1;
         peer.complex.mVelocity = 0.5;

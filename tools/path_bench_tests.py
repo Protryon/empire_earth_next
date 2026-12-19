@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import path_bench as bench
@@ -25,6 +26,23 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(result["repeat_attacks"], 1)
         self.assertEqual(result["idle_stopped_5s"], 1)
         self.assertEqual(result["observed_arrival_pct"], 14.29)
+
+    def test_idle_diagnostic_requires_membership_player_and_final_interval(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "run.csv"
+            path.write_text("@,1000\n" + "".join(
+                f"{i},0,0,1,10,10,land,3,788,42,0,1,0\n" for i in range(1, 5))
+                + "@,1875\n" + "".join(f"{i},1,0,ended,0,0,5000,3,0\n" for i in range(1, 5)))
+            self.assertIsNone(bench.metrics(list(bench.trips(path)))["idle_with_attack_order"])
+            path.with_suffix(".trace").write_text(
+                "EE-AI 1000 p3 next path.attack 1 | f=0\n"
+                "EE-AI 1050 p2 next path.attack 2 | f=0\n"
+                "EE-AI 1500 p3 next path.attack 5,3 | f=0\n"
+                "EE-AI 1876 p3 next path.attack 4 | f=0\n")
+            rows = list(bench.trips(path))
+            self.assertEqual([r["ai_attack_ms"] for r in rows], [None, None, 1500, None])
+            self.assertEqual(bench.metrics(rows)["idle_with_attack_order"], 1)
+            self.assertEqual(bench.metrics(rows)["idle"], 4)
 
     def test_repeat_window_starts_at_attack_and_resets_on_intervening_move(self):
         rows = [trip(0), trip(1, unit=2), trip(11000), trip(22001),

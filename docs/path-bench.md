@@ -1019,3 +1019,72 @@ arrivals. Across the two sea fleets, close crossings stayed at 883.
 All 13 remaining sea misses ended their orders, 11 more than eight
 tiles from the assigned berth. The eight regular orders had 743 arrivals
 out of 743 units.
+
+#### Repeated fleet collisions and attacks between samples
+
+Compare against `e5ef3468e3`. On a second failed detour, a grouped
+ship or spaceship can use the existing cardinal search for a route to
+its assigned berth up to 48 tiles away. It avoids occupied tiles with
+collidable units, requires a complete path and rejects a repeat of the
+current first waypoint. The local search uses the same 192-tile cutoff
+as the edge fallback. Its work is outside the A* step counter.
+
+To audit land idles, add `--ai-trace` to the Classic replay and keep
+the resulting `.trace` beside the movement CSV. For example,
+
+```powershell
+python -I tools/path_bench.py --exe $exe --maps "Planets Earth" --seeds 35 --seconds 900 --lobby "183=#14" --lobby "181=#4" --ai-trace --out build/earth35-audit
+```
+
+The `path.attack` events list the members of immediate Lua attack
+commands. The diagnostic `ai_attack_ms` records the last matching
+command for the same player and unit after the last movement sample
+and through the terminal sample. `idle_with_attack_order` counts those
+matches among the idle endings. The count stays blank when roster
+evidence is unavailable. Raw idle and navigation rates still
+include every sampled idle. An attack order alone does not establish
+whether the attack succeeded.
+
+The Earth 35 movement CSV matched the earlier replay byte for byte.
+All 15, 9 and 4 members of the three simultaneous batches had matching
+attack commands. One more idle at 772.625 seconds matched an order at
+772.125. The only unmatched land idle was unit 33554663 at 578.375
+seconds. Its last waypoint was the exact destination (74.5, 67.3).
+It waited near (74.5, 68.94), with six collision samples and three
+one-step detour searches, and ended 1.747 tiles short.
+
+#### Approach lanes and exhausted fleet routes
+
+Large sea formations revisit intersecting assignments at most twice
+after the first pass. Swaps can create a crossing in a pair already
+visited. Keep each ship in the same region and never increase the
+longer of the two straight-line distances. Applying the extra passes
+to space fleets raised reversals from 5,791 to 7,289 in the stress
+orders, so space retains one pass. Both domains can continue from a
+reached last waypoint 17 to 48 tiles from the berth when no search is
+pending and the cardinal search has a complete route.
+
+| Controlled fleet | Arrivals by 420 s before / after | Arrivals by 900 s before / after | Close crossings before / after | A* steps before / after |
+|---|---:|---:|---:|---:|
+| Sea 100 | 79 / 84 | 100 / 100 | 108 / 93 | 85,366 / 78,401 |
+| Sea 252 | 207 / 209 | 239 / 249 | 775 / 683 | 396,343 / 373,944 |
+| Space 100 | 84 / 84 | 100 / 100 | 182 / 182 | 156,546 / 156,546 |
+| Space 252 | 251 / 251 | 252 / 252 | 1,643 / 1,643 | 242,457 / 242,457 |
+
+Sea close crossings fell from 6.59 to 6.13 per 1,000 nearby pairs.
+Median goal progress went from 0.229 to 0.230 tiles/s for sea 100
+and 0.248 to 0.232 for sea 252. Sea last-quarter A* steps rose from
+651 to 3,523. The remaining sea misses all ended early. Unit 16777387
+ended just outside the 1.5-tile radius. Units 16777352 and 16777402
+stopped more than eight tiles short. All 704 slots were unique within
+each order and on the map. All 743 regular controlled units arrived.
+
+The 30 replays matched the baseline maps, seeds and game durations.
+Sea navigation rose from 96.45% to 96.65% (549 arrivals, 19 idle).
+Median progress rose from 0.573 to 0.574 tiles/s and close crossings
+fell from six to five. Space remained at 99.27% and 0.651 tiles/s.
+Land went from 98.67% to 98.71% (3,203 arrivals, 42 idle) at 0.543
+tiles/s. Of the 42 land idles, 32 matched attack orders, including
+three on Planets Earth 1. Across all domains, A* steps fell from
+4,937,444 to 4,910,350. Steps in repeat starts rose from 187,338
+to 187,780.

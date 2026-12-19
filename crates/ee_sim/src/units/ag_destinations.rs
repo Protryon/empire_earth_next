@@ -216,31 +216,42 @@ fn untangle(world: &crate::World, slots: &mut [Slot]) {
             let from = [x as i32, y as i32];
             let area = |[x, y]: Tile| region_id_at_in(world, grid, TilePoint { x, y }, region);
             let home = area(from);
-            (home != 0 && area(tile(s)) == home).then_some((from, u.class_id(), home))
+            (home != 0 && area(tile(s)) == home).then_some((from, u.class_id(), home, region))
         })
         .collect();
-    for i in 0..slots.len() {
-        if ships[i].is_none() {
-            continue;
+    // An exchange can create a crossing with a ship already visited.
+    // Bound the extra work even when a packed fleet has many overlaps.
+    // Space movement allows overlapping hulls. Extra exchanges there
+    // increased reversals, so only revisit sea assignments.
+    for pass in 0..3 {
+        let mut changed = false;
+        for i in 0..slots.len() {
+            if ships[i].is_none_or(|(_, _, _, r)| pass != 0 && r != PathRegion::WaterBody) {
+                continue;
+            }
+            for j in i + 1..slots.len() {
+                let (Some((a, ca, ha, region)), Some((b, cb, hb, _))) = (ships[i], ships[j]) else { continue };
+                if ca != cb || ha != hb {
+                    continue;
+                }
+                let (p, q) = (tile(&slots[i]), tile(&slots[j]));
+                if !uncrosses(a, b, p, q) {
+                    continue;
+                }
+                let mut view = super::uu_cases::View(world);
+                if super::uu::can_stand_at(&mut view, p, slots[j].unit)
+                    && super::uu::can_stand_at(&mut view, q, slots[i].unit)
+                {
+                    let unit = slots[i].unit;
+                    slots[i].unit = slots[j].unit;
+                    slots[j].unit = unit;
+                    ships.swap(i, j);
+                    changed |= region == PathRegion::WaterBody;
+                }
+            }
         }
-        for j in i + 1..slots.len() {
-            let (Some((a, ca, ha)), Some((b, cb, hb))) = (ships[i], ships[j]) else { continue };
-            if ca != cb || ha != hb {
-                continue;
-            }
-            let (p, q) = (tile(&slots[i]), tile(&slots[j]));
-            if !uncrosses(a, b, p, q) {
-                continue;
-            }
-            let mut view = super::uu_cases::View(world);
-            if super::uu::can_stand_at(&mut view, p, slots[j].unit)
-                && super::uu::can_stand_at(&mut view, q, slots[i].unit)
-            {
-                let unit = slots[i].unit;
-                slots[i].unit = slots[j].unit;
-                slots[j].unit = unit;
-                ships.swap(i, j);
-            }
+        if !changed {
+            break;
         }
     }
 }
@@ -551,6 +562,24 @@ mod tests {
             let tables = &mut grid.tables_mut().tables;
             tables[Table::PathSubSectors as usize] = vec![0, sub];
             tables[Table::PathAreas as usize] = vec![0, area];
+            // Exchanging 0 and 2 creates a new intersection with 1.
+            let mut cascade = slots.clone();
+            for ((slot, (x, y)), (tx, ty)) in
+                cascade.iter_mut().zip([(2, 4), (2, 6), (1, 9)]).zip([(4, 5), (5, 6), (4, 3)])
+            {
+                let unit = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
+                unit.rts.mTileX = x;
+                unit.rts.mTileY = y;
+                slot.position = [tx as f32 + 0.5, ty as f32 + 0.5, 0.];
+            }
+            untangle(&world, &mut cascade);
+            let expected = if domain == EE_MOVEMENT_SEA { [1, 2, 0] } else { [2, 1, 0] };
+            assert_eq!(cascade.map(|s| s.unit), expected.map(|i| slots[i].unit));
+            for slot in &slots {
+                let unit = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
+                unit.rts.mTileX = 2;
+                unit.rts.mTileY = 5;
+            }
             let slots = &mut slots[..2];
             slots[0].position = [2.5, 10.5, 0.];
             slots[1].position = [2.5, 5.5, 0.];

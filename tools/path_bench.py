@@ -5,6 +5,7 @@ from html import escape
 import json
 import math
 import os
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -63,6 +64,7 @@ class Trip:
         self.remaining = self.distance
         self.travel = self.stall = self.blocked = self.requests = 0
         self.stop = {}
+        self.ai_attack_ms = None
         self.next_activity = None
         self.next_fields = (None,) * 5
         self.route = self.route_details(row)
@@ -132,10 +134,26 @@ class Trip:
                     last_waypoint_gap=round(gap, 3) if gap is not None else None,
                     last_waypoint_offset=round(offset, 3) if offset is not None else None,
                     short_endpoint=gap is not None and gap > ARRIVAL and offset <= ARRIVAL,
-                    next_activity=self.next_activity, **dict(zip(fields, self.next_fields)))
+                    next_activity=self.next_activity, ai_attack_ms=self.ai_attack_ms, **dict(zip(fields, self.next_fields)))
+
+
+def attack_rosters(path):
+    """Immediate Lua attack selections recorded by --ai-trace alongside a path trace."""
+    attacks = {}
+    trace = path.with_suffix(".trace")
+    if trace.exists():
+        with trace.open(encoding="utf8", errors="replace") as f:
+            for line in f:
+                match = re.search(r"EE-AI (\d+) p(\d+) next path\.attack ([\d,]+) \|", line)
+                if match:
+                    ms, player, members = match.groups()
+                    for uid in members.split(","):
+                        attacks.setdefault((int(player), int(uid)), []).append(int(ms))
+    return attacks
 
 
 def raw_trips(path):
+    attacks = attack_rosters(path)
     active = {}
     for ms, rows in frames(path):
         for uid in sorted(active.keys() - rows.keys()):
@@ -148,6 +166,9 @@ def raw_trips(path):
             # Keep a completed or very short order suppressed until the target changes.
             previous, trip = active.get(uid, (None, None))
             if trip is not None:
+                if state == "ended":
+                    times = attacks.get((trip.meta["player"], uid), ())
+                    trip.ai_attack_ms = next((t for t in reversed(times) if trip.last < t <= ms), None)
                 if state != "removed":
                     trip.observe(ms, row)
                 if trip.remaining <= ARRIVAL:
@@ -160,6 +181,7 @@ def raw_trips(path):
                 continue
             if target != previous:
                 trip = Trip(ms, uid, row)
+                trip.meta["attack_roster_seen"] = bool(attacks)
                 active[uid] = target, trip if trip.distance >= MIN_TRIP else None
             trip = active[uid][1]
             if trip is not None:
@@ -195,6 +217,10 @@ def metrics(rows):
     ended = Counter(r["next_activity"] for r in rows if r["status"] == "ended")
     idle = ended["Idle"]
     nav = len(arrived) + idle
+    idle_rows = [r for r in rows if r["status"] == "ended" and r["next_activity"] == "Idle"]
+    roster_matches = None
+    if rows and all(r.get("attack_roster_seen") for r in (idle_rows or rows)):
+        roster_matches = sum(r.get("ai_attack_ms") is not None for r in idle_rows)
     short = sum(r["status"] == "ended" and r["seconds"] <= 2 for r in rows)
     duration = sum(r["seconds"] for r in rows)
     net = sum(r["distance"] - r["remaining"] for r in rows)
@@ -204,6 +230,7 @@ def metrics(rows):
     return dict(orders=len(rows), **{k: counts[k] for k in ("arrived", "ended", "retargeted", "removed", "open")},
                 completion_pct=round(100 * len(arrived) / n, 2) if n else None,
                 navigation_pct=round(100 * len(arrived) / nav, 2) if nav else None,
+                idle_with_attack_order=roster_matches,
                 idle=idle, idle_stopped_5s=sum(r["status"] == "ended" and r["next_activity"] == "Idle"
                                                and r["longest_stop_s"] >= 5 for r in rows),
                 attack_switches=ended["Attack"],
@@ -234,6 +261,7 @@ def run_slot(args, out, slot, games):
         cfg = stage / "config.yaml"
         cfg.unlink(missing_ok=True)
         trace.unlink(missing_ok=True)
+        trace.with_suffix(".trace").unlink(missing_ok=True)
         report.unlink(missing_ok=True)
         opts = ["--seed", str(seed), "--ai", "2", "--map-type", name, "--game-seconds",
                 str(args.seconds), "--engine", args.engine, "--report", str(report), "--quiet"]
@@ -331,15 +359,17 @@ Retargeted, removed and unfinished orders are excluded from completion.</p>"""]
             html.append("</tr>")
         html.append("</table>")
     html.append("<h2>Movement and combat</h2><p>Navigation compares arrivals with arrivals plus idle endings. "
-                "It excludes combat and other interruptions. Attack % uses the same denominator as completion. "
+                "The idle total includes units given immediate AI attack orders between the final two samples. "
+                "The adjacent column counts those units when attack rosters are available with --ai-trace. "
+                "Attack % uses the same denominator as completion. "
                 "A repeat is another move ending in attack that began within 10 seconds of the previous "
                 "move ending in attack for that unit. These are candidates for review, not confirmed AI mistakes. "
                 "See churn.csv for individual orders and by_type.csv for player and unit type totals.</p>")
     html.append("<table><tr><th>Map</th><th>Seed</th><th>Domain</th><th>Navigation %</th><th>Idle</th>"
-                "<th>Idle after stop &ge;5s</th><th>Attack</th><th>Attack %</th><th>Repeats</th></tr>")
+                "<th>Idle with attack order</th><th>Idle after stop &ge;5s</th><th>Attack</th><th>Attack %</th><th>Repeats</th></tr>")
     for row in summary:
         html.append('<tr class="all">' if row["map"] == "ALL" else "<tr>")
-        for key in ("map", "seed", "domain", "navigation_pct", "idle", "idle_stopped_5s",
+        for key in ("map", "seed", "domain", "navigation_pct", "idle", "idle_with_attack_order", "idle_stopped_5s",
                     "attack_switches", "attack_pct", "repeat_attacks"):
             html.append("<td>" + (escape(str(row[key])) if row[key] is not None else "&mdash;") + "</td>")
         html.append("</tr>")

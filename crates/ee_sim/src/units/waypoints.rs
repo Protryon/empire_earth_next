@@ -489,7 +489,7 @@ impl UnitStep<'_> {
     }
 
     // A nearest-tile fallback can end well before a ship's location goal.
-    // Only continue an exhausted route along a short, fully clear line.
+    // Use a clear line nearby and a connected route for longer gaps.
     // Leave automatic legs, pending searches and deliberate stops alone.
     fn ship_continuation(&self) -> Option<Vec<[f32; 3]>> {
         use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
@@ -512,11 +512,14 @@ impl UnitStep<'_> {
         let (dx, dy) = (sx.abs_diff(tx), sy.abs_diff(ty));
         if goal.auto_waypoint
             || (sx, sy) != (um::floor(wx), um::floor(wy))
-            || dx.max(dy) > 16
+            || dx.max(dy) > 48
             || dx.max(dy) < 2
             || crate::astar::pm::pending_route(self)
         {
             return None;
+        }
+        if dx.max(dy) > 16 {
+            return self.escape_points();
         }
         // A two-tile fallback can stop a ship just outside its berth.
         // Finish a forward approach, but never turn back into the fleet.
@@ -558,6 +561,62 @@ impl UnitStep<'_> {
             return matches!(edit, PathEdit::ClearCollision(CollisionReset::Empty { .. }));
         };
         edit.apply(u, border)
+    }
+
+    // On the last collision retry the old approach line may exclude
+    // every exit. Recheck live occupancy along a short cardinal route
+    // to the assigned berth. Never restart the same blocked first leg.
+    pub(super) fn fleet_escape(&mut self) -> bool {
+        let Some(points) = self.escape_points() else { return false };
+        self.drop_path();
+        for point in points {
+            self.append_waypoint(point, false);
+        }
+        if let Some(u) = self.world.units_mut().get_by_handle_mut(self.handle) {
+            u.complex.mHasArrived = false;
+            u.complex.mCollisionState = 1;
+        }
+        true
+    }
+
+    fn escape_points(&self) -> Option<Vec<[f32; 3]>> {
+        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        let u = self.world.units().get(self.key?)?;
+        u.complex.mActiveGroup?;
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        if !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+            || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
+        {
+            return None;
+        }
+        let goal = super::location::get_in(self.world, view.goal_handle());
+        let [tx, ty, _] = goal.location.map(um::floor);
+        let start = [u.rts.mTileX, u.rts.mTileY];
+        let distance = start[0].abs_diff(tx).max(start[1].abs_diff(ty));
+        if goal.auto_waypoint || !(2..=48).contains(&distance) {
+            return None;
+        }
+        let map = self.world.map()?;
+        let path = edge_route(start, [tx, ty], |[x, y]| {
+            !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+                && map.tile(x.into(), y.into()).is_some_and(|t| {
+                    t.units().iter().all(|&id| {
+                        id == self.handle
+                            || self.world.units().get_by_handle(id).is_none_or(|peer| peer.complex.mIsCollidable == 0)
+                    })
+                })
+                && super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle)
+        })?;
+        if let Some(front) = u.waypoints.as_deref().and_then(|w| w.front()) {
+            let [x, y, _] = front.location.map(um::floor);
+            if path.first() == Some(&[x, y]) {
+                return None;
+            }
+        }
+        let mut points: Vec<_> =
+            path.into_iter().map(|[x, y]| [x as f32 + 0.5, y as f32 + 0.5, goal.location[2]]).collect();
+        *points.last_mut()? = goal.location;
+        Some(thin_path(&points, 4))
     }
 
     // Resolve short berth offsets before steering all the way to a

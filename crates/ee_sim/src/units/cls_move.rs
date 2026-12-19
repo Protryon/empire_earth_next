@@ -139,7 +139,7 @@ impl super::step::UnitStep<'_> {
         let mut drain = if let Some(drain) = resume {
             drain
         } else {
-            if !self.motion().is_some_and(|motion| motion.repeated_collision()) {
+            if !self.motion().is_some_and(|motion| motion.repeated_collision()) || self.fleet_escape() {
                 return Ok(None);
             }
             super::cu_body::LinkDrain::default()

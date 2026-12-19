@@ -2389,6 +2389,28 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         ),
         true,
     );
+    // A short-lived attack can start and finish between movement samples.
+    // Include the selected units only in diagnostic path replays. Keep
+    // each line under the 639-byte trace limit even for a full selection.
+    if !queue {
+        let ids = s.read(|world, st| {
+            let player = g.me.view(world)?;
+            (super::personality::trace_on(player.player().ai_session()) && std::env::var_os("EE_PATH_TRACE").is_some())
+                .then(|| st.ids2.clone())
+        });
+        if let Some(ids) = ids {
+            for chunk in ids.chunks(48) {
+                let members = chunk.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
+                s.read(|world, _| {
+                    super::trace_line::TraceSample::from_player(
+                        g.t.view().map_or(world.saved_physics().mGameTime as u32, |v| v.game_time() as u32),
+                        g.me.view(world),
+                    )
+                })
+                .write(Some("next"), b"path.attack", members.as_bytes());
+            }
+        }
+    }
     done(l, &g, s, "attack", id, 0)
 }
 
