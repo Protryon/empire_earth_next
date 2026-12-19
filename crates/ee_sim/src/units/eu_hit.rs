@@ -242,6 +242,12 @@ pub mod game {
             return;
         }
         let Some(source) = UnitView::from_world_handle(world, hit.attacker) else { return };
+        // Projectiles have their own IDs. Credit the launcher in the army roster.
+        let source = source
+            .complex_unit_in(world)
+            .and_then(|cx| cx.owner_id())
+            .and_then(|id| UnitView::from_world_id(world, id))
+            .unwrap_or(source);
         let Some(target) = UnitView::from_world_handle(world, unit) else { return };
         let Some(enemy) = target.player_in(world) else { return };
         if enemy.id() == 0 || player.enemy(enemy.id() as usize) == 0 {
