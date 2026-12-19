@@ -51,6 +51,33 @@ The standing-army patch below remained rejected. All 32 duels reached the time c
 
 The candidate reached Bronze a median 2:51 earlier in the eight games where both finished. Against the unchanged replay of its own seat, it gained four Bronze completions and lost four, with a median timing change of zero among the 13 common finishers. Same-seat mean economy rose 253 and strength fell 212. The head-to-head deficit partly reflects what the opponent could do against the changed policy. Prioritize protecting workers and converting attack plans into effective raids. Use a longer cap to measure outright wins.
 
+### Reload fixes and 120-minute benchmark
+
+The original bank exposed two simulation bugs. Keep the original measurements above for comparison.
+
+- On seeds 22 and 26 a war raft was removed while its Stone Ball was still in flight. The projectile retained a reference to the raft. The loader looked for a live owner, failed to find one and killed the projectile as stranded. Save any removed owner among the retained units and resolve its saved ID on load, even when the owner has no other references. A genuine missing owner still triggers the original cleanup.
+- On seeds 23, 28, 29 and 30 the first mismatch was damage on a high-ground attack. The player archive already contained the civilization's high-ground bonus. Applying purchases on load stacked another copy. The bonus was 0.2 in the original game and 0.4 after loading, changing the damage multiplier from 1.7 to 1.9. Preserve the archived player bonus while rebuilding other effects of the purchases. Both load paths use the same civilization replay.
+
+For a new bank, use the primary benchmark commands with `build/sim/copper120` and `--seconds 7200` for collection, verification and the experiment. The executable in the old manifest predates the fixes. Never edit an old bank's fingerprint to make a new binary pass the check.
+
+#### Land attack experiment
+
+In the original 90-minute reloads, 49 of 67 new land attack plans had at least 11 minutes of follow-up. Of these, 44 received an observed attack order, 43 fought on that task and 22 came within eight tiles of the current objective. Median time to the first observed attack task was 630 seconds. Classic normally waits up to ten minutes for its full request and up to another 30 seconds to gather.
+
+Test ending that wait after three minutes if at least 12 units have joined, the group is out of combat and no armed enemy is visible within the capital's guard radius. The experiment uses the existing cancellation path for unfilled requests. Only land attack groups at Copper or later qualify. Leave defense groups, production rules, the epoch scheduler and ship and air requests unchanged.
+
+```sh
+mkdir -p build/sim/field/classic_lua
+cp data/ai/classic_lua/army.lua build/sim/field/classic_lua/
+git apply --directory=build/sim/field tools/classic_ai/field.patch
+python3 -I tools/classic_ai/copper.py build/sim/copper120 --seconds 7200 \
+  --candidate build/sim/field/classic_lua --name field
+python3 -I tools/classic_ai/operations.py build/sim/copper120/verified
+python3 -I tools/classic_ai/operations.py build/sim/copper120/field
+```
+
+`operations.json` follows newly logged land attack plans by game, player and group ID. Exclude groups inherited from the save. The 11-minute follow-up rule applies to the attack and fighting counts and the timing and force medians. Releases count all observed early cancellations for tracked plans. Samples occur every 30 seconds and can miss short tasks. An attack assignment does not prove physical departure. Proximity uses the sampled group center and its then-current objective. The target can move. Losses are per player, with no attribution to a specific group.
+
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
 ## Run a direct comparison
