@@ -409,6 +409,38 @@ lua tools/classic_ai/tower_tests.lua "$candidate/classic_lua" cross death recall
 
 For each position, use `hospital_trial.horizon` on the verified control, incumbent and candidate results. Pass the trace, seat and cutoff to `hospital.inspect`. The CSV uses `verified` for the shipped army and `fatal-` for variants with death events. Recall includes Death + Cross.
 
+#### Recall with the standard army across all 16 seeds
+
+**Decision.** Keep Recall experimental. Most of the benefit came from the six seeds selected for the pilot. The ten other seeds had little tower exposure, lower credited damage and two slower wins. No position changed outcome.
+
+Run both seats on seeds 32–47 from the same verified Copper saves, with the standard army on both sides. Reuse the five pilot replays with that exact setup and run the 27 remaining positions. Use the same simulator as the preceding trials and the Classic scripts at `40d1daaa98`. This comparison predates the dock placement and pathfinding changes in `33d5d5b558` and `e5ef3468e3`. The ten outside seeds are part of the existing campaign bank and have appeared in earlier experiments.
+
+| Matched measure | All Classic | All Recall | Outside Classic | Outside Recall |
+|---|---:|---:|---:|---:|
+| Tower deaths | 172 | 70 | 7 | 9 |
+| Citizen losses | 4,798 | 4,375 | 2,507 | 2,498 |
+| Buildings lost | 1,475 | 1,364 | 600 | 600 |
+| Land military deaths | 5,153 | 5,252 | 2,351 | 2,352 |
+| Credited damage | 3,015,916 | 2,951,544 | 1,665,086 | 1,619,303 |
+| Income | 2,271,101 | 2,289,296 | 1,185,433 | 1,186,514 |
+| Idle share | 3.013% | 3.017% | 4.313% | 4.306% |
+
+Use each pair's earlier end for trace events, with 5,757 income samples per policy. The [position data](classic_tower_bank.csv) also reports actual end times, results, Bronze times and final economy, army, strength and citizen counts. Both policies had five wins, five losses, 22 caps and 24 Bronze arrivals. Only 42 p2 changed Bronze timing, arriving 45.5 seconds later. Final army strength increased 7.7% across the bank. The two wins on 32 p3 and 44 p3 took 78 and 410 seconds longer respectively.
+
+Combining both seats per seed, citizen losses fell on seven seeds, rose on one and tied on eight. Seed 36 alone accounted for 71 of the 102 fewer tower deaths. Removing it still leaves 31 fewer tower deaths and 318 fewer citizen losses. Outside the six pilot seeds, only three of 20 positions diverged. On 41 p2, one builder recall coincided with 13 fewer citizen losses and 45,450 less damage. On 44 p3, six gatherer recall attempts coincided with five tower deaths instead of one. Several victims were moving near the tower, but the trace cannot link a specific move to a recall. On 32 p3, the later win had the same worker losses.
+
+**Checks and reproduction.** Apply the three patches above and run the Copper harness with one worker per seed, playing its seats sequentially. A custom launcher initially tried to stage both seats concurrently. Eleven jobs failed before simulation and ran successfully after their other seat finished. All 32 pairs used the same checkpoint as their control. Compare the two `ticks` files line by line and record the first unequal sample in `first_tick_diff_ms` on both rows. All 12 differing pairs matched through the samples preceding the candidate's first `tower.note`. The other 20 matched to the end. Recall logged 185 worker assignments across the bank, including eight outside the pilot.
+
+```bash
+control=build/sim/pressure-up/verified
+trial=build/sim/tower-recall/cross/verified
+python3 -I tools/classic_ai/hospital.py "$control" "$trial" --common-time
+python3 -I tools/classic_ai/hospital.py "$control" "$trial" --common-time --seeds 32 33 34 35 38 39 41 43 44 45
+python3 -I tools/classic_ai/hospital.py "$control" "$trial"
+```
+
+**Next test.** On fresh openings with the updated engine, compare unrestricted Recall with a version that requires repeated nearby hits before issuing forced moves. Log worker IDs and the route home to distinguish workers sent back through danger from those already on the way. Track whether waiting for another hit sacrifices the early protection seen on 36 p2.
+
 ## Run a direct comparison
 
 The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
