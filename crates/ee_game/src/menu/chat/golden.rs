@@ -283,7 +283,8 @@ fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
     let line = std::fs::read_to_string(&path).unwrap();
     world.shared.log.writer().close();
     std::fs::remove_file(path).unwrap();
-    assert_eq!(line, "EE-GAME 12345 p0 note text=p2 raid → mills check\n");
+    let newline = if cfg!(windows) { "\r\n" } else { "\n" };
+    assert_eq!(line, format!("EE-GAME 12345 p0 note text=p2 raid → mills check{newline}"));
     assert!(host.out.iter().all(|s| !s.contains("raid")));
     host.edit = b"normal chat".to_vec();
     dispatch(&mut host, EE_SCREENS_CH_SEND, &mut world);
