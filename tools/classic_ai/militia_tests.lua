@@ -7,6 +7,7 @@ package.loaded["classic_lua.resource"] = {
     d2 = d2,
     state = function(memory) return memory.rm end,
     add_idle = function() end,
+    add_idle_batch = function() end,
     drops = function() return {} end,
 }
 local units = {
@@ -124,4 +125,22 @@ if arg and arg[1] then
     defend(1, 40, 1, "3:4,1")
     units[4].range = 100
     defend(2, 40, 1, "3:4,1")
+end
+
+
+-- Preserve list identity, survivor order and the last position of repeated IDs.
+package.loaded["classic_lua.tune"] = {C = {}}
+local resources = dofile("data/ai/classic_lua/resource.lua")
+for _, ids in ipairs({{}, {2}, {2, 5, 3, 9, 2}, {1, 2, 3, 4, 5, 6}}) do
+    local function roster()
+        return {lists={idle={2, 4}, food={1, 3, 5}, wood={6}, iron={}}}
+    end
+    local actual, expected = roster(), roster()
+    local idle = actual.lists.idle
+    for _, id in ipairs(ids) do resources.add_idle(expected, id) end
+    resources.add_idle_batch(actual, ids)
+    assert(actual.lists.idle == idle)
+    for key, list in pairs(expected.lists) do
+        assert(table.concat(actual.lists[key], ",") == table.concat(list, ","))
+    end
 end

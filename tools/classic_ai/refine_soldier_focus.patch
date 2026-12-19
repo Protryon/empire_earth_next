@@ -1,7 +1,6 @@
 --- a/classic_lua/militia.lua
 +++ b/classic_lua/militia.lua
-@@ -180,19 +180,36 @@
-         end
+@@ -181,18 +181,35 @@
          print(string.format("classic_lua militia fight citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", #all - #soldiers,
              #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower ~= nil and 1 or 0))
 -        -- each to the nearest raider (batched by target)

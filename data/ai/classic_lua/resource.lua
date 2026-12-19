@@ -245,6 +245,29 @@ function M.add_idle(rm, id)
     M.add_gatherer(rm, id, "idle")
 end
 
+-- Transfer a whole levy in one pass per list. Repeated add_idle calls
+-- would scan the full workforce for every citizen joining a large battle.
+function M.add_idle_batch(rm, ids)
+    if #ids == 0 then return end
+    if #ids == 1 then return M.add_idle(rm, ids[1]) end
+    local last = {}
+    for i, id in ipairs(ids) do last[id] = i end
+    for _, list in pairs(rm.lists) do
+        local kept = 0
+        for _, id in ipairs(list) do
+            if not last[id] then
+                kept = kept + 1
+                list[kept] = id
+            end
+        end
+        for i = #list, kept + 1, -1 do list[i] = nil end
+    end
+    local idle = rm.lists.idle
+    for i, id in ipairs(ids) do
+        if last[id] == i then idle[#idle + 1] = id end
+    end
+end
+
 -- the gatherers listed: drops the dead; new citizens and boats on the idle list (UnitAdded / AddAllUnits)
 function M.refresh_lists(memory)
     local rm = M.state(memory)

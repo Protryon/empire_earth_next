@@ -135,7 +135,7 @@ local function militia(memory, victim, attacker_player, time)
     -- When only the full force could fight, let the retreat continue.
     -- Reissuing it would restart the timer on each reassessment.
     if hp * at * 1000 >= required then
-        local all = {}
+        local all, mobilized = {}, {}
         local nhp, nat = 0, 0
         -- Use the nearest sufficient force. The same trimmed roster
         -- receives orders and the 20-second group lock below.
@@ -176,8 +176,9 @@ local function militia(memory, victim, attacker_player, time)
             if mi.retreat ~= nil then
                 mi.retreat[c.id] = nil
             end
-            R.add_idle(rm, c.id)
+            mobilized[#mobilized + 1] = c.id
         end
+        R.add_idle_batch(rm, mobilized)
         print(string.format("classic_lua militia fight citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", #all - #soldiers,
             #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower ~= nil and 1 or 0))
         -- each to the nearest raider (batched by target)
@@ -227,8 +228,8 @@ local function militia(memory, victim, attacker_player, time)
             local ids = {}
             for _, c in ipairs(citizens) do
                 ids[#ids + 1] = c.id
-                R.add_idle(rm, c.id)
             end
+            R.add_idle_batch(rm, ids)
             retreat(memory, ids, hx, hy, time)
             add_zone(memory, x, y, time)
         end
