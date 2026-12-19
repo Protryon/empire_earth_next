@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from classic_review import CHOICES, review, snapshot
+from classic_review import CHOICES, decisive_winner, review, snapshot
 
 
 class ReviewTests(unittest.TestCase):
@@ -21,6 +21,14 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.state["gatherers"]["iron"], 11)
         self.assertEqual(self.state["stock"]["food"], 26)
         self.assertEqual(review(self.state), CHOICES[1])
+
+    def test_allied_human_does_not_count_as_an_opponent(self):
+        report = dict(outcome="game-end", winners=[1, 3],
+                      players=[dict(index=i, human=i == 1) for i in (1, 2, 3)])
+        self.assertEqual(decisive_winner(report), 3)
+        with self.assertRaises(ValueError):
+            decisive_winner(report | dict(winners=[1]))
+        self.assertIsNone(decisive_winner(report | dict(outcome="time-cap")))
 
     def test_growth_exceptions(self):
         for change in (dict(seconds=1199), dict(epoch=1), dict(citizens=34), dict(citizens=50),

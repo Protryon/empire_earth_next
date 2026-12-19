@@ -34,9 +34,21 @@ def review(state):
     return CHOICES[0]
 
 
+def decisive_winner(report):
+    if report["outcome"] == "time-cap":
+        return None
+    if report["outcome"] == "last-computer-standing" and report["winner"] is not None:
+        return report["winner"]
+    if report["outcome"] == "game-end":
+        winners = [p["index"] for p in report["players"] if not p["human"] and p["index"] in report["winners"]]
+        if len(winners) == 1:
+            return winners[0]
+    raise ValueError(f'unresolved result {report["outcome"]} {report["winners"]}')
+
+
 def extract(folder, run):
     report = run["report"]
-    if run["rc"] or run["lua_errors"] or report["outcome"] not in ("time-cap", "last-computer-standing"):
+    if run["rc"] or run["lua_errors"]:
         raise ValueError(run["id"])
     trace = folder / "runs" / (run["id"] + ".trace.txt")
     starts = ai_scorecard.start_fields(trace)
@@ -51,8 +63,10 @@ def extract(folder, run):
         raise ValueError("missing mixed score components")
     epochs = report["epoch_ms"][seat]
     opponent_name = starts[str(opponent["index"])]["engine"]
+    winner = decisive_winner(report)
+    mixed = ai_scorecard.mixed_share(classic, opponent)
     row = dict(seed=run["seed"], seat=int(seat), opponent=opponent_name, outcome=report["outcome"],
-               winner=report["winner"], mixed=ai_scorecard.mixed_share(classic, opponent),
+               winner=winner, mixed=mixed, score=mixed if winner is None else float(winner == int(seat)),
                epoch_ms=epochs, army=classic["army"], strength=classic["strength"], citizens=classic["citizens"],
                low_food_samples=0, zero_iron_samples=0, triggered=False)
     events = []
