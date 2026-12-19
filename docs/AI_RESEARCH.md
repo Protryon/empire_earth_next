@@ -1,3 +1,5 @@
+Current Rust work follows the [Classic AI campaign](CLASSIC_AI_CAMPAIGN.md). The research log below records the earlier experiments.
+
 Status: stages 0 and 1 done, and stage 2 under way on the `new-ai` branch. §8 covers the trace and benchmark, the
 fixes and personalities as data, and the experiments, kept and dropped. Started 2026-11-05.
 `AI` stands for `src/Empire Earth/AI Thread/`. Method names come from the reconstruction and are often provisional:

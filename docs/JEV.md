@@ -1,5 +1,7 @@
 # JEV for live play and AI training
 
+See the [Classic AI campaign](CLASSIC_AI_CAMPAIGN.md) for the offline decision experiment.
+
 **Status — design proposal.** No JEV player, service adapter or training pipeline is implemented here. JEV refers to [TypeSafe's Jev](https://api.typesafe.ai/redoc).
 
 Start with a fourth, opt-in computer player that asks JEV for a strategic decision and lets Lua carry it out. Record the choices so we can replay the match offline. Once the decisions are reproducible, try alternatives from the same position and use the results to improve an offline player.
