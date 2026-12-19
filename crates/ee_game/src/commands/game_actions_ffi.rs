@@ -527,13 +527,13 @@ impl GaHost for CommandContext<'_> {
 
     fn select_units(
         &mut self,
-        _: &mut EeScreensGaFields,
+        action: &mut EeScreensGaFields,
         rect: ee_base::math::types::GeRectangle,
         ty: i32,
         kind: u8,
         sim_world: &mut ee_sim::World,
     ) -> usize {
-        crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(self.action_owner(), rect, ty, kind, sim_world)
+        crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(action, self.action_owner(), rect, ty, kind, sim_world)
     }
 
     fn op(

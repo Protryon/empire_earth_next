@@ -70,6 +70,80 @@ pub(super) fn straight_through(path: &[[f32; 3]], i: usize) -> bool {
     dx * ey == dy * ex && dx * ex + dy * ey > 0.0
 }
 
+// Ships pushed sideways by another hull can miss a waypoint tile and
+// turn back across their group. Only advance a nearby intermediate leg
+// when the next point is directly accessible, including both corners.
+fn clear_leg(from: (i32, i32), to: (i32, i32), mut clear: impl FnMut([i32; 2]) -> bool) -> bool {
+    let (sx, sy) = from;
+    let (tx, ty) = to;
+    if sx.abs_diff(tx).max(sy.abs_diff(ty)) > 8 {
+        return false;
+    }
+    (sx.min(tx)..=sx.max(tx)).all(|x| (sy.min(ty)..=sy.max(ty)).all(|y| (x, y) == from || clear([x, y])))
+}
+
+pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crate::world::Unit, distance: f32) -> bool {
+    let Some(path) = unit.waypoints.as_deref() else { return false };
+    let Some(next) = path.get(1) else { return false };
+    let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return false };
+    if view.active_group_handle() == 0
+        || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
+        || super::location::get_in(world, view.goal_handle()).auto_waypoint
+    {
+        return false;
+    }
+    if distance > 1.5 {
+        // Space placement permits overlapping hulls. Sea replays split
+        // more often with this longer lookahead, so retain the short
+        // approach there.
+        if view.class_in(world).is_none_or(|class| class.domains() != super::group::EE_MOVEMENT_SPACE) {
+            return false;
+        }
+        // Aim farther along straight runs instead of steering sideways
+        // toward each tile center after a teammate nudges us off course.
+        let Some(third) = path.get(2) else { return false };
+        if !straight_through(&[path[0].location, next.location, third.location], 1) {
+            return false;
+        }
+    }
+    let [tx, ty, _] = next.location.map(um::floor);
+    let from = (unit.rts.mTileX, unit.rts.mTileY);
+    let mut reader = super::uu_cases::View(world);
+    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, handle))
+}
+
+// A clipped search can end on the last navigable row. Look for a
+// complete, short escape around the edge. Never install a partial route.
+fn edge_route(start: [i32; 2], end: [i32; 2], mut open: impl FnMut([i32; 2]) -> bool) -> Option<Vec<[i32; 2]>> {
+    use std::cmp::Reverse;
+    use std::collections::{BTreeMap, BinaryHeap};
+    let mut parents = BTreeMap::from([(start, start)]);
+    let mut queue = BinaryHeap::from([Reverse((0, start))]);
+    while let Some(Reverse((_, [x, y]))) = queue.pop() {
+        if [x, y] == end {
+            let mut path = vec![];
+            let mut cur = end;
+            while cur != start {
+                path.push(cur);
+                cur = parents[&cur];
+            }
+            path.reverse();
+            return Some(path);
+        }
+        if parents.len() >= 192 {
+            break;
+        }
+        for next in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
+            if !parents.contains_key(&next) && open(next) {
+                parents.insert(next, [x, y]);
+                let d = next[0].abs_diff(end[0]) + next[1].abs_diff(end[1]);
+                queue.push(Reverse((d, next)));
+            }
+        }
+    }
+    None
+}
+
 /// Skip at most three nearby points, stopping at the first shared turn
 /// so members in adjacent sectors still follow the same detour.
 pub fn skip_near_start(path: &[[f32; 3]], near: &mut dyn FnMut(usize) -> bool) -> Vec<[f32; 3]> {
@@ -486,8 +560,101 @@ impl UnitStep<'_> {
         edit.apply(u, border)
     }
 
+    // Resolve short berth offsets before steering all the way to a
+    // fallback and having to reverse. Retain bends near obstacles.
+    fn fleet_finish(&self, at: [f32; 3]) -> Option<Vec<[f32; 3]>> {
+        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        let u = self.world.units().get(self.key?)?;
+        let path = u.waypoints.as_deref()?;
+        let [wx, wy, _] = path.back()?.location.map(um::floor);
+        let [tx, ty, _] = at.map(um::floor);
+        let (dx, dy) = (wx.abs_diff(tx), wy.abs_diff(ty));
+        if dx.max(dy) < 2 || dx.max(dy) > 48 {
+            return None;
+        }
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        if view.active_group_handle() == 0
+            || !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+            || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
+            || super::location::get_in(self.world, view.goal_handle()).auto_waypoint
+        {
+            return None;
+        }
+        let start = [u.rts.mTileX, u.rts.mTileY];
+        let map = self.world.map()?;
+        let open = |[x, y]: [i32; 2]| {
+            !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+                && super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle)
+        };
+        if dx * dx + dy * dy == 4 {
+            let from = if path.len() > 1 {
+                let [x, y, _] = path.get(path.len() - 2)?.location.map(um::floor);
+                [x, y]
+            } else {
+                start
+            };
+            // A shortcut through another moving hull would trade a stop
+            // for a crossing. Keep the original route in crowded lanes.
+            let clear = |[x, y]: [i32; 2]| {
+                open([x, y])
+                    && map.tile(x.into(), y.into()).is_some_and(|tile| {
+                        !tile.units().iter().any(|&id| {
+                            id != self.handle
+                                && self
+                                    .world
+                                    .units()
+                                    .get_by_handle(id)
+                                    .is_some_and(|peer| peer.complex.mIsCollidable != 0)
+                        })
+                    })
+            };
+            if from == [wx, wy] {
+                return None;
+            }
+            if clear_leg((from[0], from[1]), (tx, ty), clear) {
+                return Some(vec![at]);
+            }
+            // At a concave shore the rectangle to the berth can include
+            // land. Approach through the intervening tile if both legs
+            // are clear and the final turn does not double back.
+            let mid = [(wx + tx) / 2, (wy + ty) / 2];
+            let forward = (mid[0] - from[0]) * (tx - mid[0]) + (mid[1] - from[1]) * (ty - mid[1]);
+            if forward >= 0 && clear([tx, ty]) && clear_leg((from[0], from[1]), (mid[0], mid[1]), clear) {
+                return Some(vec![[mid[0] as f32 + 0.5, mid[1] as f32 + 0.5, at[2]], at]);
+            }
+            return None;
+        }
+        if dx.max(dy) <= 3 {
+            return None;
+        }
+        let adjacent_edge = [[wx + 1, wy], [wx - 1, wy], [wx, wy + 1], [wx, wy - 1]]
+            .iter()
+            .any(|&[x, y]| crate::terrain::ground::is_edge_tile(&map.rts, x, y));
+        if !adjacent_edge {
+            return None;
+        }
+        // Preserve the approach up to the last navigable tile. The
+        // remainder of a group path can be clipped before the ship
+        // reaches that tile, so do not wait for a second order.
+        let route = edge_route([wx, wy], [tx, ty], open)?;
+        let mut points: Vec<_> = route.into_iter().map(|[x, y]| [x as f32 + 0.5, y as f32 + 0.5, at[2]]).collect();
+        *points.last_mut()? = at;
+        let mut tail = thin_path(&points, 4);
+        if path.len() != 1 || start != [wx, wy] {
+            tail.insert(0, path.back()?.location);
+        }
+        Some(tail)
+    }
+
     fn finish_snap(mut self, at: [f32; 3], taken: bool) -> Option<GoalCall> {
-        self.edit_path(PathEdit::SnapLast(at));
+        if let Some(points) = self.fleet_finish(at) {
+            self.world.units_mut().get_mut(self.key?)?.waypoints.as_deref_mut()?.pop_back();
+            for point in points {
+                self.append_waypoint(point, false);
+            }
+        } else {
+            self.edit_path(PathEdit::SnapLast(at));
+        }
         if !taken {
             return None;
         }

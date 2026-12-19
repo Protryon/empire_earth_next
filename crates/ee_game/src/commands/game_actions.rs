@@ -114,12 +114,13 @@ pub struct GaState {
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
+    pub(crate) selection_tail: Vec<usize>,
     pub(crate) data: crate::gamecpp::game_actions_cpp_host::ActionData,
 }
 
 impl EeScreensGaFields {
     pub fn zeroed(kind: ActionKind) -> Self {
-        Self { state: GaState::zeroed(kind), data: Default::default() }
+        Self { state: GaState::zeroed(kind), selection_tail: Vec::new(), data: Default::default() }
     }
 }
 
@@ -864,6 +865,9 @@ impl<'a, H: GaHost> Ga<'a, H> {
         if let Some(message) = r.mMessage {
             self.op(EE_SCREENS_GA_OP_MESSAGE_RELEASE, message.get(), &[], sim_world);
         }
+        for message in std::mem::take(&mut self.r.selection_tail) {
+            self.op(EE_SCREENS_GA_OP_MESSAGE_RELEASE, message, &[], sim_world);
+        }
         if r.mKind == ActionKind::Upgrade {
             let unit = self.upgrade_unit(sim_world);
             self.release(unit, sim_world);
@@ -888,6 +892,9 @@ impl<'a, H: GaHost> Ga<'a, H> {
                 if let Some(message) = self.get().mMessage {
                     self.send(message.get(), sim_world);
                     self.set(|r| r.mMessage = None);
+                    for next in std::mem::take(&mut self.r.selection_tail) {
+                        self.send(next, sim_world);
+                    }
                 }
             }
             ActionKind::MouseClick => {

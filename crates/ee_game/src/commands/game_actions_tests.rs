@@ -123,6 +123,29 @@ fn the_lasso_picks_its_message_by_type_and_flags() {
 }
 
 #[test]
+fn lasso_sends_all_packets_in_order_or_releases_them_on_cancel() {
+    let world = &mut ee_sim::World::new();
+    for cancel in [false, true] {
+        let mut fields = EeScreensGaFields::zeroed(ActionKind::Lasso);
+        fields.mMessage = std::num::NonZeroUsize::new(101);
+        fields.selection_tail = vec![102, 103, 104];
+        let mut calls = Vec::new();
+        let mut host = script(|op, p, _, _| {
+            calls.push((op, p));
+            0
+        });
+        let mut action = Ga::new(&mut fields, &mut host);
+        if !cancel {
+            action.run(world);
+        }
+        action.free(world);
+        drop(host);
+        let expected = if cancel { EE_SCREENS_GA_OP_MESSAGE_RELEASE } else { EE_SCREENS_GA_OP_SEND };
+        assert_eq!(calls, (101..=104).map(|p| (expected, p)).collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn the_build_centres_its_footprint() {
     let sim_world = &mut ee_sim::World::new();
     let mut r = EeScreensGaFields::zeroed(ActionKind::Build);

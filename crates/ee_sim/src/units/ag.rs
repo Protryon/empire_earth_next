@@ -1578,6 +1578,9 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         }
     }
     if kind == GOAL_LOCATION {
+        if !queued {
+            super::ag_destinations::fit_fleet(sim_world, &mut slots, location);
+        }
         super::ag_destinations::adjust(sim_world, &mut slots);
         if !queued {
             super::ag_destinations::keep_berths(sim_world, &mut slots);

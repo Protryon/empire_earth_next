@@ -43,9 +43,42 @@ pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
     }
 }
 
+/// The selection action can carry four ordinary wire records. Each
+/// record retains its 63-ID limit, including sparsely numbered units.
+pub(crate) const BOX_LIMIT: usize = 4 * ee_sim::netmsg::units::MAX_IDS;
+
+pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, Vec<u8>)> {
+    use ee_sim::message_ids::EEMessageID as M;
+    let mut packets = Vec::new();
+    let mut remaining = &ids[..ids.len().min(BOX_LIMIT)];
+    let mut mode = kind;
+    // An empty box must still send the original deselection message.
+    loop {
+        let (part, rest) = remaining.split_at(remaining.len().min(ee_sim::netmsg::units::MAX_IDS));
+        let mut buffer = [0; 256];
+        let size = ee_netmsg_compress_units(part, owner, &mut buffer);
+        packets.push((mode, buffer[..usize::from(size)].to_vec()));
+        if rest.is_empty() {
+            return packets;
+        }
+        if mode == M::kMessageSelectUnits as u8 {
+            mode = M::kMessageAddUnitsToSelectedGroup as u8;
+        }
+        remaining = rest;
+    }
+}
+
+pub(crate) fn selection_record(kind: u8, data: &[u8], unit_type: i32) -> P {
+    let values = [data.len() as i64, 0, 0, unit_type as i64].map(super::mrecord::EeGamecppMrValue::integer);
+    let message = super::mrecord::new_record(kind, &values);
+    super::mrecord::list_assign_slice(message, data);
+    message
+}
+
 /// EENewSelectUnits: the local player's units of a type in the rectangle picked and stored compressed (the count,
 /// the blob), the rectangle and the type beside (members 3 and 4, off the wire); the UI fixture's hook sees the ids.
 pub fn ee_gamecpp_msg_select_units(
+    action: &mut crate::commands::game_actions::EeScreensGaFields,
     session: &crate::sim_world::WorldCell,
     rectangle: ee_base::math::types::GeRectangle,
     unit_type: i32,
@@ -61,20 +94,22 @@ pub fn ee_gamecpp_msg_select_units(
         sim_world,
     );
     let owner = super::records::player_id(crate::gamecpp::map::local_player(sim_world), sim_world);
-    let mut buffer = [0u8; 0x100];
-    let size = ee_netmsg_compress_units(&ids, owner, &mut buffer);
-    // the list's size, 0, 0, the unit type (the C++'s `(unsigned char)`, `(long)`)
-    let values = [size as u8 as i64, 0, 0, unit_type as i32 as i64].map(super::mrecord::EeGamecppMrValue::integer);
-    let message = super::mrecord::new_record(kind as u8, &values);
-    super::mrecord::list_assign_slice(message, &buffer[..usize::from(size)]);
-    // MSG->Set<GERectangle>(3, rectangle): the type's off-the-wire member 3 (four floats)
-    super::mrecord::set_rectangle(message, rectangle);
+    let packets = selection_packets(&ids, owner, kind);
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
-        // TEST ONLY: the UI fixture's box selection (the message's list, as EESelectUnitsIDs decodes it)
-        let ids: Vec<i64> = select_ids(&buffer[..usize::from(size)]).into_iter().map(i64::from).collect();
+        let ids: Vec<i64> = packets.iter().flat_map(|(_, bytes)| select_ids(bytes)).map(i64::from).collect();
         crate::fixture::boxsel::lasso(session, &ids, sim_world);
     }
-    message
+    // Editor actions re-pick from the rectangle and must run exactly once.
+    let mut messages = packets.iter().map(|(mode, data)| {
+        let msg = selection_record(*mode, data, unit_type);
+        super::mrecord::set_rectangle(msg, rectangle);
+        msg
+    });
+    let first = messages.next().expect("even an empty selection has a message");
+    if action.mKind == crate::commands::game_actions::ActionKind::Lasso {
+        action.selection_tail.extend(messages);
+    }
+    first
 }
 
 /// EESelectUnitsIDs: a box selection's compact buffer (the live record `m`'s list) decoded into unit ids.
@@ -87,6 +122,23 @@ pub(super) fn selection_ids(m: P) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_chunks_preserve_sparse_ids_and_modifiers() {
+        let ids: Vec<_> = (0..260).map(|i| 0x0200_0001 + i * 0x100).collect();
+        for n in [0, 1, 63, 64, 126, 189, 252, 260] {
+            for (mode, tail) in [(0x4e, 0x4f), (0x4f, 0x4f), (0x50, 0x50)] {
+                let packets = selection_packets(&ids[..n], 2, mode);
+                assert_eq!(packets.len(), n.clamp(1, 252).div_ceil(63));
+                let mut picked = Vec::new();
+                for (index, (kind, bytes)) in packets.iter().enumerate() {
+                    assert_eq!(*kind, if index == 0 { mode } else { tail });
+                    picked.extend(select_ids(bytes).into_iter().map(|id| id as u32));
+                }
+                assert_eq!(picked, ids[..n.min(252)]);
+            }
+        }
+    }
 
     #[test]
     fn only_a_game_record_type_is_built() {

@@ -640,3 +640,323 @@ Across the six planet maps, land completion rose from 36.35% to 39.17% and
 navigation from 99.34% to 99.37%. Continental land completion rose from
 45.75% to 45.95% and navigation remained at 99.45%. Neither version had a
 land idle following a five-second stop in these matches.
+
+## Fleet, army and search screens
+
+Run the campaigns sequentially from the repository root. Use a fresh output folder per build.
+
+```powershell
+python -I tools/path_screen.py --sweep build/rust/release/ee-sim.exe --jobs 3 --out build/screen
+python -I tools/path_orders.py --exe build/rust/release/ee-sim.exe --out build/orders
+python -I tools/path_screen_tests.py
+```
+
+The sweep runs 600 seconds on Small Islands and Continental for seeds 1 through 20
+and 1,200 seconds on Planets Earth for seeds 1 through 10. It keeps the other games
+when one fails and exits unsuccessfully after writing failures.csv. To combine
+existing path_bench folders without replay, use
+`python -I tools/path_screen.py build/path-after build/path-space --out build/combined`.
+Use disjoint seed sets to avoid counting a match twice.
+
+* summary.csv pools trips by domain using the definitions above. suspects.csv
+  puts idle endings first, followed by other long stops. Look at remaining
+  distance, goal changes and combat before diagnosing a navigation failure.
+  hotspots.csv ranks units by repeated idle endings within each seed.
+* fleet.csv ranks groups of sea or space units by inward turns, crossings,
+  reversals and splits. events.csv has the timestamp and IDs for replay.
+  Motion comparisons require stable goal handles, destinations, player and group.
+  A reversal exceeds 120 degrees. An inward turn changes from moving away or
+  sideways to moving toward a peer, closes over 0.2 tiles and ends within two
+  tiles. Both require two consecutive displacements of at least 0.2 tiles.
+  Compare counts per 1,000 moving samples as well as absolute counts.
+  Convergence counts pairs entering a two-tile radius. Crossings are strict
+  intersections of sampled segments and can occur at different instants.
+  For pairs, estimated_gap is the minimum simultaneous center distance under
+  linear interpolation over the sample. close_cross counts intersections
+  where this estimate falls below 0.25 tiles. This threshold flags pairs for review. Curved motion can change the true gap.
+  near_pairs counts pairs in the same group that both moved on unchanged
+  orders and came within two tiles during the interval, once per pair per
+  sample. close_cross_per_1000_pairs uses that count to adjust for traffic.
+  A split lasts at least five seconds after a connected formation loses
+  connectivity at a six-tile link distance with unchanged orders and members.
+  split_close_goals counts the subset whose assigned destinations remain
+  connected at that same distance. These are review signals. A detour around a planet can legitimately split a group.
+* With EE_PATH_TRACE, sibling .search files record tile A* expansion calls on
+  the physics thread, labeled by the next sample. searches.csv reports calls,
+  steps, elapsed milliseconds and p95 microseconds, plus work in the last
+  quarter of each game. A repeat is a fresh search by the same identified unit
+  with unchanged start tile, end tile and bounded mode within two sampled
+  seconds. Dynamic obstacles and search exclusions can change. Avoid treating
+  all repeats as wasted work. Timings exclude trace writes and path setup.
+  Prefer step counts across builds when machine load varies.
+
+### Controlled player orders
+
+The order runner uses seed 2, Space Age, an idle AI overlay and test-only spawns.
+It scouts terrain on the same map before selecting unoccupied starting tiles.
+It uses the same packet builder as the in-game box selection and sends a single
+ground move. A drag selects up to 252 units in four packets of at most 63 IDs.
+The first packet preserves the requested mode. Further packets add to a normal
+selection, add with Shift, and toggle with Ctrl. Canceling the queued action
+releases every packet. Run `--case maximum` to test all 252 units. This exercises message delivery and simulation without UI picking.
+The bridge is a natural land crossing. The gate and base add palisades and
+barracks. Units can choose another route. The space route goes around a planet.
+
+Each .units file includes idle units and the order time. orders.csv counts an
+assignment only when the unit appears with a location goal. Arrival requires a
+sample within 1.5 tiles of its first assigned slot after the order. The denominator
+includes every requested unit, even if selection or assignment failed.
+Median progress uses start-to-slot distance divided by time from input to first
+arrival. Inspect .results.csv for the start, slot and final position, and
+.events.csv for fleet events. Use `--case forest` to isolate a scenario
+or `--analyze` to reuse the saved files. The runner exits unsuccessfully if any
+unit misses its assigned slot.
+
+## Fifty-match screen and focused replays
+
+The initial sweep completed 47 games. Small Islands 10, 12 and 17 hit Rust bounds
+checks in crop rendering or foundation levelling. All three completed after
+checking the foundation against the diamond boundary and sampling crop heights
+on the outer edge. The following baseline pools those three replays with the
+other 47 games. Navigation here is arrivals divided by arrivals plus idle endings.
+
+| Domain | Arrived | Idle | Navigation | Median progress on arrivals (tiles/s) |
+|---|---:|---:|---:|---:|
+| Land | 5,088 | 269 | 94.98% | 0.538 |
+| Sea | 1,012 | 53 | 95.02% | 0.506 |
+| Space | 812 | 24 | 97.13% | 0.493 |
+
+Small Islands 13 contributed 203 land idle endings, including 200 marine orders. The single
+largest sea repeat was a Warrington on Small Islands 15 with 14 idle endings.
+These are counts of orders and can include many attempts by a single unit.
+
+### Fleet steering experiment
+
+Replayed Small Islands 10, 12, 15 and 17, Continental 14 and Planets Earth 1
+before and after allowing grouped hulls within 1.5 tiles of an intermediate
+waypoint to advance if the rectangle to the following point is clear.
+The experiment also expanded the land assignment radius for groups of at
+least 50. The subsequent smaller-group adjustment is outside this comparison.
+
+| Domain | Inward / 1,000 moving samples | Reversals / 1,000 | Crossings | Splits | Navigation |
+|---|---:|---:|---:|---:|---:|
+| Sea before | 14.65 | 40.82 | 4 | 5 | 87.77% |
+| Sea after | 13.11 | 25.40 | 7 | 3 | 90.10% |
+| Space before | 82.13 | 54.94 | 4 | 2 | 98.48% |
+| Space after | 65.13 | 47.34 | 7 | 0 | 92.79% |
+
+The number of orders changes as games diverge. Space has only one paired
+seed here and idle endings rose from 2 to 8. Crossings also rose in both
+domains. In the isolated 20-ship orders all units arrived in both builds.
+Sea reversals fell from 55 to 50 and space reversals from 81 to 54.
+The controlled forest run improved from 90 to 100 arrivals out of 100.
+
+Across the six matches, search steps in the final quarter fell from 445,854
+to 438,426. Total steps rose from 1,026,263 to 1,036,274. Repeated starts
+rose from 2,212 to 3,476. Use Planets Earth 1 to investigate further.
+
+### Smaller coastal groups
+
+With the 12-tile replacement radius applied to smaller groups too, Small
+Islands 13 went from 70 arrivals and 203 idle endings to 91 arrivals and
+two idle endings. Both remaining misses were within 2.5 tiles. Seed 10
+went from 156 arrivals and 39 idle endings to 168 arrivals and none.
+These games diverge, and the number of tracked land trips fell from
+473 to 189 on seed 13. The missing repeats do not each represent an arrival.
+
+### Fleet replay set
+
+Replay the high-traffic fleets and stranded ships with matching settings on
+each build. Use fresh directories for the next run.
+
+```powershell
+$exe = "build/rust/release/ee-sim.exe"
+python -I tools/path_bench.py --exe $exe --maps "Small Islands" --seconds 600 --seeds 15 12 17 --jobs 3 --out build/replay-sea
+python -I tools/path_bench.py --exe $exe --maps "Planets Earth" --seconds 1200 --seeds 1 4 6 --lobby '183=#14' --lobby '181=#4' --jobs 3 --out build/replay-space
+python -I tools/path_screen.py build/replay-sea build/replay-space --out build/replay-summary
+```
+
+These six seeds were selected for investigation. The rates characterize
+these matches and can change when combat outcomes alter later orders.
+The baseline includes the 252-unit selection and 12-tile land slot search.
+On Small Islands seed 15, the Warrington and battleship starting near
+the western map edge accounted for all 18 sea idle endings. In space, 32
+of the 33 idle endings were about two tiles from the assigned berth.
+
+The new approach checks the final leg to a berth for terrain and other
+hulls. It also tries to extend clipped paths next to the map edge. Both
+changes apply to grouped sea and space movement.
+
+| Replay | Arrived | Idle | Navigation | Median progress (tiles/s) | Inward / 1,000 | Reversals / 1,000 | Close crossings / 1,000 | Splits |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Sea before | 121 | 18 | 87.05% | 0.605 | 17.05 | 31.09 | 0.75 | 2 |
+| Sea after | 124 | 19 | 86.71% | 0.585 | 14.94 | 30.99 | 0.49 | 4 |
+| Space before | 302 | 33 | 90.15% | 0.663 | 60.94 | 55.77 | 0.65 | 2 |
+| Space after | 443 | 9 | 98.01% | 0.706 | 55.71 | 46.03 | 1.24 | 0 |
+
+Navigation counts arrivals divided by arrivals plus idle endings. Steering
+rates use moving samples. A close crossing estimates a simultaneous center
+gap below 0.25 tiles along intersecting sampled segments. It can flag
+repeated crossings by the same pair and cannot confirm physical collisions.
+
+Small Islands 15 still has 13 idle endings for unit 50331735 at (6,52)
+and five for 50331752 at (1,57). The edge extension did not resolve this
+case. Planets Earth 4 accounts for 12 of 18 close space crossings after
+the change. Start with units 50331814 and 50331883 at 577.5, 607.25 and
+833 seconds. The controlled 20-unit orders still have one close sea
+crossing and two close space crossings despite all units arriving.
+
+### Launch clearance and straight fleet movement
+
+On Small Islands 15 the original two ships were inside pockets against
+the edge. A placement probe on the live map found that the Warrington
+at (6,52) had no legal cardinal path into the main channel. The diagonal
+toward (7,51) would cut between a blocked tile and the map boundary.
+The battleship at (1,57) could reach only (1,58) by cardinal movement.
+
+Classic AI now checks four diagonal offsets of three tiles around candidate
+shore sites. This estimates space at the map boundary without reading
+unexplored terrain. The first port may still use a narrow site if there is
+no alternative. For the first navy yard, the AI can reduce the usual spacing
+from other docks to just over seven tiles when no regular site with room
+remains. This prevents some bad launches. It cannot free units already
+trapped in an existing save.
+
+Both domains still check the rectangle to the next waypoint. On straight
+runs of at least three points, space units may start aiming at the second
+point from 2.5 tiles away. Turns and sea routes retain the 1.5-tile limit.
+In the three Small Islands replays with the same revised dock placement,
+extending sea lookahead gave 107 arrivals and 11 splits. The short limit
+gave 145 arrivals and one split. Neither run had idle sea endings.
+
+The same six games produced these results with the final settings. The
+before rows use the previous berth and edge changes. Crossing rates here
+use nearby moving pairs. Reversal rates use moving samples.
+
+| Replay | Arrived | Idle | Navigation | Median progress (tiles/s) | Close crossings | Per 1,000 pairs | Reversals / 1,000 | Splits |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Sea before | 124 | 19 | 86.71% | 0.585 | 4 | 3.82 | 30.99 | 4 |
+| Sea after | 145 | 0 | 100.00% | 0.590 | 3 | 3.25 | 33.69 | 1 |
+| Space before | 443 | 9 | 98.01% | 0.706 | 18 | 1.96 | 46.03 | 0 |
+| Space after | 352 | 7 | 98.05% | 0.639 | 9 | 1.17 | 54.59 | 2 |
+
+Small Islands 15 had 41 distinct ships with movement orders, up from 35.
+Planets Earth 4 had four close crossings, down from twelve. All three
+remaining splits had disconnected destinations. The eight isolated orders
+had 743 arrivals from 743 units and still showed one close sea crossing
+and two close space crossings. Games diverge after orders change, and
+these seeds alone cannot establish an improvement on other maps.
+
+### Thirty-match screen and oversized fleets
+
+Run the six fleet replays above, then add eight seeds per map. Keep the
+original replay folders separate for comparison. Large orders get 420
+seconds each and use the same starting areas as the 20-ship orders.
+
+```powershell
+$exe = "build/rust/release/ee-sim.exe"
+python -I tools/path_bench.py --exe $exe --maps "Small Islands" --seconds 600 --seeds 21 24 27 30 33 36 39 42 --jobs 3 --out build/wide-sea
+python -I tools/path_bench.py --exe $exe --maps Continental --seconds 600 --seeds 22 25 28 31 34 37 40 43 --jobs 3 --out build/wide-land
+python -I tools/path_bench.py --exe $exe --maps "Planets Earth" --seconds 900 --seeds 20 23 26 29 32 35 38 41 --lobby '183=#14' --lobby '181=#4' --jobs 3 --out build/wide-space
+python -I tools/path_screen.py build/replay-sea build/replay-space build/wide-sea build/wide-land build/wide-space --out build/thirty
+python -I tools/path_orders.py --exe $exe --stress --out build/fleet-stress
+```
+
+The stress command returns a nonzero status if anyone misses their slot.
+The off_map column counts assigned tiles absent from the fixture grid and
+duplicate_tiles counts assignments beyond the first on each tile. Inspect
+the per-unit results alongside orders.csv. The assigned slot can
+be far from the original click even when a unit reaches it.
+
+In searches.csv, resumed steps are work on an existing search. Repeated
+starts compare the same unit, search mode, start and goal within two
+seconds. The busiest late route reports (unit, start x, start y, goal x,
+goal y), combining both modes and all calls in the last quarter.
+Compare expansion counts across builds. Timings include machine load and
+only measure tile search expansion, excluding formation assignment.
+
+#### Large formation behavior
+
+The original deep formation placed 144 sea and 99 space destinations off
+the map in the 252-unit cases. A nonqueued location move with more than
+63 ships of one class and at least one off-map slot now tries a cardinal
+flood from the click or a nearby usable tile. It reserves every other
+tile on each axis. The new layout is installed only if the flood supplies
+the whole roster. Each ship still goes through the normal terrain and
+region adjustment. Large fleets can also exchange intersecting routes
+between identical ships within a region when the longest trip does not
+grow. Queued orders retain their original assignment behavior.
+
+The first experiment also swapped assignments in small formations.
+Over 30 seeds, space progress rose from 0.580 to 0.618 tiles/s but close
+crossings rose from 18 to 25. Sea close crossings rose from 5 to 8.
+The smaller moves keep the existing assignment order.
+
+The original six matches had seven space idle endings. Six had one
+waypoint left exactly two tiles from the berth, and one had exhausted
+its route after 14 new requests. A direct shortcut near the coast can
+include a blocked tile. The shared fleet steering now also checks a
+two-leg approach through the midpoint, with clearance on both parts
+and no reversal at the midpoint. The two original land misses on
+Planets Earth 1 still had two waypoints left. Unit 33554612 had a
+seven-second stop with collision activity. Unit 50332102 stopped near
+two other moving units. The trace does not establish an AI cancellation.
+
+| Controlled order | Arrived before (420 s) | Arrived after (420 s) | Close crossings before / after | A* steps before / after |
+|---|---:|---:|---:|---:|
+| Sea 100 | 75 | 84 | 75 / 105 | 116,306 / 124,821 |
+| Sea 252 | 86 | 209 | 1,166 / 762 | 309,564 / 321,331 |
+| Space 100 | 74 | 84 | 373 / 182 | 249,811 / 154,798 |
+| Space 252 | 87 | 250 | 2,921 / 1,649 | 762,166 / 243,776 |
+
+At 420 seconds, 627 of 704 assigned ships arrived, up from 322. No
+fleet had duplicate or off-map tiles. Close crossings per 1,000 nearby
+pairs fell from 9.73 to 7.55. The 100-ship sea case regressed from 3.69
+to 5.04. Total A* steps fell from 1,437,847 to 844,726 and late steps
+rose from 123,840 to 126,137. Distances changed substantially. For 252
+sea units, median slot distance to the click fell from 120.03 tiles to
+12.81. For 252 space units it fell from 46.31 to 22.58.
+
+Repeat with `--stress --seconds 900` and a new output folder to inspect
+late arrivals. Of the 77 misses at 420 seconds, 71 were still moving,
+one was stationary and five had ended. The 900-second run had 96 and
+238 sea arrivals and 100 and 252 space arrivals. All 18 remaining sea
+misses ended idle with collision activity. Four were within three tiles.
+The others were between eight and 32 tiles from their assigned slots.
+
+#### Results across all 30 matches
+
+The previous build already had the dock clearance and straight space
+lookahead changes. Both builds used the same seed settings. AI games
+diverge, so each row pools orders rather than tracking identical trips.
+Navigation is arrivals divided by arrivals plus idle endings. Progress
+is the median net approach speed of arrivals in tiles per game second.
+
+| Domain | Arrived | Idle | Navigation | Progress | Reversals / 1,000 moving samples | Close crossings / 1,000 nearby pairs | Splits |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Land before | 3,323 | 41 | 98.78% | 0.544 | | | |
+| Land after | 3,422 | 20 | 99.42% | 0.544 | | | |
+| Sea before | 585 | 20 | 96.69% | 0.582 | 31.87 | 1.89 | 8 |
+| Sea after | 541 | 24 | 95.75% | 0.574 | 34.58 | 2.23 | 13 |
+| Space before | 811 | 15 | 98.18% | 0.580 | 59.66 | 1.23 | 8 |
+| Space after | 819 | 16 | 98.08% | 0.600 | 58.00 | 0.93 | 8 |
+
+The original six replays now have one land, one sea and six space idle
+endings. The land stop for 33554612 persists. In the wider screen,
+Continental 25 unit 50331787 accounts for nine sea idle endings. Small
+Islands 33 units 50331738 and 50331759 account for seven more.
+
+| A* work | Before | After |
+|---|---:|---:|
+| Calls | 392,578 | 400,050 |
+| Steps | 6,335,825 | 6,360,178 |
+| Repeat starts within two seconds | 24,582 | 25,265 |
+| Steps in repeat starts | 193,407 | 155,588 |
+| Steps in resumed calls | 2,825,934 | 2,796,292 |
+| Last-quarter steps | 2,886,149 | 2,905,343 |
+
+The most expensive late route was Planets Earth 4 unit 50331859 from
+(36,27) to (36,29). Of 109,232 steps across 1,552 calls, 104,984 were in
+resumed calls. There were 293 fresh starts. Look at the interval from
+909.125 through 1196.125 seconds. The limited straight-line distance does
+not imply the same cost as a clear two-tile move.

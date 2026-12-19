@@ -523,6 +523,7 @@ impl PathSearch {
     }
 
     fn expand(&mut self, sim: &crate::World, (fresh, mut cap): (bool, CaptureRun)) -> CaptureRun {
+        let timer = PROFILE.with(|samples| samples.borrow().as_ref().map(|_| std::time::Instant::now()));
         let view = self.search_view.as_mut().expect("the goal's view");
         {
             let mut host = PathHost {
@@ -536,6 +537,25 @@ impl PathSearch {
                 machine::start(&mut self.st, &mut host);
             }
             machine::expand(&mut self.st, &mut host);
+        }
+        if let Some(timer) = timer {
+            let nanos = timer.elapsed().as_nanos() as u64;
+            let goal = self.goal();
+            let id = crate::world::UnitView::from_world_handle(sim, goal.unit).map_or(0, |u| u.id());
+            PROFILE.with(|samples| {
+                if let Some(out) = samples.borrow_mut().as_mut() {
+                    out.push(SearchSample {
+                        id,
+                        bounded: self.bounded,
+                        fresh,
+                        from: goal.start,
+                        to: goal.goal,
+                        steps: self.m.steps,
+                        nanos,
+                        nearest: goal.flags[TOOK_NEAREST],
+                    });
+                }
+            });
         }
         if cap.on() {
             let g = self.goal();
@@ -1822,6 +1842,27 @@ impl PathSearch {
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
 pub(super) fn tile_info_in(world: &crate::World, search: u64, storage: bool) -> EeAStarPathSearchInfo {
     world.tile_searches.machines.get(search).map(|s| s.info(storage)).unwrap_or_default()
+}
+
+/// Optional EE-SIM measurements for one expansion call, excluding trace I/O.
+pub struct SearchSample {
+    pub id: u32,
+    pub bounded: bool,
+    pub fresh: bool,
+    pub from: TilePoint,
+    pub to: TilePoint,
+    pub steps: i32,
+    pub nanos: u64,
+    pub nearest: bool,
+}
+
+thread_local! {
+    static PROFILE: std::cell::RefCell<Option<Vec<SearchSample>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Enable collection on the physics thread and drain the previous frame.
+pub fn take_search_samples() -> Vec<SearchSample> {
+    PROFILE.with(|samples| samples.replace(Some(Vec::new())).unwrap_or_default())
 }
 
 #[cfg(test)]

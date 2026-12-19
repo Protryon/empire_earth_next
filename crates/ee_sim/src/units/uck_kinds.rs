@@ -577,6 +577,13 @@ pub mod game {
         let class = c.map_or(0, |c| c.as_handle());
         let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
         note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
+        use super::super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        if value <= 2.5
+            && c.is_some_and(|c| matches!(c.fields.mDomains, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE))
+            && crate::units::waypoints::near_fleet_waypoint(world, unit, u, value)
+        {
+            return true;
+        }
         let check = arrival_for(
             kinds,
             |animal| crate::units::cls_air::Approach::read(world, class, u).arrived(value, animal),

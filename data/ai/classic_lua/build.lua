@@ -600,6 +600,14 @@ local function stalled_site(view, memory, class, x, y)
 end
 M.stalled_site = stalled_site
 
+-- A dock against the edge of the diamond can seal its own launch
+-- pocket. Prefer sites with room for the dock, exit and first turn.
+-- Probe the map boundary only, without reading unexplored terrain.
+local function launch_room(x, y)
+    return ai.tile(x - 3, y - 3) ~= nil and ai.tile(x + 3, y + 3) ~= nil
+       and ai.tile(x - 3, y + 3) ~= nil and ai.tile(x + 3, y - 3) ~= nil
+end
+
 local function find_shore_site(view, memory, class)
     local sites = water_sites(view, memory)
     if #sites == 0 then
@@ -614,16 +622,17 @@ local function find_shore_site(view, memory, class)
             end
         end
     end
-    local asked = 0
+    -- For the first navy yard, keep a second choice seven tiles from
+    -- existing docks if the wider spacing leaves only edge sites.
+    local first_yard = class == C.navy_yard and #ai.units{type = C.navy_yard} == 0
+    local asked, fallback, compact = 0, nil, nil
     for _, s in ipairs(sites) do
         local x, y = s[1], s[2]
-        local near = false
+        local clearance = 76
         for _, u in ipairs(docks) do
-            if d2(u.x, u.y, x, y) <= 75 then
-                near = true
-                break
-            end
+            clearance = math.min(clearance, d2(u.x, u.y, x, y))
         end
+        local near = clearance <= 75 and (not first_yard or compact ~= nil or clearance <= 49)
         -- New (AI_RESEARCH 8.89): not a site that stalled twice (stalled_site). start_building tested only the site
         -- found, and this search returned the same nearest site every time: a dock between two of the player's own
         -- towers stalled, was barred ten minutes, then was chosen again, while no other site was looked at
@@ -631,13 +640,25 @@ local function find_shore_site(view, memory, class)
             -- (the classic asks FindBuilderForTile at every site; the port at the first 48 placeable sites, for the
             -- step's budget)
             if M.find_builder(memory, x, y, class) ~= nil then
-                return x, y
+                if launch_room(x, y) then
+                    if clearance > 75 then
+                        return x, y
+                    end
+                    compact = s
+                elseif #docks == 0 then
+                    fallback = fallback or s
+                end
             end
             asked = asked + 1
             if asked >= 48 then
-                return nil
+                break
             end
         end
+    end
+    -- Keep a first port possible even on a narrow coast.
+    fallback = compact or fallback
+    if fallback ~= nil then
+        return fallback[1], fallback[2]
     end
     return nil
 end

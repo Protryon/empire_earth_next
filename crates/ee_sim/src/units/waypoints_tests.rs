@@ -729,3 +729,112 @@ fn routing_naval_thinning_keeps_channel_bends_and_reversals() {
     let path = [[1., 1., 0.], [2., 1., 0.], [2., 2., 0.], [2., 1., 0.]];
     assert_eq!(thin_path(&path, 3), path);
 }
+
+#[test]
+fn near_fleet_waypoint_requires_a_clear_short_leg() {
+    assert!(clear_leg((3, 4), (5, 6), |_| true));
+    assert!(!clear_leg((3, 4), (5, 6), |pt| pt != [4, 5]));
+    assert!(!clear_leg((5, 6), (3, 4), |pt| pt != [4, 6]));
+    assert!(!clear_leg((3, 4), (12, 4), |_| true));
+}
+
+#[test]
+fn fleet_edge_escape_only_publishes_a_connected_route() {
+    let route = edge_route([6, 52], [41, 28], |[x, y]| x + y > 57).unwrap();
+    let mut prev = [6, 52];
+    for p in route {
+        assert!(p[0] + p[1] > 57);
+        assert_eq!(p[0].abs_diff(prev[0]) + p[1].abs_diff(prev[1]), 1);
+        prev = p;
+    }
+    assert_eq!(prev, [41, 28]);
+    assert_eq!(edge_route([1, 58], [14, 50], |[x, _]| x != 4), None);
+}
+
+#[test]
+fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
+    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 12;
+        map.rts.mL195610 = 12;
+        map.reserve_tiles(144);
+        map.reset_grid(144);
+        for x in 0..12 {
+            for y in 0..12 {
+                let (slot, _) = map.take_next_tile(0.0).unwrap();
+                map.set_grid_slot(x, y, Some(slot));
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(terrain);
+            }
+        }
+        world.install_map(map);
+        let class_id = crate::ids::ClassId::new(4);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mDomains = domain;
+        class.fields.mTerrainTypes[terrain as usize] = true;
+        world.unit_classes_mut().insert(class_id, class);
+        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let location = [5.5, 6.5, 0.];
+        world.goals_mut().set_kind_state(
+            goal.to_raw(),
+            crate::world::goal::GoalKind::Location(EeUnitsLocationGoal { location, ..Default::default() }),
+        );
+        let mut ship = Box::new(crate::world::Unit::new(true));
+        ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        ship.unit.mUnitClass = Some(class_id);
+        ship.rts.mTileX = 3;
+        ship.rts.mTileY = 4;
+        ship.complex.mGoalState = Some(goal);
+        ship.complex.mActiveGroup = Some(world.groups_mut().alloc(Default::default()));
+        let mut path = Box::<EeUnitsWaypoints>::default();
+        path.add([3.5, 6.5, 0.], [3.5, 4.5, 0.]);
+        ship.waypoints = Some(path);
+        let (_, handle) = world.units_mut().insert(ship, true);
+        world.map_mut().unwrap().tile_mut(4, 5).unwrap().set_terrain_type(0);
+        assert!(UnitStep::for_tick(&mut world, handle).fleet_finish(location).is_none());
+        world.map_mut().unwrap().tile_mut(4, 5).unwrap().set_terrain_type(terrain);
+        assert_eq!(UnitStep::for_tick(&mut world, handle).fleet_finish(location), Some(vec![location]));
+        // A shore tile beside the berth prevents a direct shortcut.
+        // The intermediate tile still permits a forward approach.
+        world.map_mut().unwrap().tile_mut(5, 5).unwrap().set_terrain_type(0);
+        let tail = UnitStep::for_tick(&mut world, handle).fleet_finish(location).unwrap();
+        assert_eq!(tail, vec![[4.5, 6.5, 0.], location]);
+        world.map_mut().unwrap().tile_mut(5, 5).unwrap().set_terrain_type(terrain);
+        let mut peer = Box::new(crate::world::Unit::new(true));
+        peer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        peer.unit.mUnitClass = Some(class_id);
+        peer.unit.mHitPoints = 10;
+        peer.complex.mIsCollidable = 1;
+        peer.complex.mVelocity = 0.5;
+        let (_, other) = world.units_mut().insert(peer, true);
+        world.map_mut().unwrap().tile_mut(4, 5).unwrap().add_unit_raw(other);
+        assert!(UnitStep::for_tick(&mut world, handle).fleet_finish(location).is_none());
+        // A fallback on the first playable row keeps its original approach
+        // and gains a complete route to the assigned berth.
+        world.map_mut().unwrap().rts.mL195608 = 8;
+        let far = [9.5, 6.5, 0.];
+        let tail = UnitStep::for_tick(&mut world, handle).fleet_finish(far).unwrap();
+        assert_eq!(tail[0], [3.5, 6.5, 0.]);
+        assert_eq!(tail.last(), Some(&far));
+        assert!(tail.iter().all(|p| p[0].floor() + p[1].floor() > 8.));
+        world.map_mut().unwrap().rts.mL195608 = 0;
+        assert!(UnitStep::for_tick(&mut world, handle).fleet_finish(far).is_none());
+        let path = world.units_mut().get_by_handle_mut(handle).unwrap().waypoints.as_deref_mut().unwrap();
+        path.add([3.5, 7.5, 0.], [3.5, 4.5, 0.]);
+        path.add([3.5, 8.5, 0.], [3.5, 4.5, 0.]);
+        let can_skip = |w: &crate::World| near_fleet_waypoint(w, handle, w.units().get_by_handle(handle).unwrap(), 2.);
+        assert_eq!(can_skip(&world), domain == EE_MOVEMENT_SPACE);
+        assert!(near_fleet_waypoint(&world, handle, world.units().get_by_handle(handle).unwrap(), 1.5));
+        world.map_mut().unwrap().tile_mut(3, 5).unwrap().set_terrain_type(0);
+        assert!(!can_skip(&world));
+        world.map_mut().unwrap().tile_mut(3, 5).unwrap().set_terrain_type(terrain);
+        let path = world.units_mut().get_by_handle_mut(handle).unwrap().waypoints.as_deref_mut().unwrap();
+        path.pop_back();
+        path.add([4.5, 7.5, 0.], [3.5, 4.5, 0.]);
+        assert!(!can_skip(&world));
+        world.units_mut().get_by_handle_mut(handle).unwrap().complex.mActiveGroup = None;
+        assert!(UnitStep::for_tick(&mut world, handle).fleet_finish(location).is_none());
+    }
+}

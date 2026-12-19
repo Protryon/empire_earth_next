@@ -38,6 +38,13 @@ impl FarmTerrain for crate::terrain::TerrainField {
         *self.point(x, y).normal.expect("a quantized normal")
     }
     fn mesh_z(&self, x: f32, y: f32) -> f32 {
+        // A stalk on the right edge needs only the two vertices on
+        // that edge. The tile to its right can be outside the diamond.
+        let (tx, ty) = (um::floor_unsigned(x), um::floor_unsigned(y));
+        if x == tx as f32 && !self.is_valid_tile(tx, ty) && tx > 0 && self.is_valid_tile(tx - 1, ty) {
+            let t = y - ty as f32;
+            return self.z(tx, ty) * (1.0 - t) + self.z(tx, ty + 1) * t;
+        }
         self.mesh_z(x, y)
     }
 }
@@ -467,6 +474,17 @@ pub use crate::units::host_fwd::place_farm as install;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crop_on_last_tile_uses_only_the_two_edge_heights() {
+        let mut terrain = crate::terrain::TerrainField::new(42);
+        terrain.create_flat_mesh(32, 32);
+        let y = terrain.tile_row_count() as u32 / 2;
+        let x = (1..128).find(|&x| terrain.is_valid_tile(x - 1, y) && !terrain.is_valid_tile(x, y)).unwrap();
+        terrain.set_z(x, y, 2.);
+        terrain.set_z(x, y + 1, 6.);
+        assert_eq!(FarmTerrain::mesh_z(&terrain, x as f32, y as f32 + 0.25), 3.);
+    }
 
     struct Flat;
     impl FarmTerrain for Flat {

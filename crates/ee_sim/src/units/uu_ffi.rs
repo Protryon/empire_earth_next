@@ -688,6 +688,17 @@ pub fn can_build_at(
     ignore_owner: bool,
     sim_world: &crate::World,
 ) -> bool {
+    // The ordinary placement query checks just the anchor. Ground levelling
+    // reads all corners of the foundation, even on the diamond map boundary.
+    let Some(class) = super::rec::ClassRef::at(unit_type as usize).and_then(|c| c.resolve(sim_world)) else {
+        return false;
+    };
+    let Some(map) = sim_world.map() else { return false };
+    let size = class.fields.mTileSize as i64;
+    let [x, y] = tile.map(i64::from);
+    if !(y..y + size).all(|j| (x..x + size).all(|i| map.terrain.is_valid_tile(i as u32, j as u32))) {
+        return false;
+    }
     super::uu_cases::read_records_in(
         owner,
         |reader| {
