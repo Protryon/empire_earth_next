@@ -8,7 +8,8 @@ import re
 EVENT = re.compile(r"debugstring EE-AI (\d+) p([23]) (.*)")
 INCOME = re.compile(r"cp income got=([\d/-]+) gatherers=([\d/]+)")
 SPEND = re.compile(r"(\w+)=(-?\d+(?:/-?\d+){4})")
-LOSSES = re.compile(r"cp losses .* citizens_by_distance=(\d+)/(\d+)/(\d+) citizens_by_killer=(\d+)/(\d+)/(\d+)")
+LOSSES = re.compile(r"cp losses citizens=(\d+) buildings=(\d+) .* citizens_by_distance=(\d+)/(\d+)/(\d+) "
+                    r"citizens_by_killer=(\d+)/(\d+)/(\d+)")
 COVER = re.compile(r"hospital\.cover group=\d+ troops=(\d+)")
 DEATH = re.compile(r"cp unit\.death unit=(?:arch|inf|cav)\d")
 HIT = re.compile(r"combat hit source=(\d+) .* hp=(\d+)")
@@ -16,7 +17,7 @@ SEND = re.compile(r"hospital\.send id=(\d+) .* d2=(\d+)")
 FINISH = re.compile(r"hospital\.finish id=(\d+) reason=(\w+) near=(\d+) ms=(\d+) gain=(-?\d+)")
 
 
-def inspect(lines, seat):
+def inspect(lines, seat, until_ms=None):
     counts = Counter()
     pending, recovered, last_hit = {}, set(), {}
     for line in lines:
@@ -24,6 +25,8 @@ def inspect(lines, seat):
         if not event or int(event[2]) != seat:
             continue
         at, msg = int(event[1]), event[3]
+        if until_ms is not None and at > until_ms:
+            continue
         if income := INCOME.match(msg):
             counts["income"] += sum(map(int, income[1].split("/")))
             counts["gatherer_samples"] += sum(map(int, income[2].split("/")))
@@ -32,9 +35,11 @@ def inspect(lines, seat):
             for kind, costs in SPEND.findall(msg.partition(" |")[0]):
                 counts["spent_" + kind] += sum(map(int, costs.split("/")))
         elif losses := LOSSES.match(msg):
-            for key, count in zip(("near_town", "mid_town", "far_town", "by_player", "by_gaia", "unknown"),
-                                  losses.groups()):
+            for key, count in zip(("lost_citizens", "lost_buildings", "near_town", "mid_town", "far_town",
+                                   "by_player", "by_gaia", "unknown"), losses.groups()):
                 counts[key] += int(count)
+        elif "hospital.screen worker=" in msg:
+            counts["screen_samples"] += 1
         elif cover := COVER.search(msg):
             counts["fallbacks"] += 1
             counts["escorts"] += int(cover[1])
@@ -80,21 +85,35 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("verified", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--seeds", type=int, nargs="+", help="report just these paired seeds")
+    parser.add_argument("--common-time", action="store_true",
+                        help="compare trace events through each matched pair's earlier end, omit final snapshots")
     args = parser.parse_args()
     controls = {r["seed"]: r for r in json.loads((args.verified / "results.json").read_text())}
     games = json.loads((args.candidate / "results.json").read_text())
     if sorted((g["seed"], g["candidate"]) for g in games) != [(s, p) for s in sorted(controls) for p in (2, 3)]:
         raise ValueError("expected both seats for each verified seed")
+    if args.seeds and set(args.seeds) - controls.keys():
+        parser.error("unknown seed")
     totals = [Counter(), Counter()]
     for game in games:
         seed, seat = game["seed"], game["candidate"]
+        if args.seeds and seed not in args.seeds:
+            continue
         control = controls[seed]
-        if not control["verified_ticks"] or control["sha256"] != game["sha256"]:
+        if (not control["verified_ticks"] or control["sha256"] != game["sha256"]
+                or control["start_ms"] != game["start_ms"]):
             raise ValueError(f"unverified checkpoint for {seed}")
+        until = min(control["end_ms"], game["end_ms"]) if args.common_time else None
         for i, (row, path) in enumerate(((control, args.verified / str(seed)),
                                          (game, args.candidate / f"{seed}-p{seat}"))):
             with (path / "trace").open(errors="replace") as lines:
-                sample = inspect(lines, seat)
+                sample = inspect(lines, seat, until)
+            if until is not None:
+                sample["seconds"] = (until - row["start_ms"]) / 1000
+                totals[i].update(sample)
+                print(path.name, seat, dict(sample))
+                continue
             player = row["players"][str(seat)]
             report = json.loads((path / "report.json").read_text())
             final = next(p for p in report["players"] if p["index"] == seat)
@@ -102,7 +121,9 @@ def main():
             sample["assets"] = final["value"]
             if sample["stock"] + sample["assets"] != player["economy"]:
                 raise ValueError(f"wrong report for {path}")
-            for key in ("citizens", "army", "strength", "economy", "lost_citizens", "lost_buildings"):
+            if any(sample[k] != player[k] for k in ("lost_citizens", "lost_buildings")):
+                raise ValueError(f"loss totals disagree in {path}")
+            for key in ("citizens", "army", "strength", "economy"):
                 sample[key] = player[key]
             sample["bronze"] = int(player["bronze_ms"] is not None)
             sample[player["result"]] += 1

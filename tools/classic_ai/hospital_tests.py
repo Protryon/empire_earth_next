@@ -68,6 +68,16 @@ class HospitalTests(unittest.TestCase):
         self.assertEqual(sample["spent_citizens"], 50)
         self.assertNotIn("spent_f", sample)
 
+    def test_matched_window_leaves_unfinished_orders_pending(self):
+        loss = "cp losses citizens=2 buildings=1 other=0 citizens_by_distance=0/1/1 citizens_by_killer=2/0/0"
+        screen = "next next.print classic_lua hospital.screen worker=10 enemy=3 d2=36"
+        lines = [event(5, SEND), event(6, screen, 3), event(7, screen), event(8, loss),
+                 event(9, HEAL), event(10, loss)]
+        sample = hospital.inspect(lines, 2, until_ms=8)
+        self.assertEqual(sample["screen_samples"], 1)
+        self.assertEqual(sample["pending"], 1)
+        self.assertEqual((sample["lost_citizens"], sample["lost_buildings"]), (2, 1))
+
     def test_duplicate_retreat_is_invalid(self):
         with self.assertRaises(ValueError):
             hospital.inspect([event(0, SEND), event(100, SEND)], 2)

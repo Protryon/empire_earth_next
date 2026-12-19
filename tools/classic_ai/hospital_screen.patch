@@ -1,0 +1,46 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4319,5 +4319,5 @@
+ -- Hospital trial. With escort enabled the rest of an exposed group covers
+ -- the first casualty for six seconds before falling back to the same site.
+-M.escort = false
++M.escort = true
+
+ function M.triage(view, memory, a)
+@@ -4331,7 +4331,34 @@
+         return tech and not tech.obsolete and (cls(u.type).epoch or 0) >= view.epoch - 1
+     end
++    -- Leave the local screen under ordinary combat orders. Check individual
++    -- workers too, including a lone gatherer just behind the fighting line.
+     local function defending(u)
+-        return d2(u.x, u.y, view.town_x, view.town_y) <= GUARD_RADIUS * GUARD_RADIUS
+-            or #ai.units{category = "citizen", near = {u.x, u.y, 8}, limit = 3} >= 3
++        if d2(u.x, u.y, view.town_x, view.town_y) <= GUARD_RADIUS * GUARD_RADIUS then return true end
++        local workers = ai.units{category = "citizen", near = {u.x, u.y, 14}, limit = 3}
++        local close = 0
++        for _, id in ipairs(workers) do
++            local w = ai.unit(id)
++            if w and not w.inside then
++                local dw = d2(u.x, u.y, w.x, w.y)
++                if dw <= 64 then close = close + 1 end
++                local threats = ai.seen{enemy = true, armed = true, near = {w.x, w.y, 18}, limit = 4}
++                for _, enemy in ipairs(threats) do
++                    local e = ai.unit(enemy)
++                    if e then
++                        local de = d2(w.x, w.y, e.x, e.y)
++                        -- Hold if the worker is exposed or we sit between the
++                        -- worker and a visible threat (allow a lateral offset).
++                        if de <= 64 or dw + d2(u.x, u.y, e.x, e.y) <= de + 32 then
++                            if now >= (a.screen_trace or 0) then
++                                a.screen_trace = now + 10000
++                                print(string.format("classic_lua hospital.screen worker=%d enemy=%d d2=%d", id, enemy, de))
++                            end
++                            return true
++                        end
++                    end
++                end
++            end
++        end
++        return close >= 3
+     end
+     for _, id in ipairs(ai.keys(a.recovering)) do
