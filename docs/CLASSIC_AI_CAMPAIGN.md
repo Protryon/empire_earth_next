@@ -10,6 +10,8 @@ against Classic with the new militia dispatch rule.
 
 **Shipped baseline.** Classic now remembers visible guard towers that fired on its workers, avoids dangerous assignments and recalls exposed workers. From Copper onward, militia dispatch sends the nearest sufficient set of available soldiers, retaining at least two when possible. Only those sent receive the 20-second lock. Run `lua tools/classic_ai/militia_tests.lua` to check dispatch and evacuation. Post and Intercept are separate experiments. Run `lua tools/classic_ai/tower_tests.lua` with Lua 5.5 from the repository root to check the production policy.
 
+See the [overnight comparisons](CLASSIC_OVERNIGHT.md) for the post-militia hospital, economy, defense and attack experiments.
+
 ## Human playtests
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.

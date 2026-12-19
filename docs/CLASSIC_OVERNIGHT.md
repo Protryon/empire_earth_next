@@ -43,3 +43,20 @@ python3 -I tools/classic_ai/hospital.py "$bank/verified" "$bank/cover"
 ```
 
 The example assumes a previously captured and verified fresh bank. See [the Copper procedure](CLASSIC_AI_CAMPAIGN.md#primary-benchmark-from-a-played-opening) for setup.
+
+## Development results
+
+The 16 controls matched their repeats over 99,012 communication ticks. The unchanged player won four times, lost four and reached the cap 24 times across the two seats. There were 23 Bronze arrivals, five positions ending without citizens and seven without strength. These are repeated measures on 16 openings.
+
+- [Development summary](classic_night_development.csv) gives each trial against the same seat in Classic. A positive change means more of that quantity, including deaths. The up and down columns count seeds after combining seats. The Bronze time difference is a mean over positions reaching Bronze under both policies. Negative means earlier.
+- [Development positions](classic_night_development.positions.csv) alternates a verified row and a candidate row. Event counts end at the earlier finish in that pair. Different pairs may have different cutoffs. Use these differences against the paired controls, not raw totals from different time windows. The changed count covers reported outcomes, Bronze times and the main economic and military measures. Orders alone need not change those measures.
+- Run `python3 -I tools/classic_ai/overnight/report.py PREFIX FILE...` with one two-policy scorecard CSV per trial, each from `scorecard.py VERIFIED TRIAL`. It creates `PREFIX.csv` and `PREFIX.positions.csv`. Net excluding best removes the single seed with the highest relative economic advantage.
+
+### What changed
+
+- **Hospital cover.** Versus Solo 40, the extra eligibility check coincided with changes on 32 p3 and 41 p3. Recoveries went from 36 to 45. On 41 p3 there were 13 fewer citizen losses but 50 more building losses and 11,441 less income. Do not generalize from the recovery rate alone.
+- **Resource shortages.** The balance improved on ten seeds but lost 33,186 overall. On 37 p2 the player finished with four citizens and missed Bronze, losing 52,405 in income versus the control. Both the new win and the new loss were on seed 35. This motivated the narrower timber trial.
+- **Mine drop sites.** Both additional wins came from caps, at 129.9 minutes on 35 p2 and 138.3 on 38 p3. Bronze arrivals rose to 25. Building losses rose by 157 and the overall exchange fell by 98,285. On 43 p3 the opponent finished with 163 citizens where it had finished with zero.
+- **Pending epoch budget.** There were no trigger logs or measured changes. Classic already protects the full cost once the advance is ordered. The buffer follow-up tests the period before that order.
+- **Home reserve.** Citizen deaths fell by 377. The reserve gained a win on 35 p2 and lost one on 46 p3. The balance improved on six seeds and worsened on nine. Seed 43 accounted for 58,869 of the 75,824 improvement.
+- **Attack target.** The flank rule changed measured play in only two positions. Both seeds lost economic ground despite a combined 95,647 increase in military strength. Repeated evaluation of a potential target is not a dispatched attack.
