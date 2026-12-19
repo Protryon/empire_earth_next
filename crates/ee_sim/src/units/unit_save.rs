@@ -329,6 +329,9 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
         w.float(get!(cx, mSight)),
         w.ulong(get!(cx, mU32C) as i64),
     );
+    if r == 0 && crate::save_versions::EESaveHasPushImmunity(inp.major, inp.minor) {
+        r = w.ulong(get!(cx, mPushImmuneUntil) as i64);
+    }
     if r == 0 && inp.live_state != 0 {
         r = chain!(
             w.float(get!(cx, mAnimationFraction)),

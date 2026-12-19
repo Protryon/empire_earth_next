@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 287);
+pub const CURRENT: (u32, u32) = (0, 288);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -183,6 +183,11 @@ pub fn EESaveHasLockDifficulty(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 287
 }
 
+/// From 0.288 a complex unit retains the deadline for its next collision push.
+pub fn EESaveHasPushImmunity(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 288
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +231,7 @@ mod tests {
                 && EESaveHasComputerDifficulty(0, 286)
                 && EESaveHasComputerDifficulty(1, 0)
         );
+        assert!(!EESaveHasPushImmunity(0, 287) && EESaveHasPushImmunity(0, 288) && EESaveHasPushImmunity(1, 0));
         assert!(!EESaveHasLockDifficulty(0, 286) && EESaveHasLockDifficulty(0, 287) && EESaveHasLockDifficulty(1, 0));
     }
 }

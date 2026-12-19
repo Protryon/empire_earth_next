@@ -124,6 +124,7 @@ pub fn set_minimap_transformation(t: ee_base::math::types::GeTransformation) {
 /// (EESaveHasTileTypes); 284 the base goal's path attempt count (EESaveHasGoalPathAttempts),
 /// 285 the model scale of complex units retained as ghosts (EESaveHasGhostScale); port: 286 each computer player's own
 /// difficulty (EESaveHasComputerDifficulty); port: 287 the game options' Lock Difficulty (EESaveHasLockDifficulty).
+/// Version 288 retains each complex unit’s push immunity deadline.
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -1236,7 +1237,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 287);
+        assert_eq!(kSaveGameMinorVersion, 288);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;

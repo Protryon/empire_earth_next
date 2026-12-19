@@ -143,6 +143,12 @@ python3 -I tools/classic_ai/operations.py "$bank/formed"
 - Combat traces record enemy HP lost at hit settlement, excluding overkill. The source and victim use game unit IDs. The analyzer attributes a hit to the most recent sampled attack roster for at most 31 seconds, ending earlier on replacement or disbanding. This can miss early hits and misattribute changes between samples. A hit within eight tiles of that sample's objective counts as objective-area damage. A nearby victim can be a different unit from the intended target.
 - Compare groups with at least 11 minutes of follow-up. Earlier traces lack roster and hit lines. Use the roster coverage count to distinguish missing telemetry from no launches or damage.
 
+#### Frigate replay regression
+
+The 150-minute bank at revision `c130720a8d` found a new mismatch on seed 38. The other 15 verified against uninterrupted play. At 2,856,000 ms frigate 50332222 was immune to pushes until 2,860,500 ms. The archive kept the velocity but discarded the deadline. The very next contact reset it early, changing the push applied to frigate 50332223 at 2,865,625 ms. The first ten resumed communication ticks had matched. Two old-format reloads agreed with each other but ended at the time cap, whereas the uninterrupted game ended at 8,120 seconds.
+
+Version 0.288 stores the deadline on each complex unit. Older saves still read with a zero deadline. A fresh seed 38 opening reproduced the same checksums through Copper. Reloading that new checkpoint matched all 6,017 remaining communication ticks through game end. Keep the original evidence and replace both experimental seats for this seed when analyzing the corrected trial.
+
 Use the following direct starts for fast diagnostics. Confirm decisions on played openings.
 
 ## Run a direct comparison

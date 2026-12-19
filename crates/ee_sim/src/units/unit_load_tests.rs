@@ -289,6 +289,22 @@ fn saved(inp: &EeUnitsUnitSaveIn) -> File {
 }
 
 #[test]
+fn collision_push_deadline_round_trips_only_in_new_saves() {
+    for (minor, expected) in [(287, 0), (288, 2_860_500)] {
+        let input = EeUnitsUnitSaveIn { minor, ..NOW };
+        let (_, _, mut cx) = records();
+        cx.mPushImmuneUntil = 2_860_500;
+        let mut file = File::default();
+        assert_eq!(complex_save_rest(&mut file, &cx, &input), 0);
+        let mut loaded = EeUnitsComplexUnitFields { mPushImmuneUntil: 99, ..Default::default() };
+        let mut world = crate::World::new();
+        assert_eq!(complex_load_rest(&mut file, &mut loaded, &input, 0, None, &mut world), 0);
+        assert_eq!(loaded.mPushImmuneUntil, expected);
+        assert!(file.data.is_empty());
+    }
+}
+
+#[test]
 fn a_load_reads_back_what_the_save_wrote() {
     let sim_world = &mut crate::World::new();
     let mut f = saved(&NOW);

@@ -497,6 +497,11 @@ fn load_versions(
     if (major != 0 || minor >= 0xf5) && r == 0 {
         r = rd_ulong!(local, rd, cx, mU32C);
     }
+    if !crate::save_versions::EESaveHasPushImmunity(major, minor) {
+        put!(local, cx, mPushImmuneUntil, 0);
+    } else if r == 0 {
+        r = rd_ulong!(local, rd, cx, mPushImmuneUntil);
+    }
     r
 }
 
