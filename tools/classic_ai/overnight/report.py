@@ -23,6 +23,7 @@ def summarize(rows):
     seen = set()
     fields = ("income", "economy", "lost_citizens", "tower_citizen", "lost_buildings",
               "land_deaths", "damage", "strength", "army", "citizens", "military_exchange", "net_advantage")
+    fields += tuple(k for k in rows[0] if k.startswith("lost_citizens_"))
     changes = {key: Counter() for key in fields}
     times = []
     changed = 0

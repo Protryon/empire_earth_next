@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import exchange
 import hospital
 
+CITIZEN_LOSSES = ("near_town", "mid_town", "far_town", "by_player", "by_gaia", "unknown")
 EVENTS = ("lost_citizens", "tower_citizen", "lost_buildings", "land_deaths", "damage",
           "idle_samples", "citizen_samples", "sent", "healed", "hit_again", "dead", "dead_in_5s",
           "timeout", "pending", "intercepts", "guards")
@@ -58,6 +59,7 @@ def position(folder, name, game, seat, end, prices):
                    **snapshots(samples, game["start_ms"], end, p))
         row.update({"end_" + key: final[key] for key in ("citizens", "army", "strength", "economy")})
         row.update({k: events[k] for k in EVENTS})
+        row.update({"lost_citizens_" + k: events[k] for k in CITIZEN_LOSSES})
         row.update({k: sides[p][k] for k in COSTS})
         result.update({prefix + k: v for k, v in row.items()})
     return result

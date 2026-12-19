@@ -83,3 +83,11 @@ One timber position required a repair. At 5,199,875 ms on seed 32 p3, the oppone
 **Cohort** changed 14 positions, converted a cap to a win on 35 p2 and gained one Bronze arrival. Income improved on ten seeds and fell on three. Citizen deaths fell by 54. The economic advantage improved by 22,044 and remained positive after removing the best seed. This qualifies for a fifth fresh comparison, selected after the follow-up results and before any fresh candidate results. The outcome measures do not directly measure how tightly the units traveled.
 
 **Buffer** produced 436 rate-limited log entries. Income increased by 71,256 and citizen deaths fell by 73, but there were 165 more building losses and military strength fell by 1,710,890. Two wins fell to caps, one cap became a win and another became a loss. Despite one extra Bronze arrival, the 23 paired arrivals averaged 12.6 seconds later. Reject this spending rule.
+
+## Fresh results
+
+The 16 new openings (48–63) matched over 104,473 communication ticks. Control results across the 32 seats were 4 wins, 4 losses and 24 caps, with 27 Bronze arrivals, 4 seats ending without workers and 5 without military strength.
+
+The scorecards include two separate breakdowns of citizen losses from the periodic loss counters. Near, middle and far mean under 15 tiles from the town center, 15 to under 30, and at least 30. A missing center leaves distance unclassified. Attacker categories use the last attacker available when the loss is recorded. Unknown includes attackers the simulator can no longer look up. Worker totals include fishing boats. Detailed deaths and the last periodic count can cover slightly different times near the cutoff. Do not add the two breakdowns together.
+
+**Solo 40** converted 52 p3 from a loss to a cap and 54 p2 from a cap to a win. There were 84 recoveries in 349 withdrawals and 81 instances of dealing damage again. The extra 201 citizen deaths break down as −4 near town, +202 in the middle band and +3 farther away. The attacker breakdown was +114 player, +12 Gaia and +75 unknown. On 63 p3 alone, deaths rose by 134, including 133 extra player-attributed deaths. Income there fell by 11,832 and the final worker count by 17. The deaths are concentrated outside the town center. These comparisons cannot show that a particular withdrawal caused them.
