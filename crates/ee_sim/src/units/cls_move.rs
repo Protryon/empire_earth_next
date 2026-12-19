@@ -642,10 +642,19 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_wor
     // Try the first waypoint beyond the blocked step without clearing the
     // exclusions. The normal splice retains the rest of the order.
     if path.is_empty() && index > 1 {
+        // A second failed ship detour ends the order. Keep the same
+        // exclusions and try rejoining just beyond the blocked step.
+        #[cfg(not(test))]
+        let retry = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.mCollisionState == 2);
+        #[cfg(test)]
+        let retry = h.motion(unit, |m| m.cx.mCollisionState == 2, sim_world).unwrap_or(false);
         let near = h.route(
             class,
             unit,
-            |route| (route.unit_domains == MV_MOVEMENT_LAND && route.len() > 1).then(|| route.point(1)),
+            |route| {
+                let ship = matches!(route.unit_domains, MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE);
+                ((route.unit_domains == MV_MOVEMENT_LAND || (ship && retry)) && route.len() > 1).then(|| route.point(1))
+            },
             sim_world,
         );
         if let Some(point) = near {

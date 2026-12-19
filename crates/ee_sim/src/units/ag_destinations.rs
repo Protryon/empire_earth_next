@@ -141,7 +141,10 @@ pub(super) fn fit_fleet(world: &crate::World, slots: &mut [Slot], click: [f32; 3
     } else {
         return;
     };
-    let points = packed_slots(origin, slots.len(), open);
+    // Leave a passing lane between deep rows of anchored ships. Keep
+    // the compact layout when the basin cannot fit the wider fleet.
+    let sea = class.domains() == EE_MOVEMENT_SEA;
+    let points = fleet_slots(origin, slots.len(), sea, open);
     if points.len() != slots.len() {
         return;
     }
@@ -151,12 +154,25 @@ pub(super) fn fit_fleet(world: &crate::World, slots: &mut [Slot], click: [f32; 3
     }
 }
 
-fn packed_slots(center: Tile, count: usize, open: impl Fn(Tile) -> bool) -> Vec<Tile> {
+fn fleet_slots(center: Tile, count: usize, sea: bool, open: impl Fn(Tile) -> bool) -> Vec<Tile> {
+    if sea {
+        // A wide grid stretching around an island creates more traffic.
+        // Stay within the fleet berth adjustment radius.
+        let wide =
+            packed_slots(center, count, 3, |p| p[0].abs_diff(center[0]).max(p[1].abs_diff(center[1])) <= 32 && open(p));
+        if wide.len() == count {
+            return wide;
+        }
+    }
+    packed_slots(center, count, 2, open)
+}
+
+fn packed_slots(center: Tile, count: usize, stride: i32, open: impl Fn(Tile) -> bool) -> Vec<Tile> {
     let mut result = Vec::new();
     let mut seen = BTreeSet::from([center]);
     let mut queue = std::collections::VecDeque::from([center]);
     while let Some(p) = queue.pop_front() {
-        if (p[0] - center[0]) % 2 == 0 && (p[1] - center[1]) % 2 == 0 {
+        if (p[0] - center[0]) % stride == 0 && (p[1] - center[1]) % stride == 0 {
             result.push(p);
             if result.len() == count {
                 break;
@@ -334,12 +350,30 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot]) {
                 });
             }
         }
+        // A projected berth against two perpendicular shores leaves
+        // hulls little room to turn. Prefer one open step into the same
+        // channel, without taking another member's reserved slot.
+        if let Some(berth) = replacement.filter(|_| !land) {
+            if let Some(spaced) = room_to_turn(berth, allowed, |p| {
+                !taken.contains(&p) && !occupied(p) && standable(p) && (home == 0 || area(p) == home)
+            }) {
+                replacement = Some(spaced);
+            }
+        }
         if let Some([x, y]) = replacement.filter(|&p| p != target) {
             taken.insert([x, y]);
             slots[index].position[0] = x as f32 + 0.5;
             slots[index].position[1] = y as f32 + 0.5;
         }
     }
+}
+
+fn room_to_turn(berth: Tile, water: impl Fn(Tile) -> bool, free: impl Fn(Tile) -> bool) -> Option<Tile> {
+    let exits = neighbors(berth);
+    if !water(berth) || !exits[..2].iter().any(|&p| !water(p)) || !exits[2..].iter().any(|&p| !water(p)) {
+        return None;
+    }
+    exits.into_iter().find(|&p| water(p) && neighbors(p).iter().filter(|&&q| water(q)).count() >= 3 && free(p))
 }
 
 // Visit square rings, preferring the near side of a coast on equal distances.
@@ -373,15 +407,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn deep_sea_rows_leave_a_passing_lane_only_when_the_whole_fleet_fits() {
+        // A long channel can accommodate the wide fleet only by
+        // spreading its ships more than 32 tiles from the order.
+        let channel = fleet_slots([0, 0], 81, true, |[_, y]| (0..7).contains(&y));
+        assert_eq!(channel, packed_slots([0, 0], 81, 2, |[_, y]| (0..7).contains(&y)));
+        assert_eq!(channel.len(), 81);
+        assert!(channel.iter().all(|p| p[0].abs() <= 32));
+        let basin = |[x, y]: Tile| (0..17).contains(&x) && (0..17).contains(&y);
+        let wide = fleet_slots([0, 0], 81, true, |_| true);
+        assert_eq!(wide.len(), 81);
+        assert!(wide.iter().all(|[x, y]| x % 3 == 0 && y % 3 == 0));
+        let compact = fleet_slots([0, 0], 81, true, basin);
+        assert_eq!(compact.len(), 81);
+        assert_eq!(compact, packed_slots([0, 0], 81, 2, basin));
+        assert_eq!(fleet_slots([0, 0], 81, false, |_| true), packed_slots([0, 0], 81, 2, |_| true));
+    }
+
+    #[test]
     fn packed_fleet_stays_connected_to_the_click_and_keeps_spacing() {
-        let points = packed_slots([32, 32], 252, |[x, y]| (1..40).contains(&x) && (1..64).contains(&y));
+        let points = packed_slots([32, 32], 252, 2, |[x, y]| (1..40).contains(&x) && (1..64).contains(&y));
         assert_eq!(points.len(), 252);
         assert_eq!(points[0], [32, 32]);
         for (i, &[x, y]) in points.iter().enumerate() {
             assert!(x < 40 && x > 0 && y > 0 && y < 64);
             assert!(points[..i].iter().all(|p| p[0].abs_diff(x).max(p[1].abs_diff(y)) >= 2));
         }
-        assert_eq!(packed_slots([0, 0], 252, |p| p == [1, 0]), vec![[0, 0]]);
+        assert_eq!(packed_slots([0, 0], 252, 2, |p| p == [1, 0]), vec![[0, 0]]);
     }
 
     #[test]
@@ -390,6 +442,16 @@ mod tests {
         assert!(!uncrosses([0, 0], [0, 4], [6, 0], [6, 4]));
         assert!(!uncrosses([0, 0], [0, 4], [6, 0], [6, 0]));
         assert!(!uncrosses([0, 0], [4, 0], [4, 0], [0, 0]));
+    }
+
+    #[test]
+    fn corner_berths_leave_room_to_turn_without_crossing_land_or_taking_a_peers_slot() {
+        let water = |[x, y]: Tile| x <= 36 && y <= 29;
+        assert_eq!(room_to_turn([36, 29], water, |_| true), Some([35, 29]));
+        assert_eq!(room_to_turn([36, 29], water, |p| p != [35, 29]), Some([36, 28]));
+        assert_eq!(room_to_turn([36, 29], water, |_| false), None);
+        assert_eq!(room_to_turn([33, 29], water, |_| true), None);
+        assert_eq!(room_to_turn([36, 29], |p| p[0] == 36, |_| true), None);
     }
 
     fn coast(domain: u8) -> (crate::World, [Slot; 3]) {

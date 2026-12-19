@@ -1225,6 +1225,26 @@ fn land_rejoins_beyond_a_blocked_step_when_the_distant_join_fails() {
 }
 
 #[test]
+fn fleet_retries_a_closer_join_before_a_second_failure_ends_the_order() {
+    for domain in [MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE] {
+        let mut m = Mock::map(14, 6);
+        let c = m.class(|c| c.mDomains = domain);
+        let u = m.add(11.5, 2.5, c);
+        let point = |x: i32, y: i32| Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, 0.);
+        m.u(u).waypoints = (1..=10).rev().map(|x| point(x, 2)).collect();
+        m.u(u).cx.mCollisionState = 2;
+        // Ships first try the waypoint six tiles out.
+        m.unreachable_join = Some([5, 2]);
+        m.path = vec![point(11, 2), point(11, 3), point(10, 3), point(9, 3), point(9, 2)];
+        find_path(&mut m, c, u, &mut crate::World::new());
+        assert_eq!(m.log.iter().filter(|e| e.starts_with("find ")).count(), 2);
+        let path: Vec<_> = m.u(u).waypoints.iter().copied().map(floor_tile).collect();
+        assert_eq!(&path[..4], &[[11, 3], [10, 3], [9, 3], [9, 2]]);
+        assert_eq!(&path[4..], &(1..9).rev().map(|x| [x, 2]).collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn failed_local_rejoin_leaves_the_original_route_for_collision_recovery() {
     for domain in [MV_MOVEMENT_LAND, MV_MOVEMENT_SEA, MV_MOVEMENT_SPACE] {
         let mut m = Mock::map(14, 6);

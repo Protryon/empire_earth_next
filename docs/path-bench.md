@@ -960,3 +960,62 @@ The most expensive late route was Planets Earth 4 unit 50331859 from
 resumed calls. There were 293 fresh starts. Look at the interval from
 909.125 through 1196.125 seconds. The limited straight-line distance does
 not imply the same cost as a clear two-tile move.
+
+#### Fleet congestion and short searches at corners
+
+Compare against `33d5d5b558` using the same 30 matches and 900-second
+fleet orders above. The arrival radius and idle classification are unchanged.
+When a ship's second detour cannot reach a distant waypoint, it can try
+one closer join with the same exclusions before abandoning the order.
+For sea and space, a replacement berth in a corner can move one tile
+into open water or space if the new tile has at least three exits, is
+free and passes the region check. A group location search ending at
+a corner two or three tiles away gets at most 96 expansions per search.
+Long moves and intermediate waypoints retain their usual budgets.
+
+| 30 matches | Before | After |
+|---|---:|---:|
+| Sea arrivals / idle | 541 / 24 | 544 / 20 |
+| Space arrivals / idle | 819 / 16 | 953 / 7 |
+| Land arrivals / idle | 3,422 / 20 | 3,192 / 43 |
+| Median progress in tiles/s, sea | 0.574 | 0.573 |
+| Median progress in tiles/s, space | 0.600 | 0.651 |
+| Median progress in tiles/s, land | 0.544 | 0.543 |
+| A* steps | 6,360,178 | 4,937,444 |
+| Resumed steps | 2,796,292 | 1,410,394 |
+| Last-quarter steps | 2,905,343 | 2,336,396 |
+| Steps in repeat starts within two seconds | 155,588 | 187,338 |
+
+Planets Earth 4 fell from 206,460 to 76,581 late steps. The original
+109,232-step route disappeared. The busiest late route across the new
+runs took 12,115 steps on Planets Earth 1. AI orders diverge, so these
+totals include changes in workload. Sea close crossings stayed at six
+and space rose from 15 to 24 (0.93 to 1.20 per 1,000 nearby pairs).
+
+Planets Earth 35 accounted for 30 land idles, up from two. Only one of
+the 30 showed collision activity. Player 3 had 9, 4 and 15 land orders
+end together at 744.625, 768.250 and 802.375 seconds respectively.
+The trace does not establish why they stopped. All remain counted.
+
+The largest observed sea group in these matches was ten. The 30-match
+runs with compact and wider packing produced identical totals. Use the
+controlled stress orders to measure fleets above 63. When repacking an
+off-map sea formation, try three-tile spacing only if the entire roster
+fits within 32 tiles on each axis from the flood origin. Otherwise keep
+two-tile spacing. Unrestricted widening yielded only 223 arrivals in
+the 252-ship case. Sorting compact rows by lateral position yielded 231.
+Both experiments were discarded.
+
+| Fleet | Arrived by 420 s before / after | Arrived by 900 s before / after | A* steps through 900 s before / after |
+|---|---:|---:|---:|
+| Sea 100 | 84 / 79 | 96 / 100 | 138,126 / 85,366 |
+| Sea 252 | 209 / 207 | 238 / 239 | 397,116 / 396,343 |
+| Space 100 | 84 / 84 | 100 / 100 | 156,546 / 156,546 |
+| Space 252 | 250 / 251 | 252 / 252 | 245,913 / 242,457 |
+
+All four fleets had unique on-map destinations. The 100-ship sea
+order traded median progress (0.248 to 0.229 tiles/s) for four more
+arrivals. Across the two sea fleets, close crossings stayed at 883.
+All 13 remaining sea misses ended their orders, 11 more than eight
+tiles from the assigned berth. The eight regular orders had 743 arrivals
+out of 743 units.

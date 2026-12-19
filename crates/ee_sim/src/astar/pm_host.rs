@@ -404,7 +404,29 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
         return path_revs(from.0 as i32, from.1 != 0, to.0 != 0);
     };
     let amphibious = can_move_on_terrain(w, &u, 0) && can_move_on_terrain(w, &u, 1);
-    path_revs(tile_distance(from, to) as i32, amphibious, same)
+    let distance = tile_distance(from, to) as i32;
+    let budget = path_revs(distance, amphibious, same);
+    // At a concave shore the approach to a nearby berth may be sealed.
+    // A full tile search otherwise spends hundreds of expansions on
+    // each retry. Leave long routes and non-location orders alone.
+    if (2..=3).contains(&distance)
+        && u.active_group_handle() != 0
+        && u.class_in(w).is_some_and(|c| matches!(c.domains(), MOVEMENT_SEA | crate::units::group::EE_MOVEMENT_SPACE))
+        && u.goal_in(w).is_some_and(|g| g.0 == crate::units::location::GOAL_LOCATION)
+    {
+        let order = crate::units::location::get_in(w, u.goal_handle());
+        if !order.auto_waypoint && (order.location[0].floor() as i64, order.location[1].floor() as i64) == to {
+            let blocked = |x, y| {
+                w.map().and_then(|m| m.tile(x, y)).is_none_or(|t| !can_move_on_terrain(w, &u, t.terrain_type() as i32))
+            };
+            if (blocked(to.0 - 1, to.1) || blocked(to.0 + 1, to.1))
+                && (blocked(to.0, to.1 - 1) || blocked(to.0, to.1 + 1))
+            {
+                return budget.min(96);
+            }
+        }
+    }
+    budget
 }
 
 fn complex_handle(world: &crate::World, handle: u64) -> u64 {
@@ -696,6 +718,49 @@ mod tests {
         assert_eq!(MissingUnit::record(&mut first, Some(7)).0, Some(7));
         assert_eq!(MissingUnit::record(&mut first, Some(8)).0, None);
         assert_eq!(MissingUnit::record(&mut second, Some(8)).0, Some(8));
+    }
+
+    #[test]
+    fn only_nearby_group_berths_at_a_corner_use_the_local_budget() {
+        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        for (domain, terrain) in [(MOVEMENT_SEA, 1), (crate::units::group::EE_MOVEMENT_SPACE, 12)] {
+            let mut world = crate::World::new();
+            let mut map = Box::new(crate::world::Map::new(1.));
+            map.rts.mSize = 12;
+            map.reserve_tiles(144);
+            map.reset_grid(144);
+            for x in 0..12 {
+                for y in 0..12 {
+                    let (slot, _) = map.take_next_tile(0.).unwrap();
+                    map.set_grid_slot(x, y, Some(slot));
+                    map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(if x <= 6 && y <= 6 {
+                        terrain
+                    } else {
+                        0
+                    });
+                }
+            }
+            world.install_map(map);
+            let id = crate::ids::ClassId::new(4);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mDomains = domain;
+            class.fields.mTerrainTypes[terrain as usize] = true;
+            world.unit_classes_mut().insert(id, class);
+            let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+            let order = EeUnitsLocationGoal { location: [6.5, 6.5, 0.], ..Default::default() };
+            world.goals_mut().set_kind_state(goal.to_raw(), crate::world::goal::GoalKind::Location(order));
+            let mut ship = Box::new(crate::world::Unit::new(true));
+            ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            ship.unit.mUnitClass = Some(id);
+            ship.complex.mGoalState = Some(goal);
+            ship.complex.mActiveGroup = Some(world.groups_mut().alloc(Default::default()));
+            let (_, handle) = world.units_mut().insert(ship, true);
+            assert_eq!(path_budget(&world, handle, [(6, 4), (6, 6)]), 96);
+            assert_eq!(path_budget(&world, handle, [(6, 2), (6, 6)]), 1500);
+            assert_eq!(path_budget(&world, handle, [(5, 4), (5, 6)]), 750);
+            world.map_mut().unwrap().tile_mut(6, 7).unwrap().set_terrain_type(terrain);
+            assert_eq!(path_budget(&world, handle, [(6, 4), (6, 6)]), 750);
+        }
     }
 
     #[test]
