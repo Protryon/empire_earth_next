@@ -14,6 +14,7 @@ MODES = ("solo", "group", "formation")
 
 def launch(args, out):
     src = (HERE / "pathfinding/classic_lua/main.lua").read_text()
+    seconds = 120 * (args.distance // 32)
     overlays = []
     for mode in MODES:
         overlay = out / mode
@@ -21,10 +22,10 @@ def launch(args, out):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(src)
         (overlay / "path_fixture.lua").write_text(
-            f'return {{mode = "{mode}", distance = {args.distance}}}\n'
+            f'return {{mode = "{mode}", distance = {args.distance}, seconds = {seconds}}}\n'
         )
         overlays.append(str(overlay))
-    (out / "citizens.txt").write_text(str(args.citizens))
+    (out / "fixture.json").write_text(json.dumps(dict(citizens=args.citizens, seconds=seconds, distance=args.distance)))
     subprocess.run([
         sys.executable, "-I", str(HERE / "sim_bench.py"), "--name", args.name,
         "--data", args.data, "--exe", str(Path(args.exe).resolve()),
@@ -32,7 +33,7 @@ def launch(args, out):
         "--maps", args.map, "--sizes", args.size, "--difficulty", "Hard", "--cheats", "none",
         "--sim-arg=--lobby", f"--sim-arg=127={args.citizens}",
         "--sim-arg=--lobby", f"--sim-arg=128={args.citizens}",
-        "--game-seconds", "130", "--env-vary", "EE_AI_SCRIPTS=" + ",".join(overlays),
+        "--game-seconds", str(seconds + 10), "--env-vary", "EE_AI_SCRIPTS=" + ",".join(overlays),
     ], check=True)
 
 
@@ -85,11 +86,11 @@ def measure(goal, frames):
                 split_final=split_since is not None)
 
 
-def read_seat(lines, mode, citizens):
+def read_seat(lines, mode, citizens, seconds=120):
     if lines == ["skip"]:
         return None
-    if len(lines) != 122:
-        raise ValueError(f"expected one order and 121 samples, got {len(lines)} records")
+    if len(lines) != seconds + 2:
+        raise ValueError(f"expected one order and {seconds + 1} samples, got {len(lines)} records")
     kind, actual, x, y, count, result, sent = lines[0].split()
     size = 1 if mode == "solo" else citizens
     if (kind, actual, int(count), result, int(sent)) != ("order", mode, size, "ok", size):
@@ -108,7 +109,7 @@ def read_seat(lines, mode, citizens):
 
 
 def analyze(out):
-    citizens = int((out / "citizens.txt").read_text())
+    config = json.loads((out / "fixture.json").read_text())
     trials = {}
     for run in json.loads((out / "results.json").read_text())["runs"]:
         if run["rc"] or run["lua_errors"] or run["report"]["outcome"] != "time-cap":
@@ -121,7 +122,7 @@ def analyze(out):
             trial = trials.setdefault(key, {})
             if mode in trial:
                 raise ValueError(f"duplicate {key} {mode}")
-            trial[mode] = read_seat([line for p, line in records if p == seat], mode, citizens)
+            trial[mode] = read_seat([line for p, line in records if p == seat], mode, config["citizens"], config["seconds"])
     skipped = []
     for key, trial in trials.items():
         if set(trial) != set(MODES):

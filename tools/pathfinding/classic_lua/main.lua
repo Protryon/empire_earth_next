@@ -51,7 +51,7 @@ function M.step(view, memory)
         line = line .. string.format(" %d:%d:%d", id, u and u.x or -1, u and u.y or -1)
     end
     print(line)
-    if view.time - memory.start >= 120000 then memory.done = true end
+    if view.time - memory.start >= config.seconds * 1000 then memory.done = true end
     return {}
 end
 
