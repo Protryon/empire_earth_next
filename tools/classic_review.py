@@ -47,13 +47,13 @@ def decisive_winner(report):
     raise ValueError(f'unresolved result {report["outcome"]} {report["winners"]}')
 
 
-def extract(folder, run):
+def extract(folder, run, engine="classic_lua"):
     report = run["report"]
     if run["rc"] or run["lua_errors"]:
         raise ValueError(run["id"])
     trace = folder / "runs" / (run["id"] + ".trace.txt")
     starts = ai_scorecard.start_fields(trace)
-    seats = [p for p, fields in starts.items() if fields["engine"] == "classic_lua"]
+    seats = [p for p, fields in starts.items() if fields["engine"] == engine]
     if len(seats) != 1 or len(starts) != 2:
         raise ValueError(f'expected one Classic and one opponent in {run["id"]}')
     seat = seats[0]
@@ -66,7 +66,7 @@ def extract(folder, run):
     opponent_name = starts[str(opponent["index"])]["engine"]
     winner = decisive_winner(report)
     mixed = ai_scorecard.mixed_share(classic, opponent)
-    row = dict(map=run["map"], size=run["size"], seed=run["seed"], seat=int(seat),
+    row = dict(engine=engine, map=run["map"], size=run["size"], seed=run["seed"], seat=int(seat),
                opponent=opponent_name, outcome=report["outcome"],
                citizens_lost=ai_scorecard.losses(trace).get(seat, (0, 0))[1],
                winner=winner, mixed=mixed, score=mixed if winner is None else float(winner == int(seat)),

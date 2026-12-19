@@ -29,8 +29,8 @@ def milestones(times, events):
     return AGES[start], result
 
 
-def read_game(folder, run):
-    row, _ = classic_review.extract(folder, run)
+def read_game(folder, run, engine="classic_lua"):
+    row, _ = classic_review.extract(folder, run, engine)
     seat = row["seat"]
     trace = folder / "runs" / (run["id"] + ".trace.txt")
     events = []
