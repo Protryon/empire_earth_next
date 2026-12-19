@@ -123,11 +123,13 @@ fn write_header(
     let lobby = crate::gamecpp::records::lobby_options_ptr(&sim_world.shared);
     let o = crate::gamecpp::records::lobby_options(&sim_world.shared);
     l.write(&format!(
-        "EE-GAME 0 p0 start map={} size={} difficulty={} players={}\n",
+        "EE-GAME 0 p0 start map={} size={} difficulty={} players={} seed={} local={}\n",
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
         o.mMapSize,
         o.mDifficulty,
-        world.num_players() as u32
+        world.num_players() as u32,
+        sim_world.ai_game_seed(),
+        world.current_player_index()
     ));
     l.state.civ = vec![String::new(); EE_GAME_LOG_MAX_PLAYERS];
     for i in 1..world.num_players() as usize {
@@ -234,6 +236,26 @@ pub fn count(
     }
 }
 
+/// A unit class's value in a sample: the cost of the player's tech node of the class's technology, every resource.
+pub fn unit_value(player: u64, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {
+    let tree = crate::tech_tree::objects::player_tree(player as usize, sim_world);
+    let node = if tree != 0 { crate::tech_tree::objects::get(tree, technology, sim_world) } else { None };
+    let mut value: i32 = 0;
+    if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
+        for r in 2..=6 {
+            // kResourceFood .. kResourceIron
+            value = value.wrapping_add(crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
+                node,
+                r as i32,
+                unit_type as i32,
+                1.0,
+                sim_world,
+            ));
+        }
+    }
+    value
+}
+
 fn sample(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     l: &mut Writer<'_>,
@@ -251,6 +273,8 @@ fn sample(
             l.state.civ[i] = civ;
         }
         let mut c = Counts::default();
+        let mut strength = 0i32;
+        let mut classes = std::collections::BTreeMap::<(i32, u32), i32>::new();
         crate::gamecpp::records::visit_player_units(
             &p,
             |world, u| {
@@ -259,6 +283,17 @@ fn sample(
                     return;
                 }
                 let Some(kind) = Kind::of(&u) else { return };
+                if kind.counted() {
+                    if let Some(class) = u.class() {
+                        *classes.entry((class.technology() as i32, class.unit_type() as u32)).or_default() += 1;
+                    }
+                    if !kind.citizen() && !kind.building() {
+                        if let Some(stats) = u.stats() {
+                            let power = u.hit_points() as f32 * stats.upgrade().fields.mAttack;
+                            strength = strength.wrapping_add(ee_sim::units::player::trunc_long(power));
+                        }
+                    }
+                }
                 let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
                 let goal = x.active_goal_handle();
                 let goal_kind = x.active_goal().map(|g| g.0);
@@ -269,13 +304,18 @@ fn sample(
             },
             sim_world,
         );
+        // Price each living class once, after releasing the arena walk.
+        let value = classes.into_iter().fold(0i32, |total, ((tech, class), n)| {
+            total.wrapping_add(n.wrapping_mul(unit_value(p.handle(), tech, class, sim_world)))
+        });
+        let result = p.player().saved.mGameResult;
         let s: [i32; 7] = p.player().saved.mResourceCaps;
         let population: i32 = p.player().saved.mPopulationCount;
         let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.take(i);
         let g = c.gather;
         l.write(&format!(
             "EE-GAME {time} p{i} sample epoch={} pop={population} citizens={} boats={} idle={} gather={}/{}/{}/{}/{} build={} army={} \
-             buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{}\n",
+             buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{} value={value} strength={strength} result={result}\n",
             epoch,
             c.citizens,
             c.boats,
@@ -369,13 +409,23 @@ fn chat_text(bytes: &[u8]) -> String {
 
 /// Record an in-game chat message as a single line.
 pub fn ee_game_log_chat(shared: &ee_sim::world::game_hooks::SharedWorld, player: u32, bytes: &[u8]) {
+    message(shared, player, "chat", bytes);
+}
+
+/// Local notes bypass cheats, the chat packet and scenario chat triggers.
+pub(crate) fn playtest_note(world: &ee_sim::World, bytes: &[u8]) {
+    let player = WorldView::from_world(world).map_or(0, |view| view.current_player_index().max(0) as u32);
+    message(&world.shared, player, "note", bytes);
+}
+
+fn message(shared: &ee_sim::world::game_hooks::SharedWorld, player: u32, kind: &str, bytes: &[u8]) {
     let mut l = shared.log.writer();
     if !l.is_open() {
         return;
     }
     let text = chat_text(bytes);
     let time = crate::gamecpp::records::PhysicsStatus::sample(&shared.clock).game_ms as u32;
-    l.write(&format!("EE-GAME {time} p{player} chat text={text}\n"));
+    l.write(&format!("EE-GAME {time} p{player} {kind} text={text}\n"));
 }
 
 #[cfg(test)]

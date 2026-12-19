@@ -1,7 +1,7 @@
 """Summarise a game log (ee/EEGameLog.h: <data root>/Logs/game-*.log, written by every game unless config.yaml's
 debug: game_log is false), for the human and the computer players alike.
 
-  python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT]
+  python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT] [--around SECONDS]
 
 With no LOG, the newest log under --data's Logs (default: data/, then build/boot/windowed_f) is read. Per player: who
 it is (human or computer, the AI's personality, cheats and engine), the minute it reached every epoch, and a timeline every
@@ -30,7 +30,7 @@ def color_names(roots):
         f = pathlib.Path(r) / "Data" / "db" / "dbcolortable.csv"
         if f.exists():
             names = {}
-            for line in open(f, encoding="utf-8", errors="replace"):
+            for line in path_lines(f):
                 parts = line.rstrip("\n").split(",")
                 if parts and parts[0].isdigit() and len(parts) > 2:
                     label = parts[2]
@@ -48,10 +48,37 @@ def five(text):
     return [int(v) for v in text.split("/")]
 
 
-def read(path):
+def clock(ms):
+    minutes, rest = divmod(ms, 60000)
+    return f"{minutes:02d}:{rest // 1000:02d}.{rest % 1000:03d}"
+
+
+def nearby(path, markers, seconds):
+    """Include each event once even where several note windows overlap."""
+    from bisect import bisect_left
+    times = sorted(t for t, _, _ in markers)
+    if not times:
+        return
+    radius = seconds * 1000
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            match = re.match(r"EE-(?:GAME|AI) (\d+) p\d+ ", line)
+            if match:
+                t = int(match[1])
+                i = bisect_left(times, t - radius)
+                if i < len(times) and times[i] <= t + radius:
+                    yield line.rstrip("\r\n")
+
+
+def path_lines(path):
+    with open(path, encoding="utf-8", errors="replace") as stream:
+        yield from stream
+
+
+def read(path, notes=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
-    for line in open(path, encoding="utf-8", errors="replace"):
+    for line in path_lines(path):
         if line.startswith("EE-AI "):
             ai_lines += 1
             continue
@@ -61,6 +88,8 @@ def read(path):
         t, p, ev, rest = int(m[1]), int(m[2]), m[3], m[4]
         if ev == "chat":
             chats.append((t, p, rest[5:] if rest.startswith("text=") else rest))
+        elif ev == "note" and notes is not None:
+            notes.append((t, p, rest.removeprefix("text=")))
         elif ev == "start":
             head = kv(rest)
         elif ev == "player":
@@ -83,7 +112,11 @@ def main():
     ap.add_argument("--every", type=float, default=2.0)
     ap.add_argument("--data", type=pathlib.Path)
     ap.add_argument("--json", type=pathlib.Path)
+    ap.add_argument("--around", type=int, metavar="SECONDS",
+                    help="include raw AI decisions, orders and samples around chats and local notes")
     a = ap.parse_args()
+    if a.every <= 0 or (a.around is not None and a.around < 0):
+        ap.error("--every must be positive and --around must be nonnegative")
     logs = a.log
     if not logs:
         roots = [a.data] if a.data else [ROOT / "build" / "data-root", ROOT / "build" / "boot" / "windowed_f"]
@@ -94,16 +127,23 @@ def main():
     out = []
     colors = color_names([a.data or ROOT / "build" / "data-root", ROOT / "build" / "open_data" / "tree"])
     for path in logs:
-        head, players, samples, epochs, end, ai_lines, chats = read(path)
+        notes = []
+        head, players, samples, epochs, end, ai_lines, chats = read(path, notes)
         last = max((s[-1][0] for s in samples.values() if s), default=0)
         print(f"== {path.name}: map {head.get('map', '?')} size {head.get('size', '?')} difficulty {head.get('difficulty', '?')}, "
               f"{last / 60000:.1f} game minutes{'' if end is not None else ' (no end line: the game was still running or crashed)'}"
               f", {ai_lines} AI trace lines")
-        record = dict(log=str(path), head=head, players={}, chat=[dict(min=round(t / 60000, 1), player=p, text=x) for t, p, x in chats])
-        if chats:
-            print("\nchat (notes):")
-            for t, p, x in chats:
-                print(f"  {t / 60000:6.1f}m p{p}: {x}")
+        record = dict(log=str(path), head=head, players={}, ai_lines=ai_lines)
+        for kind, entries in (("chat", chats), ("notes", notes)):
+            record[kind] = [dict(ms=t, min=round(t / 60000, 1), player=p, text=x) for t, p, x in entries]
+            if entries:
+                print(f"\n{kind}")
+                for t, p, x in entries:
+                    print(f"  {clock(t)} p{p}  {x}")
+        if a.around is not None:
+            record["context"] = list(nearby(path, chats + notes, a.around))
+            for line in record["context"]:
+                print(line)
         for p in sorted(samples):
             info = players.get(p, {})
             who = info.get("kind", "?")
@@ -132,7 +172,7 @@ def main():
                     print(f"  {t / 60000:4.0f} {s['epoch']:>2} {s['citizens']:>4} {s.get('boats', '-'):>4} {s['idle']:>4}  {g:<17} {s['build']:>4} {s['army']:>5} "
                           f"{s['buildings']:>5} {s['towers']:>3}  {s['stock']:<26} {'/'.join(map(str, inc)):<21} "
                           f"{'/'.join(map(str, lost))} {by[0]}/{by[1]}")
-                    rows.append({**s, "min": round(t / 60000, 1), "income_per_min": inc, "lost": list(lost), "lost_by": list(by)})
+                    rows.append({**s, "ms": t, "min": round(t / 60000, 1), "income_per_min": inc, "lost": list(lost), "lost_by": list(by)})
                     window.clear()
                     lost, by = [0, 0, 0], [0, 0, 0]
                     next_t = (t // step + 1) * step

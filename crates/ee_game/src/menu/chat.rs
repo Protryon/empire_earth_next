@@ -232,7 +232,9 @@ pub fn dispatch<H: ChatHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_
         }
         EE_SCREENS_CH_SEND => {
             let text = h.text(ChatText::Input, sim_world);
-            if !text.is_empty() {
+            if let Some(note) = text.strip_prefix(b"/note ") {
+                crate::game_log::playtest_note(sim_world, note);
+            } else if !text.is_empty() {
                 if h.call(ChatOp::Cheats, sim_world) != 0 {
                     h.put_text(ChatOutput::Cheat, &text, sim_world);
                 }

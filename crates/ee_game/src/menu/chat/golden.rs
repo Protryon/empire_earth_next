@@ -269,3 +269,23 @@ fn golden_chat() {
     }
     assert_eq!(kinds.len(), 15);
 }
+
+#[test]
+fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
+    use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+    let mut world = ee_sim::World::new();
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12345, ..Default::default() });
+    let path = std::env::temp_dir().join(format!("ee-local-note-{}.log", std::process::id()));
+    world.shared.log.writer().open(std::fs::File::create_new(&path).unwrap());
+    let mut host =
+        World { edit: "/note p2 raid → mills\ncheck".as_bytes().to_vec(), cheats: true, ..Default::default() };
+    dispatch(&mut host, EE_SCREENS_CH_SEND, &mut world);
+    let line = std::fs::read_to_string(&path).unwrap();
+    world.shared.log.writer().close();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(line, "EE-GAME 12345 p0 note text=p2 raid → mills check\n");
+    assert!(host.out.iter().all(|s| !s.contains("raid")));
+    host.edit = b"normal chat".to_vec();
+    dispatch(&mut host, EE_SCREENS_CH_SEND, &mut world);
+    assert!(host.out.iter().any(|s| s.contains("local 125 255 'normal chat'")));
+}

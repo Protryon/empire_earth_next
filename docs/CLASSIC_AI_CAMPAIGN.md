@@ -2,6 +2,19 @@
 
 **Classic versus Classic is the primary benchmark.** Compare a frozen incumbent with one change in a single game. Swap computer seats and average within each seed. Focus on Bronze and later play. Evaluate the ability to protect a productive economy, commit forces to a target, reinforce or defend and convert an advantage into a win. Epoch time is a diagnostic of spending and readiness.
 
+## Human playtests
+
+The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
+
+- Send normal in-game chat to record the message with its sender and game time. Normal chat still goes to the selected recipients.
+- For a local annotation in the in-game chat input, type `/note p2 left its gold mine undefended` and press Enter. The lowercase prefix plus a space writes a note immediately. It bypasses chat delivery, cheat parsing and scenario chat triggers. It has no chat echo. Logging must be enabled for the note to persist. This shortcut applies only to the in-game chat input, never the lobby.
+- The log includes player slots, AI engine, personality, cheats, map seed, civilization changes, epoch times, orders, selections, AI trace lines and 30-second samples. Samples cover population, worker assignments, stock, income, losses, buildings, army, strength, class value and current game result. Use value plus stock for the economy comparison. Time is simulation time in milliseconds. The file includes chat and local notes, so review it before sharing.
+- Read the latest game under the default development data root or pass a path. The context option prints the raw events around every chat and note. Overlapping windows include each line once.
+
+```sh
+python3 -I tools/game_log.py --around 30 --every 0.5 --json build/playtest.json
+```
+
 ## Primary benchmark from a played opening
 
 Start 16 Classic mirrors from Prehistoric on Hard Small Continental with no cheat sets. The default development seeds are 16 through 31. Save on the first communications tick where either computer has completed Copper. Waiting for both can skip the leader's Bronze decision. Keep the lagging player's Stone economy intact. A candidate must preserve opening behavior until **its own** player reaches Copper and accept the saved Classic Lua memory layout.

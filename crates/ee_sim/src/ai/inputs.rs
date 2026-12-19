@@ -44,6 +44,11 @@ pub struct Inputs {
 }
 
 impl crate::World {
+    /// Map seed supplied to the AI, including games restored from disk.
+    pub fn ai_game_seed(&self) -> u32 {
+        self.ai_game_seed
+    }
+
     /// Install the map seed at match setup, including saved games and editor
     /// tests. A restored Lua VM loads its modules before restoring memory.
     pub fn set_ai_seed(&mut self, seed: u32) {
