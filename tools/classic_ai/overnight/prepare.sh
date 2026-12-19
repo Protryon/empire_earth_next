@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# From the checkout root, create an overlay for copper.py --candidate DIR/classic_lua.
+set -euo pipefail
+out=${1:?supply a fresh relative directory}
+shift
+if [[ $# == 0 || "$out" == /* || -e "$out" ]]; then
+    echo 'Expected a fresh relative directory and one or more policies' >&2
+    exit 2
+fi
+patches=tools/classic_ai
+mkdir -p "$out/classic_lua"
+apply_policy() {
+    local patch=$1 module
+    module=$(awk '/^--- a\/classic_lua\// {sub(/^a\//, "", $2); print $2; exit}' "$patch")
+    if [[ ! -e "$out/$module" ]]; then
+        cp "data/ai/$module" "$out/$module"
+    fi
+    git apply --directory="$out" "$patch"
+}
+for policy in "$@"; do
+    case "$policy" in
+        solo40|solo50|cover)
+            for part in guard screen press; do
+                apply_policy "$patches/hospital_$part.patch"
+            done
+            sed -i 's/^M.intercept = false/M.intercept = true/;s/^M.escort = true/M.escort = false/' "$out/classic_lua/army.lua"
+            if [[ "$policy" != solo40 ]]; then
+                apply_policy "$patches/hospital_early.patch"
+            fi
+            if [[ "$policy" == cover ]]; then
+                apply_policy "$patches/overnight/cover.patch"
+            fi
+            ;;
+        shortage|drops|budget|reserve|flank)
+            apply_policy "$patches/overnight/$policy.patch"
+            ;;
+        *) echo "Unknown policy $policy" >&2; exit 2 ;;
+    esac
+done

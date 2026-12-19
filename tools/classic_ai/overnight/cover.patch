@@ -1,0 +1,27 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4491,5 +4491,23 @@
+                 if hp and mx and hp > 0 and hp * 100 <= mx * 50 and not G.committed[id] then
+                     local u = ai.unit(id)
+-                    if eligible(u) and not defending(g, u, id, hp * 100 > mx * 40) then
++                    local early = hp * 100 > mx * 40
++                    local covered = not early
++                    if early and eligible(u) then
++                        local allies = ai.get(g.units, {"x", "y", "hp", "hp_max", "inside", "attack"})
++                        local ready = 0
++                        for j, ally in ipairs(g.units) do
++                            if ally ~= id and not G.committed[ally] and not allies.inside[j]
++                                and (allies.attack[j] or 0) > 0 and allies.hp[j] and allies.hp_max[j]
++                                and allies.hp[j] * 2 > allies.hp_max[j]
++                                and d2(u.x, u.y, allies.x[j], allies.y[j]) <= 100 then
++                                ready = ready + 1
++                            end
++                        end
++                        local foes = #ai.seen{enemy=true, armed=true, near={u.x, u.y, 12}, limit=ready + 1}
++                        covered = ready >= 3 and ready >= foes
++                        print(string.format("classic_lua trial.cover id=%d ready=%d foes=%d allow=%d",
++                            id, ready, foes, covered and 1 or 0))
++                    end
++                    if covered and eligible(u) and not defending(g, u, id, early) then
+                         local site, best = nil, 60 * 60 + 1
+                         for _, sid in ipairs(sites) do
