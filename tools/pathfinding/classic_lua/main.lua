@@ -8,17 +8,10 @@ function M.init(view, memory)
 end
 
 -- ai.reach accepts nearby land, even at the edge of a body of water.
--- In exact mode require the actual region of each tile as well.
+-- The separate solo run tests actual arrival at the selected destination.
 local function connected(u, x, y)
-    local land = ai.tile(u.x, u.y).continent
     for dx = -2, 2 do
         for dy = -2, 2 do
-            if config.exact then
-                local tile = ai.tile(x + dx, y + dy)
-                if not tile or not land or land == 0 or tile.continent ~= land then
-                    return false
-                end
-            end
             if not ai.reach(u.x, u.y, x + dx, y + dy) then
                 return false
             end

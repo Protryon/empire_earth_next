@@ -21,7 +21,7 @@ def launch(args, out):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(src)
         (overlay / "path_fixture.lua").write_text(
-            f'return {{mode = "{mode}", distance = {args.distance}, exact = {str(args.exact).lower()}}}\n'
+            f'return {{mode = "{mode}", distance = {args.distance}}}\n'
         )
         overlays.append(str(overlay))
     (out / "citizens.txt").write_text(str(args.citizens))
@@ -142,6 +142,8 @@ def analyze(out):
         summary[mode] = dict(
             orders=len(rows), units=sum(len(r["start"]) for r in rows),
             missed=sum(len(r["missed"]) for r in rows), outside_final=sum(len(r["outside_final"]) for r in rows),
+            missed_with_solo_arrival=sum(len(v[mode]["missed"]) for v in trials.values()
+                                         if v["solo"] and not v["solo"]["missed"]),
             far_final=sum(len(r["far_final"]) for r in rows),
             intact=sum(r["intact_s"] is not None for r in rows), stalled=sum(len(r["stalled"]) for r in rows),
             split=sum(r["longest_split_s"] >= 5 for r in rows), split_final=sum(r["split_final"] for r in rows))
@@ -154,7 +156,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", required=True)
     parser.add_argument("--distance", type=int, default=32, choices=(32, 64, 96))
-    parser.add_argument("--exact", action="store_true", help="require the target footprint on the same landmass")
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--exe", default="build/rust/release/ee-sim")
     parser.add_argument("--seeds", default="2-9")
