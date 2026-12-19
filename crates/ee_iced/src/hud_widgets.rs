@@ -107,7 +107,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
         // tile span `w = rect_w / across`, stride `w + 1.0`, each tile's `[x, x + w]` rounded to nearest inclusive
         // pixel (`+ 1.0` exclusive). Single-tile sprites (`across == 1.0`, `down == 1.0`) fill `bounds` directly.
         if (self.across - 1.0).abs() < 1e-4 && (self.down - 1.0).abs() < 1e-4 {
-            let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(false);
+            let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true);
             renderer.draw_image(picture, bounds, clip);
             return;
         }
@@ -135,7 +135,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
                     continue;
                 }
                 let tile_rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-                let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(false);
+                let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true);
                 renderer.draw_image(picture, tile_rect, clip);
             }
         }
@@ -484,13 +484,13 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
 
         if let Some(underlay) = &self.underlay {
             // `EEButtonObject` sets `MinFilterMode = 0, MagFilterMode = 0` (`db_media.rs`): point-sampled icons.
-            let picture = image::Image::new(underlay.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+            let picture = image::Image::new(underlay.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
             renderer.draw_image(picture, bounds, clip);
             if self.disabled {
                 if let Some(dither) = &self.dither {
                     renderer.with_layer(clip, |renderer| {
                         let dp =
-                            image::Image::new(dither.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                            image::Image::new(dither.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                         renderer.draw_image(dp, bounds, clip);
                     });
                 }
@@ -501,7 +501,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         if let Some(handle) = sprite {
             let picture = image::Image::new(handle.clone())
                 .filter_method(image::FilterMethod::Linear)
-                .snap(false)
+                .snap(true)
                 .opacity(opacity);
             if self.underlay.is_some() {
                 renderer.with_layer(clip, |renderer| renderer.draw_image(picture, bounds, clip));
@@ -518,7 +518,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 width: (bounds.width - inset * 2.0).max(1.0),
                 height: (bounds.height - inset * 2.0).max(1.0),
             };
-            let picture = image::Image::new(overlay.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+            let picture = image::Image::new(overlay.clone()).filter_method(image::FilterMethod::Linear).snap(true);
             renderer.draw_image(picture, inner, clip);
         }
 
@@ -1033,7 +1033,7 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
         }
         if !drew_gpu {
             if let Some(handle) = &self.image {
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
                 renderer.draw_image(picture, bounds, clip);
             }
         }
@@ -1048,7 +1048,7 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
             // Keep the overlay separate from the cached texture. Off-map portions are clipped, never stretched.
             if let Some(visible) = rect.intersection(&clip) {
                 renderer.with_layer(clip, |renderer| {
-                    renderer.draw_image(image::Image::new(flare.image.clone()).snap(false), rect, visible);
+                    renderer.draw_image(image::Image::new(flare.image.clone()).snap(true), rect, visible);
                 });
             }
         }
@@ -1215,7 +1215,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
                     width: icon_size.round() + 1.0,
                     height: icon_size.round() + 1.0,
                 };
-                let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                 renderer.draw_image(picture, icon_rect, clip);
             }
             let inset = bounds.height * 0.46;
@@ -1657,7 +1657,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
             }
             if let Some(handle) = &slot.icon {
                 let rect = Rectangle { x, y: icon_y, width: draw_w, height: icon_draw_h };
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
                 renderer.draw_image(picture, rect, clip);
             }
         }
@@ -1707,7 +1707,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
                 let frame_rect = Rectangle { x, y: bounds.y, width: draw_w, height: icon_h + 1.0 };
                 if let Some(frame) = &self.frame {
                     let picture =
-                        image::Image::new(frame.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                        image::Image::new(frame.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                     renderer.draw_image(picture, frame_rect, clip);
                 }
                 if slot.marked {

@@ -1010,3 +1010,22 @@ fn options_combos_open_dropdown_lists_and_pick_directly() {
     assert_eq!(screen.update(msgs[0].clone()), [Action::SetPlayerName("Gamma".into())]);
     assert_eq!(screen.snapshot().player_name, "Gamma");
 }
+
+#[test]
+fn fleet_backdrop_stays_native_at_1024_and_covers_widescreen_tab_body() {
+    use super::super::lobby_screens::skin::LobbyClippedImage;
+    use iced_core::{image, Rectangle};
+
+    let img = LobbyClippedImage::new(image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]), 1014.0, 600.0);
+
+    // 1024x768 tab_bg is 1006x583: stays 1:1 native 1014x600 with Nearest.
+    let (r43, f43) = img.drawn_rect(Rectangle { x: 9.0, y: 104.0, width: 1006.0, height: 583.0 });
+    assert_eq!((r43.x, r43.y, r43.width, r43.height), (9.0, 104.0, 1014.0, 600.0));
+    assert_eq!(f43, image::FilterMethod::Nearest);
+
+    // 1366x768 (16:9 widescreen) tab_bg is 1348x583: scales uniformly to cover the full width.
+    let (r169, f169) = img.drawn_rect(Rectangle { x: 9.0, y: 104.0, width: 1348.0, height: 583.0 });
+    assert!(r169.width >= 1348.0, "must cover full widescreen width: {r169:?}");
+    assert!(r169.height >= 583.0, "must cover full height: {r169:?}");
+    assert_eq!(f169, image::FilterMethod::Linear);
+}

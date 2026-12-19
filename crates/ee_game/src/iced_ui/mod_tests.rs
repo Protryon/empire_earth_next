@@ -2099,3 +2099,229 @@ fn fixture_world_events_use_the_action_for_their_screen() {
     assert_eq!(fixture_world_action(FORM_MAIN_GAME, play), None);
     assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel), None);
 }
+
+#[test]
+fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
+    use ee_iced::wgpu;
+    use iced_test::futures::futures::executor::block_on;
+
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let Ok(adapter) = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::default(),
+        force_fallback_adapter: false,
+        compatible_surface: None,
+    })) else {
+        return;
+    };
+    let Ok((device, queue)) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) else {
+        return;
+    };
+
+    let render = |phys: (u32, u32),
+                  logical: (u32, u32),
+                  bg: iced_core::Color,
+                  build: &dyn Fn(iced_core::Size) -> ee_iced::Element<'static, ()>|
+     -> Vec<u8> {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("seam_test"),
+            size: wgpu::Extent3d { width: phys.0, height: phys.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut overlay = ee_iced::Overlay::<(), u32>::new(iced_core::Font::DEFAULT, 16.0);
+        let target = ee_iced::overlay::Target {
+            adapter: &adapter,
+            device: &device,
+            queue: &queue,
+            view: &view,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            physical: phys,
+            logical,
+        };
+        let mut clipboard = iced_core::clipboard::Null;
+        overlay.frame(&target, iced_core::Point::ORIGIN, ee_iced::overlay::Backdrop::Clear(bg), &mut clipboard, |sz| {
+            vec![ee_iced::overlay::Layer { key: 1, element: build(sz), initial_focus: None }]
+        });
+        let row_bytes = (phys.0 * 4 + 255) & !255;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row_bytes) * u64::from(phys.1),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(phys.1),
+                },
+            },
+            wgpu::Extent3d { width: phys.0, height: phys.1, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(enc.finish()));
+        let slice = buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).expect("GPU readback failed");
+        rx.try_recv().expect("missing readback callback").expect("could not map rendered frame");
+        let data = slice.get_mapped_range();
+        let mut out = Vec::with_capacity((phys.0 * phys.1 * 4) as usize);
+        for y in 0..phys.1 {
+            let s = (y * row_bytes) as usize;
+            out.extend_from_slice(&data[s..s + (phys.0 * 4) as usize]);
+        }
+        out
+    };
+
+    // 1. Main-menu 3-slice SkinnedButton across 2560x1440 (1.875x), 1920x1080 (1.40625x), and 1024x768 (1.0x):
+    // translucent fill must have neither a dropped-pixel gap nor a double-blended overlap at slice boundaries.
+    let btn_tex = ee_iced::Rgba {
+        width: 256,
+        height: 170,
+        pixels: vec![0, 0, 0, 140].into_iter().cycle().take(256 * 170 * 4).collect(),
+    };
+    let skin = ee_iced::ButtonSkin {
+        normal: ee_iced::skin::Slices::cut(&btn_tex, 84..147, 0..84),
+        pressed: ee_iced::skin::Slices::cut(&btn_tex, 84..147, 85..169),
+        font: iced_core::Font::DEFAULT,
+        text_size: 20.0,
+        text_color: iced_core::Color::WHITE,
+        focus_color: iced_core::Color::WHITE,
+    };
+    for (phys, logical) in [((2560, 1440), (1366, 768)), ((1920, 1080), (1366, 768)), ((1024, 768), (1024, 768))] {
+        let px = render(phys, logical, iced_core::Color::from_rgb8(200, 130, 80), &|size| {
+            let r = theme::scale_rect([312.0, 328.0, 712.0, 412.0], size);
+            let btn = ee_iced::SkinnedButton::new(skin.clone(), "b", "");
+            theme::place(btn, r.x, r.y, iced_core::Length::Fixed(r.width), iced_core::Length::Fixed(r.height))
+        });
+        let scale = phys.1 as f32 / logical.1 as f32;
+        let r =
+            theme::scale_rect([312.0, 328.0, 712.0, 412.0], iced_core::Size::new(logical.0 as f32, logical.1 as f32));
+        let y = ((r.y + r.height * 0.5) * scale).round() as u32;
+        let x0 = (r.x.round() * scale).ceil() as u32 + 2;
+        let x1 = ((r.x + r.width).round() * scale).floor() as u32 - 2;
+        let base_i = ((y * phys.0 + x0) * 4) as usize;
+        let base_rgb = (px[base_i + 2], px[base_i + 1], px[base_i]);
+        assert_ne!(base_rgb, (200, 130, 80), "button must darken the background at {phys:?}");
+        for x in x0..x1 {
+            let i = ((y * phys.0 + x) * 4) as usize;
+            let rgb = (px[i + 2], px[i + 1], px[i]);
+            assert_eq!(rgb, base_rgb, "SkinnedButton seam at {phys:?} x={x} y={y}: got {rgb:?}, expected {base_rgb:?}");
+        }
+    }
+
+    // 2. LobbyTiledBg (100x100 tiles) and LobbyNineSlice (tiled interior) at 2560x1440 (1.875x) and 1920x1080 (1.40625x).
+    let marble = ee_iced::Rgba {
+        width: 100,
+        height: 100,
+        pixels: vec![210, 200, 185, 255].into_iter().cycle().take(100 * 100 * 4).collect(),
+    };
+    let marble_handle = marble.handle();
+    let dlg_tex = ee_iced::Rgba {
+        width: 292,
+        height: 296,
+        pixels: vec![26, 34, 56, 255].into_iter().cycle().take(292 * 296 * 4).collect(),
+    };
+    let ns = lobby_screens::skin::LobbyNineSlice::cut_tiled(&dlg_tex, [18, 22, 18, 18], false, true, true);
+    for phys in [(2560, 1440), (1920, 1080)] {
+        let px_bg = render(phys, (1366, 768), iced_core::Color::from_rgb8(255, 0, 255), &|_| {
+            lobby_screens::skin::LobbyTiledBg::new(marble_handle.clone(), 100.0, 100.0).into()
+        });
+        for x in 0..phys.0 {
+            let i = ((30 * phys.0 + x) * 4) as usize;
+            assert_eq!((px_bg[i + 2], px_bg[i + 1], px_bg[i]), (210, 200, 185), "LobbyTiledBg seam at {phys:?} x={x}");
+        }
+        let px_dlg = render(phys, (1366, 768), iced_core::Color::from_rgb8(255, 0, 255), &|size| {
+            let w = 420.0;
+            let h = 250.0;
+            let x = ((size.width - w) * 0.5).round();
+            let y = ((size.height - h) * 0.5).round();
+            theme::place(
+                lobby_screens::skin::NineSlicePanel::new(ns.clone(), 1.0, 1.0),
+                x,
+                y,
+                iced_core::Length::Fixed(w),
+                iced_core::Length::Fixed(h),
+            )
+        });
+        let scale = phys.1 as f32 / 768.0;
+        let dx0 = (473.0 * scale).ceil() as u32 + 2;
+        let dx1 = (893.0 * scale).floor() as u32 - 2;
+        let dy0 = (259.0 * scale).ceil() as u32 + 2;
+        let dy1 = (509.0 * scale).floor() as u32 - 2;
+        let mid_y = (dy0 + dy1) / 2;
+        let mid_x = (dx0 + dx1) / 2;
+        for x in dx0..dx1 {
+            let i = ((mid_y * phys.0 + x) * 4) as usize;
+            assert_eq!(
+                (px_dlg[i + 2], px_dlg[i + 1], px_dlg[i]),
+                (26, 34, 56),
+                "LobbyNineSlice vert seam at {phys:?} x={x}"
+            );
+        }
+        for y in dy0..dy1 {
+            let i = ((y * phys.0 + mid_x) * 4) as usize;
+            assert_eq!(
+                (px_dlg[i + 2], px_dlg[i + 1], px_dlg[i]),
+                (26, 34, 56),
+                "LobbyNineSlice horiz seam at {phys:?} y={y}"
+            );
+        }
+    }
+
+    // 3. HUD TiledSprite (BG_RESOURCE_BAR and BG_UNIT_INFO_TRANSLUCENT) at 2560x1440 (logical 2048x1152, 1.25x).
+    let tile_tex = ee_iced::Rgba {
+        width: 88,
+        height: 70,
+        pixels: vec![120, 120, 115, 255].into_iter().cycle().take(88 * 70 * 4).collect(),
+    };
+    let tile_handle = tile_tex.handle();
+    let px_hud = render((2560, 1440), (2048, 1152), iced_core::Color::from_rgb8(255, 0, 255), &|size| {
+        let r1 = theme::scale_frac_rect([0.175, 0.90416664, 0.825625, 0.94166666], size);
+        let r2 = theme::scale_frac_rect([0.0, 0.7208, 0.17, 0.9417], size);
+        iced_widget::Stack::new()
+            .push(theme::place(
+                ee_iced::TiledSprite::tiled(tile_handle.clone(), 6.1597633, 1.0),
+                r1.x,
+                r1.y,
+                iced_core::Length::Fixed(r1.width),
+                iced_core::Length::Fixed(r1.height),
+            ))
+            .push(theme::place(
+                ee_iced::TiledSprite::tiled(tile_handle.clone(), 3.0909, 3.7857),
+                r2.x,
+                r2.y,
+                iced_core::Length::Fixed(r2.width),
+                iced_core::Length::Fixed(r2.height),
+            ))
+            .width(iced_core::Length::Fill)
+            .height(iced_core::Length::Fill)
+            .into()
+    });
+    for x in 460u32..2100 {
+        let i = ((1325 * 2560 + x) * 4) as usize;
+        assert_eq!((px_hud[i + 2], px_hud[i + 1], px_hud[i]), (120, 120, 115), "HUD resource bar seam at x={x}");
+    }
+    for x in 10u32..420 {
+        let i = ((1200 * 2560 + x) * 4) as usize;
+        assert_eq!((px_hud[i + 2], px_hud[i + 1], px_hud[i]), (120, 120, 115), "HUD unit panel vert seam at x={x}");
+    }
+    for y in 1045u32..1350 {
+        let i = ((y * 2560 + 200) * 4) as usize;
+        assert_eq!((px_hud[i + 2], px_hud[i + 1], px_hud[i]), (120, 120, 115), "HUD unit panel horiz seam at y={y}");
+    }
+}

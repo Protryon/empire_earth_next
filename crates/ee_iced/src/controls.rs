@@ -157,7 +157,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedPanel {
             if rect.width > 0.0 && rect.height > 0.0 {
                 if let Some(clip) = clip_rect.intersection(&vis_vp) {
                     let picture =
-                        image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                        image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
                     renderer.with_layer(clip, |renderer| {
                         renderer.draw_image(picture, rect, clip);
                     });
@@ -434,7 +434,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedT
             width: icon_dim,
             height: icon_dim,
         };
-        let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+        let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(true);
         renderer.draw_image(picture, icon_rect, *viewport);
 
         let hover = state.hovered && self.on_press.is_some();
@@ -976,7 +976,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedSlider<'
         let (dx, dy) = if self.vertical { (across, along) } else { (along, across) };
         let thumb_rect =
             Rectangle { x: (b.x + dx).round(), y: (b.y + dy).round(), width: thumb_dim, height: thumb_dim };
-        let picture = image::Image::new(self.skin.thumb.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+        let picture = image::Image::new(self.skin.thumb.clone()).filter_method(image::FilterMethod::Linear).snap(true);
         renderer.draw_image(picture, thumb_rect, *viewport);
     }
 }
@@ -1172,7 +1172,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
         // Down arrow sprite on the right
         let arrow_rect = Rectangle { x: (b.x + box_w).round(), y: b.y.round(), width: arrow_dim, height: arrow_dim };
         let handle = if state.open { &self.skin.arrow_pressed } else { &self.skin.arrow };
-        let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+        let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
         renderer.draw_image(picture, arrow_rect, *viewport);
     }
 
