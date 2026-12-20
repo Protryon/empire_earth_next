@@ -13,6 +13,16 @@ use super::{replay::*, *};
 
 const GOLDEN: &str = include_str!("../golden_portrait.txt");
 
+/// A float's bits as the golden's x86 build would print them: x86's default NaN has the sign set (0xffc00000), arm64's
+/// does not (0x7fc00000). A NaN's sign changes no comparison or conversion the HUD makes, only these bits.
+fn x86_bits(x: f32) -> u32 {
+    if !cfg!(any(target_arch = "x86", target_arch = "x86_64")) && x.to_bits() == 0x7fc0_0000 {
+        0xffc0_0000
+    } else {
+        x.to_bits()
+    }
+}
+
 struct Op {
     op: u32,
     a: i64,
@@ -38,7 +48,7 @@ impl Replay for Trace<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
         let want = self.ops.next().unwrap_or_else(|| panic!("{}: an extra op {op} {a} {b}", self.case));
         assert_eq!((op, a, b), (want.op, want.a, want.b), "{}", self.case);
-        let bits: Vec<u32> = f.iter().map(|x| x.to_bits()).collect();
+        let bits: Vec<u32> = f.iter().map(|&x| x86_bits(x)).collect();
         assert_eq!(bits, want.before, "{}: op {op}'s floats", self.case);
         for (x, &w) in f.iter_mut().zip(&want.after) {
             *x = f32::from_bits(w);

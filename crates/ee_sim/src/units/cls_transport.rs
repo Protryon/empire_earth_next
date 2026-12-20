@@ -695,6 +695,7 @@ fn test_unload_tile<H: TransportMap + ?Sized>(
 }
 
 /// `EEUpdateBestUnloadTile`: the tile when it passes and is no further from the target than the best (0: none).
+#[allow(clippy::too_many_arguments)]
 fn update_best_unload_tile<H: TransportMap + ?Sized>(
     h: &mut H,
     t: &Un,

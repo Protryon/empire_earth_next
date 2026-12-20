@@ -91,9 +91,9 @@ fn matching_handles_are_isolated_across_combat_sessions() {
     let second = Mock::default();
     ground_create(first.session(), GOAL, [1., 2., 3.], &mut first.session.0.lock().unwrap());
     ground_create(second.session(), GOAL, [4., 5., 6.], &mut second.session.0.lock().unwrap());
-    assert_eq!(ground_of_for(first.session(), GOAL, &mut first.session.0.lock().unwrap()).target, bits([1., 2., 3.]));
+    assert_eq!(ground_of_for(first.session(), GOAL, &first.session.0.lock().unwrap()).target, bits([1., 2., 3.]));
     goal_drop(first.session(), GOAL, &mut first.session.0.lock().unwrap());
-    assert_eq!(ground_of_for(second.session(), GOAL, &mut second.session.0.lock().unwrap()).target, bits([4., 5., 6.]));
+    assert_eq!(ground_of_for(second.session(), GOAL, &second.session.0.lock().unwrap()).target, bits([4., 5., 6.]));
 }
 
 #[test]

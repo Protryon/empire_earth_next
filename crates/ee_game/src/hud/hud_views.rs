@@ -446,7 +446,7 @@ pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
         let t = &WorldScope::borrowed(sim_world, None);
         let Some(player) = current(t) else { return false };
         {
-            let world = &*sim_world;
+            let world = sim_world;
             PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
                 groups
                     .selected_units()

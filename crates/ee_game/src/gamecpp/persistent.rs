@@ -306,7 +306,8 @@ pub(super) enum ChunkKind {
 
 // The registry stores only constructors for kinds. Allocation uses the destination
 // session after we release the registry lock.
-const KINDS: &[(i64, fn() -> ChunkKind)] = &[
+type KindConstructor = (i64, fn() -> ChunkKind);
+const KINDS: &[KindConstructor] = &[
     (PS_TAG_CHECKSUM, || ChunkKind::Checksum),
     (PS_TAG_SEED, || ChunkKind::Seed),
     (PS_TAG_MAP, || ChunkKind::Object(ObjectKind::Map)),

@@ -234,7 +234,7 @@ fn gate_posts(source: u64, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3D
 fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, sim_world: &ee_sim::World) -> Option<f32> {
     let source = head(ask).unit.handle() as P;
     let height = {
-        let world = &*sim_world;
+        let world = sim_world;
         let units = world.units();
         let wall = units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
         let owner = wall.and_then(|u| u.rts.mPlayer).and_then(|id| world.player(id)).map(|p| p.raw_id());

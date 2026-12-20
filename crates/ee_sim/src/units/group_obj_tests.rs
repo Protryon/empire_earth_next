@@ -2,6 +2,10 @@
 //! the reference counts, the selection's sort, save, load and repair, the active group's fill, finish and path
 //! requests, the clusters, and the active groups' save and restore.
 
+// The mock host's methods call the world helpers through closures named for the world they take, as the game host
+// does; calling them in place keeps that shape.
+#![allow(clippy::redundant_closure_call)]
+
 use super::group_obj::*;
 use crate::astar::{
     pm::{EePathRequestRecord, RequestRecord},

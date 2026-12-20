@@ -612,6 +612,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
 
     #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     fn record(
         &mut self,
         op: crate::units::cu_records::Trace,

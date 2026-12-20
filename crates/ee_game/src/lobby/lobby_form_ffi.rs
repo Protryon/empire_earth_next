@@ -135,7 +135,7 @@ impl LobbyFormHost {
 impl LobbyHost for LobbyFormHost {
     fn epoch_titles(&self, sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         {
-            let world = &*sim_world;
+            let world = sim_world;
             world.tech().epoch_titles()
         }
     }

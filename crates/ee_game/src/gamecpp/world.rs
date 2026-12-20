@@ -1234,10 +1234,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         while i < super::state::players_len() {
             let pl = super::state::player(i) as u64;
             repair_loaded_player(owner, pl, &mut roster, sim_world);
-            if {
-                let world = &*sim_world;
-                pb::RosterRepair::needs_replacement(world, pl)
-            } {
+            if pb::RosterRepair::needs_replacement(sim_world, pl) {
                 world_replace_player(
                     owner,
                     w,

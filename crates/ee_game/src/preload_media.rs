@@ -1307,7 +1307,7 @@ mod tests {
             let world = ee_sim::World::new();
             let session = &world.shared;
             let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
-            let object = table.push(graphic_new(Box::new(Default::default())), &session.collision);
+            let object = table.push(graphic_new(Box::default()), &session.collision);
             drop(session.graphics.replace(table, |_| {}));
             session.graphics.lookup(object).unwrap().usage.set_count(1);
             session

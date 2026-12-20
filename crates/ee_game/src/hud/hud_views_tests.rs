@@ -466,7 +466,7 @@ fn hud_reads_over_the_views() {
             ee_sim::world::game_hooks::with_world(|sim_world| select_units(EE_SCREENS_SU_DRAW_LINES, c, sim_world)),
             None
         );
-        assert!(ee_sim::world::game_hooks::with_world(|sim_world| selection_takes_facing(sim_world)));
+        assert!(ee_sim::world::game_hooks::with_world(selection_takes_facing));
         assert_eq!(
             ee_sim::world::game_hooks::with_world(|sim_world| command_units(EE_SCREENS_CU_GROUP_COUNT, 0, sim_world)),
             Some(2)

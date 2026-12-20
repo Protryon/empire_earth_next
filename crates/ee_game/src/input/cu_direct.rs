@@ -80,7 +80,7 @@ pub(crate) fn cu_group_bounds(sim_world: &ee_sim::World) {
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
     ({
-        let world = &*sim_world;
+        let world = sim_world;
         let player =
             ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
         ee_sim::units::group_obj::selected_bounds(world, player, &mut out);

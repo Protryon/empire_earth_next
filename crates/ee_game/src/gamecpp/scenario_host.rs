@@ -212,10 +212,7 @@ pub(crate) fn show_dialog(
     id: ee_sim::scenario::round::DialogId,
     sim_world: &mut ee_sim::World,
 ) {
-    if {
-        let world = &mut *sim_world;
-        id.complete(world, manager)
-    } {
+    if id.complete(sim_world, manager) {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
             tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
         }

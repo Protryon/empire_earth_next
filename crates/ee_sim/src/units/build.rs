@@ -2009,7 +2009,7 @@ pub(crate) mod tests {
 
     fn build_amount(goal: u64, worker: u64, preview: bool, host: &mut World, sim_world: &mut crate::World) -> i32 {
         let mut state = get(goal, sim_world);
-        let amount = BuildAmount { worker, preview }.compute(&mut state, &mut Fixture { host: host, arena: sim_world });
+        let amount = BuildAmount { worker, preview }.compute(&mut state, &mut Fixture { host, arena: sim_world });
         put(goal, state, sim_world);
         amount
     }
@@ -2583,8 +2583,8 @@ pub(crate) mod tests {
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         assert!(evaluate(goal, worker, TRIGGER_CANNOT_AFFORD_REPAIR, &mut host, &mut session.0.lock().unwrap()));
-        assert_eq!(state(&host, goal, &mut session.0.lock().unwrap()).first_tick_amount, 8);
-        assert!(!state(&host, goal, &mut session.0.lock().unwrap()).worker_counted);
+        assert_eq!(state(&host, goal, &session.0.lock().unwrap()).first_tick_amount, 8);
+        assert!(!state(&host, goal, &session.0.lock().unwrap()).worker_counted);
         host.world_owner().update(|world| {
             world.units_mut().get_mut(id).unwrap().complex.mNumBuilders = 0;
         });
@@ -2592,7 +2592,7 @@ pub(crate) mod tests {
         assert_eq!((tick.target, tick.outer, tick.max), (target, outer, 400));
         let credit = tick.work.unwrap();
         assert_eq!((credit.amount, credit.payer, credit.repair), (8, None, true));
-        assert!(state(&host, goal, &mut session.0.lock().unwrap()).worker_counted);
+        assert!(state(&host, goal, &session.0.lock().unwrap()).worker_counted);
         work(goal, worker, &mut host, &mut session.0.lock().unwrap());
         host.world_owner().inspect(|world| {
             assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);

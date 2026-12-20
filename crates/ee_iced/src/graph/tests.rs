@@ -13,8 +13,15 @@ use super::*;
 const GOLDEN: &str = include_str!("golden_graph.txt");
 const FONT_HEIGHTS: [i32; 3] = [8, 12, 23];
 
+/// A float's bits as the golden's x86 build printed them: x86's default NaN has the sign set (0xffc00000), arm64's
+/// does not (0x7fc00000). A NaN's sign changes nothing the graph draws, only these bits.
 fn h(v: f32) -> String {
-    format!("{:08x}", v.to_bits())
+    let bits = if !cfg!(any(target_arch = "x86", target_arch = "x86_64")) && v.to_bits() == 0x7fc0_0000 {
+        0xffc0_0000
+    } else {
+        v.to_bits()
+    };
+    format!("{bits:08x}")
 }
 
 fn fx(s: &str) -> f32 {

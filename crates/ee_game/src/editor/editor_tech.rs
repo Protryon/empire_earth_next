@@ -71,7 +71,8 @@ pub(crate) fn sepx(
             if op == EE_SCREENS_SEPX_CITIZENS {
                 f[0] = 0.;
             }
-            (|world: &ee_sim::World| {
+            {
+                let world: &ee_sim::World = sim_world;
                 with_player_in(world, slot, |player| match op {
                     EE_SCREENS_SEPX_CAP => player.saved.mResourceCaps.get(i[2] as usize).copied().unwrap_or_default(),
                     EE_SCREENS_SEPX_LOS => i32::from(player.saved.mSharedLOS),
@@ -86,9 +87,10 @@ pub(crate) fn sepx(
                     }
                 })
                 .unwrap_or_default()
-            })(sim_world)
+            }
         }
-        EE_SCREENS_SEPX_SET_CAP | SET_FIRST..=SET_LAST => (|world: &mut ee_sim::World| {
+        EE_SCREENS_SEPX_SET_CAP | SET_FIRST..=SET_LAST => {
+            let world: &mut ee_sim::World = sim_world;
             with_player_mut_in(world, slot, |player| {
                 if op == EE_SCREENS_SEPX_SET_CAP {
                     let Some(cap) = player.saved.mResourceCaps.get_mut(i[2] as usize) else { return 0 };
@@ -104,7 +106,7 @@ pub(crate) fn sepx(
                 i32::from(*flag)
             })
             .unwrap_or_default()
-        })(sim_world),
+        }
         _ => return None,
     })
 }
@@ -135,7 +137,7 @@ pub(crate) fn seax(_owner: Option<&WorldCell>, op: u32, p: usize, sim_world: &ee
         EE_SCREENS_SEAX_PLAYER_START_EPOCH => with_player_tree(p, |t| t.mStartEpoch as i32 as isize, sim_world),
         EE_SCREENS_SEAX_PLAYER_OBSERVER => {
             ({
-                let world = &*sim_world;
+                let world = sim_world;
                 world.player_by_handle(p as u64).map(|player| isize::from(player.rts.mObserverMode))
             })?
         }

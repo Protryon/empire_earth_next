@@ -46,6 +46,7 @@ impl GoalHost for Log {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     op: GoalAction,
     kind: u8,

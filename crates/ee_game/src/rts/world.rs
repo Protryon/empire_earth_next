@@ -60,7 +60,7 @@ mod rust {
         sim_world: &ee_sim::World,
     ) {
         let pending = {
-            let world = &*sim_world;
+            let world = sim_world;
             ee_sim::units::player_rest::checksum(world, player as u64, checksum)
         };
         for (label, value) in pending.verified() {
@@ -265,7 +265,7 @@ pub(crate) fn unit(roster: &EeRtsWorldFields, id: u32, sim_world: &ee_sim::World
     }
     let player = roster.mPlayers[index] as u64;
     {
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::units::player_units::player_unit_in(world, player, id).map_or(0, |record| record.as_handle() as usize)
     }
 }

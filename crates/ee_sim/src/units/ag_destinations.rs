@@ -563,7 +563,7 @@ mod tests {
             tables[Table::PathSubSectors as usize] = vec![0, sub];
             tables[Table::PathAreas as usize] = vec![0, area];
             // Exchanging 0 and 2 creates a new intersection with 1.
-            let mut cascade = slots.clone();
+            let mut cascade = slots;
             for ((slot, (x, y)), (tx, ty)) in
                 cascade.iter_mut().zip([(2, 4), (2, 6), (1, 9)]).zip([(4, 5), (5, 6), (4, 3)])
             {

@@ -133,7 +133,7 @@ use ee_sim::world::ClassView;
 fn node_data(node: usize, sim_world: &ee_sim::World) -> Option<ee_sim::tech::nodes::EeTechNodeDataFields> {
     let id = tt::node_of_handle(node)?;
     {
-        let world = &*sim_world;
+        let world = sim_world;
         world.tech().node_data(id).map(|d| d.fields)
     }
 }
@@ -323,7 +323,7 @@ pub(crate) fn mg_rally_powers(
     use crate::ui_host::game_cpp::RallyPowers;
     use ee_sim::tech_consts::EECivPowerID;
     {
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::units::player::with_player_in(world, player as u64, |p| {
             let has = |power: EECivPowerID| ee_sim::units::player_civ::has_power(world.data(), p, power as i32);
             RallyPowers {

@@ -1274,7 +1274,7 @@ fn fill_ghost_records(
     let _guard = session.ghost_units.section.lock();
     let mut cursor = None;
     while let Some(obj) = {
-        let world = &*sim_world;
+        let world = sim_world;
         cursor.get_or_insert_with(|| session.ghost_units.draw_cursor(world)).next_in(world)
     } {
         let g = &obj.fields;

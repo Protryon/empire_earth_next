@@ -965,9 +965,14 @@ impl Content {
     }
 
     /// Row storage for n rows, or a failure as the C++ vector's allocation failure (`Run` reports it the same way).
+    /// Past `MAX_ROWS` it fails without asking: macOS and Linux overcommit, so a reservation of billions of rows
+    /// succeeds there and the process is killed when the rows are written, where Windows refuses it. The limit makes
+    /// every platform refuse the same tables.
     fn row_slots(name: &str, n: i64) -> Res<Vec<Row>> {
+        /// 16,777,216 rows, thousands of times any real table: a count past it is a typo or a broken file.
+        const MAX_ROWS: i64 = 1 << 24;
         let mut rows: Vec<Row> = Vec::new();
-        if n < 0 || rows.try_reserve_exact(n as usize).is_err() {
+        if !(0..=MAX_ROWS).contains(&n) || rows.try_reserve_exact(n as usize).is_err() {
             fail!(name, ": bad allocation");
         }
         rows.resize_with(n as usize, Row::default);
@@ -1261,9 +1266,12 @@ mod tests {
 
     #[test]
     fn huge_row_counts_fail_as_allocation_failures() {
-        let text = "#rows 4294967295\nrow,id\n";
-        let mut c = content_of(&[("dbworld", text)]);
-        assert!(err_text(c.compile(table("dbworld"))).contains("bad allocation"));
+        // refused on every platform, not only where the allocation fails (one past the limit too)
+        for rows in ["4294967295", "16777217"] {
+            let text = format!("#rows {rows}\nrow,id\n");
+            let mut c = content_of(&[("dbworld", &text)]);
+            assert!(err_text(c.compile(table("dbworld"))).contains("bad allocation"), "{rows}");
+        }
     }
 
     #[test]

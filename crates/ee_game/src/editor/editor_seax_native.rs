@@ -30,6 +30,7 @@ static SEAX_RMAP: std::sync::Mutex<(Vec<usize>, [f32; 3])> = std::sync::Mutex::n
 
 /// A statement answered here, None for the C++'s. `i` and `f` the statement's integers and floats, `p` and `q` its
 /// objects.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn native(
     owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
