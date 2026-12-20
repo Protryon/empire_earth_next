@@ -935,10 +935,15 @@ pub fn local_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: 
     prepare_input(s, m, |host| host.execute_selection(m, sim_world));
 }
 
+/// Whether a local input runs against the simulation at once under the selection lock.
+pub fn runs_at_once(message_type: u8) -> bool {
+    SELECTION_TYPES.contains(&message_type)
+}
+
 /// Only fast selections need immediate access to the simulation.
 pub fn prepare_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, execute: impl FnOnce(&mut H)) {
     let message_type = s.h.message_type(m);
-    if SELECTION_TYPES.contains(&message_type) {
+    if runs_at_once(message_type) {
         if !s.migrating() {
             let selection_lock = s.h.acquire(Lock::FastSelection);
             let id = s.fast_id(true);

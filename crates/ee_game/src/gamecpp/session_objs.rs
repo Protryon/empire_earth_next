@@ -757,9 +757,7 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         })
     }
     fn prepare_local_input(&self, m: usize) {
-        logic::prepare_input(&mut Frame::new(self.0, true).session(), m as u64, |host| {
-            self.1.command(|sim_world| logic::SessHost::execute_selection(host, m as u64, sim_world));
-        })
+        prepare_input(self.0, true, m, self.1);
     }
     fn is_player_present(&self, player: u8) -> bool {
         player_present(player, &self.1.shared())
@@ -782,6 +780,15 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
     fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
         server_xfer_status(self.0, slot, percent, id, status);
     }
+}
+
+/// The world gate comes before the selection lock. Physics delivers local input while it holds the gate, so a
+/// selection that took its lock first and then waited for the gate would stop both threads for good.
+fn prepare_input(session: P, server: bool, m: usize, owner: &crate::sim_world::WorldCell) {
+    let _world = logic::runs_at_once(nemsg::message_type(m)).then(crate::sim_world::WorldScope::write_guard);
+    logic::prepare_input(&mut Frame::new(session, server).session(), m as u64, |host| {
+        owner.command(|sim_world| logic::SessHost::execute_selection(host, m as u64, sim_world));
+    });
 }
 
 /// The client's calls out to the game (were `EEClient`'s members): the session's members and logic, the messages
@@ -845,9 +852,7 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
         })
     }
     fn handle_user_input(&self, m: usize) {
-        logic::prepare_input(&mut Frame::new(self.0, false).session(), m as u64, |host| {
-            self.1.command(|sim_world| logic::SessHost::execute_selection(host, m as u64, sim_world));
-        })
+        prepare_input(self.0, false, m, self.1);
     }
     fn handle_connection_lost(&self) {
         self.1.command(|sim_world| logic::connection_lost(&mut Frame::new(self.0, false).session(), sim_world));
@@ -868,6 +873,61 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
 mod tests {
     use super::super::server::SS_SLOT_SERVER;
     use super::*;
+
+    /// The gate is process-wide, so the two threads meet in a process of their own.
+    #[test]
+    fn local_selections_take_the_world_before_the_selection_lock() {
+        const CHILD: &str = "EE_TEST_SELECTION_LOCK_ORDER";
+        if std::env::var_os(CHILD).is_some() {
+            for server in [true, false] {
+                selection_meets_physics(server);
+            }
+            return;
+        }
+        let name = std::thread::current().name().unwrap().to_owned();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture", "--test-threads=1"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    }
+
+    fn selection_meets_physics(server: bool) {
+        use ee_net::net::{ffi_client::ClientServices, ffi_server::ServerServices};
+        use std::time::Duration;
+        crate::sim_world::mark_lock_ready(true);
+        let owner: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let role = if server {
+            Role::Server(Box::new(server_record()), LoadingReplies::default())
+        } else {
+            Role::Client(client_record())
+        };
+        // No owner: the selection itself has nothing to change, only its locks matter.
+        let session = sessions().insert(CommsId::new(0), role, &owner.shared(), None);
+        install_locks(session, &[SessionLock::Fast]);
+        let fast = LOCKS.lock().unwrap()[&(session, SessionLock::Fast)].clone();
+
+        // This thread stands in for physics: it holds the gate when the game thread's selection arrives.
+        let physics = crate::sim_world::WorldScope::write_guard();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let message = super::super::mrecord::new_record(0x48, &[]);
+            if server {
+                GameServer(session, owner).prepare_local_input(message);
+            } else {
+                GameClient(session, owner).handle_user_input(message);
+            }
+            done.send(()).unwrap();
+        });
+        assert!(finished.recv_timeout(Duration::from_millis(500)).is_err(), "the selection ran without the gate");
+        assert!(fast.try_lock().is_some(), "the selection waits for the gate while it holds the selection lock");
+        drop(physics);
+        finished.recv_timeout(Duration::from_secs(10)).expect("the selection finishes once physics lets go");
+        remove_locks(session);
+        sessions().live.remove(&session);
+    }
 
     #[test]
     fn selection_locks_are_recursive_and_scoped_to_one_session() {
