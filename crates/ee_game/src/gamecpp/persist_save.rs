@@ -910,6 +910,7 @@ fn restore_persistents(
     // setup before the game has published any RTS records.
     let session = owner.shared();
     let destination = super::persistent::LoadDestination { owner, session: &session, source };
+    let mut tile_types = None;
     let mut r = PF_OK;
     let n = tags.len();
     let mut i = 0;
@@ -979,6 +980,7 @@ fn restore_persistents(
             Some(ChunkKind::World) => {
                 let mut world = super::persistent::take_world(c);
                 launch.pending_replants = std::mem::take(&mut world.pending_replants);
+                tile_types = world.tile_types.take();
                 launch.teams = super::persist_world::restore_world(world, state);
             }
             Some(ChunkKind::Object(ObjectKind::Scenario)) => {
@@ -1020,6 +1022,9 @@ fn restore_persistents(
     }
     if r == PF_OK {
         let state = crate::gamecpp::records::state_record(st);
+        if let Some(types) = tile_types {
+            super::persist_world::install_tile_types(sim_world, state.mMap as u64, types);
+        }
         super::weather::restore_geometry(owner, state.mEnvironmentManager as P, state.mEffectManager as P, sim_world);
         Ok(launch)
     } else {

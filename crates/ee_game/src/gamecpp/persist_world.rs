@@ -49,11 +49,12 @@ struct PwCtx<'a> {
     file: FileHandle,
     major: u32,
     minor: u32,
+    tile_types: Option<Vec<i32>>,
 }
 
 impl<'a> PwCtx<'a> {
     fn new(file: FileHandle, major: u32, minor: u32, owner: &'a crate::sim_world::WorldCell) -> Self {
-        Self { file, major, minor, owner }
+        Self { file, major, minor, owner, tile_types: None }
     }
 }
 
@@ -72,6 +73,7 @@ pub(super) struct SavedWorld {
     pub(super) fields: EePWorldHelperFields,
     pub(super) teams: std::sync::Arc<ee_sim::app::teams::Teams>,
     pub(super) pending_replants: Vec<u32>,
+    pub(super) tile_types: Option<Vec<i32>>,
 }
 
 impl Default for SavedWorld {
@@ -85,6 +87,7 @@ impl Default for SavedWorld {
             },
             teams: Default::default(),
             pending_replants: Vec::new(),
+            tile_types: None,
         }
     }
 }
@@ -97,6 +100,7 @@ impl SavedWorld {
         Self {
             teams: snapshot.teams,
             pending_replants: Vec::new(),
+            tile_types: None,
             fields: EePWorldHelperFields {
                 mTimeOfDay: world.mTimeOfDay,
                 mZoom: zoom,
@@ -136,6 +140,7 @@ pub(super) fn load(
             Err(error) => return error,
         };
         load_live(&mut ctx, sim_world);
+        saved.tile_types = ctx.tile_types;
     }
     chat_log_io(file, false);
     main_form_io(file, major, minor, false)
@@ -447,7 +452,7 @@ fn rust_part(
     })
 }
 
-fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim_world: &mut ee_sim::World) -> i64 {
+fn part(ctx: &mut PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim_world: &mut ee_sim::World) -> i64 {
     #[cfg(test)]
     let _ = town_areas;
     let file = Pf(ctx.file);
@@ -461,7 +466,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim_wor
         }
         WorldPart::TileTypes => {
             if load {
-                return load_tile_types(ctx.owner, file, sim_world);
+                return load_tile_types(file, &mut ctx.tile_types);
             }
             save_tile_types(ctx.owner, file, sim_world);
             0
@@ -739,7 +744,7 @@ fn save_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &e
     r
 }
 
-fn load_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &mut ee_sim::World) -> i64 {
+fn load_tile_types(file: Pf, grid: &mut Option<Vec<i32>>) -> i64 {
     let mut size: i32 = 0;
     let mut r = file.read_long(&mut size);
     if r != PF_OK {
@@ -767,18 +772,52 @@ fn load_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &m
     if r != PF_OK {
         return r;
     }
-    let map = super::map::map_in(sim_world) as u64;
-    ({
-        let world = &mut *sim_world;
-        restore_terrain(world, map, &types);
-        world.fixups.restore_terrain(types);
-    });
+    *grid = Some(types);
     PF_OK
+}
+
+/// The current game may still own the published map while the replacement
+/// is being read. Its players need the saved tile types before roster repair
+/// tests for stranded units. Reapply them after placement as usual.
+pub(super) fn install_tile_types(world: &mut ee_sim::World, map: u64, types: Vec<i32>) {
+    restore_terrain(world, map, &types);
+    world.fixups.restore_terrain(types);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_tile_types_reach_the_staged_map_before_stranded_unit_checks() {
+        let mut world = ee_sim::World::new();
+        let mut map = || {
+            let mut m = Box::new(ee_sim::world::Map::new(1.0));
+            m.rts.mSize = 1;
+            m.reserve_tiles(1);
+            m.reset_grid(1);
+            let (i, _) = m.take_next_tile(0.0).unwrap();
+            m.set_grid_slot(0, 0, Some(i));
+            m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(9);
+            world.install_map(m)
+        };
+        let staged = map();
+        let other = map();
+        let mut file = super::super::persistent::MemFile::new(32, 1);
+        let io = Pf(file.handle());
+        assert_eq!(io.write_long(1), PF_OK);
+        assert_eq!(io.write_ulong(1), PF_OK);
+        assert_eq!(io.write_long(3), PF_OK);
+        file.with_state(|f| f.set_position(0, 0).unwrap());
+        let mut ctx = PwCtx::new(file.handle(), 0, 283, crate::sim_world::cell());
+        assert_eq!(ctx.load_part(WorldPart::TileTypes, false, &mut world), 0);
+        assert_eq!(terrain_runs(&world, staged).1, [(1, 9)]);
+        assert!(world.fixups.is_empty());
+        install_tile_types(&mut world, staged, ctx.tile_types.unwrap());
+        assert_eq!(terrain_runs(&world, staged).1, [(1, 3)]);
+        assert_eq!(terrain_runs(&world, other).1, [(1, 9)]);
+        assert!(!world.fixups.is_empty());
+    }
 
     #[test]
     fn schedule_restore_belongs_to_the_session_receiving_the_world_chunk() {

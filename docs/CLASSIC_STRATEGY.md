@@ -132,3 +132,15 @@ The next round isolated three more continuation defects.
 * A cold technology cache spent 239,600 instructions before the first group step. Group scheduling now excludes that setup work from its soft allowance. The interpreter's hard limit remains in force. The minute 120–130 controls on seeds 52 and 54 each matched 687 ticks, with 1,307 and 2,171 accepted orders respectively.
 
 On the frozen development data with simulator `755619279942`, both World War II and both Digital continuations matched all 1,028 ticks per game, saved Lua states and accepted commands. The land-worker counts at minute 60 were 41/136 and 76/50 for World War II and 15/111 and 113/49 for Digital. None met the two-sided 60-worker requirement. Both Space starts reached the checkpoint (121/123 and 139/16). Their first tick failed. During load, the stranded-unit cleanup killed ten units on 35 and one robotic farm on 38. The batch stayed out of strategy trials.
+
+Two independent load fixes recovered the broken controls without changing the 0.290 format.
+
+* During load the published map could still belong to the previous match. The loader now stages the saved terrain until it can install it in the incoming map, before the roster checks for stranded units. The usual post-placement fixup still runs. Space seeds 35 and 38 both matched 1,028 communication ticks, the accepted orders and the Lua states from minutes 60 to 75 with simulator `37df819f155e`. Only seed 35 had at least 60 land workers on each side at the checkpoint.
+* On development seed 57, rebuilding a farm from the current first drop site changed its crop animation from frame 9 to frame 8. The collision geometry stopped swaying. An arrow struck one tick early at 6,945,125 ms. Farm repair now uses the variant stored on the unit, falling back to the placement rule for invalid values. The continuation from minutes 85 to 118 matched the uninterrupted run across 2,264 communication ticks and 6,276 accepted orders, including the shot.
+
+Recheck the Space cases with a fresh output directory. The audit retains both rows even though only one qualifies for strategy trials.
+
+```sh
+python3 -I tools/classic_ai/mature.py build/sim/check-space \
+  --exe build/rust/release/ee-sim --age space --jobs 2 --seeds 35 38
+```

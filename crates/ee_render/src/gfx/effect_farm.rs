@@ -230,7 +230,12 @@ fn build_copies(a: &mut EeGfxEffectFarm, g: &EeGfxGraphicFacts, x: &mut DrawList
 
 /// `BuildGroundModel` (0x4ee7cd): the ground mesh over the field's tiles (also into the draw copy), placed; the farm's
 /// crop variant from its first drop site's tile; the ground texture.
-fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) -> i32 {
+fn build_ground<H: Effect3DHost>(
+    r: &mut EeGfxEffectRecord,
+    h: &mut H,
+    x: &mut DrawList,
+    saved_variant: Option<i32>,
+) -> i32 {
     let u = h.farm_unit();
     // SAFETY: the caller's contract; no reference to the record is kept across a host call
     let a = f(r);
@@ -269,10 +274,10 @@ fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut D
 
     // SAFETY: as above
     r.bounding_radius = radius;
-    let kind = match h.farm_drop_site() {
+    let kind = saved_variant.filter(|&k| (k as usize) < CROP_KIND.len()).unwrap_or_else(|| match h.farm_drop_site() {
         Some((tx, ty)) => TILE_VARIANT[((tx >> 1) & 3) as usize][((ty >> 1) & 3) as usize],
         None => 0,
-    };
+    });
     h.farm_set_variant(kind);
     let texture = h.texture_at(CROP_KIND[kind as usize]);
     // SAFETY: as above
@@ -323,7 +328,7 @@ fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
 fn set_up<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) -> i32 {
     let mut result = h.load_media();
     if result == OK {
-        result = build_ground(r, h, x);
+        result = build_ground(r, h, x, None);
     }
     let built = h.farm_unit().built;
     // SAFETY: the caller's contract
@@ -434,7 +439,10 @@ pub fn farm_effect<H: Effect3DHost>(
                 a.area.top = a.area.bottom - size + 1.0;
             }
             build_copies(a, g, x);
-            let result = build_ground(r, h, x);
+            // The first drop site can change after construction. Its current
+            // tile can select a different crop animation and freeze a moving
+            // collision mesh on reload. The unit already saved its variant.
+            let result = build_ground(r, h, x, Some(u.cloaked));
             let built = h.farm_unit().built;
             f(r).has_crops = built;
             if built {
@@ -544,7 +552,7 @@ pub fn farm_effect<H: Effect3DHost>(
                 && h.with_farm(|geometry, _| geometry.is_some())
             {
                 place_area(f(r), &u);
-                build_ground(r, h, x);
+                build_ground(r, h, x, None);
                 f(r).sway = Default::default();
                 f(r).rebuild = true;
                 h.farm_unit()

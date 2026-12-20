@@ -302,6 +302,22 @@ fn a_saved_farm_loads_and_repairs() {
 }
 
 #[test]
+fn repair_keeps_the_saved_crop_when_the_nearest_drop_site_changed() {
+    let (mut r, mut h, mut x) = made();
+    h.unit.built = true;
+    h.unit.cloaked = 4;
+    h.drop_site = Some((0, 4)); // A new field would choose 2 and crop frame 8 here.
+    h.calls.clear();
+    assert_eq!(call(EeGfxEffect3DOp::Repair, &mut r, &mut h, &mut x), OK);
+    assert_eq!(h.unit.cloaked, 4);
+    assert!(h.calls.iter().any(|call| call == "texture 1"));
+    assert!(h.calls.iter().any(|call| call == "texture 9"));
+    h.unit.cloaked = -1;
+    assert_eq!(call(EeGfxEffect3DOp::Repair, &mut r, &mut h, &mut x), OK);
+    assert_eq!(h.unit.cloaked, 2);
+}
+
+#[test]
 fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
     fn step(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) {
         let g = EeGfxGraphicFacts { tick_time: 62.5, ..facts() };
