@@ -52,6 +52,26 @@ class LocalBankTests(unittest.TestCase):
             self.assertEqual((row["lost_land"], row["lost_boats"], row["enemy_lost_boats"]), (2, 0, 2))
             self.assertEqual((row["worker_cost"], row["military_cost"], row["support_cost"]), (100, 92, 150))
             self.assertEqual((row["military_exchange"], row["net_advantage"]), (92, -38))
+            for name in bank.COPPER_COUNTS:
+                self.assertEqual((row[name], row["enemy_" + name]), (0, 0))
+
+    def test_copper_shortages_include_recoveries_and_stop_at_the_paired_sample(self):
+        depleted = dict(epoch=2, workers=20, army=1, strength=0, gather_gold=0, gather_iron=0,
+                        stock_gold=29, stock_iron=29)
+        series = {
+            1: dict(depleted, epoch=1),
+            2: depleted,
+            3: dict(depleted, stock_iron=30),
+            4: dict(depleted, stock_gold=30),
+            5: dict(depleted, gather_iron=1),
+            6: dict(depleted, gather_gold=1),
+            7: dict(depleted, epoch=3, workers=0, strength=500),
+            8: dict(depleted, stock_gold=120, strength=1500),
+            9: dict(depleted, workers=0),
+        }
+        self.assertEqual(bank.copper_counts(series, 8),
+                         dict(copper_plus_samples=7, no_strength_samples=5, no_workers_samples=1,
+                              low_metal_samples=2, no_strength_low_metal_samples=1))
 
     def test_report_purchased_bonuses_for_each_seat(self):
         log = self.trial / "game.log"

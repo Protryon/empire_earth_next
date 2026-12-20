@@ -165,6 +165,17 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
   from the AI's town at the time of death. The distance rounds down. The actual
   militia decision uses squared distance at the time of the attack. Missing
   positions or town locations go into `land_combat_unlocated`.
+- `copper_plus_samples` counts 30-second observations from each seat's own
+  arrival in Copper through the paired cutoff. `no_workers_samples` counts
+  observations with no land workers. `no_strength_samples` counts zero
+  combined hit points times attack for non-worker, non-building units.
+  A scout or support unit can keep the army count above zero at those times.
+  `low_metal_samples` counts observations with no gold or iron gatherers
+  and less than 30 of each metal in stock. These are the list-price metal
+  costs of a Simple Bowman and a Spearman. Discounts and units already in
+  training can change what a player can field. `no_strength_low_metal_samples`
+  counts both problems together. Compare these counts with the denominator
+  since earlier advances can give a player more time in Copper and later ages.
 - `cap` means time ran out with the game still in progress. A resource or army lead at the cap does not award a win.
 
 ### Reuse completed games

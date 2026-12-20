@@ -11,6 +11,23 @@ scouting and defense to the simulator changes at `09e9c10871`. The
 [follow-up](#returning-workers-to-farms) at `fdeef006cf` covers farm
 staffing, herd safety and a ranged response to inaccessible siege weapons.
 
+## Results at a glance
+
+The [95-minute check](#follow-up-on-the-playtest-opening) uses the map,
+starting positions and civilizations from the second playtest. Classic
+controls both sides. The [longer comparison](#both-releases-together-over-150-minutes)
+uses 16 other seeds and an identical Classic opponent within each pair.
+
+| Playtest issue | What changed | What the tests showed |
+| --- | --- | --- |
+| Scouting dog | Train one dog early and keep citizens working locally. | The dog scouted in 14 of the 16 long games. |
+| Iron storage | Look for a close drop site at a working iron mine. | All 16 ordered one. Average iron drop distance barely changed across those maps. |
+| Coastal and cramped Granaries | Check real planting footprints before building. | The first five sites on the playtest map grew from 3, 3, 4, 6, 2 plots to 8, 7, 8, 7, 7. |
+| Vacant farms | Reassign workers to safe, empty plots. | Occupancy on the playtest map rose from 81.3% to 95.2%. |
+| Excess Temples | Require a backlog to justify a second Temple. | Starts fell from 87 to 21 in the long comparison. |
+| Local and distant defense | Keep patrols near workers and send fewer defenders to remote raids. | Total citizen combat deaths fell 22%. Deaths closest to town rose on aggregate. |
+| Siege | Send a small detachment, preferring riders, and train replacements. | The [scripted attacks](#siege-tests) lost 37 of 39 Catapults at each timing. They also killed more citizens. |
+
 ## What the playtest showed
 
 - **Opening.** Four of the first five citizens received exploration orders.
@@ -503,7 +520,33 @@ use the town and position at death. The increase closest to town was
 concentrated on 239. That seed went from 45 to 194 deaths within 12 tiles.
 Of the latter, 170 workers had been moving. At 121:44 the AI sent 142
 citizens to (74,30). Within 20 seconds it sent groups of 144 to (44,31)
-and 146 back to (74,30). The town had one soldier and 23 iron.
+and 146 back to (74,30). At 121:30 the army count was one, strength was
+zero, and the economy had four gold and 23 iron.
+
+Army count alone hid part of the collapse. On 239 the follow-up kept at
+least one unit in that count at every sample from Copper onward, but had
+zero military strength in 88 samples. The [metal check](CLASSIC_LOCAL_DUEL.md#compare-two-openings-across-maps)
+flags less than 30 gold and 30 iron with nobody gathering either metal.
+All 105 follow-up observations with both problems came from 233 (25)
+and 239 (80). These figures count observations, so a prolonged shortage
+can contribute many of them.
+
+| Half-minute observations from Copper onward | Stock | Follow-up |
+| --- | ---: | ---: |
+| All observations | 2,530 | 2,636 |
+| No land workers | 0 | 0 |
+| Zero military strength | 97 | 131 |
+| Low metals and no miners | 5 | 109 |
+| Zero military strength during that shortage | 1 | 105 |
+
+On 239 an instrumented run logged the four home mines once per minute
+from minute 105 through minute 133. The ordinary enemy check blocked all
+four mines in 26 of those 29 observations. The exceptions were minutes
+114, 115 and 118. At minute 105 the nearest contacts at the two iron
+mines were a Cataphract and a Composite Bowman. Every mine still held
+over 297,000 resources at minute 133. The last metal delivery for the
+entire game was two iron at 105:19. Adding the diagnostics preserved all
+14,889 game log events and AI command records checked through 133:10.
 
 The 14 sites with three plots or fewer all came after minute 90.
 There were three each on 235 and 241 and eight on 239. Some orders on

@@ -24,6 +24,8 @@ POLICIES = ("control", "candidate")
 TRACE = re.compile(r"EE-AI (\d+) p([12]) (.*)")
 DEATH_LOCATION = re.compile(r" x=(-?\d+) y=(-?\d+) d=(-?\d+)\b")
 DISTANCE_BANDS = ("land_combat_0_12", "land_combat_13_24", "land_combat_25_plus", "land_combat_unlocated")
+COPPER_COUNTS = ("copper_plus_samples", "no_strength_samples", "no_workers_samples",
+                 "low_metal_samples", "no_strength_low_metal_samples")
 TRAIN = re.compile(r"next next.cmd train n=\d+ a=(\d+) .*?\bresult=ok\b")
 FIRST_ORDER = {"inf02_spearman": "first_spear_ms", "s02_fishing_boat_stone": "first_boat_ms"}
 KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "army", "strength", "towers",
@@ -93,6 +95,24 @@ def outcome(report):
     return {(1,): "win", (2,): "loss"}.get(tuple(report["winners"]), "draw")
 
 
+def copper_counts(series, until):
+    """Count sampled shortages, including recoveries before the final position."""
+    counts = dict.fromkeys(COPPER_COUNTS, 0)
+    for index, sample in series.items():
+        if index > until or sample["epoch"] < 2:
+            continue
+        # One full-price Spearman costs 30 iron and a Simple Bowman 30 gold.
+        # Count the shortage only when neither resource has a gatherer.
+        low = (sample["stock_gold"] < 30 and sample["stock_iron"] < 30
+               and sample["gather_gold"] == sample["gather_iron"] == 0)
+        counts["copper_plus_samples"] += 1
+        counts["no_strength_samples"] += sample["strength"] == 0
+        counts["no_workers_samples"] += sample["workers"] == 0
+        counts["low_metal_samples"] += low
+        counts["no_strength_low_metal_samples"] += low and sample["strength"] == 0
+    return counts
+
+
 def row(folder, seed, policy, until, prices):
     fields = []
     _, players, series, epochs = duel.read(folder / "game.log", fields=fields)
@@ -127,6 +147,8 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
             data[prefix + key] = side[key] if side["deposits"] else None
         for key in DISTANCE_BANDS:
             data[prefix + key] = side[key]
+        for key, value in copper_counts(series[i], until).items():
+            data[prefix + key] = value
         data.update({prefix + "lost_land": side["lost_citizen"], prefix + "lost_boats": side["lost_boat"],
                      prefix + "land_combat_deaths": side["land_combat_deaths"],
                      prefix + "land_off_map": side["land_off_map"],
@@ -197,7 +219,7 @@ def summarize(out, seeds, at_seconds=None):
     for label, rows in zip(POLICIES, zip(*pairs, strict=True), strict=True):
         print(label, dict(Counter(row["result"] for row in rows)), "Bronze", sum(r["bronze_ms"] is not None for r in rows))
         print(label, "farms", farm_report(rows))
-    for key in (*KEYS, "lost_land", "lost_boats", "land_combat_deaths", *DISTANCE_BANDS, "land_off_map",
+    for key in (*KEYS, "lost_land", "lost_boats", "land_combat_deaths", *DISTANCE_BANDS, "land_off_map", *COPPER_COUNTS,
                 "enemy_lost_citizens", "enemy_land_combat_deaths", "enemy_gathered", "enemy_strength",
                 "military_exchange", "net_advantage"):
         delta = [candidate[key] - control[key] for control, candidate in pairs]
