@@ -1,7 +1,7 @@
 """Summarise a game log (ee/EEGameLog.h: <data root>/Logs/game-*.log, written by every game unless config.yaml's
 debug: game_log is false), for the human and the computer players alike.
 
-  python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT] [--around SECONDS]
+  python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT] [--around SECONDS] [--fields]
 
 With no LOG, the newest log under --data's Logs (default: data/, then build/boot/windowed_f) is read. Per player: who
 it is (human or computer, the AI's personality, cheats and engine), the minute it reached every epoch, and a timeline every
@@ -18,6 +18,10 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+GRANARY_PLAN = re.compile(
+    r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua granary\.site x=(\d+) y=(\d+) plots=(\d+)(?:\s|$)"
+)
 
 
 # the first player colours (Data/db/dbcolortable.csv labels; read from the data when it is at hand)
@@ -78,9 +82,13 @@ def path_lines(path):
 def read(path, notes=None, fields=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
+    plans = {}
     for line in path_lines(path):
         if line.startswith("EE-AI "):
             ai_lines += 1
+            if fields is not None and "granary.site" in line and (plan := GRANARY_PLAN.match(line)):
+                t, p, x, y, plots = map(int, plan.groups())
+                plans[p, x, y] = t, plots
             continue
         m = re.match(r"EE-GAME (\d+) p(\d+) (\w+) ?(.*)", line)
         if not m:
@@ -103,6 +111,12 @@ def read(path, notes=None, fields=None):
                 counts = {key: int(values[key]) for key in names}
             except (KeyError, ValueError):
                 continue  # A live or interrupted log may end mid-sample.
+            if ev == "granary":
+                # An order can be refused or delayed. Correlate the next pass
+                # within one game second and never reuse a plan for a replant.
+                plan = plans.pop((p, counts["x"], counts["y"]), None)
+                if plan is not None and 0 <= t - plan[0] <= 1000:
+                    counts["preview"] = plan[1]
             fields.append(dict(ms=t, player=p, event=ev, **counts))
         elif ev == "civ":
             details = kv(rest)
@@ -125,13 +139,16 @@ def field_summary(events, player, until_ms=None):
         if event["player"] != player or (until_ms is not None and event["ms"] > until_ms):
             continue
         if event["event"] == "granary":
-            first.setdefault((event["x"], event["y"]), event["planted"])
+            first.setdefault((event["x"], event["y"]), event)
         else:
             built += event["built"]
             staffed += event["staffed"]
             unfinished += event["unfinished"]
-    return dict(granary_sites=len(first), initial_plots=sum(first.values()),
-                sites_7_plus=sum(n >= 7 for n in first.values()), sites_3_or_less=sum(n <= 3 for n in first.values()),
+    plots = [event["planted"] for event in first.values()]
+    previews = [event for event in first.values() if "preview" in event]
+    return dict(granary_sites=len(first), initial_plots=sum(plots),
+                sites_7_plus=sum(n >= 7 for n in plots), sites_3_or_less=sum(n <= 3 for n in plots),
+                granary_previews=len(previews), matching_previews=sum(e["preview"] == e["planted"] for e in previews),
                 built_farm_samples=built, staffed_farm_samples=staffed, unfinished_farm_samples=unfinished)
 
 
@@ -139,7 +156,8 @@ def print_fields(events):
     for event in events:
         label = f"{clock(event['ms'])} p{event['player']}"
         if event["event"] == "granary":
-            print(f"{label} Granary ({event['x']},{event['y']}) planted {event['planted']} new plots")
+            preview = f" (preview {event['preview']})" if "preview" in event else ""
+            print(f"{label} Granary ({event['x']},{event['y']}) planted {event['planted']} new plots{preview}")
         else:
             print(f"{label} granaries={event['granaries']} staffed={event['staffed']}/{event['built']} "
                   f"empty={event['built'] - event['staffed']} unfinished={event['unfinished']}")
@@ -150,6 +168,8 @@ def print_fields(events):
         print(f"p{player} first planting at {s['granary_sites']} sites yielded {s['initial_plots']} plots "
               f"({s['sites_7_plus']} sites with 7+, {s['sites_3_or_less']} with 0-3). "
               f"Staffed {s['staffed_farm_samples']}/{s['built_farm_samples']} completed farm observations.")
+        if s["granary_previews"]:
+            print(f"p{player} {s['matching_previews']}/{s['granary_previews']} previews matched the first planting.")
 
 
 def main():
@@ -159,7 +179,7 @@ def main():
     ap.add_argument("--every", type=float, default=2.0)
     ap.add_argument("--data", type=pathlib.Path)
     ap.add_argument("--json", type=pathlib.Path)
-    ap.add_argument("--fields", action="store_true", help="show each planting pass and farm staffing sample")
+    ap.add_argument("--fields", action="store_true", help="show Granary previews, actual plantings and farm staffing")
     ap.add_argument("--around", type=int, metavar="SECONDS",
                     help="include raw AI decisions, orders and samples around chats and local notes")
     a = ap.parse_args()

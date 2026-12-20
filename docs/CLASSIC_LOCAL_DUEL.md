@@ -108,7 +108,11 @@ Each `granary` event gives the building's tile and the number of new plots plant
 Placing the foundation and finishing construction can both add plots. A later replant or a new
 Granary at the same coordinates can add more. Check the timestamps before attributing multiple
 passes to a single building. The Classic trace `granary.site` records a prediction at site selection.
-Moving units and changing terrain occupancy can affect how many fields appear.
+The reporter attaches the latest prediction to the next planting by that player
+at those coordinates within one game second. Each prediction can match only once.
+An order without a planting adds no site. Human placements and logs without the
+decision trace still report actual plantings. Moving units and changing terrain
+occupancy can affect how many fields appear.
 
 The `fields` sample counts finished Granaries, completed farms, unfinished foundations and distinct
 completed farms with an active food gather order. A citizen carrying food back to storage can still
@@ -119,7 +123,9 @@ records, so worker losses and farmer totals alone cannot establish how many plot
 The `--fields` summary counts only the first pass at each coordinate for each player.
 The `positions.csv` columns `granary_sites`, `initial_plots`, `sites_7_plus` and
 `sites_3_or_less` use the same rule through the common cutoff. A rebuilt Granary
-at an old site shares that coordinate. The three `*_farm_samples` columns sum
+at an old site shares that coordinate. `granary_previews` counts first plantings
+with a prediction and `matching_previews` counts how often it was exact.
+The three `*_farm_samples` columns sum
 observations over time. Divide the staffed total by the built total for the
 fraction of completed fields in use. Logs with no field records leave the
 columns blank. `local_bank.py` also prints a farm summary for each version.

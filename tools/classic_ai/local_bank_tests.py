@@ -84,7 +84,8 @@ class LocalBankTests(unittest.TestCase):
 
     def test_initial_fields_on_the_shared_interval_ignore_replants(self):
         with (self.trial / "game.log").open("a") as f:
-            f.write("EE-GAME 5000 p1 granary x=5 y=10 planted=2\n"
+            f.write("EE-AI 4400 p1 next next.print classic_lua granary.site x=5 y=10 plots=2\n"
+                    "EE-GAME 5000 p1 granary x=5 y=10 planted=2\n"
                     "EE-GAME 6000 p1 granary x=5 y=10 planted=6\n"
                     "EE-GAME 8000 p2 granary x=5 y=10 planted=8\n"
                     "EE-GAME 30000 p1 fields granaries=1 built=7 unfinished=1 staffed=5\n"
@@ -92,6 +93,10 @@ class LocalBankTests(unittest.TestCase):
         control, row = bank.paired(self.root, 7, self.prices)
         self.assertIsNone(control["granary_sites"])
         self.assertEqual((row["initial_plots"], row["granary_sites"], row["sites_3_or_less"]), (2, 1, 1))
+        self.assertIsNone(control["granary_previews"])
+        self.assertEqual((row["granary_previews"], row["matching_previews"]), (1, 1))
+        self.assertEqual(row["enemy_granary_previews"], 0)
+        self.assertIn("1/1 previews matched", bank.farm_report([row]))
         self.assertEqual((row["staffed_farm_samples"], row["built_farm_samples"], row["unfinished_farm_samples"]),
                          (5, 7, 1))
         self.assertEqual((row["enemy_initial_plots"], row["enemy_sites_7_plus"]), (8, 1))

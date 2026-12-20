@@ -202,9 +202,11 @@ def farm_report(rows):
     built, staffed = total("built_farm_samples"), total("staffed_farm_samples")
     mean = f"{plots / sites:.2f}" if sites else "n/a"
     percent = f"{staffed / built:.1%}" if built else "n/a"
+    previews = total("granary_previews")
+    comparison = f", {total('matching_previews')}/{previews} previews matched" if previews else ""
     return (f"{plots} plots at {sites} sites ({mean} per site, {total('sites_7_plus')} with 7+, "
             f"{total('sites_3_or_less')} with 0-3), {staffed}/{built} staffed ({percent}), "
-            f"{total('unfinished_farm_samples')} unfinished observations")
+            f"{total('unfinished_farm_samples')} unfinished observations{comparison}")
 
 
 def summarize(out, seeds, at_seconds=None):

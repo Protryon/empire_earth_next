@@ -38,6 +38,37 @@ class LogTests(unittest.TestCase):
             self.assertEqual((first["player"], sample["player"]), (1, 2))
             self.assertIn("staffed=4/5 empty=1 unfinished=3", stdout.getvalue())
 
+    def test_previews_belong_to_the_next_planting_for_that_seat_and_tile(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "match.log"
+            path.write_text(
+                "EE-AI 90 p1 next next.print classic_lua granary.site x=2 y=9 plots=3\n"
+                "EE-AI 100 p1 next next.print classic_lua granary.site x=2 y=9 plots=7 | f=10\n"
+                "EE-AI 150 p2 next next.print classic_lua granary.site x=2 y=9 plots=5\n"
+                "EE-GAME 200 p1 granary x=9 y=2 planted=7\n"
+                "EE-GAME 300 p2 granary x=2 y=9 planted=5\n"
+                "EE-GAME 900 p1 granary x=2 y=9 planted=6\n"
+                "EE-GAME 999 p1 granary x=2 y=9 planted=1\n"
+                "EE-AI 1000 p1 next next.print classic_lua granary.site x=1 y=3 plots=8\n"
+                "EE-GAME 2001 p1 granary x=1 y=3 planted=2\n"
+                "EE-AI 2100 p1 next next.print classic_lua granary.site x=3 y=3 plots=0\n"
+                "EE-GAME 3100 p1 granary x=3 y=3 planted=0\n"
+                "EE-AI 3200 p1 next next.print classic_lua granary.site x=2 y=2 plots="
+            )
+            events = []
+            game_log.read(path, fields=events)
+        self.assertEqual([e.get("preview") for e in events], [None, 5, 7, None, None, 0])
+        early = game_log.field_summary(events, 1, 899)
+        self.assertEqual(early["granary_previews"], 0)
+        summary = game_log.field_summary(events, 1)
+        self.assertEqual((summary["granary_previews"], summary["matching_previews"]), (2, 1))
+        self.assertEqual((summary["granary_sites"], summary["initial_plots"]), (4, 15))
+        self.assertEqual(game_log.field_summary(events, 2)["matching_previews"], 1)
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            game_log.print_fields(events)
+        self.assertIn("planted 6 new plots (preview 7)", stdout.getvalue())
+        self.assertIn("1/2 previews matched", stdout.getvalue())
+
     def test_around_local_notes_and_normal_chat(self):
         with tempfile.TemporaryDirectory() as root:
             log = Path(root) / "game.log"
