@@ -511,8 +511,14 @@ pub fn resolve_texture_path(root: &Path, name: &str, texture_resolution: i32) ->
     (root.join(format!("Data/Textures/{name}.png")), false)
 }
 
+/// A pack file's pixels per logical (original) pixel: `Data/Textures-4x` holds every texture at 4x its original
+/// size (the game's logical shift 2, `gamecpp::preferences::texture_pack`).
+pub const PACK_SCALE: u32 = 4;
+
 /// Loads `<name>.png` from `root` with `texture_resolution` (downsampling 2x when `texture_resolution == 2`
-/// and the texture came from `Data/Textures-4x`, matching `DX7Surface::CopyWithFilter`).
+/// and the texture came from `Data/Textures-4x`, matching `DX7Surface::CopyWithFilter`). A pack texture carries its
+/// scale ([`Rgba::scale`]): its logical size is the original's, and every cut ([`Rgba::cut`]) is in logical pixels
+/// (docs/DATA_FORMATS.md "Texture packs").
 pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Result<Rgba, String> {
     let (path, from_4x) = resolve_texture_path(root, name, texture_resolution);
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -520,10 +526,14 @@ pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Re
         .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
     let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
     let rgba = match frame.channels {
-        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone() },
+        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
         _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
     };
-    if from_4x && texture_resolution == 2 {
+    if !from_4x {
+        return Ok(rgba);
+    }
+    let rgba = rgba.with_scale(PACK_SCALE);
+    if texture_resolution == 2 {
         Ok(rgba.downsample_2x())
     } else {
         Ok(rgba)
@@ -551,21 +561,15 @@ pub fn tiled_background(prefix: &str, columns: usize, rows: usize) -> Result<ice
     Ok(Rgba::tiles(&tiles, columns).handle())
 }
 
-/// Builds the gold menu [`ButtonSkin`] from a loaded `eegenericbutton_gold` texture (1x, 2x, or 4x).
+/// Builds the gold menu [`ButtonSkin`] from a loaded `eegenericbutton_gold` texture (cut in logical pixels: any pack).
 pub fn gold_button_skin(button: &Rgba) -> ButtonSkin {
     let cfg = active_theme();
-    let s = if button.width >= 256 && button.width.is_multiple_of(256) { button.width / 256 } else { 1 };
-    let scale_range = |r: &Range<u32>| (r.start * s)..(r.end * s);
     ButtonSkin {
-        normal: ee_iced::skin::Slices::cut(
-            button,
-            scale_range(&cfg.gold_button_middle),
-            scale_range(&cfg.gold_button_normal_rows),
-        ),
+        normal: ee_iced::skin::Slices::cut(button, cfg.gold_button_middle.clone(), cfg.gold_button_normal_rows.clone()),
         pressed: ee_iced::skin::Slices::cut(
             button,
-            scale_range(&cfg.gold_button_middle),
-            scale_range(&cfg.gold_button_pressed_rows),
+            cfg.gold_button_middle.clone(),
+            cfg.gold_button_pressed_rows.clone(),
         ),
         font: sans(iced_core::font::Weight::Bold),
         text_size: 22.0,
@@ -609,11 +613,10 @@ pub struct ControlSkins {
 /// Border colour of toolkit framed controls (buttons, sliders, combo boxes).
 pub const CONTROL_BORDER_COLOR: Color = Color::from_rgb8(170, 185, 190);
 
-/// Builds [`ControlSkins`] from a loaded `uicontrols.png` (128 x 128, or 2x/4x upscaled multiples).
+/// Builds [`ControlSkins`] from a loaded `uicontrols.png` (128 x 128 logical pixels, at any pack scale).
 pub fn control_skins(sheet: &Rgba) -> ControlSkins {
     let font = sans(iced_core::font::Weight::Normal);
-    let s = if sheet.width >= 128 && sheet.width.is_multiple_of(128) { sheet.width / 128 } else { 1 };
-    let cell = |x0: u32, x1: u32, y0: u32, y1: u32| sheet.cut(x0 * s..x1 * s, y0 * s..y1 * s).handle();
+    let cell = |x0: u32, x1: u32, y0: u32, y1: u32| sheet.cut(x0..x1, y0..y1).handle();
     ControlSkins {
         check_not: cell(0, 20, 60, 80),
         checkbox: ToggleSkin {
@@ -1017,6 +1020,7 @@ pub(crate) fn synthetic_background(blue: u8) -> iced_core::image::Handle {
         pixels: (0..48u32)
             .flat_map(|y| (0..64u32).flat_map(move |x| [(x * 3) as u8, (y * 4) as u8, blue, 255]))
             .collect(),
+        scale: 1,
     }
     .handle()
 }
@@ -1033,7 +1037,7 @@ pub(crate) fn synthetic_gold_button_skin() -> ButtonSkin {
             pixels.push(255);
         }
     }
-    gold_button_skin(&Rgba { width: 256, height: 170, pixels })
+    gold_button_skin(&Rgba { width: 256, height: 170, pixels, scale: 1 })
 }
 
 /// Synthetic `EEGenericBack` panel skin (64 x 64) for unit tests.
@@ -1065,7 +1069,7 @@ fn synthetic_panel_skin_tinted(edge: [u8; 3], small: [u8; 3], large: [u8; 3]) ->
             pixels.extend_from_slice(&color);
         }
     }
-    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels })
+    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels, scale: 1 })
 }
 
 /// Synthetic `uicontrols` sheet (128 x 128) for unit tests.
@@ -1088,7 +1092,7 @@ pub(crate) fn synthetic_control_skins() -> ControlSkins {
             pixels.extend_from_slice(&color);
         }
     }
-    control_skins(&Rgba { width: 128, height: 128, pixels })
+    control_skins(&Rgba { width: 128, height: 128, pixels, scale: 1 })
 }
 
 #[cfg(test)]
@@ -1253,6 +1257,7 @@ mod tests {
         assert!(p0.ends_with("Data/Textures/sample.png"));
         let t0 = texture_from_root(&root, "sample", 0).unwrap();
         assert_eq!((t0.width, t0.height), (2, 2));
+        assert_eq!((t0.scale, t0.logical_width()), (1, 2));
         assert_eq!(&t0.pixels[0..4], &[200, 10, 10, 255]);
 
         // resolution 4 -> full 8x8 green from Textures-4x
@@ -1261,11 +1266,14 @@ mod tests {
         assert!(p4.ends_with("Data/Textures-4x/sample.png"));
         let t4 = texture_from_root(&root, "sample", 4).unwrap();
         assert_eq!((t4.width, t4.height), (8, 8));
+        // the pack file keeps the original's logical size: 4 pixels to a logical one
+        assert_eq!((t4.scale, t4.logical_width(), t4.logical_height()), (4, 2, 2));
         assert_eq!(&t4.pixels[0..4], &[10, 200, 10, 255]);
 
         // resolution 2 -> downsampled 4x4 green from Textures-4x
         let t2 = texture_from_root(&root, "sample", 2).unwrap();
         assert_eq!((t2.width, t2.height), (4, 4));
+        assert_eq!((t2.scale, t2.logical_width(), t2.logical_height()), (2, 2, 2));
         assert_eq!(&t2.pixels[0..4], &[10, 200, 10, 255]);
 
         // resolution 4 on missing 4x texture -> falls back cleanly to Data/Textures
@@ -1274,6 +1282,7 @@ mod tests {
         assert!(pf.ends_with("Data/Textures/only_std.png"));
         let tf = texture_from_root(&root, "only_std", 4).unwrap();
         assert_eq!((tf.width, tf.height), (2, 2));
+        assert_eq!(tf.scale, 1);
         assert_eq!(&tf.pixels[0..4], &[10, 10, 200, 255]);
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1408,7 +1417,8 @@ mod tests {
                 }
             }
         }
-        let backdrop = MapBackdrop { handle: Rgba { width: 4, height: 4, pixels }.handle(), width: 4, height: 4 };
+        let backdrop =
+            MapBackdrop { handle: Rgba { width: 4, height: 4, pixels, scale: 1 }.handle(), width: 4, height: 4 };
         let win = Size::new(12.0, 12.0);
         let rect = map_backdrop_rect(4, 4, Rectangle::new(iced_core::Point::ORIGIN, win));
         assert_eq!(rect.x, 0.0);

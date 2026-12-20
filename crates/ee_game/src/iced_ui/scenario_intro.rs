@@ -227,10 +227,8 @@ impl Assets {
         let background = theme::tiled_background("bkg_cyber_ninja", 4, 3)?;
         let panel = theme::load_panel_skin()?;
         let cut = |tex: &ee_iced::Rgba, top_half: bool| {
-            let s = (tex.width / 256).max(1);
-            let y0 = if top_half { 0 } else { 128 * s };
-            let y1 = if top_half { 128 * s } else { 256 * s };
-            tex.cut(0..(128 * s).min(tex.width), y0..y1.min(tex.height)).handle()
+            let (y0, y1) = if top_half { (0, 128) } else { (128, 256) };
+            tex.cut(0..128, y0..y1).handle()
         };
         let map_tex = theme::texture("scenario_map")?;
         let hist_tex = theme::texture("scenario_history")?;
@@ -246,8 +244,7 @@ impl Assets {
             cut(&cancel_tex, true), // 6: back
         ];
         let controls = theme::texture(&theme::active_theme().ui_controls_texture)?;
-        let cs = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
-        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0 * cs..x1 * cs, y0 * cs..y1 * cs).handle();
+        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0..x1, y0..y1).handle();
         Ok(Assets {
             background,
             panel,
@@ -563,7 +560,7 @@ pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<theme::MapBackdrop> 
         let png = ee_base::png::png_to_texture(&[bytes]).ok()?;
         let frame = png.frames.first()?;
         let rgba = match frame.channels {
-            4 => ee_iced::Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone() },
+            4 => ee_iced::Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
             _ => ee_iced::Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
         };
         return Some(theme::MapBackdrop { width: rgba.width, height: rgba.height, handle: rgba.handle() });
@@ -577,7 +574,11 @@ pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<theme::MapBackdrop> 
         let b = (argb & 0xFF) as u8;
         pixels.extend_from_slice(&[r, g, b, 255]);
     }
-    Some(theme::MapBackdrop { handle: ee_iced::Rgba { width: w, height: h, pixels }.handle(), width: w, height: h })
+    Some(theme::MapBackdrop {
+        handle: ee_iced::Rgba { width: w, height: h, pixels, scale: 1 }.handle(),
+        width: w,
+        height: h,
+    })
 }
 
 /// Width reserved for the scrollbar in the original label layout.

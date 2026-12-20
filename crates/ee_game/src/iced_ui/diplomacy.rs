@@ -403,7 +403,7 @@ impl Assets {
             for _ in 0..(16 * 16) {
                 pixels.extend_from_slice(&[r, g, b, 255]);
             }
-            ee_iced::Rgba { width: 16, height: 16, pixels }.handle()
+            ee_iced::Rgba { width: 16, height: 16, pixels, scale: 1 }.handle()
         };
         Assets {
             panel: theme::synthetic_panel_skin(),
@@ -425,18 +425,15 @@ impl Assets {
         let panel = theme::load_panel_skin()?;
         let checkbox = theme::load_control_skins()?.checkbox;
         let hud_sheet = theme::texture("ingamebackground_01a")?;
-        let hs = (hud_sheet.width / 256).max(1);
         let resource_icons = std::array::from_fn(|k| {
             let [l, t, r, b] = RES_ICON_UVS[k];
-            hud_sheet.cut(l * hs..r * hs, t * hs..b * hs).handle()
+            hud_sheet.cut(l..r, t..b).handle()
         });
         let net_sheet = theme::texture("network")?;
-        let ns = (net_sheet.width / 128).max(1);
-        let status_icon = net_sheet.cut(0..24 * ns, 0..24 * ns).handle();
-        // the combo box arrow, as Random Map Setup's boxes cut it
+        let status_icon = net_sheet.cut(0..24, 0..24).handle();
+        // the combo box arrow, as Random Map Setup's boxes cut it (logical pixels: a pack picture keeps its own)
         let controls = theme::texture("uicontrols")?;
-        let cs = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
-        let combo_arrow = controls.cut(100 * cs..120 * cs, 20 * cs..40 * cs).handle();
+        let combo_arrow = controls.cut(100..120, 20..40).handle();
         Ok(Assets { panel, checkbox, resource_icons, status_icon, combo_arrow, fonts: fonts(db)? })
     }
 }

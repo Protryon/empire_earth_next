@@ -1176,8 +1176,12 @@ fn icon_button_skin(sheet: &Rgba, row_y: u32) -> ButtonSkin {
     let normal_img = sheet.cut(0..128, row_y..row_y + 128);
     let pressed_img = sheet.cut(128..256, row_y..row_y + 128);
     ButtonSkin {
-        normal: ee_iced::skin::Slices::cut(&normal_img, 0..normal_img.width, 0..normal_img.height),
-        pressed: ee_iced::skin::Slices::cut(&pressed_img, 0..pressed_img.width, 0..pressed_img.height),
+        normal: ee_iced::skin::Slices::cut(&normal_img, 0..normal_img.logical_width(), 0..normal_img.logical_height()),
+        pressed: ee_iced::skin::Slices::cut(
+            &pressed_img,
+            0..pressed_img.logical_width(),
+            0..pressed_img.logical_height(),
+        ),
         font: theme::sans(iced_core::font::Weight::Normal),
         text_size: 14.0,
         text_color: Color::WHITE,
@@ -1224,14 +1228,14 @@ impl Assets {
                     ]);
                 }
             }
-            Rgba { width: 256, height: 256, pixels }
+            Rgba { width: 256, height: 256, pixels, scale: 1 }
         };
         let make_icon = |rgb: [u8; 3]| -> iced_core::image::Handle {
             let mut pixels = Vec::with_capacity(20 * 20 * 4);
             for _ in 0..400 {
                 pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
             }
-            Rgba { width: 20, height: 20, pixels }.handle()
+            Rgba { width: 20, height: 20, pixels, scale: 1 }.handle()
         };
         let sheet1 = make_sheet([160, 130, 70], [70, 140, 170]);
         let sheet2 = make_sheet([70, 170, 90], [170, 70, 70]);
@@ -1255,8 +1259,7 @@ impl Assets {
         let buttons_02 = theme::texture("civ buttons_02")?;
         let panel = theme::load_panel_skin()?;
         let controls = theme::texture(&theme::active_theme().ui_controls_texture)?;
-        let s = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
-        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0 * s..x1 * s, y0 * s..y1 * s).handle();
+        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0..x1, y0..y1).handle();
         Ok(Assets {
             background,
             load_skin: icon_button_skin(&buttons_01, 0),
