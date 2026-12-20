@@ -164,10 +164,13 @@ impl Limiter {
     fn apply(&mut self, frame: &mut [f32; 2]) {
         let peak = frame.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         let target = if peak > LIMIT && self.enabled { LIMIT / peak } else { 1.0 };
-        if target < self.gain {
+        if target <= self.gain {
             self.gain = target;
         } else {
-            self.gain += (target - self.gain) * self.release;
+            // Once a release step rounds away, finish it. Otherwise a single loud sample leaves
+            // the gain just below unity and every later frame counts as limited, even silence.
+            let next = self.gain + (target - self.gain) * self.release;
+            self.gain = if next == self.gain { target } else { next };
         }
         for v in frame.iter_mut() {
             *v = (*v * self.gain).clamp(-1.0, 1.0);
@@ -994,10 +997,14 @@ mod tests {
         let mut out = vec![0.0f32; 2 * 4410];
         m.mix(&mut out);
         assert!(m.state().limiter.gain < 0.2);
-        // a second of silence: the gain is back at unity
         let mut quiet = vec![0.0f32; 2 * 44100];
         m.mix(&mut quiet);
         assert!(m.state().limiter.gain > 0.99, "{}", m.state().limiter.gain);
+        m.mix(&mut quiet);
+        assert_eq!(m.state().limiter.gain, 1.0);
+        m.take_stats();
+        m.mix(&mut quiet);
+        assert_eq!(m.take_stats().limited_frames, 0);
     }
 
     #[test]
