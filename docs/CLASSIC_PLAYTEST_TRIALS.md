@@ -339,6 +339,10 @@ blocked spot at (38,79) beside the mine at (37,79). The longer average
 drop distance and that repetition show why counting orders alone
 overstates the benefit. Iron income rose 1.1% in total.
 
+The [follow-up trials](CLASSIC_RESOURCE_DEFENSE.md) cover worker
+evacuations, military spending when the miners flee, the late
+scout and an attack by Trebuchets on 264.
+
 ## Reproduce the trials
 
 The [paired positions](classic_playtest_trials.positions.csv) use the
