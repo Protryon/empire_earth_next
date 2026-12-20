@@ -297,8 +297,9 @@ function M.on_events(memory, events, time)
         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
             local a = ai.unit(e.killer)
             if enemy_guard_tower(memory, a) then
-                R.note_tower(memory, a, time)
+                R.note_tower(memory, a, time, e.unit)
             end
+            if memory.rm and memory.rm.mine_orders then memory.rm.mine_orders[e.unit] = nil end
         end
         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then
             local h = memory.tower_hits[e.unit]
@@ -313,7 +314,7 @@ function M.on_events(memory, events, time)
             local v = ai.unit(e.unit)
             local a = ai.unit(e.attacker)
             if v and v.category == "citizen" and enemy_guard_tower(memory, a) then
-                R.note_tower(memory, a, time)
+                R.note_tower(memory, a, time, e.unit, v)
             end
             if v ~= nil and a ~= nil and v.category == "citizen" and a.category == "building" and a.player ~= nil
                 and a.player > 0 and a.player ~= memory.me and R.is_animal(v.target) then
@@ -370,6 +371,23 @@ function M.on_events(memory, events, time)
     end
 end
 
+-- An upgrade can replace the tower's id. Only reopen a route after
+-- scouting the tile and confirming that no hostile guard tower remains.
+local function tower_gone(memory, t)
+    local tile = ai.tile(t.x, t.y)
+    if not tile or not tile.visible then return false end
+    local function matches(u)
+        if not enemy_guard_tower(memory, u) or u.x ~= t.x or u.y ~= t.y then return false end
+        t.id, t.player, t.radius = u.id, u.player, R.tower_radius(u)
+        return true
+    end
+    if matches(ai.unit(t.id)) then return false end
+    for _, id in ipairs(ai.seen{enemy = true, category = "building", near = {t.x, t.y, 1}}) do
+        if matches(ai.unit(id)) then return false end
+    end
+    return true
+end
+
 -- EECPRMFleeRaids: the gatherers within 8 tiles of a danger zone (30 s) go home and onto the idle list
 function M.flee(view, memory)
     local rm = R.state(memory)
@@ -380,8 +398,13 @@ function M.flee(view, memory)
         local gather, build, other = 0, 0, 0
         for k = #memory.worker_towers, 1, -1 do
             local t = memory.worker_towers[k]
+            local gone = false
+            if t.id and view.time < (t.mine_until or 0) and view.time >= (t.check_at or 0) then
+                t.check_at = view.time + 10000
+                gone = tower_gone(memory, t)
+            end
             local r = t.radius + 3
-            if view.time >= t.until_ms then
+            if gone or view.time >= t.until_ms then
                 table.remove(memory.worker_towers, k)
             elseif R.d2(view.town_x, view.town_y, t.x, t.y) > r * r and #run < 12 then
                 local ids = ai.units{category = "citizen", near = {t.x, t.y, r}}
@@ -389,8 +412,10 @@ function M.flee(view, memory)
                     if #run >= 12 then break end
                     local u = ai.unit(id)
                     if u and not u.inside and not chosen[id] and (u.action == "gather" or u.action == "build"
+                        or (u.action == "move" and rm.mine_orders and rm.mine_orders[id])
                         or u.action == "idle" or u.action == "explore")
                         and ai.reach(u.x, u.y, view.town_x, view.town_y) then
+                        R.note_mine(memory, t, view.time, id, u)
                         chosen[id] = true
                         run[#run + 1] = id
                         if u.action == "gather" then gather = gather + 1

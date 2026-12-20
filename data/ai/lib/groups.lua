@@ -26,7 +26,7 @@ M.ENGAGE = 12          -- attack, raid: the seen enemies this near the group's c
 M.RAID_SOLDIER = 6     -- a raid fights soldiers only this near
 M.CITIZEN_RANGE = 20   -- an attack goes for the citizens it sees this near (before buildings)
 M.BOAT_RANGE = 7       -- ranged units shoot at boats and ships this near the centre
-M.TOWER_AVOID = 9      -- a raid leaves targets this near a known tower alone
+M.TOWER_AVOID = 9      -- a raid avoids gather spots this near a known tower
 M.SHIP_AVOID = 10      -- units that cannot shoot keep this far from a warship
 M.ARRIVE = 6           -- a group this near its place has arrived
 M.LEG = 14             -- a land move goes this far ahead of the group's centre
@@ -229,10 +229,10 @@ function M.add(mem, g, ids)
 end
 
 -- the soldiers go back to the engine (the classic commander)
-function M.disband(mem, g)
+function M.disband(mem, g, keep_orders)
     M.init(mem)
     if #g.units > 0 then
-        ai.stop(g.units)
+        if not keep_orders then ai.stop(g.units) end
         ai.release(g.units)
     end
     mem.groups[g.id] = nil
@@ -388,7 +388,7 @@ end
 
 -- the known enemy towers (armed buildings in the memory) near a tile
 local function tower_near(x, y, r)
-    local t = ai.memory{buildings = true, near = {x, y, r}, limit = 8}
+    local t = ai.memory{buildings = true, near = {x, y, r}}
     for _, m in ipairs(t) do
         local c = ai.class(m.type)
         if c ~= nil and (c.attack or 0) > 0 then
@@ -426,6 +426,7 @@ local function candidates(g, cx, cy, radius)
     if g.task == "push" and g.cover_max ~= nil then
         pdefs = defences_near(cx, cy, M.LEASH_SCAN, M.PUSH_COVER)
     end
+    local raid_defs
     local fx, fy = g.focus_x or -1, g.focus_y or -1
     for _, id in ipairs(ids) do
         local u = ai.unit(id)
@@ -434,10 +435,19 @@ local function candidates(g, cx, cy, radius)
             if kind ~= nil then
                 local dist = isqrt(d2(u.x, u.y, cx, cy))
                 local p = priority(g.task, kind, dist, u.type)
-                if p ~= nil and (g.task ~= "raid" or kind == "soldier" or not tower_near(u.x, u.y, M.TOWER_AVOID)) then
-                    if (kind == "ship" or kind == "boat") and dist > M.BOAT_RANGE then
+                if p ~= nil and g.task == "raid" and kind ~= "soldier" then
+                    -- Use actual weapon reach plus a tile for a moving target.
+                    -- The wider avoidance radius is for planning destinations.
+                    -- Record cover even if a boat just left targeting range.
+                    raid_defs = raid_defs or defences_near(cx, cy, M.LEASH_SCAN, 1)
+                    if defended(raid_defs, u.x, u.y) then
+                        out.protected = out.protected or {}
+                        out.protected[u.id] = true
                         p = nil
                     end
+                end
+                if (kind == "ship" or kind == "boat") and dist > M.BOAT_RANGE then
+                    p = nil
                 end
                 if p ~= nil and kind == "wall" and fx >= 0 and math.abs(u.x - fx) <= 1 and math.abs(u.y - fy) <= 1 then
                     p = (u.x == fx and u.y == fy) and -2 or -1
@@ -492,6 +502,20 @@ end
 -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
 -- never take a ship or boat. Returns the members fighting, and whether a land target exists
 local function fight(g, recs, cands)
+    -- A target running into cover can still have a live attack order.
+    -- Only cancel the raid's own pursuit, using the soldier's current id.
+    local protected = cands.protected
+    if protected then
+        local stop = {}
+        for _, u in ipairs(recs) do
+            local aim = g.aims[u.id]
+            if protected[aim] and not M.committed[u.id] then
+                if u.action == "attack" and u.target == aim then stop[#stop + 1] = u.id end
+                g.aims[u.id] = nil
+            end
+        end
+        if #stop > 0 then ai.stop(stop) end
+    end
     if #cands == 0 then
         return 0, nil
     end
@@ -752,7 +776,7 @@ end
 
 -- the enemy's gather spot last seen with no known tower near, else its town (view.enemies). `from` {x, y}: only the
 -- places a walk from there reaches (a raid landed on an island: g.same_land)
-local function enemy_place(view, mem, player, not_x, not_y, from)
+function M.raid_place(view, mem, player, not_x, not_y, from)
     local function ok(x, y)
         return from == nil or ai.reach(from[1], from[2], x, y)
     end
@@ -771,7 +795,7 @@ local function enemy_place(view, mem, player, not_x, not_y, from)
         end
     end
     for _, e in ipairs(view.enemies or {}) do
-        if e.player == player and e.town_x >= 0 and not near(e.town_x, e.town_y, not_x, not_y, M.ARRIVE)
+        if e.player == player and (e.town_x or -1) >= 0 and not near(e.town_x, e.town_y, not_x, not_y, M.ARRIVE)
                 and ok(e.town_x, e.town_y) then
             return e.town_x, e.town_y
         end
@@ -1010,7 +1034,7 @@ local function group_step(g, view, mem)
     if g.x < 0 or near(cx, cy, g.x, g.y, M.ARRIVE) then
         local nx, ny = nil, nil
         if g.task == "raid" then
-            nx, ny = enemy_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
+            nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
         end
         if g.task == "push" then
             nx, ny = push_place(g, cx, cy)
