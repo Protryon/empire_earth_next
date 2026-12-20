@@ -137,3 +137,20 @@ Reuse the pinned simulator, scripts and Copper saves from seeds 48–63. This ba
 - **Responsive** adds a check when a raid would depart. Examine up to six visible armed enemy soldiers within 36 tiles of town and the first exposed worker among up to three within ten tiles of each enemy. Exclude the proposed raiders when counting remaining cover. If any sampled site is outnumbered, defer departure and check again at the next eligible raid decision. The army pool retains its usual orders. Record trial.wait and trial.release. The elapsed interval includes any intervening pauses in raid eligibility.
 
 Prepare with `tools/classic_ai/overnight/prepare.sh build/sim/trial-watch watch` or use `responsive` for the combined trial. To exercise the prepared decisions, run `lua tools/classic_ai/overnight/defense_tests.lua build/sim/trial-responsive/classic_lua/army.lua` after preparing the responsive overlay there. Test both sides of each save using the Copper procedure above. These heuristics sample visible units and do not measure attack range, line of fire or route time.
+
+## Research and mine drop-offs
+
+[Technology audit by seat](classic_night_tech.csv) covers the 32 unchanged seats on seeds 48–63 from first Copper to game end. Reproduce with `python3 -I tools/classic_ai/tech_audit.py ROOT/fresh/verified --tree ROOT/tree.csv`. Commands count queue acceptance. They do not guarantee completion, identify which mine received the benefit or count automatic building promotions.
+
+| Action | Accepted orders or purchases | Seats with any |
+|---|---:|---:|
+| Ordinary research | 77 | 25 |
+| Epoch advance | 89 | 30 |
+| Storage research, including granaries | 54 | 28 |
+| Unit attribute purchases | 94 | 24 |
+| Garrison orders | 1,009 | 27 |
+
+- Classic prefers a producible citizen upgrade then shuffles other candidates. It issued two accepted Metal Working orders and one Hardened Chisel order. The attack commander buys randomly chosen available attributes for selected classes on enabled difficulties. These purchases are separate from epoch changes.
+- The ordinary research queue accepted 26 settlement upgrades, two town-center upgrades and 26 granary upgrades. It refused 207,218, 237,042 and 24,936 respectively. Four refused Shamanism orders account for all other research refusals. The queue binding in `units_bind.rs` reports `cannot_afford` for any non-increasing queue length. These counts alone cannot diagnose insufficient stock. Failed requests remain in the lists scanned by `research.lua` each update.
+- Independently, `civ.lua` chooses a random reachable settlement and sends citizens to fill it. The building can upgrade through garrisoning. Selection ignores mine throughput. For gold, iron and stone, `deposit_load` in `uu_world.rs` applies the garrison bonus only when squared distance from storage to the last resource is at most 20. The building class alone cannot establish that a deposit received a bonus.
+- Next compare retry backoff for storage research, prioritizing occupied mine sites for garrison and prioritizing mining technologies as separate trials. Log carried and credited resources at the deposit to measure the actual bonus. Keep the existing garrison path during these comparisons.
