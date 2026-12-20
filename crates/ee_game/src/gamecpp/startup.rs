@@ -993,14 +993,18 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     let sm = ee_audio::sound::managerobj::SoundManagerId::create(sound_path(), mixer, 50, 0);
     super::globals::set!(gSoundManager, sm.raw() as *mut c_void);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
+    // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
     let channels =
-        sm.highest_timer_delay().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
+        sm.max_channels().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
     let maximum = ee_base::math::um::lrintf(channels) as u32;
     // (the C++ ignored these results)
     let _ = sm.set_max_channels(maximum.max(8));
     let _ = sm.set_master_volume(super::global_objects::with_settings(|p| p.mSoundVolume));
-    let _ = sm.set_category_priority(0x31, 0);
-    sm.set_category_percentage(0x31, 1.0);
+    // the original ranked 0x31 alone; the unit voices now come before the work sounds, which keep to a share
+    for p in ee_audio::sound::categories::GAME_CATEGORIES {
+        let _ = sm.set_category_priority(p.category, p.priority);
+        sm.set_category_percentage(p.category, p.share);
+    }
     let _ = sm.set_latency(200);
     let voices = cell.voices.clone();
     register_shutdown(move |_| delete_sound_manager(&voices));

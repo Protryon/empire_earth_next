@@ -2534,6 +2534,49 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
     }
 }
 
+/// A drop-off order to a citizen carrying a load from its gather goal keeps that goal: the storage becomes the
+/// ordered building and the resource stays, so after the deposit (gather.tai: AddResourceToStorage ->
+/// CheckPreviousResource) the citizen walks back to the same resource.
+#[test]
+fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
+    use ee_sim::{
+        ids::GoalId,
+        units::{
+            gather, goal_calls,
+            player::{refs_of, with_ref},
+        },
+    };
+    let (store, player, worker) = citizen_session(20, false);
+    let granary = add_granary(&store, player, true);
+    let (neutral, resource) = store.update(|world| {
+        let resource = resource_on_map(world);
+        (world.player_handle(PlayerId::new(0).unwrap()), resource)
+    });
+    with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
+        store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
+    });
+    let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, resource, 0, sim_world));
+    store.update(|world| {
+        // the town centre takes any resource; the citizen carries wood from the resource
+        world.units_mut().get_by_handle_mut(granary).unwrap().unit.mResourceType = 1;
+        let u = world.units_mut().get_by_handle_mut(worker).unwrap();
+        u.unit.mResourceType = 3;
+        u.unit.mResourceAmount = 5;
+        u.complex.mGoalState = GoalId::from_raw(goal);
+    });
+    let (end, ai) = turn(&store, 500);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+    store.update(|sim_world| end.finish(501, sim_world));
+    store.inspect(|world| {
+        let actor = world.units().get_by_handle(worker).unwrap();
+        let current = actor.complex.mGoalState.expect("the carrier keeps a goal").to_raw();
+        assert_eq!(current, goal, "the carrier's own gather goal");
+        assert_eq!(gather::gather_units_in(world, current), (resource, granary));
+    });
+    retire(&store, player);
+}
+
 #[test]
 fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food() {
     use ee_sim::{ids::GoalId, units::goal_calls};
