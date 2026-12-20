@@ -1,0 +1,29 @@
+--- a/army.lua
++++ b/army.lua
+@@ -4040,9 +4040,17 @@
+         return
+     end
++    local n = math.min(o.max, #pool.units - o.keep)
++    local siege, attack = 0, 0
++    for k = 1, n do
++        local u = ai.unit(pool.units[k])
++        local kind = u and cls(u.type).ai_kind
++        if kind == KIND_SIEGE or kind == KIND_ARTILLERY then
++            siege, attack = siege + 1, attack + (u.attack or 0)
++        end
++    end
+     local e, warning = raid_target(view, memory, a)
+     if e == nil then
+         return
+     end
+-    local n = math.min(o.max, #pool.units - o.keep)
+     local ids = {}
+     for k = 1, n do
+@@ -4064,4 +4072,7 @@
+             if best == nil or d < best then tower, best = t, d end
+         end
++    end
++    if tower then
++        print(string.format("trial.capacity id=%d tower=%d siege=%d attack=%d", g.id, tower.id, siege, attack))
+     end
+     if tower then

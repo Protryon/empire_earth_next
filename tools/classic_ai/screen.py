@@ -75,7 +75,8 @@ def candidates(specs):
 def check_bank(args):
     config = json.loads((args.root / "config.json").read_text())
     bank = json.loads((args.root / "bank.json").read_text())
-    if config != copper.configuration(args.exe, args.data, config["seconds"], [row["seed"] for row in bank]):
+    if config != copper.configuration(args.exe, args.data, config["seconds"], [row["seed"] for row in bank],
+                                      incumbent=args.incumbent):
         raise ValueError("bank settings, executable or checkout changed")
     verified = json.loads((args.root / "verified/results.json").read_text())
     seeds = args.seeds or config["seeds"][:2]
@@ -222,7 +223,7 @@ def screen(args):
             raise ValueError(f"choose a fresh candidate name, {base / name} already exists")
     for name, path in trials.items():
         for seat, engine in zip(copper.SEATS, copper.duel.ENGINES):
-            pair.prepare(base / name / f"p{seat}", path, engine)
+            pair.prepare(base / name / f"p{seat}", path, engine, common=args.incumbent)
     previous = [extension(base, source, args.minutes, trials) for source in args.extend]
     for prior in previous:
         print("Reusing matching games from", prior, flush=True)
@@ -256,6 +257,7 @@ def main():
                         help="replacement Lua modules, repeat for concurrent policies")
     parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
     parser.add_argument("--data", default="build/data-root")
+    parser.add_argument("--incumbent", type=Path, help="optional replacement baseline used by copper.py")
     parser.add_argument("--minutes", type=int, default=20, help="minutes after first Copper (default 20)")
     parser.add_argument("--seeds", type=int, nargs="+", help="default to the first two verified seeds")
     parser.add_argument("--extend", action="append", default=[], metavar="WINDOW",
