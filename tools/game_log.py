@@ -117,6 +117,24 @@ def read(path, notes=None, fields=None):
     return head, players, samples, epochs, end, ai_lines, chats
 
 
+def field_summary(events, player, until_ms=None):
+    """Count the first planting at each location, and sum the periodic staffing observations."""
+    first = {}
+    built = staffed = unfinished = 0
+    for event in events:
+        if event["player"] != player or (until_ms is not None and event["ms"] > until_ms):
+            continue
+        if event["event"] == "granary":
+            first.setdefault((event["x"], event["y"]), event["planted"])
+        else:
+            built += event["built"]
+            staffed += event["staffed"]
+            unfinished += event["unfinished"]
+    return dict(granary_sites=len(first), initial_plots=sum(first.values()),
+                sites_7_plus=sum(n >= 7 for n in first.values()), sites_3_or_less=sum(n <= 3 for n in first.values()),
+                built_farm_samples=built, staffed_farm_samples=staffed, unfinished_farm_samples=unfinished)
+
+
 def print_fields(events):
     for event in events:
         label = f"{clock(event['ms'])} p{event['player']}"
@@ -127,6 +145,11 @@ def print_fields(events):
                   f"empty={event['built'] - event['staffed']} unfinished={event['unfinished']}")
     if not events:
         print("No farm planting or staffing records in this log.")
+    for player in sorted({e["player"] for e in events}):
+        s = field_summary(events, player)
+        print(f"p{player} first planting at {s['granary_sites']} sites yielded {s['initial_plots']} plots "
+              f"({s['sites_7_plus']} sites with 7+, {s['sites_3_or_less']} with 0-3). "
+              f"Staffed {s['staffed_farm_samples']}/{s['built_farm_samples']} completed farm observations.")
 
 
 def main():
@@ -163,6 +186,7 @@ def main():
         if a.fields:
             print_fields(fields)
             record["fields"] = fields
+            record["field_summary"] = {p: field_summary(fields, p) for p in sorted({e["player"] for e in fields})}
         for kind, entries in (("chat", chats), ("notes", notes)):
             record[kind] = [dict(ms=t, min=round(t / 60000, 1), player=p, text=x) for t, p, x in entries]
             if entries:

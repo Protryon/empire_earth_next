@@ -1760,6 +1760,32 @@ local function add_to_package(memory, town_id, g)
     end
 end
 
+-- Redirect only ordinary patrols headed far from home. Give priority to
+-- an exposed work site, then to the largest local cluster of citizens.
+local function worker_post(view, memory, g)
+    if g.mission ~= 1 or view.epoch < 2 or memory.t.deathmatch then return end
+    local x, y = R.town(view)
+    local radius = 2 * GUARD_RADIUS
+    if not x or R.d2(x, y, g.x, g.y) <= radius * radius then return end
+    local best, score
+    for _, d in ipairs(R.drops(true)) do
+        if d.built and R.d2(x, y, d.x, d.y) <= radius * radius and ai.reach(x, y, d.x, d.y) then
+            local n = #ai.units{category = "citizen", near = {d.x, d.y, 8}, limit = 24}
+            if n >= 3 then
+                local enemies = ai.seen{enemy = true, armed = true, near = {d.x, d.y, GUARD_RADIUS}, limit = 1}
+                local weight = n + (#enemies > 0 and 24 or 0)
+                if not score or weight > score then
+                    best, score = d, weight
+                end
+            end
+        end
+    end
+    if best then
+        set_place(g, "defend", best.x, best.y, GUARD_RADIUS, 0)
+        return "workers"
+    end
+end
+
 -- AssignSubGroupTask (the defence ladder): the chosen defend tasks (scenario only: none); a forest within 35 tiles
 -- (80%, infantry); a hill within 35 tiles (35%: ai.hill_point), a choke point of the land (guard_chokepoint_percentage:
 -- ai.choke_point; the group has no continent of its own, so any of them); a threatened town (guard_town_percentage:
@@ -1981,6 +2007,7 @@ local function assign_task(view, memory, g)
     end
     if why == nil then
         why = defence_task(view, memory, g)
+        if why then why = worker_post(view, memory, g) or why end
     end
     if why == nil then
         local rx, ry = rally_point(view)

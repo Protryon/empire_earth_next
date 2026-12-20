@@ -116,11 +116,28 @@ staff a field. Two orders on one plot count once. Subtract `staffed` from `built
 finished farms. The logger skips this sample when all four counts are zero. Older logs lack these
 records, so worker losses and farmer totals alone cannot establish how many plots were empty.
 
+The `--fields` summary counts only the first pass at each coordinate for each player.
+The `positions.csv` columns `granary_sites`, `initial_plots`, `sites_7_plus` and
+`sites_3_or_less` use the same rule through the common cutoff. A rebuilt Granary
+at an old site shares that coordinate. The three `*_farm_samples` columns sum
+observations over time. Divide the staffed total by the built total for the
+fraction of completed fields in use. Logs with no field records leave the
+columns blank. See [the simulator checks](CLASSIC_HOME_DEFENSE.md#reproduce-the-checks)
+for fixed locations and a test of Classic's relocation decisions.
+
 ## Compare two openings across maps
 
 Use one control and one candidate per seed. Both play slot one from Prehistoric, since a Copper checkpoint would omit the choices under test. A specific seat and civilization are the subject of this comparison. For the ordinary two-seat tournament see [the screening protocol](CLASSIC_SCREEN.md).
 
-Use a fresh output directory. The following example tests an experimental Classic directory against the working tree. After an opening ships, pass the old modules with `--control` and omit `--candidate` to use the new default as the candidate. Either way the opponent uses the working tree throughout.
+Use a fresh output directory. The following example tests an experimental Classic directory against the working tree. After an opening ships, pass the old modules with `--control` and omit `--candidate` to use the new default as the candidate. Both cases keep the working tree as the opponent.
+
+To keep the previous release as the opponent, pass its Classic modules with
+`--incumbent` to either runner. This overlays both seats before applying the
+control or candidate modules to the selected seat. For example, use
+`--incumbent old/classic_lua --candidate data/ai/classic_lua` to compare the
+current opening with the previous one against that same previous release.
+Verified saves with overlays can check replay consistency. Capture stock
+Classic in both seats for `local_trial.py`.
 
 ```sh
 export EE_AI_EXP=deposits,spending

@@ -1,0 +1,195 @@
+-- Run from the repository root with Lua. Exercise Classic's managers
+-- directly, with a small town and the engine orders recorded below.
+local root = "data/ai/classic_lua/"
+local function load_classic(module)
+    local value = dofile(root .. module .. ".lua")
+    package.loaded["classic_lua." .. module] = value
+    return value
+end
+
+local function helper(parent, name)
+    for i=1,math.huge do
+        local key, fn = debug.getupvalue(parent, i)
+        assert(key, name)
+        if key == name then return fn end
+    end
+end
+
+local T = load_classic("tune")
+local C = T.C
+local R = load_classic("resource")
+local B = load_classic("build")
+local U = load_classic("units")
+local E = load_classic("econ")
+local X = load_classic("explore")
+package.loaded["classic_lua.research"] = {}
+local V = load_classic("civ")
+local dog = "domestic_wolf"
+local units, records, tech, crew = {}, {}, {}, {}
+local started, unfinished
+local view = {time=1, epoch=0, town_x=10, town_y=10, stock={food=800, wood=600, gold=0, iron=0, stone=0}}
+local function fresh()
+    return {spears={}, cp={explore_enabled=false}, t={difficulty=1, personality={}, behavior={
+        drop_off_distance=6, units_per_temple=1, temple_max=5, num_land_explorers=1}}}
+end
+ai = {}
+function ai.keys(t)
+    local a = {}
+    for k in pairs(t) do a[#a+1]=k end
+    table.sort(a)
+    return a
+end
+function ai.units(q)
+    if type(q.type) == "table" then return {9} end
+    if q.category == "citizen" or q.type == nil then return crew end
+    return units[q.type] or {}
+end
+function ai.unit(id) return records[id] end
+function ai.class(k) return {size=k == "mine" and 1 or 2, building=k == C.temple, domain="land"} end
+function U.class_tech(_, class) return tech[class] end
+function U.in_production() return started end
+function U.cost(k) return {food=50, wood=k == C.settlement and 100 or 0} end
+function U.has_unfinished() return unfinished end
+function U.can_afford() return true end
+function U.tree() return {byClass={}} end
+
+local trained, taken, explored = 0, 0, 0
+function ai.train(ids, k, n)
+    assert(ids[1] == 9 and k == dog and n == 1)
+    trained = trained + 1
+    return "ok", nil, 1
+end
+function ai.take(ids) taken = ids[1] end
+function ai.explore(ids) explored = ids[1] end
+local function scout(m)
+    R.begin_step(view)
+    X.step(view, m)
+    view.time = view.time + 30000
+end
+local m = fresh()
+tech[dog] = {producible=true}
+scout(m)
+assert(trained == 1, "a food-funded opening can scout before having metal")
+scout(m)
+assert(trained == 1)
+units[dog] = {4}
+records[4] = {type=dog, id=4, action="idle"}
+scout(m)
+assert(taken == 4 and explored == 4 and #m.ex.ids == 1)
+units[dog], records[4] = nil, nil
+scout(m)
+assert(trained == 1 and #m.ex.ids == 0)
+m, view.stock.food = fresh(), 500
+scout(m)
+assert(trained == 1, "reserve the citizen batch")
+for i=1,15 do crew[i]=i end
+started = true
+scout(m)
+assert(trained == 1, "a queued scout already fills the request")
+started = false
+scout(m)
+assert(trained == 2)
+m = fresh()
+m.spears = nil
+scout(m)
+assert(trained == 2)
+
+local settle = helper(E.update, "settlement_for")
+function ai.get() return {gathers={"iron"}, target={90}} end
+function ai.can_place() return true end
+function U.drop_class() return C.settlement, {producible=true} end
+records[90] = {type="mine", kind="iron", id=90, x=16, y=10}
+local workers, threatened, built = 3, false, 0
+function R.gatherers() return workers end
+function R.enemy_near() return threatened end
+function ai.build(ids, k, x, y)
+    assert(ids[1] == 1 and k == C.settlement and x == 14 and y == 10)
+    built = built + 1
+    return "ok"
+end
+local function mine(x, expected)
+    m = fresh()
+    R.state(m).settle_enabled = true
+    units[C.capitol] = {99}
+    records[99] = {type=C.capitol, x=x, y=9, built=true}
+    R.begin_step(view)
+    local before = built
+    settle(view, m)
+    assert(built - before == expected)
+end
+mine(11, 1) -- ordinary six-tile rule would have kept the longer walk
+mine(13, 0) -- already served
+workers = 2
+mine(11, 0)
+workers, view.stock.wood = 3, 499
+mine(11, 0)
+view.stock.wood, threatened = 500, true
+mine(11, 0)
+threatened, unfinished = false, true
+mine(11, 0)
+unfinished = false
+view.epoch = 1
+mine(1, 1) -- the usual long-distance drop still works
+local fits = helper(settle, "storage_fits")
+assert(fits(C.settlement, records[90], 12, 10, 6, true, false), "a blocked edge still allows ordinary storage")
+assert(not fits(C.settlement, records[90], 12, 10, 6, true, true), "save early wood for a flush drop")
+mine(11, 1)
+assert(not fits(C.settlement, records[90], 12, 10, 6, true, false), "do not duplicate a nearby drop")
+
+local counts = helper(V.update, "check_building_counts")
+tech[dog], tech[C.temple] = nil, {available=true, epoch=0}
+crew = {1,2,3}
+for _,id in ipairs(crew) do records[id] = {type=C.citizen} end
+local orders = 0
+function B.queue(_, _, k)
+    assert(k == C.temple)
+    orders = orders + 1
+end
+local function temples(t, expected, deathmatch)
+    m = fresh()
+    m.t.deathmatch = deathmatch
+    V.state(m).counts_enabled = true
+    units[C.temple], records[5], orders = t and {5} or {}, t, 0
+    R.begin_step(view)
+    counts(view, m)
+    assert(orders == expected)
+end
+temples(nil, 1)
+temples({built=false}, 0)
+temples({built=true}, 0)
+temples({built=true, producing=8}, 0)
+temples({built=true, producing=8, queued={9}}, 1)
+temples({built=true}, 1, true)
+print("Classic Canine Scout, iron storage and Temple checks passed")
+
+-- A regular farm request and an extra Granary for spare workers are
+-- different paths. Only the latter needs an unmet demand for food.
+local wanted = helper(E.update, "update_wanted")
+function U.wanted_citizens() return 30 end
+function U.workers() return 20 end
+function U.reserve_share() return 0 end
+function E.gather_capacity(_, _, kind) return kind == "food" and 10 or 0 end
+function B.queue(_, _, k)
+    assert(k == C.granary)
+    orders = orders + 1
+end
+m, orders = fresh(), 0
+view.epoch, view.town_x, view.time = 2, -1, 125000
+m.t.personality.demand_split = true
+m.t.personality.floor_k = {food=0, wood=0, stone=0, gold=0, iron=0}
+local rm = R.state(m)
+for i = 1, 20 do rm.lists.idle[i] = i end
+local function extra(food, foundations, expected)
+    view.stock.food = food
+    units[C.farm] = foundations
+    R.begin_step(view)
+    wanted(view, m)
+    assert(orders == expected)
+end
+extra(500, {}, 0)
+extra(499, {1,2,3,4}, 0)
+extra(499, {1,2,3}, 1)
+extra(0, {}, 1)
+view.time = view.time + 60000
+extra(0, {}, 2)
+print("Classic spare worker and farm capacity checks passed")

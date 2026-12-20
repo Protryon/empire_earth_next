@@ -29,6 +29,10 @@ class LogTests(unittest.TestCase):
             with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
                 self.assertEqual(game_log.main(), 0)
             report, = json.loads(out.read_text())
+            self.assertEqual(report["field_summary"]["1"]["initial_plots"], 7)
+            self.assertEqual(report["field_summary"]["1"]["sites_7_plus"], 1)
+            self.assertEqual(report["field_summary"]["2"]["granary_sites"], 0)
+            self.assertEqual(report["field_summary"]["2"]["staffed_farm_samples"], 4)
             first, second, sample = report["fields"]
             self.assertEqual([first["planted"], second["planted"]], [7, 1])
             self.assertEqual((first["player"], sample["player"]), (1, 2))
@@ -59,6 +63,13 @@ class LogTests(unittest.TestCase):
             self.assertEqual(report["ai_lines"], 2)
             self.assertEqual(len(report["context"]), 4)
             self.assertIn("raid sent=6", report["context"][1])
+
+    def test_first_planting_counts_zeroes_and_respects_the_sample_boundary(self):
+        events = [dict(player=1, event="granary", x=x, y=8, planted=n, ms=t)
+                  for x, n, t in [(5, 0, 1), (5, 8, 2), (6, 3, 3), (7, 7, 4), (8, 8, 5)]]
+        s = game_log.field_summary(events, 1, 4)
+        self.assertEqual((s["granary_sites"], s["initial_plots"], s["sites_7_plus"], s["sites_3_or_less"]),
+                         (3, 10, 1, 2))
 
     def test_no_markers_means_no_context(self):
         self.assertEqual(list(game_log.nearby(None, [], 30)), [])

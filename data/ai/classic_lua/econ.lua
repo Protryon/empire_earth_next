@@ -329,6 +329,34 @@ end
 -- the nearest drop site (any drop within the distance counts); the site is the rings 2 .. the distance round the
 -- resource (the centre's FindBuildSite and FindWoodSite are not ported apart)
 local SETTLE_FOR_MS, SETTLE_FOR_STALE = 4000, 120000
+
+-- A crew working a mine at home should unload next to it. Save wood for
+-- the first dock while the opening still depends on berries and fishing.
+local function close_iron(view, memory, storage, res, first_food)
+    if not res or res.kind ~= "iron" or R.gatherers(res.id) < 3 then return false end
+    if first_food and view.stock.wood < 400 + (U().cost(storage).wood or 0) then return false end
+    return R.in_claim(view, memory, res.x, res.y) and not R.enemy_near(res.x, res.y)
+        and not R.danger_at(memory, res.x, res.y)
+        and not B().is_queued(memory, storage) and not U().has_unfinished(storage)
+end
+
+-- Only a flush placement earns the exception to normal spacing.
+-- A mine with a blocked edge can still get a regular drop site later.
+local function storage_fits(storage, res, x, y, radius, close, first_food)
+    if not x then return false end
+    local dist = R.d2(x, y, res.x, res.y)
+    if close then
+        local edge = math.max(R.class_of(storage).size or 1, R.class_of(res.type).size or 1)
+        if dist <= edge * edge then return true end
+        if first_food or R.drop_near(res.x, res.y, radius, false) then return false end
+    end
+    if dist > radius * radius then return false end
+    for _, d in ipairs(R.drops(false)) do
+        if R.d2(d.x, d.y, x, y) * 16 <= radius * radius * 9 then return false end
+    end
+    return true
+end
+
 local function settlement_for(view, memory)
     local rm = R.state(memory)
     if not rm.settle_enabled or view.time < (rm.settle_for_next or 0) then
@@ -359,34 +387,29 @@ local function settlement_for(view, memory)
                        -- tested each blew the step's budget)
     for k = 1, #ids do
         local kind, target = cols.gathers[k], cols.target[k]
-        if kind ~= nil and target ~= nil and (not first_food or kind == "food")
-            and rm.settle_for[kind] == nil and not tried[target] then
+        if kind ~= nil and target ~= nil and (not first_food or kind == "food" or kind == "iron")
+                and rm.settle_for[kind] == nil and not tried[target] then
             tried[target] = true
             local res = R.unit(target)
             local c = res ~= nil and R.class_of(res.type) or nil
+            local close = kind == "iron" and close_iron(view, memory, storage, res, first_food)
             if res ~= nil and (not check_target or res.kind == kind)
                     and c.family ~= 0x11 and res.type ~= C.farm and res.type ~= C.robotic_farm
-                    and not R.drop_near(res.x, res.y, r, kind == 'food') then
+                    and (not first_food or kind == "food" or close)
+                    and not R.drop_near(res.x, res.y, close and 2 or r, kind == 'food') then
                 local ok = true
                 if kind == 'wood' then
                     ok = #ai.resources{kind = 'wood', near = {res.x, res.y, 3}, limit = 5} >= 5
                 end
                 if ok then
                     local x, y = drop_site(view, memory, storage, res, r)
-                    if x ~= nil and R.d2(x, y, res.x, res.y) <= r * r then
-                        local near = false
-                        for _, d in ipairs(R.drops(false)) do
-                            if R.d2(d.x, d.y, x, y) * 16 <= r * r * 9 then
-                                near = true
-                            end
-                        end
-                        if not near then
-                            local code = ai.build({ids[k]}, storage, x, y)
-                            if code == 0 or code == true or code == 'ok' then
-                                rm.settle_for[kind] = {x = x, y = y, t = view.time}
-                                print(string.format('classic_lua settlement.order resource=%s x=%d y=%d', kind, x, y))
-                                return
-                            end
+                    if storage_fits(storage, res, x, y, r, close, first_food) then
+                        local code = ai.build({ids[k]}, storage, x, y)
+                        if code == 0 or code == true or code == 'ok' then
+                            rm.settle_for[kind] = {x = x, y = y, t = view.time}
+                            print(string.format("classic_lua settlement.order resource=%s x=%d y=%d patch=%d,%d workers=%d",
+                                kind, x, y, res.x, res.y, R.gatherers(target)))
+                            return
                         end
                     end
                 end
@@ -552,12 +575,13 @@ local function split_by_demand(view, memory)
     local gatherers = R.total_gatherers(rm)
     local tiers = demand(view, memory)
     local nofood = view.epoch > 13
-    local weight, total = {}, 0
+    local weight, total, food_short = {}, 0, false
     for _, r in ipairs(RES) do
         weight[r] = 0
         if not (r == "food" and nofood) then
             local want = tiers[1][r] + tiers[2][r] + tiers[3][r] // 2
             local short = want - view.stock[r]
+            if r == "food" then food_short = short > 0 end
             weight[r] = (short > 0 and short or 0) + want // 4
             total = total + weight[r]
         end
@@ -608,17 +632,18 @@ local function split_by_demand(view, memory)
         wanted = require("classic_lua.spears").wanted(gatherers)
     end
     rm.wanted = wanted
-    -- New (AI_RESEARCH 8.99): the gatherers past every resource's room (60-90 of 150-180 citizens on wood, a wood
-    -- stock of 5,000-11,000) go to farms: with 10 or more spare and food at its room, one more granary (whose
-    -- foundations are the farms) a minute, beyond the building counts' granary_max. Food income +13% (64 seeds)
-    if gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
+    -- Extra Granaries beyond the regular building count are for a real
+    -- food shortfall. Finish most of the last ring before starting another.
+    if food_short and gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
         local placed = 0
+        local farm = memory.civ and memory.civ.farm_type or C.farm
         for _, r in ipairs(RES) do
             placed = placed + wanted[r]
         end
-        if gatherers - placed >= 10 and weight.food > 0 and wanted.food >= M.gather_capacity(view, memory, "food")
+        if gatherers - placed >= 10 and wanted.food >= M.gather_capacity(view, memory, "food")
                 and not B().is_queued(memory, C.granary) and not U().has_unfinished(C.granary)
-                and view.time - (rm.granary_more_t or -60000) >= 60000 then
+                and view.time - (rm.granary_more_t or -60000) >= 60000
+                and #ai.units{type = farm, built = false, limit = 4} < 4 then
             rm.granary_more_t = view.time
             B().queue(view, memory, C.granary, false, false)
             print(string.format("classic_lua granary.more spare=%d", gatherers - placed))
@@ -805,9 +830,9 @@ local function assign_idle_gatherers(view, memory, idle)
                 break
             end
         end
-        -- DEVIATION (fog): with nothing known to gather the citizen explores (the C++ classic's forest finder and
-        -- centres read the whole map; the port sees what it has explored, a town centre's few tiles at the start)
-        if not sent and u.action ~= "explore" then
+        -- In the spear opening one idle citizen checks local patches.
+        -- Leave long-range exploration to the dog, even while it trains.
+        if not sent and u.action ~= "explore" and not (memory.spears and view.epoch == 0) then
             ai.explore({u.id})
             R.touch(u.id)
         end

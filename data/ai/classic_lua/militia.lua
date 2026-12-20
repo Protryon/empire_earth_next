@@ -50,6 +50,57 @@ local function add_zone(memory, x, y, time)
     rm.danger[#rm.danger + 1] = {x = x, y = y, t = time}
 end
 
+local function remote_raid(memory, victim)
+    return memory.cp and memory.cp.epoch >= 2 and memory.town_x and memory.town_x >= 0
+        and not near(victim, memory.town_x, memory.town_y, 2 * HOME_RANGE)
+end
+
+-- A nearby tower can be the centre of the raid itself. Don't send
+-- workers into the fighting or draw them out to an isolated outpost.
+local function shelter(memory, tower, victim, raiders)
+    if not tower or near(tower, victim.x, victim.y, 3) or remote_raid(memory, tower) then return false end
+    if memory.cp and memory.cp.epoch >= 2 then
+        for _, r in ipairs(raiders) do
+            if near(r, tower.x, tower.y, FLEE_RANGE) then return false end
+        end
+    end
+    return true
+end
+
+local function nearest_first(list, x, y)
+    table.sort(list, function(a, b)
+        local da, db = R.d2(a.x, a.y, x, y), R.d2(b.x, b.y, x, y)
+        if da ~= db then return da < db end
+        return a.id < b.id
+    end)
+end
+
+-- The workers cannot stand and fight. Give a small, nearby force time
+-- to cover their withdrawal even when the whole raid is too strong.
+local function cover_retreat(mi, time, soldiers, raiders, x, y)
+    if #soldiers == 0 or time < (mi.cover_at or 0) then return end
+    mi.cover_at = time + 8000
+    local target, best
+    for _, r in ipairs(raiders) do
+        local d = R.d2(r.x, r.y, x, y)
+        if not best or d < best then target, best = r, d end
+    end
+    nearest_first(soldiers, x, y)
+    local ids = {}
+    for _, s in ipairs(soldiers) do
+        if #ids == DEFENDERS then break end
+        if ai.can_hurt(s.type, target.type) and ai.reach(s.x, s.y, target.x, target.y) then
+            ids[#ids + 1] = s.id
+        end
+    end
+    if #ids == 0 then return end
+    local code, _, n = ai.attack(ids, target.id)
+    if code ~= "ok" or (n or 0) == 0 then return end
+    mi.fight = mi.fight or {}
+    for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
+    print(string.format("classic_lua militia.screen sent=%d at=%d,%d raiders=%d", n, x, y, #raiders))
+end
+
 -- EECPRMMilitia: the citizens within 10 tiles and the soldiers within 30 not attacking (and the built towers within
 -- 12) fight when their hit points x attack is 1.5 x the raiders' within 10 (the soldiers first, then the nearest
 -- citizens as the odds need); else the citizens run to the nearest tower within 30, the town centre, or the drop site
@@ -82,16 +133,21 @@ local function militia(memory, victim, attacker_player, time)
     if #raiders == 0 then
         return
     end
+    -- Don't pull the main force away from town to defend a remote mine.
+    -- From Copper onward, leave large raids to the army. A tower's hit
+    -- points cannot absorb the damage being dealt to field workers.
+    local remote = remote_raid(memory, victim)
+    local army_only = memory.cp and memory.cp.epoch >= 2 and #raiders > MAX_RAIDERS
     local citizens, soldiers = {}, {}
     local hp, at = 0, 0
     for _, id in ipairs(ai.units{category = "citizen", near = {x, y, MILITIA_RANGE}}) do
         local u = ai.unit(id)
         if u ~= nil and u.inside == nil and u.action ~= "build" then
             citizens[#citizens + 1] = u
-            hp, at = hp + (u.hp or 0), at + (u.attack or 0)
+            if not army_only then hp, at = hp + (u.hp or 0), at + (u.attack or 0) end
         end
     end
-    for _, id in ipairs(ai.units{category = "soldier", near = {x, y, DEFEND_RANGE}}) do
+    for _, id in ipairs(ai.units{category = "soldier", near = {x, y, remote and HOME_RANGE or DEFEND_RANGE}}) do
         local u = ai.unit(id)
         if u ~= nil and u.inside == nil and u.action ~= "attack" and (u.attack or 0) > 0 then
             soldiers[#soldiers + 1] = u
@@ -104,7 +160,7 @@ local function militia(memory, victim, attacker_player, time)
         for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, DEFEND_RANGE}}) do
             local u = ai.unit(id)
             if u ~= nil and (u.attack or 0) > 0 and u.type:find("tower") ~= nil then
-                if near(u, x, y, MILITIA_TOWER_RANGE) then
+                if #raiders <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
                     hp, at = hp + (u.hp or 0), at + u.attack
                 end
                 local dd = R.d2(u.x, u.y, victim.x, victim.y)
@@ -120,7 +176,9 @@ local function militia(memory, victim, attacker_player, time)
     local full_strength = hp * at * 1000
     local required = ODDS_K * rhp * rat
     local eligible = citizens
-    if mi.retreat ~= nil then
+    if army_only then
+        eligible = {}
+    elseif mi.retreat ~= nil then
         local strong = full_strength >= RECALL_K * rhp * rat
         eligible = {}
         for _, c in ipairs(citizens) do
@@ -140,11 +198,7 @@ local function militia(memory, victim, attacker_player, time)
         -- Use the nearest sufficient force. The same trimmed roster
         -- receives orders and the 20-second group lock below.
         if memory.cp and memory.cp.epoch >= 2 and #soldiers > 2 then
-            table.sort(soldiers, function(a, b)
-                local da, db = R.d2(a.x, a.y, x, y), R.d2(b.x, b.y, x, y)
-                if da ~= db then return da < db end
-                return a.id < b.id
-            end)
+            nearest_first(soldiers, x, y)
             local defenders, health, damage = {}, 0, 0
             for _, s in ipairs(soldiers) do
                 defenders[#defenders + 1] = s
@@ -160,13 +214,7 @@ local function militia(memory, victim, attacker_player, time)
             all[#all + 1] = s
             nhp, nat = nhp + (s.hp or 0), nat + (s.attack or 0)
         end
-        table.sort(eligible, function(a, b)
-            local da, db = R.d2(a.x, a.y, x, y), R.d2(b.x, b.y, x, y)
-            if da ~= db then
-                return da < db
-            end
-            return a.id < b.id
-        end)
+        nearest_first(eligible, x, y)
         for _, c in ipairs(eligible) do
             if nhp * nat * 1000 >= required then
                 break
@@ -204,9 +252,10 @@ local function militia(memory, victim, attacker_player, time)
             mi.fight[s.id] = time + 20000
         end
     elseif full_strength < required then
+        if not remote and #citizens > 0 then cover_retreat(mi, time, soldiers, raiders, x, y) end
         local hx, hy
         local tx, ty = memory.town_x, memory.town_y
-        if tower ~= nil and not near(tower, x, y, 3) then
+        if shelter(memory, tower, victim, raiders) then
             hx, hy = tower.x, tower.y
         elseif tx ~= nil and tx >= 0 and not near(victim, tx, ty, HOME_RANGE) then
             hx, hy = tx, ty
@@ -263,7 +312,8 @@ local function note_danger(memory, victim, attacker, time)
         return
     end
     local list = {}
-    for _, id in ipairs(ai.units{category = "soldier", near = {a.x, a.y, DEFEND_RANGE}}) do
+    local range = remote_raid(memory, victim) and HOME_RANGE or DEFEND_RANGE
+    for _, id in ipairs(ai.units{category = "soldier", near = {a.x, a.y, range}}) do
         local u = ai.unit(id)
         if u ~= nil and u.action ~= "attack" and (u.attack or 0) > 0 then
             list[#list + 1] = id
@@ -274,6 +324,141 @@ local function note_danger(memory, victim, attacker, time)
     end
     if #list > 0 then
         ai.attack(list, attacker)
+    end
+end
+
+-- Catapults are soldiers in the engine. Check the data's siege and
+-- artillery lines to distinguish them from the escort in front.
+local SIEGE_RANGE, SIEGE_FORCE = 22, 2
+local function siege_weapon(u)
+    if u.category == "siege" then return true end
+    if u.category ~= "soldier" then return false end
+    local kind = R.class_of(u.type).ai_kind
+    return kind == 0x14 or kind == 0x10
+end
+
+-- dbfamily.csv rows for mounted archers, lancers, cuirassiers and
+-- mounted spears. The sword AI line includes both infantry and riders.
+local MOUNTED = {[14] = true, [15] = true, [19] = true, [41] = true}
+local SWORD_LINE = 4
+
+local function siege_target(x, y, previous, blocked)
+    local target, best
+    for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, SIEGE_RANGE}}) do
+        local u = R.unit(id)
+        local skip = blocked and blocked.id == id and u and blocked.hp == u.hp
+        if not skip and u and not u.inside and siege_weapon(u) and ai.reach(x, y, u.x, u.y) then
+            if id == previous then return u end
+            local d = R.d2(x, y, u.x, u.y)
+            if not best or d < best or (d == best and id < target.id) then
+                target, best = u, d
+            end
+        end
+    end
+    return target
+end
+
+-- If the line collapses, use an idle local producer for at most one
+-- pair per 90 seconds. Keep normal production and epoch reserves intact.
+local function reinforce(view, memory, target)
+    if view.time < (memory.siege_relief or 0) then return end
+    memory.siege_relief = view.time + 6000
+    local U = require("classic_lua.units")
+    local best, producer, priority, power
+    for _, c in ipairs(view.costs or {}) do
+        if c.military and not c.building then
+            local k, tech = ai.class(c.type), U.class_tech(view, c.type)
+            if k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0 and (k.attack or 0) > 0
+                and not siege_weapon(k) and not k.converts and not k.medic and tech and tech.producible and not tech.obsolete
+                and ai.can_hurt(c.type, target.type) and U.can_afford(view, memory, U.cost(c.type), 1, c.type) then
+                local rank = MOUNTED[k.family] and 3 or k.ai_kind == SWORD_LINE and 2 or 1
+                local score = k.attack * k.speed
+                if not best or rank > priority or (rank == priority and score > power) then
+                    for _, b in ipairs(U.producers(view, c.type, true)) do
+                        if b.queue == 0 and near(b, target.x, target.y, SIEGE_RANGE)
+                                and ai.reach(b.x, b.y, target.x, target.y) then
+                            best, producer, priority, power = c.type, b.id, rank, score
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if not best then return end
+    local count = U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
+    local code, _, n = ai.train(producer, best, count)
+    if code == "ok" and (n or 0) > 0 then
+        memory.siege_relief = view.time + 90000
+        print(string.format("classic_lua siege.relief type=%s sent=%d", best, n))
+    end
+end
+
+-- Use a small detachment so the rest can hold off the escort. When
+-- troops are scarce, leave infantry already fighting the escort in place.
+function M.counter_siege(view, memory)
+    local x, y = R.town(view)
+    if not x or view.time < (memory.next_siege_check or 0) then return end
+    memory.next_siege_check = view.time + 3000
+    local blocked = memory.siege_blocked
+    if blocked and view.time >= blocked.retry then memory.siege_blocked = nil end
+    local target = siege_target(x, y, memory.siege_target, memory.siege_blocked)
+    memory.siege_target = target and target.id or nil
+    if not target then return end
+
+    local troops = ai.units{category = "soldier", near = {target.x, target.y, SIEGE_RANGE}}
+    if #troops < 4 then reinforce(view, memory, target) end
+    local available = {}
+    for _, id in ipairs(troops) do
+        local u = R.unit(id)
+        if u and not u.inside and (u.attack or 0) > 0 and (u.speed or 0) > 0 and not siege_weapon(u) then
+            local mounted = MOUNTED[R.class_of(u.type).family] == true
+            local d = R.d2(u.x, u.y, target.x, target.y)
+            local free = u.action ~= "attack" or u.target == target.id or mounted or (#troops >= 5 and d <= 9)
+            if free and ai.can_hurt(u.type, target.type) and ai.reach(u.x, u.y, target.x, target.y) then
+                available[#available + 1] = {unit = u, mounted = mounted, travel = d * 1000 // (u.speed * u.speed)}
+            end
+        end
+    end
+    if #available == 0 then return end
+    table.sort(available, function(a, b)
+        if a.mounted ~= b.mounted then return a.mounted end
+        if a.travel ~= b.travel then return a.travel < b.travel end
+        return a.unit.id < b.unit.id
+    end)
+    local sent = math.min(#available, SIEGE_FORCE)
+    local orders, riders = {}, 0
+    for i = 1, sent do
+        local u = available[i].unit
+        if available[i].mounted then riders = riders + 1 end
+        if u.action ~= "attack" or u.target ~= target.id then
+            orders[#orders + 1] = u.id
+        end
+    end
+    if #orders > 0 then
+        local code, _, n = ai.attack(orders, target.id)
+        if code ~= "ok" or (n or 0) == 0 then return end
+        -- Units on the same continent can still be separated by an
+        -- obstacle. After three orders without progress, let the riders
+        -- fight elsewhere for 30 s or until the target takes damage.
+        local last = memory.siege_last
+        local count = last and last.id == target.id and last.hp == target.hp and last.count + 1 or 1
+        memory.siege_last = {id = target.id, hp = target.hp, count = count}
+        if count >= 3 then
+            memory.siege_blocked = {id = target.id, hp = target.hp, retry = view.time + 30000}
+            memory.siege_last = nil
+            print(string.format("classic_lua siege.blocked target=%d", target.id))
+        end
+        print(string.format("classic_lua siege.respond target=%d type=%s sent=%d cavalry=%d", target.id, target.type,
+            sent, riders))
+    end
+    -- Army.step respects the militia's temporary assignments.
+    local mi = memory.militia or {}
+    memory.militia = mi
+    mi.fight = mi.fight or {}
+    for i = 1, sent do
+        local id = available[i].unit.id
+        mi.fight[id] = math.max(mi.fight[id] or 0, view.time + 5000)
     end
 end
 

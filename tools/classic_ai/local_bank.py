@@ -80,8 +80,16 @@ def outcome(report):
 
 
 def row(folder, seed, policy, until, prices):
-    _, players, series, epochs = duel.read(folder / "game.log")
-    return position(folder, seed, policy, until, prices, players, series, epochs)
+    fields = []
+    _, players, series, epochs = duel.read(folder / "game.log", fields=fields)
+    result = position(folder, seed, policy, until, prices, players, series, epochs)
+    # Only a full opening has the initial planting for each site. Leave
+    # old logs without any field instrumentation blank in the CSV.
+    for player, prefix in ((1, ""), (2, "enemy_")):
+        counts = duel.game_log.field_summary(fields, player, series[player][until]["ms"])
+        for key, value in counts.items():
+            result[prefix + key] = value if fields else None
+    return result
 
 
 def position(folder, seed, policy, until, prices, players, series, epochs):
@@ -171,6 +179,7 @@ def main():
     duel.add_civilization(p)
     p.add_argument("--opponent-civ")
     duel.add_player_limits(p)
+    duel.add_incumbent(p)
     p.add_argument("--control", type=Path)
     p.add_argument("--candidate", type=Path)
     p.add_argument("--jobs", type=int, default=2)
@@ -195,7 +204,7 @@ def main():
             trial.out = args.out / str(seed) / label
             trial.seed, trial.candidate, trial.reference = seed, getattr(args, label), None
             previous = (root / str(seed) / side for root in args.reuse for side in POLICIES)
-            duel.play(trial, reuse=previous)
+            duel.play(trial, common=args.incumbent, reuse=previous)
             print(seed, label, "complete", flush=True)
 
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:

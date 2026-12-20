@@ -113,6 +113,28 @@ class LocalDuelTests(unittest.TestCase):
                 else:
                     self.assertEqual(argv[argv.index("--local-civ") + 1], str(path.resolve()))
 
+    def test_fixture_epoch_and_test_spawns_are_per_game(self):
+        args = argparse.Namespace(seed=7, exe=self.out / "ee-sim", seconds=180, data="", opponent_civ=None, civ=None)
+        with (patch.object(duel.sim, "STAGES", self.out), patch.object(duel.sim, "stage_tree"),
+              patch.object(duel.sim, "data_tree"), patch.object(duel.sim, "command") as command,
+              patch.object(duel.copper, "game_env", side_effect=lambda scripts: {}),
+              patch.object(duel.subprocess, "run") as run, patch.object(duel.copper, "read_result")):
+            duel.simulate(args, self.out, self.out / "scripts", start_epoch=3, test_spawn=True)
+            self.assertIn("183=#3", command.call_args.args[2])
+            self.assertEqual(run.call_args.kwargs["env"]["EE_AI_TEST_SPAWN"], "1")
+            duel.simulate(args, self.out, self.out / "scripts")
+            self.assertNotIn("183=#3", command.call_args.args[2])
+            self.assertNotIn("EE_AI_TEST_SPAWN", run.call_args.kwargs["env"])
+
+    def test_incumbent_applies_to_both_seats_before_the_candidate(self):
+        with (patch.object(sys, "argv", ["local_duel", str(self.out), "--seed", "7", "--incumbent", "old",
+                                       "--candidate", "trial", "--candidate-seat", "2"]),
+              patch.object(duel, "play") as play):
+            duel.main()
+        self.assertEqual(play.call_args.kwargs["common"], Path("old"))
+        self.assertEqual(play.call_args.args[0].candidate, Path("trial"))
+        self.assertEqual(play.call_args.args[0].candidate_seat, 2)
+
     def test_player_limits_only_apply_to_local_clone(self):
         dest = self.out / "scripts"
         with redirect_stdout(io.StringIO()):
