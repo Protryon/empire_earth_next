@@ -161,7 +161,7 @@ impl Limiter {
     }
 
     /// One stereo frame through the limiter.
-    fn apply(&mut self, frame: &mut [f32]) {
+    fn apply(&mut self, frame: &mut [f32; 2]) {
         let peak = frame.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         let target = if peak > LIMIT && self.enabled { LIMIT / peak } else { 1.0 };
         if target < self.gain {
@@ -526,7 +526,7 @@ impl<H: SampleHost> Mixer<H> {
         let mut peak_out = 0.0f32;
         {
             let mut state = self.state();
-            for frame in out.chunks_exact_mut(2) {
+            for frame in out.as_chunks_mut::<2>().0 {
                 state.limiter.apply(frame);
                 if state.limiter.gain < 1.0 {
                     limited += 1;
@@ -976,7 +976,7 @@ mod tests {
         m.play_channel(0);
         let mut out = vec![0.0f32; 200];
         m.mix(&mut out);
-        for (i, v) in out.chunks_exact(2).enumerate() {
+        for (i, v) in out.as_chunks::<2>().0.iter().enumerate() {
             assert_eq!(v[0], data.pcm[i] * 0.5);
         }
         assert_eq!(m.take_stats().limited_frames, 0);
