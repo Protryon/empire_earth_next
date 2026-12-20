@@ -1451,6 +1451,43 @@ struct ButtonIconCache {
     handles: HashMap<i32, Option<image::Handle>>,
     /// One current colour per static network icon, so changing a team frees its old texture.
     network: HashMap<u32, ([u8; 3], image::Handle)>,
+    /// Only the current display size of each normal and pressed alert face.
+    alerts: HashMap<image::Id, ([u32; 2], image::Handle)>,
+}
+
+/// The iced atlas has no mipmaps. Integrate the whole source footprint of each destination pixel
+/// so thin details on a pack sprite survive minification. Weight colours by alpha to keep the
+/// transparent surround from bleeding into the edges, then return straight RGBA to iced.
+fn filter_alert([w, h]: [u32; 2], pixels: &[u8], [dw, dh]: [u32; 2]) -> image::Handle {
+    // In units of 1/dst of a source pixel, each destination pixel spans exactly src units.
+    fn taps(i: u32, src: u32, dst: u32) -> impl Iterator<Item = (u32, u64)> {
+        let (lo, hi) = (i * src, (i + 1) * src);
+        (lo / dst..hi.div_ceil(dst)).map(move |j| {
+            let overlap = hi.min((j + 1) * dst) - lo.max(j * dst);
+            (j, u64::from(overlap))
+        })
+    }
+    let area = u64::from(w) * u64::from(h);
+    let mut out = Vec::with_capacity((dw * dh * 4) as usize);
+    for y in 0..dh {
+        for x in 0..dw {
+            let mut rgb = [0u64; 3];
+            let mut alpha = 0;
+            for (sy, wy) in taps(y, h, dh) {
+                for (sx, wx) in taps(x, w, dw) {
+                    let i = ((sy * w + sx) * 4) as usize;
+                    let weight = wx * wy * u64::from(pixels[i + 3]);
+                    alpha += weight;
+                    for c in 0..3 {
+                        rgb[c] += weight * u64::from(pixels[i + c]);
+                    }
+                }
+            }
+            out.extend(rgb.map(|v| ((v + alpha / 2) / alpha.max(1)) as u8));
+            out.push(((alpha + area / 2) / area) as u8);
+        }
+    }
+    image::Handle::from_rgba(dw, dh, out)
 }
 
 fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String> {
@@ -1597,6 +1634,32 @@ pub struct Assets {
 }
 
 impl Assets {
+    fn button_sprite(&self, index: u32, cut: &SpriteCut, rect: Rectangle, scale: f32) -> Option<image::Handle> {
+        let source = self.sprites.get(cut)?;
+        if !matches!(index, CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT) {
+            return Some(source.clone());
+        }
+        let image::Handle::Rgba { width, height, pixels, .. } = source else { return Some(source.clone()) };
+        let (w, h) = (*width, *height);
+        let [l, t, r, b] = cut.uv;
+        if w <= l.abs_diff(r) || h <= t.abs_diff(b) {
+            return Some(source.clone());
+        }
+        // Match SpriteButton's snapped physical bounds, including high-DPI backing buffers.
+        let extent = |start: f32, len: f32| (((start + len) * scale).round() - (start * scale).round()).max(1.) as u32;
+        let size = [extent(rect.x, rect.width).min(w), extent(rect.y, rect.height).min(h)];
+        if size == [w, h] {
+            return Some(source.clone());
+        }
+        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, handle)) = cache.alerts.get(&source.id()).filter(|(s, _)| *s == size) {
+            return Some(handle.clone());
+        }
+        let handle = filter_alert([w, h], pixels, size);
+        cache.alerts.insert(source.id(), (size, handle.clone()));
+        Some(handle)
+    }
+
     /// Multiply the database sprite's RGB by the player's colour and retain its alpha.
     fn network_icon(&self, slot: u32, source: image::Handle, rgb: [f32; 3]) -> image::Handle {
         let image::Handle::Rgba { width, height, pixels, .. } = &source else { return source };
@@ -2258,10 +2321,10 @@ impl HudScreen {
                         let p = live_ctl.attr_icons.1.and_then(|i| self.assets.status_icons.get(&i)).cloned();
                         (n, p)
                     } else {
-                        (
-                            faces.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
-                            faces.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
-                        )
+                        let sprite = |c: &SpriteCut| {
+                            self.assets.button_sprite(live_ctl.index, c, rect, self.fonts.render_scale())
+                        };
+                        (faces.normal.as_ref().and_then(sprite), faces.pressed.as_ref().and_then(sprite))
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
                     let key = probe_key_for_control(live_ctl.index);

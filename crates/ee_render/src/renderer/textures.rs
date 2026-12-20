@@ -2,10 +2,12 @@
 //! to the device the first time a pass draws with them, and found again by name. Each is a [`TextureId`] into the
 //! renderer's own table, never an address.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
+use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,10 +20,13 @@ pub struct Image {
 impl Image {
     /// From a PNG texture's first frame (RGB frames get an opaque alpha).
     pub fn from_png(png: &ee_base::png::PngTexture) -> Option<Image> {
-        let frame = png.frames.first()?;
+        Self::from_frame(Cow::Borrowed(png.frames.first()?))
+    }
+
+    fn from_frame(frame: Cow<'_, ee_base::png::PngFrame>) -> Option<Image> {
         let (width, height) = (frame.width, frame.height);
         let rgba = match frame.channels {
-            4 => frame.pixels.clone(),
+            4 => frame.into_owned().pixels,
             3 => frame.pixels.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect(),
             _ => return None,
         };
@@ -378,6 +383,29 @@ impl AnimatedTextures {
         Some(*texture)
     }
 
+    fn use_at(&mut self, name: &str, stage: TextureStage) -> Option<AnimatedTextureId> {
+        let id = self.use_loaded(name)?;
+        self.set_stage(id, stage);
+        Some(id)
+    }
+
+    fn insert_frames(
+        &mut self,
+        files: &TextureFiles,
+        ids: Vec<Option<TextureId>>,
+        stage: TextureStage,
+    ) -> Option<AnimatedTextureId> {
+        if !ids.iter().any(Option::is_some) {
+            return None;
+        }
+        let id = self.insert_loaded(&files.name, files.frames[0].1, ids, stage);
+        if files.from_pack {
+            let (file, load) = &files.decode[0];
+            self.set_packed(id, file, *load);
+        }
+        Some(id)
+    }
+
     /// A texture of `frames` loaded as `name` (its first frame's load `load`), showing frame 0, sampled as `stage`:
     /// its first use, found again by [`AnimatedTextures::use_loaded`].
     pub fn insert_loaded(
@@ -534,6 +562,65 @@ impl TextureLibrary {
         let held = parking_lot::MutexGuard::map(self.tables.lock(), part);
         self.holder.store(me, Ordering::Release);
         TexturesHeld { held, holder: &self.holder }
+    }
+
+    /// Load a model texture. The read which chooses the pack and counts the frames has already
+    /// decoded every PNG. Keep those pixels and build MIP chains without blocking draws.
+    pub fn load_animated(
+        &self,
+        name: &str,
+        stage: TextureStage,
+        request: &TextureRequest,
+        pack: impl FnOnce() -> TexturePack,
+        mut read: impl FnMut(&str) -> Option<ee_base::png::PngTexture>,
+    ) -> Option<AnimatedTextureId> {
+        let stem = &name[..texture_files::texture_stem(name.as_bytes())];
+        if let Some(id) = self.animated().use_at(stem, stage) {
+            return Some(id);
+        }
+
+        let mut frames = Vec::new();
+        let files = texture_files::texture_files(name, request, &pack(), |file| {
+            frames = read(file)?.frames;
+            Some(frames.len() as u32)
+        })?;
+        let keys: Vec<_> = files.decode.iter().map(|(file, load)| (file.to_ascii_lowercase(), *load)).collect();
+        {
+            let mut tables = self.lock();
+            if let Some(id) = tables.animated.use_at(stem, stage) {
+                return Some(id);
+            }
+            // A released animation may still have every frame in the name cache (including misses).
+            let cached: Option<Vec<_>> = keys.iter().map(|k| tables.textures.by_name.get(k).copied()).collect();
+            if let Some(ids) = cached {
+                return tables.animated.insert_frames(&files, ids, stage);
+            }
+        }
+
+        // A grid texture uses just the first frame. Each separate frame has its own load.
+        let mut prepared: Vec<_> = keys
+            .iter()
+            .zip(frames)
+            .map(|((_, load), frame)| {
+                Image::from_frame(Cow::Owned(frame)).map(|image| Texture { levels: levels(image, *load), view: None })
+            })
+            .collect();
+
+        // Another loader may have won the race or the tables may have been cleared. Never carry
+        // IDs across the unlocked interval. Give existing entries priority and count each use.
+        let mut tables = self.lock();
+        let TextureTables { textures, animated } = &mut *tables;
+        if let Some(id) = animated.use_at(stem, stage) {
+            return Some(id);
+        }
+        let ids = keys
+            .into_iter()
+            .zip(&mut prepared)
+            .map(|(key, frame)| {
+                *textures.by_name.entry(key).or_insert_with(|| frame.take().map(|t| textures.table.insert(t)))
+            })
+            .collect();
+        animated.insert_frames(&files, ids, stage)
     }
 
     /// Both tables.

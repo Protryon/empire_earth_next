@@ -48458,3 +48458,59 @@ at all. Three causes, each found by reading the voice path end to end:
 channel, queued, dropped) from the scavenger, and the mixer's playing channels and peak levels before and after the
 limiter. Tests: `sound::categories::tests`, `mixer::mixer::tests::many_loud_voices_never_saturate_the_output` and
 the limiter's pass-through and recovery tests.
+
+## Windows playtest checks for the HUD and Start Game (2026-12-20)
+
+- The status box hides attribute labels 32 through 40 because the old improvement buttons drew their own
+  values. The iced buttons need those values when the corresponding icon is visible. The Primitive Tower
+  (object 47) has a single range improvement in `dbupgrade.csv` (`tower`). Its attack and hit point steps
+  are zero. A live click on the range icon completed and changed the display from `4+0` to `4+1`.
+- The group refresh resets its commands and rebuilds the queue count in several writes. Input can switch
+  immediately. Drawing must keep the previous faces, bindings and counts together until CopyData publishes
+  the replacement. Checked the Capitol queue and the tower with texture resolutions 0 and 4.
+- One right click with three buildings selected creates three rally orders. Sharing the flag by kind and exact
+  destination leaves all three route lines intact. Count orders separately when deciding which lines to show.
+  A second right click moved the shared flag and deselection cleared it. The simulation orders are untouched.
+- The blinking Civ Builder crown above the minimap is control 234. Its 4x face was minified without MIPs.
+  Area-average the packed normal and pressed cuts with alpha weighting at the snapped physical size. Cache
+  one size per face, including the adjacent briefing alert. Compare captures at the same point in the blink.
+- The apparent font change on Start Game was a frame of Game Setup drawn again at the new resolution.
+  The window pump could be busy until the map finished loading. Publish the opened splash in the mailbox
+  before graphics resumes. On two Windows starts, the last setup frame was 1226x768, then the display
+  cleared and the first painted 1382x866 frame was the map splash.
+
+## Epoch preload time and time spent blocking a frame (2026-12-20)
+
+The technology edit and its output callbacks run under the world writer. Count the first use of each graphic
+there, pin the row, then finish the I/O after `WorldCell::command` returns. Nested edits share the same batch.
+A second request in that batch must never wait for itself. Other threads still wait for publication. A release
+of a pending row finishes its load first so the counts and unload order stay balanced.
+
+The GE texture manager can decode before taking GX for the upload. The renderer's pack lookup already
+decodes every frame to obtain the count. Keep those pixels, build the MIP chains without the texture mutex,
+then recheck the animation and frame caches under the mutex. A racing load wins, and a cleared table can
+never leave the pending load holding old IDs.
+
+Measured on Windows x64 with Microsoft Basic Render Driver, 800x600, 4x textures, seed 2 and PT rate 40.
+A temporary test posted player 1's technology media loads 15 seconds apart in a rendered AI game. Count the
+gap through the first frame after the load. Timing only the edit closure misses queued output work.
+
+| Technology | Longest frame gap before | After, run 1 | After, run 2 |
+| --- | ---: | ---: | ---: |
+| Epoch 2 | 4683 ms | 187 ms | 225 ms |
+| Epoch 3 | 2611 ms | 203 ms | 266 ms |
+
+Epoch 2 still took 3.47 and 3.60 seconds to load. Graphics finished 20 and 17 frames during that work.
+Both runs reached the play limit with both AIs alive. These are software-renderer measurements. The
+diagnostic probes and timed research hook were removed before the regular builds.
+
+## Sound limiter recovery and food deliveries (2026-12-20)
+
+- `EE_SOUND_STATS=1` showed 100% of quiet frames limited long after a peak. At 44100 Hz the last release
+  step rounded away at gain 0.9998029. Finish the release when a step can no longer change the gain.
+  The recovery test checks unity and zero limited frames in the next quiet interval.
+- The earlier C++ `EEUGGather` and Rust `GatherTime` both select a resource-specific time from the worker's
+  upgraded stats and apply the game variant's work time factor except for stone. In the seed 4 drop-off
+  scenario the first delivery was just one food. In a 360-second trace the bush lost 115 food and storage
+  gained 91 (one plus six full loads of 15). Use resource depletion to measure work and stock changes to
+  measure deliveries. A short stock sample can miss a whole carrying cycle.

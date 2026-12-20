@@ -34,6 +34,16 @@ pub(crate) struct BoxVisuals {
     pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
 }
 
+/// The last complete command panel while `ShowCommands` hides, rebinds and shows the buttons one by one.
+/// Input uses the new bindings immediately. The next draw keeps the old panel until the faces are ready.
+#[derive(Clone, Debug, PartialEq)]
+struct PreviousCommands {
+    faces: BTreeMap<u32, CommandFace>,
+    sprites: BTreeMap<u32, u32>,
+    targets: BTreeMap<u32, CommandTarget>,
+    shown: BTreeMap<u32, bool>,
+}
+
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
@@ -55,8 +65,13 @@ pub(crate) struct HudModel {
     commands: BTreeMap<u32, CommandFace>,
     command_sprites: BTreeMap<u32, u32>,
     targets: BTreeMap<u32, CommandTarget>,
+    previous_commands: Option<Box<PreviousCommands>>,
     pressed_commands: std::collections::BTreeSet<u32>,
     command_refusals: BTreeMap<u32, u32>,
+    /// The research buttons' queued counts as the group's `Update` recounts them (every count reset, then each run
+    /// added), published with the command faces at the end of the same `CopyData`: the HUD, which reads the model
+    /// at any time from the UI thread, never sees the counts between the reset and the adds.
+    staged_counts: BTreeMap<u32, i32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
     pub(crate) saved_groups: [crate::menu::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) chat: chat::Chat,
@@ -332,7 +347,9 @@ pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
 #[cfg(not(test))]
 pub(crate) fn command_snapshot() -> Vec<(u32, CommandTarget, CommandFace)> {
     super::mailbox::mailbox(|m| {
-        m.hud.targets.iter().map(|(&slot, &target)| (slot, target, m.hud.command(slot).unwrap_or_default())).collect()
+        let face =
+            |slot| CommandFace { queue_count: m.hud.queue_count(slot), ..m.hud.command(slot).unwrap_or_default() };
+        m.hud.targets.iter().map(|(&slot, &target)| (slot, target, face(slot))).collect()
     })
 }
 
@@ -342,6 +359,7 @@ pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>)
         for (slot, target, face) in commands {
             m.hud.publish_command(slot, target, face);
         }
+        m.hud.finish_commands();
     });
 }
 
@@ -464,7 +482,18 @@ impl HudModel {
             // The hover strip is inserted by HudScreen only while resting on a button.
             return false;
         }
-        self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible) && self.group_enabled(ctl.group)
+        let own = self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible);
+        (own || self.drawn_by_its_button(ctl.index)) && self.group_enabled(ctl.group)
+    }
+
+    /// An improvement button draws its cost label with itself (`EEUICUpgradeButton::CopyData`), whatever the
+    /// label's own mode: `Fill` hides the nine attribute labels and shows only the buttons, so a bound label is
+    /// shown while its button is.
+    fn drawn_by_its_button(&self, label: u32) -> bool {
+        self.box_visuals
+            .cost_labels
+            .iter()
+            .any(|(button, &bound)| bound == label && self.shown.get(button).copied().unwrap_or(false))
     }
 
     pub(crate) fn background_visible(&self, bg: &super::hud::BgDef) -> bool {
@@ -485,14 +514,38 @@ impl HudModel {
     }
 
     fn clear_commands(&mut self) {
-        self.commands.clear();
-        self.command_sprites.clear();
-        self.targets.clear();
+        let faces = std::mem::take(&mut self.commands);
+        let sprites = std::mem::take(&mut self.command_sprites);
+        let targets = std::mem::take(&mut self.targets);
+        self.previous_commands.get_or_insert_with(|| {
+            let shown = self
+                .shown
+                .iter()
+                .filter_map(|(&index, &shown)| {
+                    command_slot(super::hud::FORM_MAIN_GAME, index).map(|slot| (slot, shown))
+                })
+                .collect();
+            Box::new(PreviousCommands { faces, sprites, targets, shown })
+        });
         self.pressed_commands.clear();
+        self.staged_counts.clear();
+    }
+
+    pub(super) fn draw_snapshot(&self) -> Self {
+        let mut model = self.clone();
+        if let Some(previous) = model.previous_commands.take() {
+            model.commands = previous.faces;
+            model.command_sprites = previous.sprites;
+            model.targets = previous.targets;
+            model.shown.retain(|&index, _| command_slot(super::hud::FORM_MAIN_GAME, index).is_none());
+            model.shown.extend(previous.shown);
+        }
+        model
     }
 
     fn bind_command(&mut self, slot: u32, target: CommandTarget) {
         if let Some(slot) = command_slot(super::hud::FORM_MAIN_GAME, slot) {
+            self.staged_counts.remove(&slot);
             self.targets.insert(slot, target);
             self.commands.insert(slot, CommandFace::default());
         }
@@ -520,7 +573,9 @@ impl HudModel {
 
     fn publish_command(&mut self, slot: u32, target: CommandTarget, face: CommandFace) {
         if self.targets.get(&slot) == Some(&target) {
-            self.commands.insert(slot, face);
+            // the count is the group's (staged until `finish_commands`), never the copy's
+            let queue_count = self.commands.get(&slot).map_or(0, |face| face.queue_count);
+            self.commands.insert(slot, CommandFace { queue_count, ..face });
         }
     }
 
@@ -543,18 +598,26 @@ impl HudModel {
         if op == EE_SCREENS_MGR_OP_BUTTON_TECH {
             return i64::from(research.technology);
         }
-        let count = if op == EE_SCREENS_MGR_OP_ADD_COUNT {
-            self.command(slot).unwrap_or_default().queue_count.wrapping_add(amount)
-        } else {
-            0
-        };
-        self.set_queue_count(slot, count);
+        let count = if op == EE_SCREENS_MGR_OP_ADD_COUNT { self.queue_count(slot).wrapping_add(amount) } else { 0 };
+        self.staged_counts.insert(slot, count);
         0
     }
 
-    fn set_queue_count(&mut self, slot: u32, count: i32) {
-        if let Some(face) = self.commands.get_mut(&slot) {
-            face.queue_count = count;
+    /// A command's queued count as the group last counted it, staged or published.
+    fn queue_count(&self, slot: u32) -> i32 {
+        self.staged_counts
+            .get(&slot)
+            .copied()
+            .unwrap_or_else(|| self.commands.get(&slot).map_or(0, |face| face.queue_count))
+    }
+
+    /// The staged counts and any rebuilt command panel made visible together under the mailbox lock.
+    fn finish_commands(&mut self) {
+        self.previous_commands = None;
+        for (slot, count) in std::mem::take(&mut self.staged_counts) {
+            if let Some(face) = self.commands.get_mut(&slot) {
+                face.queue_count = count;
+            }
         }
     }
 

@@ -468,7 +468,7 @@ impl IconFrame {
             let complex = world.units().get(id)?;
             let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
             let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
-            let group = world.groups().get_raw(group as u64)?;
+            let group = world.groups().get_raw(group)?;
             let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
             // Town centers and capitols share a selection.
             const TOWN: u32 = 0x23;

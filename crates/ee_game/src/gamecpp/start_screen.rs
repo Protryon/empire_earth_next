@@ -31,9 +31,8 @@ impl StartScreen {
     /// In full screen only: starts the splash thread and waits until it has painted (or ended: no bitmap, no
     /// window; the original waited forever then).
     pub fn start(&mut self) {
-        if !cfg!(windows) || !super::global_objects::with_settings(|p| p.mFullScreen) {}
         #[cfg(windows)]
-        {
+        if super::global_objects::with_settings(|p| p.mFullScreen) {
             use ee_game_platform::splash;
             splash::reset();
             let quit = self.quit.clone();
@@ -47,13 +46,10 @@ impl StartScreen {
         }
     }
 
-    /// In full screen only: tells the thread to quit and waits for it to end.
+    /// Join the thread we actually started, even if initialization changed the display settings.
     pub fn stop(&mut self) {
-        if !cfg!(windows) || !super::global_objects::with_settings(|p| p.mFullScreen) {
-            return;
-        }
-        self.quit.store(true, Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
+            self.quit.store(true, Ordering::SeqCst);
             let _ = thread.join();
         }
     }
@@ -62,6 +58,18 @@ impl StartScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopping_depends_only_on_whether_a_splash_was_started() {
+        let mut screen = StartScreen::new();
+        screen.stop();
+        assert!(!screen.quit.load(Ordering::SeqCst));
+
+        screen.thread = Some(std::thread::spawn(|| {}));
+        screen.stop();
+        assert!(screen.quit.load(Ordering::SeqCst));
+        assert!(screen.thread.is_none());
+    }
 
     #[test]
     fn the_window_is_centred_with_each_half_rounded_to_even() {

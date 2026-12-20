@@ -78,7 +78,9 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                *texture = self.graphics.with_gx(|gx| manager.load(gx, name.to_bytes(), desc));
+                // The manager's access lock covers the whole load. Only the upload needs GX.
+                *texture =
+                    manager.load_with(name.to_bytes(), desc, |pending| self.graphics.with_gx(|gx| pending.upload(gx)));
                 0
             }
             Update::Reload(name, desc) => code(self.graphics.with_gx(|gx| manager.reload(gx, name.to_bytes(), desc))),
@@ -265,6 +267,17 @@ mod tests {
         assert_eq!(retained.lookup(Some(shell), c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
         assert_eq!(retained.apply(Update::Filter(2)), 0);
         assert_eq!(retained.apply(Update::Clear), 0);
+    }
+
+    #[test]
+    fn a_missing_texture_does_not_take_the_graphics_lock() {
+        let manager = Manager::new(crate::graphics_owner::start());
+        manager.apply(Update::SetPack(b"textures-4x", 2, 0));
+        let desc = EeGeTextureDescription { use_texture_pack: true, ..Default::default() };
+        manager.owned().with(|m| {
+            let missing = m.load_with(b"textures\\no-such-texture", &desc, |_| panic!("unexpected upload"));
+            assert!(missing.is_none());
+        });
     }
 
     #[test]
