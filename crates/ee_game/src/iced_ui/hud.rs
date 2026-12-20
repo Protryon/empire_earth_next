@@ -2491,14 +2491,18 @@ impl HudScreen {
                     if content.is_empty() {
                         continue;
                     }
-                    let bg_opt = if live_ctl.index == CTL_HELP_INFO {
-                        Some(Color::from_rgba8(0, 0, 0, 0.78))
+                    let is_help = live_ctl.index == CTL_HELP_INFO;
+                    let bg_opt = if is_help {
+                        // The strip can cover the portraits of a large selection. A layer draws its quads under its
+                        // pictures, so the backdrop needs a layer of its own.
+                        items.push((rect, LayeredQuad::new(Color::from_rgba8(0, 0, 0, 0.78)).into()));
+                        None
                     } else {
                         def.backdrop.map(rgba_color)
                     };
                     let border_w = def.border_width;
                     let pad_x = if def.align == TextAlign::Left { 4.0 } else { 0.0 };
-                    if !text_clips.is_empty() {
+                    if is_help || !text_clips.is_empty() {
                         let mut cl = ClippedLabel::new(
                             content,
                             font,
